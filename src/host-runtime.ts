@@ -178,7 +178,8 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const runner = new HookRunner({
 			loopsDir: dir,
 			projectCwd: job.cwd,
-			allowProjectHooks: trusted && deps.config().allowProjectHooks,
+			allowProjectHooks: deps.config().allowProjectHooks,
+			projectTrust: trusted || (opts.projectHooks ? "pi has not trusted that directory" : "the job is gone"),
 			// The run is this "session": its id is what pairs an `agent_start` with its `agent_end`.
 			getSession: () => ({ sessionId: runId, cwd: job.cwd, model: job.model ?? deps.session().model, thinking: job.thinking ?? deps.session().thinking }),
 			warn: (msg) => log(`hooks: ${msg}`),
@@ -187,17 +188,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			log: (msg) => log(msg),
 		});
 		runner.load();
-		// `allow_project_hooks` in the user's own hooks.toml (or PI_ALLOW_PROJECT_HOOKS) opts every
-		// project in at once. That is a decision about projects the user opens, not about a directory
-		// this process was merely pointed at, so an untrusted one loses its rules again here.
-		if (!trusted) {
-			const kept = runner.hooks.filter((h) => h.source === "user");
-			if (kept.length !== runner.hooks.length) {
-				log(`hooks: ignoring ${runner.hooks.length - kept.length} project hook rule(s) in ${job.cwd}: ${opts.projectHooks ? "pi has not trusted that directory" : "the job is gone"}`);
-				runner.hooks.length = 0;
-				runner.hooks.push(...kept);
-			}
-		}
 		for (const d of runner.diagnostics) log(`hooks: ${d}`);
 		if (!runner.hooks.length) return undefined;
 		runHooks.set(runId, runner);

@@ -191,6 +191,7 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	/** `pi --approve` (pi's own spelling of it): trust for this process, which pi grants without asking. */
 	const APPROVED = process.argv.slice(2).some((arg) => arg === "--approve" || arg === "-a");
+	const UNTRUSTED_PROJECT_HOOKS = "pi does not trust this project: run /trust and restart pi, or start pi with --approve";
 	/** This session as the schedulers see it: the project, the model and the thinking level of the chat. */
 	const sessionSnapshot = (ctx: ExtensionContext): SessionSnapshot => ({
 		sessionId: ctx.sessionManager.getSessionId(),
@@ -3431,10 +3432,12 @@ export default function piLoops(pi: ExtensionAPI) {
 			if (flagRaw !== undefined && flagRaw !== "") config.errors.push(`triggers: --trigger-poll-secs is ignored: pi-loops checks rules every [triggers] poll_interval_secs in config.toml (now ${config.triggerPollIntervalSecs}s)`);
 			// Without a UI, hook failures go to stderr instead of vanishing.
 			const warnHook = (message: string) => (ctx.hasUI ? ctx.ui.notify(`[hooks] ${message}`, "warning") : process.stderr.write(`[pi-loops hooks] ${message}\n`));
-			hookRunner = new HookRunner({ loopsDir: dir, projectCwd: ctx.cwd, allowProjectHooks: config.allowProjectHooks, getSession: () => session, warn: warnHook, log: (msg) => log.info(msg) });
+			// A project's own hooks.toml and mcp.toml both run commands as the person: one trust answer for both.
+			const projectTrusted = windowTrusted(getAgentDir(), ctx.cwd, ctx.isProjectTrusted(), APPROVED);
+			hookRunner = new HookRunner({ loopsDir: dir, projectCwd: ctx.cwd, allowProjectHooks: config.allowProjectHooks, projectTrust: projectTrusted || UNTRUSTED_PROJECT_HOOKS, getSession: () => session, warn: warnHook, log: (msg) => log.info(msg) });
 			hookRunner.load();
 			for (const e of [...config.errors, ...hookRunner.diagnostics]) if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${e}`, "warning");
-			loadMcpConfig(windowTrusted(getAgentDir(), ctx.cwd, ctx.isProjectTrusted(), APPROVED));
+			loadMcpConfig(projectTrusted);
 			for (const d of mcpDiagnostics) if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
 			await startMcpSources(); // tools for every process; pushes are consumed by interactive processes only
 			// A launcher that cannot be written or kept is logged, and never stops the session starting.
