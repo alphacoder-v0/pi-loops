@@ -37,7 +37,9 @@
     "README.zh-CN.md",
     "CONTRACT.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "!docs/agents",
+    "!**/__pycache__"
   ],
   "publishConfig": {
     "access": "public"
