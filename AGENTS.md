@@ -174,6 +174,7 @@ test/push-crash.test.ts     a push and a restart after a crash at each write: st
 test/child-stdin.test.ts    a file of src/ that writes to a child's stdin has an error listener on it (EPIPE would end pi); a source scan
 test/check-tick.test.ts     the periodic check: one row per project and poll, the collapse onto an active check, the gates, the failure backoff, promotion
 test/workflows.test.ts      every CI workflow sets its token's permissions and pins each action by commit
+test/package-files.test.ts  the package leaves out what this repository's tools write outside git: the tracker wizard's file, the example's __pycache__/
 test/tmp.ts                 every test's temporary directory: removed when the test passes, kept and named when it fails (PI_LOOPS_KEEP_TMP=1 keeps all), strays it started ended
 scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs — TypeScript comes through npx, nothing is a dependency
 ```
