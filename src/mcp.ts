@@ -75,6 +75,29 @@ export function mcpTokenResolver(readStore: (ref: string) => unknown): (ref: str
 		return [cred.key, cred.access, cred.token].find((v) => typeof v === "string");
 	};
 }
+
+/**
+ * SIGTERM now and SIGKILL after 2 s. Killing outright is the alternative, but a server that traps
+ * SIGTERM would otherwise be left running after its connection ends. The timer is unref'd, so a pi
+ * that exits within the 2 s does not send the SIGKILL.
+ */
+function stopServer(proc: ChildProcess): void {
+	try {
+		proc.kill("SIGTERM");
+	} catch {
+		/* gone */
+	}
+	const hard = setTimeout(() => {
+		try {
+			proc.kill("SIGKILL");
+		} catch {
+			/* gone */
+		}
+	}, 2000);
+	hard.unref?.();
+	proc.once("exit", () => clearTimeout(hard));
+}
+
 const USER_AGENT = `pi-loops/${PI_LOOPS_VERSION} (mcp-streamable-http/2025-03-26)`;
 
 export interface McpNotification {
@@ -395,22 +418,7 @@ export class McpSource {
 		if (this.proc) {
 			const proc = this.proc;
 			this.proc = undefined;
-			try {
-				proc.kill("SIGTERM");
-				// Killing outright is the alternative. A server that traps SIGTERM would otherwise be
-				// orphaned when pi exits, so it gets a grace period and then SIGKILL.
-				const hard = setTimeout(() => {
-					try {
-						proc.kill("SIGKILL");
-					} catch {
-						/* gone */
-					}
-				}, 2000);
-				hard.unref?.();
-				proc.once("exit", () => clearTimeout(hard));
-			} catch {
-				/* gone */
-			}
+			stopServer(proc);
 		}
 		this.failPending("stopped");
 	}
@@ -508,10 +516,7 @@ export class McpSource {
 			// enough; the reconnect loop then runs as for a server that exits.
 			proc.stdin?.on("error", (err) => {
 				if (settled) return;
-				proc.kill("SIGTERM");
-				const hard = setTimeout(() => proc.kill("SIGKILL"), 2000);
-				hard.unref?.();
-				proc.once("exit", () => clearTimeout(hard));
+				stopServer(proc);
 				finish(new Error(`the server's input closed (${err.message})`));
 			});
 			const write = (frame: unknown) => {
@@ -532,10 +537,7 @@ export class McpSource {
 			proc.on("error", (err) => finish(new Error(`failed to spawn ${this.config.command}: ${err.message}`)));
 			proc.on("close", (code) => finish(this.stopped ? undefined : new Error(`server exited with code ${code}`)));
 			void this.initialize(write).catch((err) => {
-				proc.kill("SIGTERM");
-				const hard = setTimeout(() => proc.kill("SIGKILL"), 2000);
-				hard.unref?.();
-				proc.once("exit", () => clearTimeout(hard));
+				stopServer(proc);
 				finish(err);
 			});
 		});
