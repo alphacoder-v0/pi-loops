@@ -5,13 +5,24 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.4] - 2026-11-28
+
 ### Upgrade notes
+
+To upgrade from 0.24.3, run `pi update --extensions` (an npm install that is not pinned) or
+`pi-loops upgrade` (any install, a pinned or git one included). Three changes can need something
+from you:
 
 - **A project's own `.pi/hooks.toml` now needs pi's trust in a window too**, as it did in the
   background and as `.pi/mcp.toml` always did. If you turned project hooks on and a project's hooks
-  stop, a window with a UI warns `project hooks ignored at …: pi does not trust this project`. For a project
-  whose only pi file is `.pi/hooks.toml`, pi does not ask about trust: run `/trust` and restart pi,
-  or start pi with `--approve`.
+  stop, a window with a UI warns `project hooks ignored at …: pi does not trust this project`. For a
+  project whose only pi file is `.pi/hooks.toml`, pi does not ask about trust: run `/trust` in a
+  terminal pi and restart it, or start pi with `--approve`.
+- **A project's `.pi/mcp.toml` cannot name an entry of pi's credential store.** If a project's
+  server used one as its bearer token, export the token as `PI_MCP_TOKEN_<NAME>` and name that
+  variable. Your own `mcp.toml` is not affected.
+- **The issue-loop recipe's playbooks changed.** In a project that has the recipe, run
+  `/recipe update issue-loop` to merge them into your copies.
 
 ### Security
 
@@ -28,8 +39,8 @@ All notable changes to pi-loops are documented here. The format follows
   only when the author is the loop's own account or a person who can write to the repository, and
   it does not build an issue that has no such brief. Its triage playbook reproduced a bug by
   running the reporter's commands; it now writes its own steps with the repository's own code, does
-  not run what an issue gives, and leaves to a person a report whose input the program would run. Run `/recipe update issue-loop` in a project that has the
-  recipe.
+  not run what an issue gives, and leaves to a person a report whose input the program would run.
+  Run `/recipe update issue-loop` in a project that has the recipe.
 
 - **A hook's payload file is no longer written in a shared `$TMPDIR/pi-hooks/`.** Another user
   of the machine could make that directory first, open to all, and every payload (message
@@ -40,7 +51,7 @@ All notable changes to pi-loops are documented here. The format follows
 - **A project you did not trust no longer runs its hooks in a window.** With project hooks
   turned on (`allow_project_hooks`, in either file, or `PI_ALLOW_PROJECT_HOOKS=1`), a window loaded
   a project's `.pi/hooks.toml` without asking whether pi trusts the project, so a cloned repository
-  could run commands as you on open. The window now asks the same question as for `.pi/mcp.toml`,
+  could run commands as you at your first message there. The window now asks the same question as for `.pi/mcp.toml`,
   for each of the three switches.
 
 ### Fixed
@@ -49,8 +60,8 @@ All notable changes to pi-loops are documented here. The format follows
   GitHub whatever the install was, with no time limit, so on a machine that reaches npm and not
   GitHub it waited and then failed while `pi update --extensions` worked. An npm install now asks npm
   (`npm view`), as `pi update` does; a git install, and any install on Windows, asks its repository
-  as before. The lookup waits at
-  most 20 seconds, and then says it could not reach npm or the repository.
+  as before. Each lookup waits at most 20 seconds, and then says it could not reach npm or the
+  repository.
 - **A stdio MCP server that closes its input no longer ends pi.** A write to a server whose input had
   closed, while it still ran or just as it exited, was an unhandled `EPIPE` error, which ends the
   process: the editor, and every loop, rule and connection in it. Now the connection is closed and
