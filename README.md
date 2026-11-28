@@ -255,8 +255,8 @@ pi-loops upgrade --check              # just say whether there is one
 ```
 
 It asks where this copy came from for the newest release: npm for an npm install, as `pi update`
-does, and the repository's release tags for a git install and on Windows. It waits at most 20 seconds for the
-answer. It compares that release with what you are running, and installs the newest the same way
+does, and the repository's release tags for a git install and on Windows. Each lookup waits at most 20 seconds
+for its answer. It compares that release with what you are running, and installs the newest the same way
 this copy was installed. For a GitHub install that is the only way to move: `pi update --extensions` keeps the clone on the ref you pinned
 ([docs/cli.md](docs/cli.md)). An npm install made without a version is one `pi update --extensions`
 moves as well, and `upgrade` leaves it that way; one pinned to an exact version stays pinned, to the
