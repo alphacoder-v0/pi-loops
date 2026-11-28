@@ -337,7 +337,8 @@ not on PATH, and on Windows, it asks the repository instead. A git install or a 
 repository (`repository.url` in its `package.json`, so a fork upgrades from the fork) and takes the
 highest `vN.N.N`, comparing numerically, so `v0.10.0` beats `v0.9.0`. Release candidates and
 branch-shaped tags are ignored: those are not things to move someone onto without being asked.
-The lookup waits at most 20 seconds; when it gets no answer, it says so and stops. Then it runs
+Each lookup waits at most 20 seconds (an npm lookup that falls back to the repository makes a
+second one); when it gets no answer, it says so and stops. Then it runs
 `pi install` for the newest release.
 
 The spec it installs follows how this copy was installed, because a spec from another source adds a
