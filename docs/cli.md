@@ -330,10 +330,15 @@ pi-loops upgrade                     # install the newest release
 pi-loops upgrade --check             # say whether there is one, and stop
 ```
 
-It reads release tags from the repository this copy came from (`repository.url` in its
-`package.json`, so a fork upgrades from the fork), takes the highest `vN.N.N` — comparing
-numerically, so `v0.10.0` beats `v0.9.0` — and runs `pi install` for it. Release candidates and
+It asks where this copy came from for the newest release. An npm install asks npm
+(`npm view <name> version --json`), the same source `pi update --extensions` uses, so a machine that
+reaches npm and not GitHub still upgrades; where pi runs another package manager and `npm` is
+not on PATH, and on Windows, it asks the repository instead. A git install or a checkout reads release tags from its
+repository (`repository.url` in its `package.json`, so a fork upgrades from the fork) and takes the
+highest `vN.N.N`, comparing numerically, so `v0.10.0` beats `v0.9.0`. Release candidates and
 branch-shaped tags are ignored: those are not things to move someone onto without being asked.
+The lookup waits at most 20 seconds; when it gets no answer, it says so and stops. Then it runs
+`pi install` for the newest release.
 
 The spec it installs follows how this copy was installed, because a spec from another source adds a
 second package instead of replacing this one. A git install gets `git:<host>/<owner>/<repo>@<tag>`.

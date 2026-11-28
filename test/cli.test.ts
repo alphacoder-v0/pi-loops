@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { Inbox } from "../src/inbox.ts";
 import { reportedFor } from "../src/notes.ts";
 import { readUiPrefs, writeUiPref } from "../src/ui-prefs.ts";
-import { UsageError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, installLauncherWithConfirm, launcherAction, launcherScript, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, cliRoute, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
+import { UsageError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, cliRoute, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, type Executor, type ExecutorView, drain, plainJobRow } from "../src/engine.ts";
@@ -2046,4 +2046,54 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 		await runCli(["status"], (l) => after.push(l));
 		assert.equal(after.some((l) => /paused after the upgrade/.test(l)), false);
 	});
+});
+
+// `upgrade` asks where this copy came from for its newest release. An npm install asks npm, as
+// `pi update --extensions` does, so a machine that reaches npm and not GitHub still upgrades.
+test("upgrade asks npm for an npm install's newest release, and GitHub for a git install or a checkout", () => {
+	const repo = "https://github.com/alphacoder-v0/pi-loops";
+	const npm = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "linux")!;
+	assert.deepEqual([npm.command, ...npm.args], ["npm", "view", NAME, "version", "--json"]);
+	assert.equal(npm.from, "npm");
+	assert.equal(npm.cwd, `${AGENT_DIR}/npm`, "run where the install is, so npm reads the config pi install uses");
+	assert.equal(releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "darwin")!.command, "npm");
+	const win = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "win32")!;
+	assert.deepEqual([win.command, ...win.args], ["git", "ls-remote", "--tags", "--refs", repo], "Windows asks the repository: npm there is npm.cmd, which only a shell runs");
+	assert.equal(npm.fallback?.command, "git", "npm missing (pi may run another package manager): the repository is asked");
+	assert.equal(npm.parse('"0.24.3"\n'), "v0.24.3", "npm's version, spelled as the release tag");
+	assert.equal(npm.parse("0.24.3\n"), undefined, "not JSON: not the answer to --json");
+	assert.equal(npm.parse('"0.25.0-rc.1"\n'), undefined, "a release candidate is not a release");
+	assert.equal(npm.parse('["0.24.3"]'), undefined);
+	assert.equal(npm.parse(""), undefined);
+	for (const dir of [`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, "/home/u/code/piz"]) {
+		const git = releaseLookup(dir, NAME, repo)!;
+		assert.deepEqual([git.command, ...git.args], ["git", "ls-remote", "--tags", "--refs", repo], dir);
+		assert.equal(git.from, repo);
+		assert.equal(git.parse("abc\trefs/tags/v0.24.2\ndef\trefs/tags/v0.24.3\n"), "v0.24.3");
+	}
+	assert.equal(releaseLookup("/home/u/code/piz", NAME, undefined), undefined, "a checkout with no repository has nowhere to ask");
+});
+
+test("upgrade's lookup is bounded: a source that does not answer in time says so instead of waiting", () => {
+	const lookup = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, "https://github.com/alphacoder-v0/pi-loops", "linux")!;
+	const seen: Array<{ command: string; timeout?: number; cwd?: string }> = [];
+	const run = (answer: { status: number | null; stdout?: string; stderr?: string; error?: NodeJS.ErrnoException }) => (command: string, _args: string[], opts: { timeout: number; cwd?: string }) => {
+		seen.push({ command, timeout: opts.timeout, cwd: opts.cwd });
+		return { stdout: "", stderr: "", ...answer };
+	};
+	assert.deepEqual(readLatest(lookup, run({ status: 0, stdout: '"0.24.4"\n' })), { tag: "v0.24.4" });
+	assert.equal(seen[0].timeout, RELEASE_LOOKUP_TIMEOUT_MS, "the command runs with a time limit");
+	assert.equal(seen[0].cwd, lookup.cwd, "in the install's directory");
+	assert.deepEqual(readLatest(lookup, run({ status: null, error: Object.assign(new Error("spawnSync npm ETIMEDOUT"), { code: "ETIMEDOUT" }) })), { error: `could not reach npm within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again, or run pi update --extensions` });
+	assert.deepEqual(readLatest(lookup, run({ status: 1, stderr: "npm error 404\n" })), { error: "could not read the newest release from npm: npm error 404" });
+	// npm missing: the repository answers instead, as before this change.
+	const answers = [{ status: null, error: Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" }) }, { status: 0, stdout: "abc\trefs/tags/v0.24.5\n" }];
+	assert.deepEqual(readLatest(lookup, (c, a, o) => run(answers.shift()!)(c, a, o)), { tag: "v0.24.5" });
+	assert.equal(seen.at(-1)?.command, "git");
+	const noRepo = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, undefined, "linux")!;
+	assert.deepEqual(readLatest(noRepo, run({ status: null, error: Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" }) })), { error: "could not read the newest release from npm: npm is not on PATH" });
+	assert.deepEqual(readLatest(lookup, run({ status: 0, stdout: "garbage\n" })), { error: "no release at npm" });
+	// A git install is not moved by pi update --extensions: the hint is not given there.
+	const git = releaseLookup(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, "https://github.com/alphacoder-v0/pi-loops")!;
+	assert.deepEqual(readLatest(git, run({ status: null, error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) })), { error: `could not reach https://github.com/alphacoder-v0/pi-loops within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again` });
 });
