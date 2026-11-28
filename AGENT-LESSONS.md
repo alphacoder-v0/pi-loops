@@ -115,7 +115,13 @@ is there.
   alone. Its error, a late `EPIPE`, was a real path that ends pi: the MCP stdio client wrote to a
   server's stdin with no error listener. The browser front end had learned this in 9cb321c; the
   same class twice is why `test/child-stdin.test.ts` now holds it for every file that writes to a
-  child's stdin. Journey J6 failed under load in #281 and merged as a note that blamed its fixed
+  child's stdin. A flake can also come from the environment; say what was measured and what was
+  not. The two journey boot tests failed seven times in full runs of hygiene rounds 5 to 7, each
+  at pi-loops' 15 s wait for a new pi's `get_state`, while `uptime` showed a load average of 22 to
+  30 from other work on the machine. A cold `pi --mode rpc` answered `get_state` in 0.9 to 3.9 s at
+  a load average of 21 (measured by hand), and each test passed alone, 5 of 5 on the branch and on
+  main. The failure appears only in full runs; the likely cause is the suite's own parallelism on a
+  loaded machine, which nobody has measured. The product's wait stays. Journey J6 failed under load in #281 and merged as a note that blamed its fixed
   4 s wait. The files of a later failed run showed another cause: the page's Mark all seen moves the
   cursor to the time of the page's latest answer, and the journey clicked before the page had asked
   after the loop's run ended, so the terminal was right to report that run. The journey now waits
@@ -163,8 +169,8 @@ is there.
   path you open with `lstat` for symlinks and FIFOs. Incident: #271 found the class three times.
 - **CI is read only and runs pinned code.** `.github/workflows/ci.yml` has `permissions:
   contents: read`, pins third-party actions by commit and does not keep the checkout's token.
-  Check owed: a check that fails when a workflow has no `permissions:` block or uses an action that
-  a 40-character commit does not pin.
+  Check: `test/workflows.test.ts` fails when a workflow has no top-level `permissions:` block or
+  uses an action that a 40-character commit does not pin.
 
 ## Process
 
