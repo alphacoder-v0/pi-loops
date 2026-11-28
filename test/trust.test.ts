@@ -123,7 +123,10 @@ test("the window asks windowTrusted, never pi's bare answer, before it loads pro
 	// pi-loops.ts has no harness: its source is the thing pinned. `ctx.isProjectTrusted()` alone is
 	// yes for a directory pi never asked about, and that started a cloned repository's MCP command.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	assert.match(source, /loadMcpConfig\(windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\)\)/);
+	// One answer for both of a project's own files that run commands: mcp.toml and hooks.toml.
+	assert.match(source, /const projectTrusted = windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\);/);
+	assert.match(source, /loadMcpConfig\(projectTrusted\);/);
+	assert.match(source, /new HookRunner\(\{[^}]*projectTrust: projectTrusted \|\| UNTRUSTED_PROJECT_HOOKS,/);
 	assert.match(source, /trusted: windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\)/);
 	assert.equal(source.match(/ctx\.isProjectTrusted\(\)/g)?.length, 2, "a new use of pi's bare answer must go through windowTrusted too");
 });

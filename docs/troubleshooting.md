@@ -104,7 +104,7 @@ credential store; endpoints must be https except
 127.0.0.1. Custom notifications without `_meta.pi_dedup_key` are dropped and counted.
 
 **Hooks do not run.** Startup warnings list malformed rules. Project hooks need
-`allow_project_hooks = true`. `agent_*`, `turn_*`, `message_*`, `tool_*` and `compaction` fire in the pi you are talking to.
+`allow_project_hooks = true` and a project that pi trusts (`/trust` and restart pi, or `--approve`). `agent_*`, `turn_*`, `message_*`, `tool_*` and `compaction` fire in the pi you are talking to.
 `run_start` / `run_end` fire only in pi-loops in the background, for loop runs (output in
 `host.log`); a plain job fires neither. Sub-agents fire nothing. See [hooks.md](hooks.md).
 

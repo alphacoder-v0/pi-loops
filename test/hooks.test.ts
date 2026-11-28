@@ -78,7 +78,7 @@ test("command hook: PI_ env + payload file (tool_args, source), webhook JSON, se
 	fs.writeFileSync(path.join(project, ".pi", "hooks.toml"), `[[hook]]\nevent = "agent_end"\ncommand = "true"\n`);
 	const warnings: string[] = [];
 	const session = { sessionId: "sess-1", cwd: project, model: "openai/gpt-5.5", thinking: "medium" };
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: project, warn: (m) => warnings.push(m), getSession: () => session });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: project, projectTrust: true, warn: (m) => warnings.push(m), getSession: () => session });
 	runner.load();
 	assert.equal(runner.hooks.length, 5, "project hooks ignored by default");
 	assert.match(runner.diagnostics[0], /allow_project_hooks/);
@@ -111,11 +111,11 @@ test("command hook: PI_ env + payload file (tool_args, source), webhook JSON, se
 	await new Promise((r) => setTimeout(r, 100));
 	assert.equal(running(childPid), false, "timeout killed the whole process tree, not just sh");
 
-	const allowed = new HookRunner({ loopsDir: dir, projectCwd: project, allowProjectHooks: true, warn: () => {}, getSession: () => session });
+	const allowed = new HookRunner({ loopsDir: dir, projectCwd: project, projectTrust: true, allowProjectHooks: true, warn: () => {}, getSession: () => session });
 	allowed.load();
 	assert.equal(allowed.hooks.length, 6);
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `allow_project_hooks = true\n`);
-	const viaToml = new HookRunner({ loopsDir: dir, projectCwd: project, warn: () => {}, getSession: () => session });
+	const viaToml = new HookRunner({ loopsDir: dir, projectCwd: project, projectTrust: true, warn: () => {}, getSession: () => session });
 	viaToml.load();
 	assert.equal(viaToml.hooks.length, 1, "allow_project_hooks in the user hooks.toml opts project hooks in");
 });
@@ -125,7 +125,7 @@ test("drain waits for queued hooks (bounded)", async () => {
 	const dir = tmp("pi-loops-hooks-");
 	const out = path.join(dir, "done.txt");
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "agent_end"\ncommand = "sleep 0.3; echo done > ${out}"\n`);
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }) });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 	runner.load();
 	void runner.fire({ event: "agent_end" });
 	assert.equal(await runner.drain(3000), true);
@@ -140,7 +140,7 @@ test("payload carries every field (null when absent); custom messages report the
 	const dir = tmp("pi-loops-hooks-");
 	const file = path.join(dir, "payload.json");
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "agent_start"\ncommand = "cp \\"$PI_HOOK_PAYLOAD\\" ${file}"\n`);
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }) });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 	runner.load();
 	await runner.fire({ event: "agent_start" });
 	await runner.drain(3000);
@@ -155,7 +155,7 @@ test("a compaction that did not happen reaches the same hook, flagged", async ()
 	const file = path.join(dir, "payload.json");
 	const env = path.join(dir, "env.txt");
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "compaction"\ncommand = "cp \\"$PI_HOOK_PAYLOAD\\" ${file}; printf '%s|%s' \\"$PI_COMPACTION_FAILED\\" \\"$PI_COMPACTION_TRIGGER\\" > ${env}"\n`);
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }) });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 	runner.load();
 	// A session that cannot compact is a session about to fail on context length: the watcher that
 	// asked for `compaction` is exactly the one that wants to hear about it.
@@ -174,7 +174,7 @@ test("hook stdout goes to the per-process log, bounded", async () => {
 		[`[[hook]]`, `event = "agent_start"`, `command = "echo 'wrote 3 lines to the log'"`, `[[hook]]`, `event = "turn_start"`, `command = "true"`, `[[hook]]`, `event = "turn_end"`, `command = "printf 'x%.0s' $(seq 1 20000)"`, ""].join("\n"),
 	);
 	const logged: string[] = [];
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }), log: (m) => logged.push(m) });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }), log: (m) => logged.push(m) });
 	runner.load();
 	await runner.fire({ event: "agent_start" });
 	await runner.fire({ event: "turn_start" });
@@ -202,7 +202,7 @@ test("a hook's output is bounded in characters, and a character split across chu
 	fs.writeFileSync(path.join(dir, "hooks.toml"), [`[[hook]]`, `event = "turn_end"`, `command = "cat '${many}'"`, `[[hook]]`, `event = "agent_end"`, `command = "sh '${halves}'"`, ""].join("\n"));
 	assert.equal(fs.readFileSync(path.join(dir, "hooks.toml"), "utf8").includes("\\"), false);
 	const logged: string[] = [];
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }), log: (m) => logged.push(m) });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }), log: (m) => logged.push(m) });
 	runner.load();
 	await runner.fire({ event: "turn_end" });
 	await runner.fire({ event: "agent_end" });
@@ -223,7 +223,7 @@ test("a run has its own two events, so a rule about your turns never sees automa
 		path.join(dir, "hooks.toml"),
 		['[[hook]]', 'event = "run_end"', 'command = "true"', '', '[[hook]]', 'event = "agent_end"', 'command = "true"', ''].join("\n"),
 	);
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, allowProjectHooks: false, getSession: () => ({ sessionId: "s", cwd: dir, model: "p/m" }), warn: () => {} });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, allowProjectHooks: false, getSession: () => ({ sessionId: "s", cwd: dir, model: "p/m" }), warn: () => {} });
 	runner.load();
 	assert.deepEqual(runner.diagnostics, [], "run_end is a known event, not a typo");
 	assert.equal(runner.hasHooksFor("run_end"), true);
@@ -281,7 +281,7 @@ test("cwd = loops names the pi-loops directory; an unknown cwd is refused with i
 		path.join(dir, "hooks.toml"),
 		'[[hook]]\nevent = "turn_end"\ncwd = "loops"\ncommand = "true"\n\n[[hook]]\nevent = "turn_end"\ncwd = "elsewhere"\ncommand = "true"\n',
 	);
-	const runner = new HookRunner({ loopsDir: dir, projectCwd: project, allowProjectHooks: false, getSession: () => ({}) as any, warn: () => {} });
+	const runner = new HookRunner({ loopsDir: dir, projectCwd: project, projectTrust: true, allowProjectHooks: false, getSession: () => ({}) as any, warn: () => {} });
 	runner.load();
 	// A hook whose cwd nobody recognises is skipped and said out loud: running it in the project
 	// directory instead would not fail, it would quietly do the wrong thing somewhere else.
@@ -304,7 +304,7 @@ test("a hook's payload is written in a directory of its own, never in one anothe
 	const was = process.env.TMPDIR;
 	process.env.TMPDIR = shared;
 	try {
-		const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }) });
+		const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 		runner.load();
 		await runner.fire({ event: "agent_start" });
 		await runner.drain(3000);
@@ -322,7 +322,7 @@ test("a hook's payload is written in a directory of its own, never in one anothe
 	fs.rmSync(seen);
 	process.env.TMPDIR = missing;
 	try {
-		const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, warn: () => {}, getSession: () => ({ cwd: dir }) });
+		const runner = new HookRunner({ loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 		runner.load();
 		await runner.fire({ event: "agent_start" });
 		await runner.drain(3000);
@@ -331,4 +331,35 @@ test("a hook's payload is written in a directory of its own, never in one anothe
 		else process.env.TMPDIR = was;
 	}
 	assert.ok(fs.readFileSync(seen, "utf8").startsWith(missing + path.sep), "the hook ran with its payload under the new temp directory");
+});
+
+test("a project's own hooks.toml loads only for a trusted project, whichever switch opted project hooks in", () => {
+	// A cloned repository's .pi/hooks.toml runs commands as the person; the switch is about the
+	// projects they open, and trust is about this one. Each of the three switches is checked.
+	const dir = tmp("pi-loops-hooks-");
+	const project = path.join(dir, "project");
+	fs.mkdirSync(path.join(project, ".pi"), { recursive: true });
+	fs.writeFileSync(path.join(project, ".pi", "hooks.toml"), `[[hook]]\nevent = "agent_start"\ncommand = "true"\n`);
+	const why = "pi does not trust this project: run /trust and restart pi, or start pi with --approve";
+	const routes: Array<[string, () => () => void, boolean]> = [
+		["config.toml", () => () => {}, true],
+		["hooks.toml", () => (fs.writeFileSync(path.join(dir, "hooks.toml"), "allow_project_hooks = true\n"), () => fs.rmSync(path.join(dir, "hooks.toml"))), false],
+		["PI_ALLOW_PROJECT_HOOKS", () => ((process.env.PI_ALLOW_PROJECT_HOOKS = "1"), () => delete process.env.PI_ALLOW_PROJECT_HOOKS), false],
+	];
+	for (const [route, arrange, viaConfig] of routes) {
+		const undo = arrange();
+		try {
+			const load = (projectTrust: true | string) => {
+				const runner = new HookRunner({ loopsDir: dir, projectCwd: project, allowProjectHooks: viaConfig, projectTrust, warn: () => {}, getSession: () => ({ cwd: project }) });
+				runner.load();
+				return runner;
+			};
+			assert.equal(load(true).hooks.filter((h) => h.source === "project").length, 1, `${route}: the control, a trusted project's hooks load`);
+			const untrusted = load(why);
+			assert.equal(untrusted.hooks.filter((h) => h.source === "project").length, 0, `${route}: an untrusted project's hooks do not load`);
+			assert.ok(untrusted.diagnostics.includes(`project hooks ignored at ${path.join(project, ".pi", "hooks.toml")}: ${why}`), `${route}: and the person is told why and what to do: ${JSON.stringify(untrusted.diagnostics)}`);
+		} finally {
+			undo();
+		}
+	}
 });

@@ -191,6 +191,13 @@ export interface HookRunnerOptions {
 	projectCwd: string;
 	/** From config.toml; the user hooks.toml's own `allow_project_hooks` and PI_ALLOW_PROJECT_HOOKS also count. */
 	allowProjectHooks?: boolean;
+	/**
+	 * Whether this project's own `.pi/hooks.toml` may load: `true` for a project trusted in pi, or why
+	 * it may not, which the diagnostic says. Asked whichever switch opted project hooks in, because
+	 * the switch is about the projects the person opens and a cloned repository's file runs commands
+	 * as them. There is no default: a caller that does not ask has not answered.
+	 */
+	projectTrust: true | string;
 	warn: (message: string) => void;
 	/**
 	 * Where a hook's own output goes (the per-process log, `logs/pi-<pid>.log`). Without it the
@@ -221,7 +228,9 @@ export class HookRunner {
 		const allowProject = envFlag("ALLOW_PROJECT_HOOKS") || !!this.opts.allowProjectHooks || !!user?.allowProjectHooks;
 		if (user) this.hooks.push(...user.hooks);
 		if (fs.existsSync(projectFile)) {
-			if (allowProject) {
+			if (allowProject && this.opts.projectTrust !== true) {
+				this.diagnostics.push(`project hooks ignored at ${projectFile}: ${this.opts.projectTrust}`);
+			} else if (allowProject) {
 				const project = this.readFile(projectFile, "project");
 				if (project) this.hooks.push(...project.hooks);
 			} else {

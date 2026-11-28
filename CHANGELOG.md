@@ -5,6 +5,14 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **A project's own `.pi/hooks.toml` now needs pi's trust in a window too**, as it did in the
+  background and as `.pi/mcp.toml` always did. If you turned project hooks on and a project's hooks
+  stop, a window with a UI warns `project hooks ignored at …: pi does not trust this project`. For a project
+  whose only pi file is `.pi/hooks.toml`, pi does not ask about trust: run `/trust` and restart pi,
+  or start pi with `--approve`.
+
 ### Security
 
 - **A project's `.pi/mcp.toml` can no longer name an entry of pi's credential store as its bearer
@@ -28,6 +36,12 @@ All notable changes to pi-loops are documented here. The format follows
   summaries and tool arguments) would land in it. Each hook run now writes its payload in a
   directory of its own that only you can open, and removes it afterwards. `$PI_HOOK_PAYLOAD` still
   names the file.
+
+- **A project you did not trust no longer runs its hooks in a window.** With project hooks
+  turned on (`allow_project_hooks`, in either file, or `PI_ALLOW_PROJECT_HOOKS=1`), a window loaded
+  a project's `.pi/hooks.toml` without asking whether pi trusts the project, so a cloned repository
+  could run commands as you on open. The window now asks the same question as for `.pi/mcp.toml`,
+  for each of the three switches.
 
 ### Fixed
 
