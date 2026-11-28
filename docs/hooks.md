@@ -67,7 +67,12 @@ Authorization = "Bearer your-token"
   A timeout or Ctrl-C kills the whole process tree. Failures warn (or are ignored per rule) and never
   fail a turn.
 - A malformed rule is skipped with a diagnostic; the rest of the file still loads. Project hooks
-  (`<project>/.pi/hooks.toml`) are ignored unless allowed.
+  (`<project>/.pi/hooks.toml`) load only when they are allowed (any of the three switches) and pi
+  trusts the project, by the same rule as a project's `.pi/mcp.toml`. A cloned repository's file
+  runs commands as you, so the switch alone is not enough. For a project whose only pi file is
+  `.pi/hooks.toml`, pi does not ask: save trust with `/trust` and restart pi, or start pi with
+  `--approve`. A window with a UI warns `project hooks ignored at …: pi does not trust
+  this project`.
   Without a UI (`pi -p`) hook failures go to stderr.
 
 ## Exactly when hooks fire
@@ -104,6 +109,6 @@ Authorization = "Bearer your-token"
   one. pi-loops drains for up to 3 seconds when it exits. Failures go to pi-loops log,
   `~/.pi/agent/loops/host.log`.
 
-- Project hooks in the background additionally need the job's cwd to be a directory you trusted in pi
-  (that exact directory, not an ancestor): a job's cwd can be chosen by a model, and nobody is
+- Project hooks in the background need the job's cwd to be a directory you trusted in pi
+  (that exact directory, not an ancestor), as they need trust in a window: a job's cwd can be chosen by a model, and nobody is
   there to answer a trust prompt.
