@@ -45,6 +45,12 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- **`pi-loops upgrade` asks npm for an npm install's newest release.** It read the release tags from
+  GitHub whatever the install was, with no time limit, so on a machine that reaches npm and not
+  GitHub it waited and then failed while `pi update --extensions` worked. An npm install now asks npm
+  (`npm view`), as `pi update` does; a git install, and any install on Windows, asks its repository
+  as before. The lookup waits at
+  most 20 seconds, and then says it could not reach npm or the repository.
 - **A stdio MCP server that closes its input no longer ends pi.** A write to a server whose input had
   closed, while it still ran or just as it exited, was an unhandled `EPIPE` error, which ends the
   process: the editor, and every loop, rule and connection in it. Now the connection is closed and
