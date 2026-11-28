@@ -119,7 +119,7 @@ const CLI_USAGE = [
 	"    Open the page on this project's newest conversation, with a one-use link that signs a browser in.",
 	"",
 	"pi-loops upgrade [--check]",
-	"    Install the newest release from the repository this copy came from.",
+	"    Install the newest release from where this copy came from (npm, or its git repository).",
 	"",
 	"pi-loops install-launcher [--dir <dir>]",
 	"    Put a `pi-loops` launcher on your PATH.",
@@ -854,6 +854,69 @@ export function configuredNpmSource(packageDir: string, packageName: string): st
 	return undefined;
 }
 
+/** How long `upgrade` waits for npm or git to say what the newest release is. */
+export const RELEASE_LOOKUP_TIMEOUT_MS = 20_000;
+
+/** Where to ask for the newest release, and how to read the answer as a `vN.N.N` tag. */
+export interface ReleaseLookup {
+	/** What a person reads the answer came from: `npm`, or the repository's URL. */
+	from: string;
+	command: string;
+	args: string[];
+	/** The directory to run in: an npm install's own, so npm reads the config `pi install` uses there. */
+	cwd?: string;
+	parse(stdout: string): string | undefined;
+	/** Asked instead when `command` is not on PATH: pi may run another package manager (`npmCommand`). */
+	fallback?: ReleaseLookup;
+}
+
+/**
+ * The newest release is asked of the place this copy came from. An npm install asks npm, as
+ * `pi update --extensions` does: such a copy never needed GitHub to install, and a machine that
+ * reaches npm and not GitHub must still upgrade. A git install or a checkout asks its repository.
+ */
+export function releaseLookup(packageDir: string, packageName: string, repositoryUrl: string | undefined, platform: NodeJS.Platform = process.platform): ReleaseLookup | undefined {
+	const git: ReleaseLookup | undefined = repositoryUrl ? { from: repositoryUrl, command: "git", args: ["ls-remote", "--tags", "--refs", repositoryUrl], parse: newestReleaseTag } : undefined;
+	// On Windows `npm` is `npm.cmd`, which Node runs only through a shell, and a shell that cannot find
+	// it exits 1 in the person's language rather than failing to start. Windows asks the repository,
+	// as every route did before.
+	const root = packageName && platform !== "win32" ? npmInstallRoot(packageDir, packageName) : undefined;
+	if (root) {
+		return {
+			from: "npm",
+			command: "npm",
+			// `--json`, as pi asks: the answer is a JSON string whether or not the person's npm config says `json`.
+			args: ["view", packageName, "version", "--json"],
+			cwd: root,
+			fallback: git,
+			parse: (stdout) => {
+				let version: unknown;
+				try {
+					version = JSON.parse(stdout);
+				} catch {
+					return undefined; // not npm's answer
+				}
+				const tag = typeof version === "string" ? `v${version}` : "";
+				return semver(tag) ? tag : undefined;
+			},
+		};
+	}
+	return git;
+}
+
+type LookupRun = (command: string, args: string[], opts: { encoding: "utf8"; timeout: number; cwd?: string }) => { status: number | null; stdout?: string | null; stderr?: string | null; error?: NodeJS.ErrnoException };
+
+/** Runs a lookup with a time limit: the newest release's tag, or what a person reads instead. */
+export function readLatest(lookup: ReleaseLookup, run: LookupRun = spawnSync as unknown as LookupRun): { tag: string } | { error: string } {
+	const r = run(lookup.command, lookup.args, { encoding: "utf8", timeout: RELEASE_LOOKUP_TIMEOUT_MS, cwd: lookup.cwd });
+	// `pi update --extensions` moves an npm install that is not pinned; it keeps a git install on its ref.
+	if (r.error?.code === "ETIMEDOUT") return { error: `could not reach ${lookup.from} within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again${lookup.from === "npm" ? ", or run pi update --extensions" : ""}` };
+	if (r.error?.code === "ENOENT") return lookup.fallback ? readLatest(lookup.fallback, run) : { error: `could not read the newest release from ${lookup.from}: ${lookup.command} is not on PATH` };
+	if (r.status !== 0) return { error: `could not read the newest release from ${lookup.from}: ${(r.stderr || "").trim() || r.error?.message || `${lookup.command} exited ${r.status}`}` };
+	const tag = lookup.parse(r.stdout ?? "");
+	return tag ? { tag } : { error: `no release at ${lookup.from}` };
+}
+
 /** What to tell someone whose copy is a checkout: there is nothing for `pi install` to do. */
 function checkoutUpgradeHint(): string {
 	return `git pull in ${packageRoot()}, then restart pi`;
@@ -866,20 +929,17 @@ function checkoutUpgradeHint(): string {
  */
 async function upgrade(checkOnly: boolean, out: (line: string) => void): Promise<number> {
 	const { name, repositoryUrl: repo } = manifest();
-	if (!repo) {
+	const lookup = releaseLookup(packageRoot(), name ?? "", repo);
+	if (!lookup) {
 		out("cannot tell where this copy came from (no package.json next to it)");
 		return 1;
 	}
-	const ls = spawnSync("git", ["ls-remote", "--tags", "--refs", repo], { encoding: "utf8" });
-	if (ls.status !== 0) {
-		out(`could not read tags from ${repo}: ${(ls.stderr || "").trim() || `git exited ${ls.status}`}`);
+	const found = readLatest(lookup);
+	if ("error" in found) {
+		out(found.error);
 		return 1;
 	}
-	const latest = newestReleaseTag(ls.stdout ?? "");
-	if (!latest) {
-		out(`no release tags at ${repo}`);
-		return 1;
-	}
+	const latest = found.tag;
 	out(`installed: v${PI_LOOPS_VERSION}    latest: ${latest}`);
 	if (!isNewerVersion(latest, `v${PI_LOOPS_VERSION}`)) {
 		out("already up to date");
