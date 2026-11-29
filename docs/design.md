@@ -103,7 +103,9 @@ machine. Everything here follows from that, and each one has a price.
    per-rider gates missed (the requests watcher, the doorbell). Each job and rule keeps the on or off it had, so an archive, a downgrade and the lists see them
    as they were. The pause ends by itself (owner decision of 2026-11-29, which reverses the one of
    2026-11-26, under which only a person ended it): the file is removed once two checks find nothing.
-   The checks: a fresh `presence/` entry of a live pid (pi-loops 0.22 still runs here), and
+   The checks: a `presence/` entry of a live pid that is fresh, or of a live pi however old the
+   entry is (pi-loops 0.22 still runs here; a pi stopped with Ctrl-Z writes no heartbeat, and checks
+   its rules again when it goes on), and
    `host-service.json` naming a live older pi-loops in the background, which the first window of this
    version asks to make way. The start that converted, every command that would say the pause
    (`pi-loops status`, `start`, `export`, `import`, `/cron run`, `/triggers run`, a window's start, a pi
@@ -119,7 +121,8 @@ machine. Everything here follows from that, and each one has a price.
    and the third carried its marks into archives, downgrades and answers. The cost: a 0.24.2 terminal
    that was not restarted is not seen, so the pause ends beside it and a loop can run twice there; and
    a 0.22 window whose heartbeat is more than 90 seconds old at the moment a person's command looks
-   (a laptop that just woke) is not seen then. Before, the cost was one command for every person who
+   (a laptop that just woke) is seen only while its process shows as `pi`: where the command line
+   cannot be read, it is not seen then. Before, the cost was one command for every person who
    upgraded, and a pause that stayed until that command.
 
    The cost: loops pause while pi-loops cannot start, whereas they previously ran in an interactive pi.
@@ -754,28 +757,39 @@ machine. Everything here follows from that, and each one has a price.
     2026-11-29). `pi update --extensions` and `pi-loops upgrade` replace the package in place and
     run no pi-loops code, so the process in memory would run the old version until someone restarted
     it. Every 30 seconds it reads the version of the directory it was loaded from (the `newer-copy`
-    rider, src/handover.ts). A higher version whose files have not changed for two looks is started
+    rider, src/handover.ts). It follows that copy only where an installer put it: under a
+    `node_modules` directory, with no `.git` entry (`followsCopy`). Both named routes install there.
+    A higher version whose files have not changed for two looks is started
     as a successor, and the old process keeps running. The successor does everything a start does
     before its claim, and only then asks the old process to make way, with the `upgrade` request a
     newer window sends; the old process lets a turn in the page finish and leaves, and the successor
     claims. The start is the proof that the copy is complete: a successor that cannot start (files
-    missing, a syntax error, a pi too old for it, a hang of 60 seconds) asks nothing, so the old
+    missing, a syntax error, a pi too old for it, a hang of 60 seconds, after which it is stopped,
+    and ended with SIGKILL 10 seconds later so that it does not block every later hand-over) asks nothing, so the old
     process stays, says why in `host.log`, in `pi-loops status`, on the Background view and to every
-    window, and tries again after 5 minutes, 30 minutes, then every 6 hours, in memory only. With
+    window, and tries again after 5 minutes, 30 minutes, then every 6 hours, in memory only. A
+    successor that the old process is stopping for being late cannot make it leave: until that
+    successor has ended, the old process refuses a request to make way (`refusesLeave`), and still
+    obeys a person's `pi-loops stop` or `restart`. With
     runs or page turns in flight it waits for them, 30 minutes at most. Under `pi-loops start
     --foreground` the successor only says that it is ready (exit 75), the old process leaves with the
     same status, and the waiting command starts the copy again, so the process stays the service
     manager's. `pi-loops upgrade` asks for the hand-over at once (the `handover` op), with no wait for
     quiet files, runs or the backoff, and says the result; a background from before this op is asked
-    to make way as a newer window asks it. Only a higher version counts; a checkout is a copy like
-    any other. A hand-over writes no `stopped` or `started` mark and keeps the old process's
+    to make way as a newer window asks it. Only a higher version counts. A checkout and a git
+    install are not followed (security review of 2026-11-29): `git checkout` of a branch with a
+    higher version, a contributor's for example, would run that branch unattended with the person's
+    environment, where before it ran only when a person started a pi or a pi-loops. For such a copy
+    the process writes one line in `host.log` for each newer version, that a restart runs it, and
+    starts nothing, whoever asks; `pi-loops upgrade` then ends with its `still runs … or run pi-loops
+    restart` line. A hand-over writes no `stopped` or `started` mark and keeps the old process's
     environment. The new background says once, to every window, that it runs the new version, and a
     window of this version or later that runs an older pi-loops than the background says so once.
     The cost: a pi that is open keeps the pi-loops it loaded until it is restarted, beside a newer
     background; a crash of the new version after its claim leaves no background until a pi or
     `pi-loops` runs, as any crash does; the move to the release that has this still needs one
-    restart, since the background that runs then has no such rider; and a checkout whose version is
-    raised by hand is taken over by whatever its tree holds.
+    restart, since the background that runs then has no such rider; and a checkout or a git install
+    still needs `pi-loops restart`, or a new pi, after each update.
 
 ## Where the browser front end came from
 

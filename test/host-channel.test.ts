@@ -9,7 +9,7 @@ import * as net from "node:net";
 import { once } from "node:events";
 import { execFile } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { ALREADY_LEAVING, API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, HOST_SOCKET, type HostRequest, type HostSnapshot, askHost, channelNeedsRebind, healHostChannel, hostSocketPath, recentRun, renderHostSnapshot, keepNotice, noticesToShow, parseRingNote, ringHost, serveHostChannel, stopRun, type Notice } from "../src/host-control-channel.ts";
+import { ALREADY_LEAVING, NOT_LEAVING, API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, HOST_SOCKET, type HostRequest, type HostSnapshot, askHost, channelNeedsRebind, healHostChannel, hostSocketPath, recentRun, renderHostSnapshot, keepNotice, noticesToShow, parseRingNote, ringHost, serveHostChannel, stopRun, type Notice } from "../src/host-control-channel.ts";
 
 const snapshot = (): HostSnapshot => ({
 	pid: 4242,
@@ -106,6 +106,33 @@ test("a stop says why, one without a reason is a plain stop, and only the first 
 	assert.deepEqual(cut.answers, [{ ok: true }, { ok: true, note: ALREADY_LEAVING }, { ok: true, note: ALREADY_LEAVING }, { ok: true, note: ALREADY_LEAVING }]);
 	assert.deepEqual((await ask([{ op: "stop", reason: "restart" }, { op: "stop" }])).stops, ["restart", "stop"]);
 	assert.deepEqual((await ask([{ op: "stop" }, { op: "stop" }])).stops, ["stop"], "a plain stop that is already leaving is not asked twice");
+});
+
+test("[handover] a process that refuses to leave answers not leaving and is not stopped; one that leaves is told before its answer goes out", async () => {
+	const dir = tmp("pi-loops-chan-stays-");
+	const seen: string[] = [];
+	let stays = true;
+	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: (reason) => void seen.push(`stop:${reason}`), leaves: (reason) => (seen.push(`leaves:${reason}`), !stays) });
+	try {
+		await new Promise((r) => setTimeout(r, 60));
+		assert.deepEqual(await askHost(dir, { op: "upgrade" }), { ok: true, note: NOT_LEAVING });
+		assert.equal(NOT_LEAVING, "not leaving");
+		await new Promise((r) => setTimeout(r, 120));
+		assert.deepEqual(seen, ["leaves:upgrade"], "it was asked, and nothing stopped it");
+		// A refusal is no leave: the next request is the first one again.
+		stays = false;
+		seen.length = 0;
+		assert.deepEqual(await askHost(dir, { op: "upgrade" }), { ok: true });
+		// `stop` runs 50 ms after the request, so that the answer goes out first. The process is told at the
+		// request: a timer of its own that fires in those 50 ms finds that it is leaving.
+		assert.equal(seen[0], "leaves:upgrade", "told by the time the request is answered");
+		await new Promise((r) => setTimeout(r, 120));
+		assert.deepEqual(seen, ["leaves:upgrade", "stop:upgrade"]);
+		assert.deepEqual(await askHost(dir, { op: "upgrade" }), { ok: true, note: ALREADY_LEAVING });
+		assert.equal(seen.length, 2, "a process that is leaving is not asked again");
+	} finally {
+		server.close();
+	}
 });
 
 test("[handover] handover is answered from its handler, and a process without one answers unknown op", async () => {

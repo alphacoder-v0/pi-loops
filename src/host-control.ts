@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { procStart } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
-import { askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
+import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import { readUiPrefs } from "./ui-prefs.ts";
@@ -233,21 +233,25 @@ export function readHostService(dir: string): HostServiceRecord | undefined {
 	}
 }
 
-function commandMatches(pid: number, entry: string): boolean {
-	const isOurs = (argv: string[]) => argv.includes(entry);
+/** Whether `word` is one of the arguments of the process `pid`, its name included; undefined when its command line cannot be read. */
+export function commandHas(pid: number, word: string): boolean | undefined {
 	try {
-		return isOurs(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"));
+		return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(word);
 	} catch {
 		/* no /proc (macOS): ask ps */
 	}
 	try {
 		// ps joins argv with spaces, so an install path with a space in it cannot be split back out:
-		// look for the entry as a whole word of the line instead.
+		// look for the word as a whole word of the line instead.
 		const command = ` ${execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()} `;
-		return command.includes(` ${entry} `);
+		return command.includes(` ${word} `);
 	} catch {
-		return true; // liveness is all we can check
+		return undefined; // gone since the caller looked, or this system shows no command line
 	}
+}
+
+function commandMatches(pid: number, entry: string): boolean {
+	return commandHas(pid, entry) ?? true; // liveness is all we can check
 }
 
 export function hostServiceAlive(rec: HostServiceRecord): boolean {
@@ -662,12 +666,15 @@ export interface MakeWayOptions {
  * Ask the older process that `old` names to make way for this one, and wait until it has left.
  * True when no live process holds the record afterwards. This process is recorded as the one that
  * asked first, which holds older clients back from starting their own in the gap (`upgradedBy`).
- * The old process may first let a turn in the page finish. One whose control socket is gone, so
+ * The old process may first let a turn in the page finish. One that refuses the request
+ * (`NOT_LEAVING`) is not waited for. One whose control socket is gone, so
  * that the request can never arrive, is stopped with a signal (`upgradeNeedsSignal`).
  */
 export async function makeWay(dir: string, old: HostServiceRecord, opts: MakeWayOptions): Promise<boolean> {
 	recordUpgrader(dir, { pid: process.pid, version: opts.myVersion, procStart: procStart(process.pid) });
 	const upgradeAnswered = await askHost(dir, { op: "upgrade" });
+	// Refused: the old process stays, so there is no leave to wait for.
+	if (upgradeAnswered?.ok && upgradeAnswered.note === NOT_LEAVING) return false;
 	// A quitting window asks and goes. The claim above holds older windows back; the next window,
 	// or the next `pi-loops`, starts this version once the old process has left.
 	if (opts.wait === false) return false;

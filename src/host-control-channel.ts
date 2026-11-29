@@ -314,7 +314,7 @@ export type StopReason = "stop" | "restart" | "upgrade";
 
 /**
  * What `handover` answers. `go`: the copy on disk is newer and was started to take over. `none`: it
- * is not newer, or this process is leaving already. `under way`: a copy started earlier has not
+ * is not newer, this process does not follow its copy (a checkout), or it is leaving already. `under way`: a copy started earlier has not
  * taken over or failed yet.
  */
 export type HandoverAnswer = "go" | "none" | "under way";
@@ -324,9 +324,11 @@ export type HandoverAnswer = "go" | "none" | "under way";
  * again. A plain stop that arrives while a restart or an upgrade waits ends that wait instead.
  */
 export const ALREADY_LEAVING = "already leaving";
+/** What a stop or upgrade is told when the process refuses it and stays (`HostChannelHandlers.leaves`). */
+export const NOT_LEAVING = "not leaving";
 
 export type HostResponse =
-	| { ok: true; note?: typeof ALREADY_LEAVING; handover?: HandoverAnswer; snapshot?: HostSnapshot; aborted?: boolean; stopping?: "run" | "row"; ran?: true | string; url?: string; sessionId?: string; openKey?: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[]; code?: string; addresses?: string[] }
+	| { ok: true; note?: typeof ALREADY_LEAVING | typeof NOT_LEAVING; handover?: HandoverAnswer; snapshot?: HostSnapshot; aborted?: boolean; stopping?: "run" | "row"; ran?: true | string; url?: string; sessionId?: string; openKey?: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[]; code?: string; addresses?: string[] }
 	| { ok: false; error: string };
 /** What the page answers to `page-open`: everything but `ok`, or why not. */
 export type PageOpened = { url: string; sessionId: string; openKey: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[] } | { error: string };
@@ -445,6 +447,13 @@ export interface HostChannelHandlers {
 	 * restart or an upgrade. Every stop or upgrade after the first is answered `ALREADY_LEAVING`.
 	 */
 	stop: (reason: StopReason) => void;
+	/**
+	 * Asked when a stop or an upgrade that `stop` would be called for arrives, before it is answered.
+	 * False: the process stays, `stop` is not called, and the answer is `NOT_LEAVING`. True: it leaves,
+	 * and it knows so from the request on, not only when `stop` runs 50 ms later. Without it, no
+	 * request is refused.
+	 */
+	leaves?: (reason: StopReason) => boolean;
 	/** Look at this process's own copy on disk now, as an installer that has finished asks. Without it, `handover` is an unknown op, as it is to a pi-loops that has no such op. */
 	handover?: () => HandoverAnswer;
 	/** `requestedBy` is the conversation a person asked from; absent from an older window, and then the run is as before. */
@@ -567,6 +576,7 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 					const reason: StopReason = req.op === "upgrade" ? "upgrade" : req.reason === "restart" || req.reason === "upgrade" ? req.reason : "stop";
 					const first = !leaving;
 					if (!first && !(reason === "stop" && leaving !== "stop")) return { ok: true, note: ALREADY_LEAVING };
+					if (handlers.leaves && !handlers.leaves(reason)) return { ok: true, note: NOT_LEAVING };
 					leaving = reason;
 					setTimeout(() => handlers.stop(reason), 50).unref?.();
 					return first ? { ok: true } : { ok: true, note: ALREADY_LEAVING };

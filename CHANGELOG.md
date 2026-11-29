@@ -19,7 +19,7 @@ All notable changes to pi-loops are documented here. The format follows
 
 - **pi-loops in the background restarts itself on a newer version.** Every 30 seconds it reads the
   version of the copy it was loaded from. When that version is higher (after `pi update
-  --extensions`, `pi-loops upgrade` or a `git pull` in a checkout) and its files have not changed
+  --extensions` or `pi-loops upgrade`) and its files have not changed
   for two looks, it starts the new copy, which asks it to make way only once it is ready to take
   over; the old process lets a turn in the browser page finish and leaves. With runs or page turns
   in flight it waits for them, 30 minutes at most, and `pi-loops status` says so. A new copy that
@@ -31,7 +31,9 @@ All notable changes to pi-loops are documented here. The format follows
   runs <new> (it ran <old>): the installed copy changed`, and a pi of this release or later that
   runs an older pi-loops than the background says so once. `pi-loops status` adds
   `(last: <error>)` when pi-loops is not running and crashed in the last hour. A pi that is open
-  keeps the pi-loops it loaded until it is restarted.
+  keeps the pi-loops it loaded until it is restarted. It follows only a copy under `node_modules`
+  with no `.git` entry, where an npm install puts it. For a newer version in a checkout or a git
+  install it writes one line in `host.log`, that `pi-loops restart` runs it, and starts nothing.
 - **`pi-loops upgrade` restarts pi-loops in the background and says the result.** After the
   install it reads the version on disk, asks the background to hand over at once, and waits, for a
   turn in the browser page as `pi-loops restart` does but not for runs. It ends `pi-loops in the

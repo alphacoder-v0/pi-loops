@@ -376,8 +376,9 @@ pi-loops in the background restarted as 0.24.6 (pid 5151)
 - `pi-loops in the background (pid 4242) has not restarted yet; see <loops dir>/host.log` after the
   first line (exit 1): no answer, or no result within about four minutes.
 - `pi-loops in the background (pid 4242) still runs 0.24.5 and did not start 0.24.6; see <loops
-  dir>/host.log, or run pi-loops restart` after the first line (exit 1): it is leaving already, or
-  it was loaded from another copy, which did not change.
+  dir>/host.log, or run pi-loops restart` after the first line (exit 1): it is leaving already, it
+  was loaded from another copy, which did not change, or its copy is a git install, which it does
+  not follow by itself (see [pi-loops in the background](#pi-loops-in-the-background)).
 - `pi install finished, but <package dir> still says 0.24.5: nothing was upgraded` (exit 1), or
   `pi install finished, but the package.json in <package dir> cannot be read: see pi's output above`.
 
@@ -525,7 +526,7 @@ usage and does nothing else.
 
 pi-loops in the background follows its own copy on disk. Every 30 seconds it reads the version in
 the `package.json` of the directory it was loaded from. When that version is higher (an update by
-`pi update --extensions`, `pi-loops upgrade` or a `git pull` in a checkout) and the files have not
+`pi update --extensions` or `pi-loops upgrade`) and the files have not
 changed for two looks, it starts the new copy and keeps running. The new process does everything a
 start does up to its claim, then asks the old one to make way, as a newer pi window does; the old
 one lets a turn in the browser page finish and leaves, and the new one takes over. The hand-over
@@ -535,8 +536,17 @@ most, and `pi-loops status` prints, after the version line, `  pi-loops 0.24.6 i
 over when the run or turn in flight ends, at 14:35 at the latest`. Only a higher version counts; the
 same version with other files, or a lower one, is left alone (`pi-loops restart` loads it).
 
+It follows only a copy that an installer put there: the directory is under a `node_modules`
+directory and has no `.git` entry. That is where `pi install npm:…` and `pi update --extensions`
+put the package. A checkout and a git install are not followed, because a `git checkout` of any
+branch changes them, and that branch would then run with nobody at the keyboard. For a higher
+version in such a copy, the process starts nothing and writes one line in `host.log`, once for each
+version: `pi-loops 0.24.6 is on disk, but this process (0.24.5) starts a newer copy by itself only
+from an install under node_modules, and its copy is a checkout or a git install; pi-loops restart
+runs 0.24.6`. `pi-loops restart`, or a pi window that runs the newer version, loads it.
+
 When the new copy does not start (files missing, a syntax error, a pi too old for it, or not ready
-within 60 seconds), the old process keeps running, and says so in `host.log`, in `pi-loops status`
+within 60 seconds, after which it is stopped, and ended 10 seconds later if it has not left), the old process keeps running, and says so in `host.log`, in `pi-loops status`
 (`  ! pi-loops 0.24.6 is installed but did not start (<why>); 0.24.5 keeps running; next try
 14:05`), on the Background view, and once to every open pi: ``pi-loops 0.24.6 is installed but did
 not start (<why>); pi-loops 0.24.5 keeps running in the background and tries it again at 14:05. See

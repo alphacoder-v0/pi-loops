@@ -9,8 +9,17 @@ pi-loops is paused after the upgrade, so that a pi that still runs an older pi-l
 
 There is nothing to run: close the pi it names, and the pause ends by itself within about a minute.
 `pi-loops resume` (or `/pi-loops resume`, or **Resume pi-loops** on the page) ends it at once, and
-refuses while that pi still runs. It cannot see a 0.24.2 terminal that you did not restart, so close
+refuses while that pi still runs. A pi that is stopped (Ctrl-Z) or hangs still runs for this, as
+long as its process is there. It cannot see a 0.24.2 terminal that you did not restart, so close
 or restart those yourself.
+
+**pi-loops in the background still runs the old version after an update.** It restarts on a newer
+version by itself, within about a minute, only when its copy is under a `node_modules` directory
+and has no `.git` entry, as after `pi install npm:…`, `pi update --extensions` or `pi-loops
+upgrade` of an npm install. A checkout and a git install are not followed: `host.log` then says
+`pi-loops <new> is on disk, but this process (<old>) starts a newer copy by itself only from an
+install under node_modules`, and `pi-loops restart` runs the new version. When the copy is followed
+and the new version did not start, `pi-loops status` says why after a `!`.
 
 Otherwise, `/pi-loops status` shows whether pi-loops is running. If it cannot start, the window
 shows `loops paused: pi-loops could not start`; `/pi-loops status` gives the reason and log path. A job shows

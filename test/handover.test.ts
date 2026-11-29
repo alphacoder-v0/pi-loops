@@ -1,7 +1,7 @@
 /**
  * The background follows its own copy on disk (src/handover.ts): the decision, the look, what a
  * start does about its claim, and every line the hand-over says. The processes themselves are in
- * test/slow/handover-scenes.test.ts.
+ * test/slow/handover-*.test.ts.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import {
 	HANDOVER_EXIT,
 	QUIET_MS,
 	RETRY_MS,
+	SUCCESSOR_KILL_MS,
 	SUCCESSOR_START_MS,
 	UPGRADE_POLL_MS,
 	UPGRADE_SLOW_MS,
@@ -22,7 +23,9 @@ import {
 	clockTime,
 	copyVersion,
 	decideHandover,
+	endingLine,
 	failedLine,
+	followsCopy,
 	foregroundRestarts,
 	handedLine,
 	handoverFailed,
@@ -34,7 +37,9 @@ import {
 	olderBackgroundLine,
 	olderWindowLine,
 	readyLine,
+	refusesLeave,
 	retryAt,
+	stayingLine,
 	stopsLateSuccessor,
 	succeedsPid,
 	successorStep,
@@ -50,7 +55,7 @@ import {
 
 const T0 = Date.parse("2026-11-29T10:00:00Z");
 const look = (version: string, print = "p1"): CopyLook => ({ version, print });
-const facts = (over: Partial<HandoverFacts> = {}): HandoverFacts => ({ running: "0.24.5", look: look("0.24.6"), busy: 0, now: T0, ...over });
+const facts = (over: Partial<HandoverFacts> = {}): HandoverFacts => ({ running: "0.24.5", look: look("0.24.6"), follows: true, busy: 0, now: T0, ...over });
 /** The looks of one process, one after the other: the state each returns goes into the next. */
 function looks(steps: Array<Partial<HandoverFacts>>, start: HandoverState = {}) {
 	let state = start;
@@ -146,6 +151,34 @@ test("[handover] an installer that has finished asks: no wait for quiet files, f
 	assert.deepEqual(decideHandover({}, facts({ asked: true, look: undefined })).action, { kind: "none" });
 });
 
+test("[handover] a newer version in a copy that is not followed is said and never started, whoever asks and however long its files are quiet", () => {
+	const notFollowed = { kind: "not-followed", version: "0.24.6" };
+	assert.deepEqual(decideHandover({}, facts({ follows: false })), { state: {}, action: notFollowed });
+	assert.deepEqual(looks([{ follows: false }, { follows: false, now: T0 + QUIET_MS }, { follows: false, now: T0 + QUIET_MS + DEFER_MAX_MS }]).kinds, ["not-followed", "not-followed", "not-followed"]);
+	assert.deepEqual(decideHandover({}, facts({ follows: false, asked: true })).action, notFollowed, "an installer that asks starts nothing either");
+	assert.deepEqual(decideHandover({}, facts({ follows: false, look: look("0.24.5") })).action, { kind: "none" }, "nothing newer: nothing to say");
+	assert.equal(
+		handoverLine({ kind: "not-followed", version: "0.24.6" }, "0.24.5", 4242),
+		"pi-loops 0.24.6 is on disk, but this process (0.24.5) starts a newer copy by itself only from an install under node_modules, and its copy is a checkout or a git install; pi-loops restart runs 0.24.6",
+	);
+	assert.equal(handoverStatus({ kind: "not-followed", version: "0.24.6" }, "0.24.5"), undefined, "nothing waits and nothing failed");
+});
+
+test("[handover] a copy is followed only where an installer put it: under a node_modules directory, with no .git entry", () => {
+	const root = tmp("pi-loops-follows-");
+	const installed = path.join(root, "lib", "node_modules", "@alphacoder-v0", "pi-loops");
+	const checkout = path.join(root, "code", "pi-loops");
+	for (const dir of [installed, checkout]) fs.mkdirSync(dir, { recursive: true });
+	assert.equal(followsCopy(installed), true, "an npm install");
+	assert.equal(followsCopy(checkout), false, "not under node_modules: a checkout, or a git install");
+	// `git checkout` of any branch changes such a copy, and nobody asked for that branch to run unattended.
+	fs.mkdirSync(path.join(installed, ".git"));
+	assert.equal(followsCopy(installed), false, "a clone under node_modules");
+	fs.rmdirSync(path.join(installed, ".git"));
+	fs.writeFileSync(path.join(installed, ".git"), "gitdir: /elsewhere\n");
+	assert.equal(followsCopy(installed), false, "a work tree under node_modules: its .git is a file");
+});
+
 /** A copy as an install leaves it: package.json and a few files under src/. */
 function copyOnDisk(version: unknown = "0.24.6"): string {
 	const dir = tmp("pi-loops-copy-");
@@ -229,7 +262,7 @@ test("[handover] a start that finds the record held leaves, unless it was starte
 
 test("[handover] PI_LOOPS_SUCCEEDS is a pid or nothing", () => {
 	assert.equal(succeedsPid("4242"), 4242);
-	for (const not of [undefined, "", "0", "-3", "1.5", "abc", "12abc"]) assert.equal(succeedsPid(not), undefined, String(not));
+	for (const not of [undefined, "", "0", "-3", "1.5", "abc", "12abc", "0x1F", "1e3", " 7 ", "+7", "007"]) assert.equal(succeedsPid(not), undefined, String(not));
 });
 
 test("[handover] a copy that is not ready in time is stopped, but never once the old process is leaving", () => {
@@ -239,6 +272,18 @@ test("[handover] a copy that is not ready in time is stopped, but never once the
 	// that asked waits for it. Stopped then, nothing would run once the old process has left.
 	assert.equal(stopsLateSuccessor({ leaving: true, ended: false }), false);
 	assert.equal(stopsLateSuccessor({ leaving: true, ended: true }), false);
+});
+
+test("[handover] a copy that is being stopped for being late cannot make the old process leave, whichever comes first", () => {
+	// Its time is over first: it is stopped, and the request to make way that it had already sent is refused.
+	assert.equal(stopsLateSuccessor({ leaving: false, ended: false }), true);
+	assert.equal(refusesLeave({ reason: "upgrade", successorTimedOut: true }), true, "the old process would leave, the copy would end, and nothing would run");
+	// Its request first: the old process is leaving from then on, and does not stop the copy.
+	assert.equal(refusesLeave({ reason: "upgrade", successorTimedOut: false }), false);
+	assert.equal(stopsLateSuccessor({ leaving: true, ended: false }), false);
+	// A person's stop or restart is that person's decision, whatever the copy does.
+	for (const reason of ["stop", "restart"] as const) for (const successorTimedOut of [true, false]) assert.equal(refusesLeave({ reason, successorTimedOut }), false, `${reason}, ${successorTimedOut}`);
+	assert.equal(stayingLine(4243), "asked to make way while the newer copy (pid 4243) is being stopped for not being ready in time; staying, so that pi-loops keeps running in the background");
 });
 
 test("[handover] pi-loops start --foreground starts its child again on exit 75, unless the child left at once", () => {
@@ -285,6 +330,8 @@ test("[handover] every line the old process writes, in full", () => {
 	assert.equal(handoverLine({ kind: "retry-later", version: "0.24.6", at: T0, why: "exit 1" }, "0.24.5", 4242, at), undefined, "said once, when it failed");
 	assert.equal(failedLine("0.24.6", "0.24.5", "exit 78", "14:05"), "pi-loops 0.24.6 is installed but did not start (exit 78); pi-loops 0.24.5 keeps running in the background and tries it again at 14:05. See host.log; `pi-loops upgrade` or `pi update --extensions` installs it again");
 	assert.equal(leavingForLine("0.24.6"), "pi-loops 0.24.6 is ready; leaving so that pi-loops start --foreground starts it");
+	assert.equal(endingLine(5151), "the newer copy (pid 5151) did not end within 10 s of being stopped; ending it with SIGKILL");
+	assert.equal(SUCCESSOR_KILL_MS, 10_000);
 	// The time of day in these lines, local.
 	const noon = new Date(2026, 10, 29, 9, 5).getTime();
 	assert.equal(clockTime(noon), "09:05");

@@ -2,7 +2,7 @@
 // (src/handover.ts and its wiring in src/host.ts, src/host-control.ts, src/cli.ts and the lists
 // that print it). Each one is killed by the test its command names, the cheapest that sees it: the
 // pure decision in test/handover.test.ts, a module's own test, a scene with real processes in
-// test/slow/handover-scenes.test.ts, and for the rider's wiring test/downstream/handover.sh, the
+// test/slow/handover-*.test.ts, and for the rider's wiring test/downstream/handover.sh, the
 // one check that waits for the tick. Run them with `node scripts/mutate.mjs handover`; the format
 // is in scripts/mutate.mjs.
 const H = "src/handover.ts";
@@ -10,6 +10,9 @@ const HOST = "src/host.ts";
 const CONTROL = "src/host-control.ts";
 const CHANNEL = "src/host-control-channel.ts";
 const SCENES = "test/slow/handover-scenes.test.ts";
+const FAILED = "test/slow/handover-failed-scenes.test.ts";
+const LATE = "test/slow/handover-late-scenes.test.ts";
+const START = "test/slow/handover-start-scenes.test.ts";
 /** A test file, or the tests of it that a regular expression on their names picks. */
 const tests = (file, pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", ...(pattern ? [`--test-name-pattern=${pattern}`] : []), file],
@@ -17,10 +20,12 @@ const tests = (file, pattern) => ({
 });
 const unit = tests("test/handover.test.ts");
 const ensure = tests("test/host-ensure.test.ts");
-const takesOver = tests(SCENES, "takes over.*Node loads by itself");
-const doesNotLoad = tests(SCENES, "does not load");
-const foreground = tests(SCENES, "under pi-loops start --foreground");
-const hangs = tests(SCENES, "hangs before it is ready");
+const takesOver = tests(SCENES, "a newer version on disk takes over");
+const checkout = tests(SCENES, "in a checkout is not followed");
+const doesNotLoad = tests(FAILED, "does not load");
+const foreground = tests(START, "under pi-loops start --foreground");
+const hangs = tests(LATE, "hangs before it is ready");
+const asksLate = tests(LATE, "asks to take over after it was stopped");
 const lastCrash = tests("test/cli.test.ts", "why pi-loops last went away");
 /** The check sets its own loops directory and needs the background on, so the two variables every command gets are taken out. */
 const byItsTick = { argv: ["env", "-u", "PI_LOOPS_HOST", "-u", "PI_LOOPS_DIR", "sh", "test/downstream/handover.sh"], files: ["test/downstream/handover.sh"] };
@@ -28,7 +33,8 @@ const byItsTick = { argv: ["env", "-u", "PI_LOOPS_HOST", "-u", "PI_LOOPS_DIR", "
 const RULE1 = "if (!look || compareVersions(look.version, facts.running) <= 0)";
 const BUSY = "if (facts.busy > 0 && now < latest) return";
 const PRINT = "lines.push(`${rel}\\t${st.size}\\t${st.mtimeMs}`);";
-const LATE = "return !input.leaving && !input.ended;";
+const NOT_LATE = "return !input.leaving && !input.ended;";
+const REFUSES = 'return input.reason === "upgrade" && input.successorTimedOut;';
 
 export default [
 	{ id: "01", title: "rule 1: the same version triggers (<= 0 -> < 0)", file: H, find: RULE1, replace: RULE1.replace("<= 0", "< 0"), commands: [unit] },
@@ -171,7 +177,7 @@ export default [
 		file: HOST,
 		find: "\tif (claimed) {\n\t\ttry {\n\t\t\tpage?.close();",
 		replace: "\tif (true) {\n\t\ttry {\n\t\t\tpage?.close();",
-		commands: [tests(SCENES, "stopped before it has taken over")],
+		commands: [tests(START, "stopped before it has taken over")],
 	},
 	{ id: "21", title: "the background checks no floor of pi", file: HOST, find: "if (tooOld) throw new Error(tooOld);\n", replace: "", commands: [doesNotLoad] },
 	{
@@ -278,14 +284,14 @@ export default [
 		file: HOST,
 		find: "\tif (claimed) {\n\t\ttry {\n\t\t\trecordCrash(",
 		replace: "\tif (true) {\n\t\ttry {\n\t\t\trecordCrash(",
-		commands: [tests(SCENES, "throws before it has taken over")],
+		commands: [tests(START, "throws before it has taken over")],
 	},
 	{
 		id: "39a",
 		title: "a successor that hangs is never stopped",
 		file: HOST,
-		find: '\t\t\tprocess.kill(pid, "SIGTERM");\n\t\t} catch (err: any) {\n\t\t\tif (err?.code !== "ESRCH") log(`could not stop pid ${pid}',
-		replace: '\t\t} catch (err: any) {\n\t\t\tif (err?.code !== "ESRCH") log(`could not stop pid ${pid}',
+		find: '\t\tsignal("SIGTERM");\n',
+		replace: "",
 		commands: [hangs],
 	},
 	{
@@ -296,8 +302,42 @@ export default [
 		replace: "",
 		commands: [hangs],
 	},
-	{ id: "40", title: "a late successor is stopped also when the old process is leaving", file: H, find: LATE, replace: "return !input.ended;", commands: [unit] },
-	{ id: "41", title: "a successor that has ended is signalled", file: H, find: LATE, replace: "return !input.leaving;", commands: [unit] },
+	{ id: "40", title: "a late successor is stopped also when the old process is leaving", file: H, find: NOT_LATE, replace: "return !input.ended;", commands: [unit] },
+	{ id: "41", title: "a successor that has ended is signalled", file: H, find: NOT_LATE, replace: "return !input.leaving;", commands: [unit] },
+	{ id: "46a", title: "a successor stopped for being late makes the old process leave", file: H, find: REFUSES, replace: "return false;", commands: [unit] },
+	{ id: "46b", title: "a person's stop is refused while a late successor is being stopped", file: H, find: REFUSES, replace: "return input.successorTimedOut;", commands: [unit] },
+	{
+		id: "46c",
+		title: "the control channel does not ask the process whether it leaves",
+		file: CHANNEL,
+		find: "\t\t\t\t\tif (handlers.leaves && !handlers.leaves(reason)) return { ok: true, note: NOT_LEAVING };\n",
+		replace: "",
+		commands: [tests("test/host-channel.test.ts", "refuses to leave answers not leaving")],
+	},
+	{
+		id: "46d",
+		title: "the old process refuses no request to make way",
+		file: HOST,
+		find: "\t\tif (successor && refusesLeave({ reason, successorTimedOut: successor.timedOut })) {\n",
+		replace: "\t\tif (false) {\n",
+		commands: [asksLate],
+	},
+	{
+		id: "46e",
+		title: "makeWay waits for a process that refused to leave",
+		file: CONTROL,
+		find: "\tif (upgradeAnswered?.ok && upgradeAnswered.note === NOT_LEAVING) return false;\n",
+		replace: "",
+		commands: [tests("test/host-control.test.ts", "refuses to leave")],
+	},
+	{
+		id: "39c",
+		title: "a successor that ignores the stop is never ended",
+		file: HOST,
+		find: '\t\t\tsignal("SIGKILL");\n',
+		replace: "",
+		commands: [hangs],
+	},
 	{
 		id: "42",
 		title: "pi-loops status never says the last crash",
@@ -313,5 +353,45 @@ export default [
 		find: "return age >= 0 && age < CRASH_SAID_MS ? log.lastError : undefined;",
 		replace: "return log.lastError;",
 		commands: [lastCrash],
+	},
+	{
+		id: "44a",
+		title: "a newer version in a copy that is not followed is started",
+		file: H,
+		find: '\tif (!facts.follows) return { state: {}, action: { kind: "not-followed", version } };\n',
+		replace: "",
+		commands: [unit],
+	},
+	{
+		id: "44b",
+		title: "a copy that is not under node_modules is followed",
+		file: H,
+		find: '\tif (!path.resolve(packageDir).split(path.sep).includes("node_modules")) return false;\n',
+		replace: "",
+		commands: [unit],
+	},
+	{
+		id: "44c",
+		title: "a copy with a .git entry is followed",
+		file: H,
+		find: '\t\tfs.lstatSync(path.join(packageDir, ".git"));\n\t\treturn false;',
+		replace: '\t\tfs.lstatSync(path.join(packageDir, ".git"));\n\t\treturn true;',
+		commands: [unit],
+	},
+	{
+		id: "44d",
+		title: "the background follows every copy",
+		file: HOST,
+		find: "follows: followsCopy(PACKAGE_DIR),",
+		replace: "follows: true,",
+		commands: [checkout],
+	},
+	{
+		id: "45",
+		title: "PI_LOOPS_SUCCEEDS is read as any number",
+		file: H,
+		find: "return value !== undefined && /^[1-9]\\d*$/.test(value) ? Number(value) : undefined;",
+		replace: "return value && Number(value) > 0 ? Number(value) : undefined;",
+		commands: [unit],
 	},
 ];

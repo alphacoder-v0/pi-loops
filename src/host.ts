@@ -53,7 +53,7 @@ import { PI_LOOPS_VERSION } from "./version.ts";
 import { readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { lastChecks } from "./check-run.ts";
 import { holdRider } from "./upgrade-hold.ts";
-import { HANDOVER_EXIT, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, failedLine, handedLine, handoverFailed, handoverLine, handoverStatus, leavingForLine, lookAtCopy, notLeftLine, readyLine, retryAt, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
+import { HANDOVER_EXIT, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverFailed, handoverLine, handoverStatus, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
 import { piTooOld } from "./pi-floor.ts";
 
 // The oldest pi this code runs with, as the extension checks it before it loads (src/extension-entry.ts).
@@ -619,12 +619,13 @@ function logSince(from: number): string {
 /**
  * One look at the copy this process was loaded from, on every tick, and at once when an installer
  * that has finished asks (`asked`). A newer version is started as a successor, and this process
- * keeps running: it leaves only when that successor asks it to (the `stop` handler below).
+ * keeps running: it leaves only when that successor asks it to (the `leaves` and `stop` handlers below). A newer
+ * version in a copy that is not followed (a checkout) is said once, and nothing is started.
  */
 function considerHandover(now: number, asked: boolean): HandoverAnswer {
 	if (stopping || leaving) return "none";
 	if (successor) return "under way";
-	const step = decideHandover(handover, { running: PI_LOOPS_VERSION, look: lookAtCopy(PACKAGE_DIR, piDir()), busy: host.runs.all().length + pool.views().filter((c) => c.busy).length, now, asked });
+	const step = decideHandover(handover, { running: PI_LOOPS_VERSION, look: lookAtCopy(PACKAGE_DIR, piDir()), follows: followsCopy(PACKAGE_DIR), busy: host.runs.all().length + pool.views().filter((c) => c.busy).length, now, asked });
 	handover = step.state;
 	handoverAction = step.action;
 	const line = handoverLine(step.action, PI_LOOPS_VERSION, process.pid);
@@ -656,15 +657,26 @@ function startSuccessor(version: string, now: number): void {
 		handoverDidNotStart(version, previewRedacted(String(err?.message ?? err), 200), now);
 		return;
 	}
+	const signal = (name: "SIGTERM" | "SIGKILL") => {
+		try {
+			process.kill(pid, name);
+		} catch (err: any) {
+			if (err?.code !== "ESRCH") log(`could not stop pid ${pid}: ${err?.message ?? err}`);
+		}
+	};
 	const started = { version, pid, logFrom, timedOut: false, timer: setTimeout(() => {
 		if (!stopsLateSuccessor({ leaving: stopping || leaving, ended: successor !== started })) return;
 		// It has neither asked nor ended: it hangs somewhere before its claim. It is stopped, and this process stays.
 		started.timedOut = true;
-		try {
-			process.kill(pid, "SIGTERM");
-		} catch (err: any) {
-			if (err?.code !== "ESRCH") log(`could not stop pid ${pid}: ${err?.message ?? err}`);
-		}
+		signal("SIGTERM");
+		// A copy whose event loop is held up runs no handler for that signal. While it lives, every later
+		// hand-over is "under way": it is ended, and its end is recorded as every other one (`successorEnded`).
+		started.timer = setTimeout(() => {
+			if (successor !== started) return;
+			log(endingLine(pid));
+			signal("SIGKILL");
+		}, SUCCESSOR_KILL_MS);
+		started.timer.unref();
 	}, SUCCESSOR_START_MS) };
 	started.timer.unref();
 	successor = started;
@@ -971,14 +983,22 @@ const channelHandlers: HostChannelHandlers = {
 		const match = host.runs.all().find((r) => r.check && (r.runId === traceId || r.runId.startsWith(traceId)));
 		return match ? host.runs.stop(match.runId) : false;
 	},
+	leaves: (reason) => {
+		if (successor && refusesLeave({ reason, successorTimedOut: successor.timedOut })) {
+			log(stayingLine(successor.pid));
+			return false;
+		}
+		// From here on this process starts no successor, and does not stop the one it started for being
+		// slow (`startSuccessor`). Set at the request, not in `stop` 50 ms later: the successor's time to
+		// get ready may be over in between.
+		leaving = true;
+		return true;
+	},
 	// Called once, or twice when a plain stop cuts a restart's or an upgrade's wait short: that
 	// `stop` leaves at once, and the wait's own leave later finds the shutdown under way. A restart
 	// or an upgrade first lets a turn in the page finish, up to PAGE_TURN_WAIT_MS; a signal still
 	// leaves at once.
 	stop: (reason) => {
-		// From here on this process starts no successor, and does not stop the one it started for being
-		// slow (`startSuccessor`).
-		leaving = true;
 		log(reason === "upgrade" ? "a newer pi-loops asked this process to make way; leaving" : reason === "restart" ? "asked to restart; leaving" : "asked to stop; leaving");
 		if (!stopWaitsForPage(reason)) return leave(0);
 		waitForPageTurns({ busy: () => pool.views().filter((c) => c.busy).length, log })

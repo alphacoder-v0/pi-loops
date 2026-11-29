@@ -292,6 +292,29 @@ test("[handover] makeWay asks the older process to leave and says whether it has
 	}
 });
 
+test("[handover] makeWay does not wait for an older process that refuses to leave", async () => {
+	const dir = tmp("pi-loops-host-");
+	const ready = path.join(dir, "standin-ready");
+	// An older process that answers that it stays: it is stopping the copy it started for being late.
+	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", () => { c.end(JSON.stringify({ ok: true, note: "not leaving" }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, "src/host.ts"], { stdio: "ignore" });
+	const gone = new Promise((r) => old.once("exit", r));
+	try {
+		for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await new Promise((r) => setTimeout(r, 50));
+		await standInStarted(old.pid!);
+		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" };
+		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
+		let told = 0;
+		const began = Date.now();
+		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 3_000, leaveNoticeMs: 0, onLeaveWait: () => told++ }), false, "it is still there");
+		assert.ok(Date.now() - began < 3_000, "no leave is coming, so none is waited for");
+		assert.equal(told, 0, "and nobody is told of a wait for a turn in the page");
+		assert.equal(pidAlive(old.pid!), true, "it was not signalled");
+	} finally {
+		old.kill();
+		await gone;
+	}
+});
+
 test("[handover] spawnHost tells the caller how the started process ended", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-host-");
 	const pkg = tmp("pi-loops-host-");

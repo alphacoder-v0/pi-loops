@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { tmp } from "./tmp.ts";
 import { HOLD_ENDED, HOLD_FILE, HOLD_FIRST, type HoldWatch, holdGapMs, holdLine, holdLineForNoUi, holdRider, holdSaid, holdUpgrade, olderBackground, olderPids, olderRunningLine, olderStillRunning, resumeUpgrade, upgradeHeld, watchHold } from "../src/upgrade-hold.ts";
 import { procStart } from "../src/lease.ts";
@@ -56,10 +57,49 @@ test("[upgrade-hold] a stale, future, dead, leasing, foreign, torn, oversized or
 	fs.writeFileSync(path.join(dir, "presence", "big.json"), JSON.stringify({ pid: 4242, host: os.hostname(), heartbeatAt: new Date(NOW).toISOString(), cwd: "x".repeat(20_000) }));
 	assert.equal(spawnSync("mkfifo", [path.join(dir, "presence", "fifo.json")]).status, 0, "mkfifo");
 	fs.symlinkSync("/dev/zero", path.join(dir, "presence", "zero-link.json"));
-	assert.deepEqual(olderStillRunning(dir, NOW, () => true), []);
+	// The pids are alive and are not pi: another program got the number of a pi that went away.
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), []);
 	presence(dir, "dead.json");
-	assert.deepEqual(olderStillRunning(dir, NOW, () => false), [], "a pid that is gone");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true), [], "a pid that is gone");
 	assert.deepEqual(olderStillRunning(tmp(), NOW, () => true), [], "no presence directory");
+});
+
+test("[upgrade-hold] a live pi is pi-loops 0.22 running here however old its heartbeat is: the heartbeat's age drops only an entry whose pid is not a pi now", () => {
+	const dir = tmp();
+	// Stopped with Ctrl-Z ten minutes ago, or its event loop held up: it writes no heartbeat, and checks its rules again when it goes on.
+	presence(dir, "old.json", { heartbeatAt: new Date(NOW - 10 * 60_000).toISOString() });
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true), [4242], "a live pi");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), [], "the pid is another program's now");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => undefined), [], "a command line that cannot be read: the heartbeat's age decides, as it did");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true), [], "a pid that is gone");
+	presence(dir, "old.json");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), [4242], "a fresh heartbeat counts, whatever the command line says");
+});
+
+test("[upgrade-hold] a pi that is stopped (Ctrl-Z) holds the pause through every look, with a heartbeat ten minutes old", { skip: process.platform === "win32" }, async () => {
+	// A process that names itself as pi does (`process.title`), then stopped as a shell stops a job.
+	const pi = spawn(process.execPath, ["-e", 'process.title = "pi"; console.log("ready"); setInterval(() => {}, 1000);'], { stdio: ["ignore", "pipe", "ignore"] });
+	try {
+		await once(pi.stdout!, "data");
+		process.kill(pi.pid!, "SIGSTOP");
+		const dir = tmp();
+		const now = Date.now();
+		holdUpgrade(dir, now);
+		presence(dir, "stopped.json", { pid: pi.pid, heartbeatAt: new Date(now - 10 * 60_000).toISOString() });
+		assert.deepEqual(olderStillRunning(dir, now), [pi.pid]);
+		assert.equal(holdSaid(dir, now), holdLine([pi.pid!]), "one look of a command a person runs");
+		const TICK = DEFAULT_TICK_MS;
+		let watch: HoldWatch = {};
+		for (const at of [now, now + TICK, now + 2 * TICK]) watch = watchHold(dir, watch, at, holdGapMs(TICK)).watch;
+		assert.equal(upgradeHeld(dir), true, "three ticks");
+		// It is closed: the pause ends as before.
+		pi.kill("SIGKILL");
+		await once(pi, "exit");
+		assert.equal(holdSaid(dir, now + 3 * TICK), undefined);
+		assert.equal(upgradeHeld(dir), false);
+	} finally {
+		pi.kill("SIGKILL");
+	}
 });
 
 test("[upgrade-hold] resume refuses while an older pi-loops in the background still runs here, by host-service.json; a newer one, a dead one or a recycled pid is not it", () => {
@@ -74,6 +114,11 @@ test("[upgrade-hold] resume refuses while an older pi-loops in the background st
 	assert.equal(olderBackground(dir, () => true), undefined, "a newer one");
 	service({});
 	assert.equal(olderBackground(dir, () => false), undefined, "a dead one");
+	// A start time that cannot be read now (a `ps` that failed) is unknown, not another process.
+	service({ procStart: "recorded" });
+	assert.equal(olderBackground(dir, () => true, () => undefined), process.pid, "a start time that cannot be read");
+	assert.equal(olderBackground(dir, () => true, () => "recorded"), process.pid);
+	assert.equal(olderBackground(dir, () => true, () => "another"), undefined, "another start time: a recycled pid");
 	service({ procStart: "another start" });
 	assert.equal(olderBackground(dir, () => true), undefined, "a recycled pid");
 	assert.deepEqual(resumeUpgrade(dir, NOW, () => true), { resumed: true, held: true });

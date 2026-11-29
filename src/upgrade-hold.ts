@@ -12,8 +12,9 @@
  * it only on the second clear look in a row (`watchHold`): a laptop that just woke can show a 0.22
  * heartbeat as stale for a moment, and a tick runs in that moment on every wake.
  *
- * An older pi-loops that runs here. pi-loops 0.22: its `presence/` entry is fresh, names a live pid on
- * this machine and has no `leases` field; a window of 0.22 checks its project's rules itself, so this
+ * An older pi-loops that runs here. pi-loops 0.22: its `presence/` entry names a live pid on this
+ * machine and has no `leases` field, and it is fresh or that process is a pi (`olderStillRunning`);
+ * a window of 0.22 checks its project's rules itself, so this
  * version's checks beside it would run each rule twice. An older pi-loops in the background:
  * `host-service.json` names a live process of a lower version; 0.24.2 in the background checks every
  * rule that is on until the first window of this version replaces it.
@@ -21,7 +22,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { readHostService } from "./host-control.ts";
+import { commandHas, readHostService } from "./host-control.ts";
 import { procStart } from "./lease.ts";
 import { pidAlive, writeFileAtomic } from "./lock.ts";
 import { compareVersions } from "./pi-floor.ts";
@@ -183,17 +184,28 @@ export function olderRunningLine(pids: readonly number[]): string {
 }
 
 /** The pid of an older pi-loops in the background of `dir`, by `host-service.json`: a live process, the one the record names (its start time), of a lower version. */
-export function olderBackground(dir: string, alive: (pid: number) => boolean = pidAlive): number | undefined {
+export function olderBackground(dir: string, alive: (pid: number) => boolean = pidAlive, startTime: (pid: number) => string | undefined = procStart): number | undefined {
 	const rec = readHostService(dir);
 	if (!rec || !Number.isInteger(rec.pid) || rec.pid <= 0 || typeof rec.version !== "string") return undefined;
 	if (compareVersions(rec.version, PI_LOOPS_VERSION) >= 0 || !alive(rec.pid)) return undefined;
-	// A recycled pid is not that process: the record's start time must match when it has one.
-	if (rec.procStart !== undefined && procStart(rec.pid) !== rec.procStart) return undefined;
+	// A recycled pid is not that process: the record's start time must match when it has one. A start
+	// time that cannot be read now is unknown, not another process, as `hostServiceAlive` takes it.
+	const started = rec.procStart === undefined ? undefined : startTime(rec.pid);
+	if (started !== undefined && started !== rec.procStart) return undefined;
 	return rec.pid;
 }
 
-/** The pids of pi-loops 0.22 that run in `dir` now, on this machine, by the presence entries 0.22.8 writes every 30 s. */
-export function olderStillRunning(dir: string, now: number, alive: (pid: number) => boolean = pidAlive): number[] {
+/** Whether the process `pid` is a pi, by the name pi gives its process; undefined when its command line cannot be read. */
+const runsPi = (pid: number): boolean | undefined => commandHas(pid, "pi");
+
+/**
+ * The pids of pi-loops 0.22 that run in `dir` now, on this machine, by the presence entries 0.22.8
+ * writes every 30 s. A live pi counts however old its heartbeat is: one that is stopped (Ctrl-Z), or
+ * whose event loop is held up, writes none, and checks its rules again when it goes on. The
+ * heartbeat's age only drops an entry whose pid is not known to be a pi now: another process got
+ * the number.
+ */
+export function olderStillRunning(dir: string, now: number, alive: (pid: number) => boolean = pidAlive, isPi: (pid: number) => boolean | undefined = runsPi): number[] {
 	const root = path.join(dir, "presence");
 	let names: string[];
 	try { names = fs.readdirSync(root); }
@@ -211,8 +223,10 @@ export function olderStillRunning(dir: string, now: number, alive: (pid: number)
 		if (!raw || typeof raw !== "object") continue;
 		const e = raw as Record<string, unknown>;
 		if (e.leases !== undefined || !Number.isInteger(e.pid) || (e.pid as number) <= 0 || e.host !== os.hostname() || typeof e.heartbeatAt !== "string") continue;
-		if (!(Math.abs(now - Date.parse(e.heartbeatAt)) <= PRESENCE_STALE_MS) || !alive(e.pid as number)) continue;
-		pids.add(e.pid as number);
+		const pid = e.pid as number;
+		if (!alive(pid)) continue;
+		if (!(Math.abs(now - Date.parse(e.heartbeatAt)) <= PRESENCE_STALE_MS) && !isPi(pid)) continue;
+		pids.add(pid);
 	}
 	return [...pids].sort((a, b) => a - b);
 }

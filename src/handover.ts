@@ -4,10 +4,13 @@
  * version until someone restarted it.
  *
  * The old process looks at the directory it was loaded from (`lookAtCopy`) and decides
- * (`decideHandover`). On "go" it starts that copy as a successor and keeps running. The successor
+ * (`decideHandover`). It follows only a copy that an installer put there (`followsCopy`); of a newer
+ * version in a checkout it says once that a restart runs it. On "go" it starts that copy as a
+ * successor and keeps running. The successor
  * does everything a start does before its claim, and only then asks the old process to make way
  * (`successorStep`), with the request a newer window sends. A successor that cannot start asks
- * nothing, so the old process stays, says why, and tries again later (`RETRY_MS`). Under `pi-loops
+ * nothing, so the old process stays, says why, and tries again later (`RETRY_MS`). One that is
+ * stopped for being late and asks all the same is refused (`refusesLeave`). Under `pi-loops
  * start --foreground` the successor only reports that it is ready (`HANDOVER_EXIT`), and the waiting
  * command starts the copy again, so the process stays the service manager's.
  *
@@ -21,7 +24,7 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { HandoverAnswer } from "./host-control-channel.ts";
+import type { HandoverAnswer, StopReason } from "./host-control-channel.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { plural } from "./plural.ts";
 import { previewRedacted } from "./redact.ts";
@@ -86,6 +89,22 @@ export function lookAtCopy(packageDir: string, piDir?: string): CopyLook | undef
 	return { version, print: createHash("sha256").update(lines.join("\n")).digest("hex") };
 }
 
+/**
+ * Whether the background starts a newer version of the copy in `packageDir` by itself: only where an
+ * installer put the copy, under a `node_modules` directory and with no `.git` entry. `git checkout`
+ * of any branch changes a checkout or a git install, and that branch's code would then run
+ * unattended, with the person's environment, when nobody started a pi or a pi-loops.
+ */
+export function followsCopy(packageDir: string): boolean {
+	if (!path.resolve(packageDir).split(path.sep).includes("node_modules")) return false;
+	try {
+		fs.lstatSync(path.join(packageDir, ".git"));
+		return false;
+	} catch (err: any) {
+		return err?.code === "ENOENT"; // no `.git`; when that cannot be told, the copy is not followed
+	}
+}
+
 /** What the background remembers between looks. Passed in and returned; kept in memory only. */
 export interface HandoverState {
 	/** The print last seen, and since when it has been the same. */
@@ -98,6 +117,8 @@ export interface HandoverFacts {
 	/** The version this process runs. */
 	readonly running: string;
 	readonly look: CopyLook | undefined;
+	/** The copy is one this process follows (`followsCopy`). */
+	readonly follows: boolean;
 	/** Runs in flight plus conversations of the page in a turn. */
 	readonly busy: number;
 	readonly now: number;
@@ -107,6 +128,8 @@ export interface HandoverFacts {
 
 export type HandoverAction =
 	| { readonly kind: "none" }
+	/** A newer version is on disk in a copy that is not followed: a restart runs it, and nothing is started. */
+	| { readonly kind: "not-followed"; readonly version: string }
 	| { readonly kind: "settling"; readonly version: string }
 	| { readonly kind: "retry-later"; readonly version: string; readonly at: number; readonly why: string }
 	| { readonly kind: "waiting"; readonly version: string; readonly busy: number; readonly latest: number }
@@ -120,6 +143,8 @@ export const DEFER_MAX_MS = 30 * 60_000;
 export const RETRY_MS = [5 * 60_000, 30 * 60_000, 6 * 60 * 60_000] as const;
 /** How long a successor has to ask, or to say that it is ready, before the old process stops it. */
 export const SUCCESSOR_START_MS = 60_000;
+/** How long a successor that was stopped for being late has to end, before the old process ends it with SIGKILL. */
+export const SUCCESSOR_KILL_MS = 10_000;
 /** EX_TEMPFAIL: "the copy on disk is ready; start it again". */
 export const HANDOVER_EXIT = 75;
 /** A child of `pi-loops start --foreground` that leaves with `HANDOVER_EXIT` sooner than this is not started again. */
@@ -133,12 +158,14 @@ export function retryAt(failed: NonNullable<HandoverState["failed"]>): number {
 /**
  * Pure. What the background does about the copy it was loaded from, and what it remembers. Only a
  * higher version counts: the same version with other files, a lower one and one that cannot be read
- * are left alone, whoever asks.
+ * are left alone, whoever asks. A higher version in a copy that is not followed is said and never
+ * started, whoever asks.
  */
 export function decideHandover(state: HandoverState, facts: HandoverFacts): { state: HandoverState; action: HandoverAction } {
 	const { look, now } = facts;
 	if (!look || compareVersions(look.version, facts.running) <= 0) return { state: state.failed ? { failed: state.failed } : {}, action: { kind: "none" } };
 	const version = look.version;
+	if (!facts.follows) return { state: {}, action: { kind: "not-followed", version } };
 	const seen = state.seen?.print === look.print ? state.seen : { print: look.print, since: now };
 	const failed = state.failed?.version === version ? state.failed : undefined;
 	const next: HandoverState = failed ? { seen, failed } : { seen };
@@ -157,10 +184,9 @@ export function handoverFailed(state: HandoverState, version: string, why: strin
 	return { ...state, failed: { version, at: now, times, why } };
 }
 
-/** `PI_LOOPS_SUCCEEDS` as a pid, or undefined for anything that is not one. */
+/** `PI_LOOPS_SUCCEEDS` as a pid, or undefined for anything that is not one written in decimal digits. */
 export function succeedsPid(value: string | undefined): number | undefined {
-	const pid = Number(value);
-	return value && Number.isInteger(pid) && pid > 0 ? pid : undefined;
+	return value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : undefined;
 }
 
 /**
@@ -195,6 +221,16 @@ export function stopsLateSuccessor(input: { readonly leaving: boolean; readonly 
 	return !input.leaving && !input.ended;
 }
 
+/**
+ * Pure. Whether the old process refuses a request to leave. It refuses a request to make way while
+ * the copy it started is being stopped for being late (`successorTimedOut`): that copy sent the
+ * request just before the stop reached it, and it ends. Nothing would run once the old process has
+ * left. A person's stop or restart is never refused.
+ */
+export function refusesLeave(input: { readonly reason: StopReason; readonly successorTimedOut: boolean }): boolean {
+	return input.reason === "upgrade" && input.successorTimedOut;
+}
+
 /** Pure. Whether `pi-loops start --foreground` starts its child again: it left with `HANDOVER_EXIT`, and not at once. */
 export function foregroundRestarts(code: number | null, livedMs: number): boolean {
 	return code === HANDOVER_EXIT && livedMs >= FOREGROUND_MIN_MS;
@@ -214,6 +250,7 @@ function inFlightEnds(busy: number): string {
 
 /** What the old process writes in `host.log` for an action, or nothing; `at` puts a time in words. */
 export function handoverLine(action: HandoverAction, running: string, pid: number, at: (ms: number) => string = clockTime): string | undefined {
+	if (action.kind === "not-followed") return `pi-loops ${action.version} is on disk, but this process (${running}) starts a newer copy by itself only from an install under node_modules, and its copy is a checkout or a git install; pi-loops restart runs ${action.version}`;
 	if (action.kind === "settling") return `pi-loops ${action.version} is being installed over this copy (${running}); waiting until its files stop changing`;
 	if (action.kind === "waiting") return `pi-loops ${action.version} is installed; this process (${running}) hands over when ${inFlightEnds(action.busy)}, at ${at(action.latest)} at the latest`;
 	if (action.kind === "go") return `pi-loops ${action.version} is installed; starting it to take over from this process (${running}, pid ${pid})`;
@@ -255,6 +292,16 @@ export function successorWhy(end: { readonly code: number | null; readonly signa
 /** The old process, in `host.log` and to every window: the newer version did not start, this one stays, and when it tries again. */
 export function failedLine(version: string, running: string, why: string, next: string): string {
 	return `pi-loops ${version} is installed but did not start (${why}); pi-loops ${running} keeps running in the background and tries it again at ${next}. See host.log; \`pi-loops upgrade\` or \`pi update --extensions\` installs it again`;
+}
+
+/** The old process, when the copy it stopped for being late has not ended after `SUCCESSOR_KILL_MS`. */
+export function endingLine(pid: number): string {
+	return `the newer copy (pid ${pid}) did not end within ${SUCCESSOR_KILL_MS / 1000} s of being stopped; ending it with SIGKILL`;
+}
+
+/** The old process, when it refuses a request to make way (`refusesLeave`). */
+export function stayingLine(pid: number): string {
+	return `asked to make way while the newer copy (pid ${pid}) is being stopped for not being ready in time; staying, so that pi-loops keeps running in the background`;
 }
 
 /** The old process under `pi-loops start --foreground`, when its successor said it is ready. */
@@ -303,7 +350,7 @@ export type UpgradeOutcome =
 	| { readonly kind: "did-not-start"; readonly version: string; readonly old: string; readonly why: string }
 	/** A background from before the hand-over made way, and the new version did not start after it. */
 	| { readonly kind: "made-way"; readonly version: string; readonly old: string; readonly why: string }
-	/** The background did not start the new version: it is leaving, or it was loaded from another copy. */
+	/** The background did not start the new version: it is leaving, it was loaded from another copy, or it does not follow its copy (`followsCopy`). */
 	| { readonly kind: "declined"; readonly version: string; readonly old: string; readonly pid: number }
 	/** No answer, or no result within the wait. */
 	| { readonly kind: "not-yet"; readonly version: string; readonly pid: number };
