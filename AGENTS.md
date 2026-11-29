@@ -259,7 +259,7 @@ change:
   find text that is not is INVALID and the
   exit is non-zero: fix the mutant, or take it out of its list in the diff a reviewer reads. The
   tool puts each mutated file back and checks its hash: after each mutant, on Ctrl-C, and when it
-  exits for any other reason, before it removes what a test left. A file it cannot put back is
+  exits for any other reason except SIGKILL, before it removes what a test left. A file it cannot put back is
   named and the exit is 2. It edits the tree it is in,
   so do not run another check on that tree while it runs. A new feature adds its list, each mutant
   with the test that kills it. A list names no file outside the repository.

@@ -27,7 +27,7 @@
 // once is INVALID and the run exits non-zero: a mutant whose code moved is fixed or taken out of
 // its list, in a diff a reviewer reads, and never waived by the run. The mutated file is put back,
 // and checked against the hash it had, after each mutant, on Ctrl-C, and when the process exits for
-// any other reason. Each command's PI_LOOPS_DIR is removed after that, and one that cannot be
+// any other reason except SIGKILL, which no process can handle. Each command's PI_LOOPS_DIR is removed after that, and one that cannot be
 // removed is named and stops nothing.
 //
 // Exit status: 0 when every mutant run is RED (or, with --check, every find text is there); 1 when
@@ -121,7 +121,7 @@ function git(gitArgs) {
 }
 
 /** The paths that differ from `base` in the tree, untracked files included. */
-const changedSince = (ref) => new Set([...git(["diff", "--name-only", ref, "--"]), ...git(["ls-files", "--others", "--exclude-standard"])]);
+const changedSince = (ref) => new Set([...git(["diff", "--relative", "--name-only", ref, "--"]), ...git(["ls-files", "--others", "--exclude-standard"])]);
 
 const listFile = (m) => `test/mutants/${m.list}.mjs`;
 
@@ -239,7 +239,7 @@ function killChild() {
 	}
 }
 
-for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129], ["SIGQUIT", 131]]) {
 	process.on(signal, () => {
 		killChild();
 		const file = active && path.relative(ROOT, active.file);
