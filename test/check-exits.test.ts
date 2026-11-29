@@ -81,6 +81,26 @@ test("[test-budget] scripts/test.mjs exits 1 when a test is over its budget and 
 	assert.doesNotMatch(loaded.out, /over the budget/);
 });
 
+test("[test-budget] scripts/test.mjs holds a file and a run to their limits, raises both for a file that over names, and exits 2 on a bad budget file.", async () => {
+	const [file, run, over, missing, misspelt] = await Promise.all([
+		runTests(suite({ fileMs: 1 }), ["long.test.mjs"]),
+		runTests(suite({ runMs: 1 }), ["long.test.mjs"]),
+		runTests(suite({ testMs: 1, fileMs: 1, over: { "long.test.mjs": { ms: 600000, reason: "a test of over" } } }), ["long.test.mjs"]),
+		runTests(suite({ over: { "missing.test.mjs": { ms: 1000, reason: "x" } } }), ["pass.test.mjs"]),
+		runTests(suite({ tetsMs: 1 }), ["pass.test.mjs"]),
+	]);
+	assert.equal(file.code, 1, file.out);
+	assert.match(file.out, /long\.test\.mjs took \d+\.\d s; its limit is 0\.001 s/);
+	assert.equal(run.code, 1, run.out);
+	assert.match(run.out, /the run took \d+\.\d s; its limit is 0\.001 s/);
+	assert.equal(over.code, 0, over.out);
+	assert.doesNotMatch(over.out, /over the budget/);
+	assert.equal(missing.code, 2, missing.out);
+	assert.match(missing.out, /over names missing\.test\.mjs, which is not there/);
+	assert.equal(misspelt.code, 2, misspelt.out);
+	assert.match(misspelt.out, /unknown key "tetsMs"/);
+});
+
 /* ---------------------------------------------------------------- test/downstream/side-by-side.sh */
 
 test("[side-by-side-exit] side_by_side returns non-zero when one check fails, and reports each check's own status.", async () => {

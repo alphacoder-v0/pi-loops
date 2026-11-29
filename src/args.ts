@@ -77,7 +77,8 @@ const VALUE_FLAGS = new Set(["--name", "--cwd", "--model", "--thinking", "--tool
  * instead of a prompt injected into this chat) and `--verify` (a checker reviews its findings), and
  * they are also the two `/cron set` cannot change afterwards. Everything else — `--name --cwd
  * --model --thinking --tools --timeout --catchup|--no-catchup --checker-model` — tunes a job whose
- * shape is already decided, and `--loop` / `--inject` are `--stateful` and its absence said out
+ * shape is already decided (`/cron set` changes only the flags `parseSetArgs` reads; `--cwd` is not
+ * one of them, issue #301), and `--loop` / `--inject` are `--stateful` and its absence said out
  * loud, so listing them here would be four spellings of one choice. `test/args.test.ts` holds that
  * split to the parser.
  */

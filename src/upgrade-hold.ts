@@ -45,7 +45,8 @@ export const HOLD_ENDED = "the pause after the upgrade ended: no older pi-loops 
 /** The line every surface shows while the upgrade's pause holds, with the pids of the older pi-loops it sees. */
 export function holdLine(pids: readonly number[]): string {
 	if (!pids.length) return `${HOLD_FIRST} None is seen here now, so the pause ends by itself within about a minute.`;
-	return `${HOLD_FIRST} An older pi-loops still runs here (pid ${pids.join(", ")}): close that pi, or end it (kill ${pids.join(" ")}). ${ENDS_BY_ITSELF}`;
+	const line = olderRunningLine(pids);
+	return `${HOLD_FIRST} ${line[0]!.toUpperCase()}${line.slice(1)}`;
 }
 
 /** Whether the upgrade's pause holds in `dir`. Only a regular file counts: a read of anything else could wait for ever. */
