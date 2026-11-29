@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { boot, cleanBrowserEnv, commandPath, DEFAULT_REPLY, reapStale, sweep } from "./boot.mjs";
@@ -29,7 +30,7 @@ if (!options.receipt && (options.criterion || options.producedBy)) usage();
 const all = options.ids[0] === "all";
 const selected = all ? journeys : options.ids.map((id) => journeys.find((journey) => journey.id === id));
 if (selected.some((journey) => !journey)) usage();
-const outRoot = path.resolve(process.env.PI_JOURNEY_OUT ?? "/tmp/journey-0240");
+const outRoot = path.resolve(process.env.PI_JOURNEY_OUT ?? path.join(os.tmpdir(), "pi-loops-journey"));
 fs.mkdirSync(outRoot, { recursive: true });
 await reapStale(outRoot);
 const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
