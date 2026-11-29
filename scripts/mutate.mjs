@@ -3,7 +3,7 @@
 // each round.
 //
 //   node scripts/mutate.mjs [<id>...]             run the mutants named, or all of them
-//   node scripts/mutate.mjs --changed <base> ...  only those whose source file or killing test changed since <base>
+//   node scripts/mutate.mjs --changed <base> ...  only those whose source file, killing test or list changed since <base>
 //   node scripts/mutate.mjs --check ...           mutate nothing: say whether each find text is there exactly once
 //
 // An <id> is a mutant's `<list>/<id>`, its bare id, or a list's name. The lists are
@@ -11,18 +11,24 @@
 //
 //   { id, title, file, find, replace, commands: [{ argv, files, env? }] }
 //
-// `file` and `files` are paths from the repository's root. `files` are the test files a command
-// runs: `--changed` reads them. Each command runs from the root with PI_LOOPS_HOST=off and a new
-// PI_LOOPS_DIR, after `env`.
+// `file` and `files` are paths from the repository's root, and a `file` outside the root is refused.
+// `files` are the test files a command runs: `--changed` reads them. Each command runs from the
+// root with PI_LOOPS_HOST=off and a new PI_LOOPS_DIR, after `env`.
+//
+// `--changed` also runs every mutant of a list that changed, so a new mutant runs. It refuses a
+// list that git does not track: `git add` the list, or run it by its name without `--changed`.
 //
 // Rules. Each command runs once on the tree as it is, before any mutant, and must pass: that is its
 // green time. A mutant's commands then run cheapest first, and the first that fails kills the
-// mutant; the others do not run. A command that takes more than three times its green time (2 s at
-// least, so the start of a process under load is not a kill) is stopped, and counts as a fail: a
-// mutant that hangs a test is killed. A find text that is not in its file exactly once is INVALID
-// and the run exits non-zero: a mutant whose code moved is fixed or taken out of its list, in a diff
-// a reviewer reads, and never waived by the run. The mutated file is put back, and checked against
-// the hash it had, after each mutant and on Ctrl-C.
+// mutant; the others do not run. A command that takes more than ten times its green time (10 s at
+// least, so a test that is slow on a loaded machine is not a kill) is stopped, and counts as a
+// fail: a mutant that hangs a test is killed. MUTATE_DEADLINE_FLOOR_MS sets another least time; the
+// tool's own test sets it, a mutation pass does not. A find text that is not in its file exactly
+// once is INVALID and the run exits non-zero: a mutant whose code moved is fixed or taken out of
+// its list, in a diff a reviewer reads, and never waived by the run. The mutated file is put back,
+// and checked against the hash it had, after each mutant, on Ctrl-C, and when the process exits for
+// any other reason. Each command's PI_LOOPS_DIR is removed after that, and one that cannot be
+// removed is named and stops nothing.
 //
 // Exit status: 0 when every mutant run is RED (or, with --check, every find text is there); 1 when
 // one SURVIVED or is INVALID; 2 when the run could not start (a list, an argument, a command that
@@ -36,13 +42,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const LISTS = path.join(ROOT, "test", "mutants");
-const DEADLINE_FACTOR = 3;
-const DEADLINE_FLOOR_MS = 2_000;
 
 const stop = (message) => {
 	console.error(`scripts/mutate.mjs: ${message}`);
 	process.exit(2);
 };
+
+const DEADLINE_FACTOR = 10;
+const DEADLINE_FLOOR_MS = Number(process.env.MUTATE_DEADLINE_FLOOR_MS ?? 10_000);
+if (!(DEADLINE_FLOOR_MS > 0)) stop(`MUTATE_DEADLINE_FLOOR_MS is "${process.env.MUTATE_DEADLINE_FLOOR_MS}"; it is a positive number of milliseconds`);
 
 /* ---------------------------------------------------------------- arguments */
 
@@ -88,6 +96,9 @@ async function readLists() {
 			const at = `${where}, entry ${i + 1}`;
 			const str = (v) => typeof v === "string" && v.length > 0;
 			if (!m || !str(m.id) || !str(m.title) || !str(m.file) || !str(m.find) || typeof m.replace !== "string") stop(`${at}: id, title, file and find are strings that are not empty, and replace is a string`);
+			// A list is code that says which file to write: it writes none outside this tree.
+			const fromRoot = path.relative(ROOT, path.resolve(ROOT, m.file));
+			if (fromRoot.startsWith("..") || path.isAbsolute(fromRoot)) stop(`${at}: the file ${m.file} is not inside the repository`);
 			if (ids.has(m.id)) stop(`${at}: the id ${m.id} is in the list twice`);
 			ids.add(m.id);
 			if (!Array.isArray(m.commands) || m.commands.length === 0) stop(`${at}: commands is a list of one command or more`);
@@ -102,15 +113,17 @@ async function readLists() {
 	return all;
 }
 
-/** The paths that differ from `base` in the tree, untracked files included. */
-function changedSince(ref) {
-	const git = (gitArgs) => {
-		const r = spawnSync("git", gitArgs, { cwd: ROOT, encoding: "utf8" });
-		if (r.status !== 0) stop(`git ${gitArgs.join(" ")}: ${(r.stderr || r.error?.message || "failed").trim()}`);
-		return r.stdout.split("\n").filter(Boolean);
-	};
-	return new Set([...git(["diff", "--name-only", ref, "--"]), ...git(["ls-files", "--others", "--exclude-standard"])]);
+/** The lines of a git command's output, each a path from the root. */
+function git(gitArgs) {
+	const r = spawnSync("git", gitArgs, { cwd: ROOT, encoding: "utf8" });
+	if (r.status !== 0) stop(`git ${gitArgs.join(" ")}: ${(r.stderr || r.error?.message || "failed").trim()}`);
+	return r.stdout.split("\n").filter(Boolean);
 }
+
+/** The paths that differ from `base` in the tree, untracked files included. */
+const changedSince = (ref) => new Set([...git(["diff", "--name-only", ref, "--"]), ...git(["ls-files", "--others", "--exclude-standard"])]);
+
+const listFile = (m) => `test/mutants/${m.list}.mjs`;
 
 const mutants = await readLists();
 let chosen = mutants;
@@ -119,8 +132,12 @@ if (names.length > 0) {
 	chosen = mutants.filter((m) => names.some((n) => m.name === n || m.id === n || m.list === n));
 }
 if (base !== undefined) {
+	// What decides a merge is in the repository (AGENT-LESSONS.md): a pass over what changed runs no list that only this machine has.
+	const tracked = new Set(git(["ls-files", "--", "test/mutants"]));
+	const untracked = [...new Set(chosen.map(listFile))].filter((f) => !tracked.has(f));
+	if (untracked.length) stop(`git does not track ${untracked.join(", ")}: \`git add\` it, or run the list by its name without --changed`);
 	const changed = changedSince(base);
-	chosen = chosen.filter((m) => changed.has(m.file) || m.commands.some((c) => c.files.some((f) => changed.has(f))));
+	chosen = chosen.filter((m) => changed.has(listFile(m)) || changed.has(m.file) || m.commands.some((c) => c.files.some((f) => changed.has(f))));
 }
 if (chosen.length === 0) {
 	console.log("no mutant to run");
@@ -162,21 +179,56 @@ if (check) {
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 /** The file a mutant is in now, with its bytes and hash before the mutant. */
 let active;
-/** The command running now, and its PI_LOOPS_DIR: its process group is stopped on Ctrl-C. */
+/** The command running now: its process group is stopped on Ctrl-C. */
 let child;
-let childDir;
+/** Each PI_LOOPS_DIR made for a command and not removed yet. */
+const dirs = [];
 
-/** Put the active file back and check its hash. Synchronous, so a signal handler can call it. */
+/**
+ * Put the active file back and check its hash; false when the file is not as it was. Synchronous,
+ * and it throws nothing, so a signal handler and the exit handler can call it.
+ */
 function restore() {
-	if (!active) return;
+	if (!active) return true;
 	const { file, bytes, hash } = active;
-	fs.writeFileSync(file, bytes);
-	if (sha(fs.readFileSync(file)) !== hash) {
-		console.error(`scripts/mutate.mjs: ${path.relative(ROOT, file)} was not put back: its hash differs`);
-		process.exit(2);
-	}
 	active = undefined;
+	let why = "its hash differs";
+	try {
+		fs.writeFileSync(file, bytes);
+		if (sha(fs.readFileSync(file)) === hash) return true;
+	} catch (err) {
+		why = String(err?.message ?? err);
+	}
+	console.error(`scripts/mutate.mjs: ${path.relative(ROOT, file)} was not put back: ${why}`);
+	return false;
 }
+
+/**
+ * Remove the directories of the commands that ran, once no mutant is in the tree. A test can leave
+ * what cannot be removed (a read-only directory): that is said, and stops nothing.
+ */
+function sweep() {
+	for (const dir of dirs.splice(0)) {
+		try {
+			fs.rmSync(dir, { recursive: true, force: true });
+		} catch (err) {
+			console.error(`scripts/mutate.mjs: could not remove ${dir}: ${err?.message ?? err}`);
+		}
+	}
+}
+
+/** The file first, then the directories: nothing that fails after the first leaves a mutant in the tree. */
+function putBack() {
+	const back = restore();
+	sweep();
+	return back;
+}
+
+// The last chance: an error thrown in a callback, or an exit while a mutant is in the tree, ends
+// the process past every `finally`.
+process.on("exit", () => {
+	if (!putBack()) process.exit(2);
+});
 
 function killChild() {
 	if (!child) return;
@@ -190,11 +242,10 @@ function killChild() {
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
 	process.on(signal, () => {
 		killChild();
-		if (childDir) fs.rmSync(childDir, { recursive: true, force: true });
 		const file = active && path.relative(ROOT, active.file);
-		restore();
-		console.error(`\nscripts/mutate.mjs: stopped by ${signal}${file ? `; ${file} is put back` : ""}`);
-		process.exit(code);
+		const back = putBack();
+		console.error(`\nscripts/mutate.mjs: stopped by ${signal}${file && back ? `; ${file} is put back` : ""}`);
+		process.exit(back ? code : 2);
 	});
 }
 
@@ -203,7 +254,8 @@ const keyOf = (c) => JSON.stringify([c.argv, c.env ?? {}]);
 
 /** One run of a command, stopped at `deadlineMs`. */
 function run(c, deadlineMs) {
-	const dir = (childDir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-loops-mutate-")));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-loops-mutate-"));
+	dirs.push(dir);
 	const env = { ...process.env, PI_LOOPS_HOST: "off", PI_LOOPS_DIR: dir, ...(c.env ?? {}) };
 	// Run from inside a test, `node --test` would otherwise report to that test's runner, not exit.
 	delete env.NODE_TEST_CONTEXT;
@@ -221,8 +273,6 @@ function run(c, deadlineMs) {
 		const done = (code) => {
 			clearTimeout(timer);
 			child = undefined;
-			childDir = undefined;
-			fs.rmSync(dir, { recursive: true, force: true });
 			resolve({ code, late, ms: Date.now() - started, out });
 		};
 		child.on("error", (err) => {
@@ -257,6 +307,7 @@ const green = new Map();
 for (const m of runnable) for (const c of m.commands) {
 	if (green.has(keyOf(c))) continue;
 	const r = await run(c, undefined);
+	sweep();
 	if (r.code !== 0) stop(`a command fails with no mutant in the tree, so it cannot kill one (exit ${r.code} in ${(r.ms / 1000).toFixed(1)}s): ${show(c)}\n  ${failures(r.out)}`);
 	green.set(keyOf(c), r.ms);
 }
@@ -278,7 +329,7 @@ for (const m of runnable) {
 			if (r.code !== 0) break;
 		}
 	} finally {
-		restore();
+		if (!putBack()) process.exit(2);
 	}
 	const red = outcome.some(({ r }) => r.code !== 0);
 	results[red ? "RED" : "SURVIVED"]++;

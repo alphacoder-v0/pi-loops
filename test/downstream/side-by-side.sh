@@ -41,7 +41,7 @@ side_by_side() {
 			report "$sbs_check" "$sbs_code" "$sbs_secs"
 			sbs_printed=$sbs_next
 		else
-			sleep 0.2
+			sleep 1
 		fi
 	done
 	wait

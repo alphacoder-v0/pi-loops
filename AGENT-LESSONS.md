@@ -97,7 +97,8 @@ is there.
 - **A mutation whose find text no longer exists is a failed gate, not a waiver.** Incident: at the
   0.24.3 release (#284), most earlier mutation sets were invalid because the code had moved, and
   they were waived in bulk. `scripts/mutate.mjs` exits non-zero on an invalid mutation, in a run
-  and with `--check`; it is the acceptance of a feature, not a CI step. The only waiver is a
+  and with `--check`; the run is the acceptance of a feature, not a CI step, and `--check` is in
+  `npm run check:scripts`, which CI runs. The only waiver is a
   reviewed diff that fixes the mutant or takes it out of its list in `test/mutants/`.
 - **A gate that decides a merge lives in the repository.** Incident: the 0.24.3 gates
   (`loop-diff`, `mutate`, `accept`, `verify`) were under `.docs/`, which git ignores, so no other

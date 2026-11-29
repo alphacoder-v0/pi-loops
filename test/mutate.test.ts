@@ -38,6 +38,36 @@ export default [
 ];
 `;
 
+// A test that leaves a mess when its mutant is in the tree: a directory in PI_LOOPS_DIR that nobody
+// can empty, or the mutated file made read-only. MESS=hang then never ends.
+const MESSY = `import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { add } from "./lib.mjs";
+test("add, by a test that leaves a mess", () => {
+	if (add(2, 3) !== 5 && process.env.MESS === "lock") fs.chmodSync("lib.mjs", 0o444);
+	else if (add(2, 3) !== 5) {
+		const kept = path.join(process.env.PI_LOOPS_DIR, "kept");
+		fs.mkdirSync(kept);
+		fs.writeFileSync(path.join(kept, "file"), "");
+		fs.chmodSync(kept, 0o555);
+		fs.writeFileSync("mess.log", "left\\n");
+		if (process.env.MESS === "hang") for (;;);
+	}
+	assert.equal(add(2, 3), 5);
+});
+`;
+const MESSY_LIST = `const cmd = (mess) => ({ argv: [process.execPath, "--test", "messy.test.mjs"], files: ["messy.test.mjs"], env: { MESS: mess } });
+const mutant = (id, mess) => ({ id, title: "add subtracts", file: "lib.mjs", find: "a + b", replace: "a - b", commands: [cmd(mess)] });
+export default [mutant("keep", "keep"), mutant("hang", "hang"), mutant("lock", "lock")];
+`;
+// A mutant that no test sees, and that only makes its test slower.
+const WAIT_LIST = `export default [
+	{ id: "slow", title: "the wait is longer", file: "wait.mjs", find: "WAIT = 0", replace: "WAIT = 2500", commands: [{ argv: [process.execPath, "wait.check.mjs"], files: ["wait.check.mjs"] }] },
+];
+`;
+
 function checkout(): string {
 	const dir = tmp("pi-loops-mutate-test-");
 	fs.mkdirSync(path.join(dir, "scripts"));
@@ -51,9 +81,33 @@ function checkout(): string {
 }
 
 function mutate(dir: string, ...args: string[]) {
-	const r = spawnSync(process.execPath, [path.join(dir, "scripts", "mutate.mjs"), ...args], { cwd: dir, encoding: "utf8" });
+	return mutateWith({}, dir, ...args);
+}
+
+function mutateWith(env: Record<string, string>, dir: string, ...args: string[]) {
+	const r = spawnSync(process.execPath, [path.join(dir, "scripts", "mutate.mjs"), ...args], { cwd: dir, encoding: "utf8", env: { ...process.env, ...env } });
 	return { code: r.status, out: r.stdout + r.stderr };
 }
+
+/**
+ * `body` in a checkout with the messy test and its list, and a temporary directory of its own, so
+ * what a command leaves is under the checkout. The checkout is made writable again at the end, for
+ * test/tmp.ts to remove it.
+ */
+async function inMessyCheckout(body: (dir: string, env: Record<string, string>) => void | Promise<void>): Promise<void> {
+	const dir = checkout();
+	fs.writeFileSync(path.join(dir, "messy.test.mjs"), MESSY);
+	fs.writeFileSync(path.join(dir, "test", "mutants", "messy.mjs"), MESSY_LIST);
+	fs.mkdirSync(path.join(dir, "tmp"));
+	try {
+		await body(dir, { TMPDIR: path.join(dir, "tmp") });
+	} finally {
+		spawnSync("chmod", ["-R", "u+w", dir]);
+	}
+}
+
+/** Root removes a read-only directory and writes a read-only file: there is no mess to leave. */
+const asRoot = process.getuid?.() === 0 && "root can remove and write what is read-only";
 
 const hash = (file: string) => createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
@@ -87,18 +141,32 @@ test("[mutate-invalid] A find text that is not there exactly once is INVALID and
 	assert.equal(mutate(dir, "nothing").code, 2, "an argument that names no mutant is an error");
 });
 
-test("[mutate-deadline] A mutant that hangs its test is stopped at three times the green time, and is RED.", () => {
+test("[mutate-deadline] A mutant that hangs its test is stopped at ten times the green time, and is RED.", () => {
 	const dir = checkout();
 	const started = Date.now();
-	const r = mutate(dir, "hang");
+	// The least deadline is 10 s; this test does not wait that long for a loop that never ends.
+	const r = mutateWith({ MUTATE_DEADLINE_FLOOR_MS: "500" }, dir, "lib/hang");
 	assert.equal(r.code, 0, r.out);
 	assert.match(r.out, /^RED {6}lib\/hang /m);
 	assert.match(r.out, /stopped at its deadline of \d+\.\ds: node --test fast\.test\.mjs/);
-	assert.ok(Date.now() - started < 12_000, `${Date.now() - started} ms`);
+	// Ten times a green time that a loaded machine makes longer; a loop that is not stopped never ends.
+	assert.ok(Date.now() - started < 30_000, `${Date.now() - started} ms`);
 	assert.equal(fs.readFileSync(path.join(dir, "lib.mjs"), "utf8"), LIB);
+	assert.equal(mutateWith({ MUTATE_DEADLINE_FLOOR_MS: "soon" }, dir, "lib/hang").code, 2);
 });
 
-test("[mutate-changed] --changed runs only the mutants whose source file or killing test differs from the base.", () => {
+test("[mutate-slow] A mutant that only makes its test slower is not stopped before 10 s: it survives.", () => {
+	const dir = checkout();
+	fs.writeFileSync(path.join(dir, "wait.mjs"), "export const WAIT = 0;\n");
+	fs.writeFileSync(path.join(dir, "wait.check.mjs"), 'import { WAIT } from "./wait.mjs";\nawait new Promise((r) => setTimeout(r, WAIT));\n');
+	fs.writeFileSync(path.join(dir, "test", "mutants", "wait.mjs"), WAIT_LIST);
+	const r = mutate(dir, "wait/slow");
+	assert.equal(r.code, 1, r.out);
+	assert.match(r.out, /^SURVIVED wait\/slow /m);
+	assert.match(r.out, /exit 0 in \d+\.\ds: node wait\.check\.mjs/);
+});
+
+test("[mutate-changed] --changed runs only the mutants whose source file, killing test or list differs from the base, and refuses a list that git does not track.", () => {
 	const dir = checkout();
 	const git = (...args: string[]) => {
 		const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: dir, encoding: "utf8" });
@@ -108,6 +176,11 @@ test("[mutate-changed] --changed runs only the mutants whose source file or kill
 	git("add", ".");
 	git("commit", "-q", "-m", "base");
 	assert.match(mutate(dir, "--check", "--changed", "HEAD").out, /^no mutant to run$/m);
+	// A list that changed: each of its mutants can be new, so each is run.
+	const list = path.join(dir, "test", "mutants", "lib.mjs");
+	fs.appendFileSync(list, "// edited\n");
+	assert.match(mutate(dir, "--check", "--changed", "HEAD").out, /4 find texts/);
+	fs.writeFileSync(list, LIST);
 	fs.appendFileSync(path.join(dir, "slow.test.mjs"), "// edited\n");
 	const r = mutate(dir, "--check", "--changed", "HEAD");
 	assert.equal(r.code, 0, r.out);
@@ -116,7 +189,59 @@ test("[mutate-changed] --changed runs only the mutants whose source file or kill
 	const all = mutate(dir, "--check", "--changed", "HEAD");
 	assert.match(all.out, /4 find texts/);
 	assert.equal(mutate(dir, "--changed", "no-such-ref").code, 2);
+	// A list that git does not track: by its name it runs, in a pass over what changed it is refused.
+	fs.writeFileSync(path.join(dir, "test", "mutants", "more.mjs"), LIST);
+	assert.equal(mutate(dir, "--check", "more/kill").code, 0);
+	const untracked = mutate(dir, "--check", "--changed", "HEAD");
+	assert.equal(untracked.code, 2, untracked.out);
+	assert.match(untracked.out, /git does not track test\/mutants\/more\.mjs/);
+	assert.match(mutate(dir, "--check", "--changed", "HEAD", "lib").out, /3 of 4 find texts/, "a list that is not chosen is not asked about");
+	git("add", "test/mutants/more.mjs");
+	assert.match(mutate(dir, "--check", "--changed", "HEAD", "more").out, /4 find texts/, "a new list runs once git tracks it");
 });
+
+test("[mutate-outside] A list that names a file outside the repository is refused.", () => {
+	const dir = checkout();
+	for (const file of ["../lib.mjs", path.join(path.dirname(dir), "lib.mjs")]) {
+		fs.writeFileSync(path.join(dir, "test", "mutants", "out.mjs"), LIST.replaceAll('file: "lib.mjs"', `file: ${JSON.stringify(file)}`));
+		const r = mutate(dir, "--check");
+		assert.equal(r.code, 2, r.out);
+		assert.match(r.out, /is not inside the repository/);
+	}
+});
+
+test("[mutate-mess] A test that leaves a read-only directory in PI_LOOPS_DIR does not keep the mutant in the tree.", { skip: asRoot }, () => inMessyCheckout((dir, env) => {
+	const r = mutateWith(env, dir, "messy/keep");
+	assert.equal(fs.readFileSync(path.join(dir, "lib.mjs"), "utf8"), LIB, r.out);
+	assert.equal(fs.readFileSync(path.join(dir, "mess.log"), "utf8"), "left\n", "the test left its directory");
+	assert.equal(r.code, 0, r.out);
+	assert.match(r.out, /^RED {6}messy\/keep /m);
+	assert.match(r.out, /could not remove .*pi-loops-mutate-/);
+}));
+
+test("[mutate-mess-interrupt] Ctrl-C puts the file back when the directory of the test cannot be removed.", { skip: asRoot }, () => inMessyCheckout(async (dir, env) => {
+	const tool = spawn(process.execPath, [path.join(dir, "scripts", "mutate.mjs"), "messy/hang"], { cwd: dir, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"] });
+	let out = "";
+	tool.stdout.on("data", (d) => (out += d));
+	tool.stderr.on("data", (d) => (out += d));
+	const exited = new Promise<number | null>((resolve) => tool.on("close", (code) => resolve(code)));
+	const deadline = Date.now() + 10_000;
+	while (!fs.existsSync(path.join(dir, "mess.log"))) {
+		assert.ok(Date.now() < deadline, `the test never left its directory: ${out}`);
+		await new Promise((r) => setTimeout(r, 20));
+	}
+	tool.kill("SIGINT");
+	const code = await exited;
+	assert.equal(fs.readFileSync(path.join(dir, "lib.mjs"), "utf8"), LIB, out);
+	assert.equal(code, 130, out);
+	assert.match(out, /stopped by SIGINT; lib\.mjs is put back/);
+}));
+
+test("[mutate-locked] A file that cannot be put back is said, and the exit is 2.", { skip: asRoot }, () => inMessyCheckout((dir, env) => {
+	const r = mutateWith(env, dir, "messy/lock");
+	assert.equal(r.code, 2, r.out);
+	assert.match(r.out, /lib\.mjs was not put back: /);
+}));
 
 test("[mutate-interrupt] Ctrl-C while a mutant is in the tree stops its test and puts the file back.", async () => {
 	const dir = checkout();

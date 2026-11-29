@@ -10,6 +10,10 @@
 // TEST_BUDGET=report prints the same lines and fails only for a failed test: CI's runners are not
 // this machine.
 //
+// A machine that does other work is slower for a reason that is not the test's. Each limit is
+// multiplied by the load factor: the 1-minute load average for each core, read when the run starts
+// and when it ends, the larger of the two, and 1 at least. The summary prints it.
+//
 // `node --test` sorts the files it is given, so the order is set here: the files in `over` start
 // first, the longest first, and the rest follow in alphabetical order. Otherwise one long file that
 // starts last sets the time of the whole run.
@@ -55,11 +59,13 @@ for (const file of files) if (!fs.existsSync(file)) fail(`${file} is not there`)
 const allowed = (file) => budget.over[file]?.ms ?? -1;
 const ordered = [...files].sort((a, b) => allowed(b) - allowed(a) || (a < b ? -1 : a > b ? 1 : 0));
 
+const cores = os.availableParallelism();
+const loadAtStart = os.loadavg()[0];
 const started = Date.now();
 const stream = run({
 	files: ordered,
 	// What `node --test` uses: each file in its own process, one per core but one.
-	concurrency: Math.max(1, os.availableParallelism() - 1),
+	concurrency: Math.max(1, cores - 1),
 	execArgv: ["--import", "./src/register-pi.mjs"],
 });
 const fileMs = new Map();
@@ -79,22 +85,28 @@ const reporter = stream.compose(spec);
 reporter.pipe(process.stdout, { end: false });
 await finished(reporter);
 const runMs = Date.now() - started;
+const loadAtEnd = os.loadavg()[0];
+const factor = Math.max(1, loadAtStart / cores, loadAtEnd / cores);
 
 const seconds = (ms) => (ms / 1000).toFixed(1).padStart(6);
 console.log("\ntime of each file, in seconds:");
 for (const [file, ms] of [...fileMs].sort((a, b) => b[1] - a[1])) console.log(`${seconds(ms)}  ${file}`);
 console.log(`${seconds(runMs)}  the run of ${files.length} ${files.length === 1 ? "file" : "files"}`);
+console.log(`load factor ${factor.toFixed(2)}: the load average was ${loadAtStart.toFixed(1)} at the start and ${loadAtEnd.toFixed(1)} at the end, on ${cores} cores; each limit is multiplied by it`);
 
+/** The words after "took" for a time over its limit at this load, or undefined. */
+const tooLong = (ms, limit) => (limit !== undefined && ms > limit * factor ? `${seconds(ms).trim()} s; its limit is ${limit / 1000} s${factor > 1 ? `, ${seconds(limit * factor).trim()} s at this load` : ""}` : undefined);
 const problems = [];
 for (const [file, ms] of fileMs) {
-	const limit = budget.over[file]?.ms ?? budget.fileMs;
-	if (limit !== undefined && ms > limit) problems.push(`${file} took ${seconds(ms).trim()} s; its limit is ${limit / 1000} s`);
+	const took = tooLong(ms, budget.over[file]?.ms ?? budget.fileMs);
+	if (took) problems.push(`${file} took ${took}`);
 }
 for (const t of tests) {
-	const limit = budget.over[t.file]?.ms ?? budget.testMs;
-	if (limit !== undefined && t.ms > limit) problems.push(`${t.file}: "${t.name}" took ${seconds(t.ms).trim()} s; its limit is ${limit / 1000} s`);
+	const took = tooLong(t.ms, budget.over[t.file]?.ms ?? budget.testMs);
+	if (took) problems.push(`${t.file}: "${t.name}" took ${took}`);
 }
-if (budget.runMs !== undefined && runMs > budget.runMs) problems.push(`the run took ${seconds(runMs).trim()} s; its limit is ${budget.runMs / 1000} s`);
+const runTook = tooLong(runMs, budget.runMs);
+if (runTook) problems.push(`the run took ${runTook}`);
 if (problems.length) {
 	console.log(`\nover the budget in ${budgetFile}:`);
 	for (const p of problems) console.log(`  ${p}`);

@@ -34,12 +34,26 @@ const STEPS = setting("SIM_STEPS", 40);
 /** The run nobody chose seeds or steps for: it adds the pinned seeds and checks that it reached every item. */
 const DEFAULT_RUN = ["SIM_SEED", "SIM_SCHEDULES", "SIM_STEPS"].every((name) => !process.env[name]);
 /**
- * Seeds after the first 400 that are the first to reach an item of `MUST_REACH`, found by one run of
- * `SIM_SCHEDULES=2700`, whose diagnostic names the first seed of each item. A change to what a seed
- * draws (test/sim/schedule.ts) can move them: when a default run misses an item, run 2700 again and
- * pin the first seeds it names. The run of 2026-11-29 reached every item by seed 57, so none is pinned.
+ * Seeds after the first 400 that a default run adds, each for one of two reasons.
+ *
+ * It is the first seed to reach an item of `MUST_REACH`, found by one run of `SIM_SCHEDULES=2700`,
+ * whose diagnostic names the first seed of each item. A change to what a seed draws
+ * (test/sim/schedule.ts) can move them: when a default run misses an item, run 2700 again and pin
+ * the first seeds it names. The run of 2026-11-29 reached every item by seed 57, so none is pinned
+ * for this reason.
+ *
+ * Or it fails for a defect that seeds 1 to 400 pass with (measured 2026-11-29, each defect put into
+ * a copy of src/):
+ *
+ *   954   `decideDrain` (src/engine.ts) does not abort the running row that a stop names; the seed
+ *         fails "a stop and a cancel do what they name".
+ *   2360  `messageEnded` (src/window-executor.ts) never marks the message of an aborted turn; the
+ *         seed fails "an aborted message proves no row of the same id queued after it".
+ *
+ * A change to test/sim/schedule.ts moves these too: put each defect back, run 2700, and pin the
+ * first seed that fails.
  */
-const PINNED: readonly number[] = [];
+const PINNED: readonly number[] = [954, 2360];
 /** The exits a full run must have taken at least once each: a generator that stopped reaching one checks nothing about it. */
 const EXITS = ["delivered", "dead", "cancelled", "stale", "refused", "job-removed", "done"];
 /** What a run must reach: every exit, the page's clear with its cancels, a crash, a finding decided twice, a tool call asked about in a turn a pi-loops custom message started. */

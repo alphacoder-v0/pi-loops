@@ -74,7 +74,8 @@ const children = commands.map((args) => {
 	relay(child.stderr, process.stderr);
 	return child;
 });
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill(signal); });
+// A hangup (the terminal closed) stops the lanes as SIGTERM does: `run.mjs` has no handler of its own for SIGHUP, and a lane is not in the terminal's process group.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => { for (const child of children) if (child.exitCode === null && child.signalCode === null) child.kill(signal === "SIGHUP" ? "SIGTERM" : signal); });
 const codes = await Promise.all(children.map((child) => new Promise((resolve) => {
 	child.once("error", (error) => { process.stderr.write(`lane did not start: ${error.message}\n`); resolve(1); });
 	child.once("close", (code) => resolve(code ?? 1));
