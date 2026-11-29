@@ -92,4 +92,8 @@ const server = http.createServer((req, res) => {
 		res.end();
 	});
 });
-server.listen(0, "127.0.0.1", () => fs.writeFileSync(portFile, `${server.address().port}\n`));
+// Written beside it and renamed: a reader that waits for the file to be there never finds it empty.
+server.listen(0, "127.0.0.1", () => {
+	fs.writeFileSync(`${portFile}.tmp`, `${server.address().port}\n`);
+	fs.renameSync(`${portFile}.tmp`, portFile);
+});

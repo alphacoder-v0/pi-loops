@@ -17,6 +17,9 @@ for (let i = 0; i < process.argv.length - 2; i++) {
 	else if (arg === "--receipt") options.receipt = valueAt(++i);
 	else if (arg === "--criterion") options.criterion = valueAt(++i);
 	else if (arg === "--produced-by") options.producedBy = valueAt(++i);
+	// From lanes.mjs, to one lane of several: the stamp its rows share, and that the person asked for all.
+	else if (arg === "--invocation") options.invocation = valueAt(++i);
+	else if (arg === "--of-all") options.ofAll = true;
 	else if (arg.startsWith("--")) usage();
 	else options.ids.push(arg);
 }
@@ -49,7 +52,7 @@ let activeStarted = 0;
 let interrupting = false;
 const results = [];
 const resultFile = path.join(runRoot, "results.jsonl");
-const invocation = new Date().toISOString();
+const invocation = options.invocation ?? new Date().toISOString();
 const appendResult = (row) => fs.appendFileSync(resultFile, `${JSON.stringify({ invocation, ...row })}\n`);
 fs.writeFileSync(resultFile, "", { flag: "a" });
 let interruptPromise;
@@ -85,7 +88,7 @@ for (const journey of selected) {
 	if (interrupting) break;
 	if (!journey.active) {
 		console.log(`PENDING ${journey.id} (${journey.milestone})`);
-		explicitlyPending ||= !all;
+		explicitlyPending ||= !all && !options.ofAll;
 		const row = { id: journey.id, title: journey.title, expect: journey.expect, against: options.against, outcome: "PENDING", milestone: journey.milestone, ms: 0, evidence: [], bystanders: [] };
 		results.push(row);
 		appendResult(row);
@@ -203,7 +206,8 @@ for (const journey of selected) {
 	activeJourney = undefined;
 }
 if (options.receipt) writeReceipt(options.receipt, { results, resultFile, all, failed, missing, explicitlyPending, against: options.against, producedBy: options.producedBy, sha, repo });
-process.exitCode = missing || explicitlyPending ? 3 : failed ? 1 : 0;
+// An interrupt that ended the last journey in its boot leaves this loop before the handler exits: 130 here too.
+process.exitCode = interrupting ? 130 : missing || explicitlyPending ? 3 : failed ? 1 : 0;
 finished = true;
 
 function valueAt(index) {
@@ -212,7 +216,7 @@ function valueAt(index) {
 	return value;
 }
 function usage() {
-	console.error("usage: npm run journey -- <J1..J14|all> [--against <ref>] [--reply <text>] [--receipt <file> --criterion journeys --produced-by <name>]");
+	console.error("usage: npm run journey -- <J1..J14|all> [--lanes <n>] [--against <ref>] [--reply <text>] [--receipt <file> --criterion journeys --produced-by <name>]");
 	process.exit(2);
 }
 function installLine(tool) {
