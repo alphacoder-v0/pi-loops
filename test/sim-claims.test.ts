@@ -10,7 +10,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tmp } from "./tmp.ts";
+import { inWorld, simDisk } from "./sim/disk.ts";
 import { play } from "./sim/claims.ts";
 import { prng } from "./sim/prng.ts";
 
@@ -24,11 +24,12 @@ const FIRST_SEED = setting("SIM_SEED", 1);
 const SCHEDULES = setting("SIM_SCHEDULES", 400);
 const STEPS = setting("SIM_STEPS", 40);
 
-test("[2.1-1] [2.1-2] a lane the background runs keeps its rules through seeded schedules of claims, ends, crashes and restarts", async () => {
+test("[2.1-1] [2.1-2] a lane the background runs keeps its rules through seeded schedules of claims, ends, crashes and restarts", async (t) => {
+	const root = simDisk(t, "pi-loops-sim-claims-", true);
 	const seen = new Set<string>();
 	for (let n = 0; n < SCHEDULES; n++) {
 		const seed = FIRST_SEED + n;
-		const out = await play(tmp("pi-loops-sim-claims-"), prng(seed), STEPS);
+		const out = await inWorld(root, String(seed), (dir) => play(dir, prng(seed), STEPS));
 		for (const s of out.seen) seen.add(s);
 		if (out.violation) assert.fail(`seed ${seed}: ${out.violation}\n  the schedule (SIM_SEED=${seed} SIM_SCHEDULES=1 SIM_STEPS=${STEPS} runs it again):\n${out.steps.map((s, i) => `    ${i + 1}. ${s}`).join("\n")}`);
 	}

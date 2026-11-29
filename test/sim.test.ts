@@ -5,18 +5,18 @@
  * test/sim/invariants.ts checked after every step. test/sim/world.ts says what is simulated.
  *
  *   SIM_SEED       the first seed (default 1; schedule n runs seed SIM_SEED + n)
- *   SIM_SCHEDULES  how many schedules (default 2700: one world in four has an extension that rewrites, which leaves about 2000 without)
+ *   SIM_SCHEDULES  how many schedules (default 400)
  *   SIM_STEPS      steps in each (default 40)
  *
- * A failure names its seed; `SIM_SEED=<seed> SIM_SCHEDULES=1` runs that schedule alone and prints it.
+ * With none of the three set, the seeds of `PINNED` run after the 400, and the run must reach every
+ * item of `MUST_REACH`. A failure names its seed; `SIM_SEED=<seed> SIM_SCHEDULES=1` runs that schedule
+ * alone and prints it.
  */
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { syncBuiltinESMExports } from "node:module";
-import * as os from "node:os";
 import * as path from "node:path";
-import { track } from "./tmp.ts";
+import { simDisk } from "./sim/disk.ts";
 import { KNOWN } from "./sim/invariants.ts";
 import { type Plan, type Run, plan, run } from "./sim/schedule.ts";
 import { EPOCH } from "./sim/world.ts";
@@ -29,10 +29,35 @@ function setting(name: string, fallback: number): number {
 }
 
 const FIRST_SEED = setting("SIM_SEED", 1);
-const SCHEDULES = setting("SIM_SCHEDULES", 2700);
+const SCHEDULES = setting("SIM_SCHEDULES", 400);
 const STEPS = setting("SIM_STEPS", 40);
+/** The run nobody chose seeds or steps for: it adds the pinned seeds and checks that it reached every item. */
+const DEFAULT_RUN = ["SIM_SEED", "SIM_SCHEDULES", "SIM_STEPS"].every((name) => !process.env[name]);
+/**
+ * Seeds after the first 400 that a default run adds, each for one of two reasons.
+ *
+ * It is the first seed to reach an item of `MUST_REACH`, found by one run of `SIM_SCHEDULES=2700`,
+ * whose diagnostic names the first seed of each item. A change to what a seed draws
+ * (test/sim/schedule.ts) can move them: when a default run misses an item, run 2700 again and pin
+ * the first seeds it names. The run of 2026-11-29 reached every item by seed 57, so none is pinned
+ * for this reason.
+ *
+ * Or it fails for a defect that seeds 1 to 400 pass with (measured 2026-11-29, each defect put into
+ * a copy of src/):
+ *
+ *   954   `decideDrain` (src/engine.ts) does not abort the running row that a stop names; the seed
+ *         fails "a stop and a cancel do what they name".
+ *   2360  `messageEnded` (src/window-executor.ts) never marks the message of an aborted turn; the
+ *         seed fails "an aborted message proves no row of the same id queued after it".
+ *
+ * A change to test/sim/schedule.ts moves these too: put each defect back, run 2700, and pin the
+ * first seed that fails.
+ */
+const PINNED: readonly number[] = [954, 2360];
 /** The exits a full run must have taken at least once each: a generator that stopped reaching one checks nothing about it. */
 const EXITS = ["delivered", "dead", "cancelled", "stale", "refused", "job-removed", "done"];
+/** What a run must reach: every exit, the page's clear with its cancels, a crash, a finding decided twice, a tool call asked about in a turn a pi-loops custom message started. */
+const MUST_REACH = [...EXITS.map((exit) => `exit ${exit}`), "a clear with cancels", "a crash", "a finding decided twice", "a call asked about in a pi-loops turn"];
 /** The first seed of this run that showed each known defect: the main test finds them, the `todo` tests show them. */
 const firstSeedOf = new Map<string, number>();
 
@@ -47,20 +72,7 @@ type Play = (p: Plan, enforce?: string) => Promise<Run>;
 function simulator(t: TestContext, keep: boolean): Play {
 	// Nothing here waits: the engine's clock, its stamps and the inbox lock's sleep all read these mocks.
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: EPOCH });
-	// The simulated disk loses nothing a write finished, so an fsync has nothing to add, and every
-	// atomic rewrite makes two. Assigned, not `t.mock.method`: a mock keeps every call it sees.
-	const fsync = fs.fsyncSync;
-	fs.fsyncSync = () => undefined;
-	syncBuiltinESMExports();
-	// In memory where the platform has such a directory: the engine takes a lock directory for every
-	// write, and two hundred thousand of them are most of this test's time on a disk.
-	const root = fs.mkdtempSync(path.join(fs.existsSync("/dev/shm") ? "/dev/shm" : os.tmpdir(), "pi-loops-sim-"));
-	if (keep) track(root);
-	t.after(() => {
-		fs.fsyncSync = fsync;
-		syncBuiltinESMExports();
-		if (!keep) fs.rmSync(root, { recursive: true, force: true });
-	});
+	const root = simDisk(t, "pi-loops-sim-", keep);
 	const time = { setTime: (ms: number) => t.mock.timers.setTime(ms), tick: (ms: number) => t.mock.timers.tick(ms) };
 	let worlds = 0;
 	return async (p, enforce) => {
@@ -123,7 +135,10 @@ test("the request engine keeps its invariants through seeded schedules of append
 	let cappedCalls = 0;
 	let firstBeside: number | undefined;
 	const exits: Record<string, number> = {};
-	for (let seed = FIRST_SEED; seed < FIRST_SEED + SCHEDULES; seed++) {
+	/** The first seed that reached each item a run must reach: a generator that stopped reaching one checks nothing about it. */
+	const reached = new Map<string, number>();
+	const seeds = [...Array.from({ length: SCHEDULES }, (_, n) => FIRST_SEED + n), ...(DEFAULT_RUN ? PINNED : [])];
+	for (const seed of seeds) {
 		const planned = plan(seed, STEPS);
 		const ran = await play(planned);
 		if (SCHEDULES === 1) console.log([`schedule of seed ${seed} (${worldOf(planned)}):`, ...ran.lines.map((line) => `  ${line}`)].join("\n"));
@@ -140,16 +155,22 @@ test("the request engine keeps its invariants through seeded schedules of append
 		cappedCalls += ran.coverage.cappedCalls;
 		if (ran.coverage.turnsBesideATurn && firstBeside === undefined) firstBeside = seed;
 		for (const [exit, count] of Object.entries(ran.coverage.exits)) exits[exit] = (exits[exit] ?? 0) + count;
+		const items = [
+			...EXITS.filter((exit) => ran.coverage.exits[exit]).map((exit) => `exit ${exit}`),
+			...(ran.clears.drawn && ran.clears.cancels ? ["a clear with cancels"] : []),
+			...(ran.crashes ? ["a crash"] : []),
+			...(ran.coverage.decisions ? ["a finding decided twice"] : []),
+			...(ran.coverage.cappedCalls ? ["a call asked about in a pi-loops turn"] : []),
+		];
+		for (const item of items) if (!reached.has(item)) reached.set(item, seed);
 	}
-	t.diagnostic(`simulated ${SCHEDULES} schedules, ${steps} steps, ${crashes} crashes injected (seeds ${FIRST_SEED} to ${FIRST_SEED + SCHEDULES - 1})`);
+	t.diagnostic(`simulated ${seeds.length} schedules, ${steps} steps, ${crashes} crashes injected (seeds ${FIRST_SEED} to ${FIRST_SEED + SCHEDULES - 1}${DEFAULT_RUN && PINNED.length ? `, and the pinned ${PINNED.join(", ")}` : ""})`);
+	t.diagnostic(`the first seed to reach each item: ${MUST_REACH.map((item) => `${item} ${reached.get(item) ?? "none"}`).join(", ")}`);
 	t.diagnostic(`${handOvers} hand-overs; exits: ${EXITS.map((exit) => `${exit} ${exits[exit] ?? 0}`).join(", ")}; ${decisions} findings decided twice at once; ${turnsBesideATurn} turns handed to a pi that held another unstarted${firstBeside === undefined ? "" : ` (first in seed ${firstBeside})`}`);
 	t.diagnostic(`the page cleared a queue ${clears.drawn} times, with ${clears.cancels} cancels`);
 	t.diagnostic(`${cappedCalls} tool calls asked about in turns a pi-loops custom message started; ${markLess} of the person's own page messages written with no mark, in words another extension changed`);
-	if (SCHEDULES >= 1000 && STEPS >= 30) {
-		assert.deepEqual(EXITS.filter((exit) => !exits[exit]), [], "every exit is taken at least once in a full run");
-		assert.ok(clears.drawn > 0 && clears.cancels > 0, `a full run clears the page's queue and writes the cancels (${clears.drawn} clears, ${clears.cancels} cancels)`);
-		assert.ok(crashes > 0 && decisions > 0, "a full run injects crashes and decides findings");
-		assert.ok(cappedCalls > 0, "a full run asks about tool calls in turns a pi-loops custom message started");
+	if (DEFAULT_RUN || (SCHEDULES >= 1000 && STEPS >= 30)) {
+		assert.deepEqual(MUST_REACH.filter((item) => !reached.has(item)), [], `the run reaches every item (${clears.drawn} clears, ${clears.cancels} cancels; when the default run misses one, SIM_SCHEDULES=2700 names a seed to pin)`);
 	}
 });
 

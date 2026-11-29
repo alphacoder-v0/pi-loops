@@ -32,7 +32,6 @@ const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n")
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
 	const jobs = () => { try { return JSON.parse(fs.readFileSync(path.join(loops, "jobs.json"), "utf8")).jobs; } catch { return []; /* not written yet */ } };
-	const clock = (job) => { try { return JSON.parse(fs.readFileSync(path.join(loops, "clock.json"), "utf8")).jobs?.[job]; } catch { return undefined; /* being rewritten */ } };
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
 	const modelLog = path.join(ctx.boot.root, "logs", "model.jsonl");
 	const lastUser = (r) => textOf([...(r.messages ?? [])].reverse().find((x) => x.role === "user"));
@@ -57,13 +56,11 @@ export async function run(ctx) {
 	ctx.term.type(`/cron run ${LOOP}`);
 	ctx.term.press("Enter");
 
-	// 2. The first run calls wake_me: its transcript has the tool's line, and clock.json the wake.
+	// 2. The first run calls wake_me: its transcript has the tool's line.
 	const first = await ctx.waitFor("the loop's first run", () => ({ ok: runs().length >= 1, last: runs().length, value: runs()[0] }), 90000);
 	if (!first.ok || !first.sessionFile) throw new Error(`the first run failed or has no transcript: ${JSON.stringify(first)}`);
 	const results = jsonl(first.sessionFile).filter((e) => e.message?.role === "toolResult" && e.message.toolName === "wake_me").map((e) => textOf(e.message));
 	if (results.length !== 1 || !results[0].startsWith(SET) || !results[0].includes(`("${NOTE}")`)) throw new Error(`the transcript has no wake_me success line: ${JSON.stringify(results)}`);
-	const wake = clock(loop.id)?.followup;
-	if (!wake) throw new Error(`clock.json has no wake for the loop: ${JSON.stringify(clock(loop.id))}`);
 
 	// 3. Before the wake: /cron says it, and the page's loop row shows it with a ✕.
 	const nextWake = new RegExp(`next wake \\d\\d:\\d\\d, asked by the loop: "${NOTE}"`);
@@ -71,8 +68,9 @@ export async function run(ctx) {
 	evidence("cron.txt", listing);
 	ctx.browser("set", "viewport", "1280", "800");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	const rows = () => page(`[...document.querySelectorAll("#auto [data-loopx]")].map((e) => ({ text: e.textContent, clear: e.querySelectorAll('[data-act="wake-clear"]').length }))`);
 	const row = await ctx.waitFor("the page's loop row shows the wake with a ✕", () => {
-		const r = page(`[...document.querySelectorAll("#auto [data-loopx]")].map((e) => ({ text: e.textContent, clear: e.querySelectorAll('[data-act="wake-clear"]').length }))`);
+		const r = rows();
 		const hit = r.find((x) => nextWake.test(x.text));
 		return { ok: !!hit && hit.clear === 1, last: r, value: hit };
 	}, 30000);
@@ -83,7 +81,7 @@ export async function run(ctx) {
 	ctx.addEvidence(shotFile);
 
 	// 4. The wake starts the second run: its prompt has the note under [woken], and /cron runs says it woke itself.
-	await ctx.waitFor("the run the wake started", () => ({ ok: runs().length >= 2, last: { runs: runs().length, clock: clock(loop.id) } }), 120000);
+	await ctx.waitFor("the run the wake started", () => ({ ok: runs().length >= 2, last: runs().length }), 120000);
 	const second = runs()[1];
 	if (!second.ok) throw new Error(`the woken run failed: ${JSON.stringify(second)}`);
 	const woken = loopAsks().find((r) => lastUser(r).includes("[woken]") && lastUser(r).includes(WOKEN));
@@ -91,14 +89,14 @@ export async function run(ctx) {
 	const ran = await terminal(`/cron runs ${LOOP}`, new RegExp(`, woke itself: "${NOTE}"`));
 	evidence("cron-runs.txt", ran);
 
-	// 5. The woken run set no wake: nothing more starts. Past a minute and a tick, still two runs and no wake.
-	if (clock(loop.id)?.followup) throw new Error(`a wake is left after the woken run: ${JSON.stringify(clock(loop.id))}`);
-	await new Promise((resolve) => setTimeout(resolve, 95000));
-	if (runs().length !== 2) throw new Error(`the loop ran ${runs().length} times, not twice`);
-	if (clock(loop.id)?.followup) throw new Error(`a wake appeared after the woken run: ${JSON.stringify(clock(loop.id))}`);
+	// 5. The woken run set no wake: /cron shows none, and the page's row has none to remove. That nothing
+	// more starts in the ticks after it is a scene with the clock as a parameter: [wake-once] in
+	// test/clock-scenes.test.ts.
 	// The listing printed after `/cron runs`: the screen still holds the earlier one above it.
 	const listed = (s) => { const at = s.lastIndexOf(`Recent runs of ${LOOP}`); return at === -1 ? "" : s.slice(at); };
 	const after = listed(await terminal("/cron", { test: (s) => /^\s+\d+\. cron-\S+ "wake-check"/m.test(listed(s)) }));
 	if (/next wake/.test(after)) throw new Error(`/cron still shows a wake after the woken run:\n${after}`);
-	evidence("wake.txt", [`the wake_me result: ${results[0]}`, `clock.json after the first run: ${JSON.stringify(wake)}`, `the page row: ${JSON.stringify(row)}`, `the woken run's prompt:\n${lastUser(woken)}`, `runs ${JSON.stringify(runs().map((r) => ({ startedAt: r.startedAt, ok: r.ok, woken: r.woken })))}`, `/cron at the end:\n${after}`].join("\n\n"));
+	await ctx.waitFor("the page's loop row shows no wake", () => { const r = rows(); return { ok: r.length > 0 && r.every((x) => !/next wake/.test(x.text) && x.clear === 0), last: r }; }, 30000);
+	if (runs().length !== 2) throw new Error(`the loop ran ${runs().length} times, not twice`);
+	evidence("wake.txt", [`the wake_me result: ${results[0]}`, `the page row: ${JSON.stringify(row)}`, `the woken run's prompt:\n${lastUser(woken)}`, `runs ${JSON.stringify(runs().map((r) => ({ startedAt: r.startedAt, ok: r.ok, woken: r.woken })))}`, `/cron at the end:\n${after}`].join("\n\n"));
 }

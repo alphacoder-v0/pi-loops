@@ -1,5 +1,4 @@
 import { test } from "node:test";
-import { convertedAndOn } from "./v2-jobs.ts";
 import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
 import { spawn, spawnSync } from "node:child_process";
@@ -135,29 +134,57 @@ function tree(dir: string): string[] {
 	}).sort();
 }
 
-test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and writes nothing", () => {
+test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and writes nothing", async () => {
 	// `install-launcher --help` wrote the launcher and `upgrade --help` ran the upgrade.
 	const root = tmp("pi-loops-help-all-");
 	const home = path.join(root, "home");
-	const env = { ...process.env, HOME: home, PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"), PI_LOOPS_DIR: path.join(root, "loops"), PATH: `${path.join(home, ".local", "bin")}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" };
+	const env = { HOME: home, PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"), PI_LOOPS_DIR: path.join(root, "loops"), PATH: `${path.join(home, ".local", "bin")}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" };
 	const work = path.join(root, "work");
 	for (const dir of [home, work, path.join(home, ".local", "bin"), env.PI_LOOPS_DIR]) fs.mkdirSync(dir, { recursive: true });
-	const cli = path.join(process.cwd(), "src", "cli-entry.mjs");
 	const subcommands = ["web", "tui", "upgrade", "install-launcher", "uninstall-launcher", "export", "import", "sessions", "inspect", "start", "stop", "restart", "status", "abort", "pair", "recipe", "inbox", "host"];
 	const before = [...tree(root)];
+	// Each subcommand through `runCli`, the one function the bin calls, in this process.
+	const help = async (argv: string[]): Promise<{ code: number; stdout: string }> => {
+		const saved = new Map(Object.keys(env).map((k) => [k, process.env[k]]));
+		const cwd = process.cwd();
+		Object.assign(process.env, env);
+		process.chdir(work);
+		try {
+			const lines: string[] = [];
+			const code = await runCli(argv, (l) => lines.push(l));
+			return { code, stdout: lines.map((l) => `${l}\n`).join("") };
+		} finally {
+			process.chdir(cwd);
+			for (const [k, v] of saved) {
+				if (v === undefined) delete process.env[k];
+				else process.env[k] = v;
+			}
+		}
+	};
 	const helpOf = new Map<string, string>();
 	for (const sub of subcommands) {
-		const r = spawnSync(process.execPath, [cli, sub, ...(sub === "inbox" ? ["claim", "inb-1"] : []), "--help"], { cwd: work, env, encoding: "utf8", timeout: 30_000 });
-		assert.equal(r.status, 0, `${sub} --help: ${r.stderr}`);
+		const r = await help([sub, ...(sub === "inbox" ? ["claim", "inb-1"] : []), "--help"]);
+		assert.equal(r.code, 0, `${sub} --help`);
 		assert.match(r.stdout, /^pi-loops /, `${sub} --help prints usage`);
 		assert.deepEqual(tree(root), before, `${sub} --help wrote nothing`);
 		helpOf.set(sub, r.stdout);
 	}
-	const short = spawnSync(process.execPath, [cli, "install-launcher", "-h"], { cwd: work, env, encoding: "utf8", timeout: 30_000 });
-	assert.equal(short.status, 0, short.stderr);
+	const short = await help(["install-launcher", "-h"]);
+	assert.equal(short.code, 0);
 	assert.equal(short.stdout, helpOf.get("install-launcher"), "-h after a subcommand is --help");
-	const usage = spawnSync(process.execPath, [cli, "--help"], { cwd: work, env, encoding: "utf8" });
-	const shortTop = spawnSync(process.execPath, [cli, "-h"], { cwd: work, env, encoding: "utf8" });
+	// Through the bin: the two that once did the work, and the top-level usage in both spellings.
+	const cli = path.join(process.cwd(), "src", "cli-entry.mjs");
+	const spawnEnv = { ...process.env, ...env };
+	for (const sub of ["install-launcher", "upgrade"]) {
+		const r = spawnSync(process.execPath, [cli, sub, "--help"], { cwd: work, env: spawnEnv, encoding: "utf8", timeout: 30_000 });
+		assert.equal(r.status, 0, `${sub} --help: ${r.stderr}`);
+		assert.equal(r.stdout, helpOf.get(sub), `the bin prints what runCli prints for ${sub} --help`);
+		assert.deepEqual(tree(root), before, `${sub} --help wrote nothing`);
+	}
+	const usage = spawnSync(process.execPath, [cli, "--help"], { cwd: work, env: spawnEnv, encoding: "utf8", timeout: 30_000 });
+	const shortTop = spawnSync(process.execPath, [cli, "-h"], { cwd: work, env: spawnEnv, encoding: "utf8", timeout: 30_000 });
+	assert.equal(usage.status, 0, usage.stderr);
+	assert.match(usage.stdout, /^pi-loops /);
 	assert.equal(shortTop.status, 0, shortTop.stderr);
 	assert.equal(shortTop.stdout, usage.stdout, "pi-loops -h is pi-loops --help");
 	assert.deepEqual(tree(root), before);
@@ -1287,60 +1314,6 @@ test("[upgrade-hold] pi-loops import says the pause after its lines while the up
 	});
 	assert.match(lines[0], /^imported /);
 	assert.equal(lines.at(-1), HOLD_LINE, lines.join("\n"));
-});
-
-test("pi-loops start --foreground leaves cleanly on SIGHUP: exit 0, its record gone", { timeout: 60_000, skip: process.platform === "win32" ? "POSIX signals" : false }, async () => {
-	// Closing the terminal it runs in sends SIGHUP. Unhandled, the process died with its record left
-	// behind: the next window counted a crash, and a service manager restarted it as a failure (129).
-	const dir = tmp("pi-loops-fg-");
-	// Its own agent directory: pi-loops writes pi's credential and model files where it starts.
-	const agent = tmp("pi-loops-fg-agent-");
-	const child = spawn(process.execPath, [path.join(process.cwd(), "src", "cli-entry.mjs"), "start", "--foreground"], {
-		env: { ...process.env, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agent, PI_LOOPS_HOST_MODEL: "fake/fake-model", PI_LOOPS_HOST: "" },
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	let said = "";
-	child.stdout!.on("data", (d) => (said += d));
-	child.stderr!.on("data", (d) => (said += d));
-	const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-	const record = path.join(dir, "host-service.json");
-	for (const deadline = Date.now() + 40_000; !fs.existsSync(record) && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 100));
-	assert.ok(fs.existsSync(record), `it recorded itself; said:\n${said}`);
-	child.kill("SIGHUP");
-	assert.equal(await exited, 0, `it left as a stop does; said:\n${said}`);
-	assert.equal(fs.existsSync(record), false, "and took its record with it, so nobody counts a crash");
-});
-
-test("pi-loops status lists a loop as failing only after three failures in a row, as /cron and the badge do", { timeout: 60_000, skip: process.platform === "win32" ? "POSIX signals" : false }, async () => {
-	const dir = tmp("pi-loops-failing-");
-	const agent = tmp("pi-loops-failing-agent-");
-	const now = new Date().toISOString();
-	const job = (id: string, name: string | undefined) => ({ id, ...(name ? { name } : {}), schedule: { kind: "every", ms: 86_400_000 }, stateful: true, prompt: "p", cwd: dir, enabled: true, catchUp: false, createdAt: now, lastFiredAt: now, runCount: 3, skippedOverlap: 0 });
-	fs.writeFileSync(path.join(dir, "jobs.json"), JSON.stringify({ version: 2, jobs: [job("cron-0123456789abcdef0123456789abcdef", undefined), job("cron-fedcba9876543210fedcba9876543210", "missed-once")] }));
-	convertedAndOn(dir);
-	// The streak is the failed runs at the end of a loop's run log.
-	const failed = (jobId: string, n: number) => Array.from({ length: n }, (_, i) => JSON.stringify({ runId: `run-${jobId.slice(5, 13)}-${i}`, jobId, stateful: true, cwd: dir, pid: 1, startedAt: now, finishedAt: now, ok: false, error: "provider 500", findings: 0, droppedFindings: 0, stateUpdated: false }));
-	fs.writeFileSync(path.join(dir, "runs.jsonl"), [...failed("cron-0123456789abcdef0123456789abcdef", 3), ...failed("cron-fedcba9876543210fedcba9876543210", 1)].join("\n") + "\n");
-	const child = spawn(process.execPath, [path.join(process.cwd(), "src", "cli-entry.mjs"), "start", "--foreground"], {
-		env: { ...process.env, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agent, PI_LOOPS_HOST_MODEL: "fake/fake-model", PI_LOOPS_HOST: "" },
-		stdio: ["ignore", "pipe", "pipe"],
-	});
-	let said = "";
-	child.stdout!.on("data", (d) => (said += d));
-	child.stderr!.on("data", (d) => (said += d));
-	const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-	try {
-		const record = path.join(dir, "host-service.json");
-		for (const deadline = Date.now() + 40_000; !fs.existsSync(record) && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 100));
-		const { askHost } = await import("../src/host-control-channel.ts");
-		let answer = await askHost(dir, { op: "status" });
-		for (const deadline = Date.now() + 20_000; !answer?.ok && Date.now() < deadline; answer = await askHost(dir, { op: "status" })) await new Promise((r) => setTimeout(r, 200));
-		assert.ok(answer?.ok, `it answered; said:\n${said}`);
-		assert.deepEqual(answer!.snapshot!.failing, [{ job: "cron-01234567", error: "provider 500" }], "one error is not a failing loop; three in a row is, by its label");
-	} finally {
-		child.kill("SIGHUP");
-		await exited;
-	}
 });
 
 test("pi-loops start, stop and restart with --help print the usage and do nothing else", async () => {

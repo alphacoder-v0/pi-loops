@@ -8,7 +8,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tmp } from "./tmp.ts";
+import { inWorld, simDisk } from "./sim/disk.ts";
 import { clockJsonSubject, play } from "./sim/clock.ts";
 import { prng } from "./sim/prng.ts";
 
@@ -22,16 +22,18 @@ const FIRST_SEED = setting("SIM_SEED", 1);
 const SCHEDULES = setting("SIM_SCHEDULES", 400);
 const STEPS = setting("SIM_STEPS", 100);
 
-test("[I1] one row per job and slot, and one run per follow-up, through tickers, crashes and settlement", async () => {
+test("[I1] one row per job and slot, and one run per follow-up, through tickers, crashes and settlement", async (t) => {
+	const root = simDisk(t, "pi-loops-sim-clock-", true);
 	const seen = new Set<string>();
 	for (let n = 0; n < SCHEDULES; n++) {
 		const seed = FIRST_SEED + n;
 		for (const subjectFactory of [clockJsonSubject]) {
-			const dir = tmp("pi-loops-sim-clock-");
-			const subject = subjectFactory(dir);
-			const out = await play(dir, prng(seed), STEPS, subject);
+			const out = await inWorld(root, `${seed}-${subjectFactory.name}`, async (dir) => {
+				const subject = subjectFactory(dir);
+				return { ...(await play(dir, prng(seed), STEPS, subject)), subject: subject.name };
+			});
 			for (const item of out.seen) seen.add(item);
-			if (out.violation) assert.fail(`${subject.name}, seed ${seed}: ${out.violation}\\n  the schedule (SIM_SEED=${seed} SIM_SCHEDULES=1 SIM_STEPS=${STEPS} runs it again):\\n${out.steps.map((step, i) => `    ${i + 1}. ${step}`).join("\\n")}`);
+			if (out.violation) assert.fail(`${out.subject}, seed ${seed}: ${out.violation}\\n  the schedule (SIM_SEED=${seed} SIM_SCHEDULES=1 SIM_STEPS=${STEPS} runs it again):\\n${out.steps.map((step, i) => `    ${i + 1}. ${step}`).join("\\n")}`);
 		}
 	}
 	if (SCHEDULES >= 400) {

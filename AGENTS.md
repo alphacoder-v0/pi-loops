@@ -164,10 +164,12 @@ src/web/page.css            the page's stylesheet, with the token block the Back
 skills/pi-loops/            when the agent should reach for cron_create, new_trigger and the inbox
 recipes/<name>/             a recipe: recipe.toml, the playbooks its jobs read, an optional setup script; _tracker-setup.md and _tracker/ are the prompt and templates the wizard hands to the session
 examples/                   a dependency-free MCP push server, and an mcp.toml to point at it
-test/                       node --test; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server
-test/downstream/            the contract in docs/downstream.md checked from the outside: sh + jq driving `pi-loops`, a loop run in the background against fake-model.mjs, no import of src/; upgrade.sh starts a directory 0.24.2 left
-test/journey/               the journeys J1-J14 (`npm run journey -- J1 …`), `boot.mjs` and `terminal.mjs`, a sandboxed page with a stand-in model (a journey's seed may script it with `answer`)
-test/sim/                   the seeded simulation of the request engine that test/sim.test.ts runs: world.ts (the real engine and stores around a simulated pi, lease, clock and crashes, and what that leaves out), schedule.ts (the steps a seed draws), invariants.ts (what is checked after every step), prng.ts; claims.ts (a lane the background runs: rows a run claims, runs that end in every way, a process that dies at any write), which test/sim-claims.test.ts runs; held.ts (a held turn in a closed conversation: the real closing and settle table around a simulated runner, a window that takes the conversation, a process that dies at any write), which test/sim-held.test.ts runs; clock.ts (interleaved ticker decisions and T2/T3 writes, crashes, row proofs and loop settlement; checks I1: one row per job and slot), which test/sim-clock.test.ts runs
+test/                       node --test, run by scripts/test.mjs; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server
+test/budget.json            the time a test, a file and `npm test` may take, and each file allowed more, with its limit and the reason
+test/slow/                  `npm run test:slow`: the tests that start pi-loops itself (cli-service.test.ts) or boot a real pi and the page (journey-harness.test.ts)
+test/downstream/            the contract in docs/downstream.md checked from the outside: sh + jq driving `pi-loops`, a loop run in the background against fake-model.mjs, no import of src/; upgrade.sh starts a directory 0.24.2 left; side-by-side.sh runs the checks of both run.sh scripts at once, each in its own root, at most `CHECK_JOBS` at a time, and prints their outputs in order
+test/journey/               the journeys J1-J14 (`npm run journey -- J1 …`), `lanes.mjs` (the journeys named, in four `run.mjs` processes side by side), `boot.mjs` and `terminal.mjs`, a sandboxed page with a stand-in model (a journey's seed may script it with `answer`)
+test/sim/                   the seeded simulation of the request engine that test/sim.test.ts runs: world.ts (the real engine and stores around a simulated pi, lease, clock and crashes, and what that leaves out), schedule.ts (the steps a seed draws), invariants.ts (what is checked after every step), prng.ts, disk.ts (the directory in memory and no fsync that the simulations of the engine, claims, held turns and the clock write on); claims.ts (a lane the background runs: rows a run claims, runs that end in every way, a process that dies at any write), which test/sim-claims.test.ts runs; held.ts (a held turn in a closed conversation: the real closing and settle table around a simulated runner, a window that takes the conversation, a process that dies at any write), which test/sim-held.test.ts runs; clock.ts (interleaved ticker decisions and T2/T3 writes, crashes, row proofs and loop settlement; checks I1: one row per job and slot), which test/sim-clock.test.ts runs
 test/check-lanes.test.ts    the background running a check lane's rows: one record per row, a dead row, the budget, one run at a time, a claim whose process died
 test/push-wiring.test.ts    a push in the background: stored raw first, its rows written again at start, an injecting push deduped against its own process
 test/push-crash.test.ts     a push and a restart after a crash at each write: stored with no row, a row not claimed, a claim with no record, a record with the row still claimed, a closed row; each runs once or not again
@@ -175,14 +177,17 @@ test/child-stdin.test.ts    a file of src/ that writes to a child's stdin has an
 test/check-tick.test.ts     the periodic check: one row per project and poll, the collapse onto an active check, the gates, the failure backoff, promotion
 test/workflows.test.ts      every CI workflow sets its token's permissions and pins each action by commit
 test/package-files.test.ts  the package leaves out what this repository's tools write outside git: the tracker wizard's file, the example's __pycache__/
+test/mutants/               the mutants that scripts/mutate.mjs puts into src/, one list for each module or feature: file, find text, replacement, and the commands of the tests that kill it
+test/mutate.test.ts         scripts/mutate.mjs on a checkout of its own: cheapest command first, the first fail kills, the deadline, INVALID, --changed, a list git does not track, a file outside the repository, a file put back on Ctrl-C and after a test that leaves a read-only directory
+test/check-exits.test.ts    what runs the checks exits non-zero when a check fails: scripts/test.mjs (a failed test, a test over its budget, report mode, the load factor), side-by-side.sh, and lanes.mjs beside a stand-in run.mjs (each exit, SIGHUP)
 test/tmp.ts                 every test's temporary directory: removed when the test passes, kept and named when it fails (PI_LOOPS_KEEP_TMP=1 keeps all), strays it started ended
-scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs — TypeScript comes through npx, nothing is a dependency
+scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs, test.mjs, mutate.mjs (the mutation pass over the lists of test/mutants/) — TypeScript comes through npx, nothing is a dependency
 ```
 
 ## Checks before you call something done
 
 ```bash
-npm run ci           # what .github/workflows/ci.yml runs: typecheck, lint, both checks, tests, the downstream checks
+npm run ci           # what .github/workflows/ci.yml runs: typecheck, lint, both checks, tests, slow tests, the downstream checks
 ```
 
 or one at a time:
@@ -190,23 +195,86 @@ or one at a time:
 ```bash
 npm run typecheck     # tsc --strict against the globally installed pi's type definitions
 npm run lint          # scripts/lint.mjs — floating promises and silent catches (see below)
-npm run check:scripts # node --check on the .mjs entry points: nothing here is type-checked or bundled
+npm run check:scripts # node --check on the .mjs entry points: nothing here is type-checked or bundled; then scripts/mutate.mjs --check, so the find text of every mutant is still there once
 npm run check:docs    # scripts/check-docs.mjs — the install commands in every document, read back against package.json
 npm test              # the unit/integration suite: no network, no model calls (src/register-pi.mjs resolves pi's SDK from the global install)
+npm run test:slow     # test/slow/: real starts of pi-loops and of a pi with the page, the same way
 npm run check:downstream # test/downstream/run.sh — docs/downstream.md held to its word by sh and jq, with a loopback stand-in for the model
 npm run check:contract   # test/contract/run.sh — CONTRACT.md held to its word: five checks, two unrelated implementations per rule (needs python3 3.11+ for tomllib)
-npm run journey -- J1 J2 J3 J4 J5 J6 J7 # test/journey/run.mjs — a person's flows in the browser page, against a stand-in model (not in CI; needs agent-browser)
+npm run journey -- J1 J2 J3 J4 J5 J6 J7 # test/journey/lanes.mjs — a person's flows in the browser page, against a stand-in model, four journeys at a time (not in CI; needs agent-browser)
 ```
 
-CI runs the same seven on Linux and macOS with **every provider credential cleared**. The suite is
+CI runs the same eight on Linux and macOS with **every provider credential cleared**. The suite is
 offline by construction — sub-agents go through `test/fake-runner.ts` — and clearing the keys is
 what keeps that a fact: a test that ever reaches a real provider fails there instead of quietly
 spending money.
 
-`npm test` includes the simulation (`test/sim.test.ts`): 2700 seeded schedules of appends, drains,
+`npm test` and `npm run test:slow` run through `scripts/test.mjs`. It starts the files that
+`test/budget.json` allows more time first, the longest first, prints the time of each file, and
+fails when a test takes more than 15 s, a file more than 45 s or `npm test` more than its limit,
+unless `over` lists the file with its limit and the reason. A file that needs more is made faster,
+split, or moved to `test/slow/`; a new line in `over` says why it cannot be. A machine that does
+other work is slower for a reason that is not the test's, so each limit is multiplied by the load
+factor: the 1-minute load average for each core, read when the run starts and when it ends, the
+larger of the two, and 1 at least. The summary prints the factor, and a line over its limit names
+both limits. CI sets
+`TEST_BUDGET=report`: a hosted runner has another speed, so there the times are printed and only a
+failed test fails. `TEST_BUDGET_FILE` names another budget file.
+
+### When each check runs
+
+A fact is asserted once, in the cheapest layer that can see it, so not every check runs for every
+change:
+
+- **Each edit**, and the acceptance command of a worker's brief: the test files of the module that
+  changed, `node --import ./src/register-pi.mjs --test test/<file>.test.ts`.
+- **Before each commit**: `npm test`.
+- **Before a push**: `npm run ci`, which is what CI runs.
+- **The journeys** (`npm run journey -- all`) run when a change touches one of these paths, and
+  before a release:
+  `src/pi-loops.ts`, `src/web/`, `src/web.mjs`, `src/page-*.ts`, `src/conversation-rows.ts`,
+  `src/window-*.ts`, `src/turn-render.ts`, `src/settle-offer.ts`, `src/engine.ts`,
+  `src/requests.ts`, `test/journey/` and `docs/web-ui-parity.md`. A change that adds a file the page or the request engine reads adds
+  it to this list. The journeys are the only check that opens the page in a real browser, and no
+  CI job runs them. They run four at a time, each lane a `run.mjs` process (`--lanes <n>` sets
+  another count, and `--receipt` runs them in one). A journey waits on a condition and asserts what
+  a person reads or types: the page, `/cron`, `pi-loops status`, `pi-loops inbox list --json`. What
+  the clock does later, or does not do, is a scene in `test/clock-scenes.test.ts`, where the time is
+  a parameter: a journey does not wait out ticks to see that nothing happened, and reads no private
+  file of the loops directory to count them. Known exception: the journeys do not yet assert only
+  what a person reads. J4, J8, J11, J12 and J13 read `requests/` or `leases/`, and most journeys
+  read `runs.jsonl` or another file of the loops directory to wait for a run or to check what it
+  wrote.
+- **The mutation pass** is an acceptance of a feature's tests, not a check of each round. It runs
+  once for each feature, before review: `node scripts/mutate.mjs <list>` for the list of the
+  feature's mutants in `test/mutants/`. After that, only the mutants whose source file, killing
+  test or list changed run again: `node scripts/mutate.mjs --changed main`. A list that changed
+  runs each of its mutants, so a new mutant runs. `--changed` refuses a list that git does not
+  track: `git add` it, or run it by its name. One red test kills a mutant: a
+  mutant does not have to fail in every layer that lists it, so its commands run cheapest first and
+  the first fail ends it. A command that takes more than ten times its green time (10 s at least,
+  so a test that is slow on a loaded machine is not a kill) is stopped and counts as a fail.
+  `node scripts/mutate.mjs --check` mutates nothing and says
+  whether each find text is still there exactly once; `npm run check:scripts` runs it, so CI does. A
+  find text that is not is INVALID and the
+  exit is non-zero: fix the mutant, or take it out of its list in the diff a reviewer reads. The
+  tool puts each mutated file back and checks its hash: after each mutant, on Ctrl-C, and when it
+  exits for any other reason except SIGKILL, before it removes what a test left. A file it cannot put back is
+  named and the exit is 2. It edits the tree it is in,
+  so do not run another check on that tree while it runs. A new feature adds its list, each mutant
+  with the test that kills it. A list names no file outside the repository.
+
+`npm test` includes the simulation (`test/sim.test.ts`): 400 seeded schedules of appends, drains,
 pi's turns, stops, crashes and restarts against the real request engine, with every invariant of
-`test/sim/invariants.ts` checked after every step. One world in four has another extension that
-rewrites every message, and in half of all worlds a message takes a millisecond. A failure names its seed, the step, the invariant
+`test/sim/invariants.ts` checked after every step, the same here and in CI. One world in four has another extension that
+rewrites every message, and in half of all worlds a message takes a millisecond. A run with no
+`SIM_*` set adds the seeds of `PINNED` and must reach every item of `MUST_REACH` (each exit, a clear
+with cancels, a crash, a finding decided twice, a call asked about); its diagnostic names the first
+seed of each, and the pinned seeds. A pinned seed is one past 400 that is the first to reach an
+item, or that fails for a defect seeds 1 to 400 pass with; the comment on `PINNED` names the defect
+of each. When a change to
+`test/sim/schedule.ts` moves an item past seed 400, run
+`SIM_SCHEDULES=2700` once and pin the first seed it names. A failure names its seed, the step, the invariant
 and the schedule, with a shorter schedule that fails the same way. To run one schedule again and
 print it, give its seed (`SIM_STEPS` too, when the run that failed set it):
 

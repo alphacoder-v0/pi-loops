@@ -294,3 +294,65 @@ test("[wake-keeps-schedule] An every 2m loop's follow-up at +1m runs: while it g
 		assert.equal("slot" in due ? due.slot : due.do, stamp(base + 120_000), `${when}: the +2m slot is decided at +2m`);
 	}
 });
+
+test("[stop-spends-slot] A person stops the run of a slot: the closing records the stop, keeps fired, counts no run and removes the row; the two ticks after it write no row, whether the tick's T3 moved the cursor or was lost, and the next run is a minute after the stopped one started.", async () => {
+	for (const t3 of ["moved", "lost"] as const) {
+		const stores = openStores(tmp("pi-loops-clock-scene-"));
+		writeFileAtomic(stores.jobs.jobsFile, JSON.stringify({ version: 3, jobs: [job] }));
+		const lane = `@${job.id}`;
+		const tick = (at: number) => decideTick({ jobs: [job], clock: stores.clock.read(), view: { now: at, startedAt: base, tickMs: 30_000, catchUp: true, budgetOver: false, kind: "background", self, mine: new Map<string, Mine>([[job.id, { kind: "loop" }]]), read: new Map([[job.id, { rows: stores.requests.list(lane), cwdMissing: false, history: stores.history().get(job.id) }]]) } });
+		const [first] = tick(base);
+		assert.ok(first.do === "row", "the slot writes its row");
+		if (first.do !== "row") return;
+		const written = writeSlot(first, stores);
+		if (t3 === "moved") assert.equal(commitSlot(written, { clock: stores.clock, heldEpoch: () => 1 }).t3, "moved");
+		const started = base + 5_000;
+		assert.equal(stores.requests.claim(lane, first.row.id, { id: first.row.id, pid: self.pid, started_at: stamp(started) } as never), true);
+		const claimed = stores.requests.list(lane)[0] as ClaimedRow;
+		const stopped: RunRecordM4b = { ...record(first.row.id, started), row: first.row.id, ok: false, aborted: true, stoppedBy: "person", error: "stopped by a person" };
+		assert.equal((await closeLoopRun(claimed, sceneDeps(stores), started + 3_000, stopped)).outcome, "removed");
+		assert.deepEqual(stores.requests.list(lane), [], `${t3}: the stopped run's row left`);
+		assert.deepEqual(stores.jobs.listRuns(job.id).map((run) => [run.runId, run.stoppedBy]), [[first.row.id, "person"]], `${t3}: one record, of the stop`);
+		const closed = stores.clock.read().jobs[job.id];
+		assert.equal(closed.fired, stamp(started), `${t3}: fired is the stopped run's start`);
+		assert.equal(closed.runs, 0, `${t3}: a stopped run is not counted`);
+		for (const at of [base + 30_000, base + 60_000]) {
+			applyTick(tick(at), { requests: stores.requests, clock: stores.clock, heldEpoch: () => 1 }, at);
+			assert.deepEqual(stores.requests.list(lane), [], `${t3}: no row at +${(at - base) / 1_000}s, the slot is spent`);
+		}
+		assert.deepEqual(stores.jobs.listRuns(job.id).length, 1, `${t3}: nothing ran it again`);
+		const due = nextScheduled(job, stores.clock.read().jobs[job.id], base + 60_000);
+		assert.equal(due, started + 60_000, `${t3}: the next run is on schedule`);
+		const [next] = tick(started + 60_000);
+		assert.ok(next.do === "row" && next.slot === stamp(started + 60_000), `${t3}: and its slot gets a row then`);
+	}
+});
+
+test("[wake-once] A follow-up starts a run that sets none: the tick that wrote the run's row took the follow-up, and after the run closed the ticks of the next minute and a half write no row and find no follow-up; the loop ran twice.", async () => {
+	const daily: LoopJob = { ...job, schedule: { kind: "every", ms: 86_400_000 } };
+	const stores = openStores(tmp("pi-loops-clock-scene-"));
+	writeFileAtomic(stores.jobs.jobsFile, JSON.stringify({ version: 3, jobs: [daily] }));
+	const lane = `@${daily.id}`;
+	stores.jobs.appendRun({ ...record("run-a", base), ordinal: 1 });
+	stores.clock.seed({ [daily.id]: { slot: stamp(base), fired: stamp(base), runs: 1 } });
+	stores.clock.setFollowup(daily.id, { at: stamp(base + 60_000), note: "look again", set_by: "run-a" }, false, base);
+	const tick = (at: number) => decideTick({ jobs: [daily], clock: stores.clock.read(), view: { now: at, startedAt: base, tickMs: 30_000, catchUp: true, budgetOver: false, kind: "background", self, mine: new Map<string, Mine>([[daily.id, { kind: "loop" }]]), read: new Map([[daily.id, { rows: stores.requests.list(lane), cwdMissing: false, history: stores.history().get(daily.id) }]]) } });
+	const [, woke] = tick(base + 60_000);
+	assert.ok(woke?.do === "followup" && woke.write === "row", "the follow-up gets its row");
+	if (woke?.do !== "followup") return;
+	assert.deepEqual(applyFollowup(woke, stores, base + 60_000), { job: daily.id, followup: woke.followup.id, t2: "wrote", t3: "moved" });
+	assert.equal(stores.clock.read().jobs[daily.id].followup, undefined, "the tick took the follow-up");
+	const started = base + 61_000;
+	assert.equal(stores.requests.claim(lane, woke.followup.id, { id: woke.followup.id, pid: self.pid, started_at: stamp(started) } as never), true);
+	const claimed = stores.requests.list(lane)[0] as ClaimedRow;
+	await closeLoopRun(claimed, sceneDeps(stores), started + 5_000, { ...record(woke.followup.id, started), row: woke.followup.id, cause: "wake", woken: ["look again"], ordinal: 2 });
+	assert.deepEqual(stores.requests.list(lane), [], "the woken run left");
+	for (const at of [base + 90_000, base + 120_000, base + 150_000]) {
+		const decided = tick(at);
+		assert.deepEqual(decided.map((decision) => decision.do), ["pass"], `nothing is due at +${(at - base) / 1_000}s`);
+		applyTick(decided, { requests: stores.requests, clock: stores.clock, heldEpoch: () => 1 }, at);
+		assert.deepEqual(stores.requests.list(lane), [], `no row at +${(at - base) / 1_000}s`);
+		assert.equal(stores.clock.read().jobs[daily.id].followup, undefined);
+	}
+	assert.deepEqual(stores.jobs.listRuns(daily.id).map((run) => run.runId), ["run-a", woke.followup.id], "two runs, and no third");
+});

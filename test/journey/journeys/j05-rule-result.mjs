@@ -49,8 +49,12 @@ export async function run(ctx) {
 		return { ok: mine.length === 1, last: mine, value: mine[0] };
 	}, 15000);
 	if (filed.source !== "trigger:local:dynamic" || filed.session_id !== sessionId || filed.job_id !== RULE || !filed.text.includes("hello, world")) throw new Error(`the finding is not the check's result for this conversation: ${JSON.stringify(filed)}`);
-	const skipped = audit().find((a) => a.traceId === first.traceId && a.type === "trigger_promotion");
-	if (skipped?.state !== "skipped") throw new Error(`without promote_to_chat the result is not in the conversation: ${JSON.stringify(skipped)}`);
+	// The promotion's row is written after the finding: waited for, not read at once.
+	const skipped = await ctx.waitFor("the first check's promotion row", () => {
+		const row = audit().find((a) => a.traceId === first.traceId && a.type === "trigger_promotion");
+		return { ok: !!row, last: audit().slice(-3), value: row };
+	}, 15000);
+	if (skipped.state !== "skipped") throw new Error(`without promote_to_chat the result is not in the conversation: ${JSON.stringify(skipped)}`);
 	// The only origin in the list, so the card does not name it; the strip's row does.
 	const card = await ctx.waitFor("the card", () => {
 		const text = page(`[...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => c.textContent).join(" | ")`);

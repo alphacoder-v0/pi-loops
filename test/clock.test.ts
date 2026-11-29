@@ -583,6 +583,12 @@ test("[gate-held-count] a loop's reading that the last gated run saw holds the s
 	const [, changed] = w.events.since(0);
 	w.clock.closeRun("cron-job", { seen: { digest: commandDigest(0, "4 open\n"), at: changed.received_at } });
 	assert.equal(w.gate()?.looks, 0, "a new seen starts the count again");
+	// The run of the change is over: the next look reads what it saw and holds, so the change woke the loop once.
+	w.requests.remove("@cron-job", w.rows().map((r) => r.id));
+	await w.tick(now + 300_000);
+	assert.deepEqual(w.rows(), [], "the new reading holds the next slot");
+	assert.equal(w.gate()?.looks, 1);
+	assert.equal(w.events.since(0).length, 2, "and is not stored again");
 });
 
 test("[gate-failed-wakes] a loop's gate that fails wakes the loop as a loop with no gate, stored first; the status says the gate is failing", async () => {

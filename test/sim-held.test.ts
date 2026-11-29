@@ -12,7 +12,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { tmp } from "./tmp.ts";
+import { inWorld, simDisk } from "./sim/disk.ts";
 import { play } from "./sim/held.ts";
 import { prng } from "./sim/prng.ts";
 
@@ -26,11 +26,12 @@ const FIRST_SEED = setting("SIM_SEED", 1);
 const SCHEDULES = setting("SIM_SCHEDULES", 400);
 const STEPS = setting("SIM_STEPS", 70);
 
-test("[R3] [R4] [R5] a held turn keeps its rules through seeded schedules of claims, written prompts, ends, take-backs, crashes and restarts: one record a run, no prompt answered twice, no failure or attempt counted twice", async () => {
+test("[R3] [R4] [R5] a held turn keeps its rules through seeded schedules of claims, written prompts, ends, take-backs, crashes and restarts: one record a run, no prompt answered twice, no failure or attempt counted twice", async (t) => {
+	const root = simDisk(t, "pi-loops-sim-held-", true);
 	const seen = new Set<string>();
 	for (let n = 0; n < SCHEDULES; n++) {
 		const seed = FIRST_SEED + n;
-		const out = await play(tmp("pi-loops-sim-held-"), prng(seed), STEPS);
+		const out = await inWorld(root, String(seed), (dir) => play(dir, prng(seed), STEPS));
 		for (const s of out.seen) seen.add(s);
 		if (out.violation) assert.fail(`seed ${seed}: ${out.violation}\n  the schedule (SIM_SEED=${seed} SIM_SCHEDULES=1 SIM_STEPS=${STEPS} runs it again):\n${out.steps.map((s, i) => `    ${i + 1}. ${s}`).join("\n")}`);
 	}

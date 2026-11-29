@@ -1,0 +1,12 @@
+{
+  "testMs": 15000,
+  "fileMs": 45000,
+  "runMs": 210000,
+  "over": {
+    "test/sim.test.ts": { "ms": 30000, "reason": "400 seeded schedules and the pinned seeds in one test, which node cannot divide (16.3 s in npm test at a load average of 7 to 17)" },
+    "test/sim-held.test.ts": { "ms": 25000, "reason": "400 seeded schedules of a held turn in one test, on the memory disk of test/sim/disk.ts (13.1 s in npm test at a load average of 7 to 17)" },
+    "test/sim-clock.test.ts": { "ms": 45000, "reason": "400 seeded schedules of interleaved tickers in one test, on the memory disk of test/sim/disk.ts (26.9 s in npm test at a load average of 7 to 17)" },
+    "test/sim-asks.test.ts": { "ms": 48000, "reason": "120 seeded schedules of asks in one test (22.6 s at a load average of 20)" },
+    "test/slow/journey-harness.test.ts": { "ms": 88000, "reason": "each boot test starts a real sandbox: git archive, a real pi and the page (22.6 s each at a load average of 20)" }
+  }
+}
