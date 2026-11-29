@@ -3,9 +3,12 @@
  * job goes in as a start converts it (src/convert-v2.ts `fromV2`), and is read back in the words of
  * that file, each value derived as the lists derive it.
  */
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import type { ClockStore } from "../src/clock.ts";
 import { convertStores, fromV2, type V2Job } from "../src/convert-v2.ts";
-import { resumeUpgrade } from "../src/upgrade-hold.ts";
+import { holdUpgrade, resumeUpgrade } from "../src/upgrade-hold.ts";
 import { jobCounts, listedJob, runHistory } from "../src/job-status.ts";
 import type { JobStore } from "../src/store.ts";
 
@@ -39,4 +42,16 @@ export function viewV2(stores: JobsAndClock, id: string): any {
 export function convertedAndOn(dir: string): void {
 	convertStores(dir);
 	resumeUpgrade(dir);
+}
+
+/** pi-loops 0.22 running in `dir` now, as its `presence/` entry says: this test's own live pid stands for its process. */
+export function olderRunsIn(dir: string): void {
+	fs.mkdirSync(path.join(dir, "presence"), { recursive: true });
+	fs.writeFileSync(path.join(dir, "presence", "older.json"), JSON.stringify({ pid: process.pid, host: os.hostname(), instance: "i", cwd: dir, kind: "interactive", heartbeatAt: new Date().toISOString() }));
+}
+
+/** The upgrade's pause, held by an older pi-loops that still runs in `dir` (`olderRunsIn`). */
+export function holdWithOlder(dir: string): void {
+	holdUpgrade(dir);
+	olderRunsIn(dir);
 }

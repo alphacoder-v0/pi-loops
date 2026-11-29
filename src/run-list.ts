@@ -8,8 +8,8 @@ import type { LockOptions } from "./lock.ts";
 import type { ClaimedRow, Listed, RequestStore, UnclaimedRow } from "./requests.ts";
 import { stamp } from "./schedule.ts";
 
-/** Why a row or an answer waits while the upgrade's pause holds (src/upgrade-hold.ts): the engine, the answer lanes and a window say it alike. */
-export const PAUSED_WHY = "pi-loops is paused after the upgrade: pi-loops resume";
+/** Why a row or an answer waits while the upgrade's pause holds (src/upgrade-hold.ts): the engine, the answer lanes and a window say it alike. It names no command: the pause ends by itself, and `pi-loops resume` refuses while an older pi-loops runs. */
+export const PAUSED_WHY = "pi-loops is paused after the upgrade: it ends by itself once no older pi-loops runs here";
 
 /** The reason of an abort that a person asked for (the page's Stop, `pi-loops abort`, `/triggers abort`). */
 export const STOPPED_BY_PERSON = "stopped by a person";
@@ -36,15 +36,19 @@ export interface Running {
 /** The list. A caller gets it as a parameter; nothing reaches it through module state. */
 export class RunList {
 	#runs = new Map<string, Running>();
-	readonly #held: () => boolean;
+	readonly #held: () => string | undefined;
 
-	/** `held`: whether no run may start now (the upgrade's pause, src/upgrade-hold.ts). Every unattended run claims its row here, so this is the one place that holds them all. */
-	constructor(held: () => boolean = () => false) {
+	/**
+	 * `held`: why no run may start now, or undefined when one may: the upgrade's pause (`PAUSED_WHY`),
+	 * or in the background a newer copy that takes over (src/handover.ts `HANDOVER_WHY`). Every
+	 * unattended run claims its row here, so this is the one place that holds them all.
+	 */
+	constructor(held: () => string | undefined = () => undefined) {
 		this.#held = held;
 	}
 
-	/** Whether no run may start now: the upgrade's pause. An executor asks it before it takes a lease for a run. */
-	held(): boolean {
+	/** Why no run may start now, or undefined. An executor asks it before it takes a lease for a run, and a row that waits for it says this reason. */
+	held(): string | undefined {
 		return this.#held();
 	}
 
@@ -64,7 +68,7 @@ export class RunList {
 	 * `RequestStore.claim`. `lock` bounds the wait for the lane's lock, for a caller that holds `inbox.lock`.
 	 */
 	claim(requests: Pick<RequestStore, "claim">, row: UnclaimedRow, by: { readonly pid: number; readonly procStart: string | undefined }, run: Omit<Running, "runId" | "startedAt">, now: number, lock?: LockOptions): ClaimedRow | undefined {
-		if (this.#runs.has(row.id) || this.#held()) return undefined;
+		if (this.#runs.has(row.id) || this.#held() !== undefined) return undefined;
 		const startedAt = stamp(now);
 		this.#runs.set(row.id, { ...run, runId: row.id, startedAt });
 		const claim = { id: row.id, pid: by.pid, started_at: startedAt, ...(by.procStart === undefined ? {} : { procStart: by.procStart }) } as Listed;

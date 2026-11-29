@@ -7,6 +7,9 @@
     "test/sim-held.test.ts": { "ms": 25000, "reason": "400 seeded schedules of a held turn in one test, on the memory disk of test/sim/disk.ts (13.1 s in npm test at a load average of 7 to 17)" },
     "test/sim-clock.test.ts": { "ms": 45000, "reason": "400 seeded schedules of interleaved tickers in one test, on the memory disk of test/sim/disk.ts (26.9 s in npm test at a load average of 7 to 17)" },
     "test/sim-asks.test.ts": { "ms": 48000, "reason": "120 seeded schedules of asks in one test (22.6 s at a load average of 20)" },
-    "test/slow/journey-harness.test.ts": { "ms": 88000, "reason": "each boot test starts a real sandbox: git archive, a real pi and the page (22.6 s each at a load average of 20)" }
+    "test/slow/journey-harness.test.ts": { "ms": 88000, "reason": "each boot test starts a real sandbox: git archive, a real pi and the page (22.6 s each at a load average of 20)" },
+    "test/slow/handover-failed-scenes.test.ts": { "ms": 30000, "reason": "one scene with four starts of pi-loops from one copy, the first through jiti's compile of it (30.1 s in npm run test:slow at a load average of 21 to 27)" },
+    "test/slow/handover-late-scenes.test.ts": { "ms": 25000, "reason": "two scenes: one waits out two timers of its copy, 3 s and then 3 s and 1 s, after a start through jiti's compile, and one starts pi-loops twice and waits 1 s (27.6 s in npm run test:slow at a load average of 31)" },
+    "test/slow/handover-start-scenes.test.ts": { "ms": 25000, "reason": "the scene of start --foreground starts the command and pi-loops twice, the first through jiti's compile, and waits 2 s (24.6 s in npm run test:slow at a load average of 21 to 27)" }
   }
 }

@@ -13,4 +13,4 @@ report() {
 		echo "downstream: $1 FAILED in $3 s" >&2
 	fi
 }
-side_by_side downstream "$HERE" recipe hooks inbox upgrade
+side_by_side downstream "$HERE" recipe hooks inbox upgrade handover

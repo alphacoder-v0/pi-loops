@@ -262,14 +262,17 @@ this copy was installed. For a GitHub install that is the only way to move: `pi 
 moves as well, and `upgrade` leaves it that way; one pinned to an exact version stays pinned, to the
 new one.
 
-Restart pi (or run `pi-loops` again) to load it. The launcher does not need reinstalling: pi keeps a
+pi-loops in the background restarts on the new version by itself: at once after `pi-loops
+upgrade`, which says when it has, and about a minute after `pi update --extensions` (up to 30 minutes while runs are in flight). A pi that is
+open keeps the pi-loops it loaded; restart it to load the new one. The move to the first release
+that does this still needs one restart, of pi or with `pi-loops restart`. The launcher does not need reinstalling: pi keeps a
 package at the same path whatever its version — `~/.pi/agent/npm/node_modules/<name>` or
 `~/.pi/agent/git/<host>/<owner>/<repo>`.
 
-An upgrade from 0.24.2 or earlier pauses pi-loops: the first start converts the loops directory, and
-no loop, plain job or rule check runs until you run `pi-loops resume` (or `/pi-loops resume`, or
-**Resume pi-loops** on the page). Close every pi that runs the older version first. `resume` refuses
-while pi-loops 0.22 or an older pi-loops in the background still runs here, and names its pid. It
+An upgrade from 0.24.2 or earlier pauses pi-loops only while an older pi-loops still runs here
+(pi-loops 0.22, or an older pi-loops in the background): no loop, plain job or rule check runs, and
+the pause line names its pid. Close that pi and the pause ends by itself, within about a minute;
+`pi-loops resume` (or `/pi-loops resume`, or **Resume pi-loops** on the page) ends it at once. It
 cannot see a 0.24.2 terminal that you did not restart, so close or restart those yourself.
 
 Releases are tags on GitHub, published to npm under the same version; [CHANGELOG.md](CHANGELOG.md)

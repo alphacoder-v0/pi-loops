@@ -24,7 +24,7 @@ import { type LaneId, checkLane, parseLane } from "./lane.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { upgradeHeld } from "./upgrade-hold.ts";
 import { type BackgroundExecutor, createBackgroundExecutor } from "./background-executor.ts";
-import { RunList } from "./run-list.ts";
+import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { stamp } from "./schedule.ts";
@@ -72,6 +72,12 @@ export interface HostRuntimeDeps {
 	sessionsRoot?: string;
 	/** Is this conversation open in the browser page? Then its pi writes the file, and this process never holds it. */
 	pageHolds?: (sessionId: string) => boolean;
+	/**
+	 * Why this process starts no run now, when it has a reason of its own: a newer copy takes over
+	 * from it (src/handover.ts `holdsRuns`). The rows wait as they do in the upgrade's pause, which
+	 * this runtime asks itself. Absent or undefined: nothing of the process holds them.
+	 */
+	heldWhy?: () => string | undefined;
 	/**
 	 * The seats the runner's guard seats its runs in (src/sdk-runner.ts). A held turn's control-plane
 	 * call passes `confirmTool` only from a seat in a conversation's lane, where the guard judged it.
@@ -148,8 +154,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			return undefined; // gone: nothing for the quiet guard to remember
 		}
 	};
+	/** Why no run starts here now, or undefined: the upgrade's pause, else the process's own reason (`deps.heldWhy`). The engine and the run list ask it alike. */
+	const heldWhy = (): string | undefined => (upgradeHeld(dir) ? PAUSED_WHY : deps.heldWhy?.());
 	/** The runs that are going in this process: the loops' runs and the held turns, one list. */
-	const runs = new RunList(() => upgradeHeld(dir));
+	const runs = new RunList(heldWhy);
 	/** What this process does to the queue of a closed conversation (src/background-executor.ts). Made below, once the stores are there. */
 	let background: BackgroundExecutor;
 	/** A plain job the host may fire: a conversation pi-loops knows the file of, that nobody holds and the page does not have open. */
@@ -158,7 +166,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	const ownerView: OwnerView = { holdsOwn: false, hostRuns: (sessionId) => canHold(sessionId) };
 
 	/** The engine's sinks here: the jobs the rows name, the inbox for dead letters, the audit. */
-	const sinks = (): EngineSinks => ({ jobs: { exists: (id) => stores.jobs.load().some((j) => j.id === id), enabled: (id) => stores.jobs.load().find((j) => j.id === id)?.enabled ?? false, goalActive: () => false, paused: () => upgradeHeld(dir) }, inbox: stores.inbox, audit: stores.rules, ledger: stores.jobs, counts: (id) => jobCounts(stores.history().get(id), stores.clock.read().jobs[id]?.cleared), self: createdBy });
+	const sinks = (): EngineSinks => ({ jobs: { exists: (id) => stores.jobs.load().some((j) => j.id === id), enabled: (id) => stores.jobs.load().find((j) => j.id === id)?.enabled ?? false, goalActive: () => false, paused: heldWhy }, inbox: stores.inbox, audit: stores.rules, ledger: stores.jobs, counts: (id) => jobCounts(stores.history().get(id), stores.clock.read().jobs[id]?.cleared), self: createdBy });
 
 	/* ------------------------------------------------------ lifecycle hooks */
 
@@ -632,6 +640,8 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	// While the upgrade's pause holds (src/upgrade-hold.ts), the engine holds every row but a person's
 	// and the run list refuses every claim, whoever drains. The two riders that write rows and run a
 	// gate's command first, the clock and the rule checks, do not pass at all: a slot is not decided.
+	// A hand-over (`deps.heldWhy`) holds the rows the same way and lets both riders pass: an older
+	// pi-loops does not decide these slots, and a slot left to the newer copy would be one it missed.
 	const unlessPaused = (rider: Rider): Rider => (now, facts) => (upgradeHeld(dir) ? undefined : rider(now, facts));
 	const riders: Riders<(typeof RUNTIME_RIDERS)[number]> = {
 		"stray-leases": (now) => releaseStrayLeases(now),

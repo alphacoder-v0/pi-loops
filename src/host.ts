@@ -18,8 +18,8 @@ import { ModelRuntime, SettingsManager, VERSION as PI_VERSION, getAgentDir, read
 import type { Model } from "@earendil-works/pi-ai";
 import { loadConfig, pageBindPort } from "./config.ts";
 import { computeNext, stamp } from "./schedule.ts";
-import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HostChannelHandlers } from "./host-control-channel.ts";
-import { HOST_LOG, claimHostService, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, removeHostService, updateHostService, type HostServiceRecord } from "./host-control.ts";
+import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
+import { HOST_LOG, claimHostService, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
 import { ChildPool, piCommand } from "./page-children.ts";
 import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
 import { piPackage } from "./pi-resolver.mjs";
@@ -32,7 +32,7 @@ import { openStores } from "./stores.ts";
 import { THINKING_LEVELS, thinkingLevelOrUndefined } from "./thinking.ts";
 import { rotateInPlace } from "./log.ts";
 import { createHostRuntime } from "./host-runtime.ts";
-import { Ticker, HOST_RIDERS, BACKGROUND_RIDERS, type Riders } from "./ticker.ts";
+import { Ticker, HOST_RIDERS, HANDOVER_RIDER, BACKGROUND_RIDERS, type Riders } from "./ticker.ts";
 import { McpPool } from "./mcp-pool.ts";
 import { deliveryOf } from "./push.ts";
 import { ruleLook } from "./check-tick.ts";
@@ -52,6 +52,22 @@ import { isExactlyTrusted, isTrustedByPi } from "./trust.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { lastChecks } from "./check-run.ts";
+import { holdRider } from "./upgrade-hold.ts";
+import { HANDOVER_EXIT, HANDOVER_WHY, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverFailed, handoverLine, handoverStatus, holdsRuns, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
+import { piTooOld } from "./pi-floor.ts";
+
+// The oldest pi this code runs with, as the extension checks it before it loads (src/extension-entry.ts).
+// Thrown before anything is read or written: src/host-entry.mjs prints the sentence and leaves with
+// 78, and a process that was started to replace another has then asked nothing of it.
+const tooOld = piTooOld(PI_VERSION);
+if (tooOld) throw new Error(tooOld);
+/**
+ * The pid this process was started to replace (src/handover.ts), from `PI_LOOPS_SUCCEEDS`. Removed
+ * from the environment at once: no child of this process (a page's pi, and what that pi starts)
+ * inherits it.
+ */
+const succeeds = succeedsPid(process.env.PI_LOOPS_SUCCEEDS);
+delete process.env.PI_LOOPS_SUCCEEDS;
 
 const agentDir = getAgentDir();
 const dir = process.env.PI_LOOPS_DIR || defaultLoopsDir(agentDir);
@@ -196,6 +212,13 @@ const pool = new ChildPool({
 /** Project-level MCP servers, connected on demand: the host itself has no project. */
 const mcpPool = new McpPool({ isTrusted: (cwd) => isExactlyTrusted(agentDir, cwd), resolveToken: resolveMcpToken, log: (msg) => log(`mcp pool: ${msg}`), onNotification: (cwd, cfg, n, source) => onPush(cfg, n, source, cwd) });
 const stores = openStores(dir, log);
+// The hand-over's two facts that hold runs back (src/handover.ts `holdsRuns`). They are declared
+// here, before the runtime, because a push drains a lane at any moment from its start on; "the newer
+// copy on disk" below sets them.
+/** The copy started to take over, until it has ended; this process keeps running meanwhile. */
+let successor: { version: string; pid: number; logFrom: number; timer: NodeJS.Timeout; timedOut: boolean } | undefined;
+/** Under `pi-loops start --foreground`: the copy said it is ready and has ended, and this process leaves so that the command starts it. */
+let leavingForCopy = false;
 const host = createHostRuntime({
 	dir,
 	stores,
@@ -220,6 +243,8 @@ const host = createHostRuntime({
 	sessionsRoot: path.join(agentDir, "sessions"),
 	// Open in the page, its pi writes the file: a plain job's turn there would be a second writer.
 	pageHolds: (id) => pool.has(id),
+	// While a newer copy takes over, no run starts here: this process would cut it on its way out.
+	heldWhy: () => (holdsRuns({ successor: successor !== undefined, leavingForIt: leavingForCopy }) ? HANDOVER_WHY : undefined),
 });
 
 /**
@@ -302,7 +327,33 @@ function startMcpSource(cfg: McpServerConfig): void {
 /* ------------------------------------------------------------ lifecycle */
 
 let stopping = false;
+/**
+ * Whether this process holds the record (`host-service.json`). Until it does it is not the
+ * background: another process may be, with its control socket at the same path. A process that was
+ * started to replace that one waits before its claim for as long as that one takes to leave, and
+ * may be stopped there. So what belongs to the background alone, the socket's removal and the crash
+ * count, waits for the claim.
+ */
+let claimed = false;
 let ticker: Ticker<(typeof BACKGROUND_RIDERS)[number]> | undefined;
+let page: PageServer | undefined;
+let channel: ReturnType<typeof serveHostChannelSafely>;
+/**
+ * A clean exit removes the record; a crash leaves it so the next pi can say the host died. Leaving for
+ * the copy on disk (`HANDOVER_EXIT`) is a clean exit too. Only a record that still names this
+ * process goes: a host that lost its claim must not remove the winner's.
+ */
+function releaseRecord(code: number): void {
+	if (code !== 0 && code !== HANDOVER_EXIT) return;
+	try {
+		// `pi-loops start --foreground` starts the copy next: a start is in progress, so a window that
+		// looks in the gap starts none of its own.
+		if (code === HANDOVER_EXIT) recordSpawn(dir, { kind: "attempt", by: process.pid });
+		removeHostService(dir, process.pid);
+	} catch (err: any) {
+		log(`could not remove the pi-loops record: ${err?.message ?? err}`);
+	}
+}
 async function shutdown(code: number): Promise<void> {
 	if (stopping) return;
 	stopping = true;
@@ -310,13 +361,7 @@ async function shutdown(code: number): Promise<void> {
 	setTimeout(() => {
 		// A clean stop that ran out of time is still a clean stop: its record goes, so the next window
 		// does not count it as a crash.
-		if (code === 0) {
-			try {
-				removeHostService(dir, process.pid);
-			} catch (err: any) {
-				log(`could not remove the pi-loops record: ${err?.message ?? err}`);
-			}
-		}
+		releaseRecord(code);
 		process.exit(code);
 	}, 10_000).unref();
 	try {
@@ -331,23 +376,18 @@ async function shutdown(code: number): Promise<void> {
 	} catch (err: any) {
 		log(`shutdown: ${err?.message ?? err}`);
 	}
-	try {
-		page?.close();
-		channel?.close();
-		fs.rmSync(hostSocketPath(dir), { force: true });
-	} catch {
-		/* going away anyway */
-	}
-	// A clean exit removes the record; a crash leaves it so the next pi can say the host died. Only a
-	// record that still names this process: a host that lost its claim must not remove the winner's.
-	if (code === 0) {
+	// The socket at that path is this process's only after its claim; before, it is the background's.
+	if (claimed) {
 		try {
-			removeHostService(dir, process.pid);
-		} catch (err: any) {
-			log(`could not remove the pi-loops record: ${err?.message ?? err}`);
+			page?.close();
+			channel?.close();
+			fs.rmSync(hostSocketPath(dir), { force: true });
+		} catch {
+			/* going away anyway */
 		}
 	}
-	log(`pi-loops stopped (exit ${code})`);
+	releaseRecord(code);
+	log(claimed ? `pi-loops stopped (exit ${code})` : `a start that had not taken over left (pid ${process.pid}, exit ${code})`);
 	process.exit(code);
 }
 // `shutdown` stops stores, MCP servers and the scheduler; any of them can reject, and the process
@@ -372,11 +412,14 @@ process.on("uncaughtException", (err) => {
 	}
 	const inFlight = host.runs.all().map((r) => `${r.label} (${r.runId.slice(0, 12)})`);
 	log(`uncaught: ${redact(String(err?.stack ?? err))}${inFlight.length ? `\n  in flight: ${inFlight.join(", ")}` : ""}`);
-	try {
-		recordCrash(dir, `pi-loops crashed: ${previewRedacted(String(err?.message ?? err), 160)}; see ${HOST_LOG}`);
-		removeHostService(dir, process.pid);
-	} catch (e: any) {
-		log(`could not record the crash: ${e?.message ?? e}`);
+	// Counted only for the process that is the background: one that has not claimed left nothing running.
+	if (claimed) {
+		try {
+			recordCrash(dir, `pi-loops crashed: ${previewRedacted(String(err?.message ?? err), 160)}; see ${HOST_LOG}`);
+			removeHostService(dir, process.pid);
+		} catch (e: any) {
+			log(`could not record the crash: ${e?.message ?? e}`);
+		}
 	}
 	leave(1);
 });
@@ -401,29 +444,55 @@ if (managed === "foreground" && crashPaused(readSpawnLog(dir), Date.now())) {
 // One host per loops directory: two windows opening together may both spawn one, and the second
 // to get here leaves before it opens the socket or any MCP connection. The claim, not the socket,
 // is the single-instance argument (src/host-control.ts).
-const startedAt = stamp();
+let startedAt = stamp();
 const claimToken = webToken(dir, (message) => {
 	log(message);
 	process.exit(1);
 });
-const claim = claimHostService(dir, {
-	v: 1,
-	pid: process.pid,
-	procStart: procStart(process.pid),
-	startedAt,
-	version: PI_LOOPS_VERSION,
-	piVersion: PI_VERSION,
-	entry: process.argv[1] ?? "",
-	node: process.execPath,
-	dir,
-	socket: hostSocketPath(dir),
-	token: claimToken,
-	managed,
-});
+const claimNow = () =>
+	claimHostService(dir, {
+		v: 1,
+		pid: process.pid,
+		procStart: procStart(process.pid),
+		startedAt,
+		version: PI_LOOPS_VERSION,
+		piVersion: PI_VERSION,
+		entry: process.argv[1] ?? "",
+		node: process.execPath,
+		dir,
+		socket: hostSocketPath(dir),
+		token: claimToken,
+		managed,
+	});
+let claim = claimNow();
+/** The older process this one asked to make way and then replaced (src/handover.ts). */
+let tookOverFrom: HostServiceRecord | undefined;
 if (!claim.claimed) {
-	log(`pi-loops is already running (pid ${claim.other.pid}); exiting`);
-	process.exit(0);
+	// Everything a start does before its claim is done: a process started to replace the one that
+	// holds the record asks only now, so one that could not get here has asked nothing.
+	const old = claim.other;
+	const step = successorStep({ succeeds, other: old, mine: PI_LOOPS_VERSION, parent: process.ppid });
+	if (step === "ready") {
+		log(readyLine(old, PI_LOOPS_VERSION));
+		process.exit(HANDOVER_EXIT);
+	}
+	if (step === "take") {
+		log(askingLine(old, PI_LOOPS_VERSION));
+		await makeWay(dir, old, { myVersion: PI_LOOPS_VERSION });
+		startedAt = stamp();
+		claim = claimNow();
+		if (claim.claimed) tookOverFrom = old;
+		else if (claim.other.pid === old.pid) {
+			log(notLeftLine(old));
+			process.exit(0);
+		}
+	}
+	if (!claim.claimed) {
+		log(`pi-loops is already running (pid ${claim.other.pid}); exiting`);
+		process.exit(0);
+	}
 }
+claimed = true;
 // A `pi-loops stop` that landed while a window was starting this process: every start by a person
 // clears the mark first, so a mark here is the stop, said after the window looked.
 if (readUiPrefs(dir).host === "stopped") {
@@ -432,6 +501,15 @@ if (readUiPrefs(dir).host === "stopped") {
 	process.exit(0);
 }
 log(`pi-loops ${PI_LOOPS_VERSION} started (pid ${process.pid}, dir ${dir})`);
+if (tookOverFrom) {
+	log(tookOverLine(tookOverFrom));
+	// This version runs: the mark that held older clients back while the old process left has done its job.
+	recordUpgrader(dir, undefined);
+	// The pool was built while the old process lived, when its children were its own to stop.
+	void pool.reapLeft().catch((err: any) => log(`page: ${err?.message ?? err}`));
+}
+// Said once, to every window: also one whose code is older than the hand-over, which shows notices.
+if (succeeds !== undefined) host.notice(handedLine(PI_LOOPS_VERSION, tookOverFrom?.version));
 // The status page's token, from before the page moved here: `web-token` is the one token now.
 try {
 	fs.unlinkSync(path.join(dir, "host-page-token"));
@@ -463,7 +541,12 @@ function sweepConversations(now: number): void {
 	if (removed || pruned) log(`swept ${removed} idle conversation lease(s) and ${pruned} since-you-looked cursor(s)`);
 }
 
-const hostRiders: Riders<(typeof HOST_RIDERS)[number]> = {
+/** The upgrade's pause as this process last looked at it (src/upgrade-hold.ts holdRider). In memory only. */
+const holdWatch = holdRider(dir, { log });
+const hostRiders: Riders<(typeof HOST_RIDERS)[number] | typeof HANDOVER_RIDER> = {
+	// The upgrade's pause ends by itself on the second clear look in a row, a tick apart at least, so
+	// a tick that runs early (a restarted ticker) is not the second look.
+	"hold": (now, facts) => holdWatch.tick(now, facts.tickMs),
 	"still-named": () => {
 		if (hostServiceNames(dir, process.pid, startedAt)) return;
 		log("host-service.json no longer names this process; leaving");
@@ -490,7 +573,143 @@ const hostRiders: Riders<(typeof HOST_RIDERS)[number]> = {
 		try { channel = healHostChannel(dir, channel, channelHandlers, log); }
 		catch (err: any) { log(`control channel heal: ${err?.message ?? err}`); }
 	},
+	// The last rider of the tick, after the runtime's (src/ticker.ts): a run this tick started is in flight when the look counts the runs.
+	"newer-copy": (now) => { considerHandover(now, false); },
 };
+
+/* ------------------------------------------------------------ the newer copy on disk */
+
+/** What this process remembers of its copy on disk between looks (src/handover.ts). In memory only. */
+let handover: HandoverState = {};
+/** The last decision: what `pi-loops status` says of a hand-over that waits or failed. */
+let handoverAction: HandoverAction = { kind: "none" };
+/** The last line a look wrote, so that a look that decides the same says nothing. */
+let handoverSaid: string | undefined;
+/** This process was asked to leave, or decided to: it starts no successor, and one that ends is not a failed hand-over. */
+let leaving = false;
+
+/** pi's package directory, for the look: a pi replaced beside the copy changes the print too. */
+function piDir(): string | undefined {
+	try {
+		return piPackage();
+	} catch {
+		return undefined; // not found now: the look goes without pi's version
+	}
+}
+
+function logSize(): number {
+	try {
+		return fs.statSync(logFile).size;
+	} catch {
+		return 0; // no log yet
+	}
+}
+
+/** What `host.log` gained since `from`, its last 64 KiB at most; all of it when the log was rotated meanwhile. */
+function logSince(from: number): string {
+	try {
+		const size = fs.statSync(logFile).size;
+		const start = Math.max(size < from ? 0 : from, size - 64 * 1024);
+		const buf = Buffer.alloc(size - start);
+		const fd = fs.openSync(logFile, "r");
+		try {
+			fs.readSync(fd, buf, 0, buf.length, start);
+		} finally {
+			fs.closeSync(fd);
+		}
+		return buf.toString("utf8");
+	} catch {
+		return ""; // the log cannot be read: the reason is then how the process ended
+	}
+}
+
+/**
+ * One look at the copy this process was loaded from, on every tick, and at once when an installer
+ * that has finished asks (`asked`). A newer version is started as a successor, and this process
+ * keeps running: it leaves only when that successor asks it to (the `leaves` and `stop` handlers below). A newer
+ * version in a copy that is not followed (a checkout) is said once, and nothing is started.
+ */
+function considerHandover(now: number, asked: boolean): HandoverAnswer {
+	if (stopping || leaving) return "none";
+	if (successor) return "under way";
+	const step = decideHandover(handover, { running: PI_LOOPS_VERSION, look: lookAtCopy(PACKAGE_DIR, piDir()), follows: followsCopy(PACKAGE_DIR), busy: host.runs.all().length + pool.views().filter((c) => c.busy).length, now, asked });
+	handover = step.state;
+	handoverAction = step.action;
+	const line = handoverLine(step.action, PI_LOOPS_VERSION, process.pid);
+	if (line && line !== handoverSaid) log(line);
+	handoverSaid = line;
+	if (step.action.kind !== "go") return "none";
+	startSuccessor(step.action.version, now);
+	return "go";
+}
+
+/** The newer version did not take over: this process stays, says why everywhere, and tries again later. */
+function handoverDidNotStart(version: string, why: string, now: number): void {
+	handover = handoverFailed(handover, version, why, now);
+	const failed = handover.failed!;
+	handoverAction = { kind: "retry-later", version, at: retryAt(failed), why };
+	handoverSaid = undefined;
+	const line = failedLine(version, PI_LOOPS_VERSION, why, clockTime(retryAt(failed)));
+	log(line);
+	host.notice(line);
+}
+
+function startSuccessor(version: string, now: number): void {
+	// What the log gains from here on is what the successor says, beside this process's own lines.
+	const logFrom = logSize();
+	let pid: number;
+	try {
+		pid = spawnHost({ dir, packageDir: PACKAGE_DIR, piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy: process.env.PI_LOOPS_STARTED_BY, succeeds: process.pid, onExit: (code, signal) => successorEnded(code, signal) });
+	} catch (err: any) {
+		handoverDidNotStart(version, previewRedacted(String(err?.message ?? err), 200), now);
+		return;
+	}
+	const signal = (name: "SIGTERM" | "SIGKILL") => {
+		try {
+			process.kill(pid, name);
+		} catch (err: any) {
+			if (err?.code !== "ESRCH") log(`could not stop pid ${pid}: ${err?.message ?? err}`);
+		}
+	};
+	const started = { version, pid, logFrom, timedOut: false, timer: setTimeout(() => {
+		if (!stopsLateSuccessor({ leaving: stopping || leaving, ended: successor !== started })) return;
+		// It has neither asked nor ended: it hangs somewhere before its claim. It is stopped, and this process stays.
+		started.timedOut = true;
+		signal("SIGTERM");
+		// A copy whose event loop is held up runs no handler for that signal. While it lives, every later
+		// hand-over is "under way": it is ended, and its end is recorded as every other one (`successorEnded`).
+		started.timer = setTimeout(() => {
+			if (successor !== started) return;
+			log(endingLine(pid));
+			signal("SIGKILL");
+		}, SUCCESSOR_KILL_MS);
+		started.timer.unref();
+	}, SUCCESSOR_START_MS) };
+	started.timer.unref();
+	successor = started;
+}
+
+function successorEnded(code: number | null, signal: NodeJS.Signals | null): void {
+	const ended = successor;
+	if (!ended) return;
+	successor = undefined;
+	clearTimeout(ended.timer);
+	// Asked to leave meanwhile, by the successor or by anyone: that leave goes on, and this is no failure.
+	if (stopping || leaving) return;
+	if (code === HANDOVER_EXIT && managed === "foreground") {
+		// The copy is ready and this process is `pi-loops start --foreground`'s: that command starts the copy
+		// again when this process leaves with the same status, so the process stays the service manager's.
+		leaving = true;
+		leavingForCopy = true;
+		log(leavingForLine(ended.version));
+		waitForPageTurns({ busy: () => pool.views().filter((c) => c.busy).length, log })
+			.catch((err: any) => log(`waiting for the page: ${err?.message ?? err}`))
+			.finally(() => leave(HANDOVER_EXIT))
+			.catch((err: any) => log(`leaving: ${err?.message ?? err}`));
+		return;
+	}
+	handoverDidNotStart(ended.version, successorWhy({ code, signal, timedOut: ended.timedOut }, logSince(ended.logFrom)), Date.now());
+}
 ticker = new Ticker({ names: BACKGROUND_RIDERS, riders: { ...hostRiders, ...host.riders }, log });
 
 /**
@@ -530,6 +749,7 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 		startedBy: process.env.PI_LOOPS_STARTED_BY || undefined,
 		model: session.model,
 		version: PI_LOOPS_VERSION,
+		handover: handoverStatus(handoverAction, PI_LOOPS_VERSION),
 		sessions: leases.list().flatMap((l) => {
 			if (!l.holder || !holderAlive(l.holder)) return [];
 			const pid = l.holder.pid;
@@ -643,7 +863,6 @@ const pageBind = {
 };
 const pageWhere = `${pageBind.host}:${pageBind.port}`;
 const pageOnLoopback = ["127.0.0.1", "::1", "localhost"].includes(pageBind.host);
-let page: PageServer | undefined;
 let pageUrl: string | undefined;
 /** Why the page is not served yet. An older page's port is tried again every tick; another program's only after a restart. */
 let pageWaiting: { reason: "older-page" | "other-program"; since: string } | undefined;
@@ -772,6 +991,17 @@ const channelHandlers: HostChannelHandlers = {
 		const match = host.runs.all().find((r) => r.check && (r.runId === traceId || r.runId.startsWith(traceId)));
 		return match ? host.runs.stop(match.runId) : false;
 	},
+	leaves: (reason) => {
+		if (successor && refusesLeave({ reason, successorTimedOut: successor.timedOut })) {
+			log(stayingLine(successor.pid));
+			return false;
+		}
+		// From here on this process starts no successor, and does not stop the one it started for being
+		// slow (`startSuccessor`). Set at the request, not in `stop` 50 ms later: the successor's time to
+		// get ready may be over in between.
+		leaving = true;
+		return true;
+	},
 	// Called once, or twice when a plain stop cuts a restart's or an upgrade's wait short: that
 	// `stop` leaves at once, and the wait's own leave later finds the shutdown under way. A restart
 	// or an upgrade first lets a turn in the page finish, up to PAGE_TURN_WAIT_MS; a signal still
@@ -784,6 +1014,7 @@ const channelHandlers: HostChannelHandlers = {
 			.finally(() => leave(0))
 			.catch((err: any) => log(`leaving: ${err?.message ?? err}`));
 	},
+	handover: () => considerHandover(Date.now(), true),
 	run: (jobId, requestedBy) => host.loops.runNow(jobId, requestedBy),
 	ring: (sessionId) => host.ring(sessionId),
 	pageOpen,
@@ -794,7 +1025,7 @@ const channelHandlers: HostChannelHandlers = {
 	},
 	pair: () => (page ? { code: page.newPairCode(), addresses: pageOnLoopback ? [] : lanAddresses(page.port()).map((a) => a.url) } : { error: "the page is not served" }),
 };
-let channel = serveHostChannelSafely(dir, channelHandlers, log);
+channel = serveHostChannelSafely(dir, channelHandlers, log);
 await firstBind;
 parentModel = await defaultModel().catch((err) => {
 	log(`default model: ${err?.message ?? err}`);

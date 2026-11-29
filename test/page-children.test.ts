@@ -254,6 +254,35 @@ test("a child an earlier pi-loops left running is stopped, never adopted, and a 
 	assert.ok(logs.some((l) => l.includes(`stopping pi ${left.pid} of left`)), logs.join("\n"));
 });
 
+test("[handover] a pool looks again for what a pi-loops that has left since left running: a child that was another's when the pool was built", { timeout: 30_000 }, async () => {
+	const dir = tmp("pi-loops-pages-");
+	const loops = path.join(dir, "loops");
+	fs.mkdirSync(path.join(loops, "pages"), { recursive: true });
+	// The older pi-loops, alive while the pool is built, and a pi of its page that it does not stop on its way out.
+	const older = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });
+	const olderExit = new Promise((r) => older.on("exit", r));
+	const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { detached: true, stdio: "ignore" });
+	const leftExit = new Promise((r) => left.on("exit", r));
+	try {
+		fs.writeFileSync(path.join(loops, "pages", "left.json"), JSON.stringify({ ...RECORD, sessionId: "left", pid: left.pid, procStart: undefined, startedAt: new Date().toISOString(), server: { pid: older.pid } }));
+		const { pool: p, logs } = pool(dir, fakePi(dir));
+		await p.reapOrphans();
+		assert.deepEqual(fs.readdirSync(path.join(loops, "pages")), ["left.json"], "it is the older pi-loops' own while that one runs");
+		assert.equal(left.exitCode ?? left.signalCode, null);
+		older.kill("SIGKILL");
+		await olderExit;
+		await p.reapLeft();
+		// Bounded: a child that is never stopped must fail this test, not keep its process waiting.
+		await Promise.race([leftExit, new Promise((r) => setTimeout(r, 10_000))]);
+		assert.equal(left.signalCode, "SIGTERM", "after the take it is nobody's, and is stopped as an orphan is");
+		assert.deepEqual(fs.readdirSync(path.join(loops, "pages")), [], "and its record is gone");
+		assert.ok(logs.some((l) => l.includes(`stopping pi ${left.pid} of left`)), logs.join("\n"));
+	} finally {
+		older.kill("SIGKILL");
+		left.kill("SIGKILL");
+	}
+});
+
 test("a conversation the page starts again gets the pi arguments of the launch that opened it", { timeout: 30_000 }, async () => {
 	// `pi-loops -- --model x` opens the conversation; fifteen idle minutes stop its pi; the next load
 	// of its page starts another. That one used to start with no arguments at all, on pi's default model.

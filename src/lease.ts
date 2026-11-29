@@ -171,6 +171,31 @@ export function procStart(pid: number): string | undefined {
 	return undefined;
 }
 
+/** USER_HZ: the unit of a start time in `/proc/<pid>/stat`, 100 a second on every Linux. */
+const LINUX_TICKS_PER_SECOND = 100;
+
+/**
+ * When the process `pid` started, in milliseconds since the epoch, or undefined when that cannot be
+ * read. Linux: its start in clock ticks since boot (`procStart`), after the boot time in
+ * `/proc/stat`. That boot time is in whole seconds, so the answer is up to a second early and never
+ * late. macOS: the date `ps` prints, in whole seconds, read as UTC (`PS_STABLE_ENV`).
+ */
+export function procStartedAt(pid: number): number | undefined {
+	const start = procStart(pid);
+	if (start === undefined) return undefined;
+	let at: number;
+	if (process.platform === "linux") {
+		let boot: string | undefined;
+		try {
+			boot = /^btime (\d+)$/m.exec(fs.readFileSync("/proc/stat", "utf8"))?.[1];
+		} catch {
+			return undefined; // no boot time to count the ticks from
+		}
+		at = boot === undefined ? NaN : Number(boot) * 1000 + (Number(start) * 1000) / LINUX_TICKS_PER_SECOND;
+	} else at = Date.parse(`${start} UTC`);
+	return Number.isFinite(at) ? at : undefined;
+}
+
 export const systemProbe: ProcessProbe = {
 	alive: pidAlive,
 	startTime: procStart,

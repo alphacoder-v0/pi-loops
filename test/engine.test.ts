@@ -2698,10 +2698,10 @@ test("[upgrade-hold] while the upgrade's pause holds, every job's row waits, /cr
 	store.append(page);
 	store.append(clock);
 	let paused = true;
-	const sinks: EngineSinks = { jobs: { exists: () => true, enabled: () => true, goalActive: () => true, paused: () => paused }, inbox, audit };
+	const sinks: EngineSinks = { jobs: { exists: () => true, enabled: () => true, goalActive: () => true, paused: () => (paused ? PAUSED_WHY : undefined) }, inbox, audit };
 	const w = windowOn(store);
 	const why = decideDrain("conversation", store.list("s"), proofOf("s", () => [], () => []), sinks.jobs, w.executor.view("s"), T0).find((a) => a.row?.id === clock.id);
-	assert.deepEqual(why?.do === "wait" ? why.why : why?.do, "pi-loops is paused after the upgrade: pi-loops resume");
+	assert.deepEqual(why?.do === "wait" ? why.why : why?.do, "pi-loops is paused after the upgrade: it ends by itself once no older pi-loops runs here", "the reason says how the pause ends, and names no command: pi-loops resume refuses while an older pi-loops runs");
 	const asked = plainJobRow(plainJob(), "run-asked-by-a-person", "cron-run:j1", "", plainBy, T0 + 2);
 	assert.equal(decideDrain("conversation", [asked], proofOf("s", () => [], () => []), sinks.jobs, w.executor.view("s"), T0).find((a) => a.row?.id === asked.id)?.do, "wait", "/cron run's row waits too");
 	// What runs in the window the person looks at goes: a command they typed there, their goal's continuation.

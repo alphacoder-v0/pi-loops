@@ -159,6 +159,29 @@ test("updateHostService adds the page's URL to the host's own record and to no o
 	assert.equal(fs.statSync(path.join(dir, HOST_SERVICE_FILE)).mode & 0o777, 0o600);
 });
 
+test("[handover] only the process started to replace another is told so, and it is not a service manager's", () => {
+	const saved = { succeeds: process.env.PI_LOOPS_SUCCEEDS, managed: process.env.PI_LOOPS_HOST_MANAGED };
+	try {
+		delete process.env.PI_LOOPS_SUCCEEDS;
+		delete process.env.PI_LOOPS_HOST_MANAGED;
+		assert.equal(hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env.PI_LOOPS_SUCCEEDS, "4242");
+		assert.equal("PI_LOOPS_SUCCEEDS" in hostCommand({ dir: "/x", packageDir: "/p" }).env, false);
+		// A process that inherited the variable (the caller's environment has it) does not pass it on.
+		process.env.PI_LOOPS_SUCCEEDS = "7";
+		assert.equal("PI_LOOPS_SUCCEEDS" in hostCommand({ dir: "/x", packageDir: "/p" }).env, false, "a start that replaces nothing");
+		assert.equal(hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env.PI_LOOPS_SUCCEEDS, "4242", "the option, not what was inherited");
+		// Started by a process that `pi-loops start --foreground` runs, the successor is detached all the same.
+		process.env.PI_LOOPS_HOST_MANAGED = "foreground";
+		assert.equal("PI_LOOPS_HOST_MANAGED" in hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env, false);
+		assert.equal(hostCommand({ dir: "/x", packageDir: "/p" }).env.PI_LOOPS_HOST_MANAGED, "foreground", "any other start keeps its environment as it was");
+	} finally {
+		for (const [key, value] of [["PI_LOOPS_SUCCEEDS", saved.succeeds], ["PI_LOOPS_HOST_MANAGED", saved.managed]] as const) {
+			if (value === undefined) delete process.env[key];
+			else process.env[key] = value;
+		}
+	}
+});
+
 test("the background process's command line runs the entry through pi's resolver, in the loops directory", () => {
 	const cmd = hostCommand({ dir: "/home/u/.pi/agent/loops", packageDir: "/pkg", piPackage: "/pi", node: "/usr/bin/node", nodeVersion: "v24.0.0" });
 	assert.equal(cmd.node, "/usr/bin/node");

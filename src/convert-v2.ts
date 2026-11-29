@@ -148,7 +148,7 @@ export function convertStores(dir: string, log: (line: string) => void = () => {
 	const removed: string[] = [];
 	for (const name of RETIRED_FILES) {
 		const file = path.join(dir, name);
-		// `pi-loops resume` reads presence/ to see whether pi-loops 0.22 still runs here: kept while the pause holds.
+		// The end of the pause reads presence/ to see whether pi-loops 0.22 still runs here: kept while the pause holds.
 		if (name === "presence" && upgradeHeld(dir)) continue;
 		try {
 			if (!fs.lstatSync(file, { throwIfNoEntry: false })) continue;
@@ -211,7 +211,7 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 			if (fs.existsSync(jobsFile)) return none; // another process did it meanwhile
 			holdUpgrade(dir);
 			writeFileAtomic(jobsFile, `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: [] }, null, 2)}\n`);
-			log("jobs.json: an older pi-loops worked here with rules only; pi-loops is paused until `pi-loops resume`");
+			log("jobs.json: an older pi-loops worked here with rules only; pi-loops is paused until no older pi-loops runs here");
 			return { jobs: 0, held: true };
 		});
 	}
@@ -260,9 +260,9 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 			if (slot) owed.push({ job, slot });
 		}
 		clockStore(dir).seed(entries);
-		// Step 2, the owed slots: none is queued. The upgrade's pause holds every job until a person resumes
-		// it (src/upgrade-hold.ts); then the loop runs as a loop turned on again does.
-		for (const { job, slot } of owed) log(`cron ${job.name ?? job.id}: its owed run of ${slot} is not queued: after \`pi-loops resume\` the loop runs as a loop turned on again does`);
+		// Step 2, the owed slots: none is queued. The upgrade's pause holds every job until it ends
+		// (src/upgrade-hold.ts); then the loop runs as a loop turned on again does.
+		for (const { job, slot } of owed) log(`cron ${job.name ?? job.id}: its owed run of ${slot} is not queued: once the pause ends the loop runs as a loop turned on again does`);
 		// Step 3: the pause, before the commit point, so a start that stops between the two holds anyway.
 		holdUpgrade(dir);
 		// Step 5: the version 2 text kept beside, then the definitions as version 3, each as on or off as it
@@ -278,7 +278,7 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 		// while 0.24.2 wrote it last: restored, it would be an upgrade again. It becomes this version's.
 		writeFileAtomic(`${jobsFile}.bak`, converted);
 		writeFileAtomic(jobsFile, converted);
-		log(`jobs.json: version 2 converted to version 3 (${jobs.length} job(s)${dropped ? `, ${dropped} entr${dropped === 1 ? "y" : "ies"} with no id left out` : ""}); the version 2 file is jobs.json.v2.bak; pi-loops is paused until \`pi-loops resume\``);
+		log(`jobs.json: version 2 converted to version 3 (${jobs.length} job(s)${dropped ? `, ${dropped} entr${dropped === 1 ? "y" : "ies"} with no id left out` : ""}); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here`);
 		return { jobs: jobs.length, held: true };
 	});
 }

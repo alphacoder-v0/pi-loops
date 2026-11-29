@@ -3580,7 +3580,7 @@ function drawFrame(s) {
   line.innerHTML = "";
   if (down) line.append(spanOf("", DOWN_LINE));
   else if (hold) {
-    // The upgrade's pause: every loop and rule waits until a person resumes (src/upgrade-hold.ts).
+    // The upgrade's pause: every loop and rule waits until no older pi-loops is seen here, or a person resumes (src/upgrade-hold.ts).
     line.append(spanOf("", "⏸"), spanOf("", plain(hold)));
     const resume = document.createElement("button");
     resume.type = "button";

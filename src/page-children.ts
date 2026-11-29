@@ -1051,7 +1051,7 @@ export class ChildPool {
 	private readonly written = new WeakMap<PageChild, number>();
 	/** Each child's first `get_state`, settled once pi has said which conversation it is in, or could not. */
 	private readonly naming = new WeakMap<PageChild, Promise<void>>();
-	private readonly reaped: Promise<void>;
+	private reaped: Promise<void>;
 
 	constructor(opts: ChildPoolOptions) {
 		this.opts = opts;
@@ -1381,6 +1381,16 @@ export class ChildPool {
 
 	/** The reap that construction started; settled when every orphan found then is stopped. */
 	reapOrphans(): Promise<void> {
+		return this.reaped;
+	}
+
+	/**
+	 * Look again for what an earlier pi-loops left. A process that took over from another built its
+	 * pool while that one was alive, when its children counted as `ours` (`decideOrphan`); a child it
+	 * could not stop on its way out is nobody's after the take.
+	 */
+	reapLeft(): Promise<void> {
+		this.reaped = Promise.all([this.reaped, this.reap()]).then(() => undefined);
 		return this.reaped;
 	}
 

@@ -5372,13 +5372,14 @@ test("[gate-held-count] a gated loop's row says no model call while its command 
 });
 
 test("[upgrade-hold] while the upgrade's pause holds, the page says so above the conversation with a Resume pi-loops button that posts /resume", { timeout: 20_000 }, async () => {
-	const hold = "pi-loops is paused after the upgrade, so that a pi that still runs an older pi-loops does not run your loops and rules a second time. Close every such pi, then run `pi-loops resume` (or Resume pi-loops on the page).";
+	const hold = "pi-loops is paused after the upgrade, so that a pi that still runs an older pi-loops does not run your loops and rules a second time. An older pi-loops still runs here (pid 4242): close that pi, or end it (kill 4242). The pause ends by itself once no older pi-loops is seen here.";
 	const state = { ...STATE, automation: { ...(STATE as any).automation, upgradeHold: hold } };
 	const dom = await startPage(state, { "/conversations": listAnswer(ROWS), "/resume": { ok: true, held: true } });
 	const doc = (globalThis as any).document;
 	await until(() => !doc.getElementById("held").hidden, "the held line is shown");
 	const line = doc.getElementById("held");
 	assert.match(textOf(line), /paused after the upgrade/);
+	assert.match(textOf(line), /\(pid 4242\)/, "the line names the older pi-loops' pid");
 	const button = (line.children as any[]).find((c) => c && c.tag === "button");
 	assert.ok(button, "a Resume pi-loops button");
 	assert.equal(button._text ?? button.textContent, "Resume pi-loops");

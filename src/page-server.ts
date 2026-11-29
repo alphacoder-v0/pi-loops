@@ -7,7 +7,7 @@
  * than scraping command output: they are on this machine, they are JSON, and text meant for a
  * human is a bad wire format.
  */
-import { HOLD_LINE, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
+import { holdLine, olderPids, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
 import { randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -1005,6 +1005,8 @@ export function renderHostPage(s: HostStatus): string {
 	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${e(item.ok ? "ok" : item.stopped ? "stopped" : "FAIL")} ${time(item.at)} ${e(snapshotLoopLabel(item.job))}${item.cost === undefined ? "" : ` · $${e(Number(item.cost).toFixed(3))}`}${item.byPerson ? " — stopped by you" : item.error ? ` — ${e(item.error)}` : ""}</li>`).join("")}</ul></section>` : "";
 	const mcp = snap.mcp.length ? `<section><h2>MCP</h2><ul>${snap.mcp.map((item) => `<li>${e(item.name)}: ${e(item.state)}${item.lastError ? ` — ${e(item.lastError)}` : ""}</li>`).join("")}</ul></section>` : "";
 	const budget = snap.budget ? `<section><h2>Budget</h2><p>$${e(Number(snap.budget.spent).toFixed(2))} of $${e(Number(snap.budget.cap).toFixed(2))} today</p></section>` : "";
+	// A newer copy that waits to take over, or that did not start: the line `pi-loops status` prints.
+	const handover = snap.handover ? `<p>${e(`${snap.handover.failed ? "! " : ""}${snap.handover.line}`)}</p>` : "";
 	// The words `pi-loops status` uses; where each is open is the table's column.
 	const waiting = snap.requests?.length ? `<section><h2>Waiting</h2><ul>${requestLines(snap.requests, Date.now(), { where: false }).map((item) => `<li>${e(item.trim())}</li>`).join("")}</ul></section>` : "";
 	return `<!doctype html>
@@ -1012,7 +1014,7 @@ export function renderHostPage(s: HostStatus): string {
 ${TOKENS}
 body{font:15px/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding:1rem;background:var(--bg);color:var(--fg)}h1{font-size:1.35rem}h2{font-size:1.1rem}.muted{color:var(--dim)}a{color:var(--brand)}section{margin:1.5rem 0}.scroll{overflow-x:auto;background:var(--panel);border-radius:12px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top}th{white-space:nowrap;color:var(--dim);font-weight:500}tr:last-child td{border-bottom:0}ul{padding-left:1.4rem}li{margin:.35rem 0}footer{margin-top:2rem}
 </style></head><body>
-<header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p></header>
+<header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p>${handover}</header>
 <section><h2>Conversations</h2>${table}</section>
 <section><h2>Running</h2>${runningHtml}${due}</section>
 ${waiting}${budget}${failing}${recent}${mcp}
@@ -1318,8 +1320,9 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// MCP servers and hooks are deliberately not counted from the config files here: what matters
 		// is which ones actually connected and what they exposed, and that is in the runtime snapshot.
 		// Read from host-service.json on every request: the runtime snapshot is written only when a change
-		// is worth an entry, and pi-loops coming up may not be written for a minute.
-		return { installed: true, dir: LOOPS_DIR, jobs, rules, inboxNew, inboxDecisions, elsewhere, hostPid, lastCheck: lastCheckIn(cwd), ...(upgradeHeld(LOOPS_DIR) ? { upgradeHold: HOLD_LINE } : {}), paused: jobs.some((j: any) => j.enabled && (j.stateful || whereRuns(owned(j), view).kind === "paused")) || rules.some((r: any) => r.enabled) ? paused : undefined };
+		// is worth an entry, and pi-loops coming up may not be written for a minute. The upgrade's pause is
+		// only read here: the page asks often, and the tick of pi-loops is what ends it (src/upgrade-hold.ts).
+		return { installed: true, dir: LOOPS_DIR, jobs, rules, inboxNew, inboxDecisions, elsewhere, hostPid, lastCheck: lastCheckIn(cwd), ...(upgradeHeld(LOOPS_DIR) ? { upgradeHold: holdLine(olderPids(LOOPS_DIR)) } : {}), paused: jobs.some((j: any) => j.enabled && (j.stateful || whereRuns(owned(j), view).kind === "paused")) || rules.some((r: any) => r.enabled) ? paused : undefined };
 	}
 
 	const requests = new RequestStore(LOOPS_DIR);
@@ -2673,7 +2676,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : await tuneLoop(b.ok);
 					return void json(res, done.body, done.status);
 				}
-				// The end of the upgrade's pause (src/upgrade-hold.ts), as `pi-loops resume` says it. Behind the token.
+				// The end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it. Behind the token.
 				if (!prefixed && url.pathname === "/resume" && req.method === "POST") {
 					const done = resumeUpgrade(LOOPS_DIR);
 					return void json(res, done.resumed ? { ok: true, held: done.held } : { error: olderRunningLine(done.olderPids) }, done.resumed ? 200 : 409);

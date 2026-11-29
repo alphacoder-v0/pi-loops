@@ -22,14 +22,15 @@ import { API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, COPY_KEY_MS, askHost, hostSocketPa
 import { heldTurnFor, modeOf, plainJobRow, plainRunId, stopRow } from "./engine.ts";
 import { EventLog } from "./events.ts";
 import { loopLane } from "./lane.ts";
-import { LeaseStore, procStart, sessionFileName } from "./lease.ts";
+import { LeaseStore, openWindowPids, procStart, sessionFileName } from "./lease.ts";
 import { RequestStore } from "./requests.ts";
 import { FINDING_FIELDS, Inbox, type InboxEntry, inProject, resolveInboxRef } from "./inbox.ts";
 import { BACKGROUND_OFF_WHY, CANCELLED_LINE, answerWho, backgroundOff, cancelRefusal, cardLine, cardOrigin, inboxCard, shellClaimOfQuestion } from "./inbox-card.ts";
 import { type PersonAnswers, conversationFile, personAnswers } from "./answers.ts";
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
-import { crashPaused, crashPauseText, ensureHost, HOST_LOG, hostCommand, hostServiceAlive, LEAVE_WAIT_MS, readHostService, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
+import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
+import { crashPaused, crashPauseText, ensureHost, HOST_LOG, hostCommand, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { loadConfig, pageBindPort } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
@@ -37,7 +38,7 @@ import { JobStore, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./store.ts"
 import { automationBadge, previewText, readSessionHead, shortSessionId } from "./session-head.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
 import { TriggerStore } from "./triggers.ts";
-import { HOLD_LINE, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
+import { holdSaid, olderRunningLine, resumeUpgrade } from "./upgrade-hold.ts";
 import { openStores } from "./stores.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { formatLocal, stamp } from "./schedule.ts";
@@ -143,7 +144,7 @@ const CLI_USAGE = [
 	"    Run, stop or check pi-loops in the background, or stop one run or turn.",
 	"",
 	"pi-loops resume",
-	"    End the pause that the upgrade began, once every pi that runs an older pi-loops is closed.",
+	"    End the pause that the upgrade began now. It ends by itself once no older pi-loops runs here.",
 	"",
 	"pi-loops pair",
 	"    Print a one-use code that signs another device in to the page.",
@@ -315,7 +316,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		const args = [...(named ? [`--loops-dir=${named}`] : []), ...(listSessions(path.join(agentDir, "sessions")).some((s) => sameProject(s.cwd, cwd)) ? ["--continue"] : [])];
 		return launch(["web", ...args], out, cwd, { key: true });
 	}
-	if (command === "upgrade") return upgrade(flags.has("check"), out);
+	if (command === "upgrade") return upgrade(flags.has("check"), loopsDir, out);
 	if (command === "install-launcher") return installLauncher(launcherDirFlag(flags), out);
 	if (command === "uninstall-launcher") return uninstallLauncher(launcherDirFlag(flags), out);
 	if (command === "recipe") return recipeCommand(positional, { level: str("level"), overwrite: flags.has("overwrite") }, cwd, loopsDir, out);
@@ -383,7 +384,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		out(`exported ${picked.id} → ${outputPath}`);
 		out(`entries=${summary.entryCount} cron=${summary.hasCron ? jobs.length : 0} triggers=${summary.hasTriggers ? rules.length : 0} loop-state=${summary.loopStateCount}`);
 		// The conversion above may have paused pi-loops: this can be the first command after an upgrade.
-		if (upgradeHeld(loopsDir)) out(HOLD_LINE);
+		sayHold(loopsDir, out);
 		return 0;
 	}
 
@@ -422,7 +423,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		} : undefined);
 		if (enabled.jobs || enabled.rules) out(`enabled ${enabled.jobs} ${enabled.jobs === 1 ? "loop" : "loops"} and ${enabled.rules} ${enabled.rules === 1 ? "rule" : "rules"}`);
 		else if (!summary.automationEnabled && (summary.jobs.length || summary.rules.length)) out("automation is disabled; enable it with /cron enable <id> or re-import with --activate-triggers=on");
-		if (upgradeHeld(loopsDir)) out(HOLD_LINE);
+		sayHold(loopsDir, out);
 		return 0;
 	}
 
@@ -927,7 +928,7 @@ function checkoutUpgradeHint(): string {
  * it reconciles a git package to the ref you pinned — so taking a release otherwise means looking
  * up a tag by hand and retyping it, which is a thing a command should do for you.
  */
-async function upgrade(checkOnly: boolean, out: (line: string) => void): Promise<number> {
+async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const { name, repositoryUrl: repo } = manifest();
 	const lookup = releaseLookup(packageRoot(), name ?? "", repo);
 	if (!lookup) {
@@ -943,7 +944,12 @@ async function upgrade(checkOnly: boolean, out: (line: string) => void): Promise
 	out(`installed: v${PI_LOOPS_VERSION}    latest: ${latest}`);
 	if (!isNewerVersion(latest, `v${PI_LOOPS_VERSION}`)) {
 		out("already up to date");
-		return 0;
+		// Nothing to install. pi-loops in the background can still run an older version than this copy:
+		// it started the copy and the copy did not take over, or `pi update --extensions` put the copy
+		// here and it has not looked yet. Asked now, it does not wait for its next try.
+		const background = checkOnly ? undefined : liveBackground(loopsDir)?.version;
+		if (background === undefined || !handoverOwed({ copy: copyVersion(packageRoot()), background })) return 0;
+		return restartAfterUpgrade(loopsDir, out, background);
 	}
 	const spec = upgradeSpec(packageRoot(), name ?? "", piAgentDir(), latest, configuredNpmSource(packageRoot(), name ?? ""));
 	if (!spec) {
@@ -959,8 +965,72 @@ async function upgrade(checkOnly: boolean, out: (line: string) => void): Promise
 	}
 	out(`pi install ${spec}`);
 	const code = await runChild(process.env.PI_BIN || "pi", ["install", spec]);
-	if (code === 0) out("upgraded — restart pi, or `pi-loops` again, to load it");
-	return code;
+	if (code !== 0) return code;
+	return restartAfterUpgrade(loopsDir, out);
+}
+
+/** The record of pi-loops in the background of `loopsDir`, when its process lives. */
+function liveBackground(loopsDir: string): HostServiceRecord | undefined {
+	const rec = readHostService(loopsDir);
+	return rec && hostServiceAlive(rec) ? rec : undefined;
+}
+
+/**
+ * After the install: pi-loops in the background hands over to the copy on disk now
+ * (src/handover.ts afterUpgrade), and this says the result. This process still runs the code from
+ * before the install, so it uses only what it has already loaded. `behind`: nothing was installed,
+ * and the background runs this lower version (`handoverOwed`).
+ */
+async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void, behind?: string): Promise<number> {
+	const log = path.join(loopsDir, HOST_LOG);
+	const live = () => liveBackground(loopsDir);
+	const outcome = await afterUpgrade(
+		{
+			running: behind ?? PI_LOOPS_VERSION,
+			packageDir: packageRoot(),
+			copy: () => copyVersion(packageRoot()),
+			record: live,
+			ask: async () => {
+				const res = await askHost(loopsDir, { op: "handover" });
+				if (!res) return undefined;
+				if (!res.ok) return res.error.startsWith("unknown op") ? "unknown op" : undefined;
+				return res.handover;
+			},
+			failure: async () => {
+				const res = await askHost(loopsDir, { op: "status" });
+				const h = res?.ok ? res.snapshot?.handover : undefined;
+				return h?.failed ? (h.why ?? `see ${HOST_LOG}`) : undefined;
+			},
+			// The way a newer window replaces an older background. It writes no stopped or started mark, and
+			// does not clear the crash budget, as a hand-over does not.
+			replaceOlder: async (version) => {
+				const res = await ensureHost({
+					dir: loopsDir,
+					packageDir: packageRoot(),
+					piPackage: process.env.PI_LOOPS_PI_PACKAGE,
+					startedBy: "the shell that ran pi-loops upgrade",
+					automation: { loops: 0, rules: 0, pushServers: 0 },
+					auto: true,
+					stopped: false,
+					myVersion: version,
+					onLeaveWait: () => process.stderr.write(`${RESTART_WAIT_LINE}\n`),
+				});
+				if (res.action.kind !== "upgrade") return { kind: "declined" };
+				if (res.up) return { kind: "up", pid: live()?.pid ?? res.pid! };
+				if (res.pid === undefined && !res.error) return { kind: "stayed" };
+				return { kind: "failed", why: res.error ?? readSpawnLog(loopsDir).lastError ?? "it exited during startup" };
+			},
+			say: out,
+			slow: (line) => process.stderr.write(`${line}\n`),
+			now: Date.now,
+			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+		},
+		// The new copy has a minute to get ready, and then the old process may let a turn in the page finish.
+		SUCCESSOR_START_MS + LEAVE_WAIT_MS + 10_000,
+	);
+	const report = upgradeReport(outcome, log, outcome.kind === "unchanged" ? 0 : openWindowPids(new LeaseStore(loopsDir)).size, behind === undefined);
+	for (const line of report.lines) out(line);
+	return report.code;
 }
 
 /**
@@ -1878,7 +1948,7 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 		if (running) {
 			out("pi-loops is already running");
 			// A start after an upgrade converts the directory and pauses: the person is told here, not only in status.
-			if (upgradeHeld(loopsDir)) out(HOLD_LINE);
+			sayHold(loopsDir, out);
 			return 0;
 		}
 		const res = await ensureHost({
@@ -1899,7 +1969,7 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 		}
 		if (rec) {
 			out("pi-loops is running");
-			if (upgradeHeld(loopsDir)) out(HOLD_LINE);
+			sayHold(loopsDir, out);
 			return 0;
 		}
 		out(`pi-loops did not start: ${res.error ?? (res.action.kind === "none" ? res.action.reason : `see ${path.join(loopsDir, HOST_LOG)}`)}`);
@@ -1916,7 +1986,7 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 	}
 	if (verb === "status") {
 		// The upgrade's pause, before anything else (src/upgrade-hold.ts).
-		if (upgradeHeld(loopsDir)) out(HOLD_LINE);
+		sayHold(loopsDir, out);
 		const res = await askHost(loopsDir, { op: "status" });
 		if (!res) {
 			// What waits for each conversation, from the files: a live host says it in its snapshot, and
@@ -1936,7 +2006,9 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 			const spawns = readSpawnLog(loopsDir);
 			const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: process.env.PI_LOOPS_HOST?.toLowerCase() === "off", auto: loadConfig(loopsDir).hostAuto });
 			const why = off === "stopped" ? `${BACKGROUND_OFF_WHY.stopped}; pi-loops start, or pi-loops opening the page, starts it` : off === "env-off" ? BACKGROUND_OFF_WHY["env-off"] : off === "auto-off" ? `${BACKGROUND_OFF_WHY["auto-off"]}; pi-loops start starts it` : crashPaused(spawns, Date.now()) ? `${crashPauseText(spawns, "pi-loops start")} (last: ${spawns.lastError ?? "?"})` : spawns.notBefore && Date.now() < Date.parse(spawns.notBefore) ? `it could not start (${spawns.lastError ?? `see ${HOST_LOG}`}); retrying after ${formatLocal(Date.parse(spawns.notBefore))}` : undefined;
-			out(why ? `pi-loops is not running: ${why}` : "pi-loops is not running (a pi window starts it when there is work to run)");
+			// A crash within the hour, when nothing above explains it: with no window open, nobody else says it.
+			const last = why ? undefined : recentCrashReason(spawns, Date.now());
+			out(why ? `pi-loops is not running: ${why}` : `pi-loops is not running (a pi window starts it when there is work to run)${last ? ` (last: ${last})` : ""}`);
 			for (const l of queues()) out(l);
 			return 1;
 		}
@@ -2047,24 +2119,45 @@ export async function stopService(loopsDir: string, rec: HostServiceRecord, out:
  * `pi-loops start --foreground`: run in this terminal until stopped, for a service manager the person
  * set up (a systemd user unit, a LaunchAgent). It exits 0 when stopped, so the manager does not
  * restart it, and 78 when it cannot run here at all; during a crash-pause it waits the pause out.
+ * When the process it runs leaves for a newer copy on disk (`HANDOVER_EXIT`), it starts the same
+ * command line again and goes on waiting; it exits with that status itself only when that process
+ * had run for less than `FOREGROUND_MIN_MS`.
  */
 function runInForeground(loopsDir: string): Promise<number> {
 	// A start like any other, as `systemctl start` is: a stop by hand lasts until the next start.
 	clearUiPref(loopsDir, "host");
-	const { node, args, env } = hostCommand({ dir: loopsDir, packageDir: packageRoot(), piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy: "the service manager that ran pi-loops start --foreground" });
-	const child = spawn(node, args, { stdio: "inherit", cwd: os.homedir(), env: { ...env, PI_LOOPS_HOST_MANAGED: "foreground" } });
-	const forward = (signal: NodeJS.Signals) => () => child.kill(signal);
-	for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, forward(signal));
 	return new Promise((resolve) => {
-		child.once("error", (err) => {
-			process.stderr.write(`pi-loops: ${err.message}\n`);
-			resolve(78);
-		});
-		child.once("exit", (code, signal) => resolve(code ?? (signal ? 128 + (os.constants.signals[signal] ?? 0) : 1)));
+		let child: ReturnType<typeof spawn>;
+		// The signals go to the child that runs now.
+		for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
+		/** `replaces`: the pid of the child that left for the copy on disk, which the new one says it took over from. */
+		const run = (replaces?: number) => {
+			const began = Date.now();
+			const { node, args, env } = hostCommand({ dir: loopsDir, packageDir: packageRoot(), piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy: "the service manager that ran pi-loops start --foreground", succeeds: replaces });
+			child = spawn(node, args, { stdio: "inherit", cwd: os.homedir(), env: { ...env, PI_LOOPS_HOST_MANAGED: "foreground" } });
+			const pid = child.pid;
+			child.once("error", (err) => {
+				process.stderr.write(`pi-loops: ${err.message}\n`);
+				resolve(78);
+			});
+			child.once("exit", (code, signal) => {
+				// A newer copy is installed and ready (src/handover.ts): the same command line now runs it, and
+				// this command goes on waiting, so a service manager sees nothing.
+				if (foregroundRestarts(code, Date.now() - began)) return run(pid);
+				resolve(code ?? (signal ? 128 + (os.constants.signals[signal] ?? 0) : 1));
+			});
+		};
+		run();
 	});
 }
 
-/** `pi-loops resume`: the end of the upgrade's pause (src/upgrade-hold.ts). Refused while an older pi-loops still runs here. */
+/** The upgrade's pause, said while it holds; a pause that nothing holds any more ends first (src/upgrade-hold.ts holdSaid). */
+function sayHold(loopsDir: string, out: (line: string) => void): void {
+	const hold = holdSaid(loopsDir);
+	if (hold) out(hold);
+}
+
+/** `pi-loops resume`: the end of the upgrade's pause now, which otherwise ends by itself (src/upgrade-hold.ts). Refused while an older pi-loops still runs here. */
 export function resumeCommand(loopsDir: string, out: (line: string) => void): number {
 	const result = resumeUpgrade(loopsDir);
 	if (!result.resumed) {

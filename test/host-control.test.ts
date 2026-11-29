@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
-import { HOST_SERVICE_FILE, type HostServiceRecord, LEAVE_WAIT_MS, PAGE_TURN_WAIT_MS, decideEnsure, ensureHost, upgradeNeedsSignal, stopWaitsForPage, waitForPageTurns, hostPushWork, hostServiceAlive, hostSpawnArgs, piPackageDir, readHostService, readSpawnLog, spawnHost } from "../src/host-control.ts";
+import { HOST_SERVICE_FILE, type HostServiceRecord, LEAVE_WAIT_MS, PAGE_TURN_WAIT_MS, decideEnsure, ensureHost, makeWay, upgradeNeedsSignal, stopWaitsForPage, waitForPageTurns, hostPushWork, hostServiceAlive, hostSpawnArgs, piPackageDir, readHostService, readSpawnLog, spawnHost } from "../src/host-control.ts";
 import { hostSocketPath } from "../src/host-control-channel.ts";
 import { pidAlive } from "../src/lock.ts";
 import { procStart } from "../src/lease.ts";
@@ -255,6 +255,77 @@ test("the side that asked waits longer than the page's turns may take, and repor
 	} finally {
 		old.kill();
 	}
+});
+
+test("[handover] makeWay asks the older process to leave and says whether it has: false while it stays, true once it is gone", async () => {
+	const dir = tmp("pi-loops-host-");
+	const ready = path.join(dir, "standin-ready");
+	const asked = path.join(dir, "standin-asked");
+	// An older process that answers the upgrade on its control socket and stays: a turn in the page that does not end.
+	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", (d) => { fs.appendFileSync(process.argv[3], d); c.end(JSON.stringify({ ok: true }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, asked, "src/host.ts"], { stdio: "ignore" });
+	const gone = new Promise((r) => old.once("exit", r));
+	try {
+		for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await new Promise((r) => setTimeout(r, 50));
+		await standInStarted(old.pid!);
+		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" };
+		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
+		let told = 0;
+		const began = Date.now();
+		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 500, leaveNoticeMs: 100, onLeaveWait: () => told++ }), false, "it is still there after the wait");
+		assert.ok(Date.now() - began >= 500, "the whole bound was waited");
+		assert.equal(told, 1);
+		assert.equal(fs.readFileSync(asked, "utf8"), '{"op":"upgrade"}\n', "asked with the request every 0.24 background answers");
+		assert.equal(pidAlive(old.pid!), true, "and it was not signalled: its socket is there");
+		assert.deepEqual(readSpawnLog(dir).upgradedBy, { pid: process.pid, version: "1.0.0", procStart: procStart(process.pid) }, "the one that asked is recorded, which holds older clients back");
+		// A caller that does not wait asks and returns.
+		const quick = Date.now();
+		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 5000, wait: false }), false);
+		assert.ok(Date.now() - quick < 1000);
+		// It leaves while the wait runs: the wait ends then, not at its bound.
+		setTimeout(() => old.kill(), 200);
+		const left = Date.now();
+		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 20_000 }), true);
+		assert.ok(Date.now() - left < 10_000, "the wait ended when the process did");
+	} finally {
+		old.kill();
+		await gone;
+	}
+});
+
+test("[handover] makeWay does not wait for an older process that refuses to leave", async () => {
+	const dir = tmp("pi-loops-host-");
+	const ready = path.join(dir, "standin-ready");
+	// An older process that answers that it stays: it is stopping the copy it started for being late.
+	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", () => { c.end(JSON.stringify({ ok: true, note: "not leaving" }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, "src/host.ts"], { stdio: "ignore" });
+	const gone = new Promise((r) => old.once("exit", r));
+	try {
+		for (let i = 0; i < 100 && !fs.existsSync(ready); i++) await new Promise((r) => setTimeout(r, 50));
+		await standInStarted(old.pid!);
+		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" };
+		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
+		let told = 0;
+		const began = Date.now();
+		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 3_000, leaveNoticeMs: 0, onLeaveWait: () => told++ }), false, "it is still there");
+		assert.ok(Date.now() - began < 3_000, "no leave is coming, so none is waited for");
+		assert.equal(told, 0, "and nobody is told of a wait for a turn in the page");
+		assert.equal(pidAlive(old.pid!), true, "it was not signalled");
+	} finally {
+		old.kill();
+		await gone;
+	}
+});
+
+test("[handover] spawnHost tells the caller how the started process ended", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-host-");
+	const pkg = tmp("pi-loops-host-");
+	fs.mkdirSync(path.join(pkg, "src"));
+	fs.writeFileSync(path.join(pkg, "src", "register-pi.mjs"), "export {};\n");
+	fs.writeFileSync(path.join(pkg, "src", "host-entry.mjs"), `import * as fs from "node:fs"; fs.writeFileSync(${JSON.stringify(path.join(dir, "seen"))}, String(process.env.PI_LOOPS_SUCCEEDS)); process.exit(75);\n`);
+	const ended = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve) => {
+		spawnHost({ dir, packageDir: pkg, succeeds: 4242, onExit: (code, signal) => resolve({ code, signal }) });
+	});
+	assert.deepEqual(ended, { code: 75, signal: null });
+	assert.equal(fs.readFileSync(path.join(dir, "seen"), "utf8"), "4242", "and the process knows which one it replaces");
 });
 
 test("an upgrade signals the old process only when its socket is gone and it has finished starting", () => {
