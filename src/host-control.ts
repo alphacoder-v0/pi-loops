@@ -250,6 +250,15 @@ export function commandHas(pid: number, word: string): boolean | undefined {
 	}
 }
 
+/** The name of the process `pid` as `ps` gives it, without its arguments; undefined when `ps` cannot say. */
+export function psName(pid: number): string | undefined {
+	try {
+		return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+	} catch {
+		return undefined; // gone since the caller looked, or this system has no such `ps`
+	}
+}
+
 function commandMatches(pid: number, entry: string): boolean {
 	return commandHas(pid, entry) ?? true; // liveness is all we can check
 }

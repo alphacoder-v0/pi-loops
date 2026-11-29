@@ -129,6 +129,9 @@ test("a quiet queue is decided again when a row's backoff ends, with no file cha
 });
 import { stamp } from "../src/schedule.ts";
 import { holdUpgrade, resumeUpgrade } from "../src/upgrade-hold.ts";
+import { HANDOVER_WHY } from "../src/handover.ts";
+import { PAUSED_WHY } from "../src/run-list.ts";
+import { loopLane } from "../src/lane.ts";
 
 
 test("the host runs a due loop on its tick", async () => {
@@ -1248,6 +1251,60 @@ test("[M5b.9] a yes run in the background for a job that declares its tools is o
 	}
 });
 
+test("[handover] while a newer copy takes over, the old process starts no run: a loop's row, a check row and a rule's result wait with no attempt and no failure, and a run in flight goes on; when the copy did not take over, each runs once", { timeout: 30_000 }, async () => {
+	const dir = tmp("pi-loops-hostrt-");
+	const fake = fakeRunner();
+	const started: string[] = [];
+	let finish!: () => void;
+	const firstMayEnd = new Promise<void>((r) => { finish = r; });
+	// The first loop's run is in flight when the hand-over begins, and ends when this test lets it.
+	const runner = Object.assign(async (req: Parameters<typeof fake>[0]) => {
+		started.push(req.jobId ?? req.kind);
+		if (req.jobId === "cron-first") await firstMayEnd;
+		return fake(req);
+	}, { calls: fake.calls });
+	let handingOver = false;
+	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined, heldWhy: () => (handingOver ? HANDOVER_WHY : undefined) });
+	try {
+		const loop = (id: string) => ({ id, schedule: { kind: "every" as const, ms: 60_000 }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addV2(host.stores, loop("cron-first"));
+		await tickHost(host);
+		assert.deepEqual(started, ["cron-first"]);
+		// The newer copy is started: from here to its end this process starts nothing.
+		handingOver = true;
+		await addV2(host.stores, loop("cron-second"));
+		const { sessionId, file } = closedConversation(dir);
+		const project = path.join(dir, "project");
+		fs.mkdirSync(project, { recursive: true });
+		const rule = await host.stores.rules.add({ condition: "a build fails", action: "say so", cwd: project });
+		new RequestStore(dir).append(resultRow(sessionId, "t-handover", dir));
+		const check = checkRow(project, [rule.id], { pid: process.pid, instance: "test", version: "0" }, Date.now());
+		host.stores.requests.appendIfAbsent(check);
+		host.ring(sessionId);
+		// Twice: a decision that the first tick kept must not outlive the hand-over.
+		await tickHost(host);
+		await tickHost(host);
+		assert.deepEqual(started, ["cron-first"], "no run starts");
+		assert.equal(host.runs.held(), HANDOVER_WHY, "the run list says why");
+		assert.deepEqual(host.runs.all().map((run) => run.jobId), ["cron-first"], "the run in flight goes on");
+		const waiting = [...host.stores.requests.list(loopLane("cron-second")!), ...host.stores.requests.list(check.lane)];
+		assert.deepEqual(waiting.map((row) => [row.source, row.run, row.attempts, row.last_error]), [["cron:cron-second", undefined, 0, undefined], [check.source, undefined, 0, undefined]], "the loop's row and the check row stay queued: not claimed, not failed, no attempt counted");
+		assert.equal(inConversation(file, "t-handover"), false, "the rule's result is not written into the closed conversation");
+		assert.equal(new LeaseStore(dir).read(sessionId)?.epoch, 1, "and no lease was taken for it");
+		// The copy ended without taking over: this process keeps running, and runs what waited.
+		handingOver = false;
+		finish();
+		await tickHost(host);
+		await host.drain(5000);
+		assert.equal(await until(() => inConversation(file, "t-handover"), 5000), true, "the next tick delivers the result, though no file changed");
+		assert.deepEqual([...started].sort(), ["cron-first", "cron-second", "trigger"], "the loop and the check run once each");
+		assert.deepEqual(["cron-first", "cron-second"].map((id) => host.stores.jobs.listRuns(id).map((run) => [run.ok, run.aborted])), [[[true, undefined]], [[true, undefined]]], "and the run that was in flight ended as it would have");
+	} finally {
+		finish();
+		await host.stop();
+	}
+});
+
 test("[upgrade-hold] while the upgrade's pause holds, no caller starts anything: the requests watcher, a ring and every rider leave a rule's result and a check row waiting; resumed, both go", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	const runner = fakeRunner();
@@ -1269,10 +1326,10 @@ test("[upgrade-hold] while the upgrade's pause holds, no caller starts anything:
 		await host.drain(5000);
 		assert.equal(inConversation(file, "t-paused"), false, "the rule's result is not written into the closed conversation");
 		assert.equal(runner.calls.length, 0, "the check row is not run");
-		assert.equal(host.runs.held(), true, "the run list of pi-loops in the background is held: it refuses every claim");
+		assert.equal(host.runs.held(), PAUSED_WHY, "the run list of pi-loops in the background is held: it refuses every claim");
 		assert.equal(new LeaseStore(dir).read(sessionId)?.epoch, 1, "and no lease was taken for the conversation");
 		assert.deepEqual(resumeUpgrade(dir, Date.now(), () => false), { resumed: true, held: true });
-		assert.equal(host.runs.held(), false);
+		assert.equal(host.runs.held(), undefined);
 		await tickHost(host);
 		await host.drain(5000);
 		assert.equal(await until(() => inConversation(file, "t-paused"), 5000), true, "resumed: the next tick delivers the result; the end of the pause is a change to the quiet mark");

@@ -13,7 +13,7 @@
  * heartbeat as stale for a moment, and a tick runs in that moment on every wake.
  *
  * An older pi-loops that runs here. pi-loops 0.22: its `presence/` entry names a live pid on this
- * machine and has no `leases` field, and it is fresh or that process is a pi (`olderStillRunning`);
+ * machine and has no `leases` field, and it is fresh or that process is the pi that wrote it (`olderStillRunning`);
  * a window of 0.22 checks its project's rules itself, so this
  * version's checks beside it would run each rule twice. An older pi-loops in the background:
  * `host-service.json` names a live process of a lower version; 0.24.2 in the background checks every
@@ -22,8 +22,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { commandHas, readHostService } from "./host-control.ts";
-import { procStart } from "./lease.ts";
+import { psName, readHostService } from "./host-control.ts";
+import { procStart, procStartedAt } from "./lease.ts";
 import { pidAlive, writeFileAtomic } from "./lock.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { stamp } from "./schedule.ts";
@@ -195,17 +195,31 @@ export function olderBackground(dir: string, alive: (pid: number) => boolean = p
 	return rec.pid;
 }
 
-/** Whether the process `pid` is a pi, by the name pi gives its process; undefined when its command line cannot be read. */
-const runsPi = (pid: number): boolean | undefined => commandHas(pid, "pi");
+/**
+ * Whether the process `pid` is a pi, by the name pi gives its process (`process.title`); undefined
+ * when that cannot be read. With no `/proc` (macOS), `ps` is asked for the name alone: a word of the
+ * command line would also be the `pi` of `ssh pi`.
+ */
+function runsPi(pid: number): boolean | undefined {
+	try {
+		return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes("pi");
+	} catch {
+		/* no /proc: ask ps */
+	}
+	const name = psName(pid);
+	return name === undefined ? undefined : name === "pi";
+}
 
 /**
  * The pids of pi-loops 0.22 that run in `dir` now, on this machine, by the presence entries 0.22.8
- * writes every 30 s. A live pi counts however old its heartbeat is: one that is stopped (Ctrl-Z), or
- * whose event loop is held up, writes none, and checks its rules again when it goes on. The
- * heartbeat's age only drops an entry whose pid is not known to be a pi now: another process got
- * the number.
+ * writes every 30 s. The pi that wrote an entry counts however old its heartbeat is: one that is
+ * stopped (Ctrl-Z), or whose event loop is held up, writes none, and checks its rules again when it
+ * goes on. It is that pi when the process is a pi and started before the heartbeat. A process that
+ * started after it got the number later: an entry stays when its window ends without its cleanup,
+ * and the next process with that pid can be a pi too, the person's new window. A start time that
+ * cannot be read leaves the heartbeat's age to decide.
  */
-export function olderStillRunning(dir: string, now: number, alive: (pid: number) => boolean = pidAlive, isPi: (pid: number) => boolean | undefined = runsPi): number[] {
+export function olderStillRunning(dir: string, now: number, alive: (pid: number) => boolean = pidAlive, isPi: (pid: number) => boolean | undefined = runsPi, startedAt: (pid: number) => number | undefined = procStartedAt): number[] {
 	const root = path.join(dir, "presence");
 	let names: string[];
 	try { names = fs.readdirSync(root); }
@@ -225,7 +239,12 @@ export function olderStillRunning(dir: string, now: number, alive: (pid: number)
 		if (e.leases !== undefined || !Number.isInteger(e.pid) || (e.pid as number) <= 0 || e.host !== os.hostname() || typeof e.heartbeatAt !== "string") continue;
 		const pid = e.pid as number;
 		if (!alive(pid)) continue;
-		if (!(Math.abs(now - Date.parse(e.heartbeatAt)) <= PRESENCE_STALE_MS) && !isPi(pid)) continue;
+		const beat = Date.parse(e.heartbeatAt);
+		if (!(Math.abs(now - beat) <= PRESENCE_STALE_MS)) {
+			if (!isPi(pid)) continue;
+			const started = startedAt(pid);
+			if (started === undefined || !(started < beat)) continue;
+		}
 		pids.add(pid);
 	}
 	return [...pids].sort((a, b) => a - b);

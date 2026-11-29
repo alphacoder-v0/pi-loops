@@ -12,6 +12,7 @@ import {
 	DEFER_MAX_MS,
 	FOREGROUND_MIN_MS,
 	HANDOVER_EXIT,
+	HANDOVER_WHY,
 	QUIET_MS,
 	RETRY_MS,
 	SUCCESSOR_KILL_MS,
@@ -29,8 +30,10 @@ import {
 	foregroundRestarts,
 	handedLine,
 	handoverFailed,
+	handoverOwed,
 	handoverLine,
 	handoverStatus,
+	holdsRuns,
 	leavingForLine,
 	lookAtCopy,
 	notLeftLine,
@@ -286,6 +289,14 @@ test("[handover] a copy that is being stopped for being late cannot make the old
 	assert.equal(stayingLine(4243), "asked to make way while the newer copy (pid 4243) is being stopped for not being ready in time; staying, so that pi-loops keeps running in the background");
 });
 
+test("[handover] the old process starts no run from the start of the newer copy until that copy has ended without taking over", () => {
+	assert.equal(holdsRuns({ successor: false, leavingForIt: false }), false, "no hand-over: runs start");
+	assert.equal(holdsRuns({ successor: true, leavingForIt: false }), true, "the copy is starting, or has asked and this process waits for a turn in the page");
+	assert.equal(holdsRuns({ successor: false, leavingForIt: true }), true, "under start --foreground the copy said it is ready and ended: this process leaves for it");
+	// The copy ended and did not take over: `successor` is false again, and what waited runs here.
+	assert.equal(HANDOVER_WHY, "pi-loops in the background is handing over to a newer version, which runs this");
+});
+
 test("[handover] pi-loops start --foreground starts its child again on exit 75, unless the child left at once", () => {
 	assert.equal(FOREGROUND_MIN_MS, 10_000);
 	assert.equal(foregroundRestarts(75, 10_000), true);
@@ -328,7 +339,7 @@ test("[handover] every line the old process writes, in full", () => {
 	assert.equal(handoverLine({ kind: "go", version: "0.24.6" }, "0.24.5", 4242, at), "pi-loops 0.24.6 is installed; starting it to take over from this process (0.24.5, pid 4242)");
 	assert.equal(handoverLine({ kind: "none" }, "0.24.5", 4242, at), undefined);
 	assert.equal(handoverLine({ kind: "retry-later", version: "0.24.6", at: T0, why: "exit 1" }, "0.24.5", 4242, at), undefined, "said once, when it failed");
-	assert.equal(failedLine("0.24.6", "0.24.5", "exit 78", "14:05"), "pi-loops 0.24.6 is installed but did not start (exit 78); pi-loops 0.24.5 keeps running in the background and tries it again at 14:05. See host.log; `pi-loops upgrade` or `pi update --extensions` installs it again");
+	assert.equal(failedLine("0.24.6", "0.24.5", "exit 78", "14:05"), "pi-loops 0.24.6 is installed but did not start (exit 78); pi-loops 0.24.5 keeps running in the background and tries it again at 14:05. See host.log; `pi-loops upgrade` tries it again at once");
 	assert.equal(leavingForLine("0.24.6"), "pi-loops 0.24.6 is ready; leaving so that pi-loops start --foreground starts it");
 	assert.equal(endingLine(5151), "the newer copy (pid 5151) did not end within 10 s of being stopped; ending it with SIGKILL");
 	assert.equal(SUCCESSOR_KILL_MS, 10_000);
@@ -381,7 +392,7 @@ function upgradeWorld(over: Partial<UpgradeWorld> & { records?: Array<{ pid: num
 			return { kind: "up", pid: 5151 };
 		},
 		say: (line) => said.push(line),
-		slow: () => said.push("<slow>"),
+		slow: (line) => said.push(line),
 		now: () => now,
 		sleep: async (ms) => {
 			now += ms;
@@ -433,7 +444,8 @@ test("[handover] pi-loops upgrade: a failure the status shows, no answer, a refu
 	const slow = upgradeWorld({});
 	assert.deepEqual(await afterUpgrade(slow.world, WAIT), { kind: "not-yet", version: "0.24.6", pid: 4242 });
 	assert.equal(slow.elapsed(), WAIT, "waits the whole limit, and no longer");
-	assert.deepEqual(slow.said, ["<slow>"], `the wait line once, after ${UPGRADE_SLOW_MS} ms`);
+	// The new copy is starting, which can take most of a minute the first time. No turn in the page is waited for yet.
+	assert.deepEqual(slow.said, ["waiting for pi-loops 0.24.6 to start in the background…"], `the wait line once, after ${UPGRADE_SLOW_MS} ms: it names the start of the new version, not a turn in the browser page`);
 });
 
 test("[handover] pi-loops upgrade: a background from before the hand-over is asked to make way, as a newer window does", async () => {
@@ -474,6 +486,23 @@ test("[handover] every line pi-loops upgrade prints after the install, in full, 
 	assert.equal(report({ kind: "handed-over", version: "0.24.6", pid: 5151 }, 1).lines.at(-1), "1 open pi window still runs the pi-loops it loaded; restart it to load 0.24.6");
 	assert.equal(report({ kind: "not-yet", version: "0.24.6", pid: 4242 }, 3).lines.at(-1), "3 open pi windows still run the pi-loops they loaded; restart them to load 0.24.6");
 	assert.equal(report({ kind: "unchanged", packageDir: "/pkg", found: "0.24.5" }, 3).lines.length, 1, "nothing was upgraded: nothing to say of the windows");
+});
+
+test("[handover] pi-loops upgrade with nothing to install asks a background that is behind the copy on disk, and says the result without an upgrade it did not make", () => {
+	assert.equal(handoverOwed({ copy: "0.24.6", background: "0.24.5" }), true, "its hand-over failed, or it has not looked yet");
+	assert.equal(handoverOwed({ copy: "0.24.6", background: "0.24.6" }), false, "it runs the copy on disk");
+	assert.equal(handoverOwed({ copy: "0.24.6", background: "0.24.7" }), false, "it is newer: it was loaded from another copy");
+	assert.equal(handoverOwed({ copy: "0.24.6", background: undefined }), false, "no background: none is started");
+	assert.equal(handoverOwed({ copy: undefined, background: "0.24.5" }), false, "a copy that cannot be read");
+	const log = "/loops/host.log";
+	const report = (o: UpgradeOutcome, windows = 0) => upgradeReport(o, log, windows, false);
+	assert.deepEqual(report({ kind: "handed-over", version: "0.24.6", pid: 5151 }), { code: 0, lines: ["pi-loops in the background restarted as 0.24.6 (pid 5151)"] });
+	assert.deepEqual(report({ kind: "not-running", version: "0.24.6" }), { code: 0, lines: ["pi-loops is not running in the background; it runs 0.24.6 when it starts again"] });
+	assert.deepEqual(report({ kind: "did-not-start", version: "0.24.6", old: "0.24.5", why: "exit 78" }), { code: 1, lines: ["pi-loops 0.24.6 did not start in the background (exit 78); pi-loops 0.24.5 keeps running there. See /loops/host.log"] });
+	assert.deepEqual(report({ kind: "made-way", version: "0.24.6", old: "0.24.4", why: "exit 1" }), { code: 1, lines: ["pi-loops 0.24.6 did not start in the background (exit 1) after pi-loops 0.24.4 made way for it. See /loops/host.log; pi-loops start tries again"] });
+	assert.deepEqual(report({ kind: "declined", version: "0.24.6", old: "0.24.5", pid: 4242 }), { code: 1, lines: ["pi-loops in the background (pid 4242) still runs 0.24.5 and did not start 0.24.6; see /loops/host.log, or run pi-loops restart"] });
+	assert.deepEqual(report({ kind: "not-yet", version: "0.24.6", pid: 4242 }), { code: 1, lines: ["pi-loops in the background (pid 4242) has not restarted yet; see /loops/host.log"] });
+	assert.equal(report({ kind: "handed-over", version: "0.24.6", pid: 5151 }, 1).lines.length, 1, "a window that is open may have been opened since the install: nothing is said of it");
 });
 
 test("[handover] a window older than the background says so, and how to load the newer one only when its own copy has it", () => {

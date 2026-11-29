@@ -9,6 +9,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
+import { loopLane } from "../../src/lane.ts";
+import { openStores } from "../../src/stores.ts";
+import { addV2 } from "../v2-jobs.ts";
 import { BASE, NEXT, SOON_MS, STARTS_MS, end, gone, inEnv, inOrder, logOf, setVersion, skip, timer, until, up, world } from "./handover-world.ts";
 
 /** What the scene writes into its copy for the minute a newer copy has to get ready, and for the 10 s it then has to end. */
@@ -34,6 +37,19 @@ test("[handover] a newer copy that hangs before it is ready is stopped when its 
 		const asked = Date.now();
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "go" });
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "under way" }, "a second request starts no second copy");
+		// From the start of the newer copy the old process starts no run: it would cut the run on its way
+		// out. `pi-loops run` queues the loop's row and drains its lane before it answers, so the row is
+		// decided by now: it waits, and no run has claimed it.
+		const stores = openStores(w.dir);
+		await addV2(stores, { id: "cron-held", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look", cwd: w.dir, enabled: true, catchUp: false, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0 });
+		assert.deepEqual(await askHost(w.dir, { op: "run", jobId: "cron-held" }), { ok: true, ran: true });
+		const lane = loopLane("cron-held")!;
+		const queued = stores.requests.list(lane);
+		assert.deepEqual(queued.map((row) => [row.source, row.run, row.attempts]), [["cron-run:cron-held", undefined, 0]], "the row is queued: not claimed, and no attempt counted");
+		// Taken out again, with its loop: this scene asks no model.
+		stores.requests.remove(lane, queued.map((row) => row.id));
+		await stores.jobs.remove("cron-held");
+		assert.equal(logOf(w).includes("is installed but did not start ("), false, "the newer copy was still starting when the row was read");
 		const late = `pi-loops ${NEXT} is installed but did not start (not ready within ${SUCCESSOR_START_MS / 1000} s); pi-loops ${BASE} keeps running in the background`;
 		await until(
 			"the old process says the newer one was not ready in time",

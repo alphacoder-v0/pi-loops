@@ -357,10 +357,11 @@ the newest release, and `upgrade` and it then agree.
 
 After `pi install` exits 0, `upgrade` reads the version of the copy on disk, and reports from that,
 not from pi's exit status. Then it asks pi-loops in the background to restart on the new version at
-once, and waits for the result: up to two minutes for a turn in the browser page to finish, as
-`pi-loops restart` does (it prints the same `waiting up to 2 min…` line after 2 seconds), but not
-for loops and rule checks in flight, which stop as they do on a restart. It starts no background
-that is not running. It ends with one of these, where `0.24.6` is the new version:
+once, and waits for the result. The new copy has a minute to start; when no result has come after
+2 seconds, `upgrade` prints `waiting for pi-loops 0.24.6 to start in the background…`. The old
+process then lets a turn in the browser page finish, for up to two minutes, as `pi-loops restart`
+does, but not loops and rule checks in flight, which stop as they do on a restart. It starts no
+background that is not running. It ends with one of these, where `0.24.6` is the new version:
 
 ```
 upgraded to 0.24.6
@@ -385,7 +386,9 @@ pi-loops in the background restarted as 0.24.6 (pid 5151)
 A background from before this restart (0.24.4 and earlier) does not know the request. `upgrade`
 then prints `pi-loops in the background (0.24.4, pid 4242) cannot restart itself; asking it to make
 way for 0.24.6`, and replaces it as a pi window with a newer pi-loops does: it asks the old process
-to make way and starts the new copy. A start that fails after the old process has left prints
+to make way and starts the new copy. When the old process has not left after 2 seconds, it prints
+`waiting up to 2 min for a turn in the browser page to finish…`, as `pi-loops restart` does. A start
+that fails after the old process has left prints
 `upgraded to 0.24.6, but it did not start in the background (<why>) after pi-loops 0.24.4 made way
 for it. See <loops dir>/host.log; pi-loops start tries again` (exit 1). The command that runs this is
 still the old one in memory, so the move to the first release that has it prints the old last line,
@@ -395,6 +398,14 @@ When pi windows are open, a last line says `2 open pi windows still run the pi-l
 restart them to load 0.24.6`. pi-loops in the background loads the new version by itself in any
 case: at once after `pi-loops upgrade`, and about a minute after `pi update --extensions`, or when
 the runs in flight end, 30 minutes at most.
+
+When the newest release is installed already, `upgrade` prints `already up to date` and installs
+nothing. pi-loops in the background can still run an older version than that copy: its restart on
+the copy failed, or `pi update --extensions` installed the copy a moment ago. `upgrade` then asks it
+to restart on the copy in the same way, and ends with the same lines and exit status, but without
+`upgraded to 0.24.6` and without the line about open pi windows. A copy that did not start reads
+`pi-loops 0.24.6 did not start in the background (<why>); pi-loops 0.24.5 keeps running there. See
+<loops dir>/host.log` (exit 1). `upgrade --check` asks nothing.
 
 ## The tools
 
@@ -545,13 +556,20 @@ version: `pi-loops 0.24.6 is on disk, but this process (0.24.5) starts a newer c
 from an install under node_modules, and its copy is a checkout or a git install; pi-loops restart
 runs 0.24.6`. `pi-loops restart`, or a pi window that runs the newer version, loads it.
 
+From the start of the new copy until it has taken over, the old process starts no run of a loop,
+a rule check, a plain job or an answer: it would stop that run on its way out, and the new process
+would run it a second time. What comes due in that time waits in its queue, with no attempt counted,
+and the new process runs it. A run in flight is not touched. When the new copy does not take over,
+the old process runs what waited.
+
 When the new copy does not start (files missing, a syntax error, a pi too old for it, or not ready
 within 60 seconds, after which it is stopped, and ended 10 seconds later if it has not left), the old process keeps running, and says so in `host.log`, in `pi-loops status`
 (`  ! pi-loops 0.24.6 is installed but did not start (<why>); 0.24.5 keeps running; next try
 14:05`), on the Background view, and once to every open pi: ``pi-loops 0.24.6 is installed but did
 not start (<why>); pi-loops 0.24.5 keeps running in the background and tries it again at 14:05. See
-host.log; `pi-loops upgrade` or `pi update --extensions` installs it again``. It tries again after 5
-minutes, then 30 minutes, then every 6 hours, and at once on `pi-loops upgrade`. When the new process
+host.log; `pi-loops upgrade` tries it again at once``. It tries again after 5
+minutes, then 30 minutes, then every 6 hours, and at once on `pi-loops upgrade`, also when there is
+no newer release to install. When the new process
 has taken over, it tells every open pi once: `pi-loops in the background now runs 0.24.6 (it ran
 0.24.5): the installed copy changed`. A pi opened before the update keeps the pi-loops it loaded;
 when that is older than the background, it says once `[pi-loops] pi-loops in the background runs

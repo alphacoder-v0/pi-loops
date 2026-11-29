@@ -184,6 +184,22 @@ export function handoverFailed(state: HandoverState, version: string, why: strin
 	return { ...state, failed: { version, at: now, times, why } };
 }
 
+/** Why a row or an answer waits in the old process while a newer copy takes over from it (`holdsRuns`). */
+export const HANDOVER_WHY = "pi-loops in the background is handing over to a newer version, which runs this";
+
+/**
+ * Pure. Whether the old process starts no run of a loop, a check, a plain job or an answer. A run
+ * that starts while a newer copy takes over is cut when the old process leaves, and the newer one
+ * runs it a second time. So none starts from the start of that copy (`successor`) until the copy has
+ * ended without taking over, and none while the old process leaves for a copy that said it is ready
+ * (`leavingForIt`: under `pi-loops start --foreground` the copy has ended by then). A run in flight
+ * goes on. The rows wait as they do in the upgrade's pause (src/run-list.ts): none fails, and no
+ * attempt is counted.
+ */
+export function holdsRuns(input: { readonly successor: boolean; readonly leavingForIt: boolean }): boolean {
+	return input.successor || input.leavingForIt;
+}
+
 /** `PI_LOOPS_SUCCEEDS` as a pid, or undefined for anything that is not one written in decimal digits. */
 export function succeedsPid(value: string | undefined): number | undefined {
 	return value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : undefined;
@@ -291,7 +307,7 @@ export function successorWhy(end: { readonly code: number | null; readonly signa
 
 /** The old process, in `host.log` and to every window: the newer version did not start, this one stays, and when it tries again. */
 export function failedLine(version: string, running: string, why: string, next: string): string {
-	return `pi-loops ${version} is installed but did not start (${why}); pi-loops ${running} keeps running in the background and tries it again at ${next}. See host.log; \`pi-loops upgrade\` or \`pi update --extensions\` installs it again`;
+	return `pi-loops ${version} is installed but did not start (${why}); pi-loops ${running} keeps running in the background and tries it again at ${next}. See host.log; \`pi-loops upgrade\` tries it again at once`;
 }
 
 /** The old process, when the copy it stopped for being late has not ended after `SUCCESSOR_KILL_MS`. */
@@ -340,7 +356,7 @@ export function handedLine(mine: string, ran?: string): string {
 
 /* ------------------------------------------------------- `pi-loops upgrade`, after the install */
 
-/** What `pi-loops upgrade` found after `pi install` exited 0. `old` is the version that ran in the background. */
+/** What `pi-loops upgrade` found after `pi install` exited 0, or after it asked again with nothing to install. `old` is the version that ran in the background. */
 export type UpgradeOutcome =
 	/** The copy on disk is not higher than the one this command runs: `found` is what it says, when it can be read. */
 	| { readonly kind: "unchanged"; readonly packageDir: string; readonly found?: string }
@@ -357,7 +373,7 @@ export type UpgradeOutcome =
 
 /** What `afterUpgrade` does to the world, passed in so that a test drives it without a process. */
 export interface UpgradeWorld {
-	/** The version this command runs: the one before the install. */
+	/** The version the copy on disk must be higher than: the one this command runs, from before the install. With nothing to install (`handoverOwed`), the one the background runs. */
 	readonly running: string;
 	readonly packageDir: string;
 	/** The version the copy in `packageDir` states now. */
@@ -375,8 +391,8 @@ export interface UpgradeWorld {
 	replaceOlder(version: string): Promise<{ readonly kind: "declined" | "stayed" } | { readonly kind: "up"; readonly pid: number } | { readonly kind: "failed"; readonly why: string }>;
 	/** A line said at once, before the result. */
 	say(line: string): void;
-	/** Said once when the result has not come after `UPGRADE_SLOW_MS`. */
-	slow(): void;
+	/** A line said once when the result has not come after `UPGRADE_SLOW_MS`. */
+	slow(line: string): void;
 	now(): number;
 	sleep(ms: number): Promise<void>;
 }
@@ -384,13 +400,23 @@ export interface UpgradeWorld {
 export const UPGRADE_POLL_MS = 250;
 export const UPGRADE_SLOW_MS = 2_000;
 
+/**
+ * What `pi-loops upgrade` says while the background's answer is "go" and no result has come: the new
+ * copy is starting, which is most of the wait. The old process waits for a turn in the page only
+ * after that copy has asked it to make way.
+ */
+export function startWaitLine(version: string): string {
+	return `waiting for pi-loops ${version} to start in the background…`;
+}
+
 /** The first line of a background from before the hand-over, before it is asked to make way. */
 export function olderBackgroundLine(old: { readonly pid: number; readonly version: string }, version: string): string {
 	return `pi-loops in the background (${old.version}, pid ${old.pid}) cannot restart itself; asking it to make way for ${version}`;
 }
 
 /**
- * After `pi install` exited 0: the result is read from the copy on disk, not from pi's exit status.
+ * After `pi install` exited 0, and with nothing to install when the background is behind the copy
+ * on disk (`handoverOwed`): the result is read from the copy on disk, not from pi's exit status.
  * A background of this version or later is asked to hand over now, and the result is waited for, up
  * to `waitMs`: a live record of another pid at the new version is success, a failure its status shows
  * is failure. The background waits for a turn in the page, not for runs. One from before the
@@ -425,7 +451,7 @@ export async function afterUpgrade(w: UpgradeWorld, waitMs: number): Promise<Upg
 		}
 		if (!told && w.now() - began >= UPGRADE_SLOW_MS) {
 			told = true;
-			w.slow();
+			w.slow(startWaitLine(version));
 		}
 		await w.sleep(UPGRADE_POLL_MS);
 	}
@@ -433,19 +459,33 @@ export async function afterUpgrade(w: UpgradeWorld, waitMs: number): Promise<Upg
 }
 
 /**
+ * Pure. Whether `pi-loops upgrade`, with no newer release to install, still asks the background to
+ * hand over: a live background states a lower version than the copy on disk. It started that copy
+ * and the copy did not take over, so it waits for its next try (`RETRY_MS`), or `pi update
+ * --extensions` put the copy there and it has not looked yet.
+ */
+export function handoverOwed(input: { readonly copy: string | undefined; readonly background: string | undefined }): boolean {
+	return input.copy !== undefined && input.background !== undefined && compareVersions(input.background, input.copy) < 0;
+}
+
+/**
  * What `pi-loops upgrade` prints for an outcome, and its exit status. `log` is the path of
  * `host.log`; `windows` is how many pi windows are open, which keep the pi-loops they loaded.
+ * `installed` is false when this run installed nothing (`handoverOwed`): no line then says that it
+ * upgraded, and nothing is said of the windows, which may have been opened since the install.
  */
-export function upgradeReport(o: UpgradeOutcome, log: string, windows: number): { code: 0 | 1; lines: string[] } {
+export function upgradeReport(o: UpgradeOutcome, log: string, windows: number, installed = true): { code: 0 | 1; lines: string[] } {
 	if (o.kind === "unchanged") return { code: 1, lines: [o.found === undefined ? `pi install finished, but the package.json in ${o.packageDir} cannot be read: see pi's output above` : `pi install finished, but ${o.packageDir} still says ${o.found}: nothing was upgraded`] };
+	const upgraded = installed ? [`upgraded to ${o.version}`] : [];
+	const itDidNot = installed ? `upgraded to ${o.version}, but it did not` : `pi-loops ${o.version} did not`;
 	const lines =
-		o.kind === "handed-over" ? [`upgraded to ${o.version}`, `pi-loops in the background restarted as ${o.version} (pid ${o.pid})`]
-		: o.kind === "not-running" ? [`upgraded to ${o.version}`, `pi-loops is not running in the background; it runs ${o.version} when it starts again`]
-		: o.kind === "did-not-start" ? [`upgraded to ${o.version}, but it did not start in the background (${o.why}); pi-loops ${o.old} keeps running there. See ${log}`]
-		: o.kind === "made-way" ? [`upgraded to ${o.version}, but it did not start in the background (${o.why}) after pi-loops ${o.old} made way for it. See ${log}; pi-loops start tries again`]
-		: o.kind === "declined" ? [`upgraded to ${o.version}`, `pi-loops in the background (pid ${o.pid}) still runs ${o.old} and did not start ${o.version}; see ${log}, or run pi-loops restart`]
-		: [`upgraded to ${o.version}`, `pi-loops in the background (pid ${o.pid}) has not restarted yet; see ${log}`];
-	if (windows > 0) lines.push(`${plural(windows, "open pi window")} still ${windows === 1 ? "runs the pi-loops it" : "run the pi-loops they"} loaded; restart ${windows === 1 ? "it" : "them"} to load ${o.version}`);
+		o.kind === "handed-over" ? [...upgraded, `pi-loops in the background restarted as ${o.version} (pid ${o.pid})`]
+		: o.kind === "not-running" ? [...upgraded, `pi-loops is not running in the background; it runs ${o.version} when it starts again`]
+		: o.kind === "did-not-start" ? [`${itDidNot} start in the background (${o.why}); pi-loops ${o.old} keeps running there. See ${log}`]
+		: o.kind === "made-way" ? [`${itDidNot} start in the background (${o.why}) after pi-loops ${o.old} made way for it. See ${log}; pi-loops start tries again`]
+		: o.kind === "declined" ? [...upgraded, `pi-loops in the background (pid ${o.pid}) still runs ${o.old} and did not start ${o.version}; see ${log}, or run pi-loops restart`]
+		: [...upgraded, `pi-loops in the background (pid ${o.pid}) has not restarted yet; see ${log}`];
+	if (installed && windows > 0) lines.push(`${plural(windows, "open pi window")} still ${windows === 1 ? "runs the pi-loops it" : "run the pi-loops they"} loaded; restart ${windows === 1 ? "it" : "them"} to load ${o.version}`);
 	return { code: o.kind === "handed-over" || o.kind === "not-running" ? 0 : 1, lines };
 }
 

@@ -35,7 +35,7 @@ test("[handover] a newer copy that does not load, or that this pi is too old for
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "go" });
 		await until("the old process says the newer one did not start", w, () => failures().length === 1, STARTS_MS, lost);
 		// Its own error, not its exit status: the person does not have to open the log to know.
-		const said = new RegExp(`pi-loops ${NEXT.replaceAll(".", "\\.")} is installed but did not start \\(.*push\\.ts.*\\); pi-loops ${BASE.replaceAll(".", "\\.")} keeps running in the background and tries it again at \\d\\d:\\d\\d\\. See host\\.log; \`pi-loops upgrade\` or \`pi update --extensions\` installs it again$`);
+		const said = new RegExp(`pi-loops ${NEXT.replaceAll(".", "\\.")} is installed but did not start \\(.*push\\.ts.*\\); pi-loops ${BASE.replaceAll(".", "\\.")} keeps running in the background and tries it again at \\d\\d:\\d\\d\\. See host\\.log; \`pi-loops upgrade\` tries it again at once$`);
 		assert.match(failures()[0], said);
 		const snap = await stillFirst(new RegExp(`^pi-loops ${NEXT.replaceAll(".", "\\.")} is installed but did not start \\(.*push\\.ts.*\\); ${BASE.replaceAll(".", "\\.")} keeps running; next try \\d\\d:\\d\\d$`));
 		assert.equal(snap.notices?.length, 1, "every window is told");

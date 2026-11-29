@@ -7,8 +7,9 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { tmp } from "./tmp.ts";
 import { HOLD_ENDED, HOLD_FILE, HOLD_FIRST, type HoldWatch, holdGapMs, holdLine, holdLineForNoUi, holdRider, holdSaid, holdUpgrade, olderBackground, olderPids, olderRunningLine, olderStillRunning, resumeUpgrade, upgradeHeld, watchHold } from "../src/upgrade-hold.ts";
-import { procStart } from "../src/lease.ts";
-import { RunList } from "../src/run-list.ts";
+import { psName } from "../src/host-control.ts";
+import { procStart, procStartedAt } from "../src/lease.ts";
+import { PAUSED_WHY, RunList } from "../src/run-list.ts";
 import { DEFAULT_TICK_MS } from "../src/ticker.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
@@ -64,16 +65,55 @@ test("[upgrade-hold] a stale, future, dead, leasing, foreign, torn, oversized or
 	assert.deepEqual(olderStillRunning(tmp(), NOW, () => true), [], "no presence directory");
 });
 
-test("[upgrade-hold] a live pi is pi-loops 0.22 running here however old its heartbeat is: the heartbeat's age drops only an entry whose pid is not a pi now", () => {
+test("[upgrade-hold] the pi that wrote a presence entry is pi-loops 0.22 running here however old its heartbeat is; a process that started after the heartbeat is not that pi", () => {
 	const dir = tmp();
 	// Stopped with Ctrl-Z ten minutes ago, or its event loop held up: it writes no heartbeat, and checks its rules again when it goes on.
-	presence(dir, "old.json", { heartbeatAt: new Date(NOW - 10 * 60_000).toISOString() });
-	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true), [4242], "a live pi");
-	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), [], "the pid is another program's now");
-	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => undefined), [], "a command line that cannot be read: the heartbeat's age decides, as it did");
-	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true), [], "a pid that is gone");
+	const beat = NOW - 10 * 60_000;
+	presence(dir, "old.json", { heartbeatAt: new Date(beat).toISOString() });
+	const before = () => beat - 60 * 60_000;
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, before), [4242], "a live pi that started before its heartbeat");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false, before), [], "the pid is another program's now");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => undefined, before), [], "a command line that cannot be read: the heartbeat's age decides, as it did");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true, before), [], "a pid that is gone");
+	// The 0.22 window ended without removing its entry, and the number went to a process that is a pi
+	// too: the person's new window. Counted, it would hold the pause for as long as that window is open.
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => beat + 1), [], "a pi that started after the heartbeat got the pid later");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => beat + 5 * 60_000), [], "minutes later");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => undefined), [], "a start time that cannot be read: the heartbeat's age decides");
 	presence(dir, "old.json");
-	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), [4242], "a fresh heartbeat counts, whatever the command line says");
+	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false, () => NOW), [4242], "a fresh heartbeat counts, whatever the command line and the start time say");
+});
+
+test("[upgrade-hold] a process is a pi by its name alone where only ps can say: a pi among another command's arguments is not one", { skip: process.platform === "win32" }, async () => {
+	const named = spawn(process.execPath, ["-e", 'process.title = "pi"; console.log("ready"); setInterval(() => {}, 1000);'], { stdio: ["ignore", "pipe", "ignore"] });
+	// As `ssh pi` or `tmux attach -t pi`: the word is an argument.
+	const argument = spawn(process.execPath, ["-e", 'console.log("ready"); setInterval(() => {}, 1000);', "pi"], { stdio: ["ignore", "pipe", "ignore"] });
+	try {
+		await Promise.all([once(named.stdout!, "data"), once(argument.stdout!, "data")]);
+		assert.equal(psName(named.pid!), "pi");
+		assert.notEqual(psName(argument.pid!), "pi");
+		assert.equal(typeof psName(argument.pid!), "string");
+	} finally {
+		named.kill("SIGKILL");
+		argument.kill("SIGKILL");
+	}
+	await once(named, "exit");
+	assert.equal(psName(named.pid!), undefined, "a process that is gone has no name");
+});
+
+test("[upgrade-hold] a process's start time is read as a time: just before a process this test started, and not for one that is gone", { skip: process.platform !== "linux" && process.platform !== "darwin" }, async () => {
+	const before = Date.now();
+	const child = spawn(process.execPath, ["-e", 'console.log("ready"); setInterval(() => {}, 1000);'], { stdio: ["ignore", "pipe", "ignore"] });
+	try {
+		await once(child.stdout!, "data");
+		const started = procStartedAt(child.pid!);
+		// The system gives it in whole seconds or from a boot time in whole seconds: up to a second early, never after the process ran.
+		assert.ok(started !== undefined && started > before - 2_000 && started <= Date.now(), `started ${started}, spawned at ${before}, now ${Date.now()}`);
+	} finally {
+		child.kill("SIGKILL");
+	}
+	await once(child, "exit");
+	assert.equal(procStartedAt(child.pid!), undefined);
 });
 
 test("[upgrade-hold] a pi that is stopped (Ctrl-Z) holds the pause through every look, with a heartbeat ten minutes old", { skip: process.platform === "win32" }, async () => {
@@ -83,9 +123,11 @@ test("[upgrade-hold] a pi that is stopped (Ctrl-Z) holds the pause through every
 		await once(pi.stdout!, "data");
 		process.kill(pi.pid!, "SIGSTOP");
 		const dir = tmp();
-		const now = Date.now();
+		// Its last heartbeat is from after its start, as every heartbeat of a pi is, and ten minutes old at each look.
+		const beat = Date.now();
+		const now = beat + 10 * 60_000;
 		holdUpgrade(dir, now);
-		presence(dir, "stopped.json", { pid: pi.pid, heartbeatAt: new Date(now - 10 * 60_000).toISOString() });
+		presence(dir, "stopped.json", { pid: pi.pid, heartbeatAt: new Date(beat).toISOString() });
 		assert.deepEqual(olderStillRunning(dir, now), [pi.pid]);
 		assert.equal(holdSaid(dir, now), holdLine([pi.pid!]), "one look of a command a person runs");
 		const TICK = DEFAULT_TICK_MS;
@@ -126,7 +168,7 @@ test("[upgrade-hold] resume refuses while an older pi-loops in the background st
 
 test("[upgrade-hold] a run list that is held claims no row, and writes no claim", () => {
 	let held = true;
-	const list = new RunList(() => held);
+	const list = new RunList(() => (held ? PAUSED_WHY : undefined));
 	const claims: string[] = [];
 	const requests = { claim: (_lane: string, id: string) => { claims.push(id); return true; } };
 	const row = { id: "r1", lane: "@cron-a", kind: "input" } as any;

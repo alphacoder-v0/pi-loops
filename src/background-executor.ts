@@ -475,13 +475,16 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		const file = lease?.sessionFile;
 		if (!file) return;
 		// The upgrade's pause is part of the decision (src/engine.ts): its end is a change, as jobs.json's is.
-		const files = [fileMark(file), fileMark(path.join(deps.dir, "jobs.json")), fileMark(path.join(deps.dir, HOLD_FILE))];
+		const holdFile = fileMark(path.join(deps.dir, HOLD_FILE));
+		const files = [fileMark(file), fileMark(path.join(deps.dir, "jobs.json")), holdFile];
 		const now = Date.now();
 		const queued = requests.list(sessionId);
 		if (stillQuiet(quiet.get(sessionId), files, queued, now)) return;
 		quiet.delete(sessionId);
 		if (!changesSomething(decideDrain("conversation", queued, fileProof(sessionId, file), deps.sinks().jobs, viewOf(sessionId, undefined), now))) {
-			quiet.set(sessionId, quietMark(files, queued, now));
+			// A hold with no file (a hand-over, src/handover.ts) ends with no change to mark: the decision
+			// is not kept while it lasts, or a row it held would wait on after it.
+			if (runs.held() === undefined || holdFile !== undefined) quiet.set(sessionId, quietMark(files, queued, now));
 			return;
 		}
 		await deliverQueued(sessionId);

@@ -1,6 +1,6 @@
 // The mutants of the hand-over: pi-loops in the background follows its own copy on disk
 // (src/handover.ts and its wiring in src/host.ts, src/host-control.ts, src/cli.ts and the lists
-// that print it). Each one is killed by the test its command names, the cheapest that sees it: the
+// that print it, and what holds runs back meanwhile). Each one is killed by the test its command names, the cheapest that sees it: the
 // pure decision in test/handover.test.ts, a module's own test, a scene with real processes in
 // test/slow/handover-*.test.ts, and for the rider's wiring test/downstream/handover.sh, the
 // one check that waits for the tick. Run them with `node scripts/mutate.mjs handover`; the format
@@ -159,8 +159,8 @@ export default [
 		id: "14a",
 		title: "the rider newer-copy is not listed",
 		file: "src/ticker.ts",
-		find: '"heartbeat", "channel-heal", "newer-copy"] as const;',
-		replace: '"heartbeat", "channel-heal"] as const;',
+		find: "...RUNTIME_RIDERS, HANDOVER_RIDER] as const;",
+		replace: "...RUNTIME_RIDERS] as const;",
 		commands: [tests("test/ticker.test.ts")],
 	},
 	{
@@ -392,6 +392,63 @@ export default [
 		file: H,
 		find: "return value !== undefined && /^[1-9]\\d*$/.test(value) ? Number(value) : undefined;",
 		replace: "return value && Number(value) > 0 ? Number(value) : undefined;",
+		commands: [unit],
+	},
+	{
+		id: "47",
+		title: "the rider newer-copy runs before the riders that start runs",
+		file: "src/ticker.ts",
+		find: "[...HOST_RIDERS, ...RUNTIME_RIDERS, HANDOVER_RIDER]",
+		replace: "[...HOST_RIDERS, HANDOVER_RIDER, ...RUNTIME_RIDERS]",
+		commands: [tests("test/ticker.test.ts")],
+	},
+	{ id: "48a", title: "the old process holds no run while a newer copy takes over", file: H, find: "return input.successor || input.leavingForIt;", replace: "return false;", commands: [unit] },
+	{
+		id: "48b",
+		title: "the background does not ask whether a newer copy takes over before it starts a run",
+		file: HOST,
+		find: "\theldWhy: () => (holdsRuns({ successor: successor !== undefined, leavingForIt: leavingForCopy }) ? HANDOVER_WHY : undefined),\n",
+		replace: "",
+		commands: [hangs],
+	},
+	{
+		id: "48c",
+		title: "a closed conversation's queue that was decided during a hand-over is not decided again after it",
+		file: "src/background-executor.ts",
+		find: "if (runs.held() === undefined || holdFile !== undefined) quiet.set(",
+		replace: "quiet.set(",
+		commands: [tests("test/host-runtime.test.ts", "while a newer copy takes over")],
+	},
+	{
+		id: "49a",
+		title: "pi-loops upgrade with nothing to install never asks a background that is behind",
+		file: H,
+		find: "return input.copy !== undefined && input.background !== undefined && compareVersions(input.background, input.copy) < 0;",
+		replace: "return false;",
+		commands: [unit],
+	},
+	{
+		id: "49b",
+		title: "pi-loops upgrade stops at already up to date",
+		file: "src/cli.ts",
+		find: "\t\tif (background === undefined || !handoverOwed({ copy: copyVersion(packageRoot()), background })) return 0;\n",
+		replace: "\t\treturn 0;\n",
+		commands: [tests("test/cli.test.ts", "nothing newer to install")],
+	},
+	{
+		id: "50",
+		title: "a stale presence entry counts for a pi that started after its heartbeat",
+		file: "src/upgrade-hold.ts",
+		find: "\t\t\tif (started === undefined || !(started < beat)) continue;\n",
+		replace: "",
+		commands: [tests("test/upgrade-hold.test.ts")],
+	},
+	{
+		id: "51",
+		title: "the wait for the new copy's start is said as a wait for a turn in the page",
+		file: H,
+		find: "return `waiting for pi-loops ${version} to start in the background…`;",
+		replace: "return `waiting up to 2 min for a turn in the browser page to finish…`;",
 		commands: [unit],
 	},
 ];

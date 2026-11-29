@@ -32,7 +32,7 @@ import { openStores } from "./stores.ts";
 import { THINKING_LEVELS, thinkingLevelOrUndefined } from "./thinking.ts";
 import { rotateInPlace } from "./log.ts";
 import { createHostRuntime } from "./host-runtime.ts";
-import { Ticker, HOST_RIDERS, BACKGROUND_RIDERS, type Riders } from "./ticker.ts";
+import { Ticker, HOST_RIDERS, HANDOVER_RIDER, BACKGROUND_RIDERS, type Riders } from "./ticker.ts";
 import { McpPool } from "./mcp-pool.ts";
 import { deliveryOf } from "./push.ts";
 import { ruleLook } from "./check-tick.ts";
@@ -53,7 +53,7 @@ import { PI_LOOPS_VERSION } from "./version.ts";
 import { readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { lastChecks } from "./check-run.ts";
 import { holdRider } from "./upgrade-hold.ts";
-import { HANDOVER_EXIT, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverFailed, handoverLine, handoverStatus, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
+import { HANDOVER_EXIT, HANDOVER_WHY, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverFailed, handoverLine, handoverStatus, holdsRuns, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
 import { piTooOld } from "./pi-floor.ts";
 
 // The oldest pi this code runs with, as the extension checks it before it loads (src/extension-entry.ts).
@@ -212,6 +212,13 @@ const pool = new ChildPool({
 /** Project-level MCP servers, connected on demand: the host itself has no project. */
 const mcpPool = new McpPool({ isTrusted: (cwd) => isExactlyTrusted(agentDir, cwd), resolveToken: resolveMcpToken, log: (msg) => log(`mcp pool: ${msg}`), onNotification: (cwd, cfg, n, source) => onPush(cfg, n, source, cwd) });
 const stores = openStores(dir, log);
+// The hand-over's two facts that hold runs back (src/handover.ts `holdsRuns`). They are declared
+// here, before the runtime, because a push drains a lane at any moment from its start on; "the newer
+// copy on disk" below sets them.
+/** The copy started to take over, until it has ended; this process keeps running meanwhile. */
+let successor: { version: string; pid: number; logFrom: number; timer: NodeJS.Timeout; timedOut: boolean } | undefined;
+/** Under `pi-loops start --foreground`: the copy said it is ready and has ended, and this process leaves so that the command starts it. */
+let leavingForCopy = false;
 const host = createHostRuntime({
 	dir,
 	stores,
@@ -236,6 +243,8 @@ const host = createHostRuntime({
 	sessionsRoot: path.join(agentDir, "sessions"),
 	// Open in the page, its pi writes the file: a plain job's turn there would be a second writer.
 	pageHolds: (id) => pool.has(id),
+	// While a newer copy takes over, no run starts here: this process would cut it on its way out.
+	heldWhy: () => (holdsRuns({ successor: successor !== undefined, leavingForIt: leavingForCopy }) ? HANDOVER_WHY : undefined),
 });
 
 /**
@@ -534,7 +543,7 @@ function sweepConversations(now: number): void {
 
 /** The upgrade's pause as this process last looked at it (src/upgrade-hold.ts holdRider). In memory only. */
 const holdWatch = holdRider(dir, { log });
-const hostRiders: Riders<(typeof HOST_RIDERS)[number]> = {
+const hostRiders: Riders<(typeof HOST_RIDERS)[number] | typeof HANDOVER_RIDER> = {
 	// The upgrade's pause ends by itself on the second clear look in a row, a tick apart at least, so
 	// a tick that runs early (a restarted ticker) is not the second look.
 	"hold": (now, facts) => holdWatch.tick(now, facts.tickMs),
@@ -564,7 +573,7 @@ const hostRiders: Riders<(typeof HOST_RIDERS)[number]> = {
 		try { channel = healHostChannel(dir, channel, channelHandlers, log); }
 		catch (err: any) { log(`control channel heal: ${err?.message ?? err}`); }
 	},
-	// Last: a tick that starts the newer copy has done its own work first.
+	// The last rider of the tick, after the runtime's (src/ticker.ts): a run this tick started is in flight when the look counts the runs.
 	"newer-copy": (now) => { considerHandover(now, false); },
 };
 
@@ -576,8 +585,6 @@ let handover: HandoverState = {};
 let handoverAction: HandoverAction = { kind: "none" };
 /** The last line a look wrote, so that a look that decides the same says nothing. */
 let handoverSaid: string | undefined;
-/** The copy started to take over, until it has ended; this process keeps running meanwhile. */
-let successor: { version: string; pid: number; logFrom: number; timer: NodeJS.Timeout; timedOut: boolean } | undefined;
 /** This process was asked to leave, or decided to: it starts no successor, and one that ends is not a failed hand-over. */
 let leaving = false;
 
@@ -693,6 +700,7 @@ function successorEnded(code: number | null, signal: NodeJS.Signals | null): voi
 		// The copy is ready and this process is `pi-loops start --foreground`'s: that command starts the copy
 		// again when this process leaves with the same status, so the process stays the service manager's.
 		leaving = true;
+		leavingForCopy = true;
 		log(leavingForLine(ended.version));
 		waitForPageTurns({ busy: () => pool.views().filter((c) => c.busy).length, log })
 			.catch((err: any) => log(`waiting for the page: ${err?.message ?? err}`))

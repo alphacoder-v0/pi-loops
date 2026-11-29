@@ -2087,6 +2087,40 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 	});
 });
 
+test("[handover] pi-loops upgrade with nothing newer to install still asks a background that runs an older version than the copy on disk to hand over, and exits with the result", { timeout: 30_000, skip: process.platform === "win32" }, async () => {
+	const root = tmp("pi-loops-upgrade-again-");
+	const loops = path.join(root, "loops");
+	// This copy is a checkout, so the newest release is asked of its repository: a `git` that names this version.
+	const bin = path.join(root, "bin");
+	fs.mkdirSync(bin);
+	fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nprintf 'aaaaaaa\\trefs/tags/v${PI_LOOPS_VERSION}\\n'\n`, { mode: 0o755 });
+	// The background runs an older version: it started the copy on disk and that did not take over, or it has not looked yet.
+	let asked = 0;
+	const bg = await fakeBackground(loops, { version: "0.0.1" }, { handover: () => (asked++, "none") });
+	bg.write();
+	const upgrade = async (...flags: string[]) => {
+		const lines: string[] = [];
+		const code = await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PATH: `${bin}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" }, () => runCli(["upgrade", ...flags], (l) => void lines.push(l)));
+		return { code, lines };
+	};
+	const upToDate = [`installed: v${PI_LOOPS_VERSION}    latest: v${PI_LOOPS_VERSION}`, "already up to date"];
+	try {
+		assert.deepEqual(await upgrade("--check"), { code: 0, lines: upToDate });
+		assert.equal(asked, 0, "--check asks nothing");
+		const again = await upgrade();
+		assert.equal(asked, 1, "the background is asked to hand over now");
+		// This background answers that it starts nothing: the report says so, and the exit status is the report's.
+		assert.deepEqual(again, { code: 1, lines: [...upToDate, `pi-loops in the background (pid ${bg.rec.pid}) still runs 0.0.1 and did not start ${PI_LOOPS_VERSION}; see ${path.join(loops, "host.log")}, or run pi-loops restart`] });
+		// A background that runs this version already: nothing to ask.
+		bg.rec.version = PI_LOOPS_VERSION;
+		bg.write();
+		assert.deepEqual(await upgrade(), { code: 0, lines: upToDate });
+		assert.equal(asked, 1);
+	} finally {
+		await bg.close();
+	}
+});
+
 // `upgrade` asks where this copy came from for its newest release. An npm install asks npm, as
 // `pi update --extensions` does, so a machine that reaches npm and not GitHub still upgrades.
 test("upgrade asks npm for an npm install's newest release, and GitHub for a git install or a checkout", () => {

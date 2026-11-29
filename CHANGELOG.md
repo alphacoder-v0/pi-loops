@@ -22,10 +22,12 @@ All notable changes to pi-loops are documented here. The format follows
   --extensions` or `pi-loops upgrade`) and its files have not changed
   for two looks, it starts the new copy, which asks it to make way only once it is ready to take
   over; the old process lets a turn in the browser page finish and leaves. With runs or page turns
-  in flight it waits for them, 30 minutes at most, and `pi-loops status` says so. A new copy that
+  in flight it waits for them, 30 minutes at most, and `pi-loops status` says so. From the start of
+  the new copy until it has taken over, the old process starts no run: what comes due waits in its
+  queue, and the new process runs it. A new copy that
   does not start leaves the old process running: it says why in `host.log`, in `pi-loops status`,
   on the Background view and to every open pi, and tries again after 5 minutes, 30 minutes, then
-  every 6 hours. Under `pi-loops start --foreground` the command starts the new copy itself and the
+  every 6 hours, and at once on `pi-loops upgrade`. Under `pi-loops start --foreground` the command starts the new copy itself and the
   service manager sees nothing; a process that leaves for that reason within 10 seconds of its
   start makes it exit 75. The new background tells every open pi `pi-loops in the background now
   runs <new> (it ran <old>): the installed copy changed`, and a pi of this release or later that
@@ -35,11 +37,14 @@ All notable changes to pi-loops are documented here. The format follows
   with no `.git` entry, where an npm install puts it. For a newer version in a checkout or a git
   install it writes one line in `host.log`, that `pi-loops restart` runs it, and starts nothing.
 - **`pi-loops upgrade` restarts pi-loops in the background and says the result.** After the
-  install it reads the version on disk, asks the background to hand over at once, and waits, for a
-  turn in the browser page as `pi-loops restart` does but not for runs. It ends `pi-loops in the
+  install it reads the version on disk, asks the background to hand over at once, and waits, for
+  the new copy to start (`waiting for pi-loops <new> to start in the background…` after 2 seconds)
+  and for a turn in the browser page as `pi-loops restart` does, but not for runs. It ends `pi-loops in the
   background restarted as <new> (pid <pid>)`, or says that the background is not running, that the
   new version did not start and why (exit 1), or that nothing changed on disk (exit 1). A
-  background of 0.24.4 or earlier is asked to make way as a newer pi window asks it. The last line
+  background of 0.24.4 or earlier is asked to make way as a newer pi window asks it. With the newest
+  release installed already (`already up to date`), it still asks a background that runs an older
+  version than the copy on disk, and exits with that result. The last line
   ``upgraded — restart pi, or `pi-loops` again, to load it`` is gone.
 - **The pause after an upgrade from 0.24.2 or earlier ends by itself.** pi-loops pauses only while
   an older pi-loops still runs in this loops directory (pi-loops 0.22, or an older pi-loops in the

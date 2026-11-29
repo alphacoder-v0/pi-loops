@@ -29,7 +29,7 @@ import { BACKGROUND_OFF_WHY, CANCELLED_LINE, answerWho, backgroundOff, cancelRef
 import { type PersonAnswers, conversationFile, personAnswers } from "./answers.ts";
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
-import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, upgradeReport } from "./handover.ts";
+import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
 import { crashPaused, crashPauseText, ensureHost, HOST_LOG, hostCommand, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { loadConfig, pageBindPort } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
@@ -944,7 +944,12 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 	out(`installed: v${PI_LOOPS_VERSION}    latest: ${latest}`);
 	if (!isNewerVersion(latest, `v${PI_LOOPS_VERSION}`)) {
 		out("already up to date");
-		return 0;
+		// Nothing to install. pi-loops in the background can still run an older version than this copy:
+		// it started the copy and the copy did not take over, or `pi update --extensions` put the copy
+		// here and it has not looked yet. Asked now, it does not wait for its next try.
+		const background = checkOnly ? undefined : liveBackground(loopsDir)?.version;
+		if (background === undefined || !handoverOwed({ copy: copyVersion(packageRoot()), background })) return 0;
+		return restartAfterUpgrade(loopsDir, out, background);
 	}
 	const spec = upgradeSpec(packageRoot(), name ?? "", piAgentDir(), latest, configuredNpmSource(packageRoot(), name ?? ""));
 	if (!spec) {
@@ -964,20 +969,24 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 	return restartAfterUpgrade(loopsDir, out);
 }
 
+/** The record of pi-loops in the background of `loopsDir`, when its process lives. */
+function liveBackground(loopsDir: string): HostServiceRecord | undefined {
+	const rec = readHostService(loopsDir);
+	return rec && hostServiceAlive(rec) ? rec : undefined;
+}
+
 /**
  * After the install: pi-loops in the background hands over to the copy on disk now
  * (src/handover.ts afterUpgrade), and this says the result. This process still runs the code from
- * before the install, so it uses only what it has already loaded.
+ * before the install, so it uses only what it has already loaded. `behind`: nothing was installed,
+ * and the background runs this lower version (`handoverOwed`).
  */
-async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void): Promise<number> {
+async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void, behind?: string): Promise<number> {
 	const log = path.join(loopsDir, HOST_LOG);
-	const live = (): HostServiceRecord | undefined => {
-		const rec = readHostService(loopsDir);
-		return rec && hostServiceAlive(rec) ? rec : undefined;
-	};
+	const live = () => liveBackground(loopsDir);
 	const outcome = await afterUpgrade(
 		{
-			running: PI_LOOPS_VERSION,
+			running: behind ?? PI_LOOPS_VERSION,
 			packageDir: packageRoot(),
 			copy: () => copyVersion(packageRoot()),
 			record: live,
@@ -1012,14 +1021,14 @@ async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void
 				return { kind: "failed", why: res.error ?? readSpawnLog(loopsDir).lastError ?? "it exited during startup" };
 			},
 			say: out,
-			slow: () => process.stderr.write(`${RESTART_WAIT_LINE}\n`),
+			slow: (line) => process.stderr.write(`${line}\n`),
 			now: Date.now,
 			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 		},
 		// The new copy has a minute to get ready, and then the old process may let a turn in the page finish.
 		SUCCESSOR_START_MS + LEAVE_WAIT_MS + 10_000,
 	);
-	const report = upgradeReport(outcome, log, outcome.kind === "unchanged" ? 0 : openWindowPids(new LeaseStore(loopsDir)).size);
+	const report = upgradeReport(outcome, log, outcome.kind === "unchanged" ? 0 : openWindowPids(new LeaseStore(loopsDir)).size, behind === undefined);
 	for (const line of report.lines) out(line);
 	return report.code;
 }
