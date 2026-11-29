@@ -237,7 +237,7 @@ export function readHostService(dir: string): HostServiceRecord | undefined {
 }
 
 /** Whether `word` is one of the arguments of the process `pid`, its name included; undefined when its command line cannot be read. */
-export function commandHas(pid: number, word: string): boolean | undefined {
+function commandHas(pid: number, word: string): boolean | undefined {
 	try {
 		return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(word);
 	} catch {

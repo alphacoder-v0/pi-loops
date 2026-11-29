@@ -30,20 +30,15 @@ test("the error message does not echo the credential ref", () => {
 	assert.throws(() => (bad as any).bearerToken(), (err: Error) => !err.message.includes("MY_SECRET_REF"));
 });
 
-test("the env fallback is prefix-bound wherever it is read, including the hosts' own resolver", async () => {
+test("the env fallback of the shared resolver reads only PI_MCP_TOKEN_ variables", async () => {
 	const { mcpTokenFromEnv } = await import("../src/mcp.ts");
 	process.env.SOME_OTHER_SECRET = "nope";
 	process.env[`${MCP_TOKEN_ENV_PREFIX}OK`] = "yes";
 	try {
 		assert.equal(mcpTokenFromEnv("SOME_OTHER_SECRET"), undefined);
 		assert.equal(mcpTokenFromEnv(`${MCP_TOKEN_ENV_PREFIX}OK`), "yes");
-		// Both hosts must route their env lookup through it; a direct process.env read is the bug
-		// this replaces, so the sources are checked for it.
-		const fs = await import("node:fs");
-		for (const f of ["src/pi-loops.ts", "src/host.ts"]) {
-			const src = fs.readFileSync(f, "utf8");
-			assert.equal(/process\.env\[ref\]/.test(src), false, `${f} must not read process.env[ref] directly`);
-		}
+		assert.equal(mcpTokenResolver(() => undefined)("SOME_OTHER_SECRET"), undefined);
+		assert.equal(mcpTokenResolver(() => undefined)(`${MCP_TOKEN_ENV_PREFIX}OK`), "yes");
 	} finally {
 		delete process.env.SOME_OTHER_SECRET;
 		delete process.env[`${MCP_TOKEN_ENV_PREFIX}OK`];

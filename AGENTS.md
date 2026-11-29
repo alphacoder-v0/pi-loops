@@ -108,7 +108,7 @@ running with no pi open
 src/host.ts                 the always-on pi-loops process: claim, self-check
 src/host-entry.mjs          the process pi-loops runs as, loading TypeScript under node_modules
 src/host-control.ts         the service record and ensure/spawn/evict decisions
-src/host-control-channel.ts the control socket: snapshot, abort, stop, run, upgrade and handover ops
+src/host-control-channel.ts the control socket: status, abort, stop, run, upgrade, handover, ring, page-open, page-key and pair ops
 src/handover.ts             the background follows its own copy on disk: the look at the copy, the pure decision (a higher version, quiet files, runs in flight, the retry backoff), what a start does about its claim (`successorStep`: leave, take, or ready with exit 75 under `start --foreground`), when the old process starts no run (`holdsRuns`), every line the hand-over says; what `pi-loops upgrade` does after its install (`afterUpgrade`, its effects passed in) and prints, and the line of a window older than the background
 src/page-server.ts          the browser page's server, run by pi-loops on 127.0.0.1:4173: routes under /c/<session>/, the token and Origin checks, pairing, the Background view
 src/conversation-rows.ts    the page's conversation list as a file read: pi's session files, leases, requests and the inbox, never a pi
@@ -166,7 +166,7 @@ skills/pi-loops/            when the agent should reach for cron_create, new_tri
 recipes/<name>/             a recipe: recipe.toml, the playbooks its jobs read, an optional setup script; _tracker-setup.md and _tracker/ are the prompt and templates the wizard hands to the session
 examples/                   a dependency-free MCP push server, and an mcp.toml to point at it
 test/                       node --test, run by scripts/test.mjs; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server
-test/budget.json            the time a test, a file and `npm test` may take, and each file allowed more, with its limit and the reason
+test/budget.json            the time a test, a file and a run (`npm test`, `npm run test:slow`) may take, and each file allowed more, with its limit and the reason
 test/slow/                  `npm run test:slow`: the tests that start pi-loops itself (cli-service.test.ts; the hand-over's scenes, handover-*.test.ts) or boot a real pi and the page (journey-harness.test.ts)
 test/downstream/            the contract in docs/downstream.md checked from the outside: sh + jq driving `pi-loops`, a loop run in the background against fake-model.mjs, no import of src/; upgrade.sh starts a directory 0.24.2 left; handover.sh waits for the background to follow a newer copy by its tick; side-by-side.sh runs the checks of both run.sh scripts at once, each in its own root, at most `CHECK_JOBS` at a time, and prints their outputs in order
 test/journey/               the journeys J1-J14 (`npm run journey -- J1 …`), `lanes.mjs` (the journeys named, in four `run.mjs` processes side by side), `boot.mjs` and `terminal.mjs`, a sandboxed page with a stand-in model (a journey's seed may script it with `answer`)
@@ -214,13 +214,14 @@ spending money.
 
 `npm test` and `npm run test:slow` run through `scripts/test.mjs`. It starts the files that
 `test/budget.json` allows more time first, the longest first, prints the time of each file, and
-fails when a test takes more than 15 s, a file more than 45 s or `npm test` more than its limit,
-unless `over` lists the file with its limit and the reason. A file that needs more is made faster,
+fails when a test takes more than 15 s, a file more than 45 s or the run more than its limit,
+unless `over` lists the file with its limit and the reason; that limit then holds for the file
+and for each test in it. A file that needs more is made faster,
 split, or moved to `test/slow/`; a new line in `over` says why it cannot be. A machine that does
 other work is slower for a reason that is not the test's, so each limit is multiplied by the load
 factor: the 1-minute load average for each core, read when the run starts and when it ends, the
-larger of the two, and 1 at least. The summary prints the factor, and a line over its limit names
-both limits. CI sets
+larger of the two, and 1 at least. The summary prints the factor, and when the factor is above 1, a line over its limit
+also names the limit at that load. CI sets
 `TEST_BUDGET=report`: a hosted runner has another speed, so there the times are printed and only a
 failed test fails. `TEST_BUDGET_FILE` names another budget file.
 

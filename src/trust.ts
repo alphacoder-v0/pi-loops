@@ -39,10 +39,10 @@ export function projectNeedsTrust(cwd: string): boolean {
 }
 
 /**
- * Whether the window's project may load pi-loops' own project files (`.pi/mcp.toml`). pi answers
- * `isProjectTrusted()` with yes in a directory that has nothing of pi's own to protect, without
- * asking, so a cloned repository with only a `.pi/mcp.toml` would have its server command started
- * on open. There a saved decision, or `pi --approve` on this command line, is required; where pi
+ * Whether the window's project may load pi-loops' own project files (`.pi/mcp.toml` and `.pi/hooks.toml`).
+ * pi answers `isProjectTrusted()` with yes in a directory that has nothing of pi's own to protect,
+ * without asking, so a cloned repository with only one of those files would have its server or hook
+ * command started on open. There a saved decision, or `pi --approve` on this command line, is required; where pi
  * asked, its answer stands, and a no is no.
  */
 export function windowTrusted(agentDir: string, cwd: string, piTrusted: boolean, approved = false): boolean {

@@ -40,6 +40,10 @@ is there.
    `src/engine.ts` after #269 deleted its only caller.
 9. **A user-visible sentence you add is checked against the code by someone else.** In #285, a
    fresh reviewer found that a new README sentence was false.
+10. **The package is what `files` in package.json selects, not what git tracks.** npm reads no git
+   ignore rule, so before a publish compare `npm pack --dry-run` in the clone that publishes with
+   the merged tree. Incident: #296 found a file that the tracker wizard writes and git ignores about
+   to ship in 0.24.4. Check: `test/package-files.test.ts`.
 
 ## Changes that should not have been merged
 
@@ -70,6 +74,14 @@ is there.
   playbook as the run will. Check: `test/recipe.test.ts` holds the rules in the issue-loop
   playbooks. Check owed: the same for any
   new playbook that acts on issues, comments or pages.
+
+- **"main does the same" does not waive a should-fix that the PR's own feature makes common.**
+  Incident: #300 (the hand-over) merged with one should-fix open, #299: a run in flight was cut
+  when the background moved to a newer copy. The PR body waived it because main behaved the same.
+  The hand-over made that move automatic, and #303 fixed it 2 hours after the merge. Check:
+  `test/handover.test.ts` holds the wait for runs in flight on each entry point (`decideHandover`
+  for an asked and an unasked hand-over). Check owed: a real-process scene in
+  `test/slow/handover-*.test.ts` with a run in flight.
 
 ## Verification that was not rigorous
 
@@ -130,6 +142,12 @@ is there.
   cursor to the time of the page's latest answer, and the journey clicked before the page had asked
   after the loop's run ended, so the terminal was right to report that run. The journey now waits
   for that answer. Journeys and page tests wait on a condition, never on a fixed sleep.
+- **A flake that this file records has an open issue, and "known flake" is not a pass.** Incident:
+  the journey boot test (above) failed in full runs of #290 and #291; #292, #293, #295 and #303 then
+  each merged with a note that named it, and no issue tracked it or measured its cause. A PR that
+  sees a recorded flake links its issue and attaches the files of the failed run. Check owed: an
+  issue for `test/slow/journey-harness.test.ts` that measures `get_state` under the suite's own
+  parallelism.
 - **A test that uses a random value asserts nothing that depends on which value it got.**
   Incident: `test/store.test.ts` looked a job up by the first 8 characters of its random id; 3 of
   those are random, so in about 1 run in 4096 two jobs shared the prefix and the test failed (macOS,
@@ -139,10 +157,33 @@ is there.
 - **Each behaviour sentence in CHANGELOG.md, README.md and README.zh-CN.md is held to the code.**
   README.zh-CN.md ships in the npm package. Incident: after the 0.24.3 merge, #285 had to correct
   `/cron ls|resume|pause` and three passages that still described 0.24.2.
+  Second incident: #303 made `pi-loops upgrade` wait for runs in flight and changed CHANGELOG.md
+  and `docs/`, while both READMEs still said the background moves "at once" ("马上"). A PR that
+  changes a behaviour line in CHANGELOG.md searches both READMEs for the sentence about the same
+  behaviour and changes it in the same PR.
 - **Cut text a person sees through one helper that counts characters, not UTF-16 code units.** The
   same bug was fixed five times (3d9d0b1, f67aa7d, e8023fa, 562bc5f, a3485b6).
 - **The lead writes the acceptance test from the spec before reading a worker's code.** Incident:
   in #261 a worker read the settle table's first row backwards and wrote the test to match.
+
+- **Check a promise in a PR title or body against every entry point, the new ones too.** Incident:
+  the #300 body said the old process waits for runs in flight, but its own `pi-loops upgrade` ask
+  returned `go` before it counted them (307320d `src/handover.ts:172`); #303 fixed it. The title of
+  #303 says an upgrade "does not cut" runs, while `docs/design.md` decision 30 says what still runs
+  at the 30-minute bound is cut. Say the bound in the title, or leave the claim out.
+- **A mutant that a PR body cites is evidence for that review only, unless it is in
+  `test/mutants/` with the test that kills it.** Incident: #287 and #291 (security fixes), #288
+  and #294 each cited mutants run by hand. They merged before #297 added `scripts/mutate.mjs`, and
+  nobody added them later, so no list held `src/mcp.ts` (the `source === "user"` guard) or
+  `src/hooks.ts` (the `projectTrust` guard) until hygiene round 8. Rule: a security fix adds its
+  list in the same PR, and a PR that adds a gate tool lists the guards that the tool does not cover
+  yet.
+- **A sentence that states a cause, a count or what another program does cites the line or the
+  measurement that shows it, or says "not measured".** This holds for code comments, lessons and PR
+  bodies, not only the READMEs (item 9 above). Incident: #290 used all three review rounds and ended
+  blocked on one sentence about pi's uncaught errors; #288, #292, #294 and #300 each had to correct
+  false sentences; the doc comment of `/cron add`'s parser said `/cron set` tunes `--cwd` and it
+  does not (#301). A comment that lists what a parser accepts is checked against that parser.
 
 ## Design
 
@@ -159,6 +200,17 @@ is there.
   #271 found the class three times.
 - **One decision, one implementation.** Two functions named `scheduleWords` put the same schedule
   into different words, so the watch card and the page's Loops pane disagree for one job.
+  The rule failed three more times between a window and the background: #287 found two
+  credential resolvers, #291 found that only the background asked pi's trust before it loaded a
+  project's hooks, and #293 merged three copies of the MCP server stop after #290 had fixed one.
+  When you fix a decision on one side, find the other side's copy. Make the input that it depends
+  on a required parameter with no default (`HookRunner`'s `projectTrust`, `parseMcpConfig`'s
+  `source`), so a new caller cannot skip it.
+- **A command that looks for a newer release asks the source that installed the copy, with a time
+  limit and an error that names what failed.** Incident: before #294, `pi-loops upgrade` read
+  GitHub tags for every install, npm installs too, with no limit, and hung for over 40 s on a bad
+  link. #295 had to publish to npm before the tag push, because the old lookup trusted tags. Check:
+  `test/cli.test.ts` (the route for each install, the limit, the fallback).
 - **An invariant written as "none, except these" needs a check, or each feature adds one more.**
   Incident: AGENTS.md said "no writes outside the loops directory" with two exceptions while the
   code wrote to six more places. AGENTS.md now lists them. Check owed: a test that fails when a
@@ -175,6 +227,13 @@ is there.
   contents: read`, pins third-party actions by commit and does not keep the checkout's token.
   Check: `test/workflows.test.ts` fails when a workflow has no top-level `permissions:` block or
   uses an action that a 40-character commit does not pin.
+
+- **A directory under a shared temp directory is made with `mkdtemp`, never by `mkdir` of a fixed
+  name.** `mkdir` with mode 0700 does not change a directory that another user made first.
+  Incident: until #289, each hook's payload (message summaries and tool arguments, not redacted) was
+  written in `$TMPDIR/pi-hooks/`, while three other places in the code already checked for this.
+  Check: `test/hooks.test.ts` plants a world-writable `pi-hooks` directory. Check owed: a source scan
+  that fails on a `mkdirSync` of a fixed name under `os.tmpdir()` in `src/`.
 
 ## Process
 
@@ -198,3 +257,12 @@ is there.
   it: a watcher that waited on `pgrep -f "journey/run.mjs all"` waited on itself, and a `pkill -f`
   with that pattern killed the command that ran it. Match a pid you recorded, or the process's own
   argv (`pgrep -f '^node test/journey'`).
+- **A test run leaves nothing behind that outlives it: no process, and no directory once its
+  failure is read.** `test/tmp.ts` keeps the directory of a failed test on purpose, and a run that a
+  timeout or a worker kills never removes its own. Incident: the hygiene round of 2026-11-29 found
+  57,755 `pi-loops-*` directories (2.1 GB) under `/tmp` from two weeks of runs, 262 under
+  `/dev/shm`, and two `test/host-runtime.test.ts` processes whose parent had died, busy on a CPU
+  for 2.6 days and not stopped by SIGTERM. Why those two did not end is not measured. After you
+  read a failure, remove its directory; when a run is killed, look for its children by the pids
+  you recorded. Check owed: a test of `test/tmp.ts` that a killed run's children end, and a
+  measurement of why `host-runtime.test.ts` ignored SIGTERM.
