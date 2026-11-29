@@ -9,6 +9,7 @@ import { runHistory, type JobHistory } from "./job-status.ts";
 import { RunList } from "./run-list.ts";
 import { JobStore, type LoopJob } from "./store.ts";
 import { TriggerStore } from "./triggers.ts";
+import { HOLD_ENDED, holdLine, resumeUpgrade } from "./upgrade-hold.ts";
 
 export interface Book {
 	readonly jobs: readonly LoopJob[];
@@ -31,8 +32,14 @@ export function clockStore(dir: string): ClockStore {
 }
 
 export function openStores(dir: string, log: (line: string) => void = () => {}): Stores {
-	const { removed } = convertStores(dir, log);
+	const { removed, held } = convertStores(dir, log);
 	if (removed.length) log(`removed ${removed.join(", ")}: files of an older version that nothing reads now`);
+	// The start that converted, and so paused, ends the pause at once when no older pi-loops runs here
+	// (src/upgrade-hold.ts): the file is written before the conversion's commit point, and removed here.
+	if (held) {
+		const r = resumeUpgrade(dir);
+		log(r.resumed ? HOLD_ENDED : holdLine(r.olderPids));
+	}
 	const jobs = new JobStore(dir);
 	const inbox = new Inbox(dir);
 	const requests = new RequestStore(dir);

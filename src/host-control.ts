@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { procStart } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
-import { askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
+import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import { readUiPrefs } from "./ui-prefs.ts";
@@ -67,6 +67,14 @@ export interface SpawnHostOptions {
 	nodeVersion?: string;
 	/** A person started it by name: with `[host] auto = false` it stays until stopped, not only while a window is open. */
 	asked?: boolean;
+	/**
+	 * The pid of the process this one is started to replace (src/handover.ts): while that process
+	 * runs, this one asks it to make way once it is ready to claim. `spawnHost` starts it detached,
+	 * so it is not a service manager's, whatever started the one it replaces.
+	 */
+	succeeds?: number;
+	/** `spawnHost` only: called when the started process has ended. */
+	onExit?: (code: number | null, signal: NodeJS.Signals | null) => void;
 }
 
 /** An executable `node` in one of `pathEnv`'s directories, for a pi that is not running under node itself. */
@@ -124,10 +132,19 @@ export function hostCommand(opts: SpawnHostOptions): { node: string; args: strin
 		node = found;
 		nodeVersion = version;
 	}
+	const env: NodeJS.ProcessEnv = { ...process.env, PI_LOOPS_STARTED_BY: opts.startedBy ?? `pid ${process.pid}`, PI_LOOPS_DIR: path.resolve(opts.dir), ...(opts.piPackage ? { PI_LOOPS_PI_PACKAGE: opts.piPackage } : {}), ...(opts.model ? { PI_LOOPS_HOST_MODEL: opts.model } : {}), ...(opts.thinking ? { PI_LOOPS_HOST_THINKING: opts.thinking } : {}), ...(opts.asked ? { PI_LOOPS_HOST_ASKED: "1" } : {}) };
+	// Only the process that is started to replace another is told so, never one that merely inherits
+	// the environment of such a process. And it is not a service manager's because the one it replaces
+	// is: `pi-loops start --foreground` says so itself for the process it runs.
+	delete env.PI_LOOPS_SUCCEEDS;
+	if (opts.succeeds !== undefined) {
+		env.PI_LOOPS_SUCCEEDS = String(opts.succeeds);
+		delete env.PI_LOOPS_HOST_MANAGED;
+	}
 	return {
 		node,
 		args: hostSpawnArgs(nodeVersion, path.join(opts.packageDir, "src", "register-pi.mjs"), path.join(opts.packageDir, "src", "host-entry.mjs")),
-		env: { ...process.env, PI_LOOPS_STARTED_BY: opts.startedBy ?? `pid ${process.pid}`, PI_LOOPS_DIR: path.resolve(opts.dir), ...(opts.piPackage ? { PI_LOOPS_PI_PACKAGE: opts.piPackage } : {}), ...(opts.model ? { PI_LOOPS_HOST_MODEL: opts.model } : {}), ...(opts.thinking ? { PI_LOOPS_HOST_THINKING: opts.thinking } : {}), ...(opts.asked ? { PI_LOOPS_HOST_ASKED: "1" } : {}) },
+		env,
 	};
 }
 
@@ -153,6 +170,7 @@ export function spawnHost(opts: SpawnHostOptions): number {
 	});
 	child.unref();
 	if (!child.pid) throw new Error("could not start pi-loops");
+	if (opts.onExit) child.once("exit", opts.onExit);
 	// The host writes host.json itself, under a lock, once it knows no other host is running.
 	return child.pid;
 }
@@ -215,21 +233,34 @@ export function readHostService(dir: string): HostServiceRecord | undefined {
 	}
 }
 
-function commandMatches(pid: number, entry: string): boolean {
-	const isOurs = (argv: string[]) => argv.includes(entry);
+/** Whether `word` is one of the arguments of the process `pid`, its name included; undefined when its command line cannot be read. */
+export function commandHas(pid: number, word: string): boolean | undefined {
 	try {
-		return isOurs(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0"));
+		return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(word);
 	} catch {
 		/* no /proc (macOS): ask ps */
 	}
 	try {
 		// ps joins argv with spaces, so an install path with a space in it cannot be split back out:
-		// look for the entry as a whole word of the line instead.
+		// look for the word as a whole word of the line instead.
 		const command = ` ${execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()} `;
-		return command.includes(` ${entry} `);
+		return command.includes(` ${word} `);
 	} catch {
-		return true; // liveness is all we can check
+		return undefined; // gone since the caller looked, or this system shows no command line
 	}
+}
+
+/** The name of the process `pid` as `ps` gives it, without its arguments; undefined when `ps` cannot say. */
+export function psName(pid: number): string | undefined {
+	try {
+		return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+	} catch {
+		return undefined; // gone since the caller looked, or this system has no such `ps`
+	}
+}
+
+function commandMatches(pid: number, entry: string): boolean {
+	return commandHas(pid, entry) ?? true; // liveness is all we can check
 }
 
 export function hostServiceAlive(rec: HostServiceRecord): boolean {
@@ -344,6 +375,22 @@ export function crashPaused(log: Pick<HostSpawnLog, "pausedAt" | "pauses">, now:
 /** How many crashes count against the budget at `now`; the host is paused when that reaches the count. */
 export function recentCrashes(log: HostSpawnLog, now: number): number {
 	return (log.crashes ?? []).filter((at) => now - Date.parse(at) < CRASH_BUDGET.windowMs).length;
+}
+
+/** How long after a crash `pi-loops status` still says its reason (`recentCrashReason`). */
+export const CRASH_SAID_MS = 60 * 60_000;
+
+/**
+ * Pure. Why pi-loops last went away, when its newest crash is under an hour old: what `pi-loops
+ * status` adds when pi-loops is not running and nothing else says why. A version that crashes after
+ * it took over leaves no background until a pi opens, and with no window open this is the one word
+ * of it. A start that came up since has cleared the reason (`recordSpawn`).
+ */
+export function recentCrashReason(log: Pick<HostSpawnLog, "crashes" | "lastError">, now: number): string | undefined {
+	const newest = log.crashes?.at(-1);
+	if (!log.lastError || newest === undefined) return undefined;
+	const age = now - Date.parse(newest);
+	return age >= 0 && age < CRASH_SAID_MS ? log.lastError : undefined;
 }
 
 /** Record a host going away uncleanly, with why. Synchronous and locked: the crashing host calls it on its way out. */
@@ -609,22 +656,63 @@ export async function waitForPageTurns(opts: { busy: () => number; log: (line: s
 	return "gave up";
 }
 
-export interface EnsureHostOptions extends SpawnHostOptions {
-	automation: EnsureInput["automation"];
-	auto: boolean;
-	stopped: boolean;
+export interface MakeWayOptions {
+	/** The version of the process that asks. */
 	myVersion: string;
-	myPiVersion?: string;
-	asked?: boolean;
-	page?: true;
-	/** How long an upgrade waits for the old process to leave; `LEAVE_WAIT_MS` unless a test says. */
+	/** How long to wait for the old process to leave; `LEAVE_WAIT_MS` unless a test says. */
 	leaveWaitMs?: number;
 	/**
-	 * Called once when an upgrade is still waiting for the old process after `leaveNoticeMs` (2 s):
-	 * it is letting a turn in the page finish, and a person waiting on this call is told why.
+	 * Called once when the old process is still there after `leaveNoticeMs` (2 s): it is letting a
+	 * turn in the page finish, and a person waiting on this call is told why.
 	 */
 	onLeaveWait?: () => void;
 	leaveNoticeMs?: number;
+	/** false: ask and return at once, with false. */
+	wait?: boolean;
+}
+
+/**
+ * Ask the older process that `old` names to make way for this one, and wait until it has left.
+ * True when no live process holds the record afterwards. This process is recorded as the one that
+ * asked first, which holds older clients back from starting their own in the gap (`upgradedBy`).
+ * The old process may first let a turn in the page finish. One that refuses the request
+ * (`NOT_LEAVING`) is not waited for. One whose control socket is gone, so
+ * that the request can never arrive, is stopped with a signal (`upgradeNeedsSignal`).
+ */
+export async function makeWay(dir: string, old: HostServiceRecord, opts: MakeWayOptions): Promise<boolean> {
+	recordUpgrader(dir, { pid: process.pid, version: opts.myVersion, procStart: procStart(process.pid) });
+	const upgradeAnswered = await askHost(dir, { op: "upgrade" });
+	// Refused: the old process stays, so there is no leave to wait for.
+	if (upgradeAnswered?.ok && upgradeAnswered.note === NOT_LEAVING) return false;
+	// A quitting window asks and goes. The claim above holds older windows back; the next window,
+	// or the next `pi-loops`, starts this version once the old process has left.
+	if (opts.wait === false) return false;
+	// SIGTERM needs no socket. Without it, each tick waits the whole bound for a process that never
+	// got the request. Not a crash: the process was working, so the crash budget is not touched.
+	if (upgradeNeedsSignal({ answered: upgradeAnswered !== undefined, socketOurs: ownedSocket(old.socket || hostSocketPath(dir)), ticked: old.tickAt !== undefined })) await terminateHost(dir, old.pid, { alive: () => hostServiceAlive(old) });
+	const began = Date.now();
+	const deadline = began + (opts.leaveWaitMs ?? LEAVE_WAIT_MS);
+	let told = false;
+	while (Date.now() < deadline) {
+		const now = readHostService(dir);
+		if (!now || now.pid !== old.pid || !hostServiceAlive(now)) break;
+		if (!told && Date.now() - began >= (opts.leaveNoticeMs ?? 2_000)) {
+			told = true;
+			opts.onLeaveWait?.();
+		}
+		await new Promise((r) => setTimeout(r, 100));
+	}
+	const still = readHostService(dir);
+	return !(still && hostServiceAlive(still));
+}
+
+export interface EnsureHostOptions extends SpawnHostOptions, MakeWayOptions {
+	automation: EnsureInput["automation"];
+	auto: boolean;
+	stopped: boolean;
+	myPiVersion?: string;
+	asked?: boolean;
+	page?: true;
 	/**
 	 * Whether a start waits for the process to record itself (up to 10 s). Every caller waits but a
 	 * window that is quitting: it has nothing to do with the answer, and waiting made quitting slow.
@@ -664,31 +752,9 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		upgrader: spawns.upgradedBy ? { ...spawns.upgradedBy, alive: spawns.upgradedBy.pid === process.pid || (pidAlive(spawns.upgradedBy.pid) && (spawns.upgradedBy.procStart === undefined || procStart(spawns.upgradedBy.pid) === spawns.upgradedBy.procStart)) } : undefined,
 	});
 	if (action.kind === "upgrade") {
-		recordUpgrader(opts.dir, { pid: process.pid, version: opts.myVersion, procStart: procStart(process.pid) });
-		const upgradeAnswered = await askHost(opts.dir, { op: "upgrade" });
-		// A quitting window asks and goes. The claim above holds older windows back; the next window,
-		// or the next `pi-loops`, starts this version once the old process has left.
-		if (opts.wait === false) return { action };
-		// SIGTERM needs no socket. Without it, each tick waits the whole bound for a process that never
-		// got the request. Not a crash: the process was working, so the crash budget is not touched.
-		const old = rec!;
-		if (upgradeNeedsSignal({ answered: upgradeAnswered !== undefined, socketOurs: ownedSocket(old.socket || hostSocketPath(opts.dir)), ticked: old.tickAt !== undefined })) await terminateHost(opts.dir, old.pid, { alive: () => hostServiceAlive(old) });
-		// Wait for it to go and start this version at once: the gap until the next tick is where an
-		// older window used to start the old code again. It may first let a turn in the page finish.
-		const began = Date.now();
-		const deadline = began + (opts.leaveWaitMs ?? LEAVE_WAIT_MS);
-		let told = false;
-		while (Date.now() < deadline) {
-			const now = readHostService(opts.dir);
-			if (!now || now.pid !== old.pid || !hostServiceAlive(now)) break;
-			if (!told && Date.now() - began >= (opts.leaveNoticeMs ?? 2_000)) {
-				told = true;
-				opts.onLeaveWait?.();
-			}
-			await new Promise((r) => setTimeout(r, 100));
-		}
-		const still = readHostService(opts.dir);
-		if (still && hostServiceAlive(still)) return { action };
+		// Start this version at once after the old process has gone: the gap until the next tick is
+		// where an older window used to start the old code again.
+		if (!(await makeWay(opts.dir, rec!, opts))) return { action };
 		const started = await startHost(opts, action);
 		// This version's host is up: the claim that held older clients back has done its job. Only then:
 		// the one that answers can still be the old host, slow to leave, and the claim must outlive it.

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { convertedAndOn, holdWithOlder, olderRunsIn } from "./v2-jobs.ts";
 import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
 import { spawn, spawnSync } from "node:child_process";
@@ -18,9 +19,9 @@ import { TriggerStore } from "../src/triggers.ts";
 import { formatLocal, stamp } from "../src/schedule.ts";
 import { JobStore } from "../src/store.ts";
 import { API_KEY_REFUSAL, type HostChannelHandlers, type PageOpenRequest, serveHostChannel } from "../src/host-control-channel.ts";
-import { decideEnsure, HOST_SERVICE_FILE, hostCommand, leavesWithWindows, openWindows, type HostServiceRecord, recordSpawn, RESTART_WAIT_LINE, WINDOWS_GRACE_MS } from "../src/host-control.ts";
+import { CRASH_SAID_MS, decideEnsure, HOST_SERVICE_FILE, hostCommand, leavesWithWindows, openWindows, type HostServiceRecord, recentCrashReason, recordCrash, recordSpawn, RESTART_WAIT_LINE, WINDOWS_GRACE_MS } from "../src/host-control.ts";
 import { PI_LOOPS_VERSION } from "../src/version.ts";
-import { HOLD_LINE, holdUpgrade } from "../src/upgrade-hold.ts";
+import { HOLD_ENDED, HOLD_FIRST, holdLine, holdUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
 
 test("the CLI parses every flag form", () => {
 	const a = parseCliArgs(["export", "--session", "abc", "--output=out.pisession", "--exclude-triggers"]);
@@ -1246,13 +1247,22 @@ test("pi-loops export carries what the picked session created, not everything in
 	fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [job("cron-mine", mine), job("cron-theirs", theirs)] }));
 	const out = path.join(root, "one.pisession");
 	const lines: string[] = [];
+	olderRunsIn(loops);
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: agent }, async () => {
 		assert.equal(await runCli(["export", "--cwd", project, "--output", out], (l) => lines.push(l)), 0);
 	});
 	const { inspectArchive } = await import("../src/archive.ts");
 	assert.deepEqual(inspectArchive(out).jobs.map((j) => j.prompt), ["cron-mine"], "another session's loop stays where it is");
 	assert.match(lines.join("\n"), /cron=1/);
-	assert.equal(lines.at(-1), HOLD_LINE, "the first command after an upgrade converted the directory and says the pause");
+	assert.equal(lines.at(-1), holdLine([process.pid]), "the first command after an upgrade converted the directory and says the pause, with the pid that holds it");
+	// The older pi-loops has gone: the next export ends the pause and says nothing of it.
+	fs.rmSync(path.join(loops, "presence"), { recursive: true });
+	const again: string[] = [];
+	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: agent }, async () => {
+		assert.equal(await runCli(["export", "--cwd", project, "--output", path.join(root, "two.pisession")], (l) => again.push(l)), 0);
+	});
+	assert.equal(again.some((l) => l.startsWith(HOLD_FIRST)), false, again.join("\n"));
+	assert.equal(upgradeHeld(loops), false);
 });
 
 test("pi-loops import refuses an --activate-triggers it does not know, before it writes anything", async () => {
@@ -1303,7 +1313,7 @@ test("[upgrade-hold] pi-loops import says the pause after its lines while the up
 	const project = path.join(root, "project");
 	fs.mkdirSync(loops);
 	fs.mkdirSync(project);
-	holdUpgrade(loops);
+	holdWithOlder(loops);
 	const sessionFile = path.join(root, "s.jsonl");
 	fs.writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "01a08416-0000-0000-0000-00000000000d", cwd: "/old" })}\n`);
 	const archive = path.join(root, "a.pisession");
@@ -1313,7 +1323,18 @@ test("[upgrade-hold] pi-loops import says the pause after its lines while the up
 		assert.equal(await runCli(["import", archive, "--cwd", project, "--activate-triggers=off"], (l) => void lines.push(l)), 0);
 	});
 	assert.match(lines[0], /^imported /);
-	assert.equal(lines.at(-1), HOLD_LINE, lines.join("\n"));
+	assert.equal(lines.at(-1), holdLine([process.pid]), lines.join("\n"));
+	// With the pause and nothing older running, the import ends it and says nothing of it.
+	const quiet = path.join(root, "quiet");
+	fs.mkdirSync(quiet);
+	holdUpgrade(quiet);
+	const none: string[] = [];
+	await withEnv({ PI_LOOPS_DIR: quiet, PI_CODING_AGENT_DIR: path.join(root, "agent2"), PI_LOOPS_HOST: "off" }, async () => {
+		assert.equal(await runCli(["import", archive, "--cwd", project, "--activate-triggers=off"], (l) => void none.push(l)), 0);
+	});
+	assert.match(none[0], /^imported /);
+	assert.equal(none.some((l) => l.startsWith(HOLD_FIRST)), false, none.join("\n"));
+	assert.equal(upgradeHeld(quiet), false);
 });
 
 test("pi-loops start, stop and restart with --help print the usage and do nothing else", async () => {
@@ -1466,6 +1487,43 @@ test("pi-loops status says when pi-loops tries again in local time, as every oth
 		assert.equal(await runCli(["status"], (l) => void lines.push(l)), 1);
 	});
 	assert.equal(lines[0], `pi-loops is not running: it could not start (boom); retrying after ${formatLocal(Date.parse(log.notBefore!))}`);
+});
+
+test("[handover] pi-loops status says why pi-loops last went away, for an hour after a crash and when nothing else explains it", async () => {
+	// A version that crashes after it took over leaves no background until a pi opens: with no window
+	// open, this line is the only word of it.
+	const status = async (loops: string) => {
+		const lines: string[] = [];
+		await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(path.dirname(loops), "agent"), PI_LOOPS_HOST: undefined }, async () => {
+			assert.equal(await runCli(["status"], (l) => void lines.push(l)), 1);
+		});
+		return lines;
+	};
+	const plain = "pi-loops is not running (a pi window starts it when there is work to run)";
+	const crashed = path.join(tmp("pi-loops-status-"), "loops");
+	fs.mkdirSync(crashed, { recursive: true });
+	recordCrash(crashed, "pi-loops crashed: boom; see host.log", Date.now() - 5 * 60_000);
+	assert.deepEqual(await status(crashed), [`${plain} (last: pi-loops crashed: boom; see host.log)`]);
+	// An hour later it is history, and the line is the one it always was.
+	const old = path.join(tmp("pi-loops-status-"), "loops");
+	fs.mkdirSync(old, { recursive: true });
+	recordCrash(old, "pi-loops crashed: boom; see host.log", Date.now() - CRASH_SAID_MS - 1000);
+	assert.deepEqual(await status(old), [plain]);
+	// Another reason is said alone: a stop by hand needs no crash beside it.
+	fs.writeFileSync(path.join(crashed, "ui.json"), JSON.stringify({ host: "stopped" }));
+	const stopped = await status(crashed);
+	assert.equal(stopped.length, 1);
+	assert.equal(stopped[0].includes("(last:"), false, stopped[0]);
+	// The rule by itself.
+	const at = Date.parse("2026-11-29T10:00:00Z");
+	const log = (ageMs: number, lastError?: string) => ({ crashes: ["2026-11-01T00:00:00.000+00:00", new Date(at - ageMs).toISOString()], lastError });
+	assert.equal(recentCrashReason(log(0, "why"), at), "why");
+	assert.equal(recentCrashReason(log(CRASH_SAID_MS - 1, "why"), at), "why");
+	assert.equal(recentCrashReason(log(CRASH_SAID_MS, "why"), at), undefined);
+	assert.equal(recentCrashReason(log(1000), at), undefined, "a start that came up since cleared the reason");
+	assert.equal(recentCrashReason({ lastError: "a start that failed" }, at), undefined, "no crash: the backoff's own line says that one");
+	assert.equal(recentCrashReason({ crashes: [], lastError: "why" }, at), undefined);
+	assert.equal(CRASH_SAID_MS, 60 * 60_000);
 });
 
 test("a FIFO in requests/ or leases/ does not hang a reader", { timeout: 10_000 }, () => {
@@ -1835,12 +1893,13 @@ test("pi-loops start while a window is starting it waits for that start and repo
 	}
 });
 
-test("[upgrade-hold] pi-loops start after an upgrade says the pause after its line, whether it started pi-loops or found it running", { timeout: 30_000 }, async () => {
-	for (const already of [false, true]) {
+test("[upgrade-hold] pi-loops start after an upgrade says the pause after its line while an older pi-loops runs here, whether it started pi-loops or found it running; with nothing older it ends the pause and says nothing of it", { timeout: 30_000 }, async () => {
+	for (const [already, older] of [[false, true], [true, true], [false, false], [true, false]] as const) {
 		const root = tmp("pi-loops-start-held-");
 		const loops = path.join(root, "loops");
 		fs.mkdirSync(loops, { recursive: true });
-		holdUpgrade(loops);
+		if (older) holdWithOlder(loops);
+		else holdUpgrade(loops);
 		if (!already) recordSpawn(loops, { kind: "attempt", by: process.pid });
 		const bg = await fakeBackground(loops, {});
 		if (already) bg.write();
@@ -1849,7 +1908,8 @@ test("[upgrade-hold] pi-loops start after an upgrade says the pause after its li
 			await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: undefined }, async () => {
 				const lines: string[] = [];
 				assert.equal(await runCli(["start"], (l) => void lines.push(l)), 0);
-				assert.deepEqual(lines, [already ? "pi-loops is already running" : "pi-loops is running", HOLD_LINE]);
+				assert.deepEqual(lines, [already ? "pi-loops is already running" : "pi-loops is running", ...(older ? [holdLine([process.pid])] : [])]);
+				assert.equal(upgradeHeld(loops), older);
 			});
 		} finally {
 			await bg.close();
@@ -2002,10 +2062,10 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
 		const status: string[] = [];
 		await runCli(["status"], (l) => status.push(l));
-		assert.match(status[0] ?? "", /^pi-loops is paused after the upgrade, .* run `pi-loops resume`/);
+		assert.equal(status[0], holdLine([process.pid]));
 		const refused: string[] = [];
 		assert.equal(await runCli(["resume"], (l) => refused.push(l)), 1);
-		assert.deepEqual(refused, [`an older pi-loops still runs here (pid ${process.pid}): close that pi, or end it (kill ${process.pid}), then run \`pi-loops resume\` again.`]);
+		assert.deepEqual(refused, [`an older pi-loops still runs here (pid ${process.pid}): close that pi, or end it (kill ${process.pid}). The pause ends by itself once no older pi-loops is seen here.`]);
 		assert.equal(fs.existsSync(path.join(loops, "upgrade-hold.json")), true);
 		fs.rmSync(path.join(loops, "presence"), { recursive: true });
 		const done: string[] = [];
@@ -2018,7 +2078,47 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 		const after: string[] = [];
 		await runCli(["status"], (l) => after.push(l));
 		assert.equal(after.some((l) => /paused after the upgrade/.test(l)), false);
+		// A pause with nothing older running: status ends it, with no resume, and says nothing of it.
+		holdUpgrade(loops);
+		const ended: string[] = [];
+		await runCli(["status"], (l) => ended.push(l));
+		assert.equal(ended.some((l) => /paused after the upgrade/.test(l)), false, ended.join("\n"));
+		assert.equal(fs.existsSync(path.join(loops, "upgrade-hold.json")), false);
 	});
+});
+
+test("[handover] pi-loops upgrade with nothing newer to install still asks a background that runs an older version than the copy on disk to hand over, and exits with the result", { timeout: 30_000, skip: process.platform === "win32" }, async () => {
+	const root = tmp("pi-loops-upgrade-again-");
+	const loops = path.join(root, "loops");
+	// This copy is a checkout, so the newest release is asked of its repository: a `git` that names this version.
+	const bin = path.join(root, "bin");
+	fs.mkdirSync(bin);
+	fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nprintf 'aaaaaaa\\trefs/tags/v${PI_LOOPS_VERSION}\\n'\n`, { mode: 0o755 });
+	// The background runs an older version: it started the copy on disk and that did not take over, or it has not looked yet.
+	let asked = 0;
+	const bg = await fakeBackground(loops, { version: "0.0.1" }, { handover: () => (asked++, "none") });
+	bg.write();
+	const upgrade = async (...flags: string[]) => {
+		const lines: string[] = [];
+		const code = await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PATH: `${bin}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" }, () => runCli(["upgrade", ...flags], (l) => void lines.push(l)));
+		return { code, lines };
+	};
+	const upToDate = [`installed: v${PI_LOOPS_VERSION}    latest: v${PI_LOOPS_VERSION}`, "already up to date"];
+	try {
+		assert.deepEqual(await upgrade("--check"), { code: 0, lines: upToDate });
+		assert.equal(asked, 0, "--check asks nothing");
+		const again = await upgrade();
+		assert.equal(asked, 1, "the background is asked to hand over now");
+		// This background answers that it starts nothing: the report says so, and the exit status is the report's.
+		assert.deepEqual(again, { code: 1, lines: [...upToDate, `pi-loops in the background (pid ${bg.rec.pid}) still runs 0.0.1 and did not start ${PI_LOOPS_VERSION}; see ${path.join(loops, "host.log")}, or run pi-loops restart`] });
+		// A background that runs this version already: nothing to ask.
+		bg.rec.version = PI_LOOPS_VERSION;
+		bg.write();
+		assert.deepEqual(await upgrade(), { code: 0, lines: upToDate });
+		assert.equal(asked, 1);
+	} finally {
+		await bg.close();
+	}
 });
 
 // `upgrade` asks where this copy came from for its newest release. An npm install asks npm, as
