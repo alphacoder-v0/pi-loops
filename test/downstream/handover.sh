@@ -2,7 +2,7 @@
 # pi-loops in the background follows its own copy on disk, by itself: no request and no command,
 # only its tick. pi-loops runs from a copy of this checkout; the copy's version is then raised, as
 # an install in place raises it (`pi update --extensions`); `pi-loops status` prints the new version
-# within two ticks and a start. The other checks of the hand-over ask for it (test/handover-scenes.test.ts):
+# within two ticks and a start. The other checks of the hand-over ask for it (test/slow/handover-scenes.test.ts):
 # this is the one that waits for the process to look.
 . "$(dirname "$0")/lib.sh"
 fresh_home

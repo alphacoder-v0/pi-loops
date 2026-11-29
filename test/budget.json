@@ -7,6 +7,8 @@
     "test/sim-held.test.ts": { "ms": 25000, "reason": "400 seeded schedules of a held turn in one test, on the memory disk of test/sim/disk.ts (13.1 s in npm test at a load average of 7 to 17)" },
     "test/sim-clock.test.ts": { "ms": 45000, "reason": "400 seeded schedules of interleaved tickers in one test, on the memory disk of test/sim/disk.ts (26.9 s in npm test at a load average of 7 to 17)" },
     "test/sim-asks.test.ts": { "ms": 48000, "reason": "120 seeded schedules of asks in one test (22.6 s at a load average of 20)" },
-    "test/slow/journey-harness.test.ts": { "ms": 88000, "reason": "each boot test starts a real sandbox: git archive, a real pi and the page (22.6 s each at a load average of 20)" }
+    "test/slow/journey-harness.test.ts": { "ms": 88000, "reason": "each boot test starts a real sandbox: git archive, a real pi and the page (22.6 s each at a load average of 20)" },
+    "test/slow/cli-service.test.ts": { "ms": 60000, "reason": "one test waits for the real 30 s tick of a real process, which ends the upgrade's pause on its second look (32.3 s of the file's 37.1 s at a load average of 12 to 15)" },
+    "test/slow/handover-scenes.test.ts": { "ms": 70000, "reason": "nine scenes in series, each a hand-over between real processes: 18 starts of pi-loops at 1.5 s or more (41.1 s in npm run test:slow at a load average of 12 to 15); in three files it would end sooner and the run would not, because cli-service.test.ts waits for a tick" }
   }
 }

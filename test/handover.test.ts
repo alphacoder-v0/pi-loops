@@ -1,7 +1,7 @@
 /**
  * The background follows its own copy on disk (src/handover.ts): the decision, the look, what a
  * start does about its claim, and every line the hand-over says. The processes themselves are in
- * test/handover-scenes.test.ts.
+ * test/slow/handover-scenes.test.ts.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
