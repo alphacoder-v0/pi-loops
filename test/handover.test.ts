@@ -29,6 +29,7 @@ import {
 	followsCopy,
 	foregroundRestarts,
 	handedLine,
+	handoverAnswer,
 	handoverFailed,
 	handoverOwed,
 	handoverLine,
@@ -144,14 +145,37 @@ test("[handover] a failure of one version does not hold back the next one", () =
 	assert.equal(handoverFailed(state, "0.24.7", "exit 1", T0 + 40_000).failed?.times, 1);
 });
 
-test("[handover] an installer that has finished asks: no wait for quiet files, for runs or for a backoff, and still only for a higher version", () => {
+test("[handover] an installer that has finished asks: no wait for quiet files or for a backoff, and still only for a higher version", () => {
 	assert.deepEqual(decideHandover({}, facts({ asked: true })).action, { kind: "go", version: "0.24.6" }, "at first sight");
-	assert.deepEqual(decideHandover({}, facts({ asked: true, busy: 4 })).action, { kind: "go", version: "0.24.6" }, "as pi-loops restart does not wait for runs");
 	const failed = handoverFailed({ seen: { print: "p1", since: T0 } }, "0.24.6", "exit 1", T0);
 	assert.deepEqual(decideHandover(failed, facts({ asked: true, now: T0 + 1000 })).action, { kind: "go", version: "0.24.6" }, "it was installed again");
 	assert.deepEqual(decideHandover({}, facts({ asked: true, look: look("0.24.5") })).action, { kind: "none" });
 	assert.deepEqual(decideHandover({}, facts({ asked: true, look: look("0.24.4") })).action, { kind: "none" });
 	assert.deepEqual(decideHandover({}, facts({ asked: true, look: undefined })).action, { kind: "none" });
+});
+
+test("[handover] an installer that asks while runs are in flight waits for them, 30 minutes at most from its ask", () => {
+	// The copy was seen long ago and its own 30 minutes ran out: the ask starts a wait of its own.
+	const seenLongAgo: HandoverState = { seen: { print: "p1", since: T0 - 2 * DEFER_MAX_MS } };
+	const steps = looks(
+		[
+			{ asked: true, busy: 2 },
+			{ busy: 1, now: T0 + 1000 },
+			{ busy: 1, now: T0 + DEFER_MAX_MS - 1 },
+			{ busy: 1, now: T0 + DEFER_MAX_MS },
+		],
+		seenLongAgo,
+	);
+	assert.deepEqual(steps.actions[0], { kind: "waiting", version: "0.24.6", busy: 2, latest: T0 + DEFER_MAX_MS });
+	assert.deepEqual(steps.kinds, ["waiting", "waiting", "waiting", "go"], "the ticks after the ask keep its deadline");
+	const quiet = looks([{ asked: true, busy: 1 }, { busy: 0, now: T0 + 1000 }]);
+	assert.deepEqual(quiet.kinds, ["waiting", "go"], "once the runs end it goes at the next look, with no wait for quiet files");
+});
+
+test("[handover] an ask does not outlive a start that did not take over: the backoff holds again", () => {
+	const asked = decideHandover({}, facts({ asked: true })).state;
+	const failed = handoverFailed(asked, "0.24.6", "exit 1", T0);
+	assert.equal(decideHandover(failed, facts({ now: T0 + QUIET_MS + 1000 })).action.kind, "retry-later");
 });
 
 test("[handover] a newer version in a copy that is not followed is said and never started, whoever asks and however long its files are quiet", () => {
@@ -446,6 +470,22 @@ test("[handover] pi-loops upgrade: a failure the status shows, no answer, a refu
 	assert.equal(slow.elapsed(), WAIT, "waits the whole limit, and no longer");
 	// The new copy is starting, which can take most of a minute the first time. No turn in the page is waited for yet.
 	assert.deepEqual(slow.said, ["waiting for pi-loops 0.24.6 to start in the background…"], `the wait line once, after ${UPGRADE_SLOW_MS} ms: it names the start of the new version, not a turn in the browser page`);
+});
+
+test("[handover] pi-loops upgrade: a background that waits for its runs says so, and that is not a failure", async () => {
+	const w = upgradeWorld({ ask: async () => "waiting" });
+	const outcome = await afterUpgrade(w.world, WAIT);
+	assert.deepEqual(outcome, { kind: "waiting", version: "0.24.6", old: "0.24.5", pid: 4242 });
+	assert.equal(w.elapsed(), 0, "nothing to wait for here: the background hands over by itself");
+	const report = upgradeReport(outcome, "host.log", 0);
+	assert.equal(report.code, 0);
+	assert.deepEqual(report.lines, ["upgraded to 0.24.6", "pi-loops in the background (pid 4242) runs 0.24.5 until its runs and page turns in flight end, 30 min at the latest, then restarts as 0.24.6 by itself; pi-loops status says what it waits for, and pi-loops restart restarts it now and cuts them"]);
+});
+
+test("[handover] the handover op says go, waiting or none for a look's action", () => {
+	assert.equal(handoverAnswer({ kind: "go", version: "0.24.6" }), "go");
+	assert.equal(handoverAnswer({ kind: "waiting", version: "0.24.6", busy: 1, latest: T0 }), "waiting", "pi-loops upgrade reports it and exits 0");
+	for (const action of [{ kind: "none" }, { kind: "settling", version: "0.24.6" }, { kind: "not-followed", version: "0.24.6" }, { kind: "retry-later", version: "0.24.6", at: T0, why: "exit 1" }] as const) assert.equal(handoverAnswer(action), "none", action.kind);
 });
 
 test("[handover] pi-loops upgrade: a background from before the hand-over is asked to make way, as a newer window does", async () => {

@@ -356,12 +356,16 @@ not how you take a new version. For an npm package installed without an exact ve
 the newest release, and `upgrade` and it then agree.
 
 After `pi install` exits 0, `upgrade` reads the version of the copy on disk, and reports from that,
-not from pi's exit status. Then it asks pi-loops in the background to restart on the new version at
-once, and waits for the result. The new copy has a minute to start; when no result has come after
-2 seconds, `upgrade` prints `waiting for pi-loops 0.24.6 to start in the background…`. The old
-process then lets a turn in the browser page finish, for up to two minutes, as `pi-loops restart`
-does, but not loops and rule checks in flight, which stop as they do on a restart. It starts no
-background that is not running. It ends with one of these, where `0.24.6` is the new version:
+not from pi's exit status. Then it asks pi-loops in the background to restart on the new version
+now, with no wait for the installed files to stop changing and no wait for the backoff of a failed
+try. When loops, plain jobs, rule checks, answers or turns in the browser page are in flight, the
+background answers that it waits for them, 30 minutes at most from the ask, and `upgrade` ends with
+that answer. What still runs after 30 minutes is cut and runs again in the new process.
+Otherwise `upgrade` waits for the result. The new copy has a minute to start; when no result has
+come after 2 seconds, `upgrade` prints `waiting for pi-loops 0.24.6 to start in the background…`.
+The old process then lets a turn in the browser page finish, for up to two minutes, as `pi-loops
+restart` does. It starts no background that is not running. It ends with one of these, where
+`0.24.6` is the new version:
 
 ```
 upgraded to 0.24.6
@@ -370,6 +374,9 @@ pi-loops in the background restarted as 0.24.6 (pid 5151)
 
 - `pi-loops is not running in the background; it runs 0.24.6 when it starts again` after the first
   line, also exit 0.
+- `pi-loops in the background (pid 4242) runs 0.24.5 until its runs and page turns in flight end,
+  30 min at the latest, then restarts as 0.24.6 by itself; pi-loops status says what it waits for,
+  and pi-loops restart restarts it now and cuts them` after the first line, also exit 0.
 - `upgraded to 0.24.6, but it did not start in the background (<why>); pi-loops 0.24.5 keeps running
   there. See <loops dir>/host.log` (exit 1). `<why>` is the new copy's own error line when it wrote
   one (a pi too old for it, a syntax error), or how it ended. The old process tries it again later
@@ -546,9 +553,12 @@ crash count. With runs or page turns in flight, the old process waits until they
 most, and `pi-loops status` prints, after the version line, `  pi-loops 0.24.6 is installed; taking
 over when the run or turn in flight ends, at 14:35 at the latest`. Only a higher version counts; the
 same version with other files, or a lower one, is left alone (`pi-loops restart` loads it).
-A pi window that loads the newer copy first replaces the old process as before this release: it
-asks the old process to leave, the old one waits only for a turn in the browser page, and a run in
-flight is cut and runs again in the new process.
+A pi window or a `pi-loops` command that loads the newer copy first leaves the hand-over to the
+old process when that process follows the same copy: it does not ask it to leave, and runs in
+flight end first, 30 minutes at most, as above. A background that follows no copy or another one, or one from before this
+release, is asked to make way as before: the old one waits only for a turn in the browser page,
+and a run in flight is cut and runs again in the new process. `/pi-loops start` in a newer pi, and
+`pi-loops restart`, which stops the old process first, run the new version at once.
 
 It follows only a copy that an installer put there: the directory is under a `node_modules`
 directory and has no `.git` entry. That is where `pi install npm:…` and `pi update --extensions`

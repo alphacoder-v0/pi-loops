@@ -771,10 +771,13 @@ machine. Everything here follows from that, and each one has a price.
     successor that the old process is stopping for being late cannot make it leave: until that
     successor has ended, the old process refuses a request to make way (`refusesLeave`), and still
     obeys a person's `pi-loops stop` or `restart`. With
-    runs or page turns in flight it waits for them, 30 minutes at most. A pi window that loads the
-    newer copy before this look still asks the old process to make way, as before this decision; the
-    old process then waits only for a page turn, so a run in flight is cut and runs again in the new
-    process. That cost is open. The look is the last rider
+    runs or page turns in flight it waits for them, 30 minutes at most. A pi window or a `pi-loops`
+    command that loads the newer copy before this look does not ask the old process to make way
+    when the record names that copy as the one it follows (`follows` in host-service.json,
+    `decideEnsure`); making way would cut a run in flight, which then ran again in the new process
+    (#299). One that follows no copy or another one, or a record from before the field, is asked as
+    before, and so is any process when a person names the start (`/pi-loops start`; `pi-loops
+    restart` stops it first). The look is the last rider
     of a tick, so a run that the tick started is counted. From the start of the successor until it
     has ended without taking over, the old process starts no run (`holdsRuns`): the rows wait as
     they do in the upgrade's pause, with their own reason, and the clock still writes them, so that
@@ -783,7 +786,11 @@ machine. Everything here follows from that, and each one has a price.
     --foreground` the successor only says that it is ready (exit 75), the old process leaves with the
     same status, and the waiting command starts the copy again, so the process stays the service
     manager's. `pi-loops upgrade` asks for the hand-over at once (the `handover` op), with no wait for
-    quiet files, runs or the backoff, and says the result; a background from before this op is asked
+    quiet files or the backoff, and says the result. Runs in flight are still waited for, 30 minutes
+    at most from the ask (owner decision of 2026-11-29: an install is not a request to cut work in
+    flight, and the bound keeps one long run from holding the old version for good; what still runs
+    at the bound is cut and runs again in the new process): the answer is then `waiting`, `upgrade`
+    exits 0 with it, and `pi-loops restart` is the way to cut them now; a background from before this op is asked
     to make way as a newer window asks it. It asks also when it has nothing to install and the
     background runs an older version than the copy on disk, which is how a person tries a failed
     hand-over again at once. Only a higher version counts. A checkout and a git
