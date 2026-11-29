@@ -47,13 +47,13 @@ import type { HostSnapshot, PageOpened, PageOpenRequest } from "./host-control-c
 import { GuardSeats } from "./guard.ts";
 import { createInProcessRunner, releaseHeldResources } from "./sdk-runner.ts";
 import { defaultLoopsDir, homeLoopsDir, sessionExists } from "./store.ts";
-import { sameProject } from "./paths.ts";
+import { realpathish, sameProject } from "./paths.ts";
 import { isExactlyTrusted, isTrustedByPi } from "./trust.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { lastChecks } from "./check-run.ts";
 import { holdRider } from "./upgrade-hold.ts";
-import { HANDOVER_EXIT, HANDOVER_WHY, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverFailed, handoverLine, handoverStatus, holdsRuns, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
+import { HANDOVER_EXIT, HANDOVER_WHY, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverAnswer, handoverFailed, handoverLine, handoverStatus, holdsRuns, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
 import { piTooOld } from "./pi-floor.ts";
 
 // The oldest pi this code runs with, as the extension checks it before it loads (src/extension-entry.ts).
@@ -445,6 +445,8 @@ if (managed === "foreground" && crashPaused(readSpawnLog(dir), Date.now())) {
 // to get here leaves before it opens the socket or any MCP connection. The claim, not the socket,
 // is the single-instance argument (src/host-control.ts).
 let startedAt = stamp();
+/** The copy this process hands over to by itself (src/handover.ts followsCopy), as a real path: a newer window from it leaves the hand-over to this process. */
+const followed = followsCopy(PACKAGE_DIR) ? realpathish(PACKAGE_DIR) : undefined;
 const claimToken = webToken(dir, (message) => {
 	log(message);
 	process.exit(1);
@@ -463,6 +465,7 @@ const claimNow = () =>
 		socket: hostSocketPath(dir),
 		token: claimToken,
 		managed,
+		...(followed ? { follows: followed } : {}),
 	});
 let claim = claimNow();
 /** The older process this one asked to make way and then replaced (src/handover.ts). */
@@ -638,9 +641,9 @@ function considerHandover(now: number, asked: boolean): HandoverAnswer {
 	const line = handoverLine(step.action, PI_LOOPS_VERSION, process.pid);
 	if (line && line !== handoverSaid) log(line);
 	handoverSaid = line;
-	if (step.action.kind !== "go") return "none";
-	startSuccessor(step.action.version, now);
-	return "go";
+	const answer = handoverAnswer(step.action);
+	if (step.action.kind === "go") startSuccessor(step.action.version, now);
+	return answer;
 }
 
 /** The newer version did not take over: this process stays, says why everywhere, and tries again later. */

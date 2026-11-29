@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
-import { HOST_SERVICE_FILE, type HostServiceRecord, LEAVE_WAIT_MS, PAGE_TURN_WAIT_MS, decideEnsure, ensureHost, makeWay, upgradeNeedsSignal, stopWaitsForPage, waitForPageTurns, hostPushWork, hostServiceAlive, hostSpawnArgs, piPackageDir, readHostService, readSpawnLog, spawnHost } from "../src/host-control.ts";
+import { HANDS_OVER_ITSELF, HOST_SERVICE_FILE, type HostServiceRecord, LEAVE_WAIT_MS, PAGE_TURN_WAIT_MS, decideEnsure, ensureHost, makeWay, upgradeNeedsSignal, stopWaitsForPage, waitForPageTurns, hostPushWork, hostServiceAlive, hostSpawnArgs, piPackageDir, readHostService, readSpawnLog, spawnHost } from "../src/host-control.ts";
 import { hostSocketPath } from "../src/host-control-channel.ts";
 import { pidAlive } from "../src/lock.ts";
 import { procStart } from "../src/lease.ts";
@@ -35,6 +35,14 @@ test("[yes-waits] ensure: a yes that waits to run or runs is work for the backgr
 	const base = { auto: true, stopped: false, envOff: false, now: Date.now(), spawns: { attempts: [] }, myVersion: "0.23.0" };
 	assert.deepEqual(decideEnsure({ ...base, automation: { loops: 0, rules: 0, pushServers: 0, openAnswers: 1 } }), { kind: "spawn" }, "only pi-loops in the background runs a yes");
 	assert.deepEqual(decideEnsure({ ...base, automation: { loops: 0, rules: 0, pushServers: 0, openAnswers: 0 } }), { kind: "none", reason: "nothing to run" });
+});
+
+test("[handover] ensure: a background that follows this window's copy is left to hand over by itself", () => {
+	const base = { auto: true, stopped: false, envOff: false, now: Date.now(), spawns: { attempts: [] }, myVersion: "0.24.6", automation: { loops: 1, rules: 0, pushServers: 0 } };
+	assert.deepEqual(decideEnsure({ ...base, host: { version: "0.24.5", followsMine: true } }), { kind: "none", reason: HANDS_OVER_ITSELF });
+	assert.deepEqual(decideEnsure({ ...base, host: { version: "0.24.5" } }), { kind: "upgrade" }, "a background that follows no copy, or another one, makes way as before");
+	assert.deepEqual(decideEnsure({ ...base, asked: true, host: { version: "0.24.5", followsMine: true } }), { kind: "upgrade" }, "a person who asks for it by name gets it now");
+	assert.deepEqual(decideEnsure({ ...base, myVersion: "0.24.5", myPiVersion: "0.80.1", host: { version: "0.24.5", piVersion: "0.80.0", followsMine: true } }), { kind: "upgrade" }, "a newer pi alone is not a copy the background follows");
 });
 
 test("hostSpawnArgs: TypeScript stripping flag only before Node 23.6; piPackageDir walks up from pi's cli.js", () => {
@@ -357,6 +365,32 @@ test("an upgrade does not kill a process that is still starting and has not boun
 		assert.equal(readHostService(dir)?.pid, old.pid);
 	} finally {
 		old.kill();
+	}
+});
+
+test("[handover] a newer window does not ask a background that follows its copy to make way: the old process stays, and nothing holds older windows back", async () => {
+	const dir = tmp("pi-loops-host-");
+	const pkg = fs.realpathSync(tmp("pi-loops-pkg-"));
+	const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "src/host.ts"], { stdio: "ignore" });
+	try {
+		await standInStarted(old.pid!);
+		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), tickAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned", follows: pkg };
+		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
+		const off = process.env.PI_LOOPS_HOST;
+		delete process.env.PI_LOOPS_HOST;
+		let out: Awaited<ReturnType<typeof ensureHost>>;
+		try {
+			out = await ensureHost({ dir, packageDir: pkg, automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 600 });
+		} finally {
+			if (off === undefined) delete process.env.PI_LOOPS_HOST;
+			else process.env.PI_LOOPS_HOST = off;
+		}
+		assert.deepEqual(out.action, { kind: "none", reason: HANDS_OVER_ITSELF });
+		assert.equal(pidAlive(old.pid!), true, "the old process was not stopped");
+		assert.equal(readHostService(dir)?.pid, old.pid, "and it still holds the record");
+		assert.equal(readSpawnLog(dir).upgradedBy, undefined, "no claim holds older windows back");
+	} finally {
+		try { process.kill(old.pid!, "SIGKILL"); } catch { /* already gone */ }
 	}
 });
 

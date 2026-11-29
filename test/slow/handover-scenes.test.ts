@@ -12,6 +12,7 @@ import { askingLine, handedLine, handoverLine, tookOverLine } from "../../src/ha
 import { readHostService, readSpawnLog, spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
 import { pidAlive } from "../../src/lock.ts";
+import { realpathish } from "../../src/paths.ts";
 import { readUiPrefs } from "../../src/ui-prefs.ts";
 import { BASE, NEXT, SOON_MS, STARTS_MS, end, gone, inEnv, inOrder, logOf, setVersion, skip, until, up, world } from "./handover-world.ts";
 
@@ -23,6 +24,7 @@ test("[handover] a newer version on disk takes over: the old process leaves only
 		assert.equal(old.rec.pid, first);
 		assert.equal(old.snap.version, BASE);
 		assert.equal(old.snap.handover, undefined);
+		assert.equal(old.rec.follows, realpathish(w.copy), "it names the copy it follows, so a newer window from that copy leaves the hand-over to it");
 
 		setVersion(w, NEXT);
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "go" });
@@ -68,6 +70,7 @@ test("[handover] a newer version in a checkout is not followed: the process says
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), none, "asked again");
 		const { rec, snap } = await up(w, { started: first });
 		assert.equal(rec.pid, first, "the same process holds the record");
+		assert.equal(rec.follows, undefined, "a checkout is followed by nobody, so a newer window from it still asks the process to make way");
 		assert.equal(snap.version, BASE);
 		assert.equal(snap.handover, undefined, "nothing waits and nothing failed");
 		const line = handoverLine({ kind: "not-followed", version: NEXT }, BASE, first)!;
