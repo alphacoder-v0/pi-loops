@@ -771,7 +771,10 @@ machine. Everything here follows from that, and each one has a price.
     successor that the old process is stopping for being late cannot make it leave: until that
     successor has ended, the old process refuses a request to make way (`refusesLeave`), and still
     obeys a person's `pi-loops stop` or `restart`. With
-    runs or page turns in flight it waits for them, 30 minutes at most. The look is the last rider
+    runs or page turns in flight it waits for them, 30 minutes at most. A pi window that loads the
+    newer copy before this look still asks the old process to make way, as before this decision; the
+    old process then waits only for a page turn, so a run in flight is cut and runs again in the new
+    process. That cost is open. The look is the last rider
     of a tick, so a run that the tick started is counted. From the start of the successor until it
     has ended without taking over, the old process starts no run (`holdsRuns`): the rows wait as
     they do in the upgrade's pause, with their own reason, and the clock still writes them, so that

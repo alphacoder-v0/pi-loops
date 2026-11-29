@@ -546,6 +546,9 @@ crash count. With runs or page turns in flight, the old process waits until they
 most, and `pi-loops status` prints, after the version line, `  pi-loops 0.24.6 is installed; taking
 over when the run or turn in flight ends, at 14:35 at the latest`. Only a higher version counts; the
 same version with other files, or a lower one, is left alone (`pi-loops restart` loads it).
+A pi window that loads the newer copy first replaces the old process as before this release: it
+asks the old process to leave, the old one waits only for a turn in the browser page, and a run in
+flight is cut and runs again in the new process.
 
 It follows only a copy that an installer put there: the directory is under a `node_modules`
 directory and has no `.git` entry. That is where `pi install npm:…` and `pi update --extensions`
