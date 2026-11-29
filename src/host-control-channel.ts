@@ -315,9 +315,9 @@ export type StopReason = "stop" | "restart" | "upgrade";
 /**
  * What `handover` answers. `go`: the copy on disk is newer and was started to take over. `none`: it
  * is not newer, this process does not follow its copy (a checkout), or it is leaving already. `under way`: a copy started earlier has not
- * taken over or failed yet.
+ * taken over or failed yet. `waiting`: the copy on disk is newer, and runs in flight end first.
  */
-export type HandoverAnswer = "go" | "none" | "under way";
+export type HandoverAnswer = "go" | "none" | "under way" | "waiting";
 
 /**
  * What a second stop or upgrade is told while the first one is still leaving: it is not started

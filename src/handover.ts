@@ -111,6 +111,8 @@ export interface HandoverState {
 	readonly seen?: { readonly print: string; readonly since: number };
 	/** The last version that was started and did not take over: when, how many times in a row, and why. */
 	readonly failed?: { readonly version: string; readonly at: number; readonly times: number; readonly why: string };
+	/** An installer asked for this version (`pi-loops upgrade`), and when: the looks after it keep its deadline and skip the wait for quiet files. */
+	readonly asked?: { readonly version: string; readonly at: number };
 }
 
 export interface HandoverFacts {
@@ -122,7 +124,7 @@ export interface HandoverFacts {
 	/** Runs in flight plus conversations of the page in a turn. */
 	readonly busy: number;
 	readonly now: number;
-	/** An installer that has finished asks (`pi-loops upgrade`): no wait for quiet files, for runs or for a backoff. */
+	/** An installer that has finished asks (`pi-loops upgrade`): no wait for quiet files or for a backoff. Runs in flight are still waited for, 30 minutes at most from the ask. */
 	readonly asked?: boolean;
 }
 
@@ -168,20 +170,26 @@ export function decideHandover(state: HandoverState, facts: HandoverFacts): { st
 	if (!facts.follows) return { state: {}, action: { kind: "not-followed", version } };
 	const seen = state.seen?.print === look.print ? state.seen : { print: look.print, since: now };
 	const failed = state.failed?.version === version ? state.failed : undefined;
-	const next: HandoverState = failed ? { seen, failed } : { seen };
-	if (facts.asked) return { state: next, action: { kind: "go", version } };
-	if (now - seen.since < QUIET_MS) return { state: next, action: { kind: "settling", version } };
-	if (failed && now < retryAt(failed)) return { state: next, action: { kind: "retry-later", version, at: retryAt(failed), why: failed.why } };
-	// Nobody asked for this restart at this moment, so what is in flight may end first.
-	const latest = seen.since + QUIET_MS + DEFER_MAX_MS;
+	const asked = facts.asked ? { version, at: now } : state.asked?.version === version ? state.asked : undefined;
+	const next: HandoverState = { seen, ...(failed ? { failed } : {}), ...(asked ? { asked } : {}) };
+	if (!asked && now - seen.since < QUIET_MS) return { state: next, action: { kind: "settling", version } };
+	if (!asked && failed && now < retryAt(failed)) return { state: next, action: { kind: "retry-later", version, at: retryAt(failed), why: failed.why } };
+	// What is in flight may end first, whoever asked; `pi-loops restart` is the way to cut it.
+	const latest = asked ? asked.at + DEFER_MAX_MS : seen.since + QUIET_MS + DEFER_MAX_MS;
 	if (facts.busy > 0 && now < latest) return { state: next, action: { kind: "waiting", version, busy: facts.busy, latest } };
 	return { state: next, action: { kind: "go", version } };
+}
+
+/** Pure. What the `handover` op answers for a look's action, when that action did not start a copy already under way. */
+export function handoverAnswer(action: HandoverAction): Exclude<HandoverAnswer, "under way"> {
+	return action.kind === "go" ? "go" : action.kind === "waiting" ? "waiting" : "none";
 }
 
 /** Pure. The state after `version` was started and did not take over; a failure of another version starts the count again. */
 export function handoverFailed(state: HandoverState, version: string, why: string, now: number): HandoverState {
 	const times = (state.failed?.version === version ? state.failed.times : 0) + 1;
-	return { ...state, failed: { version, at: now, times, why } };
+	// The ask was answered by this start; the next try waits for the backoff.
+	return { ...(state.seen ? { seen: state.seen } : {}), failed: { version, at: now, times, why } };
 }
 
 /** Why a row or an answer waits in the old process while a newer copy takes over from it (`holdsRuns`). */
@@ -368,6 +376,8 @@ export type UpgradeOutcome =
 	| { readonly kind: "made-way"; readonly version: string; readonly old: string; readonly why: string }
 	/** The background did not start the new version: it is leaving, it was loaded from another copy, or it does not follow its copy (`followsCopy`). */
 	| { readonly kind: "declined"; readonly version: string; readonly old: string; readonly pid: number }
+	/** The background waits for its runs in flight, then hands over by itself. */
+	| { readonly kind: "waiting"; readonly version: string; readonly old: string; readonly pid: number }
 	/** No answer, or no result within the wait. */
 	| { readonly kind: "not-yet"; readonly version: string; readonly pid: number };
 
@@ -419,7 +429,8 @@ export function olderBackgroundLine(old: { readonly pid: number; readonly versio
  * on disk (`handoverOwed`): the result is read from the copy on disk, not from pi's exit status.
  * A background of this version or later is asked to hand over now, and the result is waited for, up
  * to `waitMs`: a live record of another pid at the new version is success, a failure its status shows
- * is failure. The background waits for a turn in the page, not for runs. One from before the
+ * is failure. A background with runs in flight answers that it waits for them (`waiting`), and that is
+ * the result. Once it hands over, the old process waits for a turn in the page. One from before the
  * hand-over is asked to make way through `replaceOlder`. No background: none is started.
  */
 export async function afterUpgrade(w: UpgradeWorld, waitMs: number): Promise<UpgradeOutcome> {
@@ -438,6 +449,7 @@ export async function afterUpgrade(w: UpgradeWorld, waitMs: number): Promise<Upg
 		return { kind: "not-yet", version, pid: old.pid };
 	}
 	if (answer === undefined) return { kind: "not-yet", version, pid: old.pid };
+	if (answer === "waiting") return { kind: "waiting", version, old: old.version, pid: old.pid };
 	const began = w.now();
 	let told = false;
 	for (let first = true; first || w.now() - began < waitMs; first = false) {
@@ -483,10 +495,11 @@ export function upgradeReport(o: UpgradeOutcome, log: string, windows: number, i
 		: o.kind === "not-running" ? [...upgraded, `pi-loops is not running in the background; it runs ${o.version} when it starts again`]
 		: o.kind === "did-not-start" ? [`${itDidNot} start in the background (${o.why}); pi-loops ${o.old} keeps running there. See ${log}`]
 		: o.kind === "made-way" ? [`${itDidNot} start in the background (${o.why}) after pi-loops ${o.old} made way for it. See ${log}; pi-loops start tries again`]
+		: o.kind === "waiting" ? [...upgraded, `pi-loops in the background (pid ${o.pid}) runs ${o.old} until its runs and page turns in flight end, ${DEFER_MAX_MS / 60_000} min at the latest, then restarts as ${o.version} by itself; pi-loops status says what it waits for, and pi-loops restart restarts it now and cuts them`]
 		: o.kind === "declined" ? [...upgraded, `pi-loops in the background (pid ${o.pid}) still runs ${o.old} and did not start ${o.version}; see ${log}, or run pi-loops restart`]
 		: [...upgraded, `pi-loops in the background (pid ${o.pid}) has not restarted yet; see ${log}`];
 	if (installed && windows > 0) lines.push(`${plural(windows, "open pi window")} still ${windows === 1 ? "runs the pi-loops it" : "run the pi-loops they"} loaded; restart ${windows === 1 ? "it" : "them"} to load ${o.version}`);
-	return { code: o.kind === "handed-over" || o.kind === "not-running" ? 0 : 1, lines };
+	return { code: o.kind === "handed-over" || o.kind === "not-running" || o.kind === "waiting" ? 0 : 1, lines };
 }
 
 /* ------------------------------------------------------------------- a window older than the background */

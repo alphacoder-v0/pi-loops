@@ -33,13 +33,19 @@ All notable changes to pi-loops are documented here. The format follows
   runs <new> (it ran <old>): the installed copy changed`, and a pi of this release or later that
   runs an older pi-loops than the background says so once. `pi-loops status` adds
   `(last: <error>)` when pi-loops is not running and crashed in the last hour. A pi that is open
-  keeps the pi-loops it loaded until it is restarted. It follows only a copy under `node_modules`
+  keeps the pi-loops it loaded until it is restarted. A pi window that loads the new copy before
+  the background looks no longer asks the background to make way, so it does not cut a run in
+  flight (#299); a background from 0.24.4 or earlier is still asked. It follows only a copy under `node_modules`
   with no `.git` entry, where an npm install puts it. For a newer version in a checkout or a git
   install it writes one line in `host.log`, that `pi-loops restart` runs it, and starts nothing.
 - **`pi-loops upgrade` restarts pi-loops in the background and says the result.** After the
   install it reads the version on disk, asks the background to hand over at once, and waits, for
   the new copy to start (`waiting for pi-loops <new> to start in the background…` after 2 seconds)
-  and for a turn in the browser page as `pi-loops restart` does, but not for runs. It ends `pi-loops in the
+  and for a turn in the browser page as `pi-loops restart` does. With runs or page turns in
+  flight, the background first waits for them, 30 minutes at most from the ask (what still runs
+  then is cut and runs again in the new process), and `upgrade` says so and exits 0 (`… runs <old>
+  until its runs and page turns in flight end, 30 min at the latest, then restarts as <new> by
+  itself …`); `pi-loops restart` restarts it now. It ends `pi-loops in the
   background restarted as <new> (pid <pid>)`, or says that the background is not running, that the
   new version did not start and why (exit 1), or that nothing changed on disk (exit 1). A
   background of 0.24.4 or earlier is asked to make way as a newer pi window asks it. With the newest

@@ -15,6 +15,7 @@ import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } fr
 import { formatLocal, stamp } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import { readUiPrefs } from "./ui-prefs.ts";
+import { realpathish } from "./paths.ts";
 
 export const HOST_LOG = "host.log";
 
@@ -220,6 +221,8 @@ export interface HostServiceRecord {
 	tickAt?: string;
 	/** "foreground": `pi-loops start --foreground`, under a service manager the person set up. */
 	managed: "spawned" | "foreground";
+	/** The copy this host hands over to by itself when it is newer (src/handover.ts followsCopy), as a real path. Absent: it follows none, or it is from before the hand-over. */
+	follows?: string;
 }
 
 export function readHostService(dir: string): HostServiceRecord | undefined {
@@ -492,7 +495,8 @@ export interface EnsureInput {
 	envOff: boolean;
 	now: number;
 	spawns: HostSpawnLog;
-	host?: { version: string; piVersion?: string };
+	/** `followsMine`: the host hands over by itself to the copy this caller was loaded from. */
+	host?: { version: string; piVersion?: string; followsMine?: boolean };
 	myVersion: string;
 	myPiVersion?: string;
 	/** A person asked for the host by name (`/cron host start`, `pi-loops host start`): start it even with nothing to run, `[host] auto = false` or a backoff pending. */
@@ -503,12 +507,17 @@ export interface EnsureInput {
 	upgrader?: { pid: number; version: string; alive: boolean };
 }
 
+/** Why a newer window leaves an older background alone (`decideEnsure`): it hands over to the window's copy by itself. */
+export const HANDS_OVER_ITSELF = "pi-loops in the background hands over to this version by itself";
+
 export type EnsureAction = { kind: "none"; reason: string } | { kind: "spawn" } | { kind: "upgrade" };
 
 export function decideEnsure(input: EnsureInput): EnsureAction {
 	if (input.envOff) return { kind: "none", reason: "PI_LOOPS_HOST=off" };
 	if (input.host) {
 		const cmp = compareVersions(input.myVersion, input.host.version);
+		// It looks at that copy every tick and waits for its runs in flight; making way now would cut them (#299).
+		if (cmp > 0 && input.host.followsMine && !input.asked) return { kind: "none", reason: HANDS_OVER_ITSELF };
 		if (cmp > 0 || (cmp === 0 && input.myPiVersion !== undefined && input.host.piVersion !== undefined && compareVersions(input.myPiVersion, input.host.piVersion) > 0)) return { kind: "upgrade" };
 		return { kind: "none", reason: "running" };
 	}
@@ -744,7 +753,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		envOff: process.env.PI_LOOPS_HOST?.toLowerCase() === "off",
 		now: Date.now(),
 		spawns,
-		host: rec ? { version: rec.version, piVersion: rec.piVersion } : undefined,
+		host: rec ? { version: rec.version, piVersion: rec.piVersion, followsMine: rec.follows !== undefined && rec.follows === realpathish(opts.packageDir) } : undefined,
 		myVersion: opts.myVersion,
 		myPiVersion: opts.myPiVersion,
 		asked: opts.asked,
