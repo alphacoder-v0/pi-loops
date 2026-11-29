@@ -139,7 +139,7 @@ export type HandoverAction =
 
 /** How long the copy's print must stay the same before it is started: under one tick, so two ticks. */
 export const QUIET_MS = 25_000;
-/** How long runs in flight delay a hand-over that nobody asked for at that moment. */
+/** How long runs in flight delay a hand-over: from the ask of `pi-loops upgrade`, else from when the copy became quiet. */
 export const DEFER_MAX_MS = 30 * 60_000;
 /** The wait after the first, the second and every later start of one version that did not take over. */
 export const RETRY_MS = [5 * 60_000, 30 * 60_000, 6 * 60 * 60_000] as const;
@@ -415,7 +415,7 @@ export const UPGRADE_SLOW_MS = 2_000;
  * copy is starting, which is most of the wait. The old process waits for a turn in the page only
  * after that copy has asked it to make way.
  */
-export function startWaitLine(version: string): string {
+function startWaitLine(version: string): string {
 	return `waiting for pi-loops ${version} to start in the background…`;
 }
 
