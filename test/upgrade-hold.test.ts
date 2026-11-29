@@ -5,9 +5,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { tmp } from "./tmp.ts";
-import { HOLD_FILE, HOLD_LINE, holdLineForNoUi, holdUpgrade, olderBackground, olderRunningLine, olderStillRunning, resumeUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
+import { HOLD_ENDED, HOLD_FILE, HOLD_FIRST, type HoldWatch, holdGapMs, holdLine, holdLineForNoUi, holdRider, holdSaid, holdUpgrade, olderBackground, olderPids, olderRunningLine, olderStillRunning, resumeUpgrade, upgradeHeld, watchHold } from "../src/upgrade-hold.ts";
 import { procStart } from "../src/lease.ts";
 import { RunList } from "../src/run-list.ts";
+import { DEFAULT_TICK_MS } from "../src/ticker.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
 /** An entry as pi-loops 0.22.8 writes it under `presence/`. */
@@ -24,7 +25,6 @@ test("[upgrade-hold] the pause holds while its file is there; resume removes it,
 	assert.deepEqual(resumeUpgrade(dir, NOW, () => false), { resumed: true, held: true });
 	assert.equal(upgradeHeld(dir), false);
 	assert.deepEqual(resumeUpgrade(dir, NOW, () => false), { resumed: true, held: false });
-	assert.match(HOLD_LINE, /pi-loops resume/);
 });
 
 test("[upgrade-hold] a hold file that is not a regular file holds nothing, and reading it does not block", { skip: process.platform === "win32" }, () => {
@@ -41,7 +41,7 @@ test("[upgrade-hold] resume refuses while pi-loops 0.22 still runs here, by a fr
 	const refused = resumeUpgrade(dir, NOW, () => true);
 	assert.deepEqual(refused, { resumed: false, olderPids: [4242, 4343] });
 	assert.equal(upgradeHeld(dir), true, "still paused");
-	assert.equal(olderRunningLine([4242, 4343]), "an older pi-loops still runs here (pid 4242, 4343): close that pi, or end it (kill 4242 4343), then run `pi-loops resume` again.");
+	assert.equal(olderRunningLine([4242, 4343]), "an older pi-loops still runs here (pid 4242, 4343): close that pi, or end it (kill 4242 4343). The pause ends by itself once no older pi-loops is seen here.");
 	assert.deepEqual(resumeUpgrade(dir, NOW, () => false), { resumed: true, held: true }, "the pids are gone: it resumes");
 });
 
@@ -93,10 +93,162 @@ test("[upgrade-hold] a run list that is held claims no row, and writes no claim"
 	assert.deepEqual(claims, ["r1"]);
 });
 
-test("[upgrade-hold] a pi with no UI says the pause on stderr, a window says it in its notice instead, and with no pause nothing is said", () => {
+/** pi-loops 0.22 running here now: a presence entry of this test's own live pid, heartbeat now. */
+function olderHere(dir: string): void {
+	presence(dir, "live.json", { pid: process.pid, heartbeatAt: new Date().toISOString() });
+}
+
+test("[upgrade-hold] a pi with no UI says the pause on stderr while an older pi-loops runs here, ends a pause that nothing holds, and a window says it in its notice instead", () => {
 	const dir = tmp();
 	assert.equal(holdLineForNoUi(dir, false), undefined);
-	holdUpgrade(dir, NOW);
-	assert.equal(holdLineForNoUi(dir, false), `[pi-loops] ${HOLD_LINE}\n`);
+	holdUpgrade(dir);
+	olderHere(dir);
+	assert.equal(holdLineForNoUi(dir, false), `[pi-loops] ${holdLine([process.pid])}\n`);
 	assert.equal(holdLineForNoUi(dir, true), undefined);
+	assert.equal(upgradeHeld(dir), true);
+	fs.rmSync(path.join(dir, "presence"), { recursive: true });
+	assert.equal(holdLineForNoUi(dir, false), undefined, "nothing older: nothing said");
+	assert.equal(upgradeHeld(dir), false, "and the pause is over");
+});
+
+test("[upgrade-hold] the pause line keeps its first sentence, names every pid it sees and says that the pause ends by itself", () => {
+	assert.equal(HOLD_FIRST, "pi-loops is paused after the upgrade, so that a pi that still runs an older pi-loops does not run your loops and rules a second time.");
+	assert.equal(holdLine([4242]), `${HOLD_FIRST} An older pi-loops still runs here (pid 4242): close that pi, or end it (kill 4242). The pause ends by itself once no older pi-loops is seen here.`);
+	assert.equal(holdLine([4242, 4250]), `${HOLD_FIRST} An older pi-loops still runs here (pid 4242, 4250): close that pi, or end it (kill 4242 4250). The pause ends by itself once no older pi-loops is seen here.`);
+	assert.equal(holdLine([]), `${HOLD_FIRST} None is seen here now, so the pause ends by itself within about a minute.`);
+	assert.equal(HOLD_ENDED, "the pause after the upgrade ended: no older pi-loops runs here; loops, plain jobs and rules run again");
+});
+
+test("[upgrade-hold] olderPids is both checks, sorted and once each, and reads only", () => {
+	const dir = tmp();
+	holdUpgrade(dir, NOW);
+	presence(dir, "a.json", { pid: process.pid + 1 });
+	fs.writeFileSync(path.join(dir, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, procStart: procStart(process.pid), version: "0.22.8", startedAt: "x", entry: "e", node: "n", dir, socket: "s", token: "t" }));
+	assert.deepEqual(olderPids(dir, NOW, () => true), [process.pid, process.pid + 1]);
+	presence(dir, "b.json", { pid: process.pid });
+	assert.deepEqual(olderPids(dir, NOW, () => true), [process.pid, process.pid + 1], "a pid both checks see is named once");
+	assert.deepEqual(olderPids(dir, NOW, () => false), []);
+	assert.equal(upgradeHeld(dir), true, "a look removes nothing");
+});
+
+test("[upgrade-hold] holdSaid ends a pause that nothing holds and says nothing; while an older pi-loops runs here it says the line with its pid", () => {
+	const dir = tmp();
+	assert.equal(holdSaid(dir, NOW, () => true), undefined, "no pause");
+	holdUpgrade(dir, NOW);
+	presence(dir, "a.json");
+	assert.equal(holdSaid(dir, NOW, () => true), holdLine([4242]));
+	assert.equal(upgradeHeld(dir), true);
+	assert.equal(holdSaid(dir, NOW, () => false), undefined, "one clear look is enough for a surface a person reads");
+	assert.equal(upgradeHeld(dir), false);
+});
+
+test("[upgrade-hold] a tick ends the pause only on the second clear look in a row, at least the gap after the first", () => {
+	const dir = tmp();
+	const GAP = 15_000;
+	holdUpgrade(dir, NOW);
+	const first = watchHold(dir, {}, NOW, GAP, () => false);
+	assert.deepEqual(first, { watch: { held: true, clearAt: NOW }, ended: false }, "the first clear look ends nothing and says nothing");
+	assert.equal(upgradeHeld(dir), true);
+	const early = watchHold(dir, first.watch, NOW + GAP - 1, GAP, () => false);
+	assert.deepEqual(early, { watch: { held: true, clearAt: NOW }, ended: false }, "a look sooner than the gap is not the second one");
+	assert.equal(upgradeHeld(dir), true);
+	const second = watchHold(dir, early.watch, NOW + GAP, GAP, () => false);
+	assert.deepEqual(second, { watch: {}, say: HOLD_ENDED, ended: true });
+	assert.equal(upgradeHeld(dir), false, "the second clear look ends it");
+	assert.deepEqual(watchHold(dir, second.watch, NOW + 2 * GAP, GAP, () => false), { watch: {}, ended: false }, "after the end, nothing more");
+});
+
+test("[upgrade-hold] a tick that sees an older pi-loops starts the count again and says the line once for each set of pids", () => {
+	const dir = tmp();
+	const GAP = 15_000;
+	holdUpgrade(dir, NOW);
+	presence(dir, "a.json");
+	let watch: HoldWatch = watchHold(dir, {}, NOW, GAP, () => false).watch;
+	assert.equal(watch.clearAt, NOW, "a dead pid is a clear look");
+	// The laptop's 0.22 window writes its heartbeat again: it is seen, and the clear look before does not count.
+	const seen = watchHold(dir, watch, NOW + GAP, GAP, () => true);
+	assert.deepEqual(seen, { watch: { held: true, said: holdLine([4242]) }, say: holdLine([4242]), ended: false });
+	watch = seen.watch;
+	const again = watchHold(dir, watch, NOW + 2 * GAP, GAP, () => true);
+	assert.deepEqual(again, { watch: { held: true, said: holdLine([4242]) }, ended: false }, "the same pids are not said twice");
+	presence(dir, "b.json", { pid: 4343 });
+	assert.equal(watchHold(dir, again.watch, NOW + 3 * GAP, GAP, () => true).say, holdLine([4242, 4343]), "another set of pids is said");
+	// It closes: one clear look, then the second ends the pause.
+	const clear = watchHold(dir, again.watch, NOW + 4 * GAP, GAP, () => false);
+	assert.deepEqual([clear.ended, clear.say, upgradeHeld(dir)], [false, undefined, true]);
+	const done = watchHold(dir, clear.watch, NOW + 5 * GAP, GAP, () => false);
+	assert.deepEqual([done.ended, done.say, upgradeHeld(dir)], [true, HOLD_ENDED, false]);
+});
+
+test("[upgrade-hold] a tick says the end of a pause that another process ended, once", () => {
+	const dir = tmp();
+	holdUpgrade(dir, NOW);
+	presence(dir, "a.json");
+	const held = watchHold(dir, {}, NOW, 15_000, () => true);
+	assert.equal(held.ended, false);
+	assert.deepEqual(resumeUpgrade(dir, NOW, () => false), { resumed: true, held: true }, "pi-loops resume, in another process");
+	const ended = watchHold(dir, held.watch, NOW + 15_000, 15_000, () => true);
+	assert.deepEqual(ended, { watch: {}, say: HOLD_ENDED, ended: true });
+	assert.deepEqual(watchHold(dir, ended.watch, NOW + 30_000, 15_000, () => true), { watch: {}, ended: false });
+	assert.deepEqual(watchHold(tmp(), {}, NOW, 15_000, () => true), { watch: {}, ended: false }, "no pause, never one: nothing said");
+});
+
+test("[upgrade-hold] a rider's two clear looks are a tick apart: half a tick is not enough, a tick that fires a little early is", () => {
+	const TICK = DEFAULT_TICK_MS;
+	assert.ok(holdGapMs(TICK) > TICK / 2 && holdGapMs(TICK) <= TICK, `the gap is about one tick: ${holdGapMs(TICK)}`);
+	const dir = tmp();
+	holdUpgrade(dir, NOW);
+	const lines: string[] = [];
+	const rider = holdRider(dir, { log: (line) => lines.push(line) }, () => false);
+	rider.tick(NOW, TICK);
+	// A ticker stopped and started again runs a tick at once (src/ticker.ts start): not the second look.
+	rider.tick(NOW + TICK / 2 + 1_000, TICK);
+	assert.equal(upgradeHeld(dir), true, "a look half a tick after the first ends nothing");
+	rider.tick(NOW + TICK - 500, TICK);
+	assert.equal(upgradeHeld(dir), false, "the next tick, a little early, ends it");
+	assert.deepEqual(lines, [HOLD_ENDED], "and the background logs that it ended, once");
+});
+
+test("[upgrade-hold] a window that showed the pause tells the person once that it ended, whichever process ended it; after its own resume, not again", () => {
+	const TICK = DEFAULT_TICK_MS;
+	const window = (dir: string) => {
+		const told: string[] = [];
+		const logged: string[] = [];
+		return { told, logged, rider: holdRider(dir, { log: (line) => logged.push(line), ended: (line) => told.push(line) }, () => true) };
+	};
+	// It showed the pause; an older pi-loops runs, so its ticks end nothing; another process ends the pause.
+	const shownDir = tmp();
+	holdUpgrade(shownDir, NOW);
+	presence(shownDir, "a.json");
+	const shown = window(shownDir);
+	shown.rider.shown();
+	shown.rider.tick(NOW, TICK);
+	assert.deepEqual(shown.told, [], "nothing ended yet");
+	assert.deepEqual(shown.logged, [holdLine([4242])], "the line names the pid it sees");
+	assert.deepEqual(resumeUpgrade(shownDir, NOW, () => false), { resumed: true, held: true }, "pi-loops resume, in another process");
+	shown.rider.tick(NOW + TICK, TICK);
+	shown.rider.tick(NOW + 2 * TICK, TICK);
+	assert.deepEqual(shown.told, [`[pi-loops] ${HOLD_ENDED}`], "told once");
+	assert.deepEqual(shown.logged, [holdLine([4242]), HOLD_ENDED]);
+	// Its own resume said that the pause ended: the tick does not say it a second time.
+	const resumedDir = tmp();
+	holdUpgrade(resumedDir, NOW);
+	presence(resumedDir, "a.json");
+	const resumed = window(resumedDir);
+	resumed.rider.shown();
+	resumed.rider.tick(NOW, TICK);
+	resumeUpgrade(resumedDir, NOW, () => false);
+	resumed.rider.told();
+	resumed.rider.tick(NOW + TICK, TICK);
+	assert.deepEqual(resumed.told, [], "its resume said it");
+	// A window that never showed the pause tells nobody, and logs the end only.
+	const quietDir = tmp();
+	holdUpgrade(quietDir, NOW);
+	presence(quietDir, "a.json");
+	const quiet = window(quietDir);
+	quiet.rider.tick(NOW, TICK);
+	resumeUpgrade(quietDir, NOW, () => false);
+	quiet.rider.tick(NOW + TICK, TICK);
+	assert.deepEqual(quiet.told, []);
+	assert.deepEqual(quiet.logged, [holdLine([4242]), HOLD_ENDED]);
 });

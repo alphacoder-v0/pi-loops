@@ -108,6 +108,42 @@ test("a stop says why, one without a reason is a plain stop, and only the first 
 	assert.deepEqual((await ask([{ op: "stop" }, { op: "stop" }])).stops, ["stop"], "a plain stop that is already leaving is not asked twice");
 });
 
+test("[handover] handover is answered from its handler, and a process without one answers unknown op", async () => {
+	const withHandler = tmp("pi-loops-chan-handover-");
+	let asked = 0;
+	const answers = ["go", "under way", "none"] as const;
+	const server = serveHostChannel(withHandler, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => undefined, handover: () => answers[asked++] });
+	const without = tmp("pi-loops-chan-handover-");
+	let stopped = 0;
+	const older = serveHostChannel(without, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => void stopped++ });
+	try {
+		await new Promise((r) => setTimeout(r, 60));
+		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "go" });
+		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "under way" });
+		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "none" });
+		assert.equal(asked, 3);
+		// A pi-loops in the background from before this op: what `pi-loops upgrade` reads as "cannot restart itself".
+		assert.deepEqual(await askHost(without, { op: "handover" }), { ok: false, error: 'unknown op "handover"' });
+		await new Promise((r) => setTimeout(r, 120));
+		assert.equal(stopped, 0, "and it is not asked to leave");
+	} finally {
+		server.close();
+		older.close();
+	}
+});
+
+test("[handover] pi-loops status says a hand-over that waits or failed after the version line, and nothing without one", () => {
+	const plain = renderHostSnapshot(snapshot());
+	const waiting = renderHostSnapshot({ ...snapshot(), handover: { line: "pi-loops 0.24.6 is installed; taking over when the run or turn in flight ends, at 14:35 at the latest" } });
+	assert.deepEqual(waiting, [plain[0], plain[1], "  pi-loops 0.24.6 is installed; taking over when the run or turn in flight ends, at 14:35 at the latest", ...plain.slice(2)]);
+	const failed = renderHostSnapshot({ ...snapshot(), startedBy: "pid 7", handover: { line: "pi-loops 0.24.6 is installed but did not start (exit 78); 0.23.0 keeps running; next try 14:05", failed: true } });
+	assert.equal(failed[2], "  ! pi-loops 0.24.6 is installed but did not start (exit 78); 0.23.0 keeps running; next try 14:05");
+	assert.equal(failed[3], "  started by pid 7");
+	// It arrived over a socket: a line that would repaint the terminal is printed plain.
+	assert.equal(renderHostSnapshot({ ...snapshot(), handover: { line: "a\u001b[2Jb" } })[2], "  a [2Jb");
+	assert.equal(plain.some((l) => l.includes("is installed")), false, "a snapshot without the field, as an older pi-loops sends it, prints as before");
+});
+
 test("the page's three ops answer over the socket, and page-open refuses what would not be a window", async () => {
 	const dir = tmp("pi-loops-chan-");
 	const opened: unknown[] = [];

@@ -274,12 +274,13 @@ weaker, and worth converting whenever one of them breaks.
 ## Automation, which is the reason this project exists
 
 - [x] **After an upgrade, the pause and its way out.** While the upgrade's pause holds, the line above
-      the conversation says so in the words `pi-loops status` uses, with a Resume pi-loops button that ends it
-      as `pi-loops resume` does; a refusal (an older pi-loops still runs here) is said beside the button.
+      the conversation says so in the words `pi-loops status` uses, with the pid of each older pi-loops it
+      sees, and the pause ends by itself; a Resume pi-loops button ends it at once as `pi-loops resume`
+      does, and a refusal (an older pi-loops still runs here) is said beside the button.
       `test/web-page.test.ts`: *[upgrade-hold] while the upgrade's pause holds, the page says so above the
       conversation with a Resume pi-loops button that posts /resume*; `test/page-server.test.ts`: *[upgrade-hold] the page's
-      state says the upgrade's pause; POST /resume refuses while pi-loops 0.22 still runs here, then
-      ends it*.
+      state says the upgrade's pause with the pids it sees, and only reads it; POST /resume refuses
+      while pi-loops 0.22 still runs here, then ends it*.
 - [x] Jobs, loops and rules: what they are, whether they are enabled, and what the last error was.
       A disabled card says `disabled` in words, as `/cron` does, as well as being drawn faint.
       `test/web-page.test.ts`: *a disabled job or rule says so in words, not only by being faint*.
@@ -939,6 +940,11 @@ weaker, and worth converting whenever one of them breaks.
       conversation's title as text: no escape sequence or bidi override*; `test/web-page.test.ts`:
       *the status bar is the one way to the Background view, and a phone shows it under the Loops
       pane*.
+- [x] **The Background view says a hand-over that waits or failed.** When a newer pi-loops is
+      installed and has not taken over yet, the line `pi-loops status` prints after its version line
+      is under the view's header: it waits for what is in flight, or, after a `!`, it did not start,
+      why, and when it is tried again. `test/page-server.test.ts`: *[handover] the Background view
+      says a hand-over that waits or failed under its header, in the words pi-loops status uses*.
 - [x] The bare address does not land on the Background view because the conversation looked at
       last was empty and never saved: it opens a new conversation in that one's project.
       `test/page-server.test.ts`: *GET / after the last conversation was an empty one pi never saved

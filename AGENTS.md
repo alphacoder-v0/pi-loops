@@ -108,7 +108,8 @@ running with no pi open
 src/host.ts                 the always-on pi-loops process: claim, self-check
 src/host-entry.mjs          the process pi-loops runs as, loading TypeScript under node_modules
 src/host-control.ts         the service record and ensure/spawn/evict decisions
-src/host-control-channel.ts the control socket: snapshot, abort, stop, run and upgrade ops
+src/host-control-channel.ts the control socket: snapshot, abort, stop, run, upgrade and handover ops
+src/handover.ts             the background follows its own copy on disk: the look at the copy, the pure decision (a higher version, quiet files, runs in flight, the retry backoff), what a start does about its claim (`successorStep`: leave, take, or ready with exit 75 under `start --foreground`), every line the hand-over says; what `pi-loops upgrade` does after its install (`afterUpgrade`, its effects passed in) and prints, and the line of a window older than the background
 src/page-server.ts          the browser page's server, run by pi-loops on 127.0.0.1:4173: routes under /c/<session>/, the token and Origin checks, pairing, the Background view
 src/conversation-rows.ts    the page's conversation list as a file read: pi's session files, leases, requests and the inbox, never a pi
 src/session-head.ts         a session file's header, name, first message and message count, without reading it whole
@@ -139,7 +140,7 @@ src/events.ts               events.jsonl: what arrived from outside (an MCP push
 src/archive.ts              .pisession export/import
 src/lock.ts                 the mkdir lock, atomic writes, is-that-pid-alive
 src/convert-v2.ts           what older versions left in the loops directory, at every start: a version 2 jobs.json converted to version 3 (cursors to clock.json, owed slots to rows), retired files removed; version 2's shape (`V2Job`, `fromV2`) lives here, and the store and an archive's import read through it
-src/upgrade-hold.ts         the upgrade's pause: upgrade-hold.json, which the conversion writes and `pi-loops resume` removes, and the check that pi-loops 0.22 no longer runs here
+src/upgrade-hold.ts         the upgrade's pause: upgrade-hold.json, which the conversion writes and which ends when no older pi-loops runs here (one look for a person, two in a row for a tick), and the check that pi-loops 0.22 no longer runs here
 src/paths.ts                realpathish: the deepest existing ancestor's realpath, so a path that is not there yet resolves as its parent does
 src/snapshot.ts             the pi_loops_snapshot fingerprint, and when a new entry is worth writing
 src/config.ts               config.toml and the environment overrides
@@ -167,10 +168,12 @@ examples/                   a dependency-free MCP push server, and an mcp.toml t
 test/                       node --test, run by scripts/test.mjs; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server
 test/budget.json            the time a test, a file and `npm test` may take, and each file allowed more, with its limit and the reason
 test/slow/                  `npm run test:slow`: the tests that start pi-loops itself (cli-service.test.ts) or boot a real pi and the page (journey-harness.test.ts)
-test/downstream/            the contract in docs/downstream.md checked from the outside: sh + jq driving `pi-loops`, a loop run in the background against fake-model.mjs, no import of src/; upgrade.sh starts a directory 0.24.2 left; side-by-side.sh runs the checks of both run.sh scripts at once, each in its own root, at most `CHECK_JOBS` at a time, and prints their outputs in order
+test/downstream/            the contract in docs/downstream.md checked from the outside: sh + jq driving `pi-loops`, a loop run in the background against fake-model.mjs, no import of src/; upgrade.sh starts a directory 0.24.2 left; handover.sh waits for the background to follow a newer copy by its tick; side-by-side.sh runs the checks of both run.sh scripts at once, each in its own root, at most `CHECK_JOBS` at a time, and prints their outputs in order
 test/journey/               the journeys J1-J14 (`npm run journey -- J1 …`), `lanes.mjs` (the journeys named, in four `run.mjs` processes side by side), `boot.mjs` and `terminal.mjs`, a sandboxed page with a stand-in model (a journey's seed may script it with `answer`)
 test/sim/                   the seeded simulation of the request engine that test/sim.test.ts runs: world.ts (the real engine and stores around a simulated pi, lease, clock and crashes, and what that leaves out), schedule.ts (the steps a seed draws), invariants.ts (what is checked after every step), prng.ts, disk.ts (the directory in memory and no fsync that the simulations of the engine, claims, held turns and the clock write on); claims.ts (a lane the background runs: rows a run claims, runs that end in every way, a process that dies at any write), which test/sim-claims.test.ts runs; held.ts (a held turn in a closed conversation: the real closing and settle table around a simulated runner, a window that takes the conversation, a process that dies at any write), which test/sim-held.test.ts runs; clock.ts (interleaved ticker decisions and T2/T3 writes, crashes, row proofs and loop settlement; checks I1: one row per job and slot), which test/sim-clock.test.ts runs
 test/check-lanes.test.ts    the background running a check lane's rows: one record per row, a dead row, the budget, one run at a time, a claim whose process died
+test/handover.test.ts       the hand-over's pure parts: the decision, the look at a copy, the claim step, every line, and `pi-loops upgrade` after its install against a world the test drives
+test/handover-scenes.test.ts the hand-over with real processes, each started from a copy of the checkout: a take-over (also from under node_modules), a copy that does not load or needs a newer pi, a version that is not higher, `start --foreground`, a start stopped before its claim, a person's stop
 test/push-wiring.test.ts    a push in the background: stored raw first, its rows written again at start, an injecting push deduped against its own process
 test/push-crash.test.ts     a push and a restart after a crash at each write: stored with no row, a row not claimed, a claim with no record, a record with the row still claimed, a closed row; each runs once or not again
 test/child-stdin.test.ts    a file of src/ that writes to a child's stdin has an error listener on it (EPIPE would end pi); a source scan

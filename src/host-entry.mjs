@@ -10,7 +10,9 @@ try {
 } catch (err) {
 	// stdout and stderr are the host log; a line there is what `pi-loops start` points a person at.
 	process.stderr.write(`pi-loops: ${err?.message ?? err}\n`);
-	// 78 (EX_CONFIG): it cannot run here — the package or pi is not where it was. A systemd unit with
-	// RestartPreventExitStatus=78 does not restart it, where a crash (1) would be restarted.
+	// 78 (EX_CONFIG): it cannot run here — the package or pi is not where it was, or this pi is older
+	// than the oldest one this code runs with (src/host.ts). A systemd unit with
+	// RestartPreventExitStatus=78 does not restart it, where a crash (1) would be restarted. A process
+	// that started this one to replace itself reads the line above as the reason (src/handover.ts).
 	process.exit(78);
 }

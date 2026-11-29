@@ -5,13 +5,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { type ClaimRowStores, RETIRED_FILES, convertClaimRows, convertStores } from "../src/convert-v2.ts";
-import { HOLD_FILE, resumeUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
+import { HOLD_ENDED, HOLD_FILE, holdLine, resumeUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
 import { type ProtocolWrite, PROTOCOL } from "./answer-protocol.ts";
 import { Inbox } from "../src/inbox.ts";
 import { TriggerStore } from "../src/triggers.ts";
 import { JobStore, JobsNotConverted } from "../src/store.ts";
 import { RequestStore } from "../src/requests.ts";
-import { clockStore } from "../src/stores.ts";
+import { clockStore, openStores } from "../src/stores.ts";
 
 /** A loops directory as an older version left it: the retired files, and files that stay. */
 function seeded(): { dir: string; kept: Record<string, string> } {
@@ -117,7 +117,7 @@ test("[convert-steps] A version 2 jobs.json: each cursor into clock.json, the te
 	assert.equal(written.jobs[0].enabled, true, "each job keeps the on or off it had");
 	assert.equal(upgradeHeld(dir), true, "the upgrade's pause holds");
 	assert.equal(new JobStore(dir).load()[0].id, "cron-convert");
-	assert.match(said.join("\n"), /version 2 converted to version 3 \(1 job\(s\)\); the version 2 file is jobs.json.v2.bak; pi-loops is paused until `pi-loops resume`/);
+	assert.match(said.join("\n"), /version 2 converted to version 3 \(1 job\(s\)\); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here/);
 	// The second start finds version 3 and writes nothing.
 	const before = [fs.readFileSync(path.join(dir, "jobs.json"), "utf8"), fs.readFileSync(path.join(dir, "clock.json"), "utf8")];
 	assert.deepEqual(convertStores(dir), { removed: [], jobs: 0, gates: 0, held: false });
@@ -140,14 +140,14 @@ test("[convert-disabled] A disabled job of version 2 gets its code from its reas
 	assert.deepEqual(clock.jobs["cron-noted"].note, { at: "2026-01-05T09:00:00.000Z", text: "missed 09:00 while no pi was running (catch-up disabled)" });
 });
 
-test("[convert-owed] An owed slot and a dead run marker are not queued: the upgrade's pause holds the job, and after resume it runs as a loop turned on again does.", () => {
+test("[convert-owed] An owed slot and a dead run marker are not queued: the upgrade's pause holds the job, and once it ends it runs as a loop turned on again does.", () => {
 	const dir = tmp("pi-loops-convert-");
 	const slot = new Date(Date.now() - 60_000).toISOString();
 	writeV2(dir, [v2Loop(dir, { lastDueAt: slot, owedSlot: slot, interruptions: 2, running: { runId: "old-run", pid: 2_000_000_000, startedAt: slot } })]);
 	const said: string[] = [];
 	assert.equal(convertStores(dir, (line) => void said.push(line)).held, true);
 	assert.equal(new RequestStore(dir).list("@cron-convert").length, 0, "no row");
-	assert.ok(said.some((line) => line === `cron cron-convert: its owed run of ${slot} is not queued: after \`pi-loops resume\` the loop runs as a loop turned on again does`));
+	assert.ok(said.some((line) => line === `cron cron-convert: its owed run of ${slot} is not queued: once the pause ends the loop runs as a loop turned on again does`));
 	assert.equal(new JobStore(dir).load()[0].enabled, true);
 });
 
@@ -517,4 +517,29 @@ test("[upgrade-hold] While the upgrade's pause holds, every start keeps presence
 	assert.deepEqual(resumeUpgrade(dir, Date.now(), (pid) => pid === 41), { resumed: false, olderPids: [41] }, "so resume still refuses");
 	assert.deepEqual(resumeUpgrade(dir, Date.now(), () => false), { resumed: true, held: true });
 	assert.ok(convertStores(dir).removed.includes("presence"), "resumed: the next start removes it");
+});
+
+test("[upgrade-hold] The start that converts ends the pause at once when no older pi-loops runs here; while one runs it stays, says the pid, and the next start that does not convert leaves it to the tick", () => {
+	const dir = tmp("pi-loops-convert-");
+	writeV2(dir, [v2Loop(dir)]);
+	const said: string[] = [];
+	openStores(dir, (line) => void said.push(line));
+	assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "jobs.json"), "utf8")).version, 3, "converted");
+	assert.equal(upgradeHeld(dir), false, "and not paused: nothing older runs here");
+	assert.equal(said.at(-1), HOLD_ENDED);
+
+	const older = tmp("pi-loops-convert-");
+	writeV2(older, [v2Loop(older)]);
+	fs.mkdirSync(path.join(older, "presence"));
+	// pi-loops 0.22 running here: this test's own pid stands for its process.
+	fs.writeFileSync(path.join(older, "presence", "box-w22.json"), JSON.stringify({ pid: process.pid, host: os.hostname(), heartbeatAt: new Date().toISOString() }));
+	const heard: string[] = [];
+	openStores(older, (line) => void heard.push(line));
+	assert.equal(upgradeHeld(older), true, "paused while pi-loops 0.22 runs here");
+	assert.equal(heard.at(-1), holdLine([process.pid]));
+	fs.rmSync(path.join(older, "presence", "box-w22.json"));
+	const later: string[] = [];
+	openStores(older, (line) => void later.push(line));
+	assert.equal(upgradeHeld(older), true, "a start that did not convert ends nothing: a tick or a person's command does");
+	assert.deepEqual(later.filter((line) => line === HOLD_ENDED), []);
 });

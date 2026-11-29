@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "../tmp.ts";
 import { convertedAndOn } from "../v2-jobs.ts";
+import { HOLD_ENDED, holdUpgrade, upgradeHeld } from "../../src/upgrade-hold.ts";
 
 test("pi-loops start --foreground leaves cleanly on SIGHUP: exit 0, its record gone", { timeout: 60_000, skip: process.platform === "win32" ? "POSIX signals" : false }, async () => {
 	// Closing the terminal it runs in sends SIGHUP. Unhandled, the process died with its record left
@@ -61,6 +62,35 @@ test("pi-loops status lists a loop as failing only after three failures in a row
 		assert.deepEqual(answer!.snapshot!.failing, [{ job: "cron-01234567", error: "provider 500" }], "one error is not a failing loop; three in a row is, by its label");
 	} finally {
 		child.kill("SIGHUP");
+		await exited;
+	}
+});
+
+test("[upgrade-hold] pi-loops in the background ends the upgrade's pause by itself, on its second clear look, a tick after the first", { timeout: 90_000, skip: process.platform === "win32" ? "POSIX signals" : false }, async () => {
+	const dir = tmp("pi-loops-hold-bg-");
+	const agent = tmp("pi-loops-hold-bg-agent-");
+	// A pause that no start converted, and nothing older runs here: only the tick ends it.
+	holdUpgrade(dir);
+	const child = spawn(process.execPath, [path.join(process.cwd(), "src", "cli-entry.mjs"), "start", "--foreground"], {
+		env: { ...process.env, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agent, PI_LOOPS_HOST_MODEL: "fake/fake-model", PI_LOOPS_HOST: "" },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	let said = "";
+	child.stdout!.on("data", (d) => (said += d));
+	child.stderr!.on("data", (d) => (said += d));
+	const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+	try {
+		const record = path.join(dir, "host-service.json");
+		for (const deadline = Date.now() + 40_000; !fs.existsSync(record) && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 100));
+		assert.ok(fs.existsSync(record), `it recorded itself; said:\n${said}`);
+		const upAt = Date.now();
+		assert.equal(upgradeHeld(dir), true, "the first look ends nothing");
+		for (const deadline = Date.now() + 45_000; upgradeHeld(dir) && Date.now() < deadline; ) await new Promise((r) => setTimeout(r, 200));
+		assert.equal(upgradeHeld(dir), false, `the second look ended it; said:\n${said}`);
+		assert.ok(Date.now() - upAt >= 20_000, "not on the first look, nor half a tick later: a tick later");
+		assert.ok(fs.readFileSync(path.join(dir, "host.log"), "utf8").includes(HOLD_ENDED), "and said so in host.log");
+	} finally {
+		child.kill("SIGTERM");
 		await exited;
 	}
 });

@@ -1,9 +1,9 @@
 export const DEFAULT_TICK_MS = 30_000;
 
-export const HOST_RIDERS = ["still-named", "auto-leave", "conversation-sweep", "page-sweep", "page-bind", "heartbeat", "channel-heal"] as const;
+export const HOST_RIDERS = ["hold", "still-named", "auto-leave", "conversation-sweep", "page-sweep", "page-bind", "heartbeat", "channel-heal", "newer-copy"] as const;
 export const RUNTIME_RIDERS = ["stray-leases", "closed-conversations", "rule-checks", "removed-jobs", "dead-sessions", "clock", "answers", "check-lanes", "loop-lanes", "notices"] as const;
 export const BACKGROUND_RIDERS = [...HOST_RIDERS, ...RUNTIME_RIDERS] as const;
-export const WINDOW_RIDERS = ["lease", "finished-runs", "snapshot", "background", "clock"] as const;
+export const WINDOW_RIDERS = ["hold", "lease", "finished-runs", "snapshot", "background", "clock"] as const;
 
 export interface TickFacts {
 	readonly startedAt: number;
@@ -85,5 +85,5 @@ export class Ticker<Name extends string> {
 }
 
 // @ts-expect-error heartbeat must have a rider
-const MISSING_RIDER_FAILS: Riders<(typeof HOST_RIDERS)[number]> = { "still-named": () => {}, "auto-leave": () => {}, "conversation-sweep": () => {}, "page-sweep": () => {}, "page-bind": () => {}, "channel-heal": () => {} };
+const MISSING_RIDER_FAILS: Riders<(typeof HOST_RIDERS)[number]> = { "hold": () => {}, "still-named": () => {}, "auto-leave": () => {}, "conversation-sweep": () => {}, "page-sweep": () => {}, "page-bind": () => {}, "channel-heal": () => {}, "newer-copy": () => {} };
 void MISSING_RIDER_FAILS;

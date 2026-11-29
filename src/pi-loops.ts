@@ -81,7 +81,8 @@ import { type Trigger, auditArgs, newTraceId, TriggerStore, resolveRuleRef } fro
 import { type ControlPlaneRequest, type CreateJobInput, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, resolveJobRefScoped, toolsDropped } from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
 import { clearUiPref, panelEnabled, readUiPrefs, writeUiPref } from "./ui-prefs.ts";
-import { HOLD_LINE, holdLineForNoUi, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
+import { copyVersion, olderWindowLine } from "./handover.ts";
+import { holdLineForNoUi, holdRider, holdSaid, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
 import { ALL_PROJECTS, awayIn, awayLine, markProjectSeen } from "./seen.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -273,7 +274,16 @@ export default function piLoops(pi: ExtensionAPI) {
 	};
 	const ownerView = (): OwnerView => ownerViewOf(session, plainLeases);
 
+	// The upgrade's pause as this window last looked at it, and whether it told the person of the pause
+	// (src/upgrade-hold.ts holdRider). In memory only.
+	const holdWatch = holdRider(dir, {
+		log: (line) => log.info(line),
+		ended: (line) => { if (lastCtx?.hasUI) lastCtx.ui.notify(line, "info"); },
+	});
 	const windowRiders: Riders<(typeof WINDOW_RIDERS)[number]> = {
+		// The pause ends by itself on the second clear look in a row, a tick apart at least; a window
+		// that said the pause says that it ended, whichever process ended it.
+		hold: (now, facts) => holdWatch.tick(now, facts.tickMs),
 		lease: () => leaseTick(),
 		"finished-runs": () => showFinishedRuns(),
 		snapshot: () => emitSnapshot(),
@@ -898,6 +908,15 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (lastCtx.mode === "tui") show(lastCtx, title, lines);
 		else lastCtx.ui.notify([title, ...lines].join("\n"), "warning");
 	}
+	/** The line this window last said about running an older pi-loops than the background: once per version. */
+	let olderSaid: string | undefined;
+	function showOlderWindow(snapshot: HostSnapshot): void {
+		if (!snapshot.version || snapshot.version === olderSaid) return;
+		const line = olderWindowLine({ background: snapshot.version, mine: PI_LOOPS_VERSION, onDisk: copyVersion(PACKAGE_DIR) });
+		if (!line) return;
+		olderSaid = snapshot.version;
+		if (lastCtx?.hasUI) lastCtx.ui.notify(line, "info");
+	}
 	/** This window's count of failed probes of the host's socket (src/host-control.ts decideEviction). */
 	let hostProbeFailures = 0;
 	let hostTickRunning = false;
@@ -937,6 +956,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				if (hostSnapshot) {
 					showNotices(hostSnapshot, rec.pid);
 					showCheckCard(hostSnapshot);
+					showOlderWindow(hostSnapshot);
 				}
 				const verdict = decideEviction({ failures: hostProbeFailures, probeOk: !!answer?.ok, fromTick, pidMatches: hostServiceAlive(rec), heartbeatFresh: heartbeatFresh(rec, Date.now()) });
 				hostProbeFailures = verdict.failures;
@@ -1439,7 +1459,9 @@ export default function piLoops(pi: ExtensionAPI) {
 						}
 						// A refusal comes back as the reason, phrased to follow the job's name — the shape
 						// this line has always had ("nightly is already running").
-						ctx.ui.notify(ran === true ? (upgradeHeld(dir) ? `${job.name ?? job.id} runs after \`pi-loops resume\`: ${HOLD_LINE}` : `running ${job.name ?? job.id} in the background…`) : `${job.name ?? job.id} ${ran}`, ran === true ? "info" : "warning");
+						const hold = ran === true ? holdSaid(dir) : undefined;
+						if (hold) holdWatch.shown();
+						ctx.ui.notify(ran === true ? (hold ? `${job.name ?? job.id} runs after the pause ends: ${hold}` : `running ${job.name ?? job.id} in the background…`) : `${job.name ?? job.id} ${ran}`, ran === true ? "info" : "warning");
 						return;
 					}
 					case "enable":
@@ -2447,7 +2469,11 @@ export default function piLoops(pi: ExtensionAPI) {
 						const row = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
 						requests.appendIfAbsent(row);
 						const running = !!liveHostRecord();
-						if (upgradeHeld(dir)) return show(ctx, `trigger ${rule.id} will be checked after \`pi-loops resume\` (trace ${row.id.slice(0, 8)})`, [`  ${HOLD_LINE}`, ...(running ? [] : ["  pi-loops is not running in the background: pi-loops start runs it"])]);
+						const hold = holdSaid(dir);
+						if (hold) {
+							holdWatch.shown();
+							return show(ctx, `trigger ${rule.id} will be checked after the pause ends (trace ${row.id.slice(0, 8)})`, [`  ${hold}`, ...(running ? [] : ["  pi-loops is not running in the background: pi-loops start runs it"])]);
+						}
 						show(ctx, running ? `checking trigger ${rule.id} now (trace ${row.id.slice(0, 8)})` : `trigger ${rule.id} will be checked when pi-loops runs in the background (trace ${row.id.slice(0, 8)})`, [
 							`  condition: ${previewRedacted(rule.condition, 120)}`,
 							running ? "  the result appears here when the check finishes — /triggers running shows it meanwhile" : "  pi-loops is not running in the background: pi-loops start runs it",
@@ -2573,8 +2599,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			lastCtx = ctx;
 			const sub = args.trim().split(/\s+/)[0] ?? "";
 			if (sub === "resume") {
-				// The end of the upgrade's pause (src/upgrade-hold.ts), as `pi-loops resume` says it.
+				// The end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it.
 				const result = resumeUpgrade(dir);
+				if (result.resumed) holdWatch.told(); // said here: the tick does not say it a second time
 				notifyOrLog(ctx, `[pi-loops] ${result.resumed ? (result.held ? "resumed: loops, plain jobs and rules run again" : "pi-loops is not paused") : olderRunningLine(result.olderPids)}`, result.resumed ? "info" : "warning");
 				return;
 			}
@@ -3474,7 +3501,12 @@ export default function piLoops(pi: ExtensionAPI) {
 			log.info(`session start: ${myJobs.length} enabled loop(s), ${myRules.length} enabled rule(s)${failing ? `, ${failing}` : ""} in ${session.cwd}`);
 			{
 				// While the upgrade's pause holds (src/upgrade-hold.ts), every start says so first.
-				if (upgradeHeld(dir) && ctx.hasUI) afterHistory(ctx, () => ctx.ui.notify(`[pi-loops] ${HOLD_LINE}`, "warning"));
+				// A pause that nothing holds any more ends here instead (src/upgrade-hold.ts holdSaid).
+				const hold = ctx.hasUI ? holdSaid(dir) : undefined;
+				if (hold) {
+					holdWatch.shown();
+					afterHistory(ctx, () => ctx.ui.notify(`[pi-loops] ${hold}`, "warning"));
+				}
 			}
 			{
 				const line = awayLine(awayHere());

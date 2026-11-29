@@ -141,6 +141,11 @@ export interface HostSnapshot {
 	/** PI_LOOPS_VERSION of the host. */
 	version?: string;
 	/**
+	 * A newer copy is installed and has not taken over yet (src/handover.ts `handoverStatus`): it
+	 * waits for what is in flight, or, with `failed`, it was started and did not take over, for `why`.
+	 */
+	handover?: { line: string; failed?: true; why?: string };
+	/**
 	 * The conversations a window holds right now, from the leases: where their plain jobs and results
 	 * go. `page` when the holder is a conversation open in the browser page: its tabs, and how long
 	 * since one of them asked for anything.
@@ -274,12 +279,15 @@ export function noticesToShow(notices: Notice[], seen: { pid: number; seq: numbe
  * new code. `ring` is the doorbell: a producer wrote a row for a conversation it does not hold
  * (`request:<session>`), or gave a conversation back (`lease:<session>`), and the host delivers
  * without waiting for its tick. It is answered before the delivery runs, and ignored when lost.
+ * `handover` comes from an installer that has finished (`pi-loops upgrade`): the process looks at
+ * its own copy on disk now and, when that is newer, starts it to take over (src/handover.ts).
  */
 export type HostRequest =
 	| { op: "status" }
 	| { op: "abort"; runId?: string; traceId?: string }
 	| { op: "stop"; reason?: StopReason }
 	| { op: "upgrade" }
+	| { op: "handover" }
 	| { op: "run"; jobId: string; requestedBy?: RunRequester }
 	| { op: "ring"; note: string }
 	| PageOpenRequest
@@ -305,13 +313,20 @@ export const COPY_KEY_MS = 10 * 60_000;
 export type StopReason = "stop" | "restart" | "upgrade";
 
 /**
+ * What `handover` answers. `go`: the copy on disk is newer and was started to take over. `none`: it
+ * is not newer, or this process is leaving already. `under way`: a copy started earlier has not
+ * taken over or failed yet.
+ */
+export type HandoverAnswer = "go" | "none" | "under way";
+
+/**
  * What a second stop or upgrade is told while the first one is still leaving: it is not started
  * again. A plain stop that arrives while a restart or an upgrade waits ends that wait instead.
  */
 export const ALREADY_LEAVING = "already leaving";
 
 export type HostResponse =
-	| { ok: true; note?: typeof ALREADY_LEAVING; snapshot?: HostSnapshot; aborted?: boolean; stopping?: "run" | "row"; ran?: true | string; url?: string; sessionId?: string; openKey?: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[]; code?: string; addresses?: string[] }
+	| { ok: true; note?: typeof ALREADY_LEAVING; handover?: HandoverAnswer; snapshot?: HostSnapshot; aborted?: boolean; stopping?: "run" | "row"; ran?: true | string; url?: string; sessionId?: string; openKey?: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[]; code?: string; addresses?: string[] }
 	| { ok: false; error: string };
 /** What the page answers to `page-open`: everything but `ok`, or why not. */
 export type PageOpened = { url: string; sessionId: string; openKey: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[] } | { error: string };
@@ -430,6 +445,8 @@ export interface HostChannelHandlers {
 	 * restart or an upgrade. Every stop or upgrade after the first is answered `ALREADY_LEAVING`.
 	 */
 	stop: (reason: StopReason) => void;
+	/** Look at this process's own copy on disk now, as an installer that has finished asks. Without it, `handover` is an unknown op, as it is to a pi-loops that has no such op. */
+	handover?: () => HandoverAnswer;
 	/** `requestedBy` is the conversation a person asked from; absent from an older window, and then the run is as before. */
 	run: (jobId: string, requestedBy?: RunRequester) => Promise<true | string>;
 	/** Deliver what is queued for the session, now; returns at once. */
@@ -554,6 +571,7 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 					setTimeout(() => handlers.stop(reason), 50).unref?.();
 					return first ? { ok: true } : { ok: true, note: ALREADY_LEAVING };
 				}
+				if (req.op === "handover" && handlers.handover) return { ok: true, handover: handlers.handover() };
 				return { ok: false, error: `unknown op ${JSON.stringify((req as any).op)}` };
 			};
 			answer()
@@ -679,6 +697,7 @@ export function renderHostSnapshot(s: HostSnapshot, now = Date.now()): string[] 
 	const lines = [
 		`  pid ${line(s.pid)} on ${line(s.host)}, started ${localTime(s.startedAt)}${s.model ? `, model ${line(s.model)}` : ""}`,
 		`  ${s.version ? `pi-loops ${line(s.version)} · ` : ""}${line(s.jobs?.enabled)}/${line(s.jobs?.total)} loops, ${line(s.rules?.enabled)}/${line(s.rules?.total)} rules enabled · inbox: ${line(s.inboxNew)} new`,
+		...(s.handover ? [`  ${s.handover.failed ? "! " : ""}${line(s.handover.line)}`] : []),
 		...(s.startedBy ? [`  started by ${line(s.startedBy)}`] : []),
 	];
 	for (const h of s.sessions ?? []) {
