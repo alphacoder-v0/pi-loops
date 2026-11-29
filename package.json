@@ -48,15 +48,16 @@
     "publishedToNpm": true
   },
   "scripts": {
-    "ci": "npm run typecheck && npm run lint && npm run check:scripts && npm run check:docs && npm test && npm run check:downstream && npm run check:contract",
+    "ci": "npm run typecheck && npm run lint && npm run check:scripts && npm run check:docs && npm test && npm run test:slow && npm run check:downstream && npm run check:contract",
     "typecheck": "node scripts/typecheck.mjs",
     "lint": "node scripts/lint.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "check:downstream": "sh test/downstream/run.sh",
     "check:contract": "sh test/contract/run.sh",
-    "journey": "node test/journey/run.mjs",
-    "test": "PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/*.test.ts",
-    "check:scripts": "node --check src/web.mjs && node --check src/web/page.js && node --check src/cli-entry.mjs && node --check src/host-entry.mjs && node --check src/ts-entry.mjs && node --check src/pi-resolver.mjs && node --check src/register-pi.mjs && node --check examples/mcp-notify-server.mjs && node --check test/journey/terminal.mjs && for f in test/journey/boot.mjs test/journey/run.mjs test/journey/journeys/*.mjs; do node --check \"$f\" || exit 1; done"
+    "journey": "node test/journey/lanes.mjs",
+    "test": "PI_LOOPS_HOST=off node scripts/test.mjs test/*.test.ts",
+    "test:slow": "PI_LOOPS_HOST=off node scripts/test.mjs test/slow/*.test.ts",
+    "check:scripts": "node --check src/web.mjs && node --check src/web/page.js && node --check src/cli-entry.mjs && node --check src/host-entry.mjs && node --check src/ts-entry.mjs && node --check src/pi-resolver.mjs && node --check src/register-pi.mjs && node --check examples/mcp-notify-server.mjs && node --check test/journey/terminal.mjs && for f in test/journey/boot.mjs test/journey/run.mjs test/journey/lanes.mjs test/journey/journeys/*.mjs; do node --check \"$f\" || exit 1; done"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

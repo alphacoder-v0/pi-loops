@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -17,8 +18,11 @@ const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n")
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
-	// A loop's run is the claim on the row of its lane (src/requests.ts: one row per line).
-	const marker = (id) => { const run = jsonl(path.join(loops, "requests", `@${id}.jsonl`)).find((r) => r.run)?.run; return run ? { runId: run.id, startedAt: run.started_at } : undefined; };
+	// What runs is what `pi-loops status` says runs: `running <loop> (<the start of the run's id>) since …`, by loop.
+	const running = () => {
+		const said = spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["status"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 20000 }).stdout ?? "";
+		return Object.fromEntries([...said.matchAll(/^  running (\S+) \((run-[0-9a-f]+)\) since /gm)].map((m) => [m[1], m[2]]));
+	};
 	const runs = (id) => jsonl(path.join(loops, "runs.jsonl")).filter((r) => r.jobId === id);
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
 	const row = (id) => `#auto [data-loopx="${id}"]`;
@@ -30,7 +34,7 @@ export async function run(ctx) {
 	};
 
 	// 1. Both loops are running in the background, each held by its sleep.
-	const running = await ctx.waitFor("the loop's running marker", () => ({ ok: !!marker(LOOP)?.runId && !!marker(SPARE)?.runId, last: [marker(LOOP), marker(SPARE)], value: marker(LOOP) }), 90000);
+	const run = await ctx.waitFor("both loops running", () => { const now = running(); return { ok: !!now["pr-watch"] && !!now.nightly, last: now, value: now["pr-watch"] }; }, 90000);
 	ctx.browser("set", "viewport", "1280", "800");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	await ctx.waitFor("Stop this run on the loop's row", () => page(`!!document.querySelector(${JSON.stringify(`${row(LOOP)} button[data-act=stop]`)})`), 30000);
@@ -42,7 +46,8 @@ export async function run(ctx) {
 	if (!asked.includes("The next run happens on schedule.")) throw new Error(`the confirm does not say when it runs next: ${asked}`);
 	ctx.browser("click", `${row(LOOP)} button[data-act=stop-cancel]`);
 	await new Promise((resolve) => setTimeout(resolve, 3000));
-	if (marker(LOOP)?.runId !== running.runId) throw new Error(`Keep running stopped the run: ${JSON.stringify(marker(LOOP))}`);
+	const kept = running()["pr-watch"];
+	if (kept !== run) throw new Error(`Keep running stopped the run: status says ${kept ?? "no run of pr-watch"}, not ${run}`);
 	if (runs(LOOP).length) throw new Error(`a record after Keep running: ${JSON.stringify(runs(LOOP))}`);
 	shot("stop-cancel.png");
 
@@ -51,28 +56,25 @@ export async function run(ctx) {
 	await ctx.waitFor("the confirm again", () => page(`!!document.querySelector(${JSON.stringify(`${row(LOOP)} button[data-act=stop-confirm]`)})`), 10000);
 	const clicked = Date.now();
 	ctx.browser("click", `${row(LOOP)} button[data-act=stop-confirm]`);
-	const record = await ctx.waitFor("the stopped run's record", () => { const r = runs(LOOP).find((x) => x.runId === running.runId); return { ok: !!r, last: runs(LOOP), value: r }; }, 10000);
+	const record = await ctx.waitFor("the stopped run's record", () => { const r = runs(LOOP).find((x) => x.runId.startsWith(run)); return { ok: !!r, last: runs(LOOP), value: r }; }, 10000);
 	const tookMs = Date.now() - clicked;
 	if (tookMs > 5000) throw new Error(`the run took ${tookMs}ms to end`);
 	if (record.stoppedBy !== "person" || record.aborted !== true || record.error !== "stopped by a person") throw new Error(`the record does not say a person stopped it: ${JSON.stringify(record)}`);
-	await ctx.waitFor("the marker gone", () => ({ ok: !marker(LOOP), last: marker(LOOP) }), 10000);
+	await ctx.waitFor("status lists no run of the loop", () => { const now = running(); return { ok: !now["pr-watch"], last: now }; }, 10000);
 	await ctx.waitFor("the row says so", () => { const t = rowText(LOOP); return { ok: t.includes("Stopped by you."), last: t }; }, 15000);
 	shot("stop.png");
 
-	// 4. Two ticks later nothing has run it again: the slot was spent, and the next run is on schedule.
-	await new Promise((resolve) => setTimeout(resolve, 65000));
-	if (marker(LOOP) || runs(LOOP).length !== 1) throw new Error(`the stopped loop ran again: ${JSON.stringify({ marker: marker(LOOP), runs: runs(LOOP) })}`);
-	const after = (() => { try { return JSON.parse(fs.readFileSync(path.join(loops, "clock.json"), "utf8")).jobs[LOOP]; } catch { return undefined; /* being rewritten */ } })();
-	if (!after?.fired || (after.runs ?? 0) !== 0) throw new Error(`the slot was handed back or counted: ${JSON.stringify(after)}`);
+	// That the slot is spent, and that no tick after the stop runs it again, is a scene with the clock
+	// as a parameter: [stop-spends-slot] in test/clock-scenes.test.ts.
 	const evidence = path.join(ctx.dir, "stop.txt");
-	fs.writeFileSync(evidence, `clicked -> record ${tookMs}ms\nrecord ${JSON.stringify(record)}\nrows after two ticks ${runs(LOOP).length}\njob ${JSON.stringify(after)}\n`);
+	fs.writeFileSync(evidence, `clicked -> record ${tookMs}ms\nrecord ${JSON.stringify(record)}\n`);
 	ctx.addEvidence(evidence);
 
-	// 5. A phone: the other loop's confirm fits, nothing scrolls sideways, buttons are at least 32 px tall.
+	// 4. A phone: the other loop's confirm fits, nothing scrolls sideways, buttons are at least 32 px tall.
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("click", "#tabLoops");
 	await ctx.waitFor("the Loops pane", () => page(`document.body.dataset.pane === "loops"`), 10000);
-	if (!marker(SPARE)) throw new Error("the second loop is no longer running");
+	if (!running().nightly) throw new Error("the second loop is no longer running");
 	ctx.browser("click", `${row(SPARE)} button[data-act=stop]`);
 	await ctx.waitFor("the confirm on a phone", () => page(`!!document.querySelector(${JSON.stringify(`${row(SPARE)} button[data-act=stop-confirm]`)})`), 10000);
 	const sizes = page(`({ page: document.documentElement.scrollWidth, buttons: [...document.querySelectorAll(${JSON.stringify(`${row(SPARE)} button`)})].map((b) => { const r = b.getBoundingClientRect(); return { h: r.height, right: r.right }; }) })`);

@@ -75,7 +75,33 @@ jobs:
           # The loops directory is machine-global; a test that forgets to isolate itself would
           # otherwise write into the runner's real one.
           PI_LOOPS_DIR: ${{ runner.temp }}/pi-loops-ci
+          # The time budget of test/budget.json is this machine's; a hosted runner has another
+          # speed, so here the times are printed and only a failed test fails the step.
+          TEST_BUDGET: report
         run: npm test
+
+      # The tests that start pi-loops itself or boot a real pi (test/slow/), with the same cleared
+      # credentials, loops directory and budget mode as the step above.
+      - name: test:slow
+        env:
+          ANTHROPIC_API_KEY: ""
+          OPENAI_API_KEY: ""
+          OPENROUTER_API_KEY: ""
+          GROQ_API_KEY: ""
+          MISTRAL_API_KEY: ""
+          GEMINI_API_KEY: ""
+          GOOGLE_API_KEY: ""
+          XAI_API_KEY: ""
+          DEEPSEEK_API_KEY: ""
+          CEREBRAS_API_KEY: ""
+          ZAI_API_KEY: ""
+          AZURE_OPENAI_API_KEY: ""
+          AWS_BEARER_TOKEN_BEDROCK: ""
+          GOOGLE_VERTEX_ACCESS_TOKEN: ""
+          CODEX_AUTH_TOKEN: ""
+          PI_LOOPS_DIR: ${{ runner.temp }}/pi-loops-ci
+          TEST_BUDGET: report
+        run: npm run test:slow
 
       # docs/downstream.md, held to its word from the outside: sh and jq driving `pi-loops` as a
       # command, a loop run in the headless host against a loopback stand-in for the model. Both

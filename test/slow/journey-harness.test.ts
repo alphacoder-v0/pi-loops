@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { tmp } from "./tmp.ts";
-import { boot, copyHeadProduct } from "./journey/boot.mjs";
+import { tmp } from "../tmp.ts";
+import { boot, copyHeadProduct } from "../journey/boot.mjs";
 
 const get = async (url: string) => fetch(url, { redirect: "manual" });
 

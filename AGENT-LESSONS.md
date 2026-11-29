@@ -16,9 +16,11 @@ is there.
 1. **CI passed on every job at the head commit.** Linux and macOS both. A cancelled or failed job
    is not a pass. PRs #13 and #128 merged with macOS failed or cancelled.
 2. **You ran the checks yourself.** `npm run ci`, then the journeys
-   (`npm run journey -- all`) when the change touches a surface a person uses. A worker's report
+   (`npm run journey -- all`) when the change touches a path that AGENTS.md lists under "When each
+   check runs", and before a release. For a feature, the mutation pass ran once before review,
+   and later only for the mutants whose source file or killing test changed. A worker's report
    or a PR body that says "tests pass" is not evidence.
-3. **Run `npm test` with `PI_LOOPS_HOST=off`, but not `check:downstream` or `check:contract`.**
+3. **Run `npm test` and `npm run test:slow` with `PI_LOOPS_HOST=off`, but not `check:downstream` or `check:contract`.**
    Those two start pi-loops in the background, so `PI_LOOPS_HOST=off` around the whole of
    `npm run ci` makes them fail for a reason that is not the change.
 4. **Do not edit the tree while a check runs on it.** A check that read a changed tree proves
@@ -94,8 +96,9 @@ is there.
   access names the one case it grants (`source === "user"`), so an unknown case is refused.
 - **A mutation whose find text no longer exists is a failed gate, not a waiver.** Incident: at the
   0.24.3 release (#284), most earlier mutation sets were invalid because the code had moved, and
-  they were waived in bulk. No mutation tool is tracked yet; when one is,
-  it exits non-zero on an invalid mutation unless a reviewed waiver names it.
+  they were waived in bulk. `scripts/mutate.mjs` exits non-zero on an invalid mutation, in a run
+  and with `--check`; it is the acceptance of a feature, not a CI step. The only waiver is a
+  reviewed diff that fixes the mutant or takes it out of its list in `test/mutants/`.
 - **A gate that decides a merge lives in the repository.** Incident: the 0.24.3 gates
   (`loop-diff`, `mutate`, `accept`, `verify`) were under `.docs/`, which git ignores, so no other
   machine or contributor could run them. Rule: a PR may cite as proof only tools that `git ls-files`
