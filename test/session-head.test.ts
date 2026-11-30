@@ -126,7 +126,10 @@ test("[head-no-wait] a FIFO named like a transcript is no conversation, and read
 	const dir = tmp("pi-loops-fifo-");
 	const fifo = path.join(dir, "2026-01-01T00-00-00-000Z_x.jsonl");
 	if (spawnSync("mkfifo", [fifo]).status !== 0) return; // no mkfifo here: nothing to hold
-	const started = Date.now();
-	assert.equal(readSessionHead(fifo), undefined);
-	assert.ok(Date.now() - started < 2000, "it did not wait");
+	// In a child with a deadline: an open that waits blocks its whole process, so a test of it in this
+	// one would hang the run instead of failing.
+	const read = `import { readSessionHead } from "./src/session-head.ts"; console.log(JSON.stringify(readSessionHead(${JSON.stringify(fifo)}) ?? null));`;
+	const child = spawnSync(process.execPath, ["--import", "./src/register-pi.mjs", "--input-type=module", "-e", read], { cwd: process.cwd(), encoding: "utf8", timeout: 10_000 });
+	assert.equal(child.signal, null, "it did not wait for a writer");
+	assert.equal(child.stdout.trim(), "null");
 });

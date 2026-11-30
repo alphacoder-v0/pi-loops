@@ -27,8 +27,9 @@ const HEAD_BYTES = 64 * 1024;
 
 export function readSessionHead(file: string, bytes: number = HEAD_BYTES): SessionHead | undefined {
 	try {
-		// Never waits: a FIFO named `*.jsonl` would hold a plain open until something writes to it. A
-		// link is followed, as pi follows it for `--session`; what it leads to must be a regular file.
+		// Never waits: a FIFO named `*.jsonl` would hold a plain open until something writes to it (opened
+		// without waiting, a FIFO's read at an offset then fails). A link is followed, as pi follows it
+		// for `--session`; what it leads to is read only when it is a regular file, not a device.
 		const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
 		try {
 			if (!fs.fstatSync(fd).isFile()) return undefined;
