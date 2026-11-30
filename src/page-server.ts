@@ -1132,7 +1132,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				return "-"; // not written yet
 			}
 		};
-		const key = `${st(jobStore.runsFile)}|${st(path.join(LOOPS_DIR, "inbox.jsonl"))}`;
+		const key = `${st(jobStore.runsFile)}|${st(inbox.file)}`;
 		if (signalCache?.stamp !== key) {
 			let runs: RunRecordLike[] = [];
 			let entries: InboxEntry[] = [];
@@ -1864,8 +1864,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (sessionAsked && !cwd) return { status: 200, body: { cwd: null, items: [], more: 0, failed: 0, attention: machineWide(attentionNow(undefined)) } };
 		const ruleList = rulesHere();
 		const activity = activityFrom({
-			runs: tailRecords(path.join(LOOPS_DIR, "runs.jsonl")),
-			audit: tailRecords(path.join(LOOPS_DIR, "triggers-audit.jsonl")),
+			runs: tailRecords(jobStore.runsFile),
+			audit: tailRecords(audit.auditFile),
 			findings,
 			jobs: new Map(jobList.map((j) => [String(j.id), j])),
 			rules: new Map(ruleList.map((r) => [String(r.id), { condition: String(r.condition ?? ""), createdBy: r.createdBy }])),
@@ -3103,7 +3103,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * background, so their results no longer reach this session, where the "last check" line came from.
 	 */
 	function lastCheckIn(cwd: string) {
-		for (const r of tailRecords(path.join(LOOPS_DIR, "triggers-audit.jsonl"), 64 * 1024).reverse()) {
+		for (const r of tailRecords(audit.auditFile, 64 * 1024).reverse()) {
 			if (r.type === "trigger_result" && r.sourceLabel === "local:dynamic" && r.state !== "running" && typeof r.cwd === "string" && sameProject(r.cwd, cwd)) return { state: String(r.state), at: r.ts ?? r.at };
 		}
 		return undefined;

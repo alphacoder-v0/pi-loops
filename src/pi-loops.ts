@@ -764,7 +764,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * up to 30 s later on the next tick. In 0.22 the run happened in this window and redrew it at once.
 	 * The tick still redraws as well, because fs.watch can miss events.
 	 */
-	const STORE_FILES = new Set(["runs.jsonl", "inbox.jsonl", "jobs.json"]);
+	const STORE_FILES = new Set([stores.jobs.runsFile, stores.inbox.file, stores.jobs.jobsFile].map((file) => path.basename(file)));
 	let storeWatchTimer: ReturnType<typeof setTimeout> | undefined;
 	function watchStore(): void {
 		if (storeWatch || !lastCtx?.hasUI) return;

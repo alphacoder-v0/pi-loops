@@ -14,6 +14,9 @@ import { withFileLock, writeFileAtomic } from "./lock.ts";
 import { capRedacted, previewRedacted } from "./redact.ts";
 import { type CommandGate, type PathGate, type Precheck, pathOnlyCondition, precheckOf } from "./gate.ts";
 
+/** The rules, and the lock every writer of them holds (the conversion of 0.24.2's rules too). */
+export const RULES_FILE = "triggers.json";
+export const RULES_LOCK = "triggers.lock";
 export const SUMMARY_CAP_CHARS = 4096;
 /** Past this the audit is halved (docs/configuration.md). */
 export const AUDIT_ROTATE_BYTES = 2_000_000;
@@ -279,9 +282,9 @@ export class TriggerStore {
 
 	constructor(dir: string) {
 		this.dir = dir;
-		this.rulesFile = path.join(dir, "triggers.json");
+		this.rulesFile = path.join(dir, RULES_FILE);
 		this.auditFile = path.join(dir, "triggers-audit.jsonl");
-		this.lockPath = path.join(dir, "triggers.lock");
+		this.lockPath = path.join(dir, RULES_LOCK);
 	}
 
 	load(): DynamicTriggerRule[] {

@@ -269,6 +269,9 @@ export function newId(prefix: string): string {
  * definitions only, with `disabled`: a job's cursor is in `clock.json`, its runs in `runs.jsonl` and
  * its going run on its row (src/convert-v2.ts converts a version 2 file at the start).
  */
+/** The job definitions, and the lock every writer of them holds (the conversion of version 2 too). */
+export const JOBS_FILE = "jobs.json";
+export const JOBS_LOCK = "jobs.lock";
 export const JOBS_FILE_VERSION = 3;
 
 /** A write that meets a `version: 2` file after the start: someone put `jobs.json.v2.bak` back while pi-loops ran. */
@@ -306,11 +309,11 @@ export class JobStore {
 
 	constructor(dir: string) {
 		this.dir = dir;
-		this.jobsFile = path.join(dir, "jobs.json");
+		this.jobsFile = path.join(dir, JOBS_FILE);
 		this.stateDir = path.join(dir, "state");
 		this.runsFile = path.join(dir, "runs.jsonl");
 		this.sessionsDir = path.join(dir, "sessions");
-		this.lockPath = path.join(dir, "jobs.lock");
+		this.lockPath = path.join(dir, JOBS_LOCK);
 		this.runsLockPath = path.join(dir, "runs.lock");
 	}
 

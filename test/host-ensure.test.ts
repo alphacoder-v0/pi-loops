@@ -81,6 +81,8 @@ test("recordSpawn grows backoff, clears on up, skips evictions and keeps twenty 
 	assert.equal(Date.parse(log.notBefore!) - 2_000_000, 300_000);
 	log = recordSpawn(dir, { kind: "outcome", by: 3, outcome: "died" }, 3_000_000);
 	assert.equal(Date.parse(log.notBefore!) - 3_000_000, 1_800_000);
+	log = recordSpawn(dir, { kind: "outcome", by: 31, outcome: "died" }, 3_500_000);
+	assert.equal(Date.parse(log.notBefore!) - 3_500_000, 1_800_000, "a fourth failure waits the third step again, not the table's next");
 	log = recordSpawn(dir, { kind: "outcome", by: 4, outcome: "evicted" }, 4_000_000);
 	assert.equal(Date.parse(log.notBefore!) - 4_000_000, 1_800_000);
 	log = recordSpawn(dir, { kind: "outcome", by: 5, outcome: "up" }, 5_000_000);
