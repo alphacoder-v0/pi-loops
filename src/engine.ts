@@ -12,7 +12,7 @@
  * waits out a backoff and blocks nothing behind it; at three failures it is a dead letter: an inbox
  * finding first, then an audit line, then the removal, so a crash in between loses no row.
  */
-import { createHash } from "node:crypto";
+import { hashId, hex32, newId } from "./id.ts";
 import * as fs from "node:fs";
 import { isAnswerRow } from "./ask.ts";
 import { findingId } from "./protocol.ts";
@@ -30,7 +30,7 @@ import { backoffFor, DEAD_AFTER_ATTEMPTS } from "./backoff.ts";
 export { DEAD_AFTER_ATTEMPTS } from "./backoff.ts";
 import { stamp } from "./schedule.ts";
 import { INTERRUPTED, type RunEnd, type SettleCounts, type Settlement, runEnd, settle } from "./settle.ts";
-import { type JobStore, type LoopJob, type RunRecord, newId } from "./store.ts";
+import { type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { type TriggerStore, checkDecidedFinding } from "./triggers.ts";
 
 /** How much of a dead row's text the finding carries. */
@@ -67,7 +67,7 @@ export function ruleResultRow(sessionId: string, content: string, trigger: { tra
  * stamps) writes the same id, and `appendIfAbsent` makes the second a no-op.
  */
 export function plainRunId(jobId: string, slot: string): string {
-	return `run-${createHash("sha256").update(`${jobId}|${slot}`).digest("hex").slice(0, 32)}`;
+	return hashId("run", `${jobId}|${slot}`);
 }
 
 /** The collapse key a plain job's rows share: while one is queued, a later slot is spent without a new row. */
@@ -157,7 +157,7 @@ export function pushRunRow(prompt: string, trigger: { traceId: string; idempoten
  * condition from taking its predecessor's continuation, and its mark, for its own.
  */
 export function goalRunId(goal: { condition: string; iterations: number; updatedAt: string }): string {
-	return `goal-${createHash("sha256").update(`${goal.condition}|${goal.iterations}|${goal.updatedAt}`).digest("hex").slice(0, 32)}`;
+	return hashId("goal", `${goal.condition}|${goal.iterations}|${goal.updatedAt}`);
 }
 
 /** A `/goal` continuation as the row its session runs as a turn: attended, the person's own goal (design O3), in the evaluator's words. */
@@ -217,7 +217,7 @@ export function personRow(id: string, text: string, images: ImageContent[] | und
  */
 export function requestFingerprint(row: Row): string {
 	const images = row.payload?.images?.map((image) => [image.mimeType, image.sha256]) ?? null;
-	return createHash("sha256").update(JSON.stringify([row.kind, row.source, row.wake ?? null, row.payload?.text ?? "", images, row.payload?.tools ?? null, row.payload?.builtin_tools ?? null])).digest("hex").slice(0, 32);
+	return hex32(JSON.stringify([row.kind, row.source, row.wake ?? null, row.payload?.text ?? "", images, row.payload?.tools ?? null, row.payload?.builtin_tools ?? null]));
 }
 
 /**

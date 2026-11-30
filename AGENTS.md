@@ -135,6 +135,7 @@ src/pi-resolver.mjs         where that hook looks for them; src/pi-resolver.d.mt
 storage
 src/lane.ts                 a lane's id and its one grammar: a conversation's session id, `@cron-…` for a loop, `@check-…` for a project's checks; the file name it gives
 src/store.ts                jobs.json (version 3: definitions only; version 2's shape, `V2Job` and `fromV2`, which the conversion and an archive's import read through), state/, runs.jsonl, sessions/
+src/id.ts                   the two id shapes of CONTRACT.md 2.2: newId (random) and hashId (from a seed), and isId
 src/inbox.ts                inbox.jsonl
 src/events.ts               events.jsonl: what arrived from outside (an MCP push, a gate's reading), stored as received before anything reads it; rotated by rename to events.1.jsonl
 src/archive.ts              .pisession export/import

@@ -13,7 +13,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { JobClock } from "./clock.ts";
-import { randomBytes } from "node:crypto";
 import { withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { parseLane } from "./lane.ts";
 import { headerId } from "./session-head.ts";
@@ -254,11 +253,6 @@ export function sessionExists(sessionsRoot: string, sessionId: string): boolean 
 		}
 	}
 	return false;
-}
-
-/** `<prefix>-<uuid simple>` (32 hex). Prefixes, names and ordinals still resolve (`resolveJobRef`). */
-export function newId(prefix: string): string {
-	return `${prefix}-${randomBytes(16).toString("hex")}`;
 }
 
 /**

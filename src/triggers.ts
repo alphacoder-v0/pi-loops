@@ -8,7 +8,8 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { newId } from "./id.ts";
 import { stamp } from "./schedule.ts";
 import { withFileLock, writeFileAtomic } from "./lock.ts";
 import { capRedacted, previewRedacted } from "./redact.ts";
@@ -78,7 +79,7 @@ export function newTraceId(): string {
 }
 
 export function newRuleId(): string {
-	return `dyn-${randomBytes(16).toString("hex")}`;
+	return newId("dyn");
 }
 
 /* -------------------------------------------------------------- parsing */

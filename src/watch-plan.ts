@@ -5,7 +5,7 @@
  * question from the record (`planOf`), and `answerProposal` is the one way an answer lands: P2 sets
  * it up, P3 removes it, each only while it is still proposed.
  */
-import { createHash } from "node:crypto";
+import { hashId } from "./id.ts";
 import { dangerousCommandReason } from "./danger.ts";
 import { gateShown } from "./gate.ts";
 import { plainLine, previewRedacted, redact } from "./redact.ts";
@@ -283,7 +283,7 @@ export function proposalPatch(p: Proposal, choice: SetChoice, now: number): void
 
 /** The receipt's id: one per proposal, so a second writer finds it there (`appendIfAbsent`). */
 export function receiptRowId(id: string): `rcp-${string}` {
-	return `rcp-${createHash("sha256").update(`proposal | ${id}`).digest("hex").slice(0, 32)}`;
+	return hashId("rcp", `proposal | ${id}`);
 }
 
 /** What the model reads at its next turn in the conversation the watch was proposed in. */

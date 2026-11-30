@@ -13,7 +13,7 @@ import type { LaneId } from "./lane.ts";
 import { type LockOptions, withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { INBOX_TEXT_MAX_CHARS, type FindingKind, capChars } from "./protocol.ts";
 import { redact, screenText } from "./redact.ts";
-import { newId } from "./store.ts";
+import { isId, newId } from "./id.ts";
 import { stamp } from "./schedule.ts";
 import { laneTranscripts } from "./session-head.ts";
 
@@ -146,9 +146,6 @@ type Line =
 type FindingLine = Extract<Line, { stored: InboxEntry }>;
 const isFindingLine = (line: Line): line is FindingLine => line.stored !== undefined;
 
-/** The shape of every finding's id, `newId("inb")`'s and `findingId`'s alike. */
-const FINDING_ID = /^inb-[0-9a-f]{32}$/;
-
 export class Inbox {
 	readonly file: string;
 	private readonly lockPath: string;
@@ -215,7 +212,7 @@ export class Inbox {
 	 * of the file is not there to find: a repeat that late files again.
 	 */
 	async fileOnce(entry: NewFinding, id: string): Promise<InboxEntry> {
-		if (!FINDING_ID.test(id)) throw new Error(`not a finding id: ${JSON.stringify(id)}`);
+		if (!isId("inb", id)) throw new Error(`not a finding id: ${JSON.stringify(id)}`);
 		return this.section((tx) => tx.fileOnce(entry, id));
 	}
 
@@ -271,7 +268,7 @@ export class Inbox {
 				return screenFinding(targets[0].stored);
 			},
 			fileOnce: (entry, id) => {
-				if (!FINDING_ID.test(id)) throw new Error(`not a finding id: ${JSON.stringify(id)}`);
+				if (!isId("inb", id)) throw new Error(`not a finding id: ${JSON.stringify(id)}`);
 				const there = find(id);
 				if (there) return screenFinding(there);
 				const stored = this.build(entry, id);
@@ -447,7 +444,7 @@ export class Inbox {
 function readFinding(raw: any): InboxEntry | undefined {
 	// The id is the only handle a surface prints and a button sends: a line without one of the shape
 	// pi-loops gives (`inb-` and 32 hex) is no finding, and is kept as it is, like a torn line.
-	if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !FINDING_ID.test(raw.id)) return undefined;
+	if (!raw || typeof raw !== "object" || typeof raw.id !== "string" || !isId("inb", raw.id)) return undefined;
 	// A line anything may have written: a field of the wrong type reads as missing, so every reader
 	// of a finding can call a string method on a string field.
 	const str = (...keys: string[]): string | undefined => {
@@ -478,7 +475,7 @@ function readFinding(raw: any): InboxEntry | undefined {
 		...(typeof raw.lane === "string" ? { lane: raw.lane } : {}),
 		...readAskFields(raw),
 		// A root names a finding: anything else names nothing a surface could draw it under.
-		...(typeof raw.re === "string" && FINDING_ID.test(raw.re) ? { re: raw.re } : {}),
+		...(typeof raw.re === "string" && isId("inb", raw.re) ? { re: raw.re } : {}),
 	};
 }
 

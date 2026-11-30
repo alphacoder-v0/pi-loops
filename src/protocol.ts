@@ -3,7 +3,7 @@
  * docs/loops.md: the sub-agent ends its reply with <loop-state>…</loop-state>
  * and zero or more <inbox>…</inbox> tags. Extraction never fails a run.
  */
-import { createHash } from "node:crypto";
+import { hashId } from "./id.ts";
 import * as path from "node:path";
 import { formatDuration } from "./schedule.ts";
 
@@ -299,5 +299,5 @@ export function parseRunOutput(text: string): ParsedRunOutput {
  * the shape of every other finding id. Pure.
  */
 export function findingId(seed: string): string {
-	return `inb-${createHash("sha256").update(seed).digest("hex").slice(0, 32)}`;
+	return hashId("inb", seed);
 }

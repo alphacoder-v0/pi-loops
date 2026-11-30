@@ -9,7 +9,7 @@
  * it; a failed append or a crash skips one):
  * the order of the events stored here, which neither a rotation's copy nor a wall clock changes.
  */
-import { randomBytes } from "node:crypto";
+import { newId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
@@ -60,7 +60,7 @@ export class EventLog {
 			const seq = this.lastSeq() + 1;
 			writeFileAtomic(this.counter, `${seq}\n`);
 			const event: RawEvent = {
-				id: `evt-${randomBytes(16).toString("hex")}`,
+				id: newId("evt"),
 				received_at: stamp(),
 				seq,
 				source,
