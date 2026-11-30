@@ -32,7 +32,7 @@ import type { JobClock } from "./clock.ts";
 import { AUTOMATION_TOOLS, type GuardDeps, type GuardPolicy, type GuardSeat, type GuardSeed, GuardSeats, guardCall } from "./guard.ts";
 import type { Inbox } from "./inbox.ts";
 import { type Lane, parseLane } from "./lane.ts";
-import { type LeaseBinding, type ProcessProbe, systemProbe } from "./lease.ts";
+import { type LeaseBinding, type ProcessProbe, systemProbe, writerAlive } from "./lease.ts";
 import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { type RowMark, TURN_TYPE, type TurnDetails, markDetails, markFor, markOn, turnOn, withMark } from "./mark.ts";
@@ -82,11 +82,7 @@ export function triggeredTurnLine(ctx: Pick<ExtensionContext, "hasUI" | "ui"> | 
  */
 export function producerAlive(row: Pick<Row, "created_by" | "created_at">, probe: ProcessProbe = systemProbe): boolean {
 	const by = row.created_by;
-	if (by.left !== undefined || !probe.alive(by.pid)) return false;
-	const start = probe.startTime(by.pid);
-	if (by.procStart !== undefined && start !== undefined && start !== by.procStart) return false;
-	if ((by.procStart === undefined || start === undefined) && Date.parse(row.created_at) < probe.bootedAt() - 60_000) return false;
-	return true;
+	return by.left === undefined && writerAlive(by.pid, by.procStart, row.created_at, probe);
 }
 
 /**

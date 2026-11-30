@@ -1,10 +1,10 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import * as os from "node:os";
 import { loopLane, parseLane } from "./lane.ts";
-import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { answerStep } from "./ask.ts";
 import { Inbox, UNDER_INBOX_LOCK } from "./inbox.ts";
+import { writerAlive } from "./lease.ts";
 import { RequestStore } from "./requests.ts";
 import { TriggerStore } from "./triggers.ts";
 import { type JobClock, type RunClose, clockStore } from "./clock.ts";
@@ -153,7 +153,6 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 		const requests = new RequestStore(dir);
 		const store = new JobStore(dir);
 		const records = store.allRuns();
-		const booted = Date.now() - os.uptime() * 1000;
 		// Step 1: the cursors. The version 2 file is the truth until step 5 writes version 3, so an entry a partial attempt left is written again.
 		const entries: Record<string, JobClock> = {};
 		const owed: Array<{ job: V2Job; slot: string }> = [];
@@ -170,8 +169,7 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 				const record = records.find((r) => r.runId === marker.runId);
 				if (record) entry.runs = Math.max(entry.runs, record.ordinal ?? entry.runs + 1);
 				else {
-					const recycled = Number.isFinite(booted) && Date.parse(marker.startedAt) < booted - 60_000;
-					const alive = marker.pid === process.pid || (!recycled && pidAlive(marker.pid));
+					const alive = marker.pid === process.pid || writerAlive(marker.pid, undefined, marker.startedAt);
 					if (alive) log(`cron ${job.name ?? job.id}: an older pi-loops process still runs it; its record will come`);
 					else if (job.stateful) slot ??= lastDue ?? marker.startedAt;
 					else if (lane && !promptWritten(requests, lane, marker.runId)) slot ??= lastDue ?? marker.startedAt;

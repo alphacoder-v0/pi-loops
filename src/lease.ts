@@ -212,12 +212,22 @@ export function openWindowPids(leases: Pick<LeaseStore, "list">, probe: ProcessP
 	return pids;
 }
 
-export function holderAlive(h: Pick<LeaseHolder, "pid" | "procStart" | "acquiredAt">, probe: ProcessProbe = systemProbe): boolean {
-	if (!probe.alive(h.pid)) return false;
-	const start = probe.startTime(h.pid);
-	if (h.procStart !== undefined && start !== undefined && start !== h.procStart) return false;
-	if ((h.procStart === undefined || start === undefined) && Date.parse(h.acquiredAt) < probe.bootedAt() - 60_000) return false;
+/**
+ * Whether the process that wrote a record at `since`, and stamped its start time `procStart` when it
+ * could, still runs. A start time that differs is a reused pid. A start time that is unknown, then or
+ * now (a `ps` that failed), is not a different process: a record older than this boot then is a
+ * previous boot's, and every other one is taken as that process.
+ */
+export function writerAlive(pid: number, procStart: string | undefined, since: string, probe: ProcessProbe = systemProbe): boolean {
+	if (!probe.alive(pid)) return false;
+	const start = procStart === undefined ? undefined : probe.startTime(pid);
+	if (start !== undefined && start !== procStart) return false;
+	if (start === undefined && Date.parse(since) < probe.bootedAt() - 60_000) return false;
 	return true;
+}
+
+export function holderAlive(h: Pick<LeaseHolder, "pid" | "procStart" | "acquiredAt">, probe: ProcessProbe = systemProbe): boolean {
+	return writerAlive(h.pid, h.procStart, h.acquiredAt, probe);
 }
 
 export function sameHolder(a: Pick<LeaseHolder, "pid" | "instance">, b: Pick<LeaseHolder, "pid" | "instance">): boolean {
