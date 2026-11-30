@@ -29,7 +29,7 @@ import { piSessionFileName, readSessionHead, shortSessionId } from "./session-he
  * the loops for half an hour (src/host-control.ts CRASH_BUDGET). A page bug is logged here instead.
  */
 export function guard<A extends unknown[]>(log: (line: string) => void, name: string, fn: (...args: A) => unknown): (...args: A) => void {
-	const report = (err: any) => log(`pi-loops page: ${name}: ${err?.stack ?? err?.message ?? err}`);
+	const report = (err: any) => log(`pi-loops web: ${name}: ${err?.stack ?? err?.message ?? err}`);
 	return (...args: A) => {
 		try {
 			const out = fn(...args);
@@ -316,7 +316,7 @@ export class PageChild {
 
 		pi.on(
 			"error",
-			on("pi error", (err: Error) => this.log(`pi-loops page: pi ${this.pid}: ${err.message}`)),
+			on("pi error", (err: Error) => this.log(`pi-loops web: pi ${this.pid}: ${err.message}`)),
 		);
 		pi.on(
 			"exit",
@@ -1117,7 +1117,7 @@ export class ChildPool {
 		// there. `--session` on that path starts another conversation in it; without it, pi starts a
 		// new one in the project, in a file of its own, and the pool follows it there (`moved`).
 		const resumable = how.sessionFile !== undefined && fs.existsSync(how.sessionFile);
-		if (how.sessionFile && !resumable) this.opts.log(`pi-loops page: ${how.sessionId ? shortSessionId(how.sessionId) : "a conversation"} has no file yet (${how.sessionFile}); pi starts a new conversation in ${how.cwd}`);
+		if (how.sessionFile && !resumable) this.opts.log(`pi-loops web: ${how.sessionId ? shortSessionId(how.sessionId) : "a conversation"} has no file yet (${how.sessionFile}); pi starts a new conversation in ${how.cwd}`);
 		const argv = [...args, "--mode", "rpc", ...(resumable ? ["--session", how.sessionFile as string] : []), ...how.piArgs];
 		// A process group of its own (POSIX): a terminal's Ctrl-C goes to the whole foreground group,
 		// and pi in rpc mode has no SIGINT handler, so it died before anyone could ask it to quit. pi
@@ -1146,14 +1146,14 @@ export class ChildPool {
 			child
 				.identify()
 				.then(() => void this.follow(child))
-				.catch((err: any) => this.opts.log(`pi-loops page: asking pi ${child.pid} which session it is in: ${err?.message ?? err}`)),
+				.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} which session it is in: ${err?.message ?? err}`)),
 		);
 		// What the page offers from the first load: the models, the thinking levels, the commands it
 		// routes a slash on, and the snapshot pi-loops last wrote into this conversation.
 		child
 			.refreshCatalog()
 			.then(() => child.primeRuntime())
-			.catch((err: any) => this.opts.log(`pi-loops page: asking pi ${child.pid} what it offers: ${err?.message ?? err}`));
+			.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} what it offers: ${err?.message ?? err}`));
 		return child;
 	}
 
@@ -1247,12 +1247,12 @@ export class ChildPool {
 		try {
 			sessionFileName(to);
 		} catch {
-			this.opts.log(`pi-loops page: pi ${child.pid} says it is in session ${JSON.stringify(to)}, which is not a usable id; it stays at ${from}`);
+			this.opts.log(`pi-loops web: pi ${child.pid} says it is in session ${JSON.stringify(to)}, which is not a usable id; it stays at ${from}`);
 			return false;
 		}
 		const other = this.children.get(to);
 		if (other && other !== child) {
-			this.opts.log(`pi-loops page: pi ${child.pid} moved to ${to}, which pi ${other.pid} already has open; it stays at ${from}`);
+			this.opts.log(`pi-loops web: pi ${child.pid} moved to ${to}, which pi ${other.pid} already has open; it stays at ${from}`);
 			return false;
 		}
 		this.children.delete(from);
@@ -1301,7 +1301,7 @@ export class ChildPool {
 	async stop(sessionId: string, why: string): Promise<void> {
 		const child = this.children.get(this.keyFor(sessionId));
 		if (!child) return;
-		this.opts.log(`pi-loops page: stopping pi ${child.pid} of ${sessionId} (${why})`);
+		this.opts.log(`pi-loops web: stopping pi ${child.pid} of ${sessionId} (${why})`);
 		await this.terminate(child, 15_000);
 	}
 
@@ -1316,7 +1316,7 @@ export class ChildPool {
 		return new Promise((resolve) => {
 			const kill = setTimeout(
 				guard(this.opts.log, "stop", () => {
-					this.opts.log(`pi-loops page: pi ${child.pid} did not quit in ${graceMs / 1000}s; killing it`);
+					this.opts.log(`pi-loops web: pi ${child.pid} did not quit in ${graceMs / 1000}s; killing it`);
 					child.pi.kill("SIGKILL");
 				}),
 				graceMs,
@@ -1381,7 +1381,7 @@ export class ChildPool {
 				return Promise.resolve(); // removed while this looked
 			}
 			if (!rec) {
-				this.opts.log(`pi-loops page: ${name} is not a page record; removed`);
+				this.opts.log(`pi-loops web: ${name} is not a page record; removed`);
 				fs.rmSync(file, { force: true });
 				return Promise.resolve();
 			}
@@ -1407,7 +1407,7 @@ export class ChildPool {
 		});
 		return Promise.all(each).then(
 			() => undefined,
-			(err: any) => this.opts.log(`pi-loops page: stopping what an earlier pi-loops left: ${err?.message ?? err}`),
+			(err: any) => this.opts.log(`pi-loops web: stopping what an earlier pi-loops left: ${err?.message ?? err}`),
 		);
 	}
 
@@ -1417,10 +1417,10 @@ export class ChildPool {
 			try {
 				process.kill(rec.pid, sig);
 			} catch (err: any) {
-				if (err?.code !== "ESRCH") this.opts.log(`pi-loops page: ${sig} to pi ${rec.pid}: ${err?.message ?? err}`);
+				if (err?.code !== "ESRCH") this.opts.log(`pi-loops web: ${sig} to pi ${rec.pid}: ${err?.message ?? err}`);
 			}
 		};
-		this.opts.log(`pi-loops page: stopping pi ${rec.pid} of ${rec.sessionId}, left running by an earlier pi-loops`);
+		this.opts.log(`pi-loops web: stopping pi ${rec.pid} of ${rec.sessionId}, left running by an earlier pi-loops`);
 		signal("SIGTERM");
 		for (const deadline = Date.now() + 15_000; still() && Date.now() < deadline; ) await sleep(100);
 		if (still()) signal("SIGKILL");

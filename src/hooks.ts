@@ -29,7 +29,7 @@ export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const MAX_SUMMARY_CHARS = 2000;
-/** What a hook may put in the log per run: a log line's own cap (the 4000 characters docs/hooks.md promises), also the bound of stderr in the failure message. */
+/** What a hook may put in the log per run (the 4000 characters docs/hooks.md promises), the number a log line is cut at; also the bound of stderr in the failure message. */
 const MAX_OUTPUT_CHARS = MAX_LOG_LINE_CHARS;
 
 /**

@@ -12,7 +12,7 @@ test("[error-text] an Error's message, anything else thrown as String() makes it
 	assert.equal(errorText({ message: "not an Error" }), "[object Object]", "a plain object is not read as an Error");
 });
 
-test("[error-text] src/ has one copy of the rule: no inline `e instanceof Error ? e.message : String(e)`, no `(e as Error).message`", () => {
+test("[error-text] the `instanceof Error` form is written once: no inline `e instanceof Error ? e.message : String(e)`, no `(e as Error).message` (the `err?.message ?? err` form is another rule, not yet one)", () => {
 	const dir = path.join(process.cwd(), "src");
 	const found: string[] = [];
 	for (const f of fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && f !== "error-text.ts")) {

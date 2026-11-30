@@ -25,6 +25,8 @@ All notable changes to pi-loops are documented here. The format follows
 - With `[page] host = "::1"`, the page's address is `http://[::1]:<port>/`, where it listens.
 - pi-loops in the background builds its model list again when `models.json` changes.
 - A `/recipe` notice says what was thrown when it is not an `Error`, where it said `undefined`.
+- A project's checks no longer wait for the clock to pass a failure stamped ahead of it (after the
+  clock was set back) when fewer than three checks failed in a row, as a loop already did not.
 
 ## [0.24.7] - 2026-11-30
 
