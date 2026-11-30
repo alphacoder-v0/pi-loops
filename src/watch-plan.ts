@@ -84,11 +84,6 @@ export function actionDanger(action: string, home?: string): string | undefined 
 	return undefined;
 }
 
-/**
- * Every row of the card goes through `plainLine` (the gate's own through `gateShown`): a terminal
- * escape, a bidi override or a zero-width character in a condition, an action or a name would
- * otherwise repaint or hide the rows around it, the gate's among them.
- */
 /** The terminal line that would do the same, whole and redacted: one line, since that is how it would be typed. */
 const oneLine = (text: string) => redact(plainLine(text)).replace(/\s+/g, " ").trim();
 /** An action as the card shows it: redacted, each of its lines through `plainLine`; `askTitle` indents the lines after the first. */
@@ -96,7 +91,13 @@ const shownLines = (text: string) => redact(text.split("\n").map(plainLine).join
 /** A value as `/cron add` reads one quoted token (src/args.ts `tokenize`). */
 const quoted = (value: string) => `'${value.replace(/[\\']/g, (c) => `\\${c}`)}'`;
 
-/** What the card says, from the plan: the schedule in words and its next run, or the condition and how often the background looks. */
+/**
+ * Every row of the card goes through `plainLine` (the gate's own through `gateShown`): a terminal
+ * escape, a bidi override or a zero-width character in a condition, an action or a name would
+ * otherwise repaint or hide the rows around it, the gate's among them.
+ *
+ * What the card says, from the plan: the schedule in words and its next run, or the condition and how often the background looks.
+ */
 export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; home?: string }): WatchCard {
 	if (plan.kind === "schedule") {
 		const next = computeNext({ schedule: plan.job.schedule, createdAt: ctx.now }, ctx.now);

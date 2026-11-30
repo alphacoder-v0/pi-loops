@@ -446,7 +446,6 @@ export class LeaseStore {
 	}
 }
 
-/** The pid of the live holder of `sessionId`'s lease, or undefined when nobody holds it. */
 /**
  * Whether a conversation is closed and the host may take it for a turn or a write: no process alive
  * holds it, and pi-loops knows its file and the file is there. The one predicate the host's dispatch, a window's
@@ -459,6 +458,7 @@ export function closedConversation(store: LeaseStore, sessionId: string | undefi
 	return !(lease.holder && holderAlive(lease.holder, probe));
 }
 
+/** The pid of the live holder of `sessionId`'s lease, or undefined when nobody holds it. */
 export function liveHolderPid(store: LeaseStore, sessionId: string, probe: ProcessProbe = systemProbe): number | undefined {
 	let lease: SessionLease | undefined;
 	try {

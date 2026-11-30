@@ -139,11 +139,11 @@ export default function piLoops(pi: ExtensionAPI) {
 		return closedConversation(binding.store, sessionId);
 	}
 	const requests = stores.requests;
-	/** The engine's executor here: the pi this extension runs in (src/window-executor.ts). */
 	/** This process, as the rows it produces name it: the one that runs them while it is on the conversation. */
 	const self: Producer = { pid: process.pid, procStart: ownStart };
 	/** The answers' turns this window runs (src/window-executor.ts createWindowAnswers): a claim of this window is live while its run is here. */
 	const windowRuns = new RunList(() => (upgradeHeld(dir) ? PAUSED_WHY : undefined));
+	/** The engine's executor here: the pi this extension runs in (src/window-executor.ts). */
 	const executor = new WindowExecutor(
 		pi,
 		binding,
@@ -2597,11 +2597,6 @@ export default function piLoops(pi: ExtensionAPI) {
 	};
 
 	/**
-	 * What the playbooks forbid, as `/recipe show` and the install confirmation print it: one
-	 * block per playbook that has a `## Never` section. It is the safety envelope of an unattended
-	 * run, and the one part of a playbook worth reading before saying yes to the install.
-	 */
-	/**
 	 * What the project has and lacks for this recipe's runs, checked now rather than found out by
 	 * the first run at three in the morning. Reported, never enforced: the install goes through
 	 * whatever the lines say, because a missing `gh` login is fixed in a minute and a job that is
@@ -2617,6 +2612,11 @@ export default function piLoops(pi: ExtensionAPI) {
 		return renderPreflight(await runPreflight(preflightChecks(recipe.manifest, level, tracker), project));
 	}
 
+	/**
+	 * What the playbooks forbid, as `/recipe show` and the install confirmation print it: one
+	 * block per playbook that has a `## Never` section. It is the safety envelope of an unattended
+	 * run, and the one part of a playbook worth reading before saying yes to the install.
+	 */
 	function neverLines(recipe: Recipe): string[] {
 		const out: string[] = [];
 		for (const file of playbookFiles(recipe.manifest)) {

@@ -255,6 +255,10 @@ export function sessionExists(sessionsRoot: string, sessionId: string): boolean 
 	return false;
 }
 
+/** The job definitions, and the lock every writer of them holds (the conversion of version 2 too). */
+export const JOBS_FILE = "jobs.json";
+export const JOBS_LOCK = "jobs.lock";
+
 /**
  * On-disk shape of `jobs.json`, bumped whenever a field becomes load-bearing, so an older pi-loops sharing this directory refuses
  * the file instead of silently rewriting it without that field. Version 2 added `verify`/`checkerModel`,
@@ -263,9 +267,6 @@ export function sessionExists(sessionsRoot: string, sessionId: string): boolean 
  * definitions only, with `disabled`: a job's cursor is in `clock.json`, its runs in `runs.jsonl` and
  * its going run on its row (src/convert-v2.ts converts a version 2 file at the start).
  */
-/** The job definitions, and the lock every writer of them holds (the conversion of version 2 too). */
-export const JOBS_FILE = "jobs.json";
-export const JOBS_LOCK = "jobs.lock";
 export const JOBS_FILE_VERSION = 3;
 
 /** A write that meets a `version: 2` file after the start: someone put `jobs.json.v2.bak` back while pi-loops ran. */

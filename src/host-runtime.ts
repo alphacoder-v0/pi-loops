@@ -520,12 +520,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			.catch((err: any) => log(`doorbell: ${err?.message ?? err}`));
 	}
 
-	/**
-	 * The file name is the whole message: `<session>.jsonl` in `requests/` is a row written for it,
-	 * `<session>.json` in `leases/` a conversation given back, or taken. Either rings the session.
-	 * fs.watch can miss events and is best-effort by design; the tick still delivers, so a watcher
-	 * that fails to start, or fails later, is logged and not restarted.
-	 */
 	/** A row written into a check lane (a window's `/triggers run`, a push): run now, one drain of a lane at a time, as its own writes ring again. */
 	const checkDraining = new Set<LaneId>();
 	function drainCheckLane(lane: LaneId): void {
@@ -537,6 +531,12 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			.catch((error) => log(`check lane ${lane}: ${error instanceof Error ? error.message : String(error)}`));
 	}
 	const watchers: fs.FSWatcher[] = [];
+	/**
+	 * The file name is the whole message: `<session>.jsonl` in `requests/` is a row written for it,
+	 * `<session>.json` in `leases/` a conversation given back, or taken. Either rings the session.
+	 * fs.watch can miss events and is best-effort by design; the tick still delivers, so a watcher
+	 * that fails to start, or fails later, is logged and not restarted.
+	 */
 	function watch(): void {
 		if (watchers.length) return;
 		const stores: Array<{ sub: "requests" | "leases"; ext: string; kind: "request" | "lease" }> = [

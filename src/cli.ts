@@ -590,12 +590,6 @@ function findingJson(e: InboxEntry): Record<string, unknown> {
 }
 
 /**
- * `pi-loops recipe`: the deterministic part of `/recipe`, for a shell with no pi open. `add` copies
- * the playbooks, lists the directory in `.git/info/exclude` and writes the record — and stops there:
- * the setup script is shown to a person before it runs and the jobs are created after a
- * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
- */
-/**
  * `pi-loops events replay <id>`: the rows of one event in `events.jsonl` made again, with ids of
  * their own, so they run although the first ones ran. A push gets a check row in each project it is
  * checked in, a rule's gate reading a check of that rule, a loop's gate reading a run of that loop
@@ -664,6 +658,12 @@ async function eventsCommand(positional: string[], loopsDir: string, out: (line:
 	return said([lane]);
 }
 
+/**
+ * `pi-loops recipe`: the deterministic part of `/recipe`, for a shell with no pi open. `add` copies
+ * the playbooks, lists the directory in `.git/info/exclude` and writes the record — and stops there:
+ * the setup script is shown to a person before it runs and the jobs are created after a
+ * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
+ */
 async function recipeCommand(positional: string[], opts: { level?: string; overwrite: boolean }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const sub = positional[0] ?? "list";
 	if (sub === "list") {

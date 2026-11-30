@@ -149,8 +149,8 @@ export interface HostSnapshot {
 	 * The conversations a window holds right now, from the leases: where their plain jobs and results
 	 * go. `page` when the holder is a conversation open in the browser page: its tabs, and how long
 	 * since one of them asked for anything.
+	 * `title`: the conversation's name or first message (src/session-head.ts sessionTitle), when its file says.
 	 */
-	/** `title`: the conversation's name or first message (src/session-head.ts sessionTitle), when its file says. */
 	sessions?: Array<{ sessionId: string; pid: number; mode?: string; page?: { tabs: number; idleMs: number }; title?: string }>;
 	runs: Array<{ runId: string; label: string; jobId: string; startedAt: string; promptPreview: string; sessionFile?: string }>;
 	checks: Array<{ traceId: string; sourceLabel: string; eventLabel: string; startedAt: string; cwd: string }>;
@@ -172,8 +172,7 @@ export interface HostSnapshot {
 	pageOpen?: number;
 	/** Why the page is not served yet, as the status line says it after `page: `. */
 	pageWaiting?: string;
-	/** The host's last rule check: windows show it in /triggers status and the panel, since checks run here. */
-	/** The latest rule check of each project. */
+	/** The latest rule check of each project: windows show it in /triggers status and the panel, since checks run here. */
 	lastPolls?: Array<{ at: string; cwd: string; outcome: string; traceId: string; sourceLabel: string; eventLabel: string; summary: string }>;
 	/** The latest warnings from the background process, numbered from 1 per process (see `noticesToShow`). */
 	notices?: Notice[];
@@ -299,15 +298,6 @@ export type HostRequest =
 export type PageOpenRequest = { op: "page-open"; cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[]; openFile?: boolean; copyKey?: boolean };
 /** How long the one-use key `pi-loops` prints for another browser (`copyKey`) works: long enough to copy it there. */
 export const COPY_KEY_MS = 10 * 60_000;
-/**
- * `ran` is `true`, or why the loop did not start (the same refusal `/cron run` prints). `page-open`
- * answers `url` (the conversation's page, no token), `sessionId` and `openKey` (one load, a minute),
- * and with `openFile` the path of a 0600 file that sends a browser to the keyed page; with `copyKey`
- * a second one-use key, good for `COPY_KEY_MS`, for the address the launcher prints;
- * `reused` when the page already had it open, and `ignoredArgs`, the pi arguments that open pi never
- * saw. `pair` answers `code` and `addresses`, the page's addresses on
- * the machine's networks (none while it listens on loopback only).
- */
 /** Why the process is asked to leave. */
 export type StopReason = "stop" | "restart" | "upgrade";
 
@@ -326,6 +316,15 @@ export const ALREADY_LEAVING = "already leaving";
 /** What a stop or upgrade is told when the process refuses it and stays (`HostChannelHandlers.leaves`). */
 export const NOT_LEAVING = "not leaving";
 
+/**
+ * `ran` is `true`, or why the loop did not start (the same refusal `/cron run` prints). `page-open`
+ * answers `url` (the conversation's page, no token), `sessionId` and `openKey` (one load, a minute),
+ * and with `openFile` the path of a 0600 file that sends a browser to the keyed page; with `copyKey`
+ * a second one-use key, good for `COPY_KEY_MS`, for the address the launcher prints;
+ * `reused` when the page already had it open, and `ignoredArgs`, the pi arguments that open pi never
+ * saw. `pair` answers `code` and `addresses`, the page's addresses on
+ * the machine's networks (none while it listens on loopback only).
+ */
 export type HostResponse =
 	| { ok: true; note?: typeof ALREADY_LEAVING | typeof NOT_LEAVING; handover?: HandoverAnswer; snapshot?: HostSnapshot; aborted?: boolean; stopping?: "run" | "row"; ran?: true | string; url?: string; sessionId?: string; openKey?: string; openFile?: string; copyKey?: string; reused?: true; ignoredArgs?: string[]; code?: string; addresses?: string[] }
 	| { ok: false; error: string };

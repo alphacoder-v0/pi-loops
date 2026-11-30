@@ -582,7 +582,6 @@ function crossSite(req: RequestFacts) {
 	return originHost(req.origin) !== req.host;
 }
 
-/** The Host and cross-site locks alone: what the door, the manifest and the icon answer to. */
 /**
  * Whether a request is the browser opening this address as its page: a link followed or an address
  * typed, not a frame, a fetch or an image. The launch file is a `file:` page, which a browser calls
@@ -594,6 +593,7 @@ export function topLevelNavigation(req: RequestFacts): boolean {
 	return req.method === "GET" && req.secFetchMode === "navigate" && req.secFetchDest === "document";
 }
 
+/** The Host and cross-site locks alone: what the door, the manifest and the icon answer to. */
 function placeRefused(req: RequestFacts, opts: CheckOptions): { status: 403; why: string } | undefined {
 	if (!hostAllowed(req, opts)) return { status: 403, why: "forbidden host" };
 	if (crossSite(req)) return { status: 403, why: "cross-site request refused" };
@@ -1360,11 +1360,6 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return out;
 	}
 
-	/**
-	 * `GET /conversations`: one project's conversations and the projects to switch to. `cwd` is only
-	 * looked up among the projects found; without it, the project of `session` (its lease, else its
-	 * file), else the newest. A file read: it never asks the pool for a pi.
-	 */
 	/** The cwds a project is known by besides pi's own files: a live lease's, a job's. */
 	function projectCwds(all: readonly SessionLease[], jobs: unknown, alive: (h: LeaseHolder) => boolean): string[] {
 		return [...all.flatMap((l) => (l.cwd && l.holder && alive(l.holder) ? [l.cwd] : [])), ...(Array.isArray(jobs) ? jobs.flatMap((j: any) => (typeof j?.cwd === "string" ? [j.cwd] : [])) : [])];
@@ -1376,6 +1371,11 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return index.projects({ projectCwds: () => projectCwds(leases.list(), jobs, (h) => holderAlive(h)) }).some((p) => p.cwd === cwd);
 	}
 
+	/**
+	 * `GET /conversations`: one project's conversations and the projects to switch to. `cwd` is only
+	 * looked up among the projects found; without it, the project of `session` (its lease, else its
+	 * file), else the newest. A file read: it never asks the pool for a pi.
+	 */
 	function conversationList(cwdAsked: string | null, sessionAsked: string | null): { status: number; body: Record<string, unknown> } {
 		const all = leases.list();
 		const byId = new Map(all.map((l) => [l.sessionId, l]));
