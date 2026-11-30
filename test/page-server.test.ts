@@ -1944,8 +1944,11 @@ test("See the run is offered only for a transcript the server would read", { tim
 		const record = (runId: string, sessionFile: string) => JSON.stringify({ runId, jobId: "cron-1", stateful: true, cwd: "/p", pid: 1, startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:00:01.000Z", ok: true, findings: 1, droppedFindings: 0, stateUpdated: false, sessionFile });
 		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), `${record("run-in", inside)}\n${record("run-out", outside)}\n`);
 		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ ...finding({ id: `inb-${hex(5)}` }), transcript: undefined, run_id: "run-in" })}\n${JSON.stringify({ ...finding({ id: `inb-${hex(6)}` }), transcript: undefined, run_id: "run-out" })}\n`);
-		const cards = (await page.get("inbox")).body.cards;
-		assert.deepEqual(cards.map((c: any) => [c.id, c.hasTranscript]), [[`inb-${hex(1)}`, true], [`inb-${hex(2)}`, false], [`inb-${hex(3)}`, false], [`inb-${hex(4)}`, false], [`inb-${hex(5)}`, true], [`inb-${hex(6)}`, false]]);
+		const at = new Date().toISOString();
+		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ ...finding({ id: `inb-${hex(7)}`, status: "claimed", answered_by: "page", answer: { state: "done", at, run: { id: "ans-1", pid: 1, started_at: at } } }), transcript: undefined, run_id: "run-in" })}\n`);
+		const body = (await page.get("inbox")).body;
+		assert.deepEqual(body.cards.map((c: any) => [c.id, c.hasTranscript]), [[`inb-${hex(1)}`, true], [`inb-${hex(2)}`, false], [`inb-${hex(3)}`, false], [`inb-${hex(4)}`, false], [`inb-${hex(5)}`, true], [`inb-${hex(6)}`, false]]);
+		assert.deepEqual(body.handled.map((c: any) => [c.id, c.hasTranscript]), [[`inb-${hex(7)}`, true]], "a handled card offers the run by the same rule");
 	} finally {
 		await page.stop();
 	}

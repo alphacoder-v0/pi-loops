@@ -274,7 +274,7 @@ export default [
 		id: "37",
 		title: "makeWay says the old process left while it is still there",
 		file: CONTROL,
-		find: "\treturn !(still && hostServiceAlive(still));\n}",
+		find: "\treturn !liveHostService(dir);\n}",
 		replace: "\treturn true;\n}",
 		commands: [tests("test/host-control.test.ts", "makeWay asks")],
 	},

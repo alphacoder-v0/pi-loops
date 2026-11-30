@@ -901,7 +901,8 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
  */
 async function whoHoldsThePort(): Promise<"older-page" | "other-program"> {
 	try {
-		const answer = await fetch(pageLocalUrl(pageBind.host, pageBind.port), { signal: AbortSignal.timeout(2000), redirect: "manual" });
+		// Asked at the name it was bound to when that is localhost: it may stand for ::1 here.
+		const answer = await fetch(pageBind.host === "localhost" ? `http://localhost:${pageBind.port}/` : pageLocalUrl(pageBind.host, pageBind.port), { signal: AbortSignal.timeout(2000), redirect: "manual" });
 		return answer.headers.get("x-pi-loops-web") === "1" ? "older-page" : "other-program";
 	} catch {
 		return "other-program"; // it took the port and answers no HTTP: not a page of ours

@@ -425,7 +425,7 @@ test("an upgrade the removed socket cannot deliver stops the old process, starts
 	}
 });
 
-test("[live-host-service] the live background's record: its own process is live, a pid that runs something else is not", async () => {
+test("[live-host-service] inside the background its own record is itself; anywhere else a record naming the asking process is stale, and a pid that runs something else is no background", async () => {
 	const { liveHostService } = await import("../src/host-control.ts");
 	const dir = tmp("pi-loops-live-");
 	const write = (pid: number) => fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify({ v: 1, pid, startedAt: new Date().toISOString(), version: "0.23.0", entry: "/elsewhere/src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" }));

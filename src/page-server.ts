@@ -1877,7 +1877,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const scoped = (entries: InboxEntry[]) => (cwd ? inProject(entries, cwd, sameAsked) : entries);
 		const jobs = jobNames();
 		const rules = new Map(rulesHere().map((r) => [String(r.id), r.condition]));
-		// See the run is offered only for a transcript `GET /inbox/run` would read.
+		// See the run is offered only for a transcript `GET /inbox/run` would read: one realpath and stat
+		// for each finding in scope, which the inbox's rotation bounds.
 		const runs = signalSources().runs;
 		const transcript = (e: InboxEntry) => {
 			const named = findingTranscript(e, runs);
