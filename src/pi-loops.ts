@@ -57,7 +57,7 @@ import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
-import { budgetState, costLines, costWindow, earliestNextRun, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
+import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
 import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
@@ -3402,12 +3402,11 @@ export default function piLoops(pi: ExtensionAPI) {
 			}
 			const started = startLine({
 				pausedLoops: stores.jobs.load().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful).length,
-				active: myJobs.length,
+				active: myJobs,
 				rules: myRules.length,
 				paused: hostPauseReason(),
-				next: earliestNextRun(myJobs, Date.now()),
 				failing,
-			});
+			}, Date.now());
 			if (ctx.hasUI && started?.level === "warning") afterHistory(ctx, () => ctx.ui.notify(started.text, "warning"));
 			else if (ctx.hasUI && started) sayInfo(started.text);
 		} finally {

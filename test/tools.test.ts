@@ -225,7 +225,9 @@ test("[gate-person-only] the skill quotes the two refusals of a gate exactly as 
 test("[job-input] /cron add's parsed line is the job it creates, its gate a command gate, as a recipe's line is", async () => {
 	const { jobInputOf } = await import("../src/tools.ts");
 	const { parseAddArgs } = await import("../src/args.ts");
-	const input = jobInputOf(parseAddArgs('--stateful --name prs --model openai/gpt-5 --thinking high --tools read,bash --timeout 20m --verify --gate "gh pr list" every 1h look at the PRs'));
+	const line = '--stateful --name prs --model openai/gpt-5 --thinking high --tools read,bash --timeout 20m --verify --gate "gh pr list" every 1h look at the PRs';
+	const input = jobInputOf(parseAddArgs(line));
+	assert.deepEqual(input.schedule, parseAddArgs(line).schedule);
 	assert.deepEqual(
 		{ ...input, schedule: undefined },
 		{ schedule: undefined, prompt: "look at the PRs", stateful: true, name: "prs", cwd: undefined, model: "openai/gpt-5", thinking: "high", tools: ["read", "bash"], timeoutMs: 1_200_000, catchUp: undefined, verify: true, checkerModel: undefined, gate: { kind: "command", command: "gh pr list" } },

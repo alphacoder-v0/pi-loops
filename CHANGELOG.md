@@ -5,6 +5,25 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `pi-loops export` names the pi it ran beside in the archive (`pi_version`); it said `unknown`.
+- A run that types `pi-loops -v` (or `--version`) followed by more words, which opens the page, is
+  asked about as a person's call, as any other launch is.
+- `pi-loops stop`, `restart` and `start` from a shell or a window no longer take a stale
+  `host-service.json`, whose pid has come back to the process that asks, for pi-loops in the
+  background.
+- The next run that `pi-loops status`, the Background view and a window's first line say counts
+  the quiet a loop asked for with `wake_me`, as `/cron` does.
+- A FIFO named like a session file (`*.jsonl`) in pi's sessions directory no longer holds
+  `pi-loops sessions`, an export or the page's conversation list.
+- The page offers "Open the run" for a finding whose run kept its transcript, also when the finding
+  names no transcript itself.
+- The page's `/sessions` says when each session started in the page's own time words, not pi's
+  stored UTC stamp.
+- With `[page] host = "::1"`, the page's address is `http://[::1]:<port>/`, where it listens.
+- pi-loops in the background builds its model list again when `models.json` changes.
+
 ## [0.24.7] - 2026-11-30
 
 ### Upgrade notes

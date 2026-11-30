@@ -403,12 +403,17 @@ test("[badge-line] a window's status line: inbox, failing, running, queued, MCP 
 
 test("[start-line] a window's first word on this project's automation: paused and why, or what is active and what runs next", async () => {
 	const { startLine } = await import("../src/job-lines.ts");
+	const { listedJob } = await import("../src/job-status.ts");
 	const { formatLocal } = await import("../src/schedule.ts");
-	assert.deepEqual(startLine({ pausedLoops: 2, active: 2, rules: 1, paused: "pi-loops is stopped — /pi-loops start" }), { level: "warning", text: "[cron] 2 loops and 1 rule here are paused: pi-loops is stopped — /pi-loops start" });
-	assert.equal(startLine({ pausedLoops: 0, active: 0, rules: 0, paused: "x" }), undefined, "a pause with nothing here is not said");
-	assert.equal(startLine({ pausedLoops: 0, active: 0, rules: 0 }), undefined);
-	const next = Date.parse("2026-03-04T12:59:00.000Z");
-	assert.deepEqual(startLine({ pausedLoops: 1, active: 1, rules: 0, next, failing: "1 loop failing (prs ×3)" }), { level: "info", text: `[cron] 1 loop and 0 rules active here · next ${formatLocal(next)} · 1 loop failing (prs ×3) — /cron runs` });
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const loop = { id: "cron-a", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T11:59:00.000Z" } as never;
+	const quiet = listedJob(loop, { runs: 0, quietUntil: "2026-03-05T12:00:00.000Z" } as never, [], undefined);
+	const plain = listedJob(loop, undefined, [], undefined);
+	assert.deepEqual(startLine({ pausedLoops: 3, active: [plain], rules: 1, paused: "pi-loops is stopped — /pi-loops start" }, now), { level: "warning", text: "[cron] 3 loops and 1 rule here are paused: pi-loops is stopped — /pi-loops start" }, "a pause counts the enabled loops");
+	assert.equal(startLine({ pausedLoops: 0, active: [], rules: 0, paused: "x" }, now), undefined, "a pause with nothing here is not said");
+	assert.equal(startLine({ pausedLoops: 0, active: [], rules: 0 }, now), undefined);
+	assert.deepEqual(startLine({ pausedLoops: 2, active: [plain], rules: 0, failing: "1 loop failing (prs ×3)" }, now), { level: "info", text: `[cron] 1 loop and 0 rules active here · next ${formatLocal(Date.parse("2026-03-04T12:59:00.000Z"))} · 1 loop failing (prs ×3) — /cron runs` }, "active counts the jobs that run here");
+	assert.equal(startLine({ pausedLoops: 1, active: [quiet], rules: 0 }, now)?.text, `[cron] 1 loop and 0 rules active here · next ${formatLocal(Date.parse("2026-03-05T12:59:00.000Z"))}`, "the next run counts the loop's quiet, as /cron does");
 });
 
 test("[quit-line] a closing window says what happens to the automation it leaves", async () => {
@@ -423,9 +428,3 @@ test("[quit-line] a closing window says what happens to the automation it leaves
 	assert.equal(quitLine(what, { lastWindow: false, live: false, startedOnQuit: false }), "1 loop and 1 rule run in the background once pi-loops is running: pi-loops start");
 });
 
-test("[start-line] the next run said at the start counts a loop's quiet, as /cron does", async () => {
-	const { earliestNextRun, listedJob } = await import("../src/job-status.ts");
-	const now = Date.parse("2026-03-04T12:00:00.000Z");
-	const job = { id: "cron-a", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T11:59:00.000Z" } as never;
-	assert.equal(earliestNextRun([listedJob(job, { runs: 0, quietUntil: "2026-03-05T12:00:00.000Z" } as never, [], undefined)], now), Date.parse("2026-03-05T12:09:00.000Z"));
-});
