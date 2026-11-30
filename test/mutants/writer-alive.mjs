@@ -40,4 +40,20 @@ export default [
 		replace: "return writerAlive(rec.pid, rec.procStart, rec.startedAt);",
 		commands: [run("test/host-control.test.ts")],
 	},
+	{
+		id: "05",
+		title: "the background's record is judged by another time than when it started",
+		file: "src/host-control.ts",
+		find: "return writerAlive(rec.pid, rec.procStart, rec.startedAt) && commandMatches(rec.pid, rec.entry);",
+		replace: "return writerAlive(rec.pid, rec.procStart, new Date().toISOString()) && commandMatches(rec.pid, rec.entry);",
+		commands: [run("test/host-control.test.ts")],
+	},
+	{
+		id: "06",
+		title: "a version 2 run marker is judged by another time than when its run started",
+		file: "src/convert-v2.ts",
+		find: "writerAlive(marker.pid, undefined, marker.startedAt)",
+		replace: "writerAlive(marker.pid, undefined, new Date().toISOString())",
+		commands: [run("test/convert-v2.test.ts")],
+	},
 ];
