@@ -436,7 +436,7 @@ export function stopRunFrom(source: "cli" | "person", prefix: boolean, host: Sto
 
 export interface HostChannelHandlers {
 	status: () => HostSnapshot;
-	/** `abort` with a run id (src/host-control-channel.ts stopRun, through src/host.ts stopRunFrom). */
+	/** `abort` with a run id (stopRun, through stopRunFrom above). */
 	stopRun: (runId: string) => StopAnswer;
 	abortCheck: (traceId: string) => boolean;
 	/**

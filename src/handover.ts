@@ -28,6 +28,7 @@ import type { HandoverAnswer, StopReason } from "./host-control-channel.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { plural } from "./plural.ts";
 import { previewRedacted } from "./redact.ts";
+import type { HostServiceRecord } from "./host-control.ts";
 
 /** A copy of pi-loops on disk, as one look reads it. */
 export interface CopyLook {
@@ -224,7 +225,7 @@ export function successorStep(input: {
 	/** `PI_LOOPS_SUCCEEDS`: the pid this process was started to replace. */
 	readonly succeeds: number | undefined;
 	/** The live process that holds the record, when the claim was refused. */
-	readonly other: { readonly pid: number; readonly version: string; readonly managed: "spawned" | "foreground" } | undefined;
+	readonly other: { readonly pid: number; readonly version: string; readonly managed: HostServiceRecord["managed"] } | undefined;
 	readonly mine: string;
 	/** `process.ppid`. */
 	readonly parent: number;
