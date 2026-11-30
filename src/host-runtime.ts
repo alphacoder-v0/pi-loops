@@ -28,7 +28,7 @@ import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { stamp } from "./schedule.ts";
-import { budgetState, jobCounts, runHistory } from "./job-status.ts";
+import { budgetState, jobCounts } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
 import { SubagentSlots } from "./slots.ts";
 import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord } from "./store.ts";
@@ -349,7 +349,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		events,
 		gatePolicy,
 		pollIntervalSecs: () => deps.config().triggerPollIntervalSecs,
-		history: () => runHistory(stores.jobs.allRuns()),
+		history: () => stores.history(),
 		createdBy: () => createdBy(),
 		log: (message) => log(redact(message)),
 	});
