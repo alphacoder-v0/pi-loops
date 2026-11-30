@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { ModelRuntime, SettingsManager, VERSION as PI_VERSION, getAgentDir, readStoredCredential, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir } from "./config.ts";
-import { computeNext, stamp } from "./schedule.ts";
+import { stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
 import { HOST_LOG, claimHostService, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
 import { ChildPool, piCommand } from "./page-children.ts";
@@ -38,7 +38,7 @@ import { deliveryOf } from "./push.ts";
 import { ruleLook } from "./check-tick.ts";
 import { McpSource, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver, type McpNotification, type McpServerConfig } from "./mcp.ts";
 import { failingJobs } from "./job-health.ts";
-import { jobRuns, listedJobs } from "./job-status.ts";
+import { jobRuns, listedJobs, nextDue } from "./job-status.ts";
 import { loopLabel } from "./job-lines.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import { parentRuntimeFlags, type RunnerResult, type SubagentRunner } from "./runner.ts";
@@ -775,11 +775,7 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 		// The three-in-a-row rule `/cron` and the badge use: one missed run is not a failing loop.
 		failing: failingJobs(jobs).map((j) => ({ job: loopLabel(j), error: previewRedacted(j.status.error ?? "", 120) })),
 		nextDue: (() => {
-			const next = jobs
-				.filter((j) => j.enabled && j.stateful)
-				.map((j) => computeNext({ schedule: j.schedule, createdAt: Date.parse(j.createdAt), fired: j.status.fired ? Date.parse(j.status.fired) : undefined }, Date.now()))
-				.filter((n): n is number => n !== undefined)
-				.sort((a, b) => a - b)[0];
+			const next = nextDue(jobs, Date.now());
 			return next ? stamp(next) : undefined;
 		})(),
 		budget: (() => {
