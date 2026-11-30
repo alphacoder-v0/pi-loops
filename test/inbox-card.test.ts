@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -393,4 +393,14 @@ test("[answer-reads] the answer line reads its row, its run's summary and the qu
 	assert.equal(questionWindowOpen(asked, () => { throw new Error("refused"); }), false, "a refused lane has no lease");
 	assert.equal(questionWindowOpen(claimed({ ask: QUESTION }), () => ({ holder: window }) as never), false, "a loop's question has no window");
 	assert.equal(answerLineFrom(asked, { ...none, lease: () => ({ holder: window }) as never }), "Approved. It runs in this conversation after the current turn.", "the line says where the yes runs");
+});
+
+test("[finding-transcript] a finding's run transcript: its own, else its run's while the log has it, and none for a rule's result", () => {
+	const runs = [{ runId: "run-a", sessionFile: "/s/a.jsonl" }, { runId: "run-b" }];
+	assert.equal(findingTranscript({ source: "cron:x", transcript: "/s/own.jsonl", run_id: "run-a" }, runs), "/s/own.jsonl");
+	assert.equal(findingTranscript({ source: "cron:x", run_id: "run-a" }, runs), "/s/a.jsonl", "the run's, when the finding names none");
+	assert.equal(findingTranscript({ source: "cron:x", run_id: "run-b" }, runs), undefined, "a run that kept none");
+	assert.equal(findingTranscript({ source: "cron:x" }, runs), undefined);
+	assert.equal(findingTranscript({ source: "trigger:dyn-1", transcript: "/s/x.jsonl" }, runs), undefined, "a rule check keeps no transcript");
+	assert.equal(inboxCard(entry({ run_id: "run-a" }), { ...ctx, transcript: (e) => findingTranscript(e, runs) })?.hasTranscript, true, "the card offers the run a surface would open");
 });

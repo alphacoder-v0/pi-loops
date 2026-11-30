@@ -17,6 +17,7 @@ import { type LaneId, parseLane } from "./lane.ts";
 import { INBOX_TEXT_MAX_CHARS, capChars } from "./protocol.ts";
 import { cardText, redact, screenText } from "./redact.ts";
 import type { Row } from "./requests.ts";
+import type { RunRecord } from "./store.ts";
 import { type SessionLease, windowRuns } from "./lease.ts";
 
 export interface InboxCard {
@@ -69,6 +70,17 @@ export interface CardContext {
 	loopName(jobId: string): string | undefined;
 	/** A rule's condition from triggers.json, or undefined when the rule is gone. */
 	ruleCondition?(ruleId: string): string | undefined;
+	/** The run transcript this surface would open for `entry` (`findingTranscript`, then what it may read); absent, the one the finding names itself. */
+	transcript?(entry: InboxEntry): string | undefined;
+}
+
+/**
+ * The run transcript a finding names: its own `transcript`, else the session file of the run it came
+ * from (`run_id`) while the run log has the record. A rule's result has none: a check keeps no transcript.
+ */
+export function findingTranscript(entry: Pick<InboxEntry, "source" | "transcript" | "run_id">, runs: readonly Pick<RunRecord, "runId" | "sessionFile">[]): string | undefined {
+	if (entry.source.startsWith("trigger:")) return undefined;
+	return entry.transcript ?? (entry.run_id === undefined ? undefined : runs.find((r) => r.runId === entry.run_id)?.sessionFile);
 }
 
 /** A rule's condition on a card's origin line, clipped so the line stays one line. */
@@ -172,7 +184,7 @@ export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | unde
 		createdAt: entry.created_at,
 		runId: entry.run_id,
 		...(entry.session_id ? { sessionId: entry.session_id } : {}),
-		hasTranscript: origin !== "rule" && !!entry.transcript,
+		hasTranscript: !!(ctx.transcript ? ctx.transcript(entry) : findingTranscript(entry, [])),
 		fromThisConversation: !!entry.session_id && entry.session_id === ctx.here,
 		...(entry.re === undefined ? {} : { re: entry.re }),
 	};

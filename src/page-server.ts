@@ -33,7 +33,7 @@ import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
 import { Inbox, type InboxEntry, inProject } from "./inbox.ts";
-import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
@@ -1880,14 +1880,15 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const scoped = (entries: InboxEntry[]) => (cwd ? inProject(entries, cwd, sameAsked) : entries);
 		const jobs = jobNames();
 		const rules = new Map(rulesHere().map((r) => [String(r.id), r.condition]));
-		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined) };
+		// See the run is offered only for a transcript `GET /inbox/run` would read.
+		const runs = signalSources().runs;
+		const transcript = (e: InboxEntry) => {
+			const named = findingTranscript(e, runs);
+			return named && readableRun(named);
+		};
+		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined), transcript };
 		const cards = cardsOf(scoped(fresh), ctx);
-		const transcripts = new Map(fresh.map((e) => [e.id, e.transcript]));
-		const shown: PageCard[] = cards.slice(0, INBOX_CARDS_MAX).map((card) => {
-			// See the run is offered only for a transcript `GET /inbox/run` would read.
-			const named = transcripts.get(card.id);
-			return card.hasTranscript && !(named && readableRun(named)) ? { ...card, hasTranscript: false } : card;
-		});
+		const shown: PageCard[] = cards.slice(0, INBOX_CARDS_MAX);
 		// The answers of the project: each open one, and each that ended within the activity strip's day.
 		const now = Date.now();
 		const answered = all.filter((e) => {
@@ -2201,7 +2202,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (!entry) return { status: 404, body: { error: "no such finding" } };
 		if (entry.source.startsWith("trigger:")) return { status: 404, body: { error: "a rule check keeps no run transcript" } };
 		const gone = { status: 404, body: { error: "the run's transcript is gone (pruned, or its loop was removed)" } };
-		const named = entry.transcript ?? (entry.run_id ? new JobStore(LOOPS_DIR).allRuns().find((r) => r.runId === entry.run_id)?.sessionFile : undefined);
+		const named = findingTranscript(entry, jobStore.allRuns());
 		if (!named) return gone;
 		const file = readableRun(named);
 		if (!file) return gone;
