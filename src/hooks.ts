@@ -11,7 +11,6 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { envFlag } from "./config.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 import { parseToml } from "./toml.ts";
@@ -189,8 +188,8 @@ export function parseHooksToml(text: string, source: "user" | "project"): Parsed
 export interface HookRunnerOptions {
 	loopsDir: string;
 	projectCwd: string;
-	/** From config.toml; the user hooks.toml's own `allow_project_hooks` and PI_ALLOW_PROJECT_HOOKS also count. */
-	allowProjectHooks?: boolean;
+	/** From the config (`[hooks] allow_project_hooks` or PI_ALLOW_PROJECT_HOOKS, src/config.ts); the user hooks.toml's own `allow_project_hooks` also counts. */
+	allowProjectHooks: boolean;
 	/**
 	 * Whether this project's own `.pi/hooks.toml` may load: `true` for a project trusted in pi, or why
 	 * it may not, which the diagnostic says. Asked whichever switch opted project hooks in, because
@@ -225,7 +224,7 @@ export class HookRunner {
 		const userFile = path.join(this.opts.loopsDir, "hooks.toml");
 		const projectFile = path.join(this.opts.projectCwd, ".pi", "hooks.toml");
 		const user = this.readFile(userFile, "user");
-		const allowProject = envFlag("ALLOW_PROJECT_HOOKS") || !!this.opts.allowProjectHooks || !!user?.allowProjectHooks;
+		const allowProject = this.opts.allowProjectHooks || !!user?.allowProjectHooks;
 		if (user) this.hooks.push(...user.hooks);
 		if (fs.existsSync(projectFile)) {
 			if (allowProject && this.opts.projectTrust !== true) {
