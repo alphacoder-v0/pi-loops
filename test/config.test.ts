@@ -142,3 +142,14 @@ test("envFlag: 1 or true, and a typo is off", () => {
 		set(restore);
 	}
 });
+
+test("[page-local-url] the address this machine reaches the page at, for every bind", async () => {
+	const { pageLocalUrl, pageOnLoopback } = await import("../src/config.ts");
+	assert.equal(pageLocalUrl("127.0.0.1", 4173), "http://127.0.0.1:4173/");
+	assert.equal(pageLocalUrl("localhost", 4173), "http://127.0.0.1:4173/");
+	assert.equal(pageLocalUrl("0.0.0.0", 4173), "http://127.0.0.1:4173/");
+	assert.equal(pageLocalUrl("::", 4173), "http://127.0.0.1:4173/", "a wildcard bind, not http://:::4173/");
+	assert.equal(pageLocalUrl("::1", 4173), "http://[::1]:4173/", "where a ::1 bind listens, not 127.0.0.1");
+	assert.equal(pageLocalUrl("192.168.1.5", 4173), "http://192.168.1.5:4173/");
+	assert.deepEqual(["127.0.0.1", "::1", "localhost", "0.0.0.0"].map(pageOnLoopback), [true, true, true, false]);
+});

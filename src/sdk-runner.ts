@@ -470,7 +470,9 @@ export function withOwnTools(run: RunTools, names: readonly string[]): RunTools 
  * The tool allowlist for one run. A job's own `--tools` is an allowlist over what the parent has
  * (never a way to gain a tool the session gave up), and keeps the custom tools it names; with no
  * `--tools` the run inherits the parent's active set, and the custom tools (this run's MCP servers
- * and the automation tools) are added, because pi's allowlist filters those too.
+ * and the automation tools) are added, because pi's allowlist filters those too. With no parent
+ * session (pi-loops in the background has none), `--tools` keeps every tool it names, and no
+ * `--tools` is pi's own default.
  */
 export function subSessionTools(req: Pick<SubagentRequest, "tools">, parentTools: string[] | undefined, customTools: Array<{ name: string }>): string[] | undefined {
 	const custom = customTools.map((t) => t.name);

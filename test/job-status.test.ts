@@ -1,5 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { fromV2, type LoopJob, type RunRecord, type V2Job } from "../src/store.ts";
 import { costLines, costWindow, jobRuns, jobStatus, localMidnight, nextDue, listedJob, runHistory } from "../src/job-status.ts";
 import type { JobClock } from "../src/clock.ts";
@@ -169,4 +171,9 @@ test("[next-due] the background's next due is the earliest next run of an enable
 	const off = listedJob(loop("cron-off", 60_000, { enabled: false }), undefined, [], undefined);
 	assert.equal(nextDue([often, hourly, off], now), Date.parse("2026-03-04T12:59:00.000Z"), "the quiet loop's ten minutes are not next: the hourly one is");
 	assert.equal(nextDue([off], now), undefined);
+});
+
+test("[next-due] the background's snapshot asks nextDue (host.ts has no harness: its source is what is pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
+	assert.match(source, /nextDue: \(\(\) => \{\n\t\t\tconst next = nextDue\(jobs, Date\.now\(\)\);/);
 });
