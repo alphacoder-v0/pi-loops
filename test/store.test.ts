@@ -322,6 +322,9 @@ test("sessionExists scans pi's sessions root; removeWhere drops jobs with their 
 	fs.writeFileSync(elsewhere, `${JSON.stringify({ type: "session", version: 3, id: "behind-a-link", timestamp: "t", cwd: "/home/x/proj" })}\n`);
 	fs.symlinkSync(elsewhere, path.join(root, "--home-x-proj--", "2026-09-09T00-02-00-000Z_link.jsonl"));
 	assert.equal(sessionExists(root, "behind-a-link"), false, "a link's header is not read");
+	// A first line longer than the old 4 KB read, and than 16 KB: read as far as the conversation list reads it.
+	fs.writeFileSync(path.join(root, "--home-x-proj--", "2026-09-09T00-03-00-000Z_unnamed.jsonl"), `${JSON.stringify({ type: "session", version: 3, id: "a-long-head", timestamp: "t", cwd: `/home/x/${"p".repeat(20_000)}` })}\n`);
+	assert.equal(sessionExists(root, "a-long-head"), true, "a long first line still names its session");
 	// Nothing in the directory claims to be this one, by either route — and saying so means reading
 	// every file in it, which is where a fifo named like a session hangs `openSync` for ever. This
 	// scan runs on the scheduler's leader tick; it does not get to block.

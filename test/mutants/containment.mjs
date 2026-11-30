@@ -40,4 +40,28 @@ export default [
 		replace: 'const st = fs.statSync(file);\n\t\tif (!st.isFile()) return undefined;\n\t\tconst fd = fs.openSync(file, "r");',
 		commands: [run("test/store.test.ts", "sessionExists scans")],
 	},
+	{
+		id: "05",
+		title: "the preview's refusal of the loops directory takes its pair the wrong way round",
+		file: "src/page-server.ts",
+		find: "|| isInsideDir(LOOPS_DIR, file)) {",
+		replace: "|| isInsideDir(file, LOOPS_DIR)) {",
+		commands: [run("test/page-server.test.ts", "^a preview inside the session")],
+	},
+	{
+		id: "06",
+		title: "the preview's session directory takes its pair the wrong way round",
+		file: "src/page-server.ts",
+		find: "const inSessionDir = isInsideDir(child.sessionCwd, file);",
+		replace: "const inSessionDir = isInsideDir(file, child.sessionCwd);",
+		commands: [run("test/page-server.test.ts", "^a preview inside the session")],
+	},
+	{
+		id: "07",
+		title: "the header reader reads 16 KB, less than the list",
+		file: "src/session-head.ts",
+		find: "return headOf(fd, HEAD_BYTES)?.id;",
+		replace: "return headOf(fd, 16 * 1024)?.id;",
+		commands: [run("test/store.test.ts", "sessionExists scans")],
+	},
 ];

@@ -37,8 +37,6 @@ export function readSessionHead(file: string, bytes: number = HEAD_BYTES): Sessi
 	}
 }
 
-/** The header window `laneTranscript` reads: the first line of a session file is short. */
-const LANE_HEAD_BYTES = 16 * 1024;
 const NO_FOLLOW_NO_WAIT = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 
 /**
@@ -67,7 +65,7 @@ export function laneTranscripts(dir: string, sessionId?: string): Map<string, st
 	return out;
 }
 
-/** The session id the header of `file` names, read only when `lstat` gives a regular file, opened without following a link and without waiting. */
+/** The session id the header of `file` names, read only when `lstat` gives a regular file, opened without following a link and without waiting; as far into the file as `readSessionHead` reads, so a conversation the list shows can be found by its id. */
 export function headerId(file: string): string | undefined {
 	try {
 		const st = fs.lstatSync(file);
@@ -77,7 +75,7 @@ export function headerId(file: string): string | undefined {
 			// The entry changed between lstat and open: not the file lstat saw.
 			const opened = fs.fstatSync(fd);
 			if (!opened.isFile() || opened.ino !== st.ino || opened.dev !== st.dev) return undefined;
-			return headOf(fd, LANE_HEAD_BYTES)?.id;
+			return headOf(fd, HEAD_BYTES)?.id;
 		} finally {
 			fs.closeSync(fd);
 		}
