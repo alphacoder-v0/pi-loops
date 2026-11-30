@@ -10,6 +10,7 @@
  */
 import { spawn, spawnSync } from "node:child_process";
 import { plural } from "./plural.ts";
+import { piPackage } from "./pi-resolver.mjs";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -284,6 +285,16 @@ function runChild(command: string, args: string[], env?: NodeJS.ProcessEnv): Pro
 	});
 }
 
+/** pi's version, from its package.json: the archive names it as `/session-export` does, without loading pi's SDK for it. */
+function piVersionOnDisk(): string {
+	try {
+		const version: unknown = JSON.parse(fs.readFileSync(path.join(piPackage(), "package.json"), "utf8")).version;
+		return typeof version === "string" ? version : "unknown";
+	} catch {
+		return "unknown"; // no pi found where pi-loops looks: the archive says so
+	}
+}
+
 export async function runCli(argv: string[], out: (line: string) => void = console.log): Promise<number> {
 	const route = cliRoute(argv);
 	if (route === "launch") return launch(argv, out);
@@ -380,7 +391,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 			if (loopState) states[job.id] = loopState;
 		}
 		const outputPath = path.resolve(str("output") ?? defaultExportPath(process.cwd(), picked.id));
-		const summary = exportSession({ sessionFile: picked.file, cwd: picked.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers: flags.has("exclude-triggers"), outputPath, piVersion: process.env.PI_VERSION ?? "unknown", piLoopsVersion: PI_LOOPS_VERSION });
+		const summary = exportSession({ sessionFile: picked.file, cwd: picked.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers: flags.has("exclude-triggers"), outputPath, piVersion: piVersionOnDisk(), piLoopsVersion: PI_LOOPS_VERSION });
 		out(`exported ${picked.id} → ${outputPath}`);
 		out(`entries=${summary.entryCount} cron=${summary.hasCron ? jobs.length : 0} triggers=${summary.hasTriggers ? rules.length : 0} loop-state=${summary.loopStateCount}`);
 		// The conversion above may have paused pi-loops: this can be the first command after an upgrade.

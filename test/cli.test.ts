@@ -1253,6 +1253,9 @@ test("pi-loops export carries what the picked session created, not everything in
 	});
 	const { inspectArchive } = await import("../src/archive.ts");
 	assert.deepEqual(inspectArchive(out).jobs.map((j) => j.prompt), ["cron-mine"], "another session's loop stays where it is");
+	const { readTar } = await import("../src/archive.ts");
+	const { VERSION } = await import("@earendil-works/pi-coding-agent");
+	assert.equal(JSON.parse(readTar(fs.readFileSync(out)).get("manifest.json")!.toString("utf8")).pi_version, VERSION, "the archive names the pi it was made beside, as /session-export does");
 	assert.match(lines.join("\n"), /cron=1/);
 	assert.equal(lines.at(-1), holdLine([process.pid]), "the first command after an upgrade converted the directory and says the pause, with the pid that holds it");
 	// The older pi-loops has gone: the next export ends the pause and says nothing of it.
