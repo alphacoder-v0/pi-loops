@@ -2755,7 +2755,21 @@ test("the page served carries the device key the server's own scripts use, and n
 		const { status, html } = await firstVisit(page, "s1");
 		assert.equal(status, 200, html.slice(0, 200));
 		assert.ok(html.includes(`const DEVICE_KEY = ${JSON.stringify(DEVICE_STORAGE_KEY)};`), "the key page-devices.ts names");
-		assert.deepEqual(html.match(/__(TOKEN|DEVICE_SECRET|DEVICE_KEY|VERSION|SESSION)__/g), null, "every placeholder filled");
+		assert.deepEqual(html.match(/__[A-Z][A-Z_]*__/g), null, "no placeholder of any name is left");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("the page's placeholders are filled once: a value put in stays as it is, however it reads", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-fill-");
+	const token = "tok__DEVICE_KEY__x";
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { token } });
+	try {
+		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
+		const { html } = await firstVisit(page, "s1");
+		assert.ok(html.includes(`let TOKEN = "${token}";`), "the token as it is, not read again as a placeholder");
+		assert.ok(html.includes(`const DEVICE_KEY = ${JSON.stringify(DEVICE_STORAGE_KEY)};`), "and the key filled where its own placeholder is");
 	} finally {
 		await page.stop();
 	}

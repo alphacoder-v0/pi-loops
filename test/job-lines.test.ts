@@ -412,6 +412,7 @@ test("[start-line] a window's first word on this project's automation: paused an
 	assert.deepEqual(startLine({ pausedLoops: 3, active: [plain], rules: 1, paused: "pi-loops is stopped — /pi-loops start" }, now), { level: "warning", text: "[cron] 3 loops and 1 rule here are paused: pi-loops is stopped — /pi-loops start" }, "a pause counts the enabled loops");
 	assert.equal(startLine({ pausedLoops: 0, active: [], rules: 0, paused: "x" }, now), undefined, "a pause with nothing here is not said");
 	assert.equal(startLine({ pausedLoops: 0, active: [], rules: 0 }, now), undefined);
+	assert.deepEqual(startLine({ pausedLoops: 0, active: [], rules: 2 }, now), { level: "info", text: "[cron] 0 loops and 2 rules active here" }, "rules alone are said");
 	assert.deepEqual(startLine({ pausedLoops: 2, active: [plain], rules: 0, failing: "1 loop failing (prs ×3)" }, now), { level: "info", text: `[cron] 1 loop and 0 rules active here · next ${formatLocal(Date.parse("2026-03-04T12:59:00.000Z"))} · 1 loop failing (prs ×3) — /cron runs` }, "active counts the jobs that run here");
 	assert.equal(startLine({ pausedLoops: 1, active: [quiet], rules: 0 }, now)?.text, `[cron] 1 loop and 0 rules active here · next ${formatLocal(Date.parse("2026-03-05T12:59:00.000Z"))}`, "the next run counts the loop's quiet, as /cron does");
 });
