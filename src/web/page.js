@@ -5,7 +5,7 @@ let TOKEN = "__TOKEN__";
  * belongs to this origin and its port: a server on another port receives the cookie, never this.
  */
 const DEVICE_SECRET = "__DEVICE_SECRET__";
-const DEVICE_KEY = "pi-loops-device";
+const DEVICE_KEY = "__DEVICE_KEY__";
 /** The conversation this page shows. Its routes are under /c/<id>/; pi moving to another one moves it. */
 let SESSION = "__SESSION__";
 /** The version this page was served by. The server says its own in /state; a difference is age. */

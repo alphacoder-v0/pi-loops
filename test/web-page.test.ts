@@ -1,5 +1,6 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { DEVICE_STORAGE_KEY } from "../src/page-devices.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { THINKING_LEVELS } from "../src/thinking.ts";
@@ -38,6 +39,7 @@ function pageScript(served: { token?: string; secret?: string } = {}): string {
 		.readFileSync(path.join(process.cwd(), "src", "web", "page.js"), "utf8")
 		.replace("__TOKEN__", served.token ?? "test-token")
 		.replace("__DEVICE_SECRET__", served.secret ?? "")
+		.replace("__DEVICE_KEY__", DEVICE_STORAGE_KEY)
 		.replace("__SESSION__", SESSION_UNDER_TEST)
 		.replace("__VERSION__", PAGE_UNDER_TEST);
 }
@@ -1582,7 +1584,7 @@ test("a reply can show a picture, and point at a file you can open", { timeout: 
 test("a page served without the token trades the device secret for it, and a first visit keeps the secret", { timeout: 20_000 }, async () => {
 	// A reload: no token and no secret in the page, the secret this origin kept, and /token answering.
 	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/token": { token: "traded-token" } });
-	(globalThis as any).localStorage.setItem("pi-loops-device", "s".repeat(64));
+	(globalThis as any).localStorage.setItem(DEVICE_STORAGE_KEY, "s".repeat(64));
 	await new Function(pageScript({ token: "", secret: "" }))();
 	await dom.started();
 	const trade = dom.calls.find((c) => c.url === "/c/test-session/token");
@@ -1597,7 +1599,7 @@ test("a page served without the token trades the device secret for it, and a fir
 	const first = stubDom(STATE, { messages: [] });
 	await new Function(pageScript({ secret: "e".repeat(64) }))();
 	await first.started();
-	assert.equal((globalThis as any).localStorage.getItem("pi-loops-device"), "e".repeat(64), "the secret is kept");
+	assert.equal((globalThis as any).localStorage.getItem(DEVICE_STORAGE_KEY), "e".repeat(64), "the secret is kept");
 	assert.equal(first.calls.some((c) => c.url.endsWith("/token")), false, "and nothing is traded");
 	first.dispose();
 });

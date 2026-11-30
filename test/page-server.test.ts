@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
 import { convertedAndOn, olderRunsIn } from "./v2-jobs.ts";
+import { DEVICE_STORAGE_KEY } from "../src/page-devices.ts";
 import { holdLine, upgradeHeld } from "../src/upgrade-hold.ts";
 import { mock, test } from "node:test";
 import fsDefault from "node:fs";
@@ -671,14 +672,14 @@ test("Stop it on the waiting page stops the turn from a real browser, and not fr
 			browserFetch,
 			{ reload: () => { reloaded = true; } },
 		);
-		assert.match(stored.get("pi-loops-device") ?? "", /^[0-9a-f]{64}$/, "the first visit kept its secret");
+		assert.match(stored.get(DEVICE_STORAGE_KEY) ?? "", /^[0-9a-f]{64}$/, "the first visit kept its secret");
 		await button.onclick?.();
 		assert.deepEqual(aborted, ["run-1"], "Stop it stopped the run it named");
 		assert.ok(reloaded, "and the waiting page loads again");
 		const reload = await fetch(`${page.url}c/s1/`, { headers: { cookie } });
 		assert.equal(reload.status, 200, "the reload is signed in");
 		await reload.text();
-		const traded = await fetch(`${page.url}c/s1/token`, { method: "POST", headers: { cookie, "x-pi-web-device-secret": stored.get("pi-loops-device") ?? "", "sec-fetch-site": "same-origin" } });
+		const traded = await fetch(`${page.url}c/s1/token`, { method: "POST", headers: { cookie, "x-pi-web-device-secret": stored.get(DEVICE_STORAGE_KEY) ?? "", "sec-fetch-site": "same-origin" } });
 		assert.equal(traded.status, 200, "and the secret this browser kept still trades for the token");
 		await traded.text();
 		assert.deepEqual(page.pool.list(), [], "no pi was started for the conversation while it is held");

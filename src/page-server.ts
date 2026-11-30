@@ -2418,6 +2418,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		res.end(
 			(process.env.PI_LOOPS_PAGE_DEV === "1" ? readPage() : PAGE).replace("__TOKEN__", () => (first ? TOKEN : ""))
 				.replace("__DEVICE_SECRET__", () => secret ?? "")
+				.replace("__DEVICE_KEY__", () => DEVICE_STORAGE_KEY)
 				.replace("__VERSION__", () => VERSION)
 				.replace("__SESSION__", () => id),
 		);
