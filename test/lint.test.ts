@@ -91,11 +91,11 @@ try { JSON.parse("x"); } catch { /* a bad line is skipped on purpose */ }
 
 const UTC = `export const shown = new Date(0).toISOString();
 // the file name cannot hold an offset
-export const named = new Date(0).toISOString().replace(/[:.]/g, "-");
+export const named = new Date(0).toISOString();
 export const header = new Date(0).toISOString(); // pi's own session header format
 `;
 
-const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "utc.ts": UTC, "web/page.js": PAGE };
+const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "orphan-again.ts": ORPHAN, "utc.ts": UTC, "web/page.js": PAGE };
 let output = "";
 
 function findings(file: string): string[] {
@@ -127,6 +127,7 @@ test("an empty catch needs a reason, and a commented one is left alone", () => {
 test("a doc comment followed by another is orphaned, a blank line between or not, and a member's too; a file's header is not", () => {
 	const found = findings("orphan.ts").map((l) => /^src\/orphan\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
 	assert.deepEqual(found, ["3 orphan-doc", "6 orphan-doc", "11 orphan-doc"]);
+	assert.equal(findings("orphan-again.ts").length, 3, "the same orphan at the same place in another file is reported there too");
 });
 
 // The exit code of a clean run is `npm run lint` on this repository, which CI runs.

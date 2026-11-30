@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitChars, previewRedacted, redact } from "../src/redact.ts";
+import { firstChars, fitChars, previewRedacted, redact } from "../src/redact.ts";
 
 test("redacts known secret shapes, leaves normal text alone", () => {
 	const s = "key=sk-abcdefghij1234567890abcd aws=AKIAEXAMPLEEXAMPLE1A gh=ghp_abcdefghijklmnopqrstuvwxyz0123456789 slack=xoxb-1234567890-abcdef Authorization: Bearer eyJabc.defghijklmnopqr url=https://user:pass1234@host/x GITHUB_TOKEN=abcdefgh12345678";
@@ -26,4 +26,10 @@ test("[fit-chars] a cut for a fixed width counts characters, and its ellipsis is
 	assert.equal(fitChars("abcdefg", 6), "abcde…");
 	assert.equal(fitChars("😀😀😀😀", 3), "😀😀…", "never half an emoji");
 	assert.equal(Array.from(fitChars("😀".repeat(30), 24)).length, 24);
+});
+
+test("[first-chars] a value kept without a mark is cut in characters", () => {
+	assert.equal(firstChars("abc", 5), "abc");
+	assert.equal(firstChars("abcdef", 4), "abcd");
+	assert.equal(firstChars("😀😀😀", 2), "😀😀", "never half an emoji");
 });

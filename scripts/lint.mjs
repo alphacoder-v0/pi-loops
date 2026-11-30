@@ -180,12 +180,27 @@ function checkSilentCatch(node) {
 }
 
 const reportedOrphanDocs = new Set();
+const headers = new Map();
+/** Where a file's first doc comment starts: the leading comments of its statements, in order (a `/**` in a string is none). */
+function firstDocComment(file) {
+	if (headers.has(file.fileName)) return headers.get(file.fileName);
+	let found;
+	for (const statement of file.statements) {
+		const doc = (ts.getLeadingCommentRanges(file.text, statement.getFullStart()) ?? []).find((r) => file.text.slice(r.pos, r.end).startsWith("/**"));
+		if (doc) {
+			found = doc.pos;
+			break;
+		}
+	}
+	headers.set(file.fileName, found);
+	return found;
+}
 function checkOrphanDoc(node) {
 	const file = node.getSourceFile();
 	const comments = ts.getLeadingCommentRanges(file.text, node.getFullStart()) ?? [];
 	const docs = comments.filter((range) => file.text.slice(range.pos, range.end).startsWith("/**"));
 	// A file's first doc comment, a blank line before the next one, is the file's header (what the module is for).
-	const header = /\/\*\*/.exec(file.text)?.index;
+	const header = firstDocComment(file);
 	const adjacent = docs.filter((range, index) => {
 		const next = docs[index + 1];
 		if (!next) return false;

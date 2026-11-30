@@ -7,6 +7,7 @@ import * as path from "node:path";
 import type { DynamicTriggerRule } from "./triggers.ts";
 import type { LoopJob } from "./store.ts";
 import { TURN_TYPE } from "./mark.ts";
+import { firstChars } from "./redact.ts";
 
 export interface SessionHead {
 	id: string;
@@ -134,7 +135,7 @@ function headOf(fd: number, bytes: number): SessionHead | undefined {
 		} catch {
 			continue;
 		}
-		if (entry?.type === "session_info" && typeof entry.name === "string") name = entry.name.slice(0, 200);
+		if (entry?.type === "session_info" && typeof entry.name === "string") name = firstChars(entry.name, 200);
 		const userMessage = entry?.type === "message" && entry.message?.role === "user";
 		const turnMessage = entry?.type === "custom_message" && entry.customType === TURN_TYPE;
 		if (entry?.type === "message" || turnMessage) messages++;
@@ -142,7 +143,7 @@ function headOf(fd: number, bytes: number): SessionHead | undefined {
 		const content = userMessage ? entry.message.content : entry.content;
 		const said = typeof content === "string" ? content : (content ?? []).map((c: any) => (typeof c?.text === "string" ? c.text : "")).join(" ");
 		// pi-loops' own prompts start with their row's `[Trigger <id>] `: a conversation a claim began is titled by the claim's words.
-		if (said.trim()) first = said.trim().replace(/^\[Trigger [^\]]+\]\s*/, "").slice(0, 200);
+		if (said.trim()) first = firstChars(said.trim().replace(/^\[Trigger [^\]]+\]\s*/, ""), 200);
 	}
 	return { id: header.id, cwd: typeof header.cwd === "string" ? header.cwd : "", startedAt: typeof header.timestamp === "string" ? header.timestamp : undefined, name, first, messages, truncated };
 }
