@@ -30,7 +30,7 @@ import { waitingLanes } from "./ask.ts";
 import { sessionTitle, shortSessionId } from "./session-head.ts";
 import { openStores } from "./stores.ts";
 import { THINKING_LEVELS, thinkingLevelOrUndefined } from "./thinking.ts";
-import { rotateInPlace } from "./log.ts";
+import { logText, rotateInPlace } from "./log.ts";
 import { createHostRuntime } from "./host-runtime.ts";
 import { Ticker, HOST_RIDERS, HANDOVER_RIDER, BACKGROUND_RIDERS, type Riders } from "./ticker.ts";
 import { McpPool } from "./mcp-pool.ts";
@@ -77,7 +77,7 @@ const logFile = path.join(dir, HOST_LOG);
 // Run with `pi-loops start --foreground`, a line also goes to the terminal, or the service manager's journal.
 const logToStdout = process.env.PI_LOOPS_HOST_MANAGED === "foreground";
 const log = (msg: string) => {
-	const line = `${stamp()} ${redact(msg)}\n`;
+	const line = `${stamp()} ${logText(msg)}\n`;
 	if (logToStdout) process.stdout.write(line);
 	try {
 		fs.appendFileSync(logFile, line);

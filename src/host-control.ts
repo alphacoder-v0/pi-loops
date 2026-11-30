@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { backoffFor } from "./backoff.ts";
+import { logText } from "./log.ts";
 import { hostEnvOff } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
@@ -195,7 +196,7 @@ export function spawnHost(opts: SpawnHostOptions): number {
 	// A spawn failure surfaces on the next tick; without a listener it would crash the quitting pi.
 	child.once("error", (err) => {
 		try {
-			fs.appendFileSync(path.join(opts.dir, HOST_LOG), `${stamp()} could not start the host: ${err?.message ?? err}\n`);
+			fs.appendFileSync(path.join(opts.dir, HOST_LOG), `${stamp()} ${logText(`could not start the host: ${err?.message ?? err}`)}\n`);
 		} catch {
 			/* nothing left to tell */
 		}
