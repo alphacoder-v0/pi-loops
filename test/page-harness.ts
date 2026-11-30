@@ -21,8 +21,7 @@ export const TEST_TOKEN = "t".repeat(32);
  */
 export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: string; commands?: string[]; log?: string; history?: string; lines?: unknown[]; crashAfter?: boolean; argv?: string; stream?: { words: string[]; stepMs: number; afterMs: number } } = {}): string {
 	const file = path.join(dir, `fakepi-${Math.random().toString(36).slice(2, 10)}`);
-	const script = [
-		"#!/usr/bin/env node",
+	const head = [
 		'const fs = require("node:fs");',
 		'const path = require("node:path");',
 		'const at = process.argv.indexOf("--session");',
@@ -47,6 +46,27 @@ export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: st
 				]
 			: []),
 		...(opts.crashAfter ? ['process.stdout.write(JSON.stringify({ type: "agent_start" }) + "\\n");', 'setTimeout(() => { process.stderr.write("the provider hung up\\n"); process.exit(1); }, 300);'] : []),
+	];
+	const answer = [
+		`m.type === "get_state" ? { cwd: process.cwd(), sessionId, isStreaming: false${opts.sessionFile ? `, sessionFile: ${JSON.stringify(opts.sessionFile)}` : ""} }`,
+		`: m.type === "get_commands" ? { commands: ${JSON.stringify(opts.commands ?? [])}.map((name) => ({ name, source: "extension" })) }`,
+		// What pi holds of its conversation, read at each ask: { messages, entries, leafId }.
+		...(opts.history ? [`: m.type === "get_messages" ? { messages: JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")).messages }`, `: m.type === "get_entries" ? (({ entries, leafId }) => ({ entries, leafId }))(JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")))`] : []),
+		": {}",
+	].join(" ");
+	fs.writeFileSync(file, rpcPi({ head, answer: `(${answer})`, each: ['if (log) fs.appendFileSync(log, line + "\\n");'] }), { mode: 0o755 });
+	return file;
+}
+
+/**
+ * A stand-in pi in rpc mode: `head` runs at its start, `answer` is the expression of each response's
+ * data for the request `m`, `each` runs before each response and `after` after it.
+ */
+export function rpcPi(o: { head?: string[]; answer: string; each?: string[]; after?: string[] }): string {
+	const { head = [], answer, each = [], after = [] } = o;
+	return [
+		"#!/usr/bin/env node",
+		...head,
 		'let buf = "";',
 		'process.stdin.on("data", (d) => {',
 		"  buf += d; let i;",
@@ -54,21 +74,14 @@ export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: st
 		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
 		"    if (!line.trim()) continue;",
 		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		'    if (log) fs.appendFileSync(log, line + "\\n");',
-		"    const data =",
-		`      m.type === "get_state" ? { cwd: process.cwd(), sessionId, isStreaming: false${opts.sessionFile ? `, sessionFile: ${JSON.stringify(opts.sessionFile)}` : ""} }`,
-		`      : m.type === "get_commands" ? { commands: ${JSON.stringify(opts.commands ?? [])}.map((name) => ({ name, source: "extension" })) }`,
-		// What pi holds of its conversation, read at each ask: { messages, entries, leafId }.
-		...(opts.history ? [`      : m.type === "get_messages" ? { messages: JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")).messages }`, `      : m.type === "get_entries" ? (({ entries, leafId }) => ({ entries, leafId }))(JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")))`] : []),
-		"      : {};",
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
+		...each.map((l) => `    ${l}`),
+		`    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data: ${answer} }) + "\\n");`,
+		...after.map((l) => `    ${l}`),
 		"  }",
 		"});",
 		"setInterval(() => {}, 1e9);",
 		"",
 	].join("\n");
-	fs.writeFileSync(file, script, { mode: 0o755 });
-	return file;
 }
 
 /** Wait for `ok`, polling; false when it never came. */
