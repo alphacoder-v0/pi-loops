@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fromV2, type LoopJob, type RunRecord, type V2Job } from "../src/store.ts";
-import { costLines, costWindow, jobRuns, jobStatus, localMidnight, listedJob, runHistory } from "../src/job-status.ts";
+import { costLines, costWindow, jobRuns, jobStatus, localMidnight, nextDue, listedJob, runHistory } from "../src/job-status.ts";
 import type { JobClock } from "../src/clock.ts";
 import type { Row } from "../src/requests.ts";
 
@@ -158,4 +158,15 @@ test("[cron-cost] /cron cost's window and lines: today from local midnight, <n>d
 	assert.equal(twelve.lines.at(-1)?.startsWith("  $0.000"), true, "twelve jobs: no line counts more");
 	assert.equal(twelve.lines[0], "  today's budget: $6.00 of $5.00 — dispatching is paused");
 	assert.deepEqual(costLines("today", { total: 0, runs: 0, rotated: 0, byJob: new Map() } as never, { spent: 0, cap: 0, over: false }, () => undefined).lines, ["  no budget cap set ([limits] daily_budget_usd)", "  nothing has run in this window"]);
+});
+
+test("[next-due] the background's next due is the earliest next run of an enabled loop, as /cron says it: a quiet loop counts from its quiet", () => {
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const loop = (id: string, ms: number, over: Partial<LoopJob> = {}): LoopJob => ({ id, schedule: { kind: "every", ms }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T11:59:00.000Z", ...over });
+	const quiet = { runs: 0, quietUntil: "2026-03-05T12:00:00.000Z" };
+	const often = listedJob(loop("cron-often", 600_000), quiet as never, [], undefined);
+	const hourly = listedJob(loop("cron-hourly", 3_600_000), undefined, [], undefined);
+	const off = listedJob(loop("cron-off", 60_000, { enabled: false }), undefined, [], undefined);
+	assert.equal(nextDue([often, hourly, off], now), Date.parse("2026-03-04T12:59:00.000Z"), "the quiet loop's ten minutes are not next: the hourly one is");
+	assert.equal(nextDue([off], now), undefined);
 });

@@ -4,7 +4,7 @@ import { loopLane, parseLane } from "./lane.ts";
 import { runEnd } from "./settle.ts";
 import type { ClockFile, JobClock } from "./clock.ts";
 import type { ClaimedRow, RequestStore, Row } from "./requests.ts";
-import { computeNext, formatLocal } from "./schedule.ts";
+import { computeNext, formatLocal, nextRunAt } from "./schedule.ts";
 import { plural } from "./plural.ts";
 import { DISABLED_BY_PERSON, type Disabled, type JobStore, type LoopJob, type RunningMarker, type RunRecord } from "./store.ts";
 
@@ -57,6 +57,16 @@ export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, b
 			...(spend.runs ? [] : ["  nothing has run in this window"]),
 		],
 	};
+}
+
+/** The earliest next run of the enabled loops, as `/cron` says each (`nextRunAt`: the quiet a loop asked for counts); undefined when none has one. */
+export function nextDue(jobs: readonly ListedJob[], now: number): number | undefined {
+	const next = jobs
+		.filter((j) => j.enabled && j.stateful)
+		.map((j) => nextRunAt({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now))
+		.filter((n): n is number => n !== undefined)
+		.sort((a, b) => a - b)[0];
+	return next;
 }
 
 /** A record of a project's check: its `jobId` is the check lane (`@check-…`), which is no job of jobs.json and no loop. */
