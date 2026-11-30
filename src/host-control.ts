@@ -334,9 +334,13 @@ export function explainAuthFailure(result: RunnerResult, how: { managed: HostSer
  */
 export function liveHostService(dir: string, opts: { self?: boolean } = {}): HostServiceRecord | undefined {
 	const rec = readHostService(dir);
-	if (!rec) return undefined;
-	if (rec.pid === process.pid) return opts.self === true ? rec : undefined;
-	return hostServiceAlive(rec) ? rec : undefined;
+	return rec && hostRecordLive(rec, opts) ? rec : undefined;
+}
+
+/** Whether `rec` names pi-loops running in the background, by `liveHostService`'s rule, for a caller that holds the record already. */
+export function hostRecordLive(rec: HostServiceRecord, opts: { self?: boolean } = {}): boolean {
+	if (rec.pid === process.pid) return opts.self === true;
+	return hostServiceAlive(rec);
 }
 
 export function claimHostService(dir: string, rec: HostServiceRecord, alive: (r: HostServiceRecord) => boolean = hostServiceAlive): { claimed: true } | { claimed: false; other: HostServiceRecord } {
@@ -855,7 +859,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 	let rec = readHostService(opts.dir);
 	// A clean exit removes the record, so one naming a dead process is a host that crashed, was killed
 	// (SIGKILL, OOM) or lost power: counted against the crash budget once, then cleared.
-	if (rec && !hostServiceAlive(rec)) {
+	if (rec && !hostRecordLive(rec)) {
 		// Only the caller that removes it counts it: several windows find the same dead record at once.
 		if (removeHostService(opts.dir, rec.pid)) recordCrash(opts.dir, `pi-loops (pid ${rec.pid}) went away without a clean exit; see ${HOST_LOG}`);
 		rec = undefined;

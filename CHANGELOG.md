@@ -8,8 +8,9 @@ All notable changes to pi-loops are documented here. The format follows
 ### Fixed
 
 - `pi-loops export` names the pi it ran beside in the archive (`pi_version`); it said `unknown`.
-- A run that types `pi-loops -v` (or `--version`) followed by more words, which opens the page, is
-  asked about as a person's call, as any other launch is.
+- A run that types `pi-loops -v` (or `--version`) followed by more words is asked about as a
+  person's call, as any other launch is: pi-loops reads such a call as a launch, and with `--web`
+  it opens the page.
 - `pi-loops stop`, `restart` and `start` from a shell or a window no longer take a stale
   `host-service.json`, whose pid has come back to the process that asks, for pi-loops in the
   background.
