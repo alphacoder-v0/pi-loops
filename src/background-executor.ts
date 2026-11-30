@@ -225,7 +225,6 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			idle: turn === undefined,
 			running: turn && { requestId: turn.runId, startedAt: turn.startedAt },
 			inFlight: new Set(),
-			connected: () => true,
 			producerAlive: () => true,
 			mine: () => false,
 		};
@@ -595,7 +594,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			proof: () => proof(lane.id),
 			view: () => ({
 				kind: "held", idle: !runs.all().some((run) => run.jobId === jobId),
-				running: undefined, inFlight: new Set(), connected: () => true, producerAlive: () => true,
+				running: undefined, inFlight: new Set(), producerAlive: () => true,
 				mine: () => false, claimLive: live,
 				blocked: (row) => {
 					if (row.source.startsWith("cron-run:")) return undefined;
@@ -786,7 +785,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			proof: () => proof,
 			view: () => ({
 				kind: "held", idle: true,
-				running: undefined, inFlight: new Set(), connected: () => true, producerAlive: () => true,
+				running: undefined, inFlight: new Set(), producerAlive: () => true,
 				mine: () => false, claimLive: live,
 				blocked: (row) => {
 					if (stopped) return "pi-loops is stopping";

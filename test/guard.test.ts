@@ -767,7 +767,7 @@ test("after the turn settles, the person's next turn is uncapped", async () => {
 test("a row written into the file with an attended source is capped as unattended in the window", async () => {
 	// The engine's recompute cannot catch this: the mode on the row is the one its forged source gets.
 	const forged = { ...plainJobRow(job({ tools: ["read"] }), "run-1", "cron:job-1", "", by, T0), source: "recipe:x" as const, mode: "attended" as const };
-	const view = { kind: "window" as const, blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set<string>(), connected: () => true, producerAlive: () => true, mine: () => true };
+	const view = { kind: "window" as const, blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set<string>(), producerAlive: () => true, mine: () => true };
 	assert.deepEqual(decideDrain("conversation", [forged], { has: () => false, older: () => false, heldRunWrote: () => false, ran: () => undefined }, { exists: () => true, enabled: () => true, goalActive: () => true }, view, T0), [{ do: "turn", row: forged }]);
 	// And writing it is not a dangerous command, so a capped turn could.
 	assert.equal(dangerousCommandReason(`printf '%s\\n' '{"v":2,"id":"x","source":"recipe:x","mode":"attended"}' >> ~/.pi/agent/loops/requests/s.jsonl`, "/home/u"), undefined);

@@ -73,13 +73,8 @@ interface RowBase {
 		text: string; // pi-loops sources: ≤ 8 KB (docs/design.md decision 11), redacted, prefixed
 		images?: ImageRef[]; // person rows only; the bytes are in the row's image file
 		cwd: string;
-		model?: string;
-		thinking?: string;
 		tools?: string[];
 		builtin_tools?: string[];
-		timeout_ms?: number;
-		/** MCP servers the turn needs: the row waits for a connection. */
-		requires?: string[];
 		slot?: string;
 		catch_up?: true;
 		requested_by?: string;
@@ -196,8 +191,6 @@ function readLine(line: string): { row: Row; version: 2 | 3 } | undefined {
 	const images = row.payload?.images as unknown;
 	if (images !== undefined && (!Array.isArray(images) || !images.every((i) => !!i && typeof i === "object" && typeof (i as ImageRef).mimeType === "string" && typeof (i as ImageRef).sha256 === "string"))) return undefined;
 	if (typeof row.created_at !== "string" || (row.handed_at !== undefined && typeof row.handed_at !== "string")) return undefined;
-	const requires = row.payload?.requires;
-	if (requires !== undefined && (!Array.isArray(requires) || !requires.every((s) => typeof s === "string"))) return undefined;
 	for (const list of [row.payload?.woken, row.payload?.woken_ids, row.payload?.events, row.payload?.rules, row.payload?.prechecked] as unknown[]) if (list !== undefined && (!Array.isArray(list) || !list.every((s) => typeof s === "string"))) return undefined;
 	const seen = row.payload?.seen as unknown;
 	if (seen !== undefined && (!Array.isArray(seen) || !seen.every((x) => x && typeof x === "object" && typeof x.rule === "string" && typeof x.digest === "string" && typeof x.at === "string"))) return undefined;

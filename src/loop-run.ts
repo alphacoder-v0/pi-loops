@@ -59,17 +59,9 @@ export interface LoopRunDeps {
 	readonly events?: Pick<EventLog, "get">;
 }
 
-export interface LoopRowPayload extends NonNullable<ClaimedRow["payload"]> {
-	slot?: string;
-	catch_up?: true;
-	requested_by?: string;
-	/** The gate reading that opened this run (`events.jsonl` ids, design 3.3): one, from the tick. */
-	events?: string[];
-}
-
 /** The gate reading a row names, read back from `events.jsonl`, with when it was stored. Undefined when the row names none or the log no longer has it. */
 export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, "get"> | undefined): { reading: CommandReading; at: string } | undefined {
-	const id = (row.payload as LoopRowPayload | undefined)?.events?.[0];
+	const id = row.payload?.events?.[0];
 	const event = id === undefined ? undefined : events?.get(id);
 	if (!event || !event.source.startsWith("gate:")) return undefined;
 	const reading = commandReadingOf(event.raw);
@@ -79,7 +71,7 @@ export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, 
 export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<void> {
 	const now = deps.now ?? Date.now;
 	const started = new Date(row.run.started_at).getTime();
-	const payload = row.payload as LoopRowPayload | undefined;
+	const payload = row.payload;
 	const runId = row.run.id;
 	const session = deps.session();
 	const running = deps.runs.get(runId);

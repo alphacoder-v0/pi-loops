@@ -26,7 +26,7 @@ test("a row removed between the drain's read and its hand-over is not handed ove
 		view: () => {
 			// The second view is the re-check just before the hand-over: the page removes the row now.
 			if (++views === 2) store.remove("s", ["p1"]);
-			return { kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true };
+			return { kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => true };
 		},
 		append: () => undefined,
 		turn: (row) => void turned.push(row.id),
@@ -103,7 +103,7 @@ function fakeExecutor(opts: { holds?: () => boolean; idle?: boolean; deliver?: (
 	const executor: Executor = {
 		holds: opts.holds ?? (() => true),
 		proof: () => ({ has: (row) => written.has(row.id), older: () => false, heldRunWrote: () => false, ran: () => undefined }),
-		view: () => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: opts.idle ?? true, inFlight, connected: () => true, producerAlive: () => true, mine: () => true }),
+		view: () => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: opts.idle ?? true, inFlight, producerAlive: () => true, mine: () => true }),
 		append: (r) => {
 			(opts.deliver ?? ((d, w) => w.add(d.id)))(r, written);
 			given.push(r.id);
@@ -178,7 +178,7 @@ test("[cleared-own-row] a stop or a cancel of a goal row of another live window 
 		const executor = (holds: boolean): Executor => ({
 			...fakeExecutor({ holds: () => holds, deliver: () => assert.fail("nothing is delivered") }).executor,
 			view: () => ({
-				kind: "window", blocked: () => undefined, claimLive: () => false, connected: () => true, producerAlive: () => true,
+				kind: "window", blocked: () => undefined, claimLive: () => false, producerAlive: () => true,
 				// The window's pi runs the goal's turn for a stop, and holds it unstarted for a cancel.
 				idle: holds || kind === "cancel", inFlight: new Set(holds || kind === "stop" ? [] : [goal.id]),
 				running: holds || kind === "cancel" ? undefined : { requestId: goal.id, startedAt: "2026-06-01T11:59:00Z" },
@@ -358,7 +358,7 @@ test("modeOf gives each source the mode its trigger decided", () => {
 	assert.equal(modeOf("conversation", "cancel", "person"), "none");
 });
 
-const view = (over: Partial<ExecutorView> = {}): ExecutorView => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true, ...over });
+const view = (over: Partial<ExecutorView> = {}): ExecutorView => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => true, ...over });
 const none: Proof = { has: () => false, older: () => false, heldRunWrote: () => false, ran: () => undefined };
 const jobs = { exists: () => true, enabled: () => true, goalActive: () => true };
 
@@ -462,8 +462,6 @@ test("decideDrain: one lane, oldest first; a row that cannot go now blocks nothi
 	], "busy: a result goes as a follow-up that wakes the agent, a turn waits");
 	assert.deepEqual(decideDrain("conversation", [result], none, jobs, view({ blocked: () => "held back for a reason of its own" }), T0), [{ do: "wait", row: result, why: "held back for a reason of its own" }]);
 	assert.deepEqual(decideDrain("conversation", [result], none, jobs, view({ inFlight: new Set(["y"]) }), T0), [{ do: "wait", row: result, why: "handed to pi, not yet in the conversation" }]);
-	const needs = row("n", { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: "[Trigger n] t", cwd: "/", requires: ["gh"] } });
-	assert.deepEqual(decideDrain("conversation", [needs], none, jobs, view({ connected: () => false }), T0), [{ do: "wait", row: needs, why: "waiting for mcp server gh" }]);
 	assert.deepEqual(decideDrain("conversation", [result], { ...none, has: () => true }, jobs, view(), T0), [{ do: "exit", row: result, exit: "delivered" }]);
 	assert.deepEqual(decideDrain("conversation", [turn], none, { ...jobs, exists: () => false }, view(), T0), [{ do: "exit", row: turn, exit: "job-removed" }], "removing a job cancels its queued rows");
 	const goal = row("g", { wake: "turn", source: "goal", mode: "attended" });
@@ -1056,7 +1054,7 @@ async function doorbellWorld(dropProbability: number, seed: number) {
 	const executorFor = (sid: string): Executor => ({
 		holds: () => true,
 		proof: () => ({ has: (row) => written.get(sid)!.has(row.id), older: () => false, heldRunWrote: () => false, ran: () => undefined }),
-		view: () => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: inFlight.get(sid)!, connected: () => true, producerAlive: () => true, mine: () => true }),
+		view: () => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: inFlight.get(sid)!, producerAlive: () => true, mine: () => true }),
 		append: (r) => {
 			inFlight.get(sid)!.add(r.id);
 			offers.set(r.id, (offers.get(r.id) ?? 0) + 1);
@@ -1866,7 +1864,7 @@ test("the background process leaves a goal continuation a quitting window left f
 	const now = Date.now();
 	const left = goalRow("[goal] keep going", { condition: "tests pass", iterations: 2, updatedAt: stamp(now) }, { sessionId: "s", cwd: "/x", createdBy: { ...plainBy, left: stamp(now) } }, now);
 	// heldView in src/host-runtime.ts, and its sinks: goalActive is always false there.
-	const host: ExecutorView = { kind: "held", blocked: (r) => (r.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false };
+	const host: ExecutorView = { kind: "held", blocked: (r) => (r.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => false };
 	assert.deepEqual(decideDrain("conversation", [left], proofOf("s", () => [], () => []), { exists: () => true, enabled: () => true, goalActive: () => false }, host, now).map((a) => a.do), ["wait"]);
 });
 

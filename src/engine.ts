@@ -73,11 +73,11 @@ export function plainRunId(jobId: string, slot: string): string {
 export const plainCollapseKey = (jobId: string): `cron:${string}` => `cron:${jobId}`;
 
 /**
- * A plain job's prompt as the row its conversation runs as a turn: the job's declaration (tools,
- * model, thinking) rides along, so the executor runs it as the job asked, not as the chat is set.
+ * A plain job's prompt as the row its conversation runs as a turn: the job's tools ride along, so
+ * the turn is capped as the job declared. The turn runs on the conversation's model.
  * `source` is `cron:` for the clock and `cron-run:` for `/cron run` typed in the conversation.
  */
-export function plainJobRow(job: Pick<LoopJob, "id" | "sessionId" | "prompt" | "cwd" | "model" | "thinking" | "tools" | "builtinTools">, id: string, source: `cron:${string}` | `cron-run:${string}`, note: string, createdBy: Row["created_by"], now = Date.now()): UnclaimedRow {
+export function plainJobRow(job: Pick<LoopJob, "id" | "sessionId" | "prompt" | "cwd" | "tools" | "builtinTools">, id: string, source: `cron:${string}` | `cron-run:${string}`, note: string, createdBy: Row["created_by"], now = Date.now()): UnclaimedRow {
 	return {
 		v: 3,
 		id,
@@ -86,7 +86,7 @@ export function plainJobRow(job: Pick<LoopJob, "id" | "sessionId" | "prompt" | "
 		source,
 		mode: modeOf("conversation", "input", source, "turn"),
 		wake: "turn",
-		payload: { text: `[Trigger ${id}] ${job.prompt}${note}`, cwd: job.cwd, model: job.model, thinking: job.thinking, tools: job.tools, builtin_tools: job.builtinTools },
+		payload: { text: `[Trigger ${id}] ${job.prompt}${note}`, cwd: job.cwd, tools: job.tools, builtin_tools: job.builtinTools },
 		collapse_key: plainCollapseKey(job.id),
 		created_at: stamp(now),
 		created_by: createdBy,
@@ -806,7 +806,6 @@ export interface ExecutorView {
 	 * yet waits `PERSON_RING_WAIT_MS`, so the bell wins the race with the file watcher.
 	 */
 	believed?(row: Row): boolean;
-	connected(server: string): boolean;
 	/** Whether the process that wrote the row is still there: a local row waits for it, a person row is sent only for it. */
 	producerAlive(row: Row): boolean;
 	/** This executor is the row's producer, bound to its session: the one that runs a local row while it lives, and the page's pi for a person row the page rang it for. */
@@ -1253,11 +1252,6 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 		}
 		if (row.source === "person" && view.believed && !view.believed(row) && now - Date.parse(row.created_at) < PERSON_RING_WAIT_MS) {
 			wait("waiting for the page's ring", Date.parse(row.created_at) + PERSON_RING_WAIT_MS);
-			return done();
-		}
-		const missing = row.payload?.requires?.find((server) => !view.connected(server));
-		if (missing !== undefined) {
-			wait(`waiting for mcp server ${missing}`);
 			return done();
 		}
 		return { actions, holding: false, ready: row };
