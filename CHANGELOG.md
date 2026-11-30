@@ -46,11 +46,14 @@ All notable changes to pi-loops are documented here. The format follows
   install it reads the version on disk, asks the background to hand over at once, and waits, for
   the new copy to start (`waiting for pi-loops <new> to start in the background…` after 2 seconds)
   and for a turn in the browser page as `pi-loops restart` does. With runs or page turns in
-  flight, the background first waits for them, 30 minutes at most from the ask (then, a loop's run or a plain job's turn that is cut runs again in the new process, and a rule check that is cut is not run again), and `upgrade` says so and exits 0 (`… runs <old>
+  flight, the background first waits for them, 30 minutes at most from the ask (then, a loop's run
+  or a plain job's turn that is cut runs again in the new process, and a rule check that is cut is
+  not run again), and `upgrade` says so and exits 0 (`… runs <old>
   until its runs and page turns in flight end, 30 min at the latest, then restarts as <new> by
-  itself …`); `pi-loops restart` restarts it now. When the hand-over happens within its wait, `upgrade` prints
-  `pi-loops in the background restarted as <new> (pid <pid>)`; otherwise it says that the background is not running, that the
-  new version did not start and why (exit 1), or that nothing changed on disk (exit 1). A
+  itself …`); `pi-loops restart` restarts it now. When the background runs `<new>` by the end of its wait,
+  `upgrade` prints `pi-loops in the background restarted as <new> (pid <pid>)`; otherwise it says
+  that the background is not running, that it has not restarted yet (exit 1), that the new version
+  did not start and why (exit 1), or that nothing changed on disk (exit 1). A
   background of 0.24.4 or earlier is asked to make way as a newer pi window asks it. With the newest
   release installed already (`already up to date`), it still asks a background that runs an older
   version than the copy on disk, and exits with that result. The last line
