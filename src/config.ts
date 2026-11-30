@@ -100,6 +100,11 @@ export function envFlag(name: string): boolean {
 	return value === "1" || value?.toLowerCase() === "true";
 }
 
+/** Whether `PI_LOOPS_HOST=off` (any case) keeps this process from starting pi-loops in the background. */
+export function hostEnvOff(): boolean {
+	return process.env.PI_LOOPS_HOST?.toLowerCase() === "off";
+}
+
 export function loadConfig(dir: string): LoopsConfig {
 	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, triggerRunTimeoutMs: DEFAULT_TRIGGER_RUN_TIMEOUT_SECS * 1000, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
 	const file = path.join(dir, "config.toml");

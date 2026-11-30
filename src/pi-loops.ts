@@ -20,7 +20,7 @@ import { SessionManager, VERSION as PI_VERSION, copyToClipboard, formatDimension
 import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseActivateMode } from "./archive.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { parseAddArgs, parseSetArgs, splitCommand, tokenize } from "./args.ts";
-import { defaultLoopsDir, envFlag, loadConfig } from "./config.ts";
+import { defaultLoopsDir, envFlag, hostEnvOff, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, goalWaitingLine, settledTurn, transcriptFromMessages } from "./goal.ts";
 import { sameProject } from "./paths.ts";
 import { isExactlyTrusted, projectNeedsTrust, sessionTrustCovers, windowTrusted } from "./trust.ts";
@@ -32,9 +32,9 @@ import { type InboxEntry, belongsToProject, inProject, resolveInboxRef } from ".
 import { McpPool } from "./mcp-pool.ts";
 import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver } from "./mcp.ts";
 import { capRedacted, plainLine, previewRedacted, redact, screenText } from "./redact.ts";
-import { CANCELLED_LINE, answerLine, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
+import { type AnswerReads, CANCELLED_LINE, answerLineFrom, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
-import { type StepRefusal, answerOpen, answerRowId } from "./ask.ts";
+import { type StepRefusal, answerOpen } from "./ask.ts";
 import { shouldEmitSnapshot, snapshotFingerprint } from "./snapshot.ts";
 import { FRESH_RUNS_READ, burstLine, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardLines, runCardsHere, runLine, warningWords } from "./run-card.ts";
 import { type ShareMessage, renderShare, shareSummary, shareableMessages } from "./share.ts";
@@ -47,8 +47,8 @@ import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
-import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, holderAlive, holderDelivers, openWindowPids, procStart } from "./lease.ts";
-import { checkLane, parseLane } from "./lane.ts";
+import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
+import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
 import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, wokeWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
@@ -821,7 +821,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	function hostPauseReason(): string | undefined {
 		if (liveHostRecord()) return undefined;
 		if (readUiPrefs(dir).host === "stopped") return "pi-loops is stopped — /pi-loops start";
-		if (process.env.PI_LOOPS_HOST?.toLowerCase() === "off") return "PI_LOOPS_HOST=off in this pi's environment";
+		if (hostEnvOff()) return "PI_LOOPS_HOST=off in this pi's environment";
 		// `[host] auto = false` pauses nothing while a window is open: this window starts the process, and
 		// it leaves with the last window (src/host-control.ts leavesWithWindows).
 		const spawns = readSpawnLog(dir);
@@ -829,6 +829,8 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (hostState?.kind === "start-failed") return `pi-loops could not start — ${hostState.detail}`;
 		return undefined;
 	}
+	/** Why pi-loops is not running, where a line says it is not: why it is paused, else why it could not start or does not answer. */
+	const notRunningWhy = (): string | undefined => hostPauseReason() ?? hostProblemText();
 	/** Whether anything waits on the host: a pause with nothing to run is not news. */
 	const hostHasWork = (): boolean => {
 		const work = automationCounts();
@@ -1435,7 +1437,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							// Who asked, so the run's card comes back here whatever its run number (src/run-card.ts).
 							const asker = binding.here().sessionId ?? session.sessionId;
 							const answer = await askHost(dir, { op: "run", jobId: job.id, ...(asker ? { requestedBy: { sessionId: asker } } : {}) });
-							ran = answer?.ok ? (answer.ran ?? true) : `did not start: pi-loops is not running${hostPauseReason() ? ` (${hostPauseReason()})` : hostState ? ` (${hostProblemText()})` : ""}; loops do not run in this window`;
+							ran = answer?.ok ? (answer.ran ?? true) : `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; loops do not run in this window`;
 						} else {
 							const sessionId = job.sessionId ?? "";
 							const now = Date.now();
@@ -1708,7 +1710,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						const here = binding.here();
 						show(ctx, `Cron scheduler (pi-loops ${PI_LOOPS_VERSION} on pi ${PI_VERSION})`, [
 							`this window: pid ${process.pid}, ${schedulerStarted ? "firing the plain jobs of its conversation" : "not scheduling (non-interactive)"}${here.sessionId ? ` · conversation ${shortSessionId(here.sessionId)} ${here.holds ? "runs here" : binding.viewerOf !== undefined ? "open in another window" : binding.standingAside ? "does not run here: this window's copy is older than the file, /resume it" : "does not run here"}` : ""}`,
-							`pi-loops: ${live ? `pid ${live.pid}, version ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} (runs every loop and check in the background)` : `not running${hostPauseReason() ? ` — ${hostPauseReason()}` : hostState ? ` — ${hostProblemText()}` : ""}`}`,
+							`pi-loops: ${live ? `pid ${live.pid}, version ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} (runs every loop and check in the background)` : `not running${notRunningWhy() ? ` — ${notRunningWhy()}` : ""}`}`,
 							...machineRuns().filter((r) => r.inHost).map((r) => `  running: ${r.label} since ${formatLocal(Date.parse(r.startedAt))}`),
 							`store: ${homeRel(dir)}`,
 							`log: ${homeRel(path.join(dir, HOST_LOG))} (loops and checks) · ${homeRel(log.file)} (this window)`,
@@ -1770,7 +1772,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		show(ctx, "pi-loops in the background", [
 			...(snapshot
 				? renderHostSnapshot(snapshot)
-				: [live ? `  running: pid ${live.pid}, pi-loops ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} — not answering on its socket` : `  not running${hostPauseReason() ? ` — ${hostPauseReason()}` : hostState ? ` — ${hostProblemText()}` : " (it starts when there is work to run)"}`]),
+				: [live ? `  running: pid ${live.pid}, pi-loops ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} — not answering on its socket` : `  not running${notRunningWhy() ? ` — ${notRunningWhy()}` : " (it starts when there is work to run)"}`]),
 			`  log: ${homeRel(path.join(dir, HOST_LOG))}`,
 			"  /pi-loops start | stop | restart",
 		]);
@@ -1812,7 +1814,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		return threadedLines(rows, (e, n) => {
 			if (n === undefined) return contextLine(e);
 			const lines = entryLines(e, n - 1);
-			const said = answered ? answerLineOf(e) : undefined;
+			const said = answered ? answerLineFrom(e, answerReads) : undefined;
 			return said && lines.length ? [...lines, `       ${said}`] : lines;
 		});
 		/** A root that is not listed, heading its replies: its first line, and what became of it. */
@@ -1840,33 +1842,8 @@ export default function piLoops(pi: ExtensionAPI) {
 		}
 	}
 
-	/** What became of a finding's answer, as the page's card says it (design 6.1). */
-	function answerLineOf(e: InboxEntry): string | undefined {
-		let row: Row | undefined;
-		if (e.answer?.state === "pending" && e.lane !== undefined) {
-			try {
-				row = requests.list(e.lane).find((r) => r.id === answerRowId(e.id));
-			} catch {
-				row = undefined; // a lane the store refuses has no row
-			}
-		}
-		const runId = e.answer?.state === "done" ? e.answer.run.id : undefined;
-		const summary = runId === undefined ? undefined : stores.jobs.allRuns().find((r) => r.runId === runId)?.summary;
-		return answerLine(e, row, summary, questionWindowOpen(e));
-	}
-
-	/** Whether a window has the conversation of `e`'s question open and runs its turns: where a yes to it runs after the current turn. */
-	function questionWindowOpen(e: InboxEntry): boolean {
-		const lane = e.ask?.lane;
-		if (lane === undefined || parseLane(lane)?.kind !== "conversation") return false;
-		let holder;
-		try {
-			holder = answerLeases.read(lane)?.holder;
-		} catch {
-			return false; // a lane the store refuses has no lease, so no window holds it
-		}
-		return holder?.kind === "terminal" && holderAlive(holder) && holderDelivers(holder);
-	}
+	/** The stores a finding's answer line reads (src/inbox-card.ts answerLineFrom). */
+	const answerReads: AnswerReads = { rows: (lane) => requests.list(lane), runSummary: (runId) => stores.jobs.allRuns().find((r) => r.runId === runId)?.summary, lease: (lane) => answerLeases.read(lane) };
 
 	/** Who picks up a yes to `e`, by the loop's name in jobs.json. */
 	const whoOf = (e: InboxEntry, lane: InboxEntry["lane"]): string => answerWho(e, lane, (id) => stores.jobs.load().find((j) => j.id === id)?.name);
@@ -2222,7 +2199,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a yes came to ${said.said}`, "warning");
 							return;
 						}
-						const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: process.env.PI_LOOPS_HOST?.toLowerCase() === "off", auto: config.hostAuto });
+						const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnvOff(), auto: config.hostAuto });
 						ctx.ui.notify(yesTerminalLine(said, whoOf(said.finding, said.said === "Y1" ? said.lane : said.finding.lane), !!liveHostRecord(), from.session, off), said.said === "Y1" ? "info" : "warning");
 						return;
 					}

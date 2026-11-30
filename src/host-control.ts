@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { backoffFor } from "./backoff.ts";
+import { hostEnvOff } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
@@ -780,7 +781,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		automation: opts.automation,
 		auto: opts.auto,
 		stopped: opts.stopped,
-		envOff: process.env.PI_LOOPS_HOST?.toLowerCase() === "off",
+		envOff: hostEnvOff(),
 		now: Date.now(),
 		spawns,
 		host: rec ? { version: rec.version, piVersion: rec.piVersion, followsMine: rec.follows !== undefined && rec.follows === realpathish(opts.packageDir) } : undefined,

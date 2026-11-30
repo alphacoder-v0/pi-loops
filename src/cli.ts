@@ -32,7 +32,7 @@ import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
 import { crashPaused, crashPauseText, ensureHost, HANDS_OVER_ITSELF, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
-import { loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
+import { hostEnvOff, loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
 import { JobStore } from "./store.ts";
@@ -2032,7 +2032,7 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 			}
 			// Why, when something keeps it from starting: each of these pauses every loop and check.
 			const spawns = readSpawnLog(loopsDir);
-			const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: process.env.PI_LOOPS_HOST?.toLowerCase() === "off", auto: loadConfig(loopsDir).hostAuto });
+			const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: hostEnvOff(), auto: loadConfig(loopsDir).hostAuto });
 			const why = off === "stopped" ? `${BACKGROUND_OFF_WHY.stopped}; pi-loops start, or pi-loops opening the page, starts it` : off === "env-off" ? BACKGROUND_OFF_WHY["env-off"] : off === "auto-off" ? `${BACKGROUND_OFF_WHY["auto-off"]}; pi-loops start starts it` : crashPaused(spawns, Date.now()) ? `${crashPauseText(spawns, "pi-loops start")} (last: ${spawns.lastError ?? "?"})` : spawns.notBefore && Date.now() < Date.parse(spawns.notBefore) ? `it could not start (${spawns.lastError ?? `see ${HOST_LOG}`}); retrying after ${formatLocal(Date.parse(spawns.notBefore))}` : undefined;
 			// A crash within the hour, when nothing above explains it: with no window open, nobody else says it.
 			const last = why ? undefined : recentCrashReason(spawns, Date.now());

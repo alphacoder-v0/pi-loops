@@ -11,12 +11,13 @@
 import * as path from "node:path";
 import { deadLetterParts } from "./engine.ts";
 import { loopLabel } from "./job-lines.ts";
-import { type StepRefusal, answerStatus, fromScheduledPrompt, scheduledPromptWords } from "./ask.ts";
+import { type StepRefusal, answerRowId, answerStatus, fromScheduledPrompt, scheduledPromptWords } from "./ask.ts";
 import type { InboxEntry, InboxStatus } from "./inbox.ts";
 import { type LaneId, parseLane } from "./lane.ts";
 import { INBOX_TEXT_MAX_CHARS, capChars } from "./protocol.ts";
 import { cardText, redact, screenText } from "./redact.ts";
 import type { Row } from "./requests.ts";
+import { type SessionLease, windowRuns } from "./lease.ts";
 
 export interface InboxCard {
 	/** `inb-…`: the only thing a button sends. */
@@ -329,6 +330,40 @@ const CONVERSATION_YES = "Approved. It runs in this conversation after the curre
 
 /** The sentence a question's unfinished answer ends with when it names none: the cautious one (C3). */
 const MAY_HAVE_RUN = "The command may or may not have run.";
+
+/** The stores `answerLineFrom` and `questionWindowOpen` read: a lane's rows, a run's summary, a conversation's lease. */
+export interface AnswerReads {
+	rows(lane: LaneId): readonly Row[];
+	runSummary(runId: string): string | undefined;
+	lease(lane: string): SessionLease | undefined;
+}
+
+/** Whether a window has the conversation of `finding`'s question open and runs its turns: where a yes to it runs after the current turn. */
+export function questionWindowOpen(finding: InboxEntry, lease: AnswerReads["lease"]): boolean {
+	const lane = finding.ask?.lane;
+	if (lane === undefined || parseLane(lane)?.kind !== "conversation") return false;
+	let holder;
+	try {
+		holder = lease(lane)?.holder;
+	} catch {
+		return false; // a lane the store refuses has no lease, so no window holds it
+	}
+	return windowRuns(holder);
+}
+
+/** What became of `finding`'s answer, as every surface says it (`answerLine`), from what the stores hold now. */
+export function answerLineFrom(finding: InboxEntry, read: AnswerReads): string | undefined {
+	let row: Row | undefined;
+	if (finding.answer?.state === "pending" && finding.lane !== undefined) {
+		try {
+			row = read.rows(finding.lane).find((r) => r.id === answerRowId(finding.id));
+		} catch {
+			row = undefined; // a lane the store refuses has no row
+		}
+	}
+	const summary = finding.answer?.state === "done" ? read.runSummary(finding.answer.run.id) : undefined;
+	return answerLine(finding, row, summary, questionWindowOpen(finding, read.lease));
+}
 
 /**
  * What a card, `/inbox all` and the CLI say of a finding's answer (design 6.1), or undefined when
