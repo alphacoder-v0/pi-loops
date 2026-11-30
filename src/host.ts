@@ -19,7 +19,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import { loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir } from "./config.ts";
 import { stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
-import { HOST_LOG, claimHostService, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
+import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
 import { ChildPool, piCommand } from "./page-children.ts";
 import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
 import { piPackage } from "./pi-resolver.mjs";
@@ -41,7 +41,7 @@ import { failingJobs } from "./job-health.ts";
 import { jobRuns, listedJobs, nextDue } from "./job-status.ts";
 import { loopLabel } from "./job-lines.ts";
 import { previewRedacted, redact } from "./redact.ts";
-import { parentRuntimeFlags, type RunnerResult, type SubagentRunner } from "./runner.ts";
+import { parentRuntimeFlags, type SubagentRunner } from "./runner.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import type { HostSnapshot, PageOpened, PageOpenRequest } from "./host-control-channel.ts";
 import { GuardSeats } from "./guard.ts";
@@ -156,20 +156,6 @@ const requests = new RequestStore(dir);
  */
 const someWindowInjects = (server: string, cwd?: string): boolean => leases.list().some((l) => !!l.holder && l.holder.pushServers.includes(server) && holderAlive(l.holder) && (!cwd || (!!l.cwd && sameProject(l.cwd, cwd))));
 
-/**
- * A host started by a service manager has its environment, not a shell's: a provider key that is
- * only exported in `.bashrc` is not there. When a run fails on authentication, the error says so, so
- * the failure in `/cron` points at its cause instead of at the job.
- */
-const AUTH_FAILURE = /\b(401|403|unauthori[sz]ed|authentication|api[ _-]?key|invalid[ _-]?key|no credentials|not logged in)\b/i;
-function explainAuthFailure(result: RunnerResult): RunnerResult {
-	if (result.ok || !AUTH_FAILURE.test(result.errorMessage ?? "")) return result;
-	// Started by a window, it has that window's environment, for days: a key exported in another shell
-	// since, or in the window's shell after it started, never reached it.
-	const whose = managed === "foreground" ? "pi-loops was started with --foreground by a service manager, so keys exported only in your shell do not reach it" : `pi-loops in the background has the environment of ${process.env.PI_LOOPS_STARTED_BY || "the window that started it"}; pi-loops restart from a shell gives it that shell's`;
-	return { ...result, errorMessage: `${result.errorMessage} (${whose}; keys saved with pi's /login always reach it)` };
-}
-
 /** The seats of this process's guard: the runner seats its runs, and a held turn's `confirmTool` reads them. */
 const guardSeats = new GuardSeats();
 const inProcessRunner = createInProcessRunner({
@@ -194,7 +180,7 @@ const inProcessRunner = createInProcessRunner({
 	log: (msg) => log(`sub-agent: ${msg}`),
 	notice: (text, cwd) => host.notice(text, cwd),
 });
-const runner: SubagentRunner = async (req) => explainAuthFailure(await inProcessRunner(req));
+const runner: SubagentRunner = async (req) => explainAuthFailure(await inProcessRunner(req), { managed, startedBy: process.env.PI_LOOPS_STARTED_BY });
 /**
  * The browser page's pis, one per open conversation. Built before the claim: what it does at once is
  * stop the children of a pi-loops that is gone, which a second process losing the claim may do too.

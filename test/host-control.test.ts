@@ -440,3 +440,12 @@ test("[live-host-service] the live background's record: its own process is live,
 		stranger.kill();
 	}
 });
+
+test("[auth-hint] a run that failed on authentication says which environment the background has", async () => {
+	const { explainAuthFailure } = await import("../src/host-control.ts");
+	const failed = { ok: false, errorMessage: "401 Unauthorized" } as never;
+	assert.match((explainAuthFailure(failed, { managed: "foreground", startedBy: undefined }) as { errorMessage: string }).errorMessage, /^401 Unauthorized \(pi-loops was started with --foreground by a service manager, .*; keys saved with pi's \/login always reach it\)$/);
+	assert.match((explainAuthFailure(failed, { managed: "spawned", startedBy: "the pi window pid 7" }) as { errorMessage: string }).errorMessage, /has the environment of the pi window pid 7; pi-loops restart from a shell gives it that shell's/);
+	const other = { ok: false, errorMessage: "timed out" } as never;
+	assert.equal(explainAuthFailure(other, { managed: "spawned", startedBy: undefined }), other, "another failure is left as it is");
+});
