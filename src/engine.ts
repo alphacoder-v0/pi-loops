@@ -18,7 +18,7 @@ import { isAnswerRow } from "./ask.ts";
 import { findingId } from "./protocol.ts";
 import type { Inbox } from "./inbox.ts";
 import { type ConversationId, type Lane, type LaneId, parseLane } from "./lane.ts";
-import { redact } from "./redact.ts";
+import { firstChars, redact } from "./redact.ts";
 import { type LeaseHolder, type LeaseStore, type ProcessProbe, type SessionLease, holderAlive, systemProbe, windowRuns } from "./lease.ts";
 import { withinProject } from "./paths.ts";
 import { type ImageContent, type RequestMode, type RequestStore, type Row, imageRef, type UnclaimedRow, type ClaimedRow } from "./requests.ts";
@@ -1355,7 +1355,8 @@ export function deadLetterParts(entry: { text: string; undelivered?: true }, tex
 
 /**
  * The dead letter: the finding first, then the audit line, then the removal. A crash after the
- * finding writes it again on the next drain and loses nothing; the reverse order lost the row.
+ * finding repeats this on the next drain, which files nothing more (the finding's id is fixed) and
+ * loses nothing; the reverse order lost the row.
  */
 async function deadLetter(store: RequestStore, sinks: EngineSinks, row: Row, why: string): Promise<void> {
 	// A finding names the conversation it is for; a lane of another kind is no conversation.
@@ -1373,7 +1374,7 @@ async function deadLetter(store: RequestStore, sinks: EngineSinks, row: Row, why
 		if (!checkDecidedFinding(sinks.audit, row.id)) await sinks.inbox.appendOnce({ source: `trigger:${rule}`, run_id: row.id, job_id: rule, cwd, text: text || `rule result ${row.id}`, ...session, lane: row.lane }, { run_id: row.id, source: `trigger:${rule}` });
 	}
 	// Filed once: a crash between the finding and the removal repeats this at the next drain, and files nothing.
-	else await sinks.inbox.fileOnce({ source: row.source, run_id: row.id, cwd, text: deadLetterText(why, text.slice(0, DEAD_LETTER_CHARS) || `${row.kind} request ${row.id}`), ...session, lane: row.lane, undelivered: true }, findingId(`dead | ${row.lane} | ${row.id}`));
+	else await sinks.inbox.fileOnce({ source: row.source, run_id: row.id, cwd, text: deadLetterText(why, firstChars(text, DEAD_LETTER_CHARS) || `${row.kind} request ${row.id}`), ...session, lane: row.lane, undelivered: true }, findingId(`dead | ${row.lane} | ${row.id}`));
 	sinks.audit.appendAudit({ cwd, type: "request", traceId: row.id, state: "dead", sourceLabel: row.source, eventLabel: row.lane, summary: text, details: { session_id: row.lane, kind: row.kind, attempts: row.attempts, last_error: row.last_error, reason: why } });
 	store.remove(row.lane, [row.id]);
 }

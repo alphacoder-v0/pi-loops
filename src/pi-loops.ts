@@ -1136,13 +1136,13 @@ export default function piLoops(pi: ExtensionAPI) {
 		refreshPanel();
 		emitSnapshot();
 		if (!lastCtx?.hasUI) return;
-		// Machine-wide like the inbox count and the running list: one process owns the machine's clock,
-		// and a loop failing in another checkout is still this machine's automation going quiet.
 		const here = binding.here().sessionId;
 		const paused = hostPauseReason();
 		lastCtx.ui.setStatus(STATUS_KEY, badgeLine({
 			newCount: stores.inbox.newCount(),
 			decisions: stores.inbox.decisionCount(),
+			// Machine-wide like the inbox count and the running list: one process owns the machine's clock,
+			// and a loop failing in another checkout is still this machine's automation going quiet.
 			failing: failingSummary(listedNow()),
 			running: machineRuns().map((r) => r.label),
 			queued: here ? requests.list(here).filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0,

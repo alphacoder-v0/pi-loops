@@ -129,6 +129,9 @@ test("the window asks windowTrusted, never pi's bare answer, before it loads pro
 	assert.match(source, /new HookRunner\(\{[^}]*projectTrust: projectTrusted \|\| UNTRUSTED_PROJECT_HOOKS,/);
 	assert.match(source, /trusted: windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\)/);
 	assert.equal(source.match(/ctx\.isProjectTrusted\(\)/g)?.length, 2, "a new use of pi's bare answer must go through windowTrusted too");
+	// Both processes pass the config's switch: PI_ALLOW_PROJECT_HOOKS is read there alone (src/config.ts).
+	assert.match(source, /new HookRunner\(\{[^}]*allowProjectHooks: config\.allowProjectHooks,/);
+	assert.match(fs.readFileSync(path.join(process.cwd(), "src", "host-runtime.ts"), "utf8"), /new HookRunner\(\{[^}]*allowProjectHooks: deps\.config\(\)\.allowProjectHooks,/);
 });
 
 test("$HOME reached through a symlink is still not a project", () => {

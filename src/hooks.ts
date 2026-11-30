@@ -188,7 +188,7 @@ export function parseHooksToml(text: string, source: "user" | "project"): Parsed
 export interface HookRunnerOptions {
 	loopsDir: string;
 	projectCwd: string;
-	/** From the config (`[hooks] allow_project_hooks` or PI_ALLOW_PROJECT_HOOKS, src/config.ts); the user hooks.toml's own `allow_project_hooks` also counts. */
+	/** From the config (config.toml's `allow_project_hooks`, or PI_ALLOW_PROJECT_HOOKS; src/config.ts); the user hooks.toml's own `allow_project_hooks` also counts. */
 	allowProjectHooks: boolean;
 	/**
 	 * Whether this project's own `.pi/hooks.toml` may load: `true` for a project trusted in pi, or why

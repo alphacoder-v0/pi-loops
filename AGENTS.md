@@ -345,8 +345,10 @@ prose about pi's own layout stays free.
 - **silent-catch** — `catch {}` with no comment. Dropping an error is often right here (a torn
   line, a missing optional file); doing it without saying why is how the next reader loses an hour.
 - **utc-stamp** — `toISOString()` writes UTC, and a time a person reads is local (`stamp()` in
-  src/schedule.ts). A file name, pi's own format and `stamp()` itself are the exceptions: the line
-  or the comment above it says which (`file name`, `pi's own`, `session header`, `stamp`).
+  src/schedule.ts). A file name, pi's own format and `stamp()` itself are the exceptions: the call
+  passes when its line or the comment above it has `file name`, `filename`, `pi's own`,
+  `session header`, `replace(/[:.]` or the word `stamp`. The rule reads words, so a variable named
+  `stamp` passes too: a reader still checks the reason.
 - **orphan-doc** — a doc comment followed directly by another documents nothing: an editor shows
   the second one, and the first one's words are lost or describe the wrong declaration. A blank
   line between them does not change that; only a file's first doc comment, a blank line after it,

@@ -73,6 +73,12 @@ export function fitChars(text: string, max: number): string {
 	return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
 }
 
+/** The first `max` characters of `text`, with no mark: for a value that is stored or compared, where an ellipsis would be part of it. Counts characters, not UTF-16 code units. */
+export function firstChars(text: string, max: number): string {
+	const chars = Array.from(text);
+	return chars.length <= max ? text : chars.slice(0, max).join("");
+}
+
 /** Redacted and capped, but with the text's own line structure intact: capped, never reflowed. */
 export function capRedacted(input: string, maxChars: number): string {
 	const chars = Array.from(redact(input));

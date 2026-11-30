@@ -18,7 +18,7 @@ import { newTraceId } from "./triggers.ts";
 import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { stamp } from "./schedule.ts";
-import { fitChars } from "./redact.ts";
+import { firstChars, fitChars } from "./redact.ts";
 
 export interface McpServerConfig {
 	name: string;
@@ -528,7 +528,7 @@ export class McpSource {
 			proc.stderr?.on("data", (chunk) => {
 				// Kept apart from lastError: chatter must not mask a real error.
 				const text = chunk.toString().trim();
-				if (text) this.status.lastStderr = text.split("\n").slice(-1)[0].slice(0, 200);
+				if (text) this.status.lastStderr = firstChars(text.split("\n").slice(-1)[0], 200);
 			});
 			proc.on("error", (err) => finish(new Error(`failed to spawn ${this.config.command}: ${err.message}`)));
 			proc.on("close", (code) => finish(this.stopped ? undefined : new Error(`server exited with code ${code}`)));
