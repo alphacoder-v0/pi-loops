@@ -800,13 +800,6 @@ function redirectsInto(sub: string): boolean {
 }
 
 /**
- * The reason a `write` or an `edit` of a git setup file is refused for an unattended run, or undefined
- * (#172): a path in a `.git` directory, a `.gitattributes`, a `.gitconfig`, or under `.config/git`,
- * read as `pathToolReason` reads a path, by its resolved path and by its realpath (a link that leads to a
- * hook). A card cannot show what the write puts there, so it is refused, not asked (as for the loops
- * directory). Reading one is not refused.
- */
-/**
  * A tool's `path` input as pi's file tools read it before they resolve it: its Unicode spaces as
  * spaces, a leading `@` dropped, `~` and `~/` under the home directory, a `file://` URL as its path.
  * Undefined for a URL this cannot read, which the caller refuses (fail closed).
@@ -823,6 +816,13 @@ function expandToolPath(given: string): string | undefined {
 	}
 }
 
+/**
+ * The reason a `write` or an `edit` of a git setup file is refused for an unattended run, or undefined
+ * (#172): a path in a `.git` directory, a `.gitattributes`, a `.gitconfig`, or under `.config/git`,
+ * read as `pathToolReason` reads a path, by its resolved path and by its realpath (a link that leads to a
+ * hook). A card cannot show what the write puts there, so it is refused, not asked (as for the loops
+ * directory). Reading one is not refused.
+ */
 export function gitSetupPathReason(call: { toolName: string; input?: unknown }, cwd: string | undefined): string | undefined {
 	if (call.toolName !== "write" && call.toolName !== "edit") return undefined;
 	const given = (call.input as { path?: unknown } | undefined)?.path;
