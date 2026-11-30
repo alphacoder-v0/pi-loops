@@ -12,7 +12,7 @@ import { answerClaimLive } from "./engine.ts";
 import { budgetState, loopWait } from "./job-status.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import { type Lane, parseLane } from "./lane.ts";
-import { DEFAULT_RUN_TIMEOUT_MS, type RunRecordM4b } from "./loop-run.ts";
+import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { findingKind, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import { shortSessionId } from "./session-head.ts";
@@ -21,7 +21,7 @@ import { type RunList, STOPPED_BY_PERSON } from "./run-list.ts";
 import { type RunnerResult, type SubagentRequest, type SubagentRunner, failedRun } from "./runner.ts";
 import { stamp } from "./schedule.ts";
 import type { SubagentSlot, SubagentSlots } from "./slots.ts";
-import type { LoopJob } from "./store.ts";
+import type { LoopJob, RunRecord } from "./store.ts";
 import type { Stores } from "./stores.ts";
 
 export interface AnswerLaneDeps {
@@ -412,7 +412,7 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		const aborted = !result.ok && (result.stopReason === "aborted" || signal.aborted || takenBack());
 		const byPerson = aborted && signal.reason === STOPPED_BY_PERSON;
 		const requestedBy = row.payload?.requested_by ?? finding.claimed_by;
-		const record: RunRecordM4b = {
+		const record: RunRecord = {
 			runId, row: row.id, jobId: start.jobId, jobName: job?.name, stateful: lane?.kind === "loop", cwd: capOf?.cwd ?? finding.cwd,
 			pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(now()), ok: result.ok, exitCode: result.exitCode,
 			error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),

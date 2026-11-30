@@ -401,11 +401,6 @@ export class Inbox {
 		return [...fresh.filter((e) => e.kind === "checkpoint"), ...fresh.filter((e) => e.kind !== "checkpoint")];
 	}
 
-	newFor(sessionId: string, since?: string): InboxEntry[] {
-		const after = since === undefined ? Number.NEGATIVE_INFINITY : Date.parse(since);
-		return this.list().filter((e) => e.status === "new" && e.session_id === sessionId && Date.parse(e.created_at) > after);
-	}
-
 	/**
 	 * The transcripts in `dir` a prune must keep: those of `new` findings, and those of findings whose
 	 * answer is `pending` or `started` (the answer's run resumes them, and its checks read them). By

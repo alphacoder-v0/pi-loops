@@ -291,7 +291,6 @@ export type HostRequest =
 	| { op: "run"; jobId: string; requestedBy?: RunRequester }
 	| { op: "ring"; note: string }
 	| PageOpenRequest
-	| { op: "page-key"; sessionId: string }
 	| { op: "pair" };
 /**
  * Open a conversation in the browser page: `sessionId` and `sessionFile` for one that exists, neither
@@ -306,7 +305,7 @@ export const COPY_KEY_MS = 10 * 60_000;
  * and with `openFile` the path of a 0600 file that sends a browser to the keyed page; with `copyKey`
  * a second one-use key, good for `COPY_KEY_MS`, for the address the launcher prints;
  * `reused` when the page already had it open, and `ignoredArgs`, the pi arguments that open pi never
- * saw. `page-key` answers `openKey`. `pair` answers `code` and `addresses`, the page's addresses on
+ * saw. `pair` answers `code` and `addresses`, the page's addresses on
  * the machine's networks (none while it listens on loopback only).
  */
 /** Why the process is asked to leave. */
@@ -462,8 +461,6 @@ export interface HostChannelHandlers {
 	ring: (sessionId: string) => void;
 	/** Open a conversation in the browser page; the request has passed `pageOpenRefusal`. */
 	pageOpen: (req: Omit<PageOpenRequest, "op">) => Promise<PageOpened>;
-	/** A fresh one-shot key for a conversation's page, or why there is none. */
-	pageKey: (sessionId: string) => { openKey: string } | { error: string };
 	/** A pairing code for another device and the addresses it can open, or why there is none. */
 	pair: () => { code: string; addresses: string[] } | { error: string };
 }
@@ -562,11 +559,6 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 					if (refused) return { ok: false, error: refused };
 					const opened = await handlers.pageOpen({ cwd: req.cwd, sessionId: req.sessionId, sessionFile: req.sessionFile, piArgs: req.piArgs, ...(req.openFile ? { openFile: true } : {}), ...(req.copyKey ? { copyKey: true } : {}) });
 					return "error" in opened ? { ok: false, error: opened.error } : { ok: true, ...opened };
-				}
-				if (req.op === "page-key") {
-					if (typeof req.sessionId !== "string") return { ok: false, error: "page-key needs a sessionId" };
-					const key = handlers.pageKey(req.sessionId);
-					return "error" in key ? { ok: false, error: key.error } : { ok: true, openKey: key.openKey };
 				}
 				if (req.op === "pair") {
 					const paired = handlers.pair();

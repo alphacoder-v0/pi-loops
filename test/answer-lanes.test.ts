@@ -14,7 +14,7 @@ import * as path from "node:path";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type AnswerExecutor, type Answerer } from "../src/answers.ts";
 import { type Call, type ResolvedCap, WHY, answerRowId, besideId, inputHash, questionFinding, resolveCap } from "../src/ask.ts";
-import { DEFAULT_RUN_TIMEOUT_MS, type RunRecordM4b } from "../src/loop-run.ts";
+import { DEFAULT_RUN_TIMEOUT_MS } from "../src/loop-run.ts";
 import { loadConfig } from "../src/config.ts";
 import { plainJobRow, plainRunId, ruleResultRow } from "../src/engine.ts";
 import { GuardSeats } from "../src/guard.ts";
@@ -56,7 +56,7 @@ function world(makeRunner: (inbox: ReturnType<typeof openStores>["inbox"]) => Su
 		for (const name of RUNTIME_RIDERS) await host.riders[name](now, { startedAt: 0, tickMs: 30_000 });
 	};
 	const find = (id: string): InboxEntry | undefined => stores.inbox.list().find((f) => f.id === id);
-	const answerRecords = (): RunRecordM4b[] => stores.jobs.allRuns().filter((r) => r.cause === "answer");
+	const answerRecords = (): RunRecord[] => stores.jobs.allRuns().filter((r) => r.cause === "answer");
 	return { dir, cwd, stores, host, logs, tick, find, answerRecords };
 }
 

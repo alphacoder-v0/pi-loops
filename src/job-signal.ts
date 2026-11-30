@@ -8,7 +8,7 @@
  * the shape of `job-health.ts`, for the other half of "is this loop worth keeping".
  */
 import type { InboxEntry } from "./inbox.ts";
-import type { RunRecordM4b } from "./loop-run.ts";
+import type { RunRecord } from "./store.ts";
 import { plural } from "./plural.ts";
 
 export interface LoopSignal {
@@ -34,7 +34,7 @@ export const QUIET_MARK_AFTER = 3;
  * hand over what it already loaded. `sinceMs` bounds the counts; `quiet` is counted from the newest
  * run backwards regardless of it, because a streak is a streak whenever it started.
  */
-export function loopSignal(jobId: string, runs: RunRecordM4b[], inbox: InboxEntry[], sinceMs: number): LoopSignal {
+export function loopSignal(jobId: string, runs: RunRecord[], inbox: InboxEntry[], sinceMs: number): LoopSignal {
 	const own = runs.filter((r) => r.jobId === jobId);
 	const at = (iso: string) => Date.parse(iso);
 	const inWindow = own.filter((r) => {

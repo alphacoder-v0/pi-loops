@@ -169,6 +169,12 @@ export interface RunRecord {
 	row?: string;
 	/** Other loop runs stopped by the same process death. */
 	stop?: ProcessStop;
+	/** Findings the run reported that the repeat rule did not file again: a `new` finding of the loop has the same text. Absent when there were none. */
+	repeats?: number;
+	/** The notes of the follow-ups that started this run (`cause: "wake"`): `/cron runs` says the first, and `wake_me` counts these runs. */
+	woken?: string[];
+	/** Their ids, as the row carried them (`woken_ids`). */
+	woken_ids?: string[];
 	/** What started the run. M5a writes `answer` only. */
 	cause?: "slot" | "run" | "wake" | "answer" | "check" | "push";
 	/** The session file this run resumed. Present on a run that opened a transcript in place of a new one. */

@@ -5,7 +5,7 @@ import { tmp } from "./tmp.ts";
 import { proofOf, landed, plainRunId } from "../src/engine.ts";
 import { ClockStore, applyFollowup, applyTick, decideTick, nextScheduled, writeFollowup, writeSlot, commitSlot, type ClockFile, type Mine, type TickInput } from "../src/clock.ts";
 import { listedJob } from "../src/job-status.ts";
-import { closeLoopRun, type RunRecordM4b } from "../src/loop-run.ts";
+import { closeLoopRun } from "../src/loop-run.ts";
 import { openStores } from "../src/stores.ts";
 import { withFileLockSync, writeFileAtomic } from "../src/lock.ts";
 import { RequestStore, type ClaimedRow, type Row } from "../src/requests.ts";
@@ -168,7 +168,7 @@ test("[wake-collapse] A follow-up joins a queued slot row and the tick dies befo
 		assert.equal(stores.requests.claim(lane, slot.row.id, { id: slot.row.id, pid: self.pid, started_at: stamp(started) } as never), true);
 		if (when === "left") {
 			const claimed = stores.requests.list(lane)[0] as ClaimedRow;
-			const ended: RunRecordM4b = { ...record(slot.row.id, started), row: slot.row.id, cause: "wake", woken: claimed.payload?.woken, ordinal: 2 };
+			const ended: RunRecord = { ...record(slot.row.id, started), row: slot.row.id, cause: "wake", woken: claimed.payload?.woken, ordinal: 2 };
 			await closeLoopRun(claimed, {
 				stores,
 				engine: () => ({ jobs: { exists: () => true, enabled: () => true, goalActive: () => false }, inbox: stores.inbox, audit: stores.rules, ledger: stores.jobs, counts: () => ({ streak: 0, interrupted: 0 }), self: () => self }),
@@ -235,7 +235,7 @@ test("[dead-slot-exit] A committed slot's run is interrupted three times: the cl
 		const started = base + (attempt + 1) * 10_000;
 		assert.equal(stores.requests.claim(lane, decision.row.id, { id: decision.row.id, pid: self.pid, started_at: stamp(started) } as never), true, `claim ${attempt + 1}`);
 		const claimed = stores.requests.list(lane)[0] as ClaimedRow;
-		const ended: RunRecordM4b = { ...record(decision.row.id, started), row: decision.row.id, ok: false, interrupted: true };
+		const ended: RunRecord = { ...record(decision.row.id, started), row: decision.row.id, ok: false, interrupted: true };
 		outcomes.push((await closeLoopRun(claimed, sceneDeps(stores), started + 1_000, ended)).outcome);
 	}
 	assert.deepEqual(outcomes, ["failed", "failed", "removed"]);
@@ -309,7 +309,7 @@ test("[stop-spends-slot] A person stops the run of a slot: the closing records t
 		const started = base + 5_000;
 		assert.equal(stores.requests.claim(lane, first.row.id, { id: first.row.id, pid: self.pid, started_at: stamp(started) } as never), true);
 		const claimed = stores.requests.list(lane)[0] as ClaimedRow;
-		const stopped: RunRecordM4b = { ...record(first.row.id, started), row: first.row.id, ok: false, aborted: true, stoppedBy: "person", error: "stopped by a person" };
+		const stopped: RunRecord = { ...record(first.row.id, started), row: first.row.id, ok: false, aborted: true, stoppedBy: "person", error: "stopped by a person" };
 		assert.equal((await closeLoopRun(claimed, sceneDeps(stores), started + 3_000, stopped)).outcome, "removed");
 		assert.deepEqual(stores.requests.list(lane), [], `${t3}: the stopped run's row left`);
 		assert.deepEqual(stores.jobs.listRuns(job.id).map((run) => [run.runId, run.stoppedBy]), [[first.row.id, "person"]], `${t3}: one record, of the stop`);

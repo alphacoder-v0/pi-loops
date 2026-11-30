@@ -1021,11 +1021,6 @@ const channelHandlers: HostChannelHandlers = {
 	run: (jobId, requestedBy) => host.loops.runNow(jobId, requestedBy),
 	ring: (sessionId) => host.ring(sessionId),
 	pageOpen,
-	pageKey: (sessionId) => {
-		if (!page) return { error: "the page is not served" };
-		if (!pool.has(sessionId) && !leases.read(sessionId)) return { error: `pi-loops knows no conversation ${shortSessionId(sessionId)}` };
-		return { openKey: page.openKeyFor(sessionId) };
-	},
 	pair: () => (page ? { code: page.newPairCode(), addresses: pageOnLoopback ? [] : lanAddresses(page.port()).map((a) => a.url) } : { error: "the page is not served" }),
 };
 channel = serveHostChannelSafely(dir, channelHandlers, log);
