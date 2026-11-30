@@ -31,7 +31,7 @@ import { type PersonAnswers, conversationFile, personAnswers } from "./answers.t
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
-import { crashPaused, crashPauseText, ensureHost, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
+import { crashPaused, crashPauseText, ensureHost, liveHostService, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { hostEnvOff, loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
@@ -615,8 +615,7 @@ async function eventsCommand(positional: string[], loopsDir: string, out: (line:
 	const at = stamp(now);
 	const said = (lanes: readonly string[]): number => {
 		out(`replayed ${shown}: ${lanes.length} row(s) in ${lanes.join(", ")}`);
-		const rec = readHostService(loopsDir);
-		if (!rec || !hostServiceAlive(rec)) out("pi-loops is not running in the background: the rows run after pi-loops start");
+		if (!liveHostService(loopsDir)) out("pi-loops is not running in the background: the rows run after pi-loops start");
 		return 0;
 	};
 	const source = plainLine(event.source);
@@ -958,7 +957,7 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 		// Nothing to install. pi-loops in the background can still run an older version than this copy:
 		// it started the copy and the copy did not take over, or `pi update --extensions` put the copy
 		// here and it has not looked yet. Asked now, it does not wait for its next try.
-		const background = checkOnly ? undefined : liveBackground(loopsDir)?.version;
+		const background = checkOnly ? undefined : liveHostService(loopsDir)?.version;
 		if (background === undefined || !handoverOwed({ copy: copyVersion(packageRoot()), background })) return 0;
 		return restartAfterUpgrade(loopsDir, out, background);
 	}
@@ -980,12 +979,6 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 	return restartAfterUpgrade(loopsDir, out);
 }
 
-/** The record of pi-loops in the background of `loopsDir`, when its process lives. */
-function liveBackground(loopsDir: string): HostServiceRecord | undefined {
-	const rec = readHostService(loopsDir);
-	return rec && hostServiceAlive(rec) ? rec : undefined;
-}
-
 /**
  * After the install: pi-loops in the background hands over to the copy on disk now
  * (src/handover.ts afterUpgrade), and this says the result. This process still runs the code from
@@ -994,7 +987,7 @@ function liveBackground(loopsDir: string): HostServiceRecord | undefined {
  */
 async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void, behind?: string): Promise<number> {
 	const log = path.join(loopsDir, HOST_LOG);
-	const live = () => liveBackground(loopsDir);
+	const live = () => liveHostService(loopsDir);
 	const outcome = await afterUpgrade(
 		{
 			running: behind ?? PI_LOOPS_VERSION,
@@ -1649,8 +1642,8 @@ async function waitForSocket(dir: string, ms: number): Promise<HostServiceRecord
 	const deadline = Date.now() + ms;
 	let live: HostServiceRecord | undefined;
 	for (;;) {
-		const rec = readHostService(dir);
-		if (rec && hostServiceAlive(rec)) {
+		const rec = liveHostService(dir);
+		if (rec) {
 			if (rec.url || rec.pageWaiting || (await socketOpen(hostSocketPath(dir)))) return rec;
 			live = rec;
 		}
@@ -1926,10 +1919,7 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 		for (const line of lines.slice(at, lines.indexOf("", at))) out(line);
 		return 0;
 	}
-	const live = (): HostServiceRecord | undefined => {
-		const rec = readHostService(loopsDir);
-		return rec && hostServiceAlive(rec) ? rec : undefined;
-	};
+	const live = (): HostServiceRecord | undefined => liveHostService(loopsDir);
 	if (verb === "status" && flags.has("url")) {
 		// The token is in the URL so the page can be opened with one click; it is printed only when asked.
 		const rec = live();

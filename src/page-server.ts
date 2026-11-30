@@ -17,7 +17,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
 import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint } from "./engine.ts";
-import { readHostService } from "./host-control.ts";
+import { liveHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { DELIVERY_JOB_ID, holderAlive, holderDelivers, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
@@ -43,7 +43,7 @@ import { readSessionHead, shortSessionId } from "./session-head.ts";
 import { JobStore, type LoopJob, MAX_PROMPT_BYTES } from "./store.ts";
 import { summarizeSessionFile } from "./transcript.ts";
 import { conversationLabel } from "./session-head.ts";
-import { pidAlive, withFileLockSync } from "./lock.ts";
+import { withFileLockSync } from "./lock.ts";
 import { asleepNote, type OwnerView, runsSomewhere, whereRuns } from "./job-owner.ts";
 import { loopLabel, queueSourceLabel, snapshotLoopLabel } from "./job-lines.ts";
 import { plural } from "./plural.ts";
@@ -763,19 +763,6 @@ const NO_ROUTE_AT_ALL = new Set(["new_session", "clone"]);
 const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
- * The always-on host, if one is running: `host-service.json` and a live pid, which is how
- * `pi-loops status` answers the same question (`hostServiceAlive` in `src/host-control.ts`).
- *
- * That one also checks the process's start time and command line, to catch a recycled pid. Not
- * repeated: this is a line of news printed once on the way out.
- */
-export function liveHostPid(dir: string) {
-	const rec = readHostService(dir);
-	if (!rec || !pidAlive(rec.pid)) return undefined;
-	return rec.pid;
-}
-
-/**
  * The addresses another device on your networks could actually use.
  *
  * `internal` in Node means loopback and nothing else, so the raw list also contains every virtual
@@ -1197,7 +1184,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const inThisProject = (j: any) => sameProject(j.cwd, cwd);
 		const allJobs = listed(loopsHere());
 		const now = Date.now();
-		const hostPid = liveHostPid(LOOPS_DIR);
+		const hostPid = liveHostService(LOOPS_DIR)?.pid;
 		const hostUp = hostPid !== undefined;
 		// Read on every request, like hostPid: nothing runs a loop, or a closed conversation's plain job,
 		// while no background process is up. The reason is the window's (its runtime snapshot); without
