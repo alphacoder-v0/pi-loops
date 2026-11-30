@@ -18,6 +18,7 @@ import { newTraceId } from "./triggers.ts";
 import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { stamp } from "./schedule.ts";
+import { fitChars } from "./redact.ts";
 
 export interface McpServerConfig {
 	name: string;
@@ -229,13 +230,8 @@ function redactNotificationText(value: string): string {
 		.join(" ");
 }
 
-function truncateChars(value: string, cap: number): string {
-	const chars = Array.from(value);
-	return chars.length <= cap ? value : `${chars.slice(0, cap - 1).join("")}…`;
-}
-
 export function safeDisplay(value: string, cap: number): string {
-	return truncateChars(redactNotificationText(value).replace(/\n/g, " "), cap);
+	return fitChars(redactNotificationText(value).replace(/\n/g, " "), cap);
 }
 
 function safeIdempotencySegment(value: string): string {
