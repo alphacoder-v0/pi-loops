@@ -70,7 +70,7 @@ import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { SubagentSlots } from "./slots.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
-import { HOST_LOG, crashPaused, crashPauseText, decideEviction, ensureHost, evictHost, HANDS_OVER_ITSELF, heartbeatFresh, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, readHostService, readSpawnLog, type HostServiceRecord } from "./host-control.ts";
+import { HOST_LOG, crashPaused, crashPauseText, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, readHostService, readSpawnLog, type HostServiceRecord } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
 import { type PromoteTarget, promotionToInbox, checkSessionDir } from "./check-run.ts";
 import { EventLog, type RawEvent } from "./events.ts";
@@ -807,7 +807,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * crashing and is paused, or it runs but its control socket does not answer. One value per state, so
 	 * a warning is said once per state change and not once per wording of the same failure.
 	 */
-	let hostState: { kind: "start-failed" | "crash-paused" | "channel-broken"; detail: string } | undefined;
+	let hostState: HostState | undefined;
 	const HOST_STATE_BADGE = { "start-failed": "loops paused: pi-loops could not start", "crash-paused": "loops paused: pi-loops keeps crashing", "channel-broken": "pi-loops is not answering" } as const;
 	/** The one-line reason, where a line has room for it. */
 	const hostProblemText = (): string | undefined => (hostState ? `${HOST_STATE_BADGE[hostState.kind]} — ${hostState.detail}` : undefined);
@@ -975,13 +975,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			const startError = () => readSpawnLog(dir).lastError ?? out.error ?? `pi-loops did not start; see ${homeRel(path.join(dir, HOST_LOG))}`;
 			// Started without waiting (a quitting window): whether it came up is the next window's to see.
 			if (out.action.kind === "spawn" && out.pid && out.up === undefined && !out.error) log.info(`starting pi-loops (pid ${out.pid}); not waiting for it`);
-			else if (out.action.kind === "spawn") {
-				hostState = out.up ? undefined : { kind: "start-failed", detail: startError() };
-				if (out.up) log.info(`started pi-loops (pid ${out.pid})`);
-			} else if (out.action.kind === "upgrade") log.info("asked pi-loops to make way for this version");
-			else if (out.action.reason === "running" || out.action.reason === HANDS_OVER_ITSELF || out.action.reason === "nothing to run" || out.action.reason.startsWith("a newer pi-loops")) hostState = undefined;
-			else if (out.action.reason.startsWith("backing off")) hostState = { kind: "start-failed", detail: startError() };
-			else if (out.action.reason.startsWith("paused:")) hostState = { kind: "crash-paused", detail: out.action.reason.slice("paused: ".length) };
+			else if (out.action.kind === "spawn" && out.up) log.info(`started pi-loops (pid ${out.pid})`);
+			else if (out.action.kind === "upgrade") log.info("asked pi-loops to make way for this version");
+			hostState = nextHostState(hostState, out, startError);
 			if (hostChannelBroken && liveHostRecord()) hostState = { kind: "channel-broken", detail: hostChannelBroken };
 			const now = hostProblemText();
 			// A crash-pause is said by the pause line below, in the same words: once, not twice.

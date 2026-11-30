@@ -13,7 +13,7 @@ const base = (over: Partial<EnsureInput> = {}): EnsureInput => ({ automation: { 
 const record = (pid: number, over: Partial<HostServiceRecord> = {}): HostServiceRecord => ({ v: 1, pid, startedAt: "2026-10-29T00:00:00Z", version: "1.0.0", entry: "host-entry.mjs", node: "/node", dir: "/loops", socket: "/loops/host-service.sock", token: "secret", managed: "spawned", ...over });
 
 test("decideEnsure starts only when automation exists", () => {
-	assert.deepEqual(decideEnsure(base()), { kind: "none", reason: "nothing to run" });
+	assert.deepEqual(decideEnsure(base()), { kind: "none", why: "nothing", reason: "nothing to run" });
 	for (const key of ["loops", "rules", "pushServers"] as const) {
 		assert.deepEqual(decideEnsure(base({ automation: { loops: 0, rules: 0, pushServers: 0, [key]: 1 } })), { kind: "spawn" });
 	}
@@ -21,7 +21,7 @@ test("decideEnsure starts only when automation exists", () => {
 });
 
 test("decideEnsure honors envOff before a running host", () => {
-	assert.deepEqual(decideEnsure(base({ envOff: true, host: { version: "1.0.0" } })), { kind: "none", reason: "PI_LOOPS_HOST=off" });
+	assert.deepEqual(decideEnsure(base({ envOff: true, host: { version: "1.0.0" } })), { kind: "none", why: "env-off", reason: "PI_LOOPS_HOST=off" });
 });
 
 test("a stop prevents spawning but does not affect a running host; [host] auto = false does not prevent a window from starting it", () => {
@@ -29,8 +29,8 @@ test("a stop prevents spawning but does not affect a running host; [host] auto =
 	// Owner decision 2026-11-02: auto = false means what it meant in 0.22.8, loops run only while a pi
 	// window is open. The window starts the process; the process leaves with the last window.
 	assert.deepEqual(decideEnsure(base({ automation, auto: false })), { kind: "spawn" });
-	assert.deepEqual(decideEnsure(base({ automation, stopped: true })), { kind: "none", reason: "stopped (/pi-loops start resumes it)" });
-	for (const over of [{ auto: false }, { stopped: true }]) assert.deepEqual(decideEnsure(base({ ...over, host: { version: "1.0.0" } })), { kind: "none", reason: "running" });
+	assert.deepEqual(decideEnsure(base({ automation, stopped: true })), { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" });
+	for (const over of [{ auto: false }, { stopped: true }]) assert.deepEqual(decideEnsure(base({ ...over, host: { version: "1.0.0" } })), { kind: "none", why: "running", reason: "running" });
 });
 
 test("with [host] auto = false the background process leaves once no pi window is open, after a grace, unless a service manager runs it", () => {
@@ -52,24 +52,24 @@ test("a host asked for by name starts with nothing to run, auto off or a backoff
 	const spawns = { attempts: [], notBefore: "2099-01-01T00:00:00Z" };
 	assert.deepEqual(decideEnsure(base({ asked: true })), { kind: "spawn" });
 	assert.deepEqual(decideEnsure(base({ asked: true, auto: false, spawns })), { kind: "spawn" });
-	assert.deepEqual(decideEnsure(base({ asked: true, stopped: true })), { kind: "none", reason: "stopped (/pi-loops start resumes it)" });
-	assert.deepEqual(decideEnsure(base({ asked: true, envOff: true })), { kind: "none", reason: "PI_LOOPS_HOST=off" });
-	assert.deepEqual(decideEnsure(base({ asked: true, host: { version: "1.0.0" } })), { kind: "none", reason: "running" });
+	assert.deepEqual(decideEnsure(base({ asked: true, stopped: true })), { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" });
+	assert.deepEqual(decideEnsure(base({ asked: true, envOff: true })), { kind: "none", why: "env-off", reason: "PI_LOOPS_HOST=off" });
+	assert.deepEqual(decideEnsure(base({ asked: true, host: { version: "1.0.0" } })), { kind: "none", why: "running", reason: "running" });
 });
 
 test("decideEnsure upgrades newer versions and leaves equal or older hosts alone", () => {
 	const run = (host: EnsureInput["host"], over: Partial<EnsureInput> = {}) => decideEnsure(base({ host, ...over }));
 	assert.deepEqual(run({ version: "0.9.0" }), { kind: "upgrade" });
-	assert.deepEqual(run({ version: "1.0.0" }), { kind: "none", reason: "running" });
-	assert.deepEqual(run({ version: "1.1.0" }), { kind: "none", reason: "running" });
+	assert.deepEqual(run({ version: "1.0.0" }), { kind: "none", why: "running", reason: "running" });
+	assert.deepEqual(run({ version: "1.1.0" }), { kind: "none", why: "running", reason: "running" });
 	assert.deepEqual(run({ version: "1.0.0", piVersion: "0.84.3" }, { myPiVersion: "0.85.0" }), { kind: "upgrade" });
 });
 
 test("decideEnsure respects backoff and recent in-progress attempts", () => {
 	const automation = { loops: 1, rules: 0, pushServers: 0 };
 	const notBefore = "2026-10-29T00:20:00Z";
-	assert.deepEqual(decideEnsure(base({ automation, spawns: { attempts: [], notBefore } })), { kind: "none", reason: `backing off until ${notBefore}` });
-	assert.deepEqual(decideEnsure(base({ automation, spawns: { attempts: [{ at: "1970-01-01T00:16:35.000Z", by: 1 }] } })), { kind: "none", reason: "a start is in progress" });
+	assert.deepEqual(decideEnsure(base({ automation, spawns: { attempts: [], notBefore } })), { kind: "none", why: "backing-off", reason: `backing off until ${notBefore}` });
+	assert.deepEqual(decideEnsure(base({ automation, spawns: { attempts: [{ at: "1970-01-01T00:16:35.000Z", by: 1 }] } })), { kind: "none", why: "starting", reason: "a start is in progress" });
 	assert.deepEqual(decideEnsure(base({ automation, spawns: { attempts: [{ at: "1970-01-01T00:16:20.000Z", by: 1 }] } })), { kind: "spawn" });
 });
 
@@ -229,7 +229,7 @@ test("three crashes at one window's pace pause the host for half an hour, longer
 test("an older client does not start its old host while the newer one that asked for the upgrade lives", () => {
 	const automation = { loops: 1, rules: 0, pushServers: 0 };
 	const upgrader = { pid: 4242, version: "1.1.0" };
-	assert.deepEqual(decideEnsure(base({ automation, upgrader: { ...upgrader, alive: true } })), { kind: "none", reason: "a newer pi-loops (pid 4242) is already running" });
+	assert.deepEqual(decideEnsure(base({ automation, upgrader: { ...upgrader, alive: true } })), { kind: "none", why: "newer", reason: "a newer pi-loops (pid 4242) is already running" });
 	assert.deepEqual(decideEnsure(base({ automation, upgrader: { ...upgrader, alive: false } })), { kind: "spawn" }, "once it is gone, the older one starts its own");
 	assert.deepEqual(decideEnsure(base({ automation, myVersion: "1.1.0", upgrader: { ...upgrader, alive: true } })), { kind: "spawn" }, "the same version is not held back");
 });
@@ -305,4 +305,22 @@ test("a pi in a single executable application that embeds node starts what it ru
 	// The background it would start runs on the node on PATH: the one that runs this test.
 	const { node } = hostCommand({ dir, packageDir: dir, runtime: sea });
 	assert.equal(node, fs.realpathSync(nodeOnPath()!));
+});
+
+test("[host-state] what a window says of the background after each answer of ensureHost: cleared, a failed start, a pause, or as it was", async () => {
+	const { nextHostState, decideEnsure } = await import("../src/host-control.ts");
+	const was = { kind: "channel-broken" as const, detail: "d" };
+	const err = () => "it exited";
+	const none = (over: object) => decideEnsure({ auto: true, stopped: false, envOff: false, now: Date.now(), spawns: { attempts: [] }, myVersion: "0.23.0", automation: { loops: 1, rules: 0, pushServers: 0 }, ...over } as never);
+	assert.equal(nextHostState(was, { action: { kind: "spawn" }, pid: 9 }, err), was, "a start not waited on is the next window's to see");
+	assert.equal(nextHostState(was, { action: { kind: "spawn" }, pid: 9, up: true }, err), undefined);
+	assert.deepEqual(nextHostState(undefined, { action: { kind: "spawn" }, up: false }, err), { kind: "start-failed", detail: "it exited" });
+	assert.equal(nextHostState(was, { action: { kind: "upgrade" } }, err), was);
+	for (const over of [{ host: { version: "0.23.0" } }, { automation: { loops: 0, rules: 0, pushServers: 0 } }, { upgrader: { pid: 4242, version: "9.0.0", alive: true } }]) assert.equal(nextHostState(was, { action: none(over) }, err), undefined, JSON.stringify(over));
+	assert.deepEqual(nextHostState(undefined, { action: none({ spawns: { attempts: [], notBefore: "2099-01-01T00:00:00Z" } }) }, err), { kind: "start-failed", detail: "it exited" }, "a backoff is a start that failed");
+	const crashes = Array.from({ length: 3 }, () => new Date().toISOString());
+	const paused = none({ spawns: { attempts: [], crashes, pausedAt: new Date().toISOString() } });
+	assert.equal(paused.kind === "none" && paused.why, "paused");
+	assert.deepEqual(nextHostState(undefined, { action: paused }, err), { kind: "crash-paused", detail: (paused as { pause: string }).pause });
+	for (const over of [{ envOff: true }, { stopped: true }]) assert.equal(nextHostState(was, { action: none(over) }, err), was, `${JSON.stringify(over)} says nothing of the background's state`);
 });
