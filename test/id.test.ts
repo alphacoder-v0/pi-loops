@@ -50,4 +50,6 @@ test("[id-seeds] every derived id is the one 0.24.7 made from the same input", a
 	assert.equal(pushRowId("evt-1", "/"), "evt-099c7f760a7646ab9f3846fa6af5dacd");
 	assert.equal(receiptRowId("cron-a"), "rcp-d17e4c337c83e374bae28685f3d02b08");
 	assert.equal(findingId("seed"), "inb-19b25856e1c150ca834cffc8b59b23ad");
+	const { RequestStore } = await import("../src/requests.ts");
+	assert.equal(new RequestStore("/L").imageFile("01a08416-1111-2222-3333-4444444444aa" as never, "turn-1"), "/L/requests/01a08416-1111-2222-3333-4444444444aa.974cad2dd603827b06e9e6affa3de03d.images.json", "a queued row's images are found again after an upgrade");
 });
