@@ -66,6 +66,7 @@ export interface HostRuntimeDeps {
 	isProjectTrusted?: (cwd: string) => boolean;
 	/** pi's own saved decision for a conversation's directory or a parent: what a held turn there may load. */
 	ownerTrusts?: (cwd: string) => boolean;
+	/** Where a line of pi-loops' own goes; what reaches it is redacted (`createHostRuntime` redacts it once, at the door). */
 	log: (message: string) => void;
 	/** Does pi still have this session? Plain jobs of deleted sessions are parked by the host's sweep. */
 	sessionExists?: (sessionId: string) => boolean;
@@ -123,7 +124,8 @@ export interface HostRuntime {
 const RINGS_PER_TICK = 60;
 
 export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
-	const { dir, log } = deps;
+	const { dir } = deps;
+	const log = (message: string): void => deps.log(redact(message));
 	const kept: Notice[] = [];
 	let noticeSeq = 0;
 	let budgetSaid: string | undefined;
@@ -137,7 +139,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	stores.rules.onPersistenceError ??= (message) => {
 		if (message === persistenceSaid) return;
 		persistenceSaid = message;
-		log(redact(message));
+		log(message);
 	};
 	const leases = new LeaseStore(dir);
 	const requests = stores.requests;
@@ -240,7 +242,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		deliveryFailed: (sessionId) => void quietUntilTick.add(sessionId),
 		// A plain job failing night after night: said in its project's windows, as a loop's is.
 		failing: (message, job) => {
-			log(redact(message));
+			log(message);
 			notice(message, job.cwd);
 		},
 		// A closed conversation's answers: met where its queue is delivered, before a conversation that is gone is buried.
@@ -253,12 +255,12 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		auditCronStart(stores.rules, job, row.run.id, row.collapsed_slot ?? row.payload?.slot);
 		log(`loop ${job.name ?? job.id}: run ${row.run.id.slice(0, 12)} started`);
 		const hooks = hookRunnerFor(job, row.run.id);
-		if (hooks) void hooks.fire(runStartEvent(job, row.run.id)).catch((err: any) => log(`hooks: ${redact(err?.message ?? String(err))}`));
+		if (hooks) void hooks.fire(runStartEvent(job, row.run.id)).catch((err: any) => log(`hooks: ${err?.message ?? String(err)}`));
 	};
 	/** `run_end` of a loop's run, a scheduled one or an answer's (C2). */
 	const loopFinished = (record: RunRecord): void => {
 		auditCronFinish(stores.rules, { id: record.jobId, cwd: record.cwd }, record, !!record.aborted);
-		log(`loop ${record.jobName ?? record.jobId}: ${record.ok ? "ok" : record.stoppedBy === "person" ? `stopped by you (from ${record.stoppedFrom === "page" ? "the page" : "a terminal"})` : `FAILED (${redact(record.error ?? "")})`} · ${record.findings} finding(s)${record.usage?.cost ? ` · $${record.usage.cost.toFixed(3)}` : ""}`);
+		log(`loop ${record.jobName ?? record.jobId}: ${record.ok ? "ok" : record.stoppedBy === "person" ? `stopped by you (from ${record.stoppedFrom === "page" ? "the page" : "a terminal"})` : `FAILED (${record.error ?? ""})`} · ${record.findings} finding(s)${record.usage?.cost ? ` · $${record.usage.cost.toFixed(3)}` : ""}`);
 		const hooks = runHooks.get(record.runId);
 		if (hooks) void hooks.fire(runEndEvent({ id: record.jobId, name: record.jobName, cwd: record.cwd } as LoopJob, record)).then(() => runHooks.delete(record.runId), () => runHooks.delete(record.runId));
 		if (!record.ok) {
@@ -287,7 +289,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		hookRunnerFor(job ?? ({ id: jobId, name: record.jobName, cwd: record.cwd } as LoopJob), record.runId, { projectHooks: job !== undefined });
 		loopFinished(named);
 	};
-	const loopLog = (message: string, level?: "info" | "warning", job?: Pick<LoopJob, "cwd">): void => { log(redact(message)); if (level !== "info") notice(message, job?.cwd); };
+	const loopLog = (message: string, level?: "info" | "warning", job?: Pick<LoopJob, "cwd">): void => { log(message); if (level !== "info") notice(message, job?.cwd); };
 	/** What arrived from outside, stored before anything reads it: a loop's or a rule's gate reading. */
 	const events = new EventLog(dir, "background", { keep: () => eventsInRows(stores.requests) });
 	/** A gate's command is judged as an unattended run's is: this loops directory, and the allowlist the guard reads. */
@@ -335,12 +337,12 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			session: deps.session(),
 			hop: 0,
 			runTimeoutMs: deps.config().triggerRunTimeoutMs,
-			log: (message) => log(redact(message)),
+			log: (message) => log(message),
 			now: Date.now,
 		}),
 		engine: sinks,
 		holder: () => ({ pid: process.pid, procStart: ownStart }),
-		log: (message) => log(redact(message)),
+		log: (message) => log(message),
 	});
 	/** Each project's periodic check, as a row of its check lane (src/check-tick.ts): what `rule-checks` runs at each tick. */
 	const checkTick = createCheckTick({
@@ -352,7 +354,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		pollIntervalSecs: () => deps.config().triggerPollIntervalSecs,
 		history: () => stores.history(),
 		createdBy: () => createdBy(),
-		log: (message) => log(redact(message)),
+		log: (message) => log(message),
 	});
 	/** What a push becomes here (src/push.ts): its rows, or its delivery into a chat. */
 	const pushDeps: DeriveDeps = { requests: stores.requests, events, rules: stores.rules, runs: () => stores.jobs.allRuns(), createdBy: () => createdBy() };
@@ -372,7 +374,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		promote: (content, trigger) => promote(content, trigger),
 		// A push that injects and runs reaches pi-loops in the background only when no window has its server (host.ts): the inbox.
 		injectAndRun: (prompt, trigger) => toInbox(prompt, trigger),
-		log: (message) => log(redact(message)),
+		log: (message) => log(message),
 		now: Date.now,
 	};
 	/** A check lane's transcripts: where its checks keep them (`checkSessionDir`, the one source). */
@@ -675,7 +677,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				gate: loopGates,
 			};
 			const scope: TickScope = { kind: "background", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs, catchUp: deps.config().cronCatchUp, budgetOver: budgetState(stores.jobs, deps.config().dailyBudgetUsd, now).over, mine: (job) => job.stateful ? { kind: "loop" } : undefined };
-			await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, caughtUp: (job) => log(`loop ${job.name ?? job.id}: catching up a missed tick`), log: (message, level, job) => { log(redact(message)); if (level !== "info") notice(message, job?.cwd); } }, now);
+			await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, caughtUp: (job) => log(`loop ${job.name ?? job.id}: catching up a missed tick`), log: (message, level, job) => { log(message); if (level !== "info") notice(message, job?.cwd); } }, now);
 			firePlain(now);
 		},
 		// Before the loop lanes: an answer E4 starts here holds its lane, so a slot due beside it is skipped as an overlap in this tick.
@@ -697,7 +699,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				if (!failed || Date.parse(failed.at) <= facts.startedAt || failingSaid.get(job.id) === failed.at || history.streak < FAILING_AFTER) continue;
 				failingSaid.set(job.id, failed.at);
 				const message = `${job.name ?? job.id} has failed ${history.streak} times in a row; backing off (last: ${failed.error})`;
-				log(redact(message)); notice(message, job.cwd);
+				log(message); notice(message, job.cwd);
 			}
 		},
 	};

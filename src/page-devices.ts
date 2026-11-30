@@ -133,7 +133,7 @@ export class DeviceStore {
 				delete this.data.devices[device];
 				this.tries.delete(device);
 				this.save();
-				this.log("pi-loops page: a browser gave the wrong device secret twenty times; it pairs again from now on");
+				this.log("pi-loops web: a browser gave the wrong device secret twenty times; it pairs again from now on");
 			}
 			return { status: 403, why: "bad device secret" };
 		}
@@ -148,7 +148,7 @@ export class DeviceStore {
 			writeFileAtomic(this.file, `${JSON.stringify(this.data, null, 2)}\n`, 0o600);
 		} catch (err: any) {
 			// The device still works until pi-loops restarts; after that the browser pairs again.
-			this.log(`pi-loops page: could not write ${this.file}: ${err?.message ?? err}`);
+			this.log(`pi-loops web: could not write ${this.file}: ${err?.message ?? err}`);
 		}
 	}
 }
