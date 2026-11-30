@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
-import { ConversationIndex, countNeedsYou, HEAD_CACHE_CAP, holderOf, NeedsYouCounts, plainText, projectArgs, projectLabel, ROW_CAP, type RowReaders, titleOf } from "../src/conversation-rows.ts";
+import { countProposals, ConversationIndex, countNeedsYou, HEAD_CACHE_CAP, holderOf, NeedsYouCounts, plainText, projectArgs, projectLabel, ROW_CAP, type RowReaders, titleOf } from "../src/conversation-rows.ts";
 import type { LeaseHolder, SessionLease } from "../src/lease.ts";
 import { readSessionHead } from "../src/session-head.ts";
 
@@ -271,4 +271,13 @@ test("a conversation started with no arguments takes those its project's latest 
 	assert.deepEqual(projectArgs("/work/none", [{ cwd: "/work/api", at: 1, args: ["-e", "/x"] }]), []);
 	assert.deepEqual(projectArgs("/work/api", [{ cwd: "/work/api", at: 1, args: ["-a", "-e", "/x", "--approve"] }]), ["-e", "/x"], "a one-time trust answer is not another conversation's to inherit");
 	assert.deepEqual(projectArgs("/work/api", [{ cwd: "/work/api", at: 1, args: ["--session", "abc", "-e", "/x", "--session-id=def", "-c", "--fork", "f", "--name", "n", "--model", "m"] }]), ["-e", "/x", "--model", "m"], "never another conversation's own choice of conversation");
+});
+
+test("a proposal counts for its conversation, except in a jobs.json of a newer version, which the page does not list", () => {
+	const jobs = (version: number) => JSON.stringify({ version, jobs: [{ id: "cron-a", proposed: { session: "s1" } }, { id: "cron-b", proposed: { session: "s1" } }, { id: "cron-c" }] });
+	assert.deepEqual([...countProposals(jobs(3), "jobs")], [["s1", 2]]);
+	assert.deepEqual([...countProposals(jobs(2), "jobs")], [["s1", 2]], "a version 2 file still counts, as the store reads it");
+	assert.deepEqual([...countProposals(jobs(4), "jobs")], [], "a newer version's file counts none");
+	assert.deepEqual([...countProposals(JSON.stringify({ rules: [{ id: "r1", proposed: { session: "s2" } }] }), "rules")], [["s2", 1]]);
+	assert.deepEqual([...countProposals("{ torn", "jobs")], []);
 });

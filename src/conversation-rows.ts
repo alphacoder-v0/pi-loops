@@ -12,6 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { holderDelivers, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
 import { stamp } from "./schedule.ts";
+import { JOBS_FILE_VERSION } from "./store.ts";
 import { previewText, readSessionHead, type SessionHead } from "./session-head.ts";
 
 /** Who has a conversation open, in the list's words: a terminal, the page, pi-loops in the background, or nobody. */
@@ -206,12 +207,18 @@ export function countNeedsYou(text: string): Map<string, number> {
 	return out;
 }
 
-/** Proposed watches in `jobs.json` (`key` "jobs") or `triggers.json` ("rules"), by the conversation each was proposed in. A file that does not parse counts none. */
+/**
+ * Proposed watches in `jobs.json` (`key` "jobs") or `triggers.json` ("rules"), by the conversation each
+ * was proposed in. A file that does not parse counts none, and so does a jobs.json of a newer version,
+ * which `JobStore` refuses and the page therefore does not list.
+ */
 export function countProposals(text: string, key: "jobs" | "rules"): Map<string, number> {
 	const out = new Map<string, number>();
 	let list: unknown;
 	try {
-		list = JSON.parse(text)?.[key];
+		const file = JSON.parse(text);
+		if (key === "jobs" && typeof file?.version === "number" && file.version > JOBS_FILE_VERSION) return out;
+		list = file?.[key];
 	} catch {
 		return out; // torn mid-write: the next answer reads it whole
 	}
