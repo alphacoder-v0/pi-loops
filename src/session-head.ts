@@ -68,7 +68,7 @@ export function laneTranscripts(dir: string, sessionId?: string): Map<string, st
 }
 
 /** The session id the header of `file` names, read only when `lstat` gives a regular file, opened without following a link and without waiting. */
-function headerId(file: string): string | undefined {
+export function headerId(file: string): string | undefined {
 	try {
 		const st = fs.lstatSync(file);
 		if (!st.isFile()) return undefined;

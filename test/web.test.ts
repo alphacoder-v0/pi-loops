@@ -1069,6 +1069,9 @@ test("a command typed while a turn is running reaches pi as one it can run", { t
 		const completes = async () => (((await (await fetch(`${url}complete`, { method: "POST", headers: { "x-pi-web-token": token, "content-type": "application/json" }, body: JSON.stringify({ text: "/in" }) })).json()) as any).items ?? []) as any[];
 		for (let i = 0; i < 60 && !(await completes()).some((c) => c.value === "/inbox"); i++) await new Promise((r) => setTimeout(r, 100));
 		assert.ok((await completes()).some((c) => c.value === "/inbox"), "the front end knows /inbox, so it is sent rather than refused as a name it does not have");
+		// Completion is not a file browser for the disk: a path that leaves the session's directory lists nothing.
+		const above = (((await (await fetch(`${url}complete`, { method: "POST", headers: { "x-pi-web-token": token, "content-type": "application/json" }, body: JSON.stringify({ text: "@../" }) })).json()) as any).items ?? []) as any[];
+		assert.deepEqual(above, [], "nothing above the session's directory is listed");
 
 		const send = async (body: unknown) => (await (await fetch(`${url}prompt`, { method: "POST", headers: { "x-pi-web-token": token, "content-type": "application/json" }, body: JSON.stringify(body) })).json()) as any;
 		assert.equal((await send({ text: "/inbox", mode: "follow_up" })).success, true, "a command sent while a turn is running is accepted");

@@ -55,6 +55,21 @@ export function withinProject(root: string, p: string): boolean {
 	return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
+/**
+ * True when `p` lives under `dir` (both resolved through symlinks); never matches a sibling like
+ * `dir2/`: a `startsWith` on the paths is not this test, since with `dir` `/home/u/proj`,
+ * `/home/u/proj-secrets/.env` passes it. A link planted under `dir` cannot point out of it either,
+ * and a file that is not there yet still answers. Both sides go through `realpathish` because a symlink anywhere above either one makes a
+ * textual comparison answer the wrong question, and on macOS that is *every* path under a temporary
+ * directory, since /var is a link to /private/var. Here it means our own extension is not
+ * recognised as ours, and the sub-session loads a second copy of pi-loops — which pi refuses to
+ * start with.
+ */
+export function isInsideDir(dir: string, p: string): boolean {
+	const rel = path.relative(realpathish(dir), realpathish(p));
+	return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+}
+
 /** A worktree, a symlinked path or a subdirectory is the same project, as the runtime treats it. */
 export function sameProject(a: string, b: string): boolean {
 	return withinProject(b, a) || withinProject(a, b);

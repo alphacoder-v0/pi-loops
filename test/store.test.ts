@@ -317,6 +317,11 @@ test("sessionExists scans pi's sessions root; removeWhere drops jobs with their 
 	);
 	assert.equal(sessionExists(root, "minted-by-pi"), true, "the header is the authority, not the file name");
 	assert.equal(sessionExists(root, "11111111-2222-4333-8444-555555555555"), true, "and the name still answers on its own");
+	// A link is not a session file pi wrote: its header is not read, wherever it points.
+	const elsewhere = path.join(tmp("pi-loops-elsewhere-"), "s.jsonl");
+	fs.writeFileSync(elsewhere, `${JSON.stringify({ type: "session", version: 3, id: "behind-a-link", timestamp: "t", cwd: "/home/x/proj" })}\n`);
+	fs.symlinkSync(elsewhere, path.join(root, "--home-x-proj--", "2026-09-09T00-02-00-000Z_link.jsonl"));
+	assert.equal(sessionExists(root, "behind-a-link"), false, "a link's header is not read");
 	// Nothing in the directory claims to be this one, by either route — and saying so means reading
 	// every file in it, which is where a fifo named like a session hangs `openSync` for ever. This
 	// scan runs on the scheduler's leader tick; it does not get to block.

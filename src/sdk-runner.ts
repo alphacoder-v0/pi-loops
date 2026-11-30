@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { DefaultResourceLoader, type ModelRegistry, ModelRuntime, SessionManager, SettingsManager, createAgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { envFlag } from "./config.ts";
-import { realpathish } from "./paths.ts";
+import { isInsideDir } from "./paths.ts";
 import { previewRedacted } from "./redact.ts";
 import { AUTOMATION_TOOLS, type GuardDeps, type GuardReport, GuardSeats, subagentGuardExtension } from "./guard.ts";
 import { type ParentRuntimeFlags, type RunnerResult, type SubagentRequest, type SubagentRunner, failedRun, opensExisting } from "./runner.ts";
@@ -80,19 +80,6 @@ export interface DailyBudget {
 }
 
 type Thinking = Parameters<typeof createAgentSession>[0] extends { thinkingLevel?: infer T } | undefined ? T : never;
-
-/**
- * True when `p` lives under `dir` (both resolved through symlinks); never matches a sibling like
- * `dir2/`. Both sides go through `realpathish` because a symlink anywhere above either one makes a
- * textual comparison answer the wrong question, and on macOS that is *every* path under a temporary
- * directory, since /var is a link to /private/var. Here it means our own extension is not
- * recognised as ours, and the sub-session loads a second copy of pi-loops — which pi refuses to
- * start with.
- */
-export function isInsideDir(dir: string, p: string): boolean {
-	const rel = path.relative(realpathish(dir), realpathish(p));
-	return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
 
 /**
  * The settings and resource loader of one sub-session. Trust is decided here and only here:
