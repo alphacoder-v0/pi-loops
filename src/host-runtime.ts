@@ -98,7 +98,6 @@ export interface HostRuntime {
 	/** Wait up to `ms` for the plain jobs, loops and answers this process started to close. */
 	drain(ms: number): Promise<void>;
 	riders: Riders<(typeof RUNTIME_RIDERS)[number]>;
-	tick(): Promise<void>;
 	/** One push as it arrives: stored raw first, then its rows or its delivery. False when it maps to no trigger. */
 	receivePush(server: string, delivery: PushDelivery, n: McpNotification, cwd?: string, inject?: boolean): boolean;
 	/** At start: the rows of the last five minutes' pushes that a crash kept from being written (after `clock.json`'s cursor). Returns how many lanes got one. */
@@ -717,14 +716,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			await answerLanes.settle(Math.max(0, deadline - Date.now()));
 		},
 		riders,
-		tick: async () => {
-			const now = Date.now();
-			const facts = { startedAt: tickerFacts.startedAt, tickMs: tickerFacts.tickMs };
-			for (const name of RUNTIME_RIDERS) {
-				try { await riders[name](now, facts); }
-				catch (error) { log(`tick: ${name} failed: ${error instanceof Error ? error.message : String(error)}`); }
-			}
-		},
 		/**
 		 * One push as it arrives (design 3.4, raw first): appended to `events.jsonl` before anything maps
 		 * it, then a row in each project's check lane (`sub_agent`), or put in a chat (`inject_*`, unless

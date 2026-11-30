@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
-import { addV2, viewV2 } from "./v2-jobs.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { loadConfig } from "../src/config.ts";
@@ -18,7 +17,8 @@ import type { Answerer } from "../src/answers.ts";
 import { inputHash } from "../src/ask.ts";
 import { GuardSeats } from "../src/guard.ts";
 import { createInProcessRunner } from "../src/sdk-runner.ts";
-import type { LoopJob } from "../src/store.ts";
+import { DISABLED_BY_PERSON, type LoopJob } from "../src/store.ts";
+import { addJob, listed } from "./jobs.ts";
 import { openStores } from "../src/stores.ts";
 import { type RowCap, windowGuard } from "../src/window-executor.ts";
 import { RequestStore } from "../src/requests.ts";
@@ -139,7 +139,7 @@ test("the host runs a due loop on its tick", async () => {
 	const fake = fakeRunner();
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fake, mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-kept", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-kept", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString() });
 		await tickHost(host);
 		await host.drain(5000);
 		assert.equal(fake.calls.length, 1, "the host ran the loop");
@@ -156,7 +156,7 @@ test("the host runs loops and queues a promotion for the creating session when a
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "default/model" }), runner: fake, mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
-		await addV2(host.stores, { id: "cron-hosted", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: proj, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-hosted", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: proj, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString() });
 		await tickHost(host);
 		const end = Date.now() + 5000;
 		while (host.stores.jobs.listRuns("cron-hosted").length < 1 && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
@@ -229,16 +229,16 @@ test("the host leaves a plain job's tick owed instead of consuming it", async ()
 	const createdAt = new Date(Date.now() - 120_000).toISOString();
 	try {
 		// A plain job (the default mode) and a one-shot: neither can be delivered without a chat.
-		await addV2(host.stores, { id: "cron-plain", schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: "tell me in the chat", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt, runCount: 0, skippedOverlap: 0 });
-		await addV2(host.stores, { id: "cron-once", schedule: { kind: "once", at: Date.now() - 60_000 }, stateful: false, prompt: "one shot", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt, runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-plain", schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: "tell me in the chat", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt });
+		await addJob(host.stores, { id: "cron-once", schedule: { kind: "once", at: Date.now() - 60_000 }, stateful: false, prompt: "one shot", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt });
 		await tickHost(host);
 		await host.drain(5000);
 
 		const jobs = host.stores.jobs.load();
-		const plain = viewV2(host.stores, "cron-plain");
-		assert.equal(plain.runCount, 0, "an undeliverable job is not a completed run");
-		assert.equal(plain.lastFiredAt, undefined, "and its tick stays owed for the next interactive pi");
-		assert.equal(plain.lastDueAt, undefined);
+		const plain = listed(host.stores, "cron-plain");
+		assert.equal(plain.status.runs, 0, "an undeliverable job is not a completed run");
+		assert.equal(plain.status.fired, undefined, "and its tick stays owed for the next interactive pi");
+		assert.equal(plain.status.due, undefined);
 		assert.ok(jobs.some((j) => j.id === "cron-once"), "a one-shot is not deleted unfired");
 		assert.equal(fake.calls.length, 0);
 
@@ -253,7 +253,7 @@ test("the host audits its cron runs, so /triggers audit is not blank for the una
 	fs.mkdirSync(proj);
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-audited", name: "nightly", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: proj, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-audited", name: "nightly", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: proj, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString() });
 		await tickHost(host);
 		await host.drain(10_000);
 
@@ -280,7 +280,7 @@ async function waitForLines(file: string, n: number, ms = 10_000): Promise<strin
 	}
 }
 
-const dueJob = (id: string, name: string, cwd: string) => ({ id, name, schedule: { kind: "every" as const, ms: 60_000 }, stateful: true, prompt: "look", cwd, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+const dueJob = (id: string, name: string, cwd: string) => ({ id, name, schedule: { kind: "every" as const, ms: 60_000 }, stateful: true, prompt: "look", cwd, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString() });
 
 test("the host fires run_start/run_end around each loop run, in the run's own project", async () => {
 	const dir = tmp("pi-loops-hostrt-");
@@ -293,7 +293,7 @@ test("the host fires run_start/run_end around each loop run, in the run's own pr
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `${rule("run_start")}\n${rule("run_end")}\n`);
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "default/model" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, dueJob("cron-hooked", "nightly", proj));
+		await addJob(host.stores, dueJob("cron-hooked", "nightly", proj));
 		await tickHost(host);
 		await host.drain(10_000);
 		const [startLine, endLine] = await waitForLines(events, 2);
@@ -313,7 +313,7 @@ test("the host fires run_start/run_end around each loop run, in the run's own pr
 
 		// The event the issue is about: last night's loop failed and nobody was watching.
 		process.env.FAKE_PI_FAIL = "1";
-		await addV2(host.stores, dueJob("cron-broken", "flaky", proj));
+		await addJob(host.stores, dueJob("cron-broken", "flaky", proj));
 		await tickHost(host);
 		await host.drain(10_000);
 		const failed = JSON.parse((await waitForLines(events, 4)).at(-1)!);
@@ -560,7 +560,7 @@ test("a closed conversation's plain job that keeps failing waits out its pause: 
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
 		const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-		await addV2(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: ago(10 * 60_000), runCount: 3, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: ago(10 * 60_000) }, { runs: 3 });
 		// Three failed turns in a row, the last one `last` ago: the streak and its pause are the run log's.
 		const failures = (last: number) => fs.writeFileSync(host.stores.jobs.runsFile, [2, 1, 0].map((i) => JSON.stringify({ runId: `run-failed-${i}`, jobId: "cron-held", stateful: false, cwd: dir, pid: 1, startedAt: ago(last + i * 60_000), finishedAt: ago(last + i * 60_000), ok: false, error: "boom", findings: 0, droppedFindings: 0, stateUpdated: false })).join("\n") + "\n");
 		failures(30_000);
@@ -590,14 +590,14 @@ test("a held turn runs in the closed conversation's file and stops once a window
 	};
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString() });
 		await tickHost(host);
 		await host.drain(5000);
 		assert.deepEqual(seen[0], { kind: "held", sessionFile: file, before: true }, "the turn runs in that conversation's own file, holding it");
 		assert.deepEqual(seen[1], { after: false }, "the window's acquisition is what the turn sees");
 		// The slot was counted when its row was written, as a window counts it; what is owed is the row.
-		const job = viewV2(host.stores, host.stores.jobs.load()[0].id);
-		assert.deepEqual([job.runCount, !!job.lastFiredAt, job.owedSlot, job.consecutiveFailures], [1, true, undefined, undefined]);
+		const job = listed(host.stores, host.stores.jobs.load()[0].id);
+		assert.deepEqual([job.status.runs, !!job.status.fired, job.status.streak], [1, true, 0]);
 		const [row] = new RequestStore(dir).list(sessionId);
 		assert.deepEqual([row.source, row.run, row.attempts, row.not_before], ["cron:cron-held", undefined, 0, undefined], "its row is owed to the window now holding the conversation: no claim, no attempt");
 		const [record] = host.stores.jobs.allRuns();
@@ -629,8 +629,8 @@ test("a held turn is the conversation's own: its model, its session for the tool
 	};
 	host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "host/default" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, model: "old/pinned", thinking: "high", enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString(), runCount: 0, skippedOverlap: 0 });
-		await addV2(host.stores, { id: "cron-elsewhere", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: other, enabled: false, catchUp: false, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, model: "old/pinned", thinking: "high", enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString() });
+		await addJob(host.stores, { id: "cron-elsewhere", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "look", cwd: other, enabled: false, disabled: { code: "person", why: DISABLED_BY_PERSON, at: new Date().toISOString() }, catchUp: false, createdAt: new Date().toISOString() });
 		await tickHost(host);
 		await host.drain(5000);
 		assert.deepEqual([seen.model, seen.thinking], [undefined, undefined], "the conversation keeps the model and thinking level it is on; the job's 0.22 capture is ignored");
@@ -792,7 +792,7 @@ test("a stop row aborts the held turn running in that conversation", { timeout: 
 	};
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString() });
 		await tickHost(host);
 		assert.equal(await until(() => started, 5000), true, "the held turn is running");
 		const leases = new LeaseStore(dir);
@@ -839,7 +839,7 @@ test("Stop this run on a held turn: the stop goes through the conversation's que
 		createdBy: () => ({ pid: process.pid, instance: "host", version: "0" }),
 	});
 	try {
-		await addV2(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString() });
 		await tickHost(host);
 		assert.equal(await until(() => started && !!host.heldTurn(sessionId), 5000), true);
 		const runId = host.heldTurn(sessionId)!.runId;
@@ -866,7 +866,7 @@ function runnerUntilStopped(prompts: string[]) {
 		return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "aborted", stopReason: "aborted", usage: { input: 0, output: 0, cost: 0, turns: 0 } } as any;
 	};
 }
-const heldJob = (sessionId: string, dir: string) => ({ id: "cron-held", schedule: { kind: "every" as const, ms: 3_600_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+const heldJob = (sessionId: string, dir: string) => ({ id: "cron-held", schedule: { kind: "every" as const, ms: 3_600_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString() });
 
 test("a held turn a person stopped runs exactly once: no successor row, no owed slot", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
@@ -874,7 +874,7 @@ test("a held turn a person stopped runs exactly once: no successor row, no owed 
 	const prompts: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: runnerUntilStopped(prompts), mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, heldJob(sessionId, dir));
+		await addJob(host.stores, heldJob(sessionId, dir));
 		await tickHost(host);
 		assert.equal(await until(() => prompts.length === 1, 5000), true);
 		const requests = new RequestStore(dir);
@@ -882,11 +882,10 @@ test("a held turn a person stopped runs exactly once: no successor row, no owed 
 		host.ring(sessionId);
 		await host.drain(5000);
 		assert.deepEqual(requests.list(sessionId), [], "no successor row asks the stopped prompt again");
-		const job = viewV2(host.stores, host.stores.jobs.load()[0].id);
-		assert.equal(job.owedSlot, undefined, "the slot is spent");
-		assert.equal(job.runCount, 1, "the slot was counted when its row was written, as a window counts it");
-		assert.equal(job.lastError, undefined, "and not a failure: no failing mark, nothing under failures in pi-loops status");
-		assert.equal(job.consecutiveFailures, undefined);
+		const job = listed(host.stores, host.stores.jobs.load()[0].id);
+		assert.equal(job.status.runs, 1, "the slot was counted when its row was written, as a window counts it");
+		assert.equal(job.status.error, undefined, "and not a failure: no failing mark, nothing under failures in pi-loops status");
+		assert.equal(job.status.streak, 0);
 		await tickHost(host);
 		await host.drain(5000);
 		await new Promise((r) => setTimeout(r, 200));
@@ -910,7 +909,7 @@ test("a stop read by the held turn's own first drain stops it", { timeout: 30_00
 	};
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: runnerUntilStopped(prompts), mcpTools: () => [], log });
 	try {
-		await addV2(host.stores, heldJob(sessionId, dir));
+		await addJob(host.stores, heldJob(sessionId, dir));
 		await tickHost(host);
 		assert.equal(await until(() => stop !== undefined, 5000), true, "the turn began");
 		assert.ok(stop);
@@ -918,8 +917,8 @@ test("a stop read by the held turn's own first drain stops it", { timeout: 30_00
 		assert.equal(host.stores.rules.listAudit(1, (r) => r.type === "request" && r.traceId === stop.id)[0]?.state, "done", "the stop named the run");
 		assert.equal(prompts.length, 0, "stopped before the model was asked");
 		assert.deepEqual(requests.list(sessionId), []);
-		const job = viewV2(host.stores, host.stores.jobs.load()[0].id);
-		assert.deepEqual([job.owedSlot, !!job.lastFiredAt, job.runCount, job.consecutiveFailures], [undefined, true, 1, undefined], "done, not owed: the slot is spent, and a stop is no failure");
+		const job = listed(host.stores, host.stores.jobs.load()[0].id);
+		assert.deepEqual([!!job.status.fired, job.status.runs, job.status.streak], [true, 1, 0], "done, not owed: the slot is spent, and a stop is no failure");
 		assert.deepEqual(host.stores.rules.listAudit(5, (r) => r.type === "request" && r.state === "stopped").length, 1, "the row left as stopped, with its audit line");
 	} finally {
 		await host.stop();
@@ -955,7 +954,7 @@ test("a held turn of a job with no name is named by its short run id, never by t
 	};
 	host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
-		await addV2(host.stores, { id: "cron-53f86ab39270e599468d9b2c5e1909b1", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-53f86ab39270e599468d9b2c5e1909b1", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString() });
 		await tickHost(host);
 		await host.drain(5000);
 		assert.equal(during.length, 1);
@@ -978,7 +977,7 @@ test("a conversation open in the page is never held for a plain job's turn, and 
 		};
 		host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined, pageHolds: (id) => pageHasIt && id === sessionId });
 		try {
-			await addV2(host.stores, { id: "cron-held", name: "remind", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+			await addJob(host.stores, { id: "cron-held", name: "remind", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 90_000).toISOString() });
 			await tickHost(host);
 			await host.drain(5000);
 			if (pageHasIt) {
@@ -1007,7 +1006,7 @@ test("Stop this run on a loop run, through the page's wiring: aborted at once, a
 	const appended: unknown[] = [];
 	const stop = stopRunFrom("person", false, { runs: host.runs, heldTurn: (sid) => host.heldTurn(sid), ring: (sid) => host.ring(sid), leases: () => new LeaseStore(dir).list(), append: (row) => void appended.push(row), createdBy: () => ({ pid: 1, instance: "host", version: "0" }) });
 	try {
-		await addV2(host.stores, { id: "cron-loop", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "watch", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(host.stores, { id: "cron-loop", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "watch", cwd: dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString() });
 		await tickHost(host);
 		assert.equal(await until(() => host.runs.all().length === 1, 5000), true);
 		const { runId, promptPreview } = host.runs.all()[0];
@@ -1137,8 +1136,8 @@ async function heldWorld(script: Array<{ match: string; tool: string; args: unkn
 	aged();
 	fs.mkdirSync(path.join(dir, "leases"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "leases", `${sessionId}.json`), JSON.stringify({ v: 1, sessionId, sessionFile: file, cwd, epoch: 1, holder: null, updatedAt: new Date().toISOString() }));
-	await stores.jobs.add({ id: OLD_WATCH, name: "old-watch", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), runCount: 0, skippedOverlap: 0 } as LoopJob);
-	const plain = (over: Partial<LoopJob>): LoopJob => ({ id: "cron-fedcba9876543210fedcba9876543210", name: "tidy", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "PROMPT-CP remove the old watch", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), runCount: 0, skippedOverlap: 0, ...over }) as LoopJob;
+	await stores.jobs.add({ id: OLD_WATCH, name: "old-watch", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()) } as LoopJob);
+	const plain = (over: Partial<LoopJob>): LoopJob => ({ id: "cron-fedcba9876543210fedcba9876543210", name: "tidy", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "PROMPT-CP remove the old watch", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), ...over }) as LoopJob;
 	const oldWatch = () => stores.jobs.load().find((j) => j.name === "old-watch");
 	const questions = () => stores.inbox.list().filter((f) => f.ask);
 	/** The text of each cron_remove result in the conversation, in order. */
@@ -1218,7 +1217,7 @@ test("[M5b.9] the yes binds to the job the person saw: a different job under the
 		const question = await w.windowAskedAndYes(job);
 		// After the question, old-watch is removed and another job takes its name.
 		await w.stores.jobs.remove(OLD_WATCH);
-		await w.stores.jobs.add({ id: "cron-1111111111111111111111111111aaaa", name: "old-watch", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "something else", cwd: w.cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), runCount: 0, skippedOverlap: 0 } as LoopJob);
+		await w.stores.jobs.add({ id: "cron-1111111111111111111111111111aaaa", name: "old-watch", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "something else", cwd: w.cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()) } as LoopJob);
 		await tickHost(w.host);
 		await w.host.drain(30_000);
 		assert.equal(w.oldWatch()?.id, "cron-1111111111111111111111111111aaaa", "the new job is not removed");
@@ -1266,13 +1265,13 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 	let handingOver = false;
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined, heldWhy: () => (handingOver ? HANDOVER_WHY : undefined) });
 	try {
-		const loop = (id: string) => ({ id, schedule: { kind: "every" as const, ms: 60_000 }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString(), runCount: 0, skippedOverlap: 0 });
-		await addV2(host.stores, loop("cron-first"));
+		const loop = (id: string) => ({ id, schedule: { kind: "every" as const, ms: 60_000 }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 120_000).toISOString() });
+		await addJob(host.stores, loop("cron-first"));
 		await tickHost(host);
 		assert.deepEqual(started, ["cron-first"]);
 		// The newer copy is started: from here to its end this process starts nothing.
 		handingOver = true;
-		await addV2(host.stores, loop("cron-second"));
+		await addJob(host.stores, loop("cron-second"));
 		const { sessionId, file } = closedConversation(dir);
 		const project = path.join(dir, "project");
 		fs.mkdirSync(project, { recursive: true });

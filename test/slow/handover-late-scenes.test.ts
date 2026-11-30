@@ -11,7 +11,7 @@ import { spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
 import { loopLane } from "../../src/lane.ts";
 import { openStores } from "../../src/stores.ts";
-import { addV2 } from "../v2-jobs.ts";
+import { addJob } from "../jobs.ts";
 import { BASE, NEXT, SOON_MS, STARTS_MS, end, gone, inEnv, inOrder, logOf, setVersion, skip, timer, until, up, world } from "./handover-world.ts";
 
 /** What the scene writes into its copy for the minute a newer copy has to get ready, and for the 10 s it then has to end. */
@@ -41,7 +41,7 @@ test("[handover] a newer copy that hangs before it is ready is stopped when its 
 		// out. `pi-loops run` queues the loop's row and drains its lane before it answers, so the row is
 		// decided by now: it waits, and no run has claimed it.
 		const stores = openStores(w.dir);
-		await addV2(stores, { id: "cron-held", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look", cwd: w.dir, enabled: true, catchUp: false, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0 });
+		await addJob(stores, { id: "cron-held", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look", cwd: w.dir, enabled: true, catchUp: false, createdAt: new Date().toISOString() });
 		assert.deepEqual(await askHost(w.dir, { op: "run", jobId: "cron-held" }), { ok: true, ran: true });
 		const lane = loopLane("cron-held")!;
 		const queued = stores.requests.list(lane);
