@@ -76,7 +76,8 @@ export interface CardContext {
 
 /**
  * The run transcript a finding names: its own `transcript`, else the session file of the run it came
- * from (`run_id`) while the run log has the record. A rule's result has none: a check keeps no transcript.
+ * from (`run_id`) while the run log has the record. A rule's result offers none: its check's
+ * transcript is kept for the project (src/check-run.ts), but it is no run of a loop to open here.
  */
 export function findingTranscript(entry: Pick<InboxEntry, "source" | "transcript" | "run_id">, runs: readonly Pick<RunRecord, "runId" | "sessionFile">[]): string | undefined {
 	if (entry.source.startsWith("trigger:")) return undefined;

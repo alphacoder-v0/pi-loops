@@ -309,12 +309,14 @@ export function hostServiceAlive(rec: HostServiceRecord): boolean {
 	return writerAlive(rec.pid, rec.procStart, rec.startedAt) && commandMatches(rec.pid, rec.entry);
 }
 
+/** What a failed run's error says when it failed on authentication. */
+const AUTH_FAILURE = /\b(401|403|unauthori[sz]ed|authentication|api[ _-]?key|invalid[ _-]?key|no credentials|not logged in)\b/i;
+
 /**
  * A host started by a service manager has its environment, not a shell's: a provider key that is
  * only exported in `.bashrc` is not there. When a run fails on authentication, the error says so, so
  * the failure in `/cron` points at its cause instead of at the job.
  */
-const AUTH_FAILURE = /\b(401|403|unauthori[sz]ed|authentication|api[ _-]?key|invalid[ _-]?key|no credentials|not logged in)\b/i;
 export function explainAuthFailure(result: RunnerResult, how: { managed: HostServiceRecord["managed"]; startedBy: string | undefined }): RunnerResult {
 	if (result.ok || !AUTH_FAILURE.test(result.errorMessage ?? "")) return result;
 	// Started by a window, it has that window's environment, for days: a key exported in another shell
@@ -332,7 +334,9 @@ export function explainAuthFailure(result: RunnerResult, how: { managed: HostSer
  */
 export function liveHostService(dir: string, opts: { self?: boolean } = {}): HostServiceRecord | undefined {
 	const rec = readHostService(dir);
-	return rec && ((opts.self === true && rec.pid === process.pid) || hostServiceAlive(rec)) ? rec : undefined;
+	if (!rec) return undefined;
+	if (rec.pid === process.pid) return opts.self === true ? rec : undefined;
+	return hostServiceAlive(rec) ? rec : undefined;
 }
 
 export function claimHostService(dir: string, rec: HostServiceRecord, alive: (r: HostServiceRecord) => boolean = hostServiceAlive): { claimed: true } | { claimed: false; other: HostServiceRecord } {
