@@ -80,7 +80,7 @@
  *   of one millisecond; in the other half every message pi writes takes a millisecond, as a real
  *   one takes time (`World.ticks`).
  */
-import { CEILING, type DrainResult, type EngineSinks, type Executor, bury, proofOf, drain } from "../../src/engine.ts";
+import { type DrainResult, type EngineSinks, type Executor, bury, proofOf, drain } from "../../src/engine.ts";
 import { Inbox } from "../../src/inbox.ts";
 import { RequestStore, type Row } from "../../src/requests.ts";
 import { TriggerStore } from "../../src/triggers.ts";
@@ -647,7 +647,7 @@ function backgroundProcess(world: World, base: Omit<Process, "executor">): Proce
 	proc.executor = {
 		holds: () => proc.alive && conversation.holder === proc,
 		proof: () => proofOf(conversation.id, () => conversation.entries, () => []),
-		view: () => ({ kind: "held", ceiling: CEILING.held, blocked: (row) => (row.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set<string>(), connected: () => true, producerAlive: () => true, mine: () => false }),
+		view: () => ({ kind: "held", blocked: (row) => (row.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set<string>(), connected: () => true, producerAlive: () => true, mine: () => false }),
 		// As src/background-executor.ts does: the mark in the custom entry's details.
 		append: (row) => write(world, proc, { text: row.payload?.text ?? "", custom: true, customType: "pi-loops:trigger", copy: copyFor(world, proc, row.payload?.text ?? "", true), details: markDetails(markFor(row)) }),
 		turn: () => {

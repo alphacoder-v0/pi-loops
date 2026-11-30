@@ -15,7 +15,7 @@
  */
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { CEILING, type EngineSinks, type Executor, closeRun, drain, plainRunId, proofOf } from "../../src/engine.ts";
+import { type EngineSinks, type Executor, closeRun, drain, plainRunId, proofOf } from "../../src/engine.ts";
 import { Inbox, findingId } from "../../src/inbox.ts";
 import { type ClaimedRow, RequestStore, type Row, type UnclaimedRow } from "../../src/requests.ts";
 import { RunList } from "../../src/run-list.ts";
@@ -186,7 +186,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const backgroundExecutor = (me: Proc): Executor => ({
 		holds: () => me.alive && holder === "background",
 		proof,
-		view: () => ({ kind: "held", ceiling: CEILING.held, blocked: () => (me.running ? "a turn of pi-loops is writing this conversation" : undefined), claimLive: (row) => me.alive && me.list.get(row.run.id) !== undefined, idle: !me.running, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false }),
+		view: () => ({ kind: "held", blocked: () => (me.running ? "a turn of pi-loops is writing this conversation" : undefined), claimLive: (row) => me.alive && me.list.get(row.run.id) !== undefined, idle: !me.running, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false }),
 		turn: (row, at) => {
 			const live = liveClaims();
 			if (live.length) fail(`${row.id} was started while ${live.join(", ")} was running`);
@@ -215,7 +215,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		holds: () => holder === "window",
 		proof,
 		// The rule of a lease's holder: a claim is live while the process that made it is.
-		view: () => ({ kind: "window", ceiling: () => true, blocked: () => undefined, claimLive: (row) => proc.alive && proc.pid === row.run.pid, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true }),
+		view: () => ({ kind: "window", blocked: () => undefined, claimLive: (row) => proc.alive && proc.pid === row.run.pid, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true }),
 		turn: (row) => {
 			const live = liveClaims();
 			if (live.length) fail(`the window ran ${row.id} beside the run of ${live.join(", ")}`);

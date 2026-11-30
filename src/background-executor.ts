@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { type ResolvedCap, isAnswerRow, resolveCap } from "./ask.ts";
-import { CEILING, type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, modeOf, plainRunId, plainJobRow, proofOf, quietMark, sessionFileEntries, stillQuiet } from "./engine.ts";
+import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, modeOf, plainRunId, plainJobRow, proofOf, quietMark, sessionFileEntries, stillQuiet } from "./engine.ts";
 import { type ConversationId, parseLane } from "./lane.ts";
 import { DELIVERY_JOB_ID, type LeaseHolder, type LeaseStore, closedConversation, liveHolderPid } from "./lease.ts";
 import { markDetails, markFor } from "./mark.ts";
@@ -210,7 +210,6 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		const turn = runs.turnIn(sessionId);
 		return {
 			kind: "held",
-			ceiling: CEILING.held,
 			// While a turn of this process runs in the conversation its runner is writing the file, so
 			// nothing is appended beside it: only a stop or a cancel acts, and the inputs wait.
 			blocked: (row) => {
@@ -595,7 +594,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			holds: () => true,
 			proof: () => proof(lane.id),
 			view: () => ({
-				kind: "held", ceiling: CEILING.held, idle: !runs.all().some((run) => run.jobId === jobId),
+				kind: "held", idle: !runs.all().some((run) => run.jobId === jobId),
 				running: undefined, inFlight: new Set(), connected: () => true, producerAlive: () => true,
 				mine: () => false, claimLive: live,
 				blocked: (row) => {
@@ -786,7 +785,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			holds: () => true,
 			proof: () => proof,
 			view: () => ({
-				kind: "held", ceiling: CEILING.held, idle: true,
+				kind: "held", idle: true,
 				running: undefined, inFlight: new Set(), connected: () => true, producerAlive: () => true,
 				mine: () => false, claimLive: live,
 				blocked: (row) => {

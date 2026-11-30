@@ -11,7 +11,6 @@ import { tmp } from "./tmp.ts";
 import { fakeRunner } from "./fake-runner.ts";
 import { loadConfig } from "../src/config.ts";
 import { createHostRuntime } from "../src/host-runtime.ts";
-import { ownerViewOf } from "../src/job-owner.ts";
 import { checkLane } from "../src/lane.ts";
 import { switchTargets } from "../src/job-status.ts";
 import { ruleLines } from "../src/rule-lines.ts";
@@ -33,7 +32,7 @@ function world(opts: { scheduled?: boolean; hop?: number } = {}) {
 	const audits: string[] = [];
 	const host: ToolHost = {
 		stores,
-		owner: () => ownerViewOf({ sessionId: "s", cwd: mine }, undefined),
+		owner: () => ({ sessionId: "s", holdsOwn: true }),
 		rules: stores.rules,
 		pollSecs: () => 600,
 		session: () => ({ sessionId: "s", cwd: mine, model: "p/m", thinking: "high" }),

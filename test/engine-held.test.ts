@@ -7,7 +7,7 @@ import type { UnclaimedRow } from "../src/requests.ts";
 const T0 = Date.parse("2026-06-01T12:00:00Z");
 const by = { pid: 1, instance: "w", version: "0" };
 const row = (id: string, over: Partial<UnclaimedRow> = {}): UnclaimedRow => ({ v: 3, id, lane: "s", kind: "input", source: "cron:j", mode: "unattended", wake: "turn", collapse_key: "cron:j", payload: { text: `[Trigger ${id}] hello`, cwd: "/" }, created_at: "2026-01-01T00:00:00Z", created_by: by, attempts: 0, ...over }) as UnclaimedRow;
-const view = (over: Partial<ExecutorView> = {}): ExecutorView => ({ kind: "window", ceiling: () => true, blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true, ...over });
+const view = (over: Partial<ExecutorView> = {}): ExecutorView => ({ kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => true, ...over });
 const none: Proof = { has: () => false, older: () => false, heldRunWrote: () => false, ran: () => undefined };
 const jobs = { exists: () => true, enabled: () => true, goalActive: () => true };
 

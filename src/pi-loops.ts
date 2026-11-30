@@ -46,7 +46,7 @@ import { applyJobEdit } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines } from "./job-lines.ts";
 import { plural } from "./plural.ts";
-import { type OwnerView, type PlainJobLeases, type SessionSnapshot, openWhere, ownerViewOf, runsHere } from "./job-owner.ts";
+import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, holderAlive, holderDelivers, openWindowPids, procStart } from "./lease.ts";
 import { checkLane, parseLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
@@ -262,17 +262,11 @@ export default function piLoops(pi: ExtensionAPI) {
 	 */
 	const subagentSlots = new SubagentSlots(() => config.maxConcurrentRuns);
 
-	/** The lease side of plain-job ownership (src/job-owner.ts): which conversation this window holds, and who holds the others. */
-	const plainLeases: PlainJobLeases = {
-		heldEpoch: (id) => binding.heldEpoch(id),
-		sessionFile: (id) => new LeaseStore(dir).read(id)?.sessionFile,
-		holderOf: (id) => binding.holderOf(id),
-		standsAside: () => binding.standingAside,
-		holderKind: (id) => binding.holderKindOf(id),
-		hostRuns: (id) => closedHere(id),
-		hostPaused: () => hostPauseReason(),
+	/** Who holds which conversation, as the lists and the clock ask it (src/job-owner.ts): this window's own, and the others. */
+	const ownerView = (): OwnerView => {
+		const sessionId = session.sessionId;
+		return { sessionId, holdsOwn: !!sessionId && binding.heldEpoch(sessionId) !== undefined, holderOf: (id) => binding.holderOf(id), standsAside: binding.standingAside, holderKind: (id) => binding.holderKindOf(id), hostRuns: (id) => closedHere(id), hostPaused: hostPauseReason() };
 	};
-	const ownerView = (): OwnerView => ownerViewOf(session, plainLeases);
 
 	// The upgrade's pause as this window last looked at it, and whether it told the person of the pause
 	// (src/upgrade-hold.ts holdRider). In memory only.

@@ -13,7 +13,7 @@
  * at the same time (one background process holds the directory).
  */
 import assert from "node:assert/strict";
-import { CEILING, type EngineSinks, type Executor, DEAD_AFTER_ATTEMPTS, drain, proofOf } from "../../src/engine.ts";
+import { type EngineSinks, type Executor, DEAD_AFTER_ATTEMPTS, drain, proofOf } from "../../src/engine.ts";
 import { Inbox, findingId } from "../../src/inbox.ts";
 import { RequestStore, type UnclaimedRow } from "../../src/requests.ts";
 import { stamp } from "../../src/schedule.ts";
@@ -141,7 +141,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const executorOf = (me: Proc): Executor => ({
 		holds: () => me.alive,
 		proof: (lane) => proofOf(lane, () => [], () => records),
-		view: () => ({ kind: "held", ceiling: CEILING.held, blocked: () => undefined, claimLive: (row) => me.alive && me.running?.id === row.run.id, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false }),
+		view: () => ({ kind: "held", blocked: () => undefined, claimLive: (row) => me.alive && me.running?.id === row.run.id, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false }),
 		turn: (row) => {
 			if ((row as { run?: unknown }).run !== undefined) fail(`${row.id} was handed over with a claim on it`);
 			const live = liveClaims();
