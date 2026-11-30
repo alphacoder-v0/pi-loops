@@ -2716,3 +2716,10 @@ test("[upgrade-hold] while the upgrade's pause holds, every job's row waits, /cr
 	const after = decideDrain("conversation", [clock], proofOf("s", () => [], () => []), sinks.jobs, fresh.executor.view("s"), T0 + 6_000).find((a) => a.row?.id === clock.id);
 	assert.notEqual(after?.do, "wait", "resumed: the job's row is no longer held");
 });
+
+test("[loop-run-row] a loop's run now is a turn of input in its own lane, sourced cron-run", async () => {
+	const { loopRunRow, modeOf } = await import("../src/engine.ts");
+	const by = { pid: 1, instance: "i" } as never;
+	const row = loopRunRow({ id: "cron-a", prompt: "look", cwd: "/p" }, "@cron-a" as never, "run-x", by, 0);
+	assert.deepEqual([row.lane, row.id, row.source, row.kind, row.mode], ["@cron-a", "run-x", "cron-run:cron-a", "input", modeOf("loop", "input", "cron-run:cron-a", "turn")]);
+});

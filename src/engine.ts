@@ -73,6 +73,13 @@ export function plainRunId(jobId: string, slot: string): string {
 /** The collapse key a plain job's rows share: while one is queued, a later slot is spent without a new row. */
 export const plainCollapseKey = (jobId: string): `cron:${string}` => `cron:${jobId}`;
 
+/** A row that runs loop `job` now, outside its schedule (`/cron run`, a replayed event): in its own lane, a turn of input. */
+export function loopRunRow(job: Pick<LoopJob, "id" | "prompt" | "cwd" | "tools" | "builtinTools">, lane: LaneId, id: string, createdBy: Row["created_by"], now: number): UnclaimedRow {
+	const source = `cron-run:${job.id}` as const;
+	const base = plainJobRow({ ...job, sessionId: lane }, id, source, "", createdBy, now);
+	return { ...base, lane, mode: modeOf("loop", "input", source, "turn") };
+}
+
 /**
  * A plain job's prompt as the row its conversation runs as a turn: the job's tools ride along, so
  * the turn is capped as the job declared. The turn runs on the conversation's model.
