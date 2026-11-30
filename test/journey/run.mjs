@@ -30,8 +30,20 @@ if (!options.receipt && (options.criterion || options.producedBy)) usage();
 const all = options.ids[0] === "all";
 const selected = all ? journeys : options.ids.map((id) => journeys.find((journey) => journey.id === id));
 if (selected.some((journey) => !journey)) usage();
-const outRoot = path.resolve(process.env.PI_JOURNEY_OUT ?? path.join(os.tmpdir(), "pi-loops-journey"));
-fs.mkdirSync(outRoot, { recursive: true });
+const outRoot = path.resolve(process.env.PI_JOURNEY_OUT ?? path.join(os.tmpdir(), `pi-loops-journey-${process.getuid?.() ?? "u"}`));
+fs.mkdirSync(outRoot, { recursive: true, mode: 0o700 });
+if (!process.env.PI_JOURNEY_OUT && process.getuid) {
+	// The default is a fixed name in a temporary directory that other users can write. mkdir does not
+	// change a directory that another user made first, so refuse one that is not ours alone, and one
+	// whose parent lets another user rename it away (not sticky and not ours).
+	const st = fs.lstatSync(outRoot);
+	const parent = fs.statSync(path.dirname(outRoot));
+	const parentHolds = parent.uid === process.getuid() || (parent.mode & 0o1000) !== 0 || (parent.mode & 0o022) === 0;
+	if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077) !== 0 || !parentHolds) {
+		process.stderr.write(`${outRoot} is not a directory that only this user can use; remove it or set PI_JOURNEY_OUT\n`);
+		process.exit(2);
+	}
+}
 await reapStale(outRoot);
 const sha = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).stdout.trim();
 let againstSha;

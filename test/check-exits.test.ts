@@ -166,3 +166,20 @@ test("[lanes-hangup] lanes.mjs stops each lane at SIGHUP as it does at SIGTERM, 
 		assert.equal((ended.out.match(/^stopped J\d by SIGTERM$/gm) ?? []).length, 2, `${signal}: ${ended.out}`);
 	}
 });
+
+test("[journey-out] run.mjs refuses a default output directory that another user could have made: one with group or other access, or a symlink.", { skip: !process.getuid || process.env.PI_JOURNEY_OUT !== undefined }, async () => {
+	const name = `pi-loops-journey-${process.getuid!()}`;
+	const wide = tmp("journey-out-");
+	fs.mkdirSync(path.join(wide, name));
+	fs.chmodSync(path.join(wide, name), 0o770);
+	const linked = tmp("journey-out-");
+	fs.mkdirSync(path.join(linked, "real"), { mode: 0o700 });
+	fs.symlinkSync(path.join(linked, "real"), path.join(linked, name));
+	for (const [label, dir] of [["group-writable", wide], ["symlink", linked]] as const) {
+		// PATH has node only: a runner that went past the check fails at once instead of booting a journey.
+		const ended = await start(process.execPath, ["test/journey/run.mjs", "J1"], ROOT, { TMPDIR: dir, PATH: path.dirname(process.execPath) }).ended;
+		assert.equal(ended.code, 2, `${label}: ${ended.out}`);
+		assert.match(ended.out, /is not a directory that only this user can use/, label);
+		assert.deepEqual(fs.readdirSync(path.join(dir, name)), [], `${label}: nothing is written into it`);
+	}
+});
