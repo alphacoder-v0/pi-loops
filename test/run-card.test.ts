@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CARDED_FIRST_RUNS, burstLine, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardFor, runCardLines, runCardsHere, runLine, warningWords } from "../src/run-card.ts";
+import { CARDED_FIRST_RUNS, burstLine, cronRunsLines, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardFor, runCardLines, runCardsHere, runLine, warningWords } from "../src/run-card.ts";
 import { previewRedacted } from "../src/redact.ts";
 import type { RunRecord } from "../src/store.ts";
 
@@ -177,4 +177,25 @@ test("[run-warning-visible] /cron runs says the run fell back from its pinned mo
 test("[notes-cut-visible] /cron runs says a run's notes were cut, by how much, and where the whole text is", () => {
 	assert.equal(notesCutWords(record({ notesCut: { from: 3200, to: 1890 } })), ", notes cut 3200→1890 (whole text in overflow.md)");
 	assert.equal(notesCutWords(record()), "", "a run whose notes fit says nothing more");
+});
+
+test("[cron-runs] /cron runs: newest first, each run's outcome, and where its transcript is", () => {
+	assert.deepEqual(cronRunsLines([]), { title: "Runs: none yet", lines: [] });
+	const runs = [
+		record({ findings: 2, usage: { cost: 0.0123 } as RunRecord["usage"], checker: { ok: true, kept: 1, dropped: [{ text: "x" }], unreviewed: 0 } as RunRecord["checker"], sessionFile: "/s/a.jsonl" }),
+		record({ ok: false, stoppedBy: "person", stoppedFrom: "page", stateUpdated: false }),
+		record({ ok: false, aborted: true, stateUpdated: false, sessionFile: "/s/c.jsonl" }),
+		record({ ok: false, error: "boom", stateUpdated: false, sessionFile: "/s/d.jsonl" }),
+	];
+	const mine = cronRunsLines(runs, { id: "cron-todo", name: "todo" });
+	assert.equal(mine.title, "Recent runs of todo (4, newest first)");
+	assert.match(mine.lines[0], /^ 1\. .* 5s · FAILED: boom$/);
+	assert.match(mine.lines[1], /^ 2\. .* 5s · stopped$/);
+	assert.match(mine.lines[2], /^ 3\. .* 5s · stopped by you from the page \(no transcript\)$/);
+	assert.match(mine.lines[3], /^ 4\. .* 5s \$0\.012 · 2 findings, checker kept 1\/2, state updated$/);
+	assert.equal(mine.lines[4], "transcript: /cron trace todo <k>");
+	const all = cronRunsLines(runs.slice(0, 1));
+	assert.equal(all.title, "Recent runs (1, newest first)");
+	assert.match(all.lines[0], / todo 5s /, "every job's runs name the job");
+	assert.equal(all.lines[1], "transcript: /cron trace <job> <k>");
 });

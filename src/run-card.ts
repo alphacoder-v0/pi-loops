@@ -5,11 +5,12 @@
  * card.
  */
 import { screenText } from "./redact.ts";
-import { loopLabel } from "./job-lines.ts";
+import { loopLabel, wokeWords } from "./job-lines.ts";
 import { OVERFLOW_FILE } from "./notes.ts";
 import { plural } from "./plural.ts";
-import { previewRedacted } from "./redact.ts";
-import type { RunRecord } from "./store.ts";
+import { plainLine, previewRedacted } from "./redact.ts";
+import type { LoopJob, RunRecord } from "./store.ts";
+import { formatLocal } from "./schedule.ts";
 
 /** The runs of a loop that card in the conversation: enough to see that it works and what it reports. */
 export const CARDED_FIRST_RUNS = 3;
@@ -118,4 +119,28 @@ export function freshRuns<R extends Pick<RunRecord, "stateful" | "finishedAt">>(
 		return true;
 	});
 	return { fresh, cursor };
+}
+
+/**
+ * What `/cron runs` shows for `runs` (oldest first), of `job` or of every job: a title, then one
+ * line for each run, newest first, and where its transcript is. Each line through `plainLine` as
+ * its last step, as every `/cron` line is (src/job-lines.ts `jobLines`).
+ */
+export function cronRunsLines(runs: readonly RunRecord[], job?: Pick<LoopJob, "id" | "name">): { title: string; lines: string[] } {
+	if (!runs.length) return { title: "Runs: none yet", lines: [] };
+	const newestFirst = [...runs].reverse();
+	return {
+		title: plainLine(`Recent runs${job ? ` of ${job.name ?? job.id}` : ""} (${runs.length}, newest first)`),
+		lines: [
+			...newestFirst.map((r, i) => {
+				const secs = Math.max(0, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000));
+				const who = job ? "" : `${r.jobName ?? r.jobId} `;
+				const cost = r.usage?.cost ? ` $${r.usage.cost.toFixed(3)}` : "";
+				const chk = r.checker ? (r.checker.ok ? `, checker kept ${r.checker.kept}/${r.checker.kept + r.checker.dropped.length + r.checker.unreviewed}` : ", checker FAILED") : "";
+				const tail = r.ok ? `${plural(r.findings, "finding")}${chk}${r.stateUpdated ? ", state updated" : ""}${notesCutWords(r)}${wokeWords(r)}` : r.stoppedBy === "person" ? `stopped by you ${r.stoppedFrom === "page" ? "from the page" : "from a terminal"}` : r.aborted ? "stopped" : `FAILED: ${previewRedacted(r.error ?? "?", 80)}`;
+				return `${String(i + 1).padStart(2)}. ${formatLocal(Date.parse(r.startedAt))} ${who}${secs}s${cost} · ${tail}${warningWords(r)}${r.sessionFile ? "" : " (no transcript)"}`;
+			}),
+			job ? `transcript: /cron trace ${job.name ?? job.id} <k>` : "transcript: /cron trace <job> <k>",
+		].map(plainLine),
+	};
 }
