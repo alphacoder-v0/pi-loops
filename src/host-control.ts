@@ -804,6 +804,17 @@ export interface EnsureHostOptions extends SpawnHostOptions, MakeWayOptions {
 	wait?: boolean;
 }
 
+/**
+ * Why no page is coming after `ensureHost` answered `out`, or undefined when one is: pi-loops runs,
+ * hands over to this version by itself, was started, or a window is starting it right now. Each of
+ * those is worth waiting for; any other answer is said at once.
+ */
+export function noPageComing(out: { action: EnsureAction; error?: string }): string | undefined {
+	if (out.error !== undefined) return out.error;
+	const a = out.action;
+	return a.kind === "none" && a.why !== "running" && a.why !== "hands-over" && a.why !== "starting" ? a.reason : undefined;
+}
+
 /** Why a window's loops are not running in the background right now, when it knows: it could not start, it keeps crashing and is paused, or it runs but its control socket does not answer. */
 export interface HostState { readonly kind: "start-failed" | "crash-paused" | "channel-broken"; readonly detail: string }
 

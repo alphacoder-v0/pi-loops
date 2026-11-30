@@ -33,7 +33,7 @@ import { type PersonAnswers, conversationFile, personAnswers } from "./answers.t
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
-import { crashPaused, crashPauseText, ensureHost, liveHostService, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
+import { crashPaused, crashPauseText, ensureHost, liveHostService, noPageComing, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { hostEnvOff, loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
@@ -1517,8 +1517,7 @@ export async function openPage(
 	const liftedStop = readUiPrefs(dir).host === "stopped";
 	if (liftedStop) clearUiPref(dir, "host");
 	const ensured = await ensureHost({ ...how.host, onLeaveWait: () => process.stderr.write(`${RESTART_WAIT_LINE}\n`) });
-	// Running, started, or being started by a window right now: each of these has a page coming.
-	const why = ensured.error ?? (ensured.action.kind === "none" && ensured.action.why !== "running" && ensured.action.why !== "hands-over" && ensured.action.why !== "starting" ? ensured.action.reason : undefined);
+	const why = noPageComing(ensured);
 	const rec = await waitForSocket(dir, why ? 0 : PAGE_WAIT_MS);
 	if (liftedStop) {
 		if (rec) out(STOP_LIFTED_LINE);
