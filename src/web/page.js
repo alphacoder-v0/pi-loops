@@ -1272,12 +1272,7 @@ document.addEventListener("click", (e) => {
 });
 
 function rowButton(label, primary, onclick, act) {
-  const b = document.createElement("button");
-  b.type = "button";
-  if (act) b.dataset.act = act;
-  if (primary) b.className = "primary";
-  b.textContent = label;
-  b.disabled = down;
+  const b = inboxButton(label, act, primary);
   b.onclick = (e) => {
     // The row sits in the card's summary: a click on its buttons is not a click on the card.
     e.preventDefault(); e.stopPropagation();
@@ -3028,10 +3023,11 @@ function textEl(tag, cls, text) {
   return el;
 }
 
+/** A button of the page's rows and cards: its label, the action it names (`data-act`, which a card's click reads), primary or not, off while the page is down. */
 function inboxButton(label, act, primary) {
   const b = document.createElement("button");
   b.type = "button";
-  b.dataset.act = act;
+  if (act) b.dataset.act = act;
   if (primary) b.className = "primary";
   b.textContent = label;
   b.disabled = down;
