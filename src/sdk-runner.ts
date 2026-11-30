@@ -122,7 +122,7 @@ export function subSessionResources(req: Pick<SubagentRequest, "cwd">, deps: Pic
 		// pi-loops itself must not load a second time; the dangerous-command gate is added in its
 		// place, because a sub-session is the one place where no user is watching the tool calls.
 		extensionsOverride: (base) => {
-			// One loaded set is shared by every run in this cwd (`sharedSubSessionResources`), so a
+			// One loaded set is shared by every run in this cwd (`loadedSubSessionResources`), so a
 			// finished run's `session.dispose()` — which invalidates its ExtensionRunner and, through
 			// it, the runtime the extensions captured at load time (`dist/core/extensions/loader.js:166-176`)
 			// — must not make the next run's `pi.*` calls throw "stale ctx" for good. Per-runner
@@ -158,35 +158,24 @@ export interface SubSessionResources {
 }
 
 /**
- * One loaded extension set per (cwd, trust, agent dir, parent flags), with the runs using it. A set
+ * One loaded extension set, with the runs using it. A loop's or a check's set is one per (cwd,
+ * trust, agent dir, parent flags, resource stamp); a held turn's is one per conversation. A set
  * replaced while a run still uses it shuts down when that run ends: shutting it at once closed the
  * running loop's MCP connections under it, whenever a `/model` anywhere rewrote settings.json.
  */
-interface SharedEntry {
+interface LoadedEntry {
 	loading: Promise<SubSessionResources>;
 	inUse: number;
 	lastUsed: number;
 	outdated: boolean;
-	cwd: string;
+	/** Set for a held turn's conversation: only these count against `HELD_RESOURCES_MAX`. */
+	held: boolean;
+	release: () => Promise<void>;
 }
-const loadedResources = new Map<string, SharedEntry>();
+const loadedResources = new Map<string, LoadedEntry>();
 /** Projects we have already said are untrusted: say it once, not once per run. */
 const untrustedWarned = new Set<string>();
-
-/**
- * The loaded resources for one run, loaded once and then shared. pi re-invokes every extension
- * factory on each `reload()` and keys its module cache by a single process-global cwd
- * (`dist/core/extensions/loader.js:115-129`), so loading per run both re-instantiates the parent's
- * extensions — `pi -e ./browser.ts` opens a browser every tick, and that run's `session_shutdown`
- * closes the one the interactive session is still using, since the module (and whatever it holds)
- * is shared — and wipes that cache whenever a run's cwd differs from this process's. Sharing one
- * loaded set per cwd is the trade, and this is its cost: runs that overlap in one cwd share
- * extension instances, and an extension file edited on disk needs a pi restart to take effect.
- *
- * The trust decision is part of the key, so a loader built for a trusted project can never be
- * handed to an untrusted cwd.
- */
-/** The key each cwd's set was last loaded under, so an outdated set is dropped rather than kept. */
+/** The key each (conversation, cwd, trust) set was last loaded under, so an outdated set is dropped rather than kept. */
 const loadedKeyFor = new Map<string, string>();
 
 /**
@@ -217,23 +206,48 @@ export function resourceStamp(cwd: string, agentDir: string): string {
 	return files.map(at).join(",");
 }
 
-export async function sharedSubSessionResources(req: Pick<SubagentRequest, "cwd">, deps: Pick<InProcessRunnerDeps, "agentDir" | "parentFlags" | "isTrusted" | "ownDir" | "log" | "notice" | "allowCommands" | "guard">): Promise<{ resources: SubSessionResources; done: () => void }> {
+/** A loaded set no run uses any more: its extensions get their `session_shutdown`, logged if that fails. */
+function releaseEntry(entry: LoadedEntry, cwd: string, deps: Pick<InProcessRunnerDeps, "log">): void {
+	entry.release().catch((err: any) => deps.log?.(`resources released in ${cwd}: ${err?.message ?? err}`));
+}
+
+/**
+ * The loaded resources for one run, loaded once and then shared. pi re-invokes every extension
+ * factory on each `reload()` and keys its module cache by a single process-global cwd
+ * (`dist/core/extensions/loader.js:115-129`), so loading per run both re-instantiates the parent's
+ * extensions — `pi -e ./browser.ts` opens a browser every tick, and that run's `session_shutdown`
+ * closes the one the interactive session is still using, since the module (and whatever it holds)
+ * is shared — and wipes that cache whenever a run's cwd differs from this process's. Sharing one
+ * loaded set per cwd is the trade, and this is its cost: runs that overlap in one cwd share
+ * extension instances, and an extension file edited on disk needs a pi restart to take effect.
+ *
+ * A held turn (`req.sessionFile`) gets a set of its own conversation instead, kept for that
+ * conversation's later turns: one set per conversation, not per cwd, so a `pi.*` action from an
+ * extension between turns can only reach another turn of the same conversation, never a loop's
+ * throwaway session or someone else's chat. At most `HELD_RESOURCES_MAX` conversations keep one.
+ *
+ * The trust decision is part of the key, so a loader built for a trusted project can never be
+ * handed to an untrusted cwd. Every set is released after an hour idle and when the host stops.
+ */
+export async function loadedSubSessionResources(req: Pick<SubagentRequest, "cwd" | "sessionFile" | "trusted">, deps: Pick<InProcessRunnerDeps, "agentDir" | "parentFlags" | "isTrusted" | "ownDir" | "log" | "notice" | "allowCommands" | "guard">): Promise<{ resources: SubSessionResources; done: () => void }> {
+	const held = req.sessionFile !== undefined;
 	// Loops and checks: saved trust for this exact directory only. A held turn's owner trust goes to its own loader.
-	const trusted = deps.isTrusted(req.cwd);
+	const trusted = (held && !!req.trusted) || deps.isTrusted(req.cwd);
 	// Worth saying out loud once per project: pi's trust prompt offers "trust the parent folder",
 	// which records the parent and deletes the child entry, and "this session only", which records
 	// nothing — so a run can silently lose the project's AGENTS.md, skills, extensions and settings.
-	if (!trusted && !untrustedWarned.has(req.cwd) && projectNeedsTrust(req.cwd)) {
+	if (!held && !trusted && !untrustedWarned.has(req.cwd) && projectNeedsTrust(req.cwd)) {
 		untrustedWarned.add(req.cwd);
 		const message = `${req.cwd} is not trusted, so runs there get no project settings, skills or extensions (open pi in that directory and run /trust to change it)`;
 		deps.log?.(message);
 		deps.notice?.(message, req.cwd);
 	}
-	// The files the set was loaded from, by modification time: a background process lives for days,
+	// The files a loop's set was loaded from, by modification time: a background process lives for days,
 	// and an AGENTS.md or a skill edited meanwhile must reach the next run, as a new window's would.
-	const key = JSON.stringify([req.cwd, trusted, deps.agentDir, deps.ownDir, deps.parentFlags, resourceStamp(req.cwd, deps.agentDir)]);
-	// Per directory and trust: a trusted and an untrusted run in one directory do not evict each other.
-	const slot = JSON.stringify([req.cwd, trusted]);
+	const stamp = held ? null : resourceStamp(req.cwd, deps.agentDir);
+	const key = JSON.stringify([req.sessionFile ?? null, req.cwd, trusted, deps.agentDir, deps.ownDir, deps.parentFlags, stamp]);
+	// Per conversation, directory and trust: a trusted and an untrusted run in one directory do not evict each other.
+	const slot = JSON.stringify([req.sessionFile ?? null, req.cwd, trusted]);
 	const before = loadedKeyFor.get(slot);
 	if (before !== undefined && before !== key) {
 		// Its extensions get their session_shutdown, or each edit would leave a live copy behind; once
@@ -242,10 +256,13 @@ export async function sharedSubSessionResources(req: Pick<SubagentRequest, "cwd"
 		loadedResources.delete(before);
 		if (outdated) {
 			outdated.outdated = true;
-			if (outdated.inUse === 0) shutdownShared(outdated, deps);
+			if (outdated.inUse === 0) releaseEntry(outdated, req.cwd, deps);
 		}
 	}
 	loadedKeyFor.set(slot, key);
+	if (held && !loadedResources.has(key)) await releaseLoadedResources({ keep: HELD_RESOURCES_MAX - 1 });
+	// Read after that await: another load of this key may have begun meanwhile, and it is shared, so no
+	// set is left out of the map, never to get its session_shutdown.
 	let entry = loadedResources.get(key);
 	if (!entry) {
 		const loading = (async () => {
@@ -253,132 +270,64 @@ export async function sharedSubSessionResources(req: Pick<SubagentRequest, "cwd"
 			await resources.loader.reload();
 			// Once per load, not once per run: the errors are a property of the extension set.
 			for (const e of resources.loader.getExtensions().errors) {
-				deps.log?.(`sub-agent extension ${e.path}: ${e.error}`);
-				deps.notice?.(`a loop's extension ${e.path} did not load: ${e.error}`, req.cwd);
+				deps.log?.(`${held ? "held-turn" : "sub-agent"} extension ${e.path}: ${e.error}`);
+				if (!held) deps.notice?.(`a loop's extension ${e.path} did not load: ${e.error}`, req.cwd);
 			}
 			return resources;
 		})();
-		const created: SharedEntry = { loading, inUse: 0, lastUsed: Date.now(), outdated: false, cwd: req.cwd };
+		const created: LoadedEntry = { loading, inUse: 0, lastUsed: Date.now(), outdated: false, held, release: async () => shutdownResources(await loading.catch(() => undefined), req.cwd, deps) };
 		loading.catch(() => {
 			if (loadedResources.get(key) === created) loadedResources.delete(key); // a failed load (a package install, say) must not be cached
 		});
 		loadedResources.set(key, created);
 		entry = created;
 	}
-	const shared = entry;
-	shared.inUse++;
+	const loaded = entry;
+	loaded.inUse++;
 	let returned = false;
 	const done = () => {
 		if (returned) return;
 		returned = true;
-		shared.inUse = Math.max(0, shared.inUse - 1);
-		shared.lastUsed = Date.now();
-		if (shared.outdated && shared.inUse === 0) shutdownShared(shared, deps);
+		loaded.inUse = Math.max(0, loaded.inUse - 1);
+		loaded.lastUsed = Date.now();
+		if (loaded.outdated && loaded.inUse === 0) releaseEntry(loaded, req.cwd, deps);
 	};
 	try {
-		return { resources: await shared.loading, done };
+		return { resources: await loaded.loading, done };
 	} catch (err) {
 		done();
 		throw err;
 	}
 }
 
-function shutdownShared(entry: SharedEntry, deps: Pick<InProcessRunnerDeps, "agentDir" | "log">): void {
-	entry.loading.then((r) => shutdownResources(r, entry.cwd, deps)).catch((err: any) => deps.log?.(`outdated resources in ${entry.cwd}: ${err?.message ?? err}`));
-}
-
-/**
- * Release the loops' shared sets that no run has used for `idleMs`. The background process lives for
- * weeks, and a project whose loops were removed kept its extensions' timers and sockets until then.
- * Returns how many were released.
- */
-export function releaseSharedResources(deps: Pick<InProcessRunnerDeps, "agentDir" | "log">, opts: { now?: number; idleMs?: number } = {}): number {
-	const now = opts.now ?? Date.now();
-	const idleMs = opts.idleMs ?? HELD_IDLE_MS;
-	let released = 0;
-	for (const [key, entry] of [...loadedResources]) {
-		if (entry.inUse > 0 || now - entry.lastUsed < idleMs) continue;
-		loadedResources.delete(key);
-		for (const [slot, k] of loadedKeyFor) if (k === key) loadedKeyFor.delete(slot);
-		shutdownShared(entry, deps);
-		released++;
-	}
-	return released;
-}
-
-/** A conversation's held-turn resources are released after this long without a turn. */
+/** A set is released after this long without a run. */
 export const HELD_IDLE_MS = 60 * 60 * 1000;
 /** At most this many conversations keep their held-turn resources at once. */
 export const HELD_RESOURCES_MAX = 8;
 /** How long a release may take to send `session_shutdown` before it gives up waiting. */
 const HELD_SHUTDOWN_MS = 10_000;
 
-interface HeldEntry {
-	loading: Promise<SubSessionResources>;
-	lastUsed: number;
-	inUse: number;
-	release: () => Promise<void>;
-}
-const heldResources = new Map<string, HeldEntry>();
-
 /**
- * A held turn's resources, loaded once per conversation and kept for that conversation's later
- * turns, rather than once per turn.
- * Loading per turn re-ran every extension factory each time and never shut the instances down, so
- * the long-lived host gained a set of timers, sockets and listeners per turn. One set per
- * conversation, not per cwd: a `pi.*` action from an extension between turns can then only reach
- * another turn of the same conversation, never a loop's throwaway session or someone else's chat.
- * Released after an hour idle, past `HELD_RESOURCES_MAX`, and when the host stops.
+ * Release cached sets that no run is using: those idle for `idleMs`, then the least recently used
+ * conversations' sets until at most `keep` of those remain. The background process lives for weeks,
+ * and a project whose loops were removed kept its extensions' timers and sockets until then.
+ * `{ idleMs: 0, keep: 0 }` releases everything idle (the host stopping). Returns how many were released.
  */
-export async function heldSubSessionResources(req: Pick<SubagentRequest, "cwd" | "sessionFile" | "trusted">, deps: Pick<InProcessRunnerDeps, "agentDir" | "parentFlags" | "isTrusted" | "ownDir" | "log" | "allowCommands" | "guard">): Promise<{ resources: SubSessionResources; done: () => void }> {
-	const trusted = !!req.trusted || deps.isTrusted(req.cwd);
-	const key = JSON.stringify([req.sessionFile, req.cwd, trusted, deps.agentDir, deps.ownDir, deps.parentFlags]);
-	let entry = heldResources.get(key);
-	if (!entry) {
-		await releaseHeldResources({ keep: HELD_RESOURCES_MAX - 1 });
-		const loading = (async () => {
-			const resources = subSessionResources(req, { ...deps, isTrusted: () => trusted });
-			await resources.loader.reload();
-			for (const e of resources.loader.getExtensions().errors) deps.log?.(`held-turn extension ${e.path}: ${e.error}`);
-			return resources;
-		})();
-		const created: HeldEntry = { loading, lastUsed: Date.now(), inUse: 0, release: async () => shutdownResources(await loading.catch(() => undefined), req.cwd, deps) };
-		heldResources.set(key, created);
-		loading.catch(() => {
-			if (heldResources.get(key) === created) heldResources.delete(key); // a failed load is not cached
-		});
-		entry = created;
-	}
-	const held = entry;
-	held.inUse++;
-	const done = () => {
-		held.inUse = Math.max(0, held.inUse - 1);
-		held.lastUsed = Date.now();
-	};
-	try {
-		return { resources: await held.loading, done };
-	} catch (err) {
-		done();
-		throw err;
-	}
-}
-
-/**
- * Release cached held-turn resources that no turn is using: those idle for `idleMs`, then the least
- * recently used until at most `keep` remain. `{ idleMs: 0, keep: 0 }` releases everything idle (the
- * host stopping). Returns how many were released.
- */
-export async function releaseHeldResources(opts: { now?: number; idleMs?: number; keep?: number } = {}): Promise<number> {
+export async function releaseLoadedResources(opts: { now?: number; idleMs?: number; keep?: number } = {}): Promise<number> {
 	const now = opts.now ?? Date.now();
 	const idleMs = opts.idleMs ?? HELD_IDLE_MS;
 	const keep = opts.keep ?? HELD_RESOURCES_MAX;
-	const idle = [...heldResources.entries()].filter(([, e]) => e.inUse === 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
+	const idle = [...loadedResources.entries()].filter(([, e]) => e.inUse === 0).sort((a, b) => a[1].lastUsed - b[1].lastUsed);
 	const victims = idle.filter(([, e]) => now - e.lastUsed >= idleMs);
+	const heldCount = () => [...loadedResources.values()].filter((e) => e.held).length - victims.filter(([, e]) => e.held).length;
 	for (const candidate of idle) {
-		if (heldResources.size - victims.length <= keep) break;
-		if (!victims.includes(candidate)) victims.push(candidate);
+		if (heldCount() <= keep) break;
+		if (candidate[1].held && !victims.includes(candidate)) victims.push(candidate);
 	}
-	for (const [key] of victims) heldResources.delete(key);
+	for (const [key] of victims) {
+		loadedResources.delete(key);
+		for (const [slot, k] of loadedKeyFor) if (k === key) loadedKeyFor.delete(slot);
+	}
 	// In parallel: each release is bounded on its own, and the host stopping waits on all of them.
 	await Promise.all(victims.map(([, e]) => e.release()));
 	return victims.length;
@@ -402,9 +351,9 @@ async function shutdownResources(resources: SubSessionResources | undefined, cwd
 		if (created === "timeout") return;
 		session = created.session as unknown as typeof session;
 		const sent = await Promise.race([session!.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }), deadline]);
-		if (sent === "timeout") deps.log?.(`held-turn extensions in ${cwd} did not finish session_shutdown within ${HELD_SHUTDOWN_MS / 1000}s`);
+		if (sent === "timeout") deps.log?.(`extensions loaded in ${cwd} did not finish session_shutdown within ${HELD_SHUTDOWN_MS / 1000}s`);
 	} catch (err: any) {
-		deps.log?.(`held-turn extensions in ${cwd}: shutdown failed: ${err?.message ?? err}`);
+		deps.log?.(`extensions loaded in ${cwd}: shutdown failed: ${err?.message ?? err}`);
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (session) disposeSubSession(session, deps.log);
@@ -698,8 +647,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 	// Conversations whose held turns stopped coming give their extensions back within the idle window.
 	// So do the loops' shared sets that no run has used for as long.
 	const sweep = setInterval(() => {
-		releaseSharedResources(deps);
-		void releaseHeldResources().catch((err: any) => deps.log?.(`held-turn resources: ${err?.message ?? err}`));
+		releaseLoadedResources().catch((err: any) => deps.log?.(`idle resources: ${err?.message ?? err}`));
 	}, 10 * 60 * 1000);
 	sweep.unref();
 	// Only a fallback for the headless host, which has no interactive session to borrow from. It
@@ -853,7 +801,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			// both kinds of set stub `invalidate` (`subSessionResources`).
 			// A held turn borrows its conversation's cached set and hands it back however the run ends.
 			// A loop's run borrows the shared set the same way, so a newer set does not shut this one under it.
-			const load = req.sessionFile ? heldSubSessionResources(req, deps) : sharedSubSessionResources(req, deps);
+			const load = loadedSubSessionResources(req, deps);
 			releaseHeld = () => void load.then((h) => h.done()).catch(() => undefined);
 			const resources = await untilStopped(load.then((h) => h.resources));
 			if (resources === STOPPED) return stoppedResult();

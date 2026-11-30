@@ -45,7 +45,7 @@ import { parentRuntimeFlags, type RunnerResult, type SubagentRunner } from "./ru
 import type { SessionSnapshot } from "./job-owner.ts";
 import type { HostSnapshot, PageOpened, PageOpenRequest } from "./host-control-channel.ts";
 import { GuardSeats } from "./guard.ts";
-import { createInProcessRunner, releaseHeldResources } from "./sdk-runner.ts";
+import { createInProcessRunner, releaseLoadedResources } from "./sdk-runner.ts";
 import { defaultLoopsDir, homeLoopsDir, sessionExists } from "./store.ts";
 import { realpathish, sameProject } from "./paths.ts";
 import { isExactlyTrusted, isTrustedByPi } from "./trust.ts";
@@ -369,8 +369,8 @@ async function shutdown(code: number): Promise<void> {
 		// The page's pis first: each is a conversation someone has open, and it quits as /quit does.
 		await pool.stopAll();
 		await host.stop();
-		// Held turns' extensions get their session_shutdown before the process goes.
-		await Promise.race([releaseHeldResources({ idleMs: 0, keep: 0 }), new Promise((r) => setTimeout(r, 3000).unref())]);
+		// Loaded sets' extensions get their session_shutdown before the process goes.
+		await Promise.race([releaseLoadedResources({ idleMs: 0, keep: 0 }), new Promise((r) => setTimeout(r, 3000).unref())]);
 		await mcpPool.stopAll();
 		await Promise.all(mcpSources.map((s) => s.stop()));
 	} catch (err: any) {

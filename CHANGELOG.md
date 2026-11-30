@@ -7,6 +7,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- **When pi-loops stops, the extensions that loops and checks loaded get their `session_shutdown`.**
+  Only a held turn's did: one cache now holds both kinds of loaded set, and the stop releases all.
 - **The browser page masks every secret the terminal masks.** It kept a shorter list of its own, so
   a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL or a
   `password: …` pair in a job's prompt or last error, a rule's condition or action, or pi's last
