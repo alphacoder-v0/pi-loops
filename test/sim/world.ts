@@ -647,7 +647,7 @@ function backgroundProcess(world: World, base: Omit<Process, "executor">): Proce
 	proc.executor = {
 		holds: () => proc.alive && conversation.holder === proc,
 		proof: () => proofOf(conversation.id, () => conversation.entries, () => []),
-		view: () => ({ kind: "held", blocked: (row) => (row.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set<string>(), connected: () => true, producerAlive: () => true, mine: () => false }),
+		view: () => ({ kind: "held", blocked: (row) => (row.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set<string>(), producerAlive: () => true, mine: () => false }),
 		// As src/background-executor.ts does: the mark in the custom entry's details.
 		append: (row) => write(world, proc, { text: row.payload?.text ?? "", custom: true, customType: "pi-loops:trigger", copy: copyFor(world, proc, row.payload?.text ?? "", true), details: markDetails(markFor(row)) }),
 		turn: () => {

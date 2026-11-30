@@ -141,7 +141,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const executorOf = (me: Proc): Executor => ({
 		holds: () => me.alive,
 		proof: (lane) => proofOf(lane, () => [], () => records),
-		view: () => ({ kind: "held", blocked: () => undefined, claimLive: (row) => me.alive && me.running?.id === row.run.id, idle: true, inFlight: new Set(), connected: () => true, producerAlive: () => true, mine: () => false }),
+		view: () => ({ kind: "held", blocked: () => undefined, claimLive: (row) => me.alive && me.running?.id === row.run.id, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => false }),
 		turn: (row) => {
 			if ((row as { run?: unknown }).run !== undefined) fail(`${row.id} was handed over with a claim on it`);
 			const live = liveClaims();

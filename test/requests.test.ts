@@ -279,12 +279,11 @@ test("a row whose fields are not the shape the engine reads is skipped, not thro
 	assert.equal(parseRow(JSON.stringify(row("1")))?.id, "1");
 });
 
-test("a row naming another session, or with a requires or target of the wrong shape, is skipped", () => {
+test("a row naming another session, or with a target of the wrong shape, is skipped", () => {
 	const store = new RequestStore(tmp());
 	store.append(row("1"));
 	fs.appendFileSync(store.file("s"), `${JSON.stringify(row("2", { lane: "other" }))}\n`);
 	assert.deepEqual(store.list("s").map((r) => r.id), ["1"], "a planted row for another conversation is not this file's");
-	assert.equal(parseRow(JSON.stringify(row("3", { payload: { text: "[Trigger 3] x", cwd: "/", requires: "srv" as any } }))), undefined);
 	assert.equal(parseRow(JSON.stringify(row("4", { kind: "stop", target: "x" as any }))), undefined);
 	assert.equal(parseRow(JSON.stringify(row("5", { kind: "stop", target: { current: true } as any }))), undefined);
 	assert.equal(parseRow(JSON.stringify(row("6", { kind: "stop", target: { id: "1" } })))?.id, "6");
