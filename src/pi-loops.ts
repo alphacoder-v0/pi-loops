@@ -78,7 +78,7 @@ import { type TriggerOutcome, deliveryOf, eventsInRows, injectPush, pushTrigger,
 import { checkRow } from "./check-tick.ts";
 import { scheduleAudit } from "./job-tune.ts";
 import { type Trigger, auditArgs, newTraceId, TriggerStore, resolveRuleRef } from "./triggers.ts";
-import { type ControlPlaneRequest, type CreateJobInput, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, resolveJobRefScoped, toolsDropped } from "./tools.ts";
+import { type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, resolveJobRefScoped, toolsDropped } from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
 import { clearUiPref, panelEnabled, readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { copyVersion, olderWindowLine } from "./handover.ts";
@@ -1371,21 +1371,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					}
 					case "add": {
 						const parsed = parseAddArgs(rest);
-						const job = await createJob({
-							schedule: parsed.schedule,
-							prompt: parsed.prompt,
-							stateful: parsed.stateful,
-							name: parsed.name,
-							cwd: parsed.cwd,
-							model: parsed.model,
-							thinking: parsed.thinking,
-							tools: parsed.tools,
-							timeoutMs: parsed.timeoutMs,
-							catchUp: parsed.catchUp,
-							verify: parsed.verify,
-							checkerModel: parsed.checkerModel,
-							...(parsed.gate !== undefined ? { gate: { kind: "command" as const, command: parsed.gate } } : {}),
-						});
+						const job = await createJob(jobInputOf(parsed));
 						const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
 						cronControlAudit("add", "slash", undefined, job);
 						const dropped = toolsDropped(parsed.tools, job.tools);
@@ -2760,7 +2746,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (owner.projectOwned) lines.push("  the loops belong to this project, because this conversation is not saved yet");
 		for (const line of plan.addLines) {
 			const parsed = parseAddArgs(line);
-			const job = await createJob({ schedule: parsed.schedule, prompt: parsed.prompt, stateful: parsed.stateful, name: parsed.name, model: parsed.model, thinking: parsed.thinking, tools: parsed.tools, timeoutMs: parsed.timeoutMs, catchUp: parsed.catchUp, verify: parsed.verify, checkerModel: parsed.checkerModel, recipe: m.name, ...(parsed.gate !== undefined ? { gate: { kind: "command" as const, command: parsed.gate } } : {}) }, owner);
+			const job = await createJob({ ...jobInputOf(parsed), recipe: m.name }, owner);
 			cronControlAudit("add", "slash", undefined, job);
 			const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
 			lines.push(`  job ${job.name}: ${formatSchedule(job.schedule)}${next ? ` (next run ${formatLocal(next)})` : ""}${job.stateful ? "" : " · runs in this chat, and in the background while it is closed (each run a model turn)"}`);

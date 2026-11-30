@@ -5,6 +5,7 @@
  * in-process sub-session (hop 1, passed as customTools) and the headless host (hop 1, no UI).
  * Hop 1 does not get `new_trigger`, `remove_trigger` or `cron_remove`: nobody can approve any of them there.
  */
+import type { AddArgs } from "./args.ts";
 import { QUIET_MARK_AFTER, SIGNAL_WINDOW_MS, loopSignal } from "./job-signal.ts";
 import { formatWait, queuedPrompt, type QueuedPrompt, runningRun } from "./engine.ts";
 import { type ListedJob, listedJob, listedJobs } from "./job-status.ts";
@@ -159,6 +160,25 @@ export interface CreateJobInput {
 	proposed?: { at: string; session: string };
 	/** A loop's gate (design 3.3): a person's `--gate`, a recipe's key, or a proposal's, which the person sees on the card. */
 	gate?: { kind: "command"; command: string };
+}
+
+/** What `/cron add` creates from its parsed line (`parseAddArgs`), a recipe's job lines too: the line's fields, its gate a command gate. */
+export function jobInputOf(parsed: AddArgs): CreateJobInput {
+	return {
+		schedule: parsed.schedule,
+		prompt: parsed.prompt,
+		stateful: parsed.stateful,
+		name: parsed.name,
+		cwd: parsed.cwd,
+		model: parsed.model,
+		thinking: parsed.thinking,
+		tools: parsed.tools,
+		timeoutMs: parsed.timeoutMs,
+		catchUp: parsed.catchUp,
+		verify: parsed.verify,
+		checkerModel: parsed.checkerModel,
+		...(parsed.gate !== undefined ? { gate: { kind: "command" as const, command: parsed.gate } } : {}),
+	};
 }
 
 export interface JobScope {
