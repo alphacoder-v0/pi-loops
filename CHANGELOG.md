@@ -10,7 +10,8 @@ All notable changes to pi-loops are documented here. The format follows
 - **The browser page masks every secret the terminal masks.** It kept a shorter list of its own, so
   a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL or a
   `password: …` pair in a job's prompt or last error, a rule's condition or action, or pi's last
-  words reached every attached browser as written. The page now uses the list `/cron`, `/inbox` and
+  words reached every attached browser as written. A goal's condition and the evaluator's last
+  reason reached it with nothing masked at all; they are masked now too. The page now uses the list `/cron`, `/inbox` and
   `/session-share` use, and the mask says which shape it hid: `[REDACTED:<shape>]`, not `[REDACTED]`.
 
 ## [0.24.6] - 2026-11-30

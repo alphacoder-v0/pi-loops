@@ -24,4 +24,20 @@ export default [
 		replace: "\t\t\tprompt: j.prompt,",
 		commands: [named("^a key in a job's prompt does not reach the page")],
 	},
+	{
+		id: "03",
+		title: "a goal's condition and reason reach the page unmasked",
+		file: "src/page-children.ts",
+		find: "goal: this.live.goal && { ...this.live.goal, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },",
+		replace: "goal: this.live.goal,",
+		commands: [named("^a key in a job's prompt does not reach the page")],
+	},
+	{
+		id: "04",
+		title: "a rule's condition and action reach the page unmasked",
+		file: "src/page-server.ts",
+		find: "condition: maskSecrets(r.condition), action: maskSecrets(r.action),",
+		replace: "condition: r.condition, action: r.action,",
+		commands: [named("^a key in a job's prompt does not reach the page")],
+	},
 ];

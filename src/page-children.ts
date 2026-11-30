@@ -613,7 +613,8 @@ export class PageChild {
 			messageCount: s.messageCount ?? 0,
 			requests: extra.requests(s.sessionId, !s.isStreaming && !s.isCompacting),
 			queue: this.live.queue,
-			goal: this.live.goal,
+			// The condition and the evaluator's reason are text a person typed or a model wrote, as a prompt is.
+			goal: this.live.goal && { ...this.live.goal, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },
 			lastPoll: this.live.lastPoll,
 			runtime: this.live.runtime,
 			pendingAsks: [...this.live.pendingAsks.values()].map(({ expiresAt, ...ask }) => (expiresAt === undefined ? ask : { ...ask, timeout: Math.max(1, expiresAt - Date.now()) })),

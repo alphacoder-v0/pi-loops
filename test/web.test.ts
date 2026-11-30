@@ -1313,6 +1313,9 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 		{ id: "cron-secret", name: "secret", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt, cwd: project, enabled: true, catchUp: true, createdAt: new Date().toISOString(), runCount: 0, lastError: err },
 	] }));
 	convertStores(loops); // as pi-loops converts 0.24.2's file at its start
+	// A rule and a goal carry text a person typed too, and the page shows both.
+	fs.writeFileSync(path.join(loops, "triggers.json"), JSON.stringify({ rules: [{ id: "rule-secret", condition: "the deploy with " + others[0] + " fails", action: "page me with DEPLOY_TOKEN=" + "F".repeat(12), cwd: project, enabled: true, createdAt: new Date().toISOString() }] }));
+	const goal = { condition: "until " + others[2] + " answers", status: "pursuing", iterations: 1, lastReason: "it said " + key, updatedAt: new Date().toISOString() };
 
 	const answering = [
 		"#!/usr/bin/env node",
@@ -1325,6 +1328,7 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 		"    let m; try { m = JSON.parse(line); } catch { continue; }",
 		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
 		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
+		`    if (m.type === "get_state") process.stdout.write(JSON.stringify({ type: "entry_appended", entry: { type: "custom", customType: "goal_state", data: ${JSON.stringify(goal)} } }) + "\\n");`,
 		"  }",
 		"});",
 		"setInterval(() => {}, 1e9);",
@@ -1333,7 +1337,12 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
-		const state = (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+		let state: any;
+		// The goal reaches this side as an event pi writes, after its first answer.
+		for (const until = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 50))) {
+			state = (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+			if (state.goal || Date.now() > until) break;
+		}
 		const job = state.automation.jobs.find((j: any) => j.id === "cron-secret");
 
 		assert.ok(job, "the job reached /state");
@@ -1341,6 +1350,13 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 		for (const c of "CDE") assert.equal(job.prompt.includes(c.repeat(10)), false, `and so is the ${c}… secret`);
 		assert.equal(job.lastError.includes(err), false, "and so is the one in the error");
 		assert.match(job.prompt, /tail a slice would have dropped/, "and the prompt is whole, not cut at ninety");
+		const rule = state.automation.rules.find((r: any) => r.id === "rule-secret");
+		assert.ok(rule, "the rule reached /state");
+		for (const c of "CF") assert.equal(JSON.stringify(rule).includes(c.repeat(10)), false, `the rule's ${c}… secret is masked`);
+		assert.match(rule.condition, /the deploy with \[REDACTED:stripe_key\] fails/, "and the rule still reads");
+		assert.ok(state.goal, "the goal reached /state");
+		assert.equal(JSON.stringify(state.goal).includes("E".repeat(10)) || JSON.stringify(state.goal).includes(key), false, "the goal's condition and reason are masked");
+		assert.equal(state.goal.status, "pursuing");
 	} finally {
 		await web.stop();
 	}
