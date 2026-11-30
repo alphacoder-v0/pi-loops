@@ -28,7 +28,7 @@ import { failingJobs } from "./job-health.ts";
 import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
 import { type ClockFile, clockStore } from "./clock.ts";
 import { historyOf } from "./stores.ts";
-import { loopLane } from "./lane.ts";
+import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
@@ -424,8 +424,8 @@ export function unsentPersonRows(requests: RequestStore, child: PageChild): numb
 		return 0; // an id the store refuses has no rows
 	}
 }
-/** A row id as the page sends one back: the page's UUID, or a pi-loops id. Checked before it reaches a file. */
-const ROW_ID = /^[A-Za-z0-9_-]{1,80}$/;
+/** An id the page sends back (a row's UUID, a job's id, a pi-loops id): letters, digits, `_` and `-`, at most 80. Checked before it is compared or reaches a file. */
+const PAGE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const TEXT_PREVIEW = 200;
 
 /**
@@ -690,8 +690,6 @@ const SEEN_AHEAD_MS = 5000;
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/;
 /** The most a loop row's Stop or suggestion answer may carry: two ids and a word. */
 const LOOPS_BODY_MAX = 1024;
-/** A job's id: compared with the store's ids, never used as a path. */
-const JOB_ID = /^[A-Za-z0-9_-]{1,80}$/;
 /** A suggestion's key (src/job-tune.ts): kind, job id and the schedule's text. */
 const TUNE_KEY_MAX = 300;
 /** The cards one `GET /inbox` answers with; past it, `more` counts the rest. */
@@ -759,8 +757,6 @@ const OWN_ROUTES = new Set(["switch_session", "extension_ui_response", "prompt",
  */
 const NO_ROUTE_AT_ALL = new Set(["new_session", "clone"]);
 
-/** A session id that is safe to use as a file name: the rule `sessionFileName` applies in src/lease.ts. */
-const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
 /**
  * The addresses another device on your networks could actually use.
@@ -2013,7 +2009,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const refused = exactly(b, ["jobId"]);
 		if (refused) return refused;
 		const jobId = b.jobId as string;
-		if (!JOB_ID.test(jobId)) return { status: 400, body: { error: "bad job id" } };
+		if (!PAGE_ID.test(jobId)) return { status: 400, body: { error: "bad job id" } };
 		try {
 			const job = jobStore.load().find((j) => j.id === jobId);
 			if (!job || !job.stateful || typeof job.cwd !== "string" || !job.cwd || !knownProject(job.cwd)) return { status: 404, body: { error: "no such loop" } };
@@ -2034,7 +2030,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const refused = exactly(b, ["jobId", "key", "choice"]);
 		if (refused) return refused;
 		const { jobId, key, choice } = b as { jobId: string; key: string; choice: string };
-		if (!JOB_ID.test(jobId)) return { status: 400, body: { error: "bad job id" } };
+		if (!PAGE_ID.test(jobId)) return { status: 400, body: { error: "bad job id" } };
 		if (choice !== "apply" && choice !== "keep") return { status: 400, body: { error: "choice is apply or keep" } };
 		if (key.length > TUNE_KEY_MAX) return { status: 400, body: { error: "bad key" } };
 		try {
@@ -2171,7 +2167,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (refused) return refused;
 		const { kind, id, answer } = b as { kind: string; id: string; answer: string };
 		if (kind !== "schedule" && kind !== "rule") return { status: 400, body: { error: "kind is schedule or rule" } };
-		if (!(kind === "schedule" ? JOB_ID.test(id) : isId("dyn", id))) return { status: 400, body: { error: "bad id" } };
+		if (!(kind === "schedule" ? PAGE_ID.test(id) : isId("dyn", id))) return { status: 400, body: { error: "bad id" } };
 		try {
 			const p = proposals().find((x) => (x.kind === "schedule" ? x.job.id : x.rule.id) === id && x.kind === kind);
 			const offered = p ? watchOptions(planOf(p)).includes(answer) : answer === WATCH_CANCEL || watchChoice(answer).verdict === "set";
@@ -2936,7 +2932,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					// rather than by a cancel row, since the point is that nobody is draining the rows.
 					const { id } = await body(req);
 					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!ROW_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
+					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
 					const row = requests.list(child.sessionId).find((r) => r.id === id && r.kind === "input" && r.source === "person" && mine(r, child));
 					if (!row) return void json(res, { success: false, error: "not queued" }, 404);
 					const holder = holderNow(child.sessionId, child);
@@ -2954,7 +2950,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					// session. Discarding a message a previous page left behind is the same request.
 					const { id } = await body(req);
 					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!ROW_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
+					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
 					if (!requests.list(child.sessionId).some((row) => row.id === id && row.kind === "input")) return void json(res, { success: false, error: "not queued" }, 404);
 					requests.append(cancelRow(child.sessionId, { id }, "person", signed(child)));
 					ring(child).catch((err) => opts.log(`pi-loops web: ring: ${err?.message ?? err}`));
@@ -2966,7 +2962,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					// typed here, and the page owns no other kind.
 					const { id } = await body(req);
 					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!ROW_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
+					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
 					const sid = child.sessionId;
 					const person = (row: any) => row.kind === "input" && row.source === "person" && row.id === id;
 					if (requests.list(sid).some(person)) requests.update(sid, id, { created_by: signed(child) });
@@ -2978,7 +2974,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				if (route === "/trigger/immediate" && req.method === "POST") {
 					// "Run now" on a job. pi-loops exposes it as a command, and a command is a prompt here.
 					const { id } = await body(req);
-					if (!/^[A-Za-z0-9_-]{1,80}$/.test(id ?? "")) return void json(res, { success: false, error: "bad id" }, 400);
+					if (!PAGE_ID.test(id ?? "")) return void json(res, { success: false, error: "bad id" }, 400);
 					const command = id.startsWith("dyn-") ? `/triggers run ${id}` : `/cron run ${id}`;
 					return void json(res, await child.rpc({ type: "prompt", message: command }));
 				}
@@ -3108,7 +3104,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 */
 	function pageOwnerView(currentSession: string | undefined, child: PageChild, paused: string | undefined): OwnerView {
 		const holder = (id: string) => {
-			if (!SAFE_SESSION_ID.test(id) || id.includes("..")) return undefined;
+			if (parseLane(id)?.kind !== "conversation") return undefined;
 			const lease = leaseOf(id);
 			return lease?.holder && holderAlive(lease.holder) ? lease.holder : undefined;
 		};
@@ -3123,7 +3119,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				return !h ? undefined : h.kind === "host" ? "host" : h.page === true ? "page" : "terminal";
 			},
 			hostRuns: (id) => {
-				const file = SAFE_SESSION_ID.test(id) && !id.includes("..") ? leaseOf(id)?.sessionFile : undefined;
+				const file = parseLane(id)?.kind === "conversation" ? leaseOf(id)?.sessionFile : undefined;
 				return !!file && fs.existsSync(file);
 			},
 			...(paused ? { hostPaused: paused } : {}),
