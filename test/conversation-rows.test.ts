@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
-import { countProposals, ConversationIndex, countNeedsYou, HEAD_CACHE_CAP, holderOf, NeedsYouCounts, plainText, projectArgs, projectLabel, ROW_CAP, type RowReaders, titleOf } from "../src/conversation-rows.ts";
+import { ConversationIndex, HEAD_CACHE_CAP, holderOf, plainText, projectArgs, projectLabel, ROW_CAP, type RowReaders, titleOf } from "../src/conversation-rows.ts";
 import type { LeaseHolder, SessionLease } from "../src/lease.ts";
 import { readSessionHead } from "../src/session-head.ts";
 
@@ -41,39 +41,6 @@ test("holderOf: a page child's lease is the page's, a terminal's the terminal's,
 	assert.deepEqual(holderOf({ holder: holder() }, () => false, false), { kind: "none", delivers: false }, "a dead pid holds nothing");
 	assert.deepEqual(holderOf({ holder: null }, alive, false), { kind: "none", delivers: false });
 	assert.deepEqual(holderOf(undefined, alive, true), { kind: "page", delivers: true }, "a pool child whose lease is not written yet");
-});
-
-test("needs you counts the new decisions by the conversation that made the loop, and skips a torn line", () => {
-	const text = [
-		{ id: "inb-1", text: "x · waits: you", status: "new", kind: "checkpoint", session_id: "a" },
-		{ id: "inb-2", text: "x · waits: you", status: "new", kind: "checkpoint", session_id: "a" },
-		{ id: "inb-3", text: "x", status: "new", kind: "news", session_id: "a" },
-		{ id: "inb-4", text: "x · waits: you", status: "claimed", kind: "checkpoint", session_id: "a" },
-		{ id: "inb-5", text: "x · waits: you", kind: "checkpoint", session_id: "b" },
-		{ id: "inb-6", text: "x · waits: you", status: "new", kind: "checkpoint" },
-		// No id or no text: no card shows them, so no count does either.
-		{ id: "", text: "x · waits: you", status: "new", kind: "checkpoint", session_id: "b" },
-		{ id: "inb-7", text: "", status: "new", kind: "checkpoint", session_id: "b" },
-		{ text: "x · waits: you", status: "new", kind: "checkpoint", session_id: "b" },
-	].map((e) => JSON.stringify(e)).join("\n") + '\n{"status":"new","kind":"checkp';
-	assert.deepEqual([...countNeedsYou(text)], [["a", 2], ["b", 1]]);
-	const dir = tmp("pi-loops-rows-");
-	const counts = new NeedsYouCounts(path.join(dir, "inbox.jsonl"), { jobs: path.join(dir, "jobs.json"), rules: path.join(dir, "triggers.json") });
-	assert.equal(counts.get().size, 0, "no inbox yet");
-	fs.writeFileSync(path.join(dir, "inbox.jsonl"), text);
-	assert.equal(counts.get().get("a"), 2);
-});
-
-test("needs you counts a conversation's proposed watches, in jobs.json and in triggers.json, with its decisions", () => {
-	const dir = tmp("pi-loops-rows-");
-	const counts = new NeedsYouCounts(path.join(dir, "inbox.jsonl"), { jobs: path.join(dir, "jobs.json"), rules: path.join(dir, "triggers.json") });
-	const proposed = (id: string, session: string) => ({ id, enabled: false, proposed: { at: "2026-11-21T10:00:00.000Z", session } });
-	fs.writeFileSync(path.join(dir, "inbox.jsonl"), `${JSON.stringify({ id: "inb-1", text: "x · waits: you", status: "new", kind: "checkpoint", session_id: "a" })}\n`);
-	fs.writeFileSync(path.join(dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [proposed("cron-1", "a"), proposed("cron-2", "b"), { id: "cron-3", enabled: true }] }));
-	fs.writeFileSync(path.join(dir, "triggers.json"), JSON.stringify({ rules: [proposed("dyn-1", "a"), { id: "dyn-2", enabled: true, createdBy: { sessionId: "a" } }] }));
-	assert.deepEqual([...counts.get()].sort(), [["a", 3], ["b", 1]], "a decision and two proposals in a, one proposal in b; a watch that is set up asks nobody");
-	fs.writeFileSync(path.join(dir, "jobs.json"), '{"version":3,"jobs":[');
-	assert.deepEqual([...counts.get()].sort(), [["a", 2]], "a torn jobs.json counts none of its own, and the rest still count");
 });
 
 test("a project is keyed by the cwd in its newest header, labelled with ~ for home, and a lease's or a job's cwd is offered too", () => {
@@ -273,11 +240,3 @@ test("a conversation started with no arguments takes those its project's latest 
 	assert.deepEqual(projectArgs("/work/api", [{ cwd: "/work/api", at: 1, args: ["--session", "abc", "-e", "/x", "--session-id=def", "-c", "--fork", "f", "--name", "n", "--model", "m"] }]), ["-e", "/x", "--model", "m"], "never another conversation's own choice of conversation");
 });
 
-test("a proposal counts for its conversation, except in a jobs.json of a newer version, which the page does not list", () => {
-	const jobs = (version: number) => JSON.stringify({ version, jobs: [{ id: "cron-a", proposed: { session: "s1" } }, { id: "cron-b", proposed: { session: "s1" } }, { id: "cron-c" }] });
-	assert.deepEqual([...countProposals(jobs(3), "jobs")], [["s1", 2]]);
-	assert.deepEqual([...countProposals(jobs(2), "jobs")], [["s1", 2]], "a version 2 file still counts, as the store reads it");
-	assert.deepEqual([...countProposals(jobs(4), "jobs")], [], "a newer version's file counts none");
-	assert.deepEqual([...countProposals(JSON.stringify({ rules: [{ id: "r1", proposed: { session: "s2" } }] }), "rules")], [["s2", 1]]);
-	assert.deepEqual([...countProposals("{ torn", "jobs")], []);
-});

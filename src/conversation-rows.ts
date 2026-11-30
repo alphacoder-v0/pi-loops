@@ -12,7 +12,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { holderDelivers, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
 import { stamp } from "./schedule.ts";
-import { JOBS_FILE_VERSION } from "./store.ts";
 import { previewText, readSessionHead, type SessionHead } from "./session-head.ts";
 
 /** Who has a conversation open, in the list's words: a terminal, the page, pi-loops in the background, or nobody. */
@@ -186,88 +185,6 @@ export function titleOf(head: Pick<SessionHead, "name" | "first"> | undefined): 
 export function projectLabel(cwd: string, home: string = os.homedir()): string {
 	if (home && home !== "/" && (cwd === home || cwd.startsWith(home + path.sep))) return `~${cwd.slice(home.length)}`;
 	return cwd;
-}
-
-/** Open decisions in `inbox.jsonl`, by the session that created the loop that filed them. A torn line is skipped. */
-export function countNeedsYou(text: string): Map<string, number> {
-	const out = new Map<string, number>();
-	for (const line of text.split("\n")) {
-		if (!line.trim()) continue;
-		let e: any;
-		try {
-			e = JSON.parse(line);
-		} catch {
-			continue; // a torn line: the inbox skips it too
-		}
-		if ((e?.status ?? "new") !== "new" || e?.kind !== "checkpoint" || typeof e?.session_id !== "string") continue;
-		// As `Inbox.listNew` reads it: a finding with no id or no text is no card, so it is no count.
-		if (typeof e.id !== "string" || !e.id || typeof e.text !== "string" || !e.text) continue;
-		out.set(e.session_id, (out.get(e.session_id) ?? 0) + 1);
-	}
-	return out;
-}
-
-/**
- * Proposed watches in `jobs.json` (`key` "jobs") or `triggers.json` ("rules"), by the conversation each
- * was proposed in. A file that does not parse counts none, and so does a jobs.json of a newer version,
- * which `JobStore` refuses and the page therefore does not list.
- */
-export function countProposals(text: string, key: "jobs" | "rules"): Map<string, number> {
-	const out = new Map<string, number>();
-	let list: unknown;
-	try {
-		const file = JSON.parse(text);
-		if (key === "jobs" && typeof file?.version === "number" && file.version > JOBS_FILE_VERSION) return out;
-		list = file?.[key];
-	} catch {
-		return out; // torn mid-write: the next answer reads it whole
-	}
-	for (const r of Array.isArray(list) ? list : []) {
-		const session = r?.proposed?.session;
-		if (typeof r?.id === "string" && typeof session === "string" && session) out.set(session, (out.get(session) ?? 0) + 1);
-	}
-	return out;
-}
-
-/** One file's counts, read again only when its size or mtime changed. */
-class CountedFile {
-	private readonly file: string;
-	private readonly count: (text: string) => Map<string, number>;
-	private at?: { mtimeMs: number; size: number; counts: Map<string, number> };
-	constructor(file: string, count: (text: string) => Map<string, number>) {
-		this.file = file;
-		this.count = count;
-	}
-	get(): ReadonlyMap<string, number> {
-		let st: fs.Stats;
-		try {
-			st = fs.statSync(this.file);
-		} catch {
-			return new Map(); // not written yet
-		}
-		if (this.at && this.at.mtimeMs === st.mtimeMs && this.at.size === st.size) return this.at.counts;
-		let text = "";
-		try {
-			text = fs.readFileSync(this.file, "utf8");
-		} catch {
-			return new Map(); // gone between the stat and the read
-		}
-		this.at = { mtimeMs: st.mtimeMs, size: st.size, counts: this.count(text) };
-		return this.at.counts;
-	}
-}
-
-/** What asks a conversation's person: `countNeedsYou` of the inbox, and the watches proposed in it. */
-export class NeedsYouCounts {
-	private readonly files: CountedFile[];
-	constructor(inboxFile: string, proposals: { jobs: string; rules: string }) {
-		this.files = [new CountedFile(inboxFile, countNeedsYou), new CountedFile(proposals.jobs, (t) => countProposals(t, "jobs")), new CountedFile(proposals.rules, (t) => countProposals(t, "rules"))];
-	}
-	get(): ReadonlyMap<string, number> {
-		const out = new Map<string, number>();
-		for (const part of this.files.map((f) => f.get())) for (const [session, n] of part) out.set(session, (out.get(session) ?? 0) + n);
-		return out;
-	}
 }
 
 interface SessionFile {
