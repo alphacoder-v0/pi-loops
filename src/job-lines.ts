@@ -241,6 +241,41 @@ export function wakeFields(job: ListedJob, now: number): string[] {
 	];
 }
 
+/** What the status line of a window counts, each already read. */
+export interface BadgeFacts {
+	newCount: number;
+	decisions: number;
+	/** `failingSummary` of the jobs, when any is failing. */
+	failing?: string;
+	/** The labels of the runs going on this machine. */
+	running: readonly string[];
+	/** What waits for this conversation and pi does not have yet (a prompt behind a busy turn, after Esc). */
+	queued: number;
+	mcpDown: number;
+	/** Why the loops do not run, when they have work. */
+	paused?: string;
+	/** What the badge says of a background that does not answer, when it does not. */
+	unanswering?: string;
+}
+
+/**
+ * A window's status line: the inbox, failing loops, runs going, what is queued here, MCP sources
+ * down, then the pause or else a background that does not answer; undefined when there is none of
+ * it. The queue is the one place a prompt behind a busy turn shows without a command (`/cron queue`
+ * lists and cancels it).
+ */
+export function badgeLine(f: BadgeFacts): string | undefined {
+	const parts: string[] = [];
+	if (f.newCount > 0) parts.push(`Inbox: ${f.newCount} new${f.decisions ? ` (${plural(f.decisions, "decision")})` : ""}`);
+	if (f.failing) parts.push(f.failing);
+	if (f.running.length) parts.push(`running: ${f.running.join(", ")}`);
+	if (f.queued) parts.push(`queued ${f.queued}`);
+	if (f.mcpDown) parts.push(`mcp: ${plural(f.mcpDown, "source")} down`);
+	if (f.paused) parts.push(`loops paused: ${f.paused}`);
+	else if (f.unanswering) parts.push(f.unanswering);
+	return parts.length ? parts.join(" · ") : undefined;
+}
+
 /** The tools a job's runs have, as a sentence says them. */
 export function toolsWords(job: Pick<LoopJob, "tools" | "builtinTools">): string {
 	return job.tools ? `the tools ${job.tools.join(", ")}` : job.builtinTools ? `this chat's built-in tools (${job.builtinTools.join(", ") || "none"})` : "pi's default tools";

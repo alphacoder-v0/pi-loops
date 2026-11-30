@@ -50,7 +50,7 @@ import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
-import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
+import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
@@ -1136,28 +1136,20 @@ export default function piLoops(pi: ExtensionAPI) {
 		refreshPanel();
 		emitSnapshot();
 		if (!lastCtx?.hasUI) return;
-		const parts: string[] = [];
-		const n = stores.inbox.newCount();
-		const decisions = stores.inbox.decisionCount();
-		if (n > 0) parts.push(`Inbox: ${n} new${decisions ? ` (${plural(decisions, "decision")})` : ""}`);
-		// Machine-wide like the inbox count and the running list above it: one process owns the
-		// machine's clock, and a loop failing in another checkout is still this machine's automation
-		// going quiet.
-		const failing = failingSummary(listedNow());
-		if (failing) parts.push(failing);
-		const running = machineRuns().map((r) => r.label);
-		if (running.length) parts.push(`running: ${running.join(", ")}`);
-		// What waits for this conversation and pi does not have yet (a prompt behind a busy turn, after
-		// Esc): the one place it shows without a command. `/cron queue` lists and cancels it.
+		// Machine-wide like the inbox count and the running list: one process owns the machine's clock,
+		// and a loop failing in another checkout is still this machine's automation going quiet.
 		const here = binding.here().sessionId;
-		const queued = here ? requests.list(here).filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0;
-		if (queued) parts.push(`queued ${queued}`);
-		const attention = mcpSources.filter((s) => s.status.state === "disconnected" || s.status.state === "auth_failed").length;
-		if (attention) parts.push(`mcp: ${plural(attention, "source")} down`);
 		const paused = hostPauseReason();
-		if (paused && hostHasWork()) parts.push(`loops paused: ${paused}`);
-		else if (hostState?.kind === "channel-broken") parts.push(HOST_STATE_BADGE["channel-broken"]);
-		lastCtx.ui.setStatus(STATUS_KEY, parts.length ? parts.join(" · ") : undefined);
+		lastCtx.ui.setStatus(STATUS_KEY, badgeLine({
+			newCount: stores.inbox.newCount(),
+			decisions: stores.inbox.decisionCount(),
+			failing: failingSummary(listedNow()),
+			running: machineRuns().map((r) => r.label),
+			queued: here ? requests.list(here).filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0,
+			mcpDown: mcpSources.filter((s) => s.status.state === "disconnected" || s.status.state === "auth_failed").length,
+			paused: paused && hostHasWork() ? paused : undefined,
+			unanswering: hostState?.kind === "channel-broken" ? HOST_STATE_BADGE["channel-broken"] : undefined,
+		}));
 	}
 
 	/**

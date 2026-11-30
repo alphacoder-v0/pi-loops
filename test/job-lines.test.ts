@@ -391,3 +391,12 @@ test("[tools-words] a job's tools as a sentence says them: its own list, this ch
 	assert.equal(toolsWords({ builtinTools: [] }), "this chat's built-in tools (none)");
 	assert.equal(toolsWords({}), "pi's default tools");
 });
+
+test("[badge-line] a window's status line: inbox, failing, running, queued, MCP down, then the pause or else a background that does not answer", async () => {
+	const { badgeLine } = await import("../src/job-lines.ts");
+	const none = { newCount: 0, decisions: 0, running: [], queued: 0, mcpDown: 0 };
+	assert.equal(badgeLine(none), undefined, "nothing to say: no status line");
+	assert.equal(badgeLine({ newCount: 3, decisions: 1, failing: "1 loop failing (prs ×3)", running: ["prs", "docs"], queued: 2, mcpDown: 1, paused: "pi-loops is stopped — /pi-loops start", unanswering: "pi-loops is not answering" }), "Inbox: 3 new (1 decision) · 1 loop failing (prs ×3) · running: prs, docs · queued 2 · mcp: 1 source down · loops paused: pi-loops is stopped — /pi-loops start");
+	assert.equal(badgeLine({ ...none, unanswering: "pi-loops is not answering" }), "pi-loops is not answering", "no pause: the background that does not answer");
+	assert.equal(badgeLine({ ...none, newCount: 2 }), "Inbox: 2 new");
+});
