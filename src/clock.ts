@@ -14,6 +14,7 @@ import { firedBy, jobStatus, type JobHistory } from "./job-status.ts";
 import { oneShotDoneV3 } from "./settle.ts";
 import type { Book } from "./stores.ts";
 import { GATE_LOOK_EVERY_MS, type Look, type PathState, type Reading, gateDecision } from "./gate.ts";
+import { errorText } from "./error-text.ts";
 
 /** A clock decision that was not a run, for the job's status. */
 export interface ClockNote { at: string; text: string }
@@ -205,7 +206,7 @@ export function decideWake(ask: WakeAsk, facts: WakeFacts): WakeAnswer {
 		if (parsed.kind !== "once") return refuse(`when is one time, "in 20m" or "at 2026-11-16T09:00+08:00", not a schedule.`);
 		at = parsed.at;
 	} catch (error) {
-		return refuse(`when is "in <duration>" or "at <ISO time with its offset>" (${error instanceof Error ? error.message : String(error)}).`);
+		return refuse(`when is "in <duration>" or "at <ISO time with its offset>" (${errorText(error)}).`);
 	}
 	if (!(at - now >= WAKE_MIN_MS && at - now <= WAKE_MAX_MS)) return refuse("a wake is at least 60 seconds and at most 7 days ahead.");
 	const note = ask.note.trim();
@@ -586,7 +587,7 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 	const liveFired = firedOf(entry, jobRows);
 	let slot: number | undefined;
 	try { slot = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: entry?.slot === undefined ? undefined : Date.parse(entry.slot), fired: liveFired === undefined ? undefined : Date.parse(liveFired) }, view.now); }
-	catch (error) { return { do: "disable", job: job.id, disabled: { code: "schedule", why: `disabled: ${error instanceof Error ? error.message : String(error)}`, at: stamp(view.now) } }; }
+	catch (error) { return { do: "disable", job: job.id, disabled: { code: "schedule", why: `disabled: ${errorText(error)}`, at: stamp(view.now) } }; }
 	// An every schedule counts from `fired`, which a loop's collapse and a skip leave as they were: the same slot comes back, and the cursor already stands on it.
 	if (slot === undefined || (entry?.slot !== undefined && slot <= Date.parse(entry.slot))) return { do: "pass", job: job.id, why: "not-due" };
 	const mineKind = mine.kind;
@@ -685,7 +686,7 @@ export function applyTick(decisions: readonly TickDecision[], stores: TickStores
 	return decisions.map((decision) => {
 		if (decision.do === "pass" || decision.do === "disable" || decision.do === "retire" || decision.do === "look") return { job: decision.job, decided: decision.do };
 		try { return decision.do === "followup" ? applyFollowup(decision, stores, now) : commitSlot(writeSlot(decision, stores), stores); }
-		catch (error) { return { job: decision.job, failed: error instanceof Error ? error.message : String(error) }; }
+		catch (error) { return { job: decision.job, failed: errorText(error) }; }
 	});
 }
 
@@ -826,11 +827,11 @@ async function gatePass(scope: TickScope, sources: TickSources, sinks: TickSinks
 		const reading = await gate.look(ask.command, ask.cwd);
 		const at = stamp(now);
 		try { gate.noted(ask.job, lastOf(at, reading.look)); }
-		catch (error) { sinks.log(`loop ${ask.job}: its gate look was not written: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+		catch (error) { sinks.log(`loop ${ask.job}: its gate look was not written: ${errorText(error)}`, "warning"); }
 		let event: string | undefined;
 		if (gateDecision(ask.seen, reading.look) === "wake") {
 			try { event = gate.store(`gate:${ask.job}`, reading.raw); }
-			catch (error) { sinks.log(`loop ${ask.job}: its gate reading was not stored, so it does not run this tick: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+			catch (error) { sinks.log(`loop ${ask.job}: its gate reading was not stored, so it does not run this tick: ${errorText(error)}`, "warning"); }
 		}
 		looks.set(ask.job, { at, look: reading.look, ...(event ? { event } : {}) });
 	}));
@@ -850,7 +851,7 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 			if ((decision.do === "row" || (decision.do === "followup" && decision.write === "row")) && "t2" in outcome && outcome.t2 === "wrote") sinks.rowWritten?.(decision.row, job);
 			if (decision.do === "row" && decision.missed && "t3" in outcome && outcome.t3 === "moved" && scope.kind === "background") sinks.caughtUp?.(job, decision.missed);
 		} catch (error) {
-			sinks.log(`clock ${job.name ?? job.id} sink failed: ${error instanceof Error ? error.message : String(error)}`, "warning", job);
+			sinks.log(`clock ${job.name ?? job.id} sink failed: ${errorText(error)}`, "warning", job);
 		}
 	}
 	for (const { decision, outcome } of ticked) {
@@ -866,7 +867,7 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 			} else if (decision.do === "pass" && decision.why === "budget") sinks.budgetHeld?.(job);
 			if ("failed" in outcome) sinks.log(`clock ${job.name ?? job.id}: ${outcome.failed}`, "warning", job);
 		} catch (error) {
-			sinks.log(`clock ${job.name ?? job.id} failed: ${error instanceof Error ? error.message : String(error)}`, "warning", job);
+			sinks.log(`clock ${job.name ?? job.id} failed: ${errorText(error)}`, "warning", job);
 		}
 	}
 }

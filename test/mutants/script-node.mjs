@@ -44,8 +44,8 @@ export default [
 		id: "05",
 		title: "with no trusted node the launcher is written to look node up as it runs",
 		file: "src/cli.ts",
-		find: "return { ...at, why: err instanceof Error ? err.message : String(err) };",
-		replace: 'return { ...at, node: "", why: err instanceof Error ? err.message : String(err) };',
+		find: "return { ...at, why: errorText(err) };",
+		replace: 'return { ...at, node: "", why: errorText(err) };',
 		commands: [run("test/cli.test.ts", "is not node")],
 	},
 ];

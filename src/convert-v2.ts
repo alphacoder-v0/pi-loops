@@ -11,6 +11,7 @@ import { type JobClock, type RunClose, clockStore } from "./clock.ts";
 import { stamp, validStamp } from "./schedule.ts";
 import { holdUpgrade, upgradeHeld } from "./upgrade-hold.ts";
 import { DISABLED_BY_PERSON, fromV2, JOBS_FILE, JOBS_FILE_VERSION, JOBS_LOCK, JobStore, type LoopJob, type RunningMarker, type V2Job } from "./store.ts";
+import { errorText } from "./error-text.ts";
 
 /** Private files of older versions that nothing reads now. */
 export const RETIRED_FILES: readonly string[] = ["next-runs.json", "scheduler.json", "presence", "polls.json", "dedup.json"];
@@ -270,7 +271,7 @@ export function convertClaimRows(stores: ClaimRowStores, log: (line: string) => 
 				if (taken.row.handed_at !== undefined) out.handed++;
 				stores.audit.appendAudit({ cwd, type: "request", traceId: row.id, state: "converted", sourceLabel: source, eventLabel: lane, details: { session_id: lane, kind: row.kind, finding, reason } });
 			} catch (err: unknown) {
-				log(`the claim ${row.id} queued before the upgrade was not converted; the next start tries again: ${err instanceof Error ? err.message : String(err)}`);
+				log(`the claim ${row.id} queued before the upgrade was not converted; the next start tries again: ${errorText(err)}`);
 			}
 		}
 	}

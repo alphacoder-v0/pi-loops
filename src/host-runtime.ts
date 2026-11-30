@@ -48,6 +48,7 @@ import { auditCronFinish, auditCronStart, controlPlanePreflight } from "./trigge
 import { shortSessionId } from "./session-head.ts";
 import { EventLog, type RawEvent } from "./events.ts";
 import { type DeriveDeps, type InjectDeps, PUSH_WINDOW_MS, type PushDelivery, derivePush, eventsInRows, injectPush, pushTrigger, rawPush } from "./push.ts";
+import { errorText } from "./error-text.ts";
 
 export interface HostRuntimeDeps {
 	dir: string;
@@ -362,7 +363,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	 */
 	const derived = (seq: number): void => {
 		try { stores.clock.derivePushed(seq); }
-		catch (error) { log(`push #${seq} derived, but clock.json could not say so: ${error instanceof Error ? error.message : String(error)}`); }
+		catch (error) { log(`push #${seq} derived, but clock.json could not say so: ${errorText(error)}`); }
 	};
 	const injectDeps: InjectDeps = {
 		events,
@@ -526,9 +527,9 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		if (checkDraining.has(lane)) return;
 		checkDraining.add(lane);
 		checks.drain(lane, Date.now())
-			.catch((error) => log(`check lane ${lane}: ${error instanceof Error ? error.message : String(error)}`))
+			.catch((error) => log(`check lane ${lane}: ${errorText(error)}`))
 			.finally(() => checkDraining.delete(lane))
-			.catch((error) => log(`check lane ${lane}: ${error instanceof Error ? error.message : String(error)}`));
+			.catch((error) => log(`check lane ${lane}: ${errorText(error)}`));
 	}
 	const watchers: fs.FSWatcher[] = [];
 	/**
@@ -611,7 +612,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			if (job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled) continue;
 			let due: number | undefined;
 			try { due = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: book.clock.jobs[job.id]?.slot ? Date.parse(book.clock.jobs[job.id].slot!) : undefined, fired: book.clock.jobs[job.id]?.fired ? Date.parse(book.clock.jobs[job.id].fired!) : undefined }, now); }
-			catch (error) { log(`cron ${job.name ?? job.id}: ${error instanceof Error ? error.message : String(error)}`); continue; }
+			catch (error) { log(`cron ${job.name ?? job.id}: ${errorText(error)}`); continue; }
 			if (due === undefined && !background.owes(job, now)) continue;
 			if (due !== undefined && budget.over) continue;
 			const history = stores.history().get(job.id);
@@ -630,7 +631,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, log: (message) => log(message) }, now);
 				return stores.book().clock.jobs[job.id]?.slot === dueAt ? "fired" : "lost";
 			}, now);
-			const tracked = task.finally(() => { permit.release(); plainRuns.delete(tracked); }).catch((error) => log(`cron ${job.name ?? job.id}: ${error instanceof Error ? error.message : String(error)}`));
+			const tracked = task.finally(() => { permit.release(); plainRuns.delete(tracked); }).catch((error) => log(`cron ${job.name ?? job.id}: ${errorText(error)}`));
 			plainRuns.add(tracked);
 		}
 	}
@@ -726,7 +727,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			let event: RawEvent;
 			try { event = events.append(`mcp:${server}`, rawPush(n), { ...(cwd ? { project: cwd } : {}), delivery }); }
 			catch (error) {
-				log(`push from ${server} not acted on: it could not be stored first (${error instanceof Error ? error.message : String(error)})`);
+				log(`push from ${server} not acted on: it could not be stored first (${errorText(error)})`);
 				return true;
 			}
 			const stored = pushTrigger(event);
@@ -737,19 +738,19 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				let lanes: LaneId[];
 				try { lanes = derivePush(pushDeps, event, trigger, Date.now()); }
 				catch (error) {
-					log(`push ${event.id} from ${server} stored, but its rows could not be written (${error instanceof Error ? error.message : String(error)}); pi-loops events replay ${event.id} writes them`);
+					log(`push ${event.id} from ${server} stored, but its rows could not be written (${errorText(error)}); pi-loops events replay ${event.id} writes them`);
 					return true;
 				}
 				derived(event.seq);
 				for (const lane of lanes) {
-					checks.drain(lane, Date.now()).catch((error) => log(`check lane ${lane}: ${error instanceof Error ? error.message : String(error)}`));
+					checks.drain(lane, Date.now()).catch((error) => log(`check lane ${lane}: ${errorText(error)}`));
 				}
 				return true;
 			}
 			if (!inject) return true;
 			injectPush(injectDeps, event, trigger, delivery)
 				.then((outcome) => { if (outcome) log(`trigger ${trigger.traceId.slice(0, 8)} ${delivery} ok`); })
-				.catch((error) => log(`trigger ${trigger.traceId.slice(0, 8)}: ${error instanceof Error ? error.message : String(error)}`));
+				.catch((error) => log(`trigger ${trigger.traceId.slice(0, 8)}: ${errorText(error)}`));
 			return true;
 		},
 		/**

@@ -16,6 +16,7 @@ import { type LoopSettlement, INTERRUPTED, loopEnd, oneShotDoneV3, runEnd, settl
 import type { SessionSnapshot } from "./job-owner.ts";
 import type { Stores } from "./stores.ts";
 import type { Disabled, LoopJob, ProcessStop, RunRecord } from "./store.ts";
+import { errorText } from "./error-text.ts";
 
 export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
 
@@ -65,15 +66,15 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 	const session = deps.session();
 	const running = deps.runs.get(runId);
 	try { deps.sinks.started(job, row); }
-	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${errorText(error)}`, undefined, job); }
 	try {
 		let previousState: string | undefined;
 		try { previousState = deps.stores.jobs.readState(job.id); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: state read failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+		catch (error) { deps.sinks.log(`loop ${job.id}: state read failed: ${errorText(error)}`, undefined, job); }
 		const notesDir = deps.stores.jobs.notesDir(job.id);
 		let notesFiles: string[] = [];
 		try { notesFiles = notesFileLines(listNotesFiles(notesDir)); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: notes directory read failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+		catch (error) { deps.sinks.log(`loop ${job.id}: notes directory read failed: ${errorText(error)}`, undefined, job); }
 		let reported: string[] = [];
 		let asked: string[] = [];
 		try {
@@ -81,12 +82,12 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 			const findings = deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
 			reported = reportedFor(findings, job.id, now());
 			asked = askedLines(findings, row.lane);
-		} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+		} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }
 		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
 		const timeoutMs = job.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
 		let gate: string[] | undefined;
 		try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+		catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${errorText(error)}`, undefined, job); }
 		const prompt = composeLoopPrompt(job.prompt, previousState, {
 			name: job.name,
 			notesDir,
@@ -114,12 +115,12 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 				onSessionFile: (file) => { if (running) running.sessionFile = file; },
 			});
 		} catch (error) {
-			result = failedRun(error instanceof Error ? error.message : String(error));
+			result = failedRun(errorText(error));
 		}
 
 		let stillThere = true;
 		try { stillThere = deps.stores.jobs.load().some((candidate) => candidate.id === job.id); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: could not read the store after the run (${error instanceof Error ? error.message : String(error)}); keeping its state and findings`, undefined, job); }
+		catch (error) { deps.sinks.log(`loop ${job.id}: could not read the store after the run (${errorText(error)}); keeping its state and findings`, undefined, job); }
 		if (!stillThere) deps.sinks.log(`loop ${job.id}: removed during the run; its state and findings are discarded`, undefined, job);
 		const parsed = parseRunOutput(result.text);
 		let stateUpdated = false;
@@ -136,7 +137,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 					notesCut = notes.cut;
 					deps.sinks.log(`loop ${job.name ?? job.id}: notes cut ${notes.cut.from}→${notes.cut.to} characters; the whole text is in ${path.join(notesDir, OVERFLOW_FILE)}`, "warning", job);
 				}
-			} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+			} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
 		}
 		let checker: RunRecord["checker"];
 		let reviewed: Array<{ text: string; verified?: boolean; reason?: string }> = parsed.findings.map((text) => ({ text }));
@@ -159,7 +160,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 					}, { unlessRepeat: true });
 					if (filed) findings.push(finding.text);
 					else repeats++;
-				} catch (error) { deps.sinks.log(`loop ${job.id}: inbox append failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+				} catch (error) { deps.sinks.log(`loop ${job.id}: inbox append failed: ${errorText(error)}`, undefined, job); }
 			}
 		}
 
@@ -187,11 +188,11 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		};
 		// As main, before the record: the newest transcripts are kept, and those a finding points at.
 		try { deps.stores.jobs.pruneSessions(job.id, undefined, deps.stores.inbox.pinnedTranscripts({ job: job.id }, deps.stores.jobs.sessionDirFor(job.id))); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: transcript pruning failed: ${error instanceof Error ? error.message : String(error)}`, "info", job); }
+		catch (error) { deps.sinks.log(`loop ${job.id}: transcript pruning failed: ${errorText(error)}`, "info", job); }
 		await closeLoopRun(row, deps, now(), record);
 		if (findings.length) deps.sinks.filed?.();
 	} catch (error) {
-		deps.sinks.log(`loop ${job.id}: run failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job);
+		deps.sinks.log(`loop ${job.id}: run failed: ${errorText(error)}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
 		// A closing that threw before it wrote the row: the run happened, so its slot is spent now, as
@@ -203,7 +204,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 				deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} ended without its closing; its slot is spent`, "info", job);
 			}
 		} catch (error) {
-			deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} could not be closed: ${error instanceof Error ? error.message : String(error)}`, undefined, job);
+			deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} could not be closed: ${errorText(error)}`, undefined, job);
 		}
 	}
 }
@@ -217,7 +218,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 function nextOrdinal(jobId: string, deps: Pick<LoopRunDeps, "stores" | "sinks">): number | undefined {
 	try { return Math.max(deps.stores.history().get(jobId)?.ordinal ?? 0, deps.stores.clock.read().jobs[jobId]?.runs ?? 0) + 1; }
 	catch (error) {
-		deps.sinks.log(`loop ${jobId}: run history read failed: ${error instanceof Error ? error.message : String(error)}`, "info");
+		deps.sinks.log(`loop ${jobId}: run history read failed: ${errorText(error)}`, "info");
 		return undefined;
 	}
 }
@@ -229,7 +230,7 @@ function runChecker(job: LoopJob, runId: string, makerState: string | undefined,
 		try {
 			const session = deps.session();
 			result = await deps.runner({ cwd: job.cwd, prompt: composeCheckerPrompt(job.prompt, makerState, findings, { name: job.name }), model, thinking, tools: job.tools, builtinTools: job.builtinTools, timeoutMs: job.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS, signal, sessionDir: deps.stores.jobs.sessionDirFor(job.id), hop: deps.hop + 1, parentSessionId: session.sessionId, parentCwd: session.cwd, kind: "checker", jobId: job.id, runId });
-		} catch (error) { result = failedRun(error instanceof Error ? error.message : String(error)); }
+		} catch (error) { result = failedRun(errorText(error)); }
 		const verdicts = result.ok ? parseCheckerOutput(result.text) : new Map();
 		const reviewed: Array<{ text: string; verified?: boolean; reason?: string }> = [];
 		const dropped: NonNullable<RunRecord["checker"]>["dropped"] = [];
@@ -324,7 +325,7 @@ export function closeSteps(input: CloseInput): ClosePlan {
 }
 
 export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "engine" | "sinks" | "holder" | "events">, now: number, ended?: RunRecord): Promise<ClosedLoopRun> {
-	const fail = (what: string, error: unknown): void => deps.sinks.log(`loop run ${row.id}: ${what} failed: ${error instanceof Error ? error.message : String(error)}`, "warning");
+	const fail = (what: string, error: unknown): void => deps.sinks.log(`loop run ${row.id}: ${what} failed: ${errorText(error)}`, "warning");
 	// A run that ended here closes on what it holds, as main's end of a run does: a store that cannot be
 	// read or written now is logged, and the row is still written last. Whatever still throws before the
 	// row is written, the loop lane's drain spends the slot of a claim of this process whose run has left

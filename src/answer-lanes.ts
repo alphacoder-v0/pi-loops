@@ -23,6 +23,7 @@ import { stamp } from "./schedule.ts";
 import type { SubagentSlot, SubagentSlots } from "./slots.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 import type { Stores } from "./stores.ts";
+import { errorText } from "./error-text.ts";
 
 export interface AnswerLaneDeps {
 	readonly answers: Answers;
@@ -218,7 +219,7 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 				met = await answers.meet(lane, row.id, executor, at);
 			} catch (error) {
 				if (held) deps.conversations.release(held, false);
-				deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${error instanceof Error ? error.message : String(error)}`);
+				deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${errorText(error)}`);
 				continue;
 			}
 			out.push(met);
@@ -261,7 +262,7 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 				try {
 					await answers.meet(lane, row.id, executorFor(lane), at);
 				} catch (error) {
-					deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${error instanceof Error ? error.message : String(error)}`);
+					deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${errorText(error)}`);
 				}
 			}
 		}
@@ -277,14 +278,14 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 			try {
 				await answers.repair((lane) => lane.kind === "loop" || lane.kind === "check" || deps.conversations.closed(lane.id), at);
 			} catch (error) {
-				deps.log(`answers: the rows of open answers could not be checked: ${error instanceof Error ? error.message : String(error)}`);
+				deps.log(`answers: the rows of open answers could not be checked: ${errorText(error)}`);
 			}
 			// The loop and check lanes; a closed conversation's answers are met where its queue is delivered (`deliverSession`), before `bury`.
 			for (const lane of stores.requests.lanes()) {
 				try {
 					if (stores.requests.list(lane.id).some(isAnswerRow)) await drain(lane, at);
 				} catch (error) {
-					deps.log(`answers in ${lane.id}: ${error instanceof Error ? error.message : String(error)}`);
+					deps.log(`answers in ${lane.id}: ${errorText(error)}`);
 				}
 			}
 			await meetOrphans(at);
@@ -377,13 +378,13 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		} else {
 			if (loop) {
 				try { deps.started(loop, row); }
-				catch (error) { deps.log(`loop ${loop.id}: start notification failed: ${error instanceof Error ? error.message : String(error)}`, undefined, loop); }
+				catch (error) { deps.log(`loop ${loop.id}: start notification failed: ${errorText(error)}`, undefined, loop); }
 			}
 			try {
 				asked = true;
 				result = await deps.runner(requestOf(start, seat, originOf(start, seat), signal, (file) => { if (running) running.sessionFile = file; }, deps));
 			} catch (error) {
-				result = failedRun(error instanceof Error ? error.message : String(error));
+				result = failedRun(errorText(error));
 			}
 		}
 
@@ -406,7 +407,7 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 					const added = loop ? await deps.stores.inbox.append(entry, { unlessRepeat: true }) : await deps.stores.inbox.append(entry);
 					if (added) filed.push(text);
 					else repeats++;
-				} catch (error) { deps.log(`answer ${runId.slice(0, 12)}: inbox append failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
+				} catch (error) { deps.log(`answer ${runId.slice(0, 12)}: inbox append failed: ${errorText(error)}`, undefined, job); }
 			}
 		}
 		const aborted = !result.ok && (result.stopReason === "aborted" || signal.aborted || takenBack());
@@ -433,7 +434,7 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: ${closed.state}${result.ok ? "" : ` (${record.error})`}`, "info", job);
 	} catch (error) {
 		// The claim stays on the row and the run leaves the list below: the next meet finds it not live (F2).
-		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: could not close (${error instanceof Error ? error.message : String(error)})`, undefined, job);
+		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: could not close (${errorText(error)})`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
 	}

@@ -1,3 +1,4 @@
+import { errorText } from "./error-text.ts";
 export const DEFAULT_TICK_MS = 30_000;
 
 export const HOST_RIDERS = ["hold", "still-named", "auto-leave", "conversation-sweep", "page-sweep", "page-bind", "heartbeat", "channel-heal"] as const;
@@ -49,9 +50,9 @@ export class Ticker<Name extends string> {
 		if (this.timer) return;
 		this.stopped = false;
 		this.startedAt = this.now();
-		this.timer = setInterval(() => { void this.tick().catch((error) => this.report(`tick failed: ${error instanceof Error ? error.message : String(error)}`)); }, this.tickMs);
+		this.timer = setInterval(() => { void this.tick().catch((error) => this.report(`tick failed: ${errorText(error)}`)); }, this.tickMs);
 		this.timer.unref();
-		void this.tick().catch((error) => this.report(`tick failed: ${error instanceof Error ? error.message : String(error)}`));
+		void this.tick().catch((error) => this.report(`tick failed: ${errorText(error)}`));
 	}
 
 	private report(message: string): void {
@@ -69,10 +70,10 @@ export class Ticker<Name extends string> {
 				for (const name of this.names) {
 					if (this.stopped) break;
 					try { await this.riders[name](now, facts); }
-					catch (error) { this.report(`tick: ${name} failed: ${error instanceof Error ? error.message : String(error)}`); }
+					catch (error) { this.report(`tick: ${name} failed: ${errorText(error)}`); }
 				}
 			} catch (error) {
-				this.report(`tick failed: ${error instanceof Error ? error.message : String(error)}`);
+				this.report(`tick failed: ${errorText(error)}`);
 			} finally {
 				this.ticking = false;
 				this.inFlight = undefined;

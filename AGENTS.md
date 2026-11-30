@@ -160,6 +160,7 @@ src/trust.ts                whether pi trusts a directory, asked before anything
 src/toml.ts                 TOML subset parser
 src/version.ts              the version every archive, payload and `/pi-loops` line reports
 src/plural.ts               `1 loop`, `2 loops`: a count a person reads
+src/error-text.ts           `errorText`: a caught error as the one line of text a record, a row or a log keeps
 
 src/web.mjs                 the browser page as strings (`DOOR`, `ICON`, `PAGE`), with src/web/ inlined at import; src/web.d.mts declares them
 src/web/page.js             the page's script: plain browser JavaScript, one classic script, no imports

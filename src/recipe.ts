@@ -19,6 +19,7 @@ import { gateCommandWhy } from "./gate.ts";
 import { parseToml, type TomlTable, type TomlValue } from "./toml.ts";
 import { computeNext, formatSchedule, stamp } from "./schedule.ts";
 import { PI_LOOPS_VERSION as VERSION } from "./version.ts";
+import { errorText } from "./error-text.ts";
 
 export const AUTONOMY_LEVELS = ["report", "propose", "act"] as const;
 export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
@@ -273,7 +274,7 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 			const gateWhy = parsed.gate === undefined ? undefined : gateCommandWhy(parsed.gate);
 			if (gateWhy) throw new Error(gateWhy);
 		} catch (e) {
-			throw new Error(`${jw} (${job.name}): ${(e as Error).message}`);
+			throw new Error(`${jw} (${job.name}): ${errorText(e)}`);
 		}
 		jobs.push(job);
 	}

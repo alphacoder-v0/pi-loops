@@ -47,6 +47,7 @@ import { PI_LOOPS_VERSION } from "./version.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { canonicalDir } from "./paths.ts";
 import { plainLine } from "./redact.ts";
+import { errorText } from "./error-text.ts";
 
 /**
  * Which front end `pi-loops` opens when you do not say. A browser is the better window when one is
@@ -1274,7 +1275,7 @@ export function launcherSource(runtime: Runtime = thisRuntime()): { entryDir: st
 	try {
 		return { ...at, node: scriptNode(runtime).node };
 	} catch (err) {
-		return { ...at, why: err instanceof Error ? err.message : String(err) };
+		return { ...at, why: errorText(err) };
 	}
 }
 
