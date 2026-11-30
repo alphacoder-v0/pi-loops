@@ -2104,10 +2104,10 @@ async function listSessionsHere() {
   const list = r.sessions || [];
   if (!list.length) return row("system", "sessions", "(no sessions for this project yet)");
   const lines = list.map((s) => {
-    const when = String(s.startedAt || "").slice(0, 16);
+    // The page's own time words, as every other time on it, not pi's UTC stamp as stored.
+    const when = clock(s.startedAt);
     const said = plain(s.name || s.first || "").replace(/\s+/g, " ");
-    const chars = [...said];
-    return String(s.id).slice(0, 16) + "  " + when + (s.current ? "  [this one]" : "") + "  " + (chars.length > 80 ? chars.slice(0, 80).join("") + "…" : said);
+    return String(s.id).slice(0, 16) + "  " + when + (s.current ? "  [this one]" : "") + "  " + clipChars(said, 80);
   });
   row("system", "sessions", lines.join("\n"));
 }

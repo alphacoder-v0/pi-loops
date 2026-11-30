@@ -2795,8 +2795,9 @@ test("/sessions and /session export are typed here", { timeout: 20_000 }, async 
 	assert.equal(went("/prompt").length, 0, "listing is the page's, not a message to the model");
 	const shown = dom.rendered();
 	// One line: the short id, when, what was first said — one line, newlines gone; the name wins when there is one.
-	assert.match(shown, /01a08416-1111-22  2026-09-14T13:48  \[this one\]  check the login flow/);
-	assert.match(shown, /01a08416-5555-66  2026-09-13T09:00  renamed one/);
+	// When it started, in the page's own time words (its clock(), local), never pi's stored UTC stamp.
+	assert.match(shown, /01a08416-1111-22  (?!\d{4}-\d\d-\d\dT)\S[^[]*  \[this one\]  check the login flow/);
+	assert.match(shown, /01a08416-5555-66  (?!\d{4}-\d\d-\d\dT)\S[^[]*  renamed one/);
 
 	await submit("/session export /tmp/out.pisession");
 	const sent = went("/prompt").pop()?.body as any;
@@ -5389,4 +5390,26 @@ test("[upgrade-hold] while the upgrade's pause holds, the page says so above the
 	await until(() => dom.calls.some((c) => c.url === "/resume"), "it posts /resume");
 	const call = dom.calls.find((c) => c.url === "/resume")!;
 	assert.equal(call.headers?.["x-pi-web-token"], "test-token", "behind the token");
+});
+
+test("/sessions lists each session with the page's own time words and its first words cut in characters", async () => {
+	const g = globalThis as any;
+	const dom = stubDom(STATE, { messages: [] });
+	const realFetch = g.fetch;
+	const startedAt = new Date(Date.now() - 3 * 3_600_000).toISOString();
+	const first = "😀".repeat(90);
+	g.fetch = async (url: unknown, opts: any) => (String(url).includes("/sessions") ? { json: async () => ({ sessions: [{ id: "abcdef0123456789-rest", startedAt, first, current: true }] }) } : realFetch(url, opts));
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = g.document;
+	const input = doc.getElementById("input");
+	input.value = "/sessions";
+	input.onkeydown({ key: "Enter", shiftKey: false, preventDefault() {} });
+	await settled();
+	const text = textOf(doc.getElementById("feed"));
+	assert.match(text, /abcdef0123456789  (?!\d{4}-\d\d-\d\dT)\S[^[]*  \[this one\]  /, `the page's time words, not pi's UTC stamp: ${text}`);
+	assert.ok(text.includes(`${"😀".repeat(80)}…`), "cut at 80 characters, never half an emoji");
+	assert.ok(!text.includes(startedAt.slice(0, 16)), "the stored stamp is not shown");
+	g.fetch = realFetch;
+	dom.dispose();
 });
