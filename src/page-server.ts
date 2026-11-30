@@ -1743,7 +1743,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				.filter((l) => l.cwd === cwd && l.sessionId !== sessionId)
 				.map((l) => ({ cwd: l.cwd, at: Date.parse(l.updatedAt) || 0, args: pool.argsOf(l.sessionId) }));
 		} catch (err: any) {
-			opts.log(`pi-loops page: leases: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: leases: ${err?.message ?? err}`);
 		}
 		const project = projectArgs(cwd, [...live, ...recorded]);
 		if (project.length) return project;
@@ -2285,7 +2285,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			status = read();
 		} catch (err: any) {
-			opts.log(`pi-loops page: background view: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: background view: ${err?.message ?? err}`);
 			return void res.writeHead(500, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("status unavailable\n");
 		}
 		// The theme this browser chose on the page, before the first paint, as the page applies it.

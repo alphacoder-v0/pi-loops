@@ -130,6 +130,17 @@ test("[check-gate-held] a rule whose gate holds is left out of payload.rules; wh
 	assert.deepEqual(s.rows(only), [], "every rule holds: no row");
 });
 
+test("[check-future-failure] a failure stamped after now (the clock was set back) holds a project's checks only for a streak that has a pause", async (t) => {
+	const s = scene(t);
+	const project = s.project();
+	const lane = checkLane(project)!;
+	await s.host.stores.rules.add({ condition: "a build fails", action: "x", cwd: project, fireOnce: false });
+	const now = Date.parse("2026-01-01T00:00:00.000Z");
+	s.host.stores.jobs.appendRun(failedCheck(lane, project, now + 3_600_000, "chk-fail-ahead"));
+	await s.lookAt(now);
+	assert.equal(s.rows(project).length, 1, "one failure has no pause: the check runs, as a loop's does, though the failure's stamp is ahead");
+});
+
 test("[check-streak-backoff] three failed check records of the lane hold the next row back for failurePause(3)", async (t) => {
 	const s = scene(t);
 	const project = s.project();

@@ -74,3 +74,9 @@ test("[log-text] a log line's text is redacted and cut at MAX_LOG_LINE_CHARS, in
 	assert.equal(logText("x".repeat(MAX_LOG_LINE_CHARS + 5)), `${"x".repeat(MAX_LOG_LINE_CHARS)}…`);
 	assert.equal(logText("plain"), "plain");
 });
+
+test("[page-log-prefix] the page's lines in host.log all start `pi-loops web:`", () => {
+	const dir = path.join(process.cwd(), "src");
+	const found = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") && fs.readFileSync(path.join(dir, f), "utf8").includes("pi-loops page:"));
+	assert.deepEqual(found, []);
+});
