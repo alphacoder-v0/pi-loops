@@ -293,6 +293,19 @@ interface Parsed {
 	readonly v2: boolean;
 }
 
+/** The records of runs.jsonl's text: one per line that is a JSON object; a torn or blank line is skipped. The one reading of the run log. */
+export function runRecordsOf(text: string): RunRecord[] {
+	return text.split("\n").flatMap((line) => {
+		if (!line.trim()) return [];
+		try {
+			const value: unknown = JSON.parse(line);
+			return value !== null && typeof value === "object" && !Array.isArray(value) ? [value as RunRecord] : [];
+		} catch {
+			return []; // a torn line: a write that a crash cut
+		}
+	});
+}
+
 export class JobStore {
 	readonly dir: string;
 	readonly jobsFile: string;
@@ -597,16 +610,7 @@ export class JobStore {
 	appendRunOnce(make: (records: readonly RunRecord[]) => RunRecord | undefined): RunRecord | undefined {
 		fs.mkdirSync(this.dir, { recursive: true });
 		return withFileLockSync(this.runsLockPath, () => {
-			let text = "";
-			try { text = fs.readFileSync(this.runsFile, "utf8"); }
-			catch (err: any) { if (err?.code !== "ENOENT") throw err; }
-			const records = text.split("\n").flatMap((line) => {
-				try {
-					const value: unknown = JSON.parse(line);
-					return value !== null && typeof value === "object" && !Array.isArray(value) ? [value as RunRecord] : [];
-				} catch { return []; }
-			});
-			const record = make(records);
+			const record = make(runRecordsOf(this.runsText()));
 			if (!record) return undefined;
 			fs.appendFileSync(this.runsFile, `${JSON.stringify(record)}\n`, "utf8");
 			this.rotateRuns();
@@ -615,26 +619,18 @@ export class JobStore {
 	}
 
 	listRuns(jobId?: string, limit = 20): RunRecord[] {
-		let text: string;
+		const records = runRecordsOf(this.runsText());
+		return (jobId ? records.filter((rec) => rec.jobId === jobId) : records).slice(-limit);
+	}
+
+	/** runs.jsonl as it is on disk: empty when it is not there yet, a throw for any other failure to read it. */
+	private runsText(): string {
 		try {
-			text = fs.readFileSync(this.runsFile, "utf8");
+			return fs.readFileSync(this.runsFile, "utf8");
 		} catch (err: any) {
-			if (err?.code === "ENOENT") return [];
+			if (err?.code === "ENOENT") return "";
 			throw err;
 		}
-		const out: RunRecord[] = [];
-		for (const line of text.split("\n")) {
-			if (!line.trim()) continue;
-			try {
-				const value: unknown = JSON.parse(line);
-				if (!value || typeof value !== "object" || Array.isArray(value)) continue;
-				const rec = value as RunRecord;
-				if (!jobId || rec.jobId === jobId) out.push(rec);
-			} catch {
-				/* skip corrupt line */
-			}
-		}
-		return out.slice(-limit);
 	}
 
 	/**
@@ -700,16 +696,11 @@ export class JobStore {
 	/** Daily totals that outlive rotation: `{ "2026-09-09": 1.23 }`, kept for a week. */
 	private foldSpend(dropped: string[]): void {
 		const totals = this.rotatedSpendByDay();
-		for (const line of dropped) {
-			try {
-				const rec = JSON.parse(line) as RunRecord;
-				const at = Date.parse(rec.finishedAt || rec.startedAt);
-				if (!Number.isFinite(at)) continue;
-				const day = localDay(at);
-				totals[day] = (totals[day] ?? 0) + (rec.usage?.cost ?? 0) + (rec.checker?.cost ?? 0);
-			} catch {
-				/* skip corrupt line */
-			}
+		for (const rec of runRecordsOf(dropped.join("\n"))) {
+			const at = Date.parse(rec.finishedAt || rec.startedAt);
+			if (!Number.isFinite(at)) continue;
+			const day = localDay(at);
+			totals[day] = (totals[day] ?? 0) + (rec.usage?.cost ?? 0) + (rec.checker?.cost ?? 0);
 		}
 		const cutoff = localDay(Date.now() - 7 * 86_400_000);
 		for (const day of Object.keys(totals)) if (day < cutoff) delete totals[day];
