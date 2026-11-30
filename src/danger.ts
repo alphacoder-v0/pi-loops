@@ -806,21 +806,29 @@ function redirectsInto(sub: string): boolean {
  * hook). A card cannot show what the write puts there, so it is refused, not asked (as for the loops
  * directory). Reading one is not refused.
  */
+/**
+ * A tool's `path` input as pi's file tools read it before they resolve it: its Unicode spaces as
+ * spaces, a leading `@` dropped, `~` and `~/` under the home directory, a `file://` URL as its path.
+ * Undefined for a URL this cannot read, which the caller refuses (fail closed).
+ */
+function expandToolPath(given: string): string | undefined {
+	const p = given.replace(UNICODE_SPACES, " ").replace(/^@/, "");
+	if (p === "~") return os.homedir();
+	if (p.startsWith("~/")) return path.join(os.homedir(), p.slice(2));
+	if (!/^file:\/\//.test(p)) return p;
+	try {
+		return fileURLToPath(p);
+	} catch {
+		return undefined;
+	}
+}
+
 export function gitSetupPathReason(call: { toolName: string; input?: unknown }, cwd: string | undefined): string | undefined {
 	if (call.toolName !== "write" && call.toolName !== "edit") return undefined;
 	const given = (call.input as { path?: unknown } | undefined)?.path;
 	if (typeof given !== "string" || !given) return undefined;
-	let p = given.replace(UNICODE_SPACES, " ");
-	if (p.startsWith("@")) p = p.slice(1);
-	if (p === "~") p = os.homedir();
-	else if (p.startsWith("~/")) p = path.join(os.homedir(), p.slice(2));
-	else if (/^file:\/\//.test(p)) {
-		try {
-			p = fileURLToPath(p);
-		} catch {
-			return GIT_SETUP; // a URL that pi's tool reads in a way this cannot: fail closed
-		}
-	}
+	const p = expandToolPath(given);
+	if (p === undefined) return GIT_SETUP; // a URL that pi's tool reads in a way this cannot: fail closed
 	const resolved = path.resolve(cwd ?? "/", p);
 	if (resolved.length > PATH_MAX) return undefined;
 	const setup = (q: string) => GIT_SETUP_PATH.test(q.split(path.sep).join("/"));
@@ -1008,19 +1016,10 @@ const PATH_MAX = 4096;
 export function pathToolReason(call: { toolName: string; input?: unknown }, cwd: string | undefined, loopsDir: string, platform: NodeJS.Platform = process.platform, ownJob?: string): string | undefined {
 	if (!PATH_TOOLS.has(call.toolName)) return undefined;
 	const given = (call.input as { path?: unknown } | undefined)?.path;
-	let p = typeof given === "string" && given ? given : PATH_DEFAULTS_TO_CWD.has(call.toolName) ? "." : undefined;
-	if (p === undefined) return undefined;
-	p = p.replace(UNICODE_SPACES, " ");
-	if (p.startsWith("@")) p = p.slice(1);
-	if (p === "~") p = os.homedir();
-	else if (p.startsWith("~/")) p = path.join(os.homedir(), p.slice(2));
-	else if (/^file:\/\//.test(p)) {
-		try {
-			p = fileURLToPath(p);
-		} catch {
-			return OWN_FILES; // a URL that pi's tool reads in a way this cannot: fail closed
-		}
-	}
+	const written = typeof given === "string" && given ? given : PATH_DEFAULTS_TO_CWD.has(call.toolName) ? "." : undefined;
+	if (written === undefined) return undefined;
+	const p = expandToolPath(written);
+	if (p === undefined) return OWN_FILES; // a URL that pi's tool reads in a way this cannot: fail closed
 	if (!path.isAbsolute(p) && cwd === undefined) return undefined;
 	const fold = foldsCase(platform) ? (s: string) => s.toLowerCase() : (s: string) => s;
 	const resolved = cwd === undefined ? path.resolve(p) : path.resolve(cwd, p);
