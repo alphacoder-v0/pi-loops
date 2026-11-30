@@ -912,6 +912,11 @@ export function mcpToolDefinition(source: McpSource, tool: McpToolDef, name: str
  */
 export const PI_BUILTIN_TOOL_NAMES: readonly string[] = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 
+/** The names a new tool may not take: pi's built-ins first, then `names`. Every `taken` set starts here. */
+export function mcpTaken(names: Iterable<string>): Set<string> {
+	return new Set([...PI_BUILTIN_TOOL_NAMES, ...names]);
+}
+
 /**
  * Register a server's tools under collision-free names (prefixed with the server name on a
  * clash). `taken` holds every name already known; returns the new definitions and names.
