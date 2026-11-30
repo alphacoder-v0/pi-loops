@@ -156,7 +156,7 @@ pi-loops upgrade --check                           # 只看看有没有新的
 
 从 GitHub 装的，只能靠它换版本：`pi update --extensions` **有意**不做这件事，pi 钉住你写的那个 ref，并且只把克隆对齐到**那个** ref。换版本是另一个决定，而做这个决定得先知道哪个 tag 最新——本该命令替你查，不是你查完再手打回来。从 npm 装、没写版本号的，`pi update --extensions` 本来就会升，`upgrade` 升完也保持不钉版本；钉了精确版本的，升完仍然钉着，钉到新版本上。
 
-后台的 pi-loops 会自己换到新版本：`pi-loops upgrade` 装完就换，并告诉你换好了；`pi update --extensions` 之后大约一分钟换。两种情况下，有任务或页面对话正在跑时都会等它们结束，最多等 30 分钟；到时还在跑的会被打断，在新版本上重新跑。已经开着的 pi 还在用它启动时加载的 pi-loops，重启它就会加载新版本。升级到第一个有这个功能的版本时，还需要重启一次（重启 pi，或者运行 `pi-loops restart`）。启动器不用重装：pi 放包的路径不随版本变——`~/.pi/agent/npm/node_modules/<包名>` 或 `~/.pi/agent/git/<host>/<owner>/<repo>`。
+从 npm 装的，后台的 pi-loops 会自己换到新版本：`pi-loops upgrade` 装完就换，并告诉你换好了；`pi update --extensions` 之后大约一分钟换。两种情况下，有任务或页面对话正在跑时都会等它们结束，最多等 30 分钟；到时还在跑的会被打断：loop 的运行和普通任务的那一轮会在新版本上重新跑，规则检查不再重跑。已经开着的 pi 还在用它启动时加载的 pi-loops，重启它就会加载新版本。从 git 装的，`pi-loops upgrade` 之后要运行 `pi-loops restart`。升级到第一个有这个功能的版本时，还需要重启一次（重启 pi，或者运行 `pi-loops restart`），这次重启不等任务：它们会像上面说的那样被打断，只有网页里正在进行的对话最多等 2 分钟。启动器不用重装：pi 放包的路径不随版本变——`~/.pi/agent/npm/node_modules/<包名>` 或 `~/.pi/agent/git/<host>/<owner>/<repo>`。
 
 从 0.24.2 或更早的版本升级后，只有这台机器上还有更旧的 pi-loops 在运行时（pi-loops 0.22，或者后台更旧的 pi-loops），pi-loops 才会暂停：任何 loop、普通任务和规则检查都不运行，暂停提示会给出它的 pid。关掉那个 pi，暂停会在大约一分钟内自己结束；运行 `pi-loops resume`（或者在 pi 里 `/pi-loops resume`，或者点页面上的 **Resume pi-loops**）可以马上结束。它看不到你没有重启的 0.24.2 终端，这些请你自己关掉或重启。
 
