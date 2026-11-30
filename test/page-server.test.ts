@@ -1924,10 +1924,13 @@ test("[6.4] a yes from the page to a conversation's question says it runs there 
 		const call = { tool: "bash", tool_call_id: "c1", command: "git push --force origin fix/login", input_sha256: "a".repeat(64), reason: "git push --force on main/master" };
 		const question = (n: number) => finding({ id: `inb-${hex(n)}`, job_id: "cron-9", lane: "conv-1", kind: "checkpoint", text: "Run it?", ask: { kind: "call", id: `ask-${String(n).repeat(32)}`, lane: "conv-1", session_id: "conv-1", title: "nightly asks to run a command", call, created_at: stamp() } });
 		writeInbox(page.loops, [question(1), question(2)]);
-		const closed = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
-		assert.notEqual(closed.body.line, "Approved. It runs in this conversation after the current turn.", "no window holds the conversation");
 		const file = path.join(dir, "conv-1.jsonl");
 		fs.writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: "conv-1", timestamp: stamp(), cwd: "/p" })}\n`);
+		// The conversation is there and nobody holds it: a lease with no holder names its file.
+		fs.mkdirSync(path.join(page.loops, "leases"), { recursive: true });
+		fs.writeFileSync(path.join(page.loops, "leases", "conv-1.json"), JSON.stringify({ v: 1, sessionId: "conv-1", sessionFile: file, cwd: "/p", epoch: 1, holder: null, updatedAt: "now" }));
+		const closed = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
+		assert.equal(closed.body.line, "Waiting to run", "no window holds the conversation: it waits");
 		liveLease(page.loops, "conv-1", file, "/p");
 		const open = await page.post("inbox/claim", { id: `inb-${hex(2)}` });
 		assert.equal(open.body.line, "Approved. It runs in this conversation after the current turn.", "a live terminal holds it: the yes runs there");
@@ -2739,6 +2742,20 @@ test("[upgrade-hold] the page's state says the upgrade's pause with the pids it 
 		fs.rmSync(path.join(page.loops, "presence"), { recursive: true });
 		assert.deepEqual(await page.post("resume", {}), { status: 200, body: { ok: true, held: true } });
 		assert.equal((await page.get("c/s1/state")).body.automation?.upgradeHold, undefined);
+	} finally {
+		await page.stop();
+	}
+});
+
+test("the page served carries the device key the server's own scripts use, and no placeholder is left", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-served-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
+		const { status, html } = await firstVisit(page, "s1");
+		assert.equal(status, 200, html.slice(0, 200));
+		assert.ok(html.includes(`const DEVICE_KEY = ${JSON.stringify(DEVICE_STORAGE_KEY)};`), "the key page-devices.ts names");
+		assert.deepEqual(html.match(/__(TOKEN|DEVICE_SECRET|DEVICE_KEY|VERSION|SESSION)__/g), null, "every placeholder filled");
 	} finally {
 		await page.stop();
 	}

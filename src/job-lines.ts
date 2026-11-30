@@ -17,7 +17,7 @@ import { plural } from "./plural.ts";
 import { plainLine, previewRedacted } from "./redact.ts";
 import type { ClaimedRow, Row } from "./requests.ts";
 import { type JobClock, dayTime } from "./clock.ts";
-import { type ListedJob, listedJob, runHistory } from "./job-status.ts";
+import { type ListedJob, listedJob, runHistory, earliestNextRun } from "./job-status.ts";
 import { loopLane } from "./lane.ts";
 import { formatLocal, formatSchedule, nextRunAt, stamp } from "./schedule.ts";
 import { failurePause } from "./backoff.ts";
@@ -244,13 +244,14 @@ export function wakeFields(job: ListedJob, now: number): string[] {
 /**
  * What a window says of this project's automation when it starts: that its loops and rules are
  * paused and why (a warning), or how many are active, when the next one runs and which are failing;
- * nothing when there is none of either. `pausedLoops` counts the enabled loops, `active` the jobs that
- * run here.
+ * nothing when there is none of either. `pausedLoops` counts the enabled loops, `active` lists the jobs
+ * that run here, whose earliest next run (`earliestNextRun`: a loop's quiet counts) is said.
  */
-export function startLine(f: { pausedLoops: number; active: number; rules: number; paused?: string; next?: number; failing?: string }): { text: string; level: "info" | "warning" } | undefined {
+export function startLine(f: { pausedLoops: number; active: readonly ListedJob[]; rules: number; paused?: string; failing?: string }, now: number): { text: string; level: "info" | "warning" } | undefined {
 	if (f.paused && (f.pausedLoops || f.rules)) return { level: "warning", text: `[cron] ${plural(f.pausedLoops, "loop")} and ${plural(f.rules, "rule")} here are paused: ${f.paused}` };
-	if (!f.active && !f.rules) return undefined;
-	return { level: "info", text: `[cron] ${plural(f.active, "loop")} and ${plural(f.rules, "rule")} active here${f.next ? ` · next ${formatLocal(f.next)}` : ""}${f.failing ? ` · ${f.failing} — /cron runs` : ""}` };
+	if (!f.active.length && !f.rules) return undefined;
+	const next = earliestNextRun(f.active, now);
+	return { level: "info", text: `[cron] ${plural(f.active.length, "loop")} and ${plural(f.rules, "rule")} active here${next ? ` · next ${formatLocal(next)}` : ""}${f.failing ? ` · ${f.failing} — /cron runs` : ""}` };
 }
 
 /** What a closing window names when it says what happens to the automation: the loops and rules, and this conversation's plain jobs. */

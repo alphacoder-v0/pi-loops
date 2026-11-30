@@ -496,3 +496,8 @@ test("[agent-files-stamp] the background's own model runtime is rebuilt when mod
 	fs.writeFileSync(path.join(dir, "models.json"), '{"providers":{}}');
 	assert.notEqual(agentFilesStamp(dir), withAuth, "a model added to models.json is picked up");
 });
+
+test("[agent-files-stamp] the runner's own runtime is keyed by that stamp (createInProcessRunner has no harness for it: its source is pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "sdk-runner.ts"), "utf8");
+	assert.match(source, /const stamp = agentFilesStamp\(deps\.agentDir\);\n\t\tif \(own\?\.stamp !== stamp\) \{/);
+});

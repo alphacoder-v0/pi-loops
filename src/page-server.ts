@@ -2408,13 +2408,9 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		});
 		const id = sessionId;
 		// PI_LOOPS_PAGE_DEV=1: the page as it is on disk now, so an edit shows on the next reload.
-		res.end(
-			(process.env.PI_LOOPS_PAGE_DEV === "1" ? readPage() : PAGE).replace("__TOKEN__", () => (first ? TOKEN : ""))
-				.replace("__DEVICE_SECRET__", () => secret ?? "")
-				.replace("__DEVICE_KEY__", () => DEVICE_STORAGE_KEY)
-				.replace("__VERSION__", () => VERSION)
-				.replace("__SESSION__", () => id),
-		);
+		// One pass: a value put in (a person's own token may hold `__`) is never read as another placeholder.
+		const filled: Record<string, string> = { TOKEN: first ? TOKEN : "", DEVICE_SECRET: secret ?? "", DEVICE_KEY: DEVICE_STORAGE_KEY, VERSION, SESSION: id };
+		res.end((process.env.PI_LOOPS_PAGE_DEV === "1" ? readPage() : PAGE).replace(/__(TOKEN|DEVICE_SECRET|DEVICE_KEY|VERSION|SESSION)__/g, (_, name: string) => filled[name]));
 	}
 
 	const server = http.createServer(

@@ -5408,7 +5408,7 @@ test("/sessions lists each session with the page's own time words and its first 
 	await settled();
 	const text = textOf(doc.getElementById("feed"));
 	assert.match(text, /abcdef0123456789  (?!\d{4}-\d\d-\d\dT)\S[^[]*  \[this one\]  /, `the page's time words, not pi's UTC stamp: ${text}`);
-	assert.ok(text.includes(`${"😀".repeat(80)}…`), "cut at 80 characters, never half an emoji");
+	assert.ok(text.includes(`  ${"😀".repeat(80)}…`), "cut at 80 characters, never half an emoji");
 	assert.ok(!text.includes(startedAt.slice(0, 16)), "the stored stamp is not shown");
 	g.fetch = realFetch;
 	dom.dispose();
