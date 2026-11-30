@@ -15,6 +15,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- **The browser page's conversation list counts what needs you from the inbox itself.** It kept its own
+  reader of `inbox.jsonl`, which counted a line the inbox does not read (one with a malformed id), so a
+  conversation could show a flag with no card behind it.
 - **When pi-loops stops, the extensions that loops and checks loaded get their `session_shutdown`.**
   Only a held turn's did: one cache now holds both kinds of loaded set, and the stop releases all.
 - **The browser page masks every secret the terminal masks.** It kept a shorter list of its own, so

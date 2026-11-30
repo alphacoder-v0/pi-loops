@@ -15,7 +15,7 @@ import type { AddressInfo } from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ConversationIndex, holderOf, NeedsYouCounts, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
+import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
 import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint } from "./engine.ts";
 import { readHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
@@ -1369,7 +1369,14 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	const signed = (child: PageChild) => createdBy(child, VERSION);
 	/** pi's session files, read for the list and for a conversation no lease names. Nothing is read until asked. */
 	const index = new ConversationIndex(opts.sessionsRoot, undefined, () => leases.list().flatMap((l) => (l.sessionFile ? [l.sessionFile] : [])));
-	const needsYou = new NeedsYouCounts(path.join(LOOPS_DIR, "inbox.jsonl"), { jobs: path.join(LOOPS_DIR, "jobs.json"), rules: path.join(LOOPS_DIR, "triggers.json") });
+	/** What asks each conversation's person, as the panel counts it: the inbox's open decisions by the session that made their loop, and the watches proposed in it. */
+	function needsYouBySession(jobs: readonly LoopJob[]): Map<string, number> {
+		const out = new Map<string, number>();
+		const add = (session: unknown) => { if (typeof session === "string" && session) out.set(session, (out.get(session) ?? 0) + 1); };
+		for (const e of signalSources().inbox) if (e.status === "new" && e.kind === "checkpoint" && e.text !== "") add(e.session_id);
+		for (const p of [...jobs, ...rulesHere()]) add(p.proposed?.session);
+		return out;
+	}
 
 	/**
 	 * `GET /conversations`: one project's conversations and the projects to switch to. `cwd` is only
@@ -1402,7 +1409,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			lease: (id) => byId.get(id),
 			alive: aliveOnce,
 			open: (id) => pool.has(id),
-			needsYou: () => needsYou.get(),
+			needsYou: () => needsYouBySession(jobs),
 			queued: (id) => {
 				if (!waiting.has(id)) return 0;
 				try {
