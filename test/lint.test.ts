@@ -60,9 +60,20 @@ const CLEAN = `export async function fine(): Promise<number> {
 }
 `;
 
-const ORPHAN = `/** first */
+const ORPHAN = `/** the file's header */
+
+/** first */
 /** second */
 export function bad(): void {}
+/** apart */
+
+/** after a blank line */
+export function badApart(): void {}
+export class Holder {
+	/** a member's first */
+	/** a member's second */
+	member(): void {}
+}
 /** correct */
 export function good(): void {}
 // section
@@ -78,7 +89,13 @@ try { JSON.parse("x"); } catch {}
 try { JSON.parse("x"); } catch { /* a bad line is skipped on purpose */ }
 `;
 
-const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "web/page.js": PAGE };
+const UTC = `export const shown = new Date(0).toISOString();
+// the file name cannot hold an offset
+export const named = new Date(0).toISOString().replace(/[:.]/g, "-");
+export const header = new Date(0).toISOString(); // pi's own session header format
+`;
+
+const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "utc.ts": UTC, "web/page.js": PAGE };
 let output = "";
 
 function findings(file: string): string[] {
@@ -107,10 +124,9 @@ test("an empty catch needs a reason, and a commented one is left alone", () => {
 	assert.match(found[0], /^src\/catch\.ts:4:\d+\s+silent-catch/);
 });
 
-test("a doc comment followed by another is orphaned", () => {
-	const found = findings("orphan.ts");
-	assert.equal(found.length, 1, output);
-	assert.match(found[0], /^src\/orphan\.ts:1:\d+\s+orphan-doc/);
+test("a doc comment followed by another is orphaned, a blank line between or not, and a member's too; a file's header is not", () => {
+	const found = findings("orphan.ts").map((l) => /^src\/orphan\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
+	assert.deepEqual(found, ["3 orphan-doc", "6 orphan-doc", "11 orphan-doc"]);
 });
 
 // The exit code of a clean run is `npm run lint` on this repository, which CI runs.
@@ -122,4 +138,9 @@ test("a clean file passes", () => {
 // releases. A rejection there does not end pi, so floating-promise is not asked of it.
 test("in the page script, a name never declared and an empty catch are found; a floating promise is not", () => {
 	assert.deepEqual(findings("web/page.js").map((l) => /^src\/web\/page\.js:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`), ["3 undefined-name", "5 silent-catch"], output);
+});
+
+test("a UTC time for a person is found; a file name's or pi's own format, said there, is not", () => {
+	const found = findings("utc.ts").map((l) => /^src\/utc\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
+	assert.deepEqual(found, ["1 utc-stamp"]);
 });

@@ -1341,9 +1341,6 @@ export interface DrainResult {
 
 const stripPrefix = (text: string) => text.replace(/^\[Trigger [^\]]+\]\s*/, "");
 
-// The dead letter: the finding first, then the audit line, then the removal. A crash after the
-// finding writes it again on the next drain and loses nothing; the reverse order lost the row.
-
 /** A prompt that never reached its conversation, as its inbox finding reads: why first, then the prompt. */
 export function deadLetterText(why: string, prompt: string): string {
 	return `could not be delivered (${why}): ${prompt}`;
@@ -1356,6 +1353,10 @@ export function deadLetterParts(entry: { text: string; undelivered?: true }, tex
 	return m ? { why: m[1], prompt: m[2] } : undefined;
 }
 
+/**
+ * The dead letter: the finding first, then the audit line, then the removal. A crash after the
+ * finding writes it again on the next drain and loses nothing; the reverse order lost the row.
+ */
 async function deadLetter(store: RequestStore, sinks: EngineSinks, row: Row, why: string): Promise<void> {
 	// A finding names the conversation it is for; a lane of another kind is no conversation.
 	const session = parseLane(row.lane)?.kind === "conversation" ? { session_id: row.lane } : {};

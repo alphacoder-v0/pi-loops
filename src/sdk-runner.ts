@@ -403,11 +403,6 @@ export interface RunTools {
 }
 
 /**
- * The tool allowlist for one run. A job's own `--tools` is an allowlist over what the parent has
- * (never a way to gain a tool the session gave up); with no `--tools` the run inherits the
- * parent's active set. Custom tools (this run's MCP servers and the automation tools) are always
- * added, because pi's allowlist filters those too and they are the sub-agent's whole point.
- *
  * The tools of a run. A request with a guard seat has the tools of its cap and nothing of its own:
  * a list is the allowlist or the built-ins the session is made with (when both are lists, a built-in
  * the built-ins leave out is taken out of the allowlist); `within` cuts what the session gives, after
@@ -471,6 +466,12 @@ export function withOwnTools(run: RunTools, names: readonly string[]): RunTools 
 	return { ...run, ...(run.tools ? { tools: [...new Set([...run.tools, ...names])] } : {}), keep: (active) => [...new Set([...run.keep(active), ...active.filter((t) => names.includes(t))])] };
 }
 
+/**
+ * The tool allowlist for one run. A job's own `--tools` is an allowlist over what the parent has
+ * (never a way to gain a tool the session gave up); with no `--tools` the run inherits the
+ * parent's active set. Custom tools (this run's MCP servers and the automation tools) are always
+ * added, because pi's allowlist filters those too and they are the sub-agent's whole point.
+ */
 export function subSessionTools(req: Pick<SubagentRequest, "tools">, parentTools: string[] | undefined, customTools: Array<{ name: string }>): string[] | undefined {
 	const custom = customTools.map((t) => t.name);
 	if (req.tools) return [...new Set(req.tools.filter((t) => !parentTools || parentTools.includes(t) || custom.includes(t)))];

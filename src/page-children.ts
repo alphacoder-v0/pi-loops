@@ -625,19 +625,17 @@ export class PageChild {
 
 	/* ------------------------------------------------------------------ starting over */
 
-	/**
-	 * Starting a session and going back to one, without leaving the page.
-	 *
-	 * Both are `switch_session`, which pi answers by replacing the session inside the process it
-	 * already has: same model, same MCP connections, same extensions — pi rebuilds them against the
-	 * new session and pi-loops has handled that path since it was written (`session_shutdown` with a
-	 * reason that is not "quit", then `session_start`, which is how `/new` and `/resume` behave in the
-	 * terminal). The clock is not handed to the headless host and no scheduled run is lost: one that
-	 * the swap aborts gives its slot back and re-fires on the next tick.
-	 *
-	 * A path that does not exist yet is how a *new* session is asked for. Nothing is written until the
-	 * first message, so the new-session button costs an empty file only if you use it.
-	 */
+	// Starting a session and going back to one, without leaving the page.
+	//
+	// Both are `switch_session`, which pi answers by replacing the session inside the process it
+	// already has: same model, same MCP connections, same extensions — pi rebuilds them against the
+	// new session and pi-loops has handled that path since it was written (`session_shutdown` with a
+	// reason that is not "quit", then `session_start`, which is how `/new` and `/resume` behave in the
+	// terminal). The clock is not handed to the headless host and no scheduled run is lost: one that
+	// the swap aborts gives its slot back and re-fires on the next tick.
+	//
+	// A path that does not exist yet is how a *new* session is asked for. Nothing is written until the
+	// first message, so the new-session button costs an empty file only if you use it.
 
 	/** The directory pi keeps this project's sessions in: where the current one is, and nowhere else. */
 	sessionsDir() {
