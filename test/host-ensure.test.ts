@@ -328,3 +328,14 @@ test("[host-state] what a window says of the background after each answer of ens
 	for (const over of [{ envOff: true }, { stopped: true }, { spawns: starting }]) assert.equal(nextHostState(was, { action: none(over) }, err), was, `${JSON.stringify(over)} says nothing of the background's state`);
 	assert.equal(none({ spawns: starting }).kind === "none" && (none({ spawns: starting }) as { why: string }).why, "starting", "the control: a start in progress");
 });
+
+test("[no-page-coming] after ensureHost, a page is waited for while pi-loops runs, hands over, was started or is being started; anything else is said at once", async () => {
+	const { noPageComing, decideEnsure } = await import("../src/host-control.ts");
+	const none = (over: object) => decideEnsure({ auto: true, stopped: false, envOff: false, now: Date.now(), spawns: { attempts: [] }, myVersion: "0.23.0", automation: { loops: 1, rules: 0, pushServers: 0 }, ...over } as never);
+	assert.equal(noPageComing({ action: none({ host: { version: "0.23.0" } }) }), undefined, "running");
+	assert.equal(noPageComing({ action: none({ host: { version: "0.22.0", followsMine: true } }) }), undefined, "hands over");
+	assert.equal(noPageComing({ action: none({ spawns: { attempts: [{ at: new Date().toISOString(), by: 1 }] } }) }), undefined, "a window is starting it");
+	assert.equal(noPageComing({ action: { kind: "spawn" } }), undefined, "started");
+	assert.equal(noPageComing({ action: none({ envOff: true }) }), "PI_LOOPS_HOST=off");
+	assert.equal(noPageComing({ action: { kind: "spawn" }, error: "no node" }), "no node", "a failed start says why");
+});
