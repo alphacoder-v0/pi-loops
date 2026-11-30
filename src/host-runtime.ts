@@ -33,7 +33,7 @@ import { createCheckTick } from "./check-tick.ts";
 import { SubagentSlots } from "./slots.ts";
 import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord } from "./store.ts";
 import { newId } from "./id.ts";
-import { RUNTIME_RIDERS, type Rider, type Riders, type TickFacts } from "./ticker.ts";
+import { DEFAULT_TICK_MS, RUNTIME_RIDERS, type Rider, type Riders, type TickFacts } from "./ticker.ts";
 import { openStores, type Stores } from "./stores.ts";
 import { createLoopLanes, createCheckLanes, abortRemovedJobs, type CheckLanes, type LoopLanes } from "./background-executor.ts";
 import { gateSources, runClockTick, type TickScope } from "./clock.ts";
@@ -635,7 +635,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		}
 	}
 	let lastDeadSessionScan = 0;
-	let tickerFacts: TickFacts = { startedAt: Date.now(), tickMs: 30_000 };
+	let tickerFacts: TickFacts = { startedAt: Date.now(), tickMs: DEFAULT_TICK_MS };
 	// While the upgrade's pause holds (src/upgrade-hold.ts), the engine holds every row but a person's
 	// and the run list refuses every claim, whoever drains. The two riders that write rows and run a
 	// gate's command first, the clock and the rule checks, do not pass at all: a slot is not decided.

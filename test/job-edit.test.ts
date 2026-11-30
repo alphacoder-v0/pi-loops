@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyJobEdit, editLines, nextRunOf } from "../src/job-edit.ts";
 import { checkJobName } from "../src/tools.ts";
-import { parseSchedule } from "../src/schedule.ts";
+import { formatLocal, parseSchedule } from "../src/schedule.ts";
 import { parseSetArgs } from "../src/args.ts";
 import { fromV2, type V2Job } from "../src/store.ts";
 
@@ -138,6 +138,8 @@ test("[edit-lines] /cron set confirms what the job does now, its next run in wor
 	assert.deepEqual(said.lines, ["  action: look at the PRs", "  schedule: every 10m", "  next run: due now (the next tick will fire it)", "  model: (the running session's current model)", "  thinking: (the running session's current level)", "  timeout: default", "  tools: (this chat's built-in tools)"]);
 	assert.equal(editLines(job, { kind: "disabled" }, { gate: false }).lines[2], "  next run: — (disabled; /cron enable prs)");
 	assert.equal(editLines(job, { kind: "none" }, { gate: false }).lines[2], "  next run: —");
+	const at = Date.parse("2026-01-01T09:30:00.000Z");
+	assert.equal(editLines(job, { kind: "at", at }, { gate: false }).lines[2], `  next run: ${formatLocal(at)}`);
 	assert.deepEqual(editLines(job, { kind: "none" }, { woke: true, gate: true }).lines.slice(-2), ["  wake: removed what the loop set; it runs on its schedule", "  gate: (none: every due slot runs)"]);
 	assert.equal(editLines({ ...(job as object), gate: { kind: "command", command: "gh pr list" } } as never, { kind: "none" }, { woke: false, gate: true }).lines.at(-1), "  gate: `gh pr list` runs first; no model call while it prints what the last run saw");
 });

@@ -384,3 +384,10 @@ test("[clean-at-sink] no /cron line carries a control or format character, which
 	for (const word of ["n a", "p a", "w a", "q a", "f a", "e a", "boom a", "note a"]) assert.ok(text.includes(word), `${word}: ${text}`);
 	for (const line of lines) assert.equal(/[\p{Cc}\p{Cf}]/u.test(line), false, JSON.stringify(line));
 });
+
+test("[tools-words] a job's tools as a sentence says them: its own list, this chat's built-ins, or pi's default", async () => {
+	const { toolsWords } = await import("../src/job-lines.ts");
+	assert.equal(toolsWords({ tools: ["read", "bash"] }), "the tools read, bash");
+	assert.equal(toolsWords({ builtinTools: [] }), "this chat's built-in tools (none)");
+	assert.equal(toolsWords({}), "pi's default tools");
+});

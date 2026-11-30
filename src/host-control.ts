@@ -14,6 +14,7 @@ import { backoffFor } from "./backoff.ts";
 import { hostEnvOff } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
+import { DEFAULT_TICK_MS } from "./ticker.ts";
 import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
@@ -606,7 +607,7 @@ export function decideEviction(input: { failures: number; probeOk: boolean; from
 }
 
 /** A heartbeat younger than three ticks is a host whose loop still turns. */
-export function heartbeatFresh(rec: Pick<HostServiceRecord, "tickAt">, now: number, tickMs = 30_000): boolean {
+export function heartbeatFresh(rec: Pick<HostServiceRecord, "tickAt">, now: number, tickMs = DEFAULT_TICK_MS): boolean {
 	return !!rec.tickAt && now - Date.parse(rec.tickAt) < 3 * tickMs;
 }
 
