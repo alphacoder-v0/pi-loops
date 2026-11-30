@@ -948,7 +948,7 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 	try {
 		liveLease(page.loops, "a", held, api);
 		fs.mkdirSync(path.join(page.loops, "requests"), { recursive: true });
-		fs.writeFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: "i1", status: "new", kind: "checkpoint", session_id: "b", text: "close #412?" })}\n`);
+		fs.writeFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: `inb-${"1".repeat(32)}`, status: "new", kind: "checkpoint", session_id: "b", text: "close #412?" })}\n`);
 		assert.equal((await fetch(`${page.url}conversations?cwd=${encodeURIComponent(api)}`)).status, 401, "no token");
 		assert.equal((await fetch(`${page.url}conversations`, { headers: { "x-pi-web-token": "b".repeat(32) } })).status, 403, "a wrong one");
 		assert.equal((await fetch(`${page.url}conversations`, { headers: { "x-pi-web-token": TEST_TOKEN, "sec-fetch-site": "cross-site" } })).status, 403, "another site's request");
@@ -960,6 +960,17 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 		assert.deepEqual(got.body.rows.map((r: any) => [r.sessionId, r.title, r.holder, r.needsYou]), [["a", "release notes", "terminal", 0], ["b", "fix the cache", "none", 1]]);
 		assert.equal(got.body.more, 0);
 		assert.deepEqual(got.body.projects.map((p: any) => p.cwd), [api, web]);
+		await addProposals(page.loops, "a", api);
+		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: "i2", status: "new", kind: "checkpoint", session_id: "b", text: "no card" })}\n`);
+		const line = (fields: object) => fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ status: "new", kind: "checkpoint", session_id: "b", text: "t", ...fields })}\n`);
+		line({ id: `inb-${"2".repeat(32)}`, status: "dismissed", text: "decided" });
+		line({ id: `inb-${"3".repeat(32)}`, kind: "news", text: "news is not a decision" });
+		line({ id: `inb-${"4".repeat(32)}`, text: "" });
+		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [2, 1], "a job and a rule proposed in a; a line the inbox does not read, a decided one, news and an empty one count nothing");
+		// An entry an older version wrote names its session `sessionId`: the inbox reads it, and so does the count.
+		const { session_id: _, ...older } = { id: `inb-${"5".repeat(32)}`, status: "new", kind: "checkpoint", session_id: "", text: "from an older version", sessionId: "a" };
+		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify(older)}\n`);
+		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [3, 1], "the older field counts for its conversation");
 
 		assert.equal((await page.get("conversations")).body.cwd, api, "without a cwd: the newest project");
 		assert.equal((await page.get("conversations?session=c")).body.cwd, web, "or the project of the conversation the page shows");
