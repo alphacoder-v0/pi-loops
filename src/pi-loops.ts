@@ -50,14 +50,14 @@ import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
-import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
+import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, quitLine, quitWhat, startLine, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
-import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
+import { budgetState, costLines, costWindow, earliestNextRun, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
 import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
@@ -3400,18 +3400,16 @@ export default function piLoops(pi: ExtensionAPI) {
 				sayInfo(leftLine);
 				leftLine = undefined;
 			}
-			const pausedLoops = stores.jobs.load().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful).length;
-			const pauseReason = hostPauseReason();
-			if (ctx.hasUI && pauseReason && (pausedLoops || myRules.length)) {
-				afterHistory(ctx, () => ctx.ui.notify(`[cron] ${plural(pausedLoops, "loop")} and ${plural(myRules.length, "rule")} here are paused: ${pauseReason}`, "warning"));
-			} else if (ctx.hasUI && (myJobs.length || myRules.length)) {
-				const next = myJobs
-					.map((j) => computeNext({ schedule: j.schedule, createdAt: Date.parse(j.createdAt), fired: j.status.fired ? Date.parse(j.status.fired) : undefined }, Date.now()))
-					.filter((n): n is number => n !== undefined)
-					.sort((a, b) => a - b)[0];
-				const active = `[cron] ${plural(myJobs.length, "loop")} and ${plural(myRules.length, "rule")} active here${next ? ` · next ${formatLocal(next)}` : ""}${failing ? ` · ${failing} — /cron runs` : ""}`;
-				sayInfo(active);
-			}
+			const started = startLine({
+				pausedLoops: stores.jobs.load().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful).length,
+				active: myJobs.length,
+				rules: myRules.length,
+				paused: hostPauseReason(),
+				next: earliestNextRun(myJobs, Date.now()),
+				failing,
+			});
+			if (ctx.hasUI && started?.level === "warning") afterHistory(ctx, () => ctx.ui.notify(started.text, "warning"));
+			else if (ctx.hasUI && started) sayInfo(started.text);
 		} finally {
 			flushStartLines(ctx);
 		}
@@ -3610,14 +3608,14 @@ export default function piLoops(pi: ExtensionAPI) {
 				const file = ctx.sessionManager.getSessionFile();
 				mine = file && fs.existsSync(file) ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === session.sessionId).length : 0;
 				const work = automationCounts();
-				const what = [work.loops || work.rules ? `${plural(work.loops, "loop")} and ${plural(work.rules, "rule")}` : "", mine ? `${plural(mine, "plain job")} of this conversation (each run a model turn)` : ""].filter(Boolean).join(", and ");
+				const what = quitWhat(work, mine);
 				if (what && ctx.hasUI && ctx.mode === "tui") {
 					process.once("exit", () => {
 						const live = liveHostRecord();
 						const pause = hostPauseReason();
 						// `[host] auto = false`: with no other window open, pi-loops leaves with this one (0.22.8).
 						const lastWindow = !config.hostAuto && readUiPrefs(dir).host !== "started" && ![...openWindowPids(binding.store)].some((pid) => pid !== process.pid);
-						const line = lastWindow ? `${what} stop with this window ([host] auto = false); they run again once a pi window is open` : live ? `${what} keep running in the background; pi-loops stop ends them` : startedOnQuit ? `${what} keep running once pi-loops has started in the background; pi-loops stop ends them` : pause ? `${what} are paused: ${pause}` : `${what} run in the background once pi-loops is running: pi-loops start`;
+						const line = quitLine(what, { lastWindow, live: !!live, startedOnQuit, pause });
 						process.stderr.write(`[pi-loops] ${line}\n`);
 					});
 				}

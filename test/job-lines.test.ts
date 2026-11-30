@@ -400,3 +400,32 @@ test("[badge-line] a window's status line: inbox, failing, running, queued, MCP 
 	assert.equal(badgeLine({ ...none, unanswering: "pi-loops is not answering" }), "pi-loops is not answering", "no pause: the background that does not answer");
 	assert.equal(badgeLine({ ...none, newCount: 2 }), "Inbox: 2 new");
 });
+
+test("[start-line] a window's first word on this project's automation: paused and why, or what is active and what runs next", async () => {
+	const { startLine } = await import("../src/job-lines.ts");
+	const { formatLocal } = await import("../src/schedule.ts");
+	assert.deepEqual(startLine({ pausedLoops: 2, active: 2, rules: 1, paused: "pi-loops is stopped — /pi-loops start" }), { level: "warning", text: "[cron] 2 loops and 1 rule here are paused: pi-loops is stopped — /pi-loops start" });
+	assert.equal(startLine({ pausedLoops: 0, active: 0, rules: 0, paused: "x" }), undefined, "a pause with nothing here is not said");
+	assert.equal(startLine({ pausedLoops: 0, active: 0, rules: 0 }), undefined);
+	const next = Date.parse("2026-03-04T12:59:00.000Z");
+	assert.deepEqual(startLine({ pausedLoops: 1, active: 1, rules: 0, next, failing: "1 loop failing (prs ×3)" }), { level: "info", text: `[cron] 1 loop and 0 rules active here · next ${formatLocal(next)} · 1 loop failing (prs ×3) — /cron runs` });
+});
+
+test("[quit-line] a closing window says what happens to the automation it leaves", async () => {
+	const { quitLine, quitWhat } = await import("../src/job-lines.ts");
+	assert.equal(quitWhat({ loops: 2, rules: 0 }, 1), "2 loops and 0 rules, and 1 plain job of this conversation (each run a model turn)");
+	assert.equal(quitWhat({ loops: 0, rules: 0 }, 2), "2 plain jobs of this conversation (each run a model turn)");
+	const what = "1 loop and 1 rule";
+	assert.equal(quitLine(what, { lastWindow: true, live: true, startedOnQuit: true, pause: "p" }), "1 loop and 1 rule stop with this window ([host] auto = false); they run again once a pi window is open");
+	assert.equal(quitLine(what, { lastWindow: false, live: true, startedOnQuit: true, pause: "p" }), "1 loop and 1 rule keep running in the background; pi-loops stop ends them");
+	assert.equal(quitLine(what, { lastWindow: false, live: false, startedOnQuit: true, pause: "p" }), "1 loop and 1 rule keep running once pi-loops has started in the background; pi-loops stop ends them");
+	assert.equal(quitLine(what, { lastWindow: false, live: false, startedOnQuit: false, pause: "p" }), "1 loop and 1 rule are paused: p");
+	assert.equal(quitLine(what, { lastWindow: false, live: false, startedOnQuit: false }), "1 loop and 1 rule run in the background once pi-loops is running: pi-loops start");
+});
+
+test("[start-line] the next run said at the start counts a loop's quiet, as /cron does", async () => {
+	const { earliestNextRun, listedJob } = await import("../src/job-status.ts");
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const job = { id: "cron-a", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T11:59:00.000Z" } as never;
+	assert.equal(earliestNextRun([listedJob(job, { runs: 0, quietUntil: "2026-03-05T12:00:00.000Z" } as never, [], undefined)], now), Date.parse("2026-03-05T12:09:00.000Z"));
+});
