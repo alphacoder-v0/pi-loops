@@ -242,75 +242,34 @@ function quotesAreText(joined: string, blanked: string): boolean {
  * Blank every quoted string (`'…'`, `"…"`, `$'…'`) that holds whitespace, so a message that
  * mentions pi-loops (`git commit -m "pi-loops: stop retrying"`) is not read as the command. A quoted
  * single word stays, since the shell joins `"st"op` back into the verb. A double-quoted string that
- * substitutes a command (`$(…)` or a backtick) stays, since the shell runs it. A blanked phrase becomes `BLANKED`, so a sub-command can tell it held one. A
- * backslash outside quotes escapes the next character. An unterminated quote leaves the rest as
- * written. A quoted string across lines stays as written. Only a command of one line is read this way
+ * substitutes a command (`$(…)` or a backtick) stays, since the shell runs it. A blanked phrase becomes `BLANKED`, so a sub-command can tell it held one. Quotes
+ * are read by `readQuotes`. A quoted string across lines stays as written. Only a command of one line is read this way
  * (`flatCommand`). One pass.
  */
 function blankQuotedPhrases(s: string): string {
+	return readQuotes(s, (head, q, body) => (/\s/.test(body) && !/[\n\r]/.test(body) && !(q === '"' && /`|\$\(/.test(body)) ? BLANKED : head + body + q)).out;
+}
+
+/**
+ * The one reading of quotes every rule here shares: a backslash outside quotes escapes the next
+ * character, `$$` opens nothing, `'…'` has no escapes, `"…"` and `$'…'` take a backslash escape.
+ * `quoted` gives what stands for each closed quote, from its opening (`head`, the `$` of `$'` with it)
+ * to its closing `q`. An unterminated quote leaves the rest as written, and `open` says so. One pass.
+ */
+function readQuotes(s: string, quoted: (head: string, q: string, body: string) => string): { out: string; open: boolean } {
 	let out = "";
 	let i = 0;
 	while (i < s.length) {
 		const c = s[i];
-		if (c === "\\") {
+		const ansi = c === "$" && s[i + 1] === "'";
+		// `$$` is the process id: in `$$'…'` the quote is a plain one, which a backslash does not escape.
+		if (c === "\\" || (c === "$" && s[i + 1] === "$")) {
 			out += s.slice(i, i + 2);
 			i += 2;
 			continue;
 		}
-		// `$$` is the process id: in `$$'…'` the quote is a plain one, which a backslash does not escape.
-		if (c === "$" && s[i + 1] === "$") {
-			out += "$$";
-			i += 2;
-			continue;
-		}
-		const ansi = c === "$" && s[i + 1] === "'";
 		if (c !== "'" && c !== '"' && !ansi) {
 			out += c;
-			i++;
-			continue;
-		}
-		const open = ansi ? i + 1 : i;
-		const q = s[open];
-		let j = open + 1;
-		if (q === "'" && !ansi) j = s.indexOf("'", j);
-		else {
-			while (j < s.length && s[j] !== q) j += s[j] === "\\" ? 2 : 1;
-			if (j >= s.length) j = -1;
-		}
-		if (j === -1) return out + s.slice(i);
-		const body = s.slice(open + 1, j);
-		const substitutes = q === '"' && /`|\$\(/.test(body);
-		out += /\s/.test(body) && !/[\n\r]/.test(body) && !substitutes ? BLANKED : s.slice(i, j + 1);
-		i = j + 1;
-	}
-	return out;
-}
-
-/**
- * Whether a command of one line ends inside a quote (#231): bash cannot read it either, and the rules
- * would read the rest as a quoted phrase. Or it holds a `$'…'` with a backslash, which bash and sh read
- * differently. It scans as `blankQuotedPhrases` does: a backslash outside
- * quotes escapes the next character, `'…'` has no escapes, `"…"` and `$'…'` take a backslash escape,
- * and `$$` opens nothing. A command over several lines is read as written (`severalLines`), so it has
- * nothing to hide here. One pass.
- */
-function quoteLeftOpen(s: string): boolean {
-	if (severalLines(s)) return false;
-	// A `$'…'` that holds a backslash: bash reads an escape there, sh (dash, pi's fallback) does not.
-	if (/(?<!\$)\$'[^'\\]*\\/.test(s)) return true;
-	let i = 0;
-	while (i < s.length) {
-		const c = s[i];
-		if (c === "\\") {
-			i += 2;
-			continue;
-		}
-		if (c === "$" && s[i + 1] === "$") {
-			i += 2;
-			continue;
-		}
-		const ansi = c === "$" && s[i + 1] === "'";
-		if (c !== "'" && c !== '"' && !ansi) {
 			i++;
 			continue;
 		}
@@ -319,10 +278,24 @@ function quoteLeftOpen(s: string): boolean {
 		const escapes = q === '"' || ansi;
 		let j = open + 1;
 		while (j < s.length && s[j] !== q) j += escapes && s[j] === "\\" ? 2 : 1;
-		if (j >= s.length) return true;
+		if (j >= s.length) return { out: out + s.slice(i), open: true };
+		out += quoted(s.slice(i, open + 1), q, s.slice(open + 1, j));
 		i = j + 1;
 	}
-	return false;
+	return { out, open: false };
+}
+
+/**
+ * Whether a command of one line ends inside a quote (#231): bash cannot read it either, and the rules
+ * would read the rest as a quoted phrase. Or it holds a `$'…'` with a backslash, which bash and sh read
+ * differently. Quotes are read by `readQuotes`. A command over several lines is read as written (`severalLines`), so it has
+ * nothing to hide here. One pass.
+ */
+function quoteLeftOpen(s: string): boolean {
+	if (severalLines(s)) return false;
+	// A `$'…'` that holds a backslash: bash reads an escape there, sh (dash, pi's fallback) does not.
+	if (/(?<!\$)\$'[^'\\]*\\/.test(s)) return true;
+	return readQuotes(s, () => "").open;
 }
 
 /**
@@ -949,44 +922,11 @@ const INERT = "\u0002";
 
 /**
  * `s` with each `~` in quotes, and each `$` in single quotes or `$'…'`, replaced by `INERT`: the shell
- * expands neither. Quotes are read as `blankQuotedPhrases` reads them (`$$` opens nothing, `$'…'` takes a
- * backslash escape), so a path after them is not taken for quoted text. Only a command of one line is
+ * expands neither. Quotes are read by `readQuotes`, so a path after them is not taken for quoted text. Only a command of one line is
  * read this way (`pathText`). One pass.
  */
 function inertQuotes(s: string): string {
-	let out = "";
-	let i = 0;
-	while (i < s.length) {
-		const c = s[i];
-		if (c === "\\") {
-			out += s.slice(i, i + 2);
-			i += 2;
-			continue;
-		}
-		if (c === "$" && s[i + 1] === "$") {
-			out += "$$";
-			i += 2;
-			continue;
-		}
-		const ansi = c === "$" && s[i + 1] === "'";
-		if (c !== "'" && c !== '"' && !ansi) {
-			out += c;
-			i++;
-			continue;
-		}
-		const open = ansi ? i + 1 : i;
-		const q = s[open];
-		let j = open + 1;
-		if (q === "'" && !ansi) j = s.indexOf("'", j);
-		else {
-			while (j < s.length && s[j] !== q) j += s[j] === "\\" ? 2 : 1;
-			if (j >= s.length) j = -1;
-		}
-		if (j === -1) return out + s.slice(i);
-		out += s.slice(i, open + 1) + s.slice(open + 1, j).replace(q === "'" ? /[~$]/g : /~/g, INERT) + q;
-		i = j + 1;
-	}
-	return out;
+	return readQuotes(s, (head, q, body) => head + body.replace(q === "'" ? /[~$]/g : /~/g, INERT) + q).out;
 }
 
 /**
