@@ -313,7 +313,6 @@ test("[gate-person-only] a table: every hostile gate is refused or dropped on ev
 	const { gateShown } = await import("../src/gate.ts");
 	const { openStores } = await import("../src/stores.ts");
 	const { automationTools, createLoopJob } = await import("../src/tools.ts");
-	const { ownerViewOf } = await import("../src/job-owner.ts");
 	const { applyJobEdit } = await import("../src/job-edit.ts");
 	const { parseManifest } = await import("../src/recipe.ts");
 	const { exportSession, importSession } = await import("../src/archive.ts");
@@ -324,7 +323,7 @@ test("[gate-person-only] a table: every hostile gate is refused or dropped on ev
 		const mine = path.join(dir, "mine");
 		fs.mkdirSync(mine);
 		const stores = openStores(dir);
-		const host: any = { stores, rules: stores.rules, pollSecs: () => 600, owner: () => ownerViewOf({ sessionId: "s", cwd: mine }, undefined), session: () => ({ sessionId: "s", cwd: mine, model: "p/m" }), createJob: (input: any, scope: any) => createLoopJob(host, input, scope), cronControlAudit: () => "a", confirmTool: async () => undefined, refreshBadge: () => undefined };
+		const host: any = { stores, rules: stores.rules, pollSecs: () => 600, owner: () => ({ sessionId: "s", holdsOwn: true }), session: () => ({ sessionId: "s", cwd: mine, model: "p/m" }), createJob: (input: any, scope: any) => createLoopJob(host, input, scope), cronControlAudit: () => "a", confirmTool: async () => undefined, refreshBadge: () => undefined };
 		const tools = automationTools({ hop: 0, actor: "tool" }, host);
 		const call = (name: string, args: Record<string, unknown>) => tools.find((t) => t.name === name)!.execute("i", args, undefined, undefined, { hasUI: true } as any);
 		const job = await call("cron_create", { schedule: "every 10m", action: "look", gate: command });

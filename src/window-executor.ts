@@ -27,7 +27,7 @@ import { conversationOrigin, plainOf } from "./answer-lanes.ts";
 import type { AnswerExecutor, AnswerStart, Answers, MeetOutcome } from "./answers.ts";
 import { answerPrompt, canonicalJson, isAnswerRow, limitNames, narrowCap, type ResolvedCap } from "./ask.ts";
 import { heldCap } from "./background-executor.ts";
-import { CEILING, type Executor, type ExecutorView, type Producer, type TurnSent, proofOf, landed, modeOf, queuedTriggeredTurn, requestFingerprint, sameProducer, type Proof, claimAlive , type Gone, answerClaimLive, plainRunId } from "./engine.ts";
+import { type Executor, type ExecutorView, type Producer, type TurnSent, proofOf, landed, modeOf, queuedTriggeredTurn, requestFingerprint, sameProducer, type Proof, claimAlive , type Gone, answerClaimLive, plainRunId } from "./engine.ts";
 import type { JobClock } from "./clock.ts";
 import { AUTOMATION_TOOLS, type GuardDeps, type GuardPolicy, type GuardSeat, type GuardSeed, GuardSeats, guardCall } from "./guard.ts";
 import type { Inbox } from "./inbox.ts";
@@ -353,7 +353,6 @@ export class WindowExecutor implements Executor {
 		this.letGoWhenFree();
 		return {
 			kind: "window",
-			ceiling: CEILING.window,
 			blocked: (row) => (row.wake === "turn" && this.compactingNow() ? "pi is compacting the conversation" : undefined),
 			// An `ans-` claim of this window holds the lane while its run is in this window's list; one whose
 			// closing threw holds nothing, and the answers' drain closes it (F2, F3).
