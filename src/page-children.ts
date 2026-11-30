@@ -16,6 +16,7 @@ import { PERSON_SEND_GRACE_MS } from "./engine.ts";
 import { entriesReadable as fileEntriesReadable } from "./held-read.ts";
 import { DELIVERY_JOB_ID, holderAlive, type ProcessProbe, procStart, type SessionLease, sessionFileName, systemProbe } from "./lease.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { redact } from "./redact.ts";
 import { realpathish } from "./paths.ts";
 import { stamp } from "./schedule.ts";
 import { readSessionHead, shortSessionId } from "./session-head.ts";
@@ -113,50 +114,15 @@ const STDERR_KEEP = 8000;
 /** What actually leaves this process: the tail, which is the part that says why pi stopped. */
 const STDERR_SEND = 4000;
 /**
- * The shapes a credential takes in a line of output.
- *
- * `src/redact.ts` is this project's list; this is the subset that matters for a stderr tail — a
- * provider that refused to authenticate prints the key it was given, and an MCP server started by
- * pi prints the Authorization header it was handed — kept here so what the tests pin about the cut
- * and the mask stays in one file. Anything not matched here is bounded rather than masked, which is
- * why the tail is short.
- */
-const SECRET_SHAPES = [
-	/sk-[A-Za-z0-9_-]{20,}/g,
-	/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g,
-	/\bgh[ousp]_[A-Za-z0-9]{30,}\b/g,
-	/\bgithub_pat_[A-Za-z0-9_]{20,}\b/g,
-	/\bxox[abprs]-[A-Za-z0-9-]{10,}\b/g,
-	/\bAIza[0-9A-Za-z_-]{35}\b/g,
-	/Bearer\s+[A-Za-z0-9._-]{16,}/g,
-	/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-];
-
-/**
- * The last of pi's stderr, capped and redacted, because this is broadcast to every attached browser.
- *
- * It used to go out as it arrived. A provider that refuses to authenticate is one of the commonest
- * reasons pi exits at all, and what it prints is the key it was refused with — so the one event
- * whose whole purpose is to explain a failure was the one event that could carry a credential.
- */
-/**
- * Redact every credential shape a line of output could carry.
- *
- * A job's prompt and last error, and a rule's condition and action, now leave this process in
- * `/state` in full rather than cut short — and full is what makes a prompt with an API key in it,
- * or an error a provider printed, reach every attached browser unless it is masked first. The same
- * patterns that guard the stderr tail have to guard these, which is why this is one function and
- * not two copies of the list.
+ * A field as it may leave this process for every attached browser: masked by `redact`, the list the
+ * terminal and a shared gist use, so the page masks no less than they do. pi's stderr tail goes
+ * through it (a provider that refused to authenticate prints the key it was given), and so do a
+ * job's prompt and last error and a rule's condition and action in `/state`, which go out in full.
+ * A field the store does not have stays absent: `/state` said undefined before and still does.
  */
 export function maskSecrets(text: any) {
-	// A field the store does not have stays absent: /state said undefined before and still does.
 	if (text === undefined || text === null) return text;
-	let out = String(text);
-	for (const re of SECRET_SHAPES) {
-		re.lastIndex = 0;
-		out = out.replace(re, "[REDACTED]");
-	}
-	return out;
+	return redact(String(text));
 }
 
 /* ------------------------------------------------------------------ what the server keeps */
@@ -647,7 +613,8 @@ export class PageChild {
 			messageCount: s.messageCount ?? 0,
 			requests: extra.requests(s.sessionId, !s.isStreaming && !s.isCompacting),
 			queue: this.live.queue,
-			goal: this.live.goal,
+			// The condition and the evaluator's reason are text a person typed or a model wrote, as a prompt is.
+			goal: this.live.goal && { ...this.live.goal, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },
 			lastPoll: this.live.lastPoll,
 			runtime: this.live.runtime,
 			pendingAsks: [...this.live.pendingAsks.values()].map(({ expiresAt, ...ask }) => (expiresAt === undefined ? ask : { ...ask, timeout: Math.max(1, expiresAt - Date.now()) })),
