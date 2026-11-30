@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
-import { procStart } from "./lease.ts";
+import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
 import { formatLocal, stamp } from "./schedule.ts";
@@ -295,15 +295,10 @@ function commandMatches(pid: number, entry: string): boolean {
 }
 
 export function hostServiceAlive(rec: HostServiceRecord): boolean {
-	if (!pidAlive(rec.pid)) return false;
 	// A start time that cannot be read now (a `ps` that failed to start) is unknown, not a different
-	// process: as `holderAlive` takes it, with its fallback. Read as a mismatch, one failed `ps` had a
-	// window remove a healthy host's record and count a crash; trusted alone, a pid reused since a
-	// reboot could be sent SIGKILL. A record written before this boot names some other process.
-	const started = rec.procStart === undefined ? undefined : procStart(rec.pid);
-	if (started !== undefined && started !== rec.procStart) return false;
-	if (started === undefined && Date.parse(rec.startedAt) < Date.now() - os.uptime() * 1000 - 60_000) return false;
-	return commandMatches(rec.pid, rec.entry);
+	// process (`writerAlive`). Read as a mismatch, one failed `ps` had a window remove a healthy host's
+	// record and count a crash; trusted alone, a pid reused since a reboot could be sent SIGKILL.
+	return writerAlive(rec.pid, rec.procStart, rec.startedAt) && commandMatches(rec.pid, rec.entry);
 }
 
 export function claimHostService(dir: string, rec: HostServiceRecord, alive: (r: HostServiceRecord) => boolean = hostServiceAlive): { claimed: true } | { claimed: false; other: HostServiceRecord } {

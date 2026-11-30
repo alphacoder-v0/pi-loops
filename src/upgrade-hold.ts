@@ -23,7 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { psName, readHostService } from "./host-control.ts";
-import { procStart, procStartedAt } from "./lease.ts";
+import { procStart, procStartedAt, systemProbe, writerAlive } from "./lease.ts";
 import { pidAlive, writeFileAtomic } from "./lock.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { stamp } from "./schedule.ts";
@@ -188,12 +188,10 @@ export function olderRunningLine(pids: readonly number[]): string {
 export function olderBackground(dir: string, alive: (pid: number) => boolean = pidAlive, startTime: (pid: number) => string | undefined = procStart): number | undefined {
 	const rec = readHostService(dir);
 	if (!rec || !Number.isInteger(rec.pid) || rec.pid <= 0 || typeof rec.version !== "string") return undefined;
-	if (compareVersions(rec.version, PI_LOOPS_VERSION) >= 0 || !alive(rec.pid)) return undefined;
-	// A recycled pid is not that process: the record's start time must match when it has one. A start
-	// time that cannot be read now is unknown, not another process, as `hostServiceAlive` takes it.
-	const started = rec.procStart === undefined ? undefined : startTime(rec.pid);
-	if (started !== undefined && started !== rec.procStart) return undefined;
-	return rec.pid;
+	if (compareVersions(rec.version, PI_LOOPS_VERSION) >= 0) return undefined;
+	// A recycled pid is not that process: the record's start time must match when it has one, and a
+	// record from before this boot names another process (`writerAlive`, as `hostServiceAlive` asks it).
+	return writerAlive(rec.pid, rec.procStart, rec.startedAt, { ...systemProbe, alive, startTime }) ? rec.pid : undefined;
 }
 
 /**

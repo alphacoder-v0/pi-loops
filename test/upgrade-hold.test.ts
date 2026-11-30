@@ -159,6 +159,9 @@ test("[upgrade-hold] resume refuses while an older pi-loops in the background st
 	// A start time that cannot be read now (a `ps` that failed) is unknown, not another process.
 	service({ procStart: "recorded" });
 	assert.equal(olderBackground(dir, () => true, () => undefined), process.pid, "a start time that cannot be read");
+	service({ procStart: "recorded", startedAt: "2000-01-01T00:00:00.000Z" });
+	assert.equal(olderBackground(dir, () => true, () => undefined), undefined, "a start time that cannot be read, on a record from before this boot: another process");
+	service({ procStart: "recorded" });
 	assert.equal(olderBackground(dir, () => true, () => "recorded"), process.pid);
 	assert.equal(olderBackground(dir, () => true, () => "another"), undefined, "another start time: a recycled pid");
 	service({ procStart: "another start" });
