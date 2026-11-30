@@ -360,7 +360,7 @@ not from pi's exit status. Then it asks pi-loops in the background to restart on
 now, with no wait for the installed files to stop changing and no wait for the backoff of a failed
 try. When loops, plain jobs, rule checks, answers or turns in the browser page are in flight, the
 background answers that it waits for them, 30 minutes at most from the ask, and `upgrade` ends with
-that answer. What still runs after 30 minutes is cut and runs again in the new process.
+that answer. What still runs after 30 minutes is cut: a loop's run or a plain job's turn that is cut runs again in the new process, and a rule check that is cut is not run again.
 Otherwise `upgrade` waits for the result. The new copy has a minute to start; when no result has
 come after 2 seconds, `upgrade` prints `waiting for pi-loops 0.24.6 to start in the background…`.
 The old process then lets a turn in the browser page finish, for up to two minutes, as `pi-loops
@@ -557,7 +557,7 @@ A pi window or a `pi-loops` command that loads the newer copy first leaves the h
 old process when that process follows the same copy: it does not ask it to leave, and runs in
 flight end first, 30 minutes at most, as above. A background that follows no copy or another one, or one from before this
 release, is asked to make way as before: the old one waits only for a turn in the browser page,
-and a run in flight is cut and runs again in the new process. `/pi-loops start` in a newer pi, and
+and a run in flight is cut: a loop's run or a plain job's turn that is cut runs again in the new process, and a rule check that is cut is not run again. `/pi-loops start` in a newer pi, and
 `pi-loops restart`, which stops the old process first, run the new version at once.
 
 It follows only a copy that an installer put there: the directory is under a `node_modules`
