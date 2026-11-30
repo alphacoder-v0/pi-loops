@@ -823,12 +823,6 @@ function hostStatus(): HostStatus {
 	};
 }
 
-/** The control channel's `abort`, and Stop it on the page's waiting page. The status lines show shortened ids, so that is what a watcher types back. */
-function abortRun(runId: string): boolean {
-	const match = host.runs.all().find((r) => r.runId === runId || r.runId.startsWith(runId));
-	return match ? host.runs.stop(match.runId) : false;
-}
-
 /** What src/host-control-channel.ts stopRunFrom needs of this process. */
 const stopHost = {
 	runs: host.runs,
@@ -872,7 +866,6 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
 			sessions: { known: (id) => leases.read(id) ?? undefined },
 			sessionsRoot: path.join(agentDir, "sessions"),
 			heldTurn: (id) => host.heldTurn(id),
-			abortRun,
 			stopRun: stopRunFrom("person", false, stopHost),
 			ruleLook: (id) => ruleLook(host.stores.clock, id, config.triggerPollIntervalSecs),
 			lastPage: () => readUiPrefs(dir).lastPage,
@@ -970,7 +963,6 @@ async function pageOpen(req: Omit<PageOpenRequest, "op">): Promise<PageOpened> {
 const firstBind = bindPageAndSay();
 const channelHandlers: HostChannelHandlers = {
 	status: () => snapshot(),
-	abortRun,
 	stopRun: stopRunFrom("cli", true, stopHost),
 	abortCheck: (traceId) => {
 		const match = host.runs.all().find((r) => r.check && (r.runId === traceId || r.runId.startsWith(traceId)));

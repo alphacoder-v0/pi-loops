@@ -31,7 +31,7 @@ test("a watcher can see what the host is doing and interrupt it, over a private 
 	const aborted: string[] = [];
 	let stopped: string | undefined;
 	const asked: unknown[] = [];
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: (id) => (aborted.push(`run:${id}`), true), abortCheck: (id) => (aborted.push(`check:${id}`), false), stop: (reason) => (stopped = reason), run: async (jobId, requestedBy) => (asked.push(requestedBy), jobId === "cron-ok" ? true : "is no longer in the store") });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: (id) => (aborted.push(`run:${id}`), { stopping: "run" }), abortCheck: (id) => (aborted.push(`check:${id}`), false), stop: (reason) => (stopped = reason), run: async (jobId, requestedBy) => (asked.push(requestedBy), jobId === "cron-ok" ? true : "is no longer in the store") });
 	try {
 		// `listen()` binds a tick after the call returns; a client asking sooner than any real one
 		// would just sees no host.
@@ -76,7 +76,7 @@ test("a stop says why, one without a reason is a plain stop, and only the first 
 	const ask = async (requests: HostRequest[]) => {
 		const dir = tmp("pi-loops-chan-reason-");
 		const stops: string[] = [];
-		const server = serveHostChannel(dir, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: (reason) => void stops.push(reason) });
+		const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ finished: true }), abortCheck: () => false, stop: (reason) => void stops.push(reason) });
 		try {
 			await new Promise((r) => setTimeout(r, 60));
 			const answers = [];
@@ -112,7 +112,7 @@ test("[handover] a process that refuses to leave answers not leaving and is not 
 	const dir = tmp("pi-loops-chan-stays-");
 	const seen: string[] = [];
 	let stays = true;
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: (reason) => void seen.push(`stop:${reason}`), leaves: (reason) => (seen.push(`leaves:${reason}`), !stays) });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ finished: true }), abortCheck: () => false, stop: (reason) => void seen.push(`stop:${reason}`), leaves: (reason) => (seen.push(`leaves:${reason}`), !stays) });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		assert.deepEqual(await askHost(dir, { op: "upgrade" }), { ok: true, note: NOT_LEAVING });
@@ -139,10 +139,10 @@ test("[handover] handover is answered from its handler, and a process without on
 	const withHandler = tmp("pi-loops-chan-handover-");
 	let asked = 0;
 	const answers = ["go", "under way", "none"] as const;
-	const server = serveHostChannel(withHandler, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => undefined, handover: () => answers[asked++] });
+	const server = serveHostChannel(withHandler, { status: snapshot, stopRun: () => ({ finished: true }), abortCheck: () => false, stop: () => undefined, handover: () => answers[asked++] });
 	const without = tmp("pi-loops-chan-handover-");
 	let stopped = 0;
-	const older = serveHostChannel(without, { status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => void stopped++ });
+	const older = serveHostChannel(without, { status: snapshot, stopRun: () => ({ finished: true }), abortCheck: () => false, stop: () => void stopped++ });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "go" });
@@ -176,7 +176,7 @@ test("the page's three ops answer over the socket, and page-open refuses what wo
 	const opened: unknown[] = [];
 	const server = serveHostChannel(dir, {
 		status: snapshot,
-		abortRun: () => false,
+		stopRun: () => ({ finished: true }),
 		abortCheck: () => false,
 		stop: () => undefined,
 		run: async () => true,
@@ -212,7 +212,7 @@ test("the control socket gives page-open 30 s and every other op 10 s", async ()
 	const after = <T>(ms: number, value: T) => new Promise<T>((r) => setTimeout(() => r(value), ms));
 	const handlers = {
 		status: snapshot,
-		abortRun: () => false,
+		stopRun: () => ({ finished: true }),
 		abortCheck: () => false,
 		stop: () => undefined,
 		run: () => after(300, true as const),
@@ -236,7 +236,7 @@ test("a pi-loops waiting on page-open settles when pi-loops drops the connection
 	const dir = tmp("pi-loops-chan-");
 	const server = serveHostChannel(
 		dir,
-		{ status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => undefined, run: async () => true, ring: () => undefined, pageOpen: () => new Promise(() => undefined), pair: () => ({ code: "1", addresses: [] }) },
+		{ status: snapshot, stopRun: () => ({ finished: true }), abortCheck: () => false, stop: () => undefined, run: async () => true, ring: () => undefined, pageOpen: () => new Promise(() => undefined), pair: () => ({ code: "1", addresses: [] }) },
 		undefined,
 		{ "page-open": 300, other: 100 },
 	);
@@ -330,7 +330,7 @@ test("a deeply nested loops directory still gets a control channel", async () =>
 	assert.equal(hostSocketPath(shallow), path.join(shallow, HOST_SOCKET));
 
 	let stopped = false;
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => (stopped = true) });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => (stopped = true) });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		const answer = await askHost(dir, { op: "status" });
@@ -353,7 +353,7 @@ test("the fallback socket lives in a directory this user owns, not loose in /tmp
 	assert.notEqual(path.dirname(chosen), os.tmpdir(), chosen);
 	assert.match(path.basename(path.dirname(chosen)), /^pi-loops-/);
 	// Starting the channel creates that directory closed to everyone else.
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => {} });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {} });
 	try {
 		const mode = fs.lstatSync(path.dirname(chosen)).mode & 0o777;
 		assert.equal(mode & 0o077, 0, `0${mode.toString(8)} is not private`);
@@ -376,7 +376,7 @@ test("a socket someone else left at that path is not treated as the host", async
 		const answer = await askHost(dir, { op: "status" });
 		assert.equal(answer?.ok, true, "a socket owned by this uid does answer");
 		const logs: string[] = [];
-		const server = serveHostChannel(dir, { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => {} }, (m) => logs.push(m));
+		const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {} }, (m) => logs.push(m));
 		server.close();
 		assert.equal(logs.length, 0, "an existing socket of our own is reclaimed, not refused");
 	} finally {
@@ -424,7 +424,7 @@ test("the background process keeps one notice per text an hour, so a broken stor
 test("ring accepts request: and lease: notes and refuses anything else", async () => {
 	const dir = tmp("pi-loops-ring-");
 	const rang: string[] = [];
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => {}, run: async () => true, ring: (sid) => void rang.push(sid) });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {}, run: async () => true, ring: (sid) => void rang.push(sid) });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		assert.equal((await askHost(dir, { op: "ring", note: "request:424aba43-0000" }))?.ok, true);
@@ -483,7 +483,7 @@ test("stopRun: a held turn stops through its conversation's queue, a loop run is
 
 test("the socket's abort answers through stopRun when the process has one, and says a held turn's stop went to its queue", async () => {
 	const dir = tmp("pi-loops-chan-stop-");
-	const server = serveHostChannel(dir, { status: snapshot, abortRun: () => false, stopRun: (id) => (id === "run-held" ? { stopping: "row" } : id === "run-loop" ? { stopping: "run" } : { finished: true }), abortCheck: () => false, stop: () => undefined });
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: (id) => (id === "run-held" ? { stopping: "row" } : id === "run-loop" ? { stopping: "run" } : { finished: true }), abortCheck: () => false, stop: () => undefined });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		assert.deepEqual(await askHost(dir, { op: "abort", runId: "run-held" }), { ok: true, aborted: true, stopping: "row" });
@@ -528,7 +528,7 @@ test("a live and healthy socket is left alone; a removed one, a stale one of our
 
 test("a control socket removed while pi-loops runs is bound again by the tick's check, and a healthy one is left alone", async () => {
 	const dir = tmp("pi-loops-chan-");
-	const handlers = { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => {} };
+	const handlers = { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {} };
 	const logs: string[] = [];
 	const log = (m: string) => logs.push(m);
 	const first = serveHostChannel(dir, handlers, log);
@@ -553,7 +553,7 @@ test("a control socket removed while pi-loops runs is bound again by the tick's 
 
 test("a path that holds something that is not a socket is left as it is, and is bound when the path is free again", async () => {
 	const dir = tmp("pi-loops-chan-");
-	const handlers = { status: snapshot, abortRun: () => true, abortCheck: () => false, stop: () => {} };
+	const handlers = { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {} };
 	const logs: string[] = [];
 	const log = (m: string) => logs.push(m);
 	const first = serveHostChannel(dir, handlers, log);

@@ -86,8 +86,6 @@ export interface PageServerOptions {
 	sessions: { known: (sessionId: string) => Partial<Pick<SessionLease, "sessionFile" | "cwd" | "holder">> | undefined };
 	/** The turn pi-loops is running in this conversation, if any: opening it waits for that turn. */
 	heldTurn?: (sessionId: string) => { runId: string; label: string } | undefined;
-	/** Stop it, on the waiting page. */
-	abortRun?: (runId: string) => boolean;
 	/** Stop this run, on a loop row (src/host-control-channel.ts stopRun): the whole run id, never a prefix. */
 	stopRun?: (runId: string) => StopAnswer;
 	/** A rule that waits for a path: its last look in the process that checks rules, and when the next one is. */
@@ -2574,10 +2572,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const runId = held?.runId ?? (holder?.kind === "host" && holder.busy && holder.busy.jobId !== DELIVERY_JOB_ID ? holder.busy.runId : undefined);
 					// The same stop as a loop row's: a held turn through its queue, as the page's, with a row
 					// and an audit line; a run the lease names before pi-loops says which turn it is, aborted.
-					if (runId) {
-						if (opts.stopRun) opts.stopRun(runId);
-						else opts.abortRun?.(runId);
-					}
+					if (runId) opts.stopRun?.(runId);
 					// No redirect: the button's fetch would follow it with the token, and the page reloads itself.
 					return void res.writeHead(204, { "cache-control": "no-store" }).end();
 				}
