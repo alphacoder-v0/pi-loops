@@ -485,3 +485,14 @@ test("[wake-me] wake_me is a loop run's own tool: only a loop's run with its job
 	assert.equal(withOwnTools(open, ["wake_me"]).tools, undefined, "no list: the session's tools, the custom ones among them");
 	assert.equal(withOwnTools(open, []), open, "a run with no own tools is unchanged");
 });
+
+test("[agent-files-stamp] the background's own model runtime is rebuilt when models.json changes, not only auth.json", async () => {
+	const { agentFilesStamp } = await import("../src/sdk-runner.ts");
+	const dir = tmp("pi-loops-agent-");
+	const before = agentFilesStamp(dir);
+	fs.writeFileSync(path.join(dir, "auth.json"), "{}");
+	const withAuth = agentFilesStamp(dir);
+	assert.notEqual(withAuth, before);
+	fs.writeFileSync(path.join(dir, "models.json"), '{"providers":{}}');
+	assert.notEqual(agentFilesStamp(dir), withAuth, "a model added to models.json is picked up");
+});

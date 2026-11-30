@@ -632,6 +632,19 @@ export function disposeSubSession(session: { dispose(): void }, log?: (message: 
 	}
 }
 
+/** What the background's own model runtime is built from, as a stamp: its agent dir's auth.json and models.json (size and mtime, or none). A change of either rebuilds it. */
+export function agentFilesStamp(agentDir: string): string {
+	const stampOf = (file: string) => {
+		try {
+			const s = fs.statSync(file);
+			return `${s.size}:${s.mtimeMs}`;
+		} catch {
+			return "none";
+		}
+	};
+	return `${stampOf(path.join(agentDir, "auth.json"))}|${stampOf(path.join(agentDir, "models.json"))}`;
+}
+
 export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner {
 	// Conversations whose held turns stopped coming give their extensions back within the idle window.
 	// So do the loops' shared sets that no run has used for as long.
@@ -640,21 +653,14 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 	}, 10 * 60 * 1000);
 	sweep.unref();
 	// Only a fallback for the headless host, which has no interactive session to borrow from. It
-	// reads the credentials of *this* agent dir, and is rebuilt when they change on disk, so a
-	// rotated key or a fresh `pi login` is picked up without restarting the host.
+	// reads the credentials and the models of *this* agent dir, and is rebuilt when either changes on
+	// disk, so a rotated key, a fresh `pi login` or a model added to models.json is picked up without
+	// restarting the host.
 	const authPath = path.join(deps.agentDir, "auth.json");
 	const modelsPath = path.join(deps.agentDir, "models.json");
-	const authStamp = () => {
-		try {
-			const s = fs.statSync(authPath);
-			return `${s.mtimeMs}:${s.size}`;
-		} catch {
-			return "none";
-		}
-	};
 	let own: { stamp: string; runtime: Promise<ModelRuntime> } | undefined;
 	const ownRuntime = () => {
-		const stamp = authStamp();
+		const stamp = agentFilesStamp(deps.agentDir);
 		if (own?.stamp !== stamp) {
 			const entry: { stamp: string; runtime: Promise<ModelRuntime> } = {
 				stamp,
