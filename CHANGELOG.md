@@ -5,6 +5,19 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.7] - 2026-11-30
+
+### Upgrade notes
+
+- **From 0.24.6 you do not need to restart.** For an npm install, pi-loops in the background
+  restarts as 0.24.7 by itself after `pi update --extensions` or `pi-loops upgrade`, when its runs
+  in flight end. For a git install, run `pi-loops restart`.
+- **A tool of a server in your `mcp.toml` named `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`
+  or `powershell` is `<server>_<name>` in the background now**, as it was in a window. A loop or rule
+  whose prompt names such a tool by its bare name gets pi's own tool there.
+- **The page's mask reads `[REDACTED:<shape>]`.** A script that matched the page's `[REDACTED]`
+  matches `[REDACTED:` now.
+
 ### Changed
 
 - **The browser page reads loops and rules the way `/cron` and `/triggers` do.** A `jobs.json` or
@@ -12,7 +25,6 @@ All notable changes to pi-loops are documented here. The format follows
   on the page, as it does in `/cron`, and the page's log says why once. The page used to say nothing
   about a damaged file, and to list a newer version's jobs, which this version does not run; the
   count of proposals that need you no longer counts that file's either.
-
 - **A link in pi's sessions directory is not read as a session's id.** pi-loops read a session file's
   id three ways; it now reads it one way, the one that opens no link, waits on nothing and reads the
   first 64 KB, as the conversation list does. A job whose conversation is reachable only through a
@@ -20,13 +32,13 @@ All notable changes to pi-loops are documented here. The format follows
   not make such links), and a session whose first line is longer than 4 KB is no longer taken for one
   that is gone.
 
+
 ### Fixed
 
 - **A tool of your `mcp.toml` named like one of pi's own no longer replaces it in the background.**
   pi-loops in the background named its servers' tools against its own MCP tools only, so a server
   with a tool called `read`, `bash` or `edit` replaced pi's built-in in every loop, check and held
   turn it ran. That tool is now `<server>_<name>` there, as it always was in a window.
-
 - **The browser page's conversation list counts what needs you from the inbox itself.** It kept its own
   reader of `inbox.jsonl`, which counted a line the inbox does not read (one with a malformed id), so a
   conversation could show a flag with no card behind it, and missed a decision an older version wrote
@@ -37,8 +49,9 @@ All notable changes to pi-loops are documented here. The format follows
   a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL or a
   `password: …` pair in a job's prompt or last error, a rule's condition or action, or pi's last
   words reached every attached browser as written. A goal's condition and the evaluator's last
-  reason reached it with nothing masked at all; they are masked now too. The page now uses the list `/cron`, `/inbox` and
-  `/session-share` use, and the mask says which shape it hid: `[REDACTED:<shape>]`, not `[REDACTED]`.
+  reason reached it with nothing masked at all; they are masked now too. The page now uses the list
+  `/cron`, `/inbox` and `/session-share` use, and the mask says which shape it hid:
+  `[REDACTED:<shape>]`, not `[REDACTED]`.
 
 ## [0.24.6] - 2026-11-30
 
