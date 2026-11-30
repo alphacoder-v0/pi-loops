@@ -55,6 +55,7 @@ Keep these invariants:
 src/extension-entry.ts      what pi loads: checks pi's version (src/pi-floor.ts), then imports src/pi-loops.ts
 src/pi-loops.ts             the extension: commands, tools, lifecycle, badge, panel
 src/cli.ts                  `pi-loops`: the session launcher (web or terminal) and export|import|start|stop|restart|status|abort|recipe|inbox
+src/cli-route.ts            how `pi-loops` reads its first words (`cliRoute`: launch, subcommand, help, version), and the flags a launch takes; the command policy asks it too
 src/cli-entry.mjs           the bin that loads it
 src/ts-entry.mjs            how an .mjs entry point imports this package's .ts: Node's type stripping, or pi's jiti under node_modules
 src/pi-floor.ts             the oldest pi this extension loads into, read before anything else is imported
