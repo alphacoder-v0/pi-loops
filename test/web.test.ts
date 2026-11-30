@@ -12,9 +12,9 @@ import { plainJobRow, requestFingerprint, ruleResultRow } from "../src/engine.ts
 import { RequestStore, type Row } from "../src/requests.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { TriggerStore } from "../src/triggers.ts";
-import { ChildPool, type PageChild } from "../src/page-children.ts";
-import { type PageServerOptions, ring, startPageServer, unsentPersonRows, webToken } from "../src/page-server.ts";
-import { until } from "./page-harness.ts";
+import type { PageChild } from "../src/page-children.ts";
+import { type PageServerOptions, webToken } from "../src/page-server.ts";
+import { rpcPi, startTestPage, until } from "./page-harness.ts";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
@@ -30,32 +30,12 @@ async function startWeb(
 	piScript: string,
 	opts: { named?: string; open?: { sessionId: string; sessionFile: string }; known?: PageServerOptions["sessions"]["known"] } = {},
 ) {
-	const loops = path.join(dir, "loops");
 	const fake = path.join(dir, `fakepi-${randomUUID().slice(0, 8)}`);
 	fs.writeFileSync(fake, piScript, { mode: 0o755 });
-	const logs: string[] = [];
-	const log = (line: string) => void logs.push(line);
-	const token = webToken(loops, (message) => {
+	const token = webToken(path.join(dir, "loops"), (message) => {
 		throw new Error(message);
 	});
-	const requests = new RequestStore(loops);
-	const leases = new LeaseStore(loops);
-	const pool = new ChildPool({ dir: loops, command: () => ({ command: fake, args: [] }), env: process.env, version: "0.0.0-test", log, ring: (c) => ring(c), unsent: (c) => unsentPersonRows(requests, c) });
-	const server = await startPageServer({
-		dir: loops,
-		bind: { host: "127.0.0.1", port: 0 },
-		allowHosts: [],
-		token,
-		version: "0.0.0-test",
-		pool,
-		sessions: { known: opts.known ?? ((id) => leases.read(id)) },
-		log,
-		onListenError: (err) => log(`listen: ${err.message}`),
-	});
-	const stop = async () => {
-		server.close();
-		await pool.stopAll();
-	};
+	const { pool, server, logs, stop } = await startTestPage(dir, fake, { server: { token, ...(opts.known ? { sessions: { known: opts.known } } : {}) } });
 	let child: PageChild;
 	try {
 		child = await pool.open({ cwd: process.cwd(), piArgs: [], ...opts.open });
@@ -443,21 +423,7 @@ test("the transcript hand-off carries the number the events are counted from", {
 	// against it has to guess which of the backlog it already has.
 	const dir = tmp("pi-loops-web-");
 	// This route asks pi for the transcript, so the stand-in has to answer rather than just sit there.
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data: { messages: [] } }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({});
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
@@ -642,22 +608,7 @@ test("a file the session made can be looked at, and nothing else can", { timeout
 	fs.writeFileSync(path.join(work, "report.html"), "<h1>hi</h1>");
 	fs.writeFileSync(path.join(work, "secrets"), "no extension, not previewable");
 	// The stand-in reports `work` as the session's directory, which is what the route anchors to.
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(work)} } : { messages: [] };`,
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({ cwd: work });
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
@@ -810,13 +761,21 @@ test("a session an extension switched to inside pi is followed: the page is told
 });
 
 /**
+ * A stand-in pi that answers every request: `get_state` with `cwd` (followed by `onState` when
+ * given), anything else with no messages.
+ */
+function answeringPi(o: { cwd?: string; onState?: unknown }): string {
+	const state = o.cwd === undefined ? "{ messages: [] }" : `{ cwd: ${JSON.stringify(o.cwd)} }`;
+	return rpcPi({ answer: `m.type === "get_state" ? ${state} : { messages: [] }`, after: o.onState === undefined ? [] : [`if (m.type === "get_state") process.stdout.write(${JSON.stringify(JSON.stringify(o.onState) + "\n")});`] });
+}
+
+/**
  * A stand-in pi whose session lives in a directory the test controls, recording every command it
  * was sent. Starting a session and going back to one are the two things that are only visible in
  * what reaches pi: the HTTP answer to both is the same "success".
  */
 function sessionAwarePi(sessionFile: string, log: string, streaming = false, session: { entries?: unknown[]; leafId?: string } = {}, commands: string[] | { file: string } = [], pidFile?: string, refuse?: string): string {
-	return [
-		"#!/usr/bin/env node",
+	const head = [
 		'const fs = require("node:fs");',
 		// Its pid, for a test that writes a lease in this pi's name.
 		...(pidFile ? [`fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`] : []),
@@ -828,33 +787,25 @@ function sessionAwarePi(sessionFile: string, log: string, streaming = false, ses
 		// session's model is only visible in the two together.
 		'let model = { provider: "p", id: "m" };',
 		`const session = ${JSON.stringify(session)};`,
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    fs.appendFileSync(${JSON.stringify(log)}, line + "\\n");`,
-		'    if (m.type === "switch_session") file = m.sessionPath;',
+	];
+	const each = [
+		`fs.appendFileSync(${JSON.stringify(log)}, line + "\\n");`,
+		'if (m.type === "switch_session") file = m.sessionPath;',
 		// What `/inbox open` and `/session-import --resume` do: an extension switches the session from
 		// inside pi, and nothing the front end sent asked for it.
-		'    if (m.type === "prompt" && m.message.startsWith("/switch-to ")) file = m.message.slice("/switch-to ".length);',
-		'    if (m.type === "set_model") model = { provider: m.provider, id: m.modelId };',
+		'if (m.type === "prompt" && m.message.startsWith("/switch-to ")) file = m.message.slice("/switch-to ".length);',
+		'if (m.type === "set_model") model = { provider: m.provider, id: m.modelId };',
 		// What pi says in rpc mode when the extension's `sendUserMessage` for a rung row cannot start.
-		...(refuse === undefined ? [] : [`    if (m.type === "prompt" && m.message.startsWith("/pi-loops ring ")) process.stdout.write(JSON.stringify({ type: "extension_error", extensionPath: "<runtime>", event: "send_user_message", error: ${JSON.stringify(refuse)} }) + "\\n");`]),
-		"    const data =",
-		`      m.type === "get_state" ? { cwd: ${JSON.stringify(path.dirname(sessionFile))}, sessionId: "s1", sessionFile: file, isStreaming: ${streaming}, model }`,
-		'      : m.type === "get_commands" ? { commands: commandList().map((name) => ({ name, description: name + " does something", source: "extension" })) }',
-		'      : m.type === "switch_session" ? { cancelled: false }',
-		'      : m.type === "get_entries" ? { entries: session.entries ?? [], leafId: session.leafId }',
-		'      : { messages: [] };',
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+		...(refuse === undefined ? [] : [`if (m.type === "prompt" && m.message.startsWith("/pi-loops ring ")) process.stdout.write(JSON.stringify({ type: "extension_error", extensionPath: "<runtime>", event: "send_user_message", error: ${JSON.stringify(refuse)} }) + "\\n");`]),
+	];
+	const answer = [
+		`m.type === "get_state" ? { cwd: ${JSON.stringify(path.dirname(sessionFile))}, sessionId: "s1", sessionFile: file, isStreaming: ${streaming}, model }`,
+		': m.type === "get_commands" ? { commands: commandList().map((name) => ({ name, description: name + " does something", source: "extension" })) }',
+		': m.type === "switch_session" ? { cancelled: false }',
+		': m.type === "get_entries" ? { entries: session.entries ?? [], leafId: session.leafId }',
+		": { messages: [] }",
+	].join(" ");
+	return rpcPi({ head, answer: `(${answer})`, each });
 }
 
 /**
@@ -862,22 +813,7 @@ function sessionAwarePi(sessionFile: string, log: string, streaming = false, ses
  * events or dialogs in front of the front end without a model. It reports `cwd` and nothing else.
  */
 function chattyPi(dir: string, lines: unknown[]): string {
-	return [
-		"#!/usr/bin/env node",
-		`for (const ev of ${JSON.stringify(lines)}) process.stdout.write(JSON.stringify(ev) + "\\n");`,
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data: { cwd: ${JSON.stringify(dir)} } }) + "\\n");`,
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	return rpcPi({ head: [`for (const ev of ${JSON.stringify(lines)}) process.stdout.write(JSON.stringify(ev) + "\\n");`], answer: `{ cwd: ${JSON.stringify(dir)} }` });
 }
 
 /** The request rows the front end wrote for the fake pi's session `s1`, in file order. */
@@ -1156,22 +1092,7 @@ test("the panel and /cron agree about what this project is", { timeout: 30_000 }
 	);
 
 	// The stand-in reports the *link* as the session's directory, which is how a person reaches it.
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(link)} } : { messages: [] };`,
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({ cwd: link });
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
@@ -1262,22 +1183,7 @@ test("the panel shows each job's next run from the job itself, with no file betw
 	convertStores(loops); // as pi-loops converts 0.24.2's file at its start
 	fs.writeFileSync(path.join(loops, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString() }));
 
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({ cwd: project });
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
@@ -1320,23 +1226,7 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 	fs.writeFileSync(path.join(loops, "triggers.json"), JSON.stringify({ rules: [{ id: "rule-secret", condition: "the deploy with " + others[0] + " fails", action: "page me with DEPLOY_TOKEN=" + "F".repeat(12), cwd: project, enabled: true, createdAt: new Date().toISOString() }] }));
 	const goal = { condition: "until " + others[2] + " answers", status: "pursuing", iterations: 1, lastReason: "it said " + key, updatedAt: new Date().toISOString() };
 
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    if (!line.trim()) continue;",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		`    if (m.type === "get_state") process.stdout.write(JSON.stringify({ type: "entry_appended", entry: { type: "custom", customType: "goal_state", data: ${JSON.stringify(goal)} } }) + "\\n");`,
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({ cwd: project, onState: { type: "entry_appended", entry: { type: "custom", customType: "goal_state", data: goal } } });
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
@@ -1437,21 +1327,7 @@ test("a jobs.json the store cannot read lists no jobs on the page and says why i
 	fs.mkdirSync(loops, { recursive: true });
 	fs.writeFileSync(path.join(loops, "jobs.json"), "");
 	const project = tmp("pi-loops-proj-");
-	const answering = [
-		"#!/usr/bin/env node",
-		'let buf = "";',
-		'process.stdin.on("data", (d) => {',
-		"  buf += d; let i;",
-		'  while ((i = buf.indexOf("\\n")) !== -1) {',
-		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
-		"    let m; try { m = JSON.parse(line); } catch { continue; }",
-		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
-		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
-		"  }",
-		"});",
-		"setInterval(() => {}, 1e9);",
-		"",
-	].join("\n");
+	const answering = answeringPi({ cwd: project });
 	const web = await startWeb(dir, answering);
 	try {
 		for (let i = 0; i < 3; i++) {
