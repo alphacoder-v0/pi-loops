@@ -77,6 +77,20 @@ export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
 export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
 export const DEFAULT_PAGE_PORT = 4173;
 
+/** Whether the page bound to `host` is reached from this machine alone. */
+export function pageOnLoopback(host: string): boolean {
+	return host === "127.0.0.1" || host === "::1" || host === "localhost";
+}
+
+/**
+ * The address this machine reaches the page at, bound to `host` on `port`: a wildcard bind (`0.0.0.0`,
+ * `::`) and `localhost` on 127.0.0.1, any other address as itself, an IPv6 one in brackets.
+ */
+export function pageLocalUrl(host: string, port: number): string {
+	const at = host === "0.0.0.0" || host === "::" || host === "localhost" ? "127.0.0.1" : host;
+	return `http://${at.includes(":") ? `[${at}]` : at}:${port}/`;
+}
+
 /**
  * The port the browser page binds. `PI_LOOPS_PAGE_PORT` (0 to 65535) wins; then `[page] port` when the
  * file sets it, for any loops directory; unset, the default loops directory gets the fixed port a

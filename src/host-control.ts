@@ -325,12 +325,14 @@ export function explainAuthFailure(result: RunnerResult, how: { managed: HostSer
 
 /**
  * The record of pi-loops in the background of `dir` while its process runs (`hostServiceAlive`: its
- * pid, start time and command line), else undefined. The background itself, asking of its own record,
- * needs no look at the process table.
+ * pid, start time and command line), else undefined. `self` is for code that runs inside the
+ * background (the page): a record naming this process is then this process, and needs no look at the
+ * process table. Any other process asks without it: a record naming its own pid there is a stale one
+ * whose pid came back to it, and must not read as a live background (a stop would signal itself).
  */
-export function liveHostService(dir: string): HostServiceRecord | undefined {
+export function liveHostService(dir: string, opts: { self?: boolean } = {}): HostServiceRecord | undefined {
 	const rec = readHostService(dir);
-	return rec && (rec.pid === process.pid || hostServiceAlive(rec)) ? rec : undefined;
+	return rec && ((opts.self === true && rec.pid === process.pid) || hostServiceAlive(rec)) ? rec : undefined;
 }
 
 export function claimHostService(dir: string, rec: HostServiceRecord, alive: (r: HostServiceRecord) => boolean = hostServiceAlive): { claimed: true } | { claimed: false; other: HostServiceRecord } {
@@ -779,8 +781,7 @@ export async function makeWay(dir: string, old: HostServiceRecord, opts: MakeWay
 		}
 		await new Promise((r) => setTimeout(r, 100));
 	}
-	const still = readHostService(dir);
-	return !(still && hostServiceAlive(still));
+	return !liveHostService(dir);
 }
 
 export interface EnsureHostOptions extends SpawnHostOptions, MakeWayOptions {
@@ -889,8 +890,7 @@ async function startHost(opts: EnsureHostOptions, action: EnsureAction): Promise
 	if (opts.wait === false) return { action, pid };
 	const up = await waitForHost(opts.dir, pid, 10_000);
 	// A second host that lost the claim exits 0 at once: it is not a failed start, the winner is up.
-	const winner = readHostService(opts.dir);
-	const ok = up || (!!winner && hostServiceAlive(winner));
+	const ok = up || !!liveHostService(opts.dir);
 	// One that found the stop mark a person set meanwhile left as asked (src/host.ts): not a failure to back off from.
 	if (!ok && readUiPrefs(opts.dir).host === "stopped") {
 		recordSpawn(opts.dir, { kind: "outcome", by: process.pid, outcome: "stopped" });

@@ -327,13 +327,13 @@ test("the host fires run_start/run_end around each loop run, in the run's own pr
 });
 
 test("a project's own hooks.toml runs in the host only for a directory pi already trusted", async () => {
-	const hosted = (trusted: boolean) => {
+	const hosted = (trusted: boolean, optedIn = true) => {
 		const dir = tmp("pi-loops-hostrt-");
 		const proj = path.join(dir, "proj");
 		fs.mkdirSync(path.join(proj, ".pi"), { recursive: true });
 		const ran = path.join(dir, "ran.txt");
 		// The user's own opt-in, the widest one there is: every project's hooks, everywhere.
-		fs.writeFileSync(path.join(dir, "hooks.toml"), "allow_project_hooks = true\n");
+		if (optedIn) fs.writeFileSync(path.join(dir, "hooks.toml"), "allow_project_hooks = true\n");
 		fs.writeFileSync(path.join(proj, ".pi", "hooks.toml"), `[[hook]]\nevent = "run_start"\ncommand = "echo ran >> ${ran}"\n`);
 		const logs: string[] = [];
 		const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m), isProjectTrusted: () => trusted });
@@ -350,6 +350,17 @@ test("a project's own hooks.toml runs in the host only for a directory pi alread
 		assert.ok(untrusted.logs.some((m) => /project hook/i.test(m)), `the host says why: ${untrusted.logs.join(" | ")}`);
 	} finally {
 		await untrusted.host.stop();
+	}
+
+	const notOptedIn = hosted(true, false);
+	try {
+		await notOptedIn.host.stores.jobs.add(dueJob("cron-not-opted-in", "nightly", notOptedIn.proj));
+		await tickHost(notOptedIn.host);
+		await notOptedIn.host.drain(10_000);
+		await notOptedIn.host.stop();
+		assert.equal(fs.existsSync(notOptedIn.ran), false, "a trusted project's hooks wait for the person's opt-in (allow_project_hooks or PI_ALLOW_PROJECT_HOOKS)");
+	} finally {
+		await notOptedIn.host.stop();
 	}
 
 	const trusted = hosted(true);

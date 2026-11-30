@@ -431,7 +431,8 @@ test("[live-host-service] the live background's record: its own process is live,
 	const write = (pid: number) => fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify({ v: 1, pid, startedAt: new Date().toISOString(), version: "0.23.0", entry: "/elsewhere/src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" }));
 	assert.equal(liveHostService(dir), undefined, "no record");
 	write(process.pid);
-	assert.equal(liveHostService(dir)?.pid, process.pid, "the background asking of its own record");
+	assert.equal(liveHostService(dir), undefined, "a stale record whose pid came back to the asking process: not a live background, so a stop does not signal itself");
+	assert.equal(liveHostService(dir, { self: true })?.pid, process.pid, "asked from inside the background (the page), its own record is itself");
 	const stranger = spawn("sleep", ["30"], { stdio: "ignore" });
 	try {
 		write(stranger.pid!);

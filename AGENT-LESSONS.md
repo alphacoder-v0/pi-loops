@@ -164,7 +164,8 @@ is there.
 - **Cut text a person sees through one helper that counts characters, not UTF-16 code units.** The
   same bug was fixed five times (3d9d0b1, f67aa7d, e8023fa, 562bc5f, a3485b6). Four more such cuts were
   still in src/ at 0.24.7. Check: `test/cut-text.test.ts` (no `.slice(…)}…` cut in src/);
-  `fitChars` and `capRedacted` in src/redact.ts are the helpers.
+  `fitChars` and `capRedacted` in src/redact.ts are the helpers, and `firstChars` for a value
+  kept without a mark.
 - **The lead writes the acceptance test from the spec before reading a worker's code.** Incident:
   in #261 a worker read the settle table's first row backwards and wrote the test to match.
 

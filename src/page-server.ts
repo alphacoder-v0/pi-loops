@@ -70,7 +70,7 @@ import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
 import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
 import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
-import { loadConfig } from "./config.ts";
+import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { DOOR, ICON, PAGE, readPage } from "./web.mjs";
 import { producerAlive } from "./window-executor.ts";
@@ -1094,7 +1094,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	const VERSION = opts.version;
 	const HOST_BIND = opts.bind.host;
 	const PORT = opts.bind.port;
-	const LOOPBACK = HOST_BIND === "127.0.0.1" || HOST_BIND === "::1" || HOST_BIND === "localhost";
+	const LOOPBACK = pageOnLoopback(HOST_BIND);
 
 	/**
 	 * The run log and the inbox, read for the loop rows' signal once per change of either file: the
@@ -1181,7 +1181,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const inThisProject = (j: any) => sameProject(j.cwd, cwd);
 		const allJobs = listed(loopsHere());
 		const now = Date.now();
-		const hostPid = liveHostService(LOOPS_DIR)?.pid;
+		const hostPid = liveHostService(LOOPS_DIR, { self: true })?.pid; // the page runs inside the background
 		const hostUp = hostPid !== undefined;
 		// Read on every request, like hostPid: nothing runs a loop, or a closed conversation's plain job,
 		// while no background process is up. The reason is the window's (its runtime snapshot); without
@@ -3129,7 +3129,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	const port = () => (server.address() as AddressInfo | null)?.port ?? PORT;
 	const api: PageServer = {
-		url: () => `http://${LOOPBACK ? "127.0.0.1" : HOST_BIND === "0.0.0.0" ? "127.0.0.1" : HOST_BIND}:${port()}/`,
+		url: () => pageLocalUrl(HOST_BIND, port()),
 		port,
 		newPairCode,
 		openKeyFor,

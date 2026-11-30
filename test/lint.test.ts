@@ -60,7 +60,8 @@ const CLEAN = `export async function fine(): Promise<number> {
 }
 `;
 
-const ORPHAN = `/** the file's header */
+const ORPHAN = `export const pattern = "/**";
+/** the file's header */
 
 /** first */
 /** second */
@@ -92,6 +93,7 @@ try { JSON.parse("x"); } catch { /* a bad line is skipped on purpose */ }
 const UTC = `export const shown = new Date(0).toISOString();
 // the file name cannot hold an offset
 export const named = new Date(0).toISOString();
+export const cut = new Date(0).toISOString().replace(/[:.]/g, "-");
 export const header = new Date(0).toISOString(); // pi's own session header format
 `;
 
@@ -126,7 +128,7 @@ test("an empty catch needs a reason, and a commented one is left alone", () => {
 
 test("a doc comment followed by another is orphaned, a blank line between or not, and a member's too; a file's header is not", () => {
 	const found = findings("orphan.ts").map((l) => /^src\/orphan\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
-	assert.deepEqual(found, ["3 orphan-doc", "6 orphan-doc", "11 orphan-doc"]);
+	assert.deepEqual(found, ["4 orphan-doc", "7 orphan-doc", "12 orphan-doc"], "a /** in a string is no header: the header is the first doc comment");
 	assert.equal(findings("orphan-again.ts").length, 3, "the same orphan at the same place in another file is reported there too");
 });
 

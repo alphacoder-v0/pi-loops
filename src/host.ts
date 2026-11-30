@@ -16,7 +16,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ModelRuntime, SettingsManager, VERSION as PI_VERSION, getAgentDir, readStoredCredential, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
-import { loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir } from "./config.ts";
+import { loadConfig, pageBindPort, pageLocalUrl, pageOnLoopback, defaultLoopsDir, homeLoopsDir } from "./config.ts";
 import { stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
 import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
@@ -847,7 +847,7 @@ const pageBind = {
 	port: pageBindPort(config, { defaultDir: path.resolve(dir) === path.resolve(homeLoopsDir(agentDir)), env: process.env.PI_LOOPS_PAGE_PORT }),
 };
 const pageWhere = `${pageBind.host}:${pageBind.port}`;
-const pageOnLoopback = ["127.0.0.1", "::1", "localhost"].includes(pageBind.host);
+const pageLocal = pageOnLoopback(pageBind.host);
 let pageUrl: string | undefined;
 /** Why the page is not served yet. An older page's port is tried again every tick; another program's only after a restart. */
 let pageWaiting: { reason: "older-page" | "other-program"; since: string } | undefined;
@@ -900,9 +900,8 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
  * No credential is sent to find out.
  */
 async function whoHoldsThePort(): Promise<"older-page" | "other-program"> {
-	const probe = pageBind.host === "0.0.0.0" || pageBind.host === "::" ? "127.0.0.1" : pageBind.host;
 	try {
-		const answer = await fetch(`http://${probe.includes(":") ? `[${probe}]` : probe}:${pageBind.port}/`, { signal: AbortSignal.timeout(2000), redirect: "manual" });
+		const answer = await fetch(pageLocalUrl(pageBind.host, pageBind.port), { signal: AbortSignal.timeout(2000), redirect: "manual" });
 		return answer.headers.get("x-pi-loops-web") === "1" ? "older-page" : "other-program";
 	} catch {
 		return "other-program"; // it took the port and answers no HTTP: not a page of ours
@@ -921,7 +920,7 @@ async function bindPageOnce(): Promise<void> {
 			log(`could not record the page: ${err?.message ?? err}`);
 		}
 		log(`page: ${pageUrl}`);
-		if (!pageOnLoopback) log(`page on the local network, unencrypted: ${lanAddresses(got.port())[0]?.url ?? `http://${pageBind.host}:${got.port()}/`}`);
+		if (!pageLocal) log(`page on the local network, unencrypted: ${lanAddresses(got.port())[0]?.url ?? `http://${pageBind.host}:${got.port()}/`}`);
 		return;
 	}
 	if (got.code !== "EADDRINUSE") {
@@ -1003,7 +1002,7 @@ const channelHandlers: HostChannelHandlers = {
 	run: (jobId, requestedBy) => host.loops.runNow(jobId, requestedBy),
 	ring: (sessionId) => host.ring(sessionId),
 	pageOpen,
-	pair: () => (page ? { code: page.newPairCode(), addresses: pageOnLoopback ? [] : lanAddresses(page.port()).map((a) => a.url) } : { error: "the page is not served" }),
+	pair: () => (page ? { code: page.newPairCode(), addresses: pageLocal ? [] : lanAddresses(page.port()).map((a) => a.url) } : { error: "the page is not served" }),
 };
 channel = serveHostChannelSafely(dir, channelHandlers, log);
 await firstBind;

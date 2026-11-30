@@ -462,7 +462,10 @@ const ANSWER_WORDS = /\$\{?IFS\}?|[\s{},]+/;
  * inbox claim x`), a verb read from input (`echo claim | xargs pi-loops inbox`), an alias or a
  * function defined to run it, a path to the program behind a program that is not in `WRAPPERS`
  * (`flock /tmp/l ~/tools/pi-loops start`, `ssh host ~/tools/pi-loops start`), a launch behind such a
- * program (`script -c pi-loops`), a wrapper option that takes a value this does not know, and a
+ * program (`script -c pi-loops`), a word this split drops or joins that the shell keeps (`pi-loops -v
+ * ""`, an empty quoted word, reads as `-v` alone; a call with no terminal does not open the page),
+ * and the other way, a redirection or a comment after `-v` (`pi-loops -v 2>&1`) read as a word,
+ * which asks a person about a call that only prints, a wrapper option that takes a value this does not know, and a
  * program that is not this CLI and reads the token or talks to the page or the socket by a path it
  * builds.
  */
