@@ -1916,6 +1916,24 @@ test("a no to a question from a conversation dismisses it with its reason, tells
 		await page.stop();
 	}
 });
+test("[6.4] a yes from the page to a conversation's question says it runs there after the current turn only while a window holds that conversation", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-inbox-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		const call = { tool: "bash", tool_call_id: "c1", command: "git push --force origin fix/login", input_sha256: "a".repeat(64), reason: "git push --force on main/master" };
+		const question = (n: number) => finding({ id: `inb-${hex(n)}`, job_id: "cron-9", lane: "conv-1", kind: "checkpoint", text: "Run it?", ask: { kind: "call", id: `ask-${String(n).repeat(32)}`, lane: "conv-1", session_id: "conv-1", title: "nightly asks to run a command", call, created_at: stamp() } });
+		writeInbox(page.loops, [question(1), question(2)]);
+		const closed = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
+		assert.notEqual(closed.body.line, "Approved. It runs in this conversation after the current turn.", "no window holds the conversation");
+		const file = path.join(dir, "conv-1.jsonl");
+		fs.writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: "conv-1", timestamp: stamp(), cwd: "/p" })}\n`);
+		liveLease(page.loops, "conv-1", file, "/p");
+		const open = await page.post("inbox/claim", { id: `inb-${hex(2)}` });
+		assert.equal(open.body.line, "Approved. It runs in this conversation after the current turn.", "a live terminal holds it: the yes runs there");
+	} finally {
+		await page.stop();
+	}
+});
 test("a dismiss reason from the page is stored without control characters", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-inbox-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
