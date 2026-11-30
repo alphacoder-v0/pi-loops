@@ -157,7 +157,7 @@ const CLI_USAGE = [
 	"    Make the rows of one stored push or gate reading again, so pi-loops in the background runs them once more.",
 ].join("\n");
 
-interface SessionFile {
+interface ListedSession {
 	id: string;
 	file: string;
 	cwd: string;
@@ -165,12 +165,12 @@ interface SessionFile {
 	/** The header's timestamp. */
 	startedAt?: string;
 	/** `/name`, or the first thing the person said — what tells two sessions apart. */
-	preview?: string;
+	title?: string;
 }
 
 /** pi keeps `<agentDir>/sessions/<encoded cwd>/<timestamp>_<uuid>.jsonl`; the header names the cwd. */
-export function listSessions(sessionsRoot: string): SessionFile[] {
-	const out: SessionFile[] = [];
+export function listSessions(sessionsRoot: string): ListedSession[] {
+	const out: ListedSession[] = [];
 	let projects: string[];
 	try {
 		projects = fs.readdirSync(sessionsRoot);
@@ -191,7 +191,7 @@ export function listSessions(sessionsRoot: string): SessionFile[] {
 			try {
 				const head = readSessionHead(file);
 				if (!head) continue;
-				out.push({ id: head.id, file, cwd: head.cwd, mtimeMs: fs.statSync(file).mtimeMs, startedAt: head.startedAt, preview: head.name ?? head.first });
+				out.push({ id: head.id, file, cwd: head.cwd, mtimeMs: fs.statSync(file).mtimeMs, startedAt: head.startedAt, title: head.name ?? head.first });
 			} catch {
 				/* not a readable session */
 			}
@@ -201,7 +201,7 @@ export function listSessions(sessionsRoot: string): SessionFile[] {
 }
 
 /** A full id or a unique prefix; with neither, the newest session of `cwd`. */
-export function pickSession(sessions: SessionFile[], opts: { id?: string; cwd: string }): SessionFile {
+export function pickSession(sessions: ListedSession[], opts: { id?: string; cwd: string }): ListedSession {
 	if (opts.id) {
 		const exact = sessions.find((s) => s.id === opts.id);
 		if (exact) return exact;
@@ -355,7 +355,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 			// read through the machine's clock: a UTC machine is the only one that saw the same
 			// number either way, and the page and the status line beside this one are local.
 			const started = s.startedAt !== undefined ? Date.parse(s.startedAt) : NaN;
-			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}  ${s.preview ? previewText(s.preview) : ""}`.trimEnd());
+			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}  ${s.title ? previewText(s.title) : ""}`.trimEnd());
 		}
 		return 0;
 	}

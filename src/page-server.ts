@@ -17,7 +17,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
 import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint } from "./engine.ts";
-import { liveHostService } from "./host-control.ts";
+import { type HostServiceRecord, liveHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
@@ -848,7 +848,7 @@ export interface SessionRow {
 
 export interface HostStatus {
 	snapshot: HostSnapshot;
-	managed: "spawned" | "foreground";
+	managed: HostServiceRecord["managed"];
 	sessions: SessionRow[];
 }
 

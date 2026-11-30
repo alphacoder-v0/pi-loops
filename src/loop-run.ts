@@ -17,6 +17,7 @@ import type { SessionSnapshot } from "./job-owner.ts";
 import type { Stores } from "./stores.ts";
 import type { Disabled, LoopJob, ProcessStop, RunRecord } from "./store.ts";
 import { errorText } from "./error-text.ts";
+import type { RunClose } from "./clock.ts";
 
 export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
 
@@ -281,7 +282,6 @@ export function ensureRecord(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" |
 	return existing ?? (deps.stores.jobs.listRuns().find((record) => record.runId === row.run.id && Date.parse(record.startedAt) >= Date.parse(row.run.started_at))!);
 }
 
-export interface RunClose { readonly ordinal?: number; readonly fired?: string; readonly slot?: string; readonly seen?: { readonly digest: string; readonly at: string } }
 export type Fate =
 	| { readonly do: "leave"; readonly exit: "delivered" | "stopped" | "parked" }
 	| { readonly do: "owed" }
