@@ -37,6 +37,7 @@ import { type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, answerLine, answerWho, c
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import { type StepRefusal, answerRowId } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
+import { isId } from "./id.ts";
 import { plainLine, redact, screenText } from "./redact.ts";
 import { readSessionHead, shortSessionId } from "./session-head.ts";
 import { JobStore, type LoopJob, MAX_PROMPT_BYTES } from "./store.ts";
@@ -689,16 +690,10 @@ const SEEN_AHEAD_MS = 5000;
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/;
 /** The most a loop row's Stop or suggestion answer may carry: two ids and a word. */
 const LOOPS_BODY_MAX = 1024;
-/** A run's id as both mints write it (`newId("run")`, `plainRunId`). Matched whole. */
-const RUN_ID = /^run-[0-9a-f]{32}$/;
 /** A job's id: compared with the store's ids, never used as a path. */
 const JOB_ID = /^[A-Za-z0-9_-]{1,80}$/;
-/** A rule's id as `newRuleId` writes it. Matched whole. */
-const RULE_ID = /^dyn-[0-9a-f]{32}$/;
 /** A suggestion's key (src/job-tune.ts): kind, job id and the schedule's text. */
 const TUNE_KEY_MAX = 300;
-/** A finding's id as `Inbox.append` writes it (`newId("inb")`). Matched whole: never a prefix or a number. */
-const INBOX_ID = /^inb-[0-9a-f]{32}$/;
 /** The cards one `GET /inbox` answers with; past it, `more` counts the rest. */
 const INBOX_CARDS_MAX = 50;
 
@@ -1995,7 +1990,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	/** The finding a page action names by its whole id, or the answer that refuses it. */
 	function findingNamed(id: unknown): { entry: InboxEntry } | { status: number; body: Record<string, unknown> } {
-		if (typeof id !== "string" || !INBOX_ID.test(id)) return { status: 400, body: { error: "bad id" } };
+		if (typeof id !== "string" || !isId("inb", id)) return { status: 400, body: { error: "bad id" } };
 		const entry = inbox.list().find((e) => e.id === id);
 		if (!entry) return { status: 404, body: { error: "no such finding" } };
 		if (entry.status !== "new") return { status: 409, body: { error: `already ${entry.status}`, status: entry.status } };
@@ -2020,7 +2015,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const refused = exactly(b, ["runId"]);
 		if (refused) return refused;
 		const runId = b.runId as string;
-		if (!RUN_ID.test(runId)) return { status: 400, body: { error: "bad run id" } };
+		if (!isId("run", runId)) return { status: 400, body: { error: "bad run id" } };
 		if (!opts.stopRun) return { status: 404, body: { error: "not found" } };
 		const answer = opts.stopRun(runId);
 		return { status: 200, body: "stopping" in answer ? { ok: true, stopping: answer.stopping } : { ok: false, finished: true } };
@@ -2177,7 +2172,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * not cancelled.
 	 */
 	async function cancelAnswer(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
-		if (typeof b.id !== "string" || !INBOX_ID.test(b.id)) return { status: 400, body: { error: "bad id" } };
+		if (typeof b.id !== "string" || !isId("inb", b.id)) return { status: 400, body: { error: "bad id" } };
 		const out = await answers.cancel(b.id);
 		if ("refusal" in out) return out.refusal.refused === "missing" ? { status: 404, body: { error: "no such finding" } } : { status: 409, body: { error: cancelRefusal(out.refusal) } };
 		return { status: 200, body: { ok: true, id: out.cancelled.id, line: CANCELLED_LINE } };
@@ -2210,7 +2205,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (refused) return refused;
 		const { kind, id, answer } = b as { kind: string; id: string; answer: string };
 		if (kind !== "schedule" && kind !== "rule") return { status: 400, body: { error: "kind is schedule or rule" } };
-		if (!(kind === "schedule" ? JOB_ID : RULE_ID).test(id)) return { status: 400, body: { error: "bad id" } };
+		if (!(kind === "schedule" ? JOB_ID.test(id) : isId("dyn", id))) return { status: 400, body: { error: "bad id" } };
 		try {
 			const p = proposals().find((x) => (x.kind === "schedule" ? x.job.id : x.rule.id) === id && x.kind === kind);
 			const offered = p ? watchOptions(planOf(p)).includes(answer) : answer === WATCH_CANCEL || watchChoice(answer).verdict === "set";
@@ -2236,7 +2231,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * the line names: a hand-edited inbox must not read anything else.
 	 */
 	function runTranscript(id: unknown): { status: number; body: Record<string, unknown> } {
-		if (typeof id !== "string" || !INBOX_ID.test(id)) return { status: 400, body: { error: "bad id" } };
+		if (typeof id !== "string" || !isId("inb", id)) return { status: 400, body: { error: "bad id" } };
 		const entry = inbox.list().find((e) => e.id === id);
 		if (!entry) return { status: 404, body: { error: "no such finding" } };
 		if (entry.source.startsWith("trigger:")) return { status: 404, body: { error: "a rule check keeps no run transcript" } };

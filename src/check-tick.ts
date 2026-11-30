@@ -4,7 +4,7 @@
  * the background's check lanes run with `runCheck` (src/background-executor.ts `createCheckLanes`). A
  * queued or running check of the lane collapses the new one: "the previous check is still active".
  */
-import { createHash } from "node:crypto";
+import { hashId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { failurePause } from "./backoff.ts";
@@ -53,7 +53,7 @@ interface RuleLook {
 export function checkRow(cwd: string, ids: readonly string[], createdBy: UnclaimedRow["created_by"], now: number, gates: { prechecked?: string[]; events?: string[]; seen?: { rule: string; digest: string; at: string }[] } = {}): UnclaimedRow {
 	const lane = checkLane(cwd);
 	if (!lane) throw new Error(`a check needs a project: "${cwd}" has no check lane`);
-	const id = `chk-${createHash("sha256").update(`${lane}|${stamp(now)}|${ids.join(",")}`).digest("hex").slice(0, 32)}`;
+	const id = hashId("chk", `${lane}|${stamp(now)}|${ids.join(",")}`);
 	const text = Array.from(plainLine(redact(`check of ${path.basename(cwd) || cwd}: ${ids.length} rule(s)`))).slice(0, 200).join("");
 	return {
 		v: 3, id, lane, kind: "input", source: CHECK_SOURCE, mode: modeOf("check", "input", CHECK_SOURCE, "turn"), wake: "turn",

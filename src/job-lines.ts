@@ -23,6 +23,7 @@ import { formatLocal, formatSchedule, nextRunAt, stamp } from "./schedule.ts";
 import { failurePause } from "./backoff.ts";
 import type { CapWords } from "./guard.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
+import { isId } from "./id.ts";
 import type { DynamicTriggerRule } from "./triggers.ts";
 
 export interface JobLinesInput {
@@ -55,12 +56,9 @@ export function loopLabel(job: { id: string; name?: string }): string {
 	return job.name || job.id.slice(0, 13);
 }
 
-/** A loop's generated id (`src/store.ts` newId): what the snapshot carries for a loop with no name. */
-const LOOP_ID = /^cron-[0-9a-f]{32}$/;
-
 /** A snapshot's `job` field (its name, else its id) as every surface labels the loop. */
 export function snapshotLoopLabel(job: string): string {
-	return LOOP_ID.test(job) ? loopLabel({ id: job }) : job;
+	return isId("cron", job) ? loopLabel({ id: job }) : job;
 }
 
 

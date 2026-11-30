@@ -10,6 +10,7 @@
  * Pure: it reads no clock, no file and no process. Time and facts come in as arguments.
  */
 import { createHash } from "node:crypto";
+import { hashId, hex32 } from "./id.ts";
 import { backoffFor, DEAD_AFTER_ATTEMPTS } from "./backoff.ts";
 import type { InboxEntry as Finding, InboxStatus, NewFinding } from "./inbox.ts";
 import { cardText } from "./redact.ts";
@@ -131,11 +132,9 @@ export const ASKS_OPEN_PER_LANE = 4;
 /** How long a no holds: the `[reported]` window. */
 export const NO_HOLDS_MS = 14 * 24 * 3_600_000;
 
-const hex32 = (seed: string): string => createHash("sha256").update(seed).digest("hex").slice(0, 32);
-
 /** `ask-` and 32 hex of SHA-256(`<session id> | <tool call id>`). One blocked call, one id. */
 export function askId(sessionId: string, toolCallId: string): string {
-	return `ask-${hex32(`${sessionId} | ${toolCallId}`)}`;
+	return hashId("ask", `${sessionId} | ${toolCallId}`);
 }
 
 /** The id of the finding of an ask (Q1 files it with `fileOnce`). */

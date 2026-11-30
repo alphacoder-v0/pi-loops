@@ -14,7 +14,8 @@ import { withinProject } from "../src/paths.ts";
 import { budgetState } from "../src/job-status.ts";
 import { reportedFor } from "../src/notes.ts";
 import { piAgentDir } from "../src/config.ts";
-import { JOBS_FILE_VERSION, JobStore, type LoopJob, type RunRecord, newId, owningSessionId, resolveJobRef, sessionExists } from "../src/store.ts";
+import { JOBS_FILE_VERSION, JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef, sessionExists } from "../src/store.ts";
+import { newId } from "../src/id.ts";
 
 
 function job(over: Partial<LoopJob> = {}): LoopJob {

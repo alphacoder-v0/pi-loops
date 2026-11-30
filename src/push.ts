@@ -4,7 +4,7 @@
  * second derivation of the same event finds the row, or the run that proves it ended. The identity
  * window (`PUSH_WINDOW_MS`) is read from the event log and the lane, not kept beside them.
  */
-import { createHash } from "node:crypto";
+import { hashId } from "./id.ts";
 import { modeOf } from "./engine.ts";
 import type { EventLog, RawEvent } from "./events.ts";
 import { type LaneId, checkLane } from "./lane.ts";
@@ -23,7 +23,7 @@ const TEXT_CHARS = 200;
 
 /** `evt-` + the first 32 hex of sha256(`${eventId}|${realpathish(project)}`). */
 export function pushRowId(eventId: string, project: string): string {
-	return `evt-${createHash("sha256").update(`${eventId}|${realpathish(project)}`).digest("hex").slice(0, 32)}`;
+	return hashId("evt", `${eventId}|${realpathish(project)}`);
 }
 
 export interface PushInput {

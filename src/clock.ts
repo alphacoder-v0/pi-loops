@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { hashId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { failurePause } from "./backoff.ts";
@@ -163,7 +163,7 @@ export const WAKE_NOTE_MAX = 500;
 
 /** A follow-up's id: derived, so a tick that writes its row twice writes one row. */
 export function followupId(job: string, setBy: string, at: string): string {
-	return `fu-${createHash("sha256").update(`${job}|${setBy}|${at}`).digest("hex").slice(0, 32)}`;
+	return hashId("fu", `${job}|${setBy}|${at}`);
 }
 
 /** A time a person or a model reads beside `now`: the clock time on the same day, the weekday and time within a week, else the date and time. */
