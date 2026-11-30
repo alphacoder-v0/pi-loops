@@ -190,8 +190,8 @@ machine. Everything here follows from that, and each one has a price.
     with a broken socket is reported, not killed, and a starting pi-loops process is never killed. A newer
     window replaces an older pi-loops process and starts its own at once; an older window never replaces a newer
     pi-loops process, nor starts an old one while the newer window that asked for the upgrade is open. The
-    background also replaces itself when its own copy on disk is newer (decision 30). Under bun
-    pi-loops runs on the `node` found on PATH; with none, loops pause and say why. A pi-loops
+    background also replaces itself when its own copy on disk is newer (decision 30). Under bun,
+    or in a single executable application that embeds node, pi-loops runs on the `node` found on PATH; with none, loops pause and say why. A pi-loops
     0.22 window that is still open is not held back (decision 2): close it before an upgrade. After a reboot nothing runs until a pi opens, or under a service manager configured by the user. The costs are decision 2's, and one more:
     a page's pi that starts on the new version after an update, before the background has handed
     over (within about a minute), asks it to leave and stops with it. Nothing starts pi-loops again

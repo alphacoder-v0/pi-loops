@@ -5,6 +5,17 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `pi-loops` launcher no longer stops working after a pi in a single executable application
+  opens.** A pi that a program runs inside its own binary, one that embeds node (Raft's agent runner
+  is one), refreshed the launcher with that binary as its node, and every `pi-loops` command then
+  failed with `error: unknown command '<entry>'`. The launcher and pi-loops in the background now
+  run on the `node` on your PATH there; with none that pi-loops trusts, the launcher is left as it
+  is, and `/pi-loops install-launcher` in that pi says why. If your launcher has this error, the
+  first pi you open after the update writes it again;
+  `node <the directory pi installed pi-loops into>/src/cli-entry.mjs install-launcher` does it at once.
+
 ## [0.24.5] - 2026-11-30
 
 ### Upgrade notes

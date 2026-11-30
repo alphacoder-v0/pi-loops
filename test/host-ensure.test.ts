@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { tmp } from "./tmp.ts";
-import { claimHostService, clearCrashes, crashPauseText, decideEnsure, decideEviction, ensureHost, evictHost, heartbeatFresh, HOST_SERVICE_FILE, HOST_SPAWNS_FILE, hostServiceNames, hostCommand, leavesWithWindows, nodeOnPath, readHostService, readSpawnLog, recentCrashes, recordCrash, recordSpawn, removeHostService, updateHostService, WINDOWS_GRACE_MS, type EnsureInput, type HostServiceRecord } from "../src/host-control.ts";
+import { claimHostService, clearCrashes, crashPauseText, decideEnsure, decideEviction, ensureHost, evictHost, heartbeatFresh, HOST_SERVICE_FILE, HOST_SPAWNS_FILE, hostServiceNames, hostCommand, leavesWithWindows, nodeOnPath, scriptNode, thisRuntime, readHostService, readSpawnLog, recentCrashes, recordCrash, recordSpawn, removeHostService, updateHostService, WINDOWS_GRACE_MS, type EnsureInput, type HostServiceRecord } from "../src/host-control.ts";
 import { spawn } from "node:child_process";
 import { procStart } from "../src/lease.ts";
 import { compareVersions } from "../src/pi-floor.ts";
@@ -283,4 +283,24 @@ test("under bun the host runs on the node found on PATH", () => {
 	assert.equal(nodeOnPath([path.join(repo, "bin"), link, "/usr/bin"].join(":"), () => true, path.join(repo, "sub")), "/usr/bin/node", "the repository root, and a link into it: skipped");
 	const home = os.homedir();
 	assert.equal(nodeOnPath([path.join(home, ".nvm", "versions", "node", "v24", "bin")].join(":"), () => true, home), path.join(home, ".nvm", "versions", "node", "v24", "bin", "node"), "opened in the home directory: that is no project, and nvm lives there");
+});
+
+test("a pi in a single executable application that embeds node starts what it runs on the node found on PATH, never on its own binary", () => {
+	// Raft's agent runner is one: its binary runs only its own script, so `<it> <entry>` fails with
+	// `unknown command`. A pi-loops loaded there once wrote that binary into the launcher.
+	const sea = { execPath: "/home/u/.local/bin/raft-computer", version: "v24.22.3", notNode: "a single executable application" } as const;
+	const probe = (file: string) => (file === "/opt/test-node/bin/node" ? "v22.9.0" : "");
+	assert.deepEqual(scriptNode(sea, () => "/opt/test-node/bin/node", probe), { node: "/opt/test-node/bin/node", version: "v22.9.0" });
+	assert.throws(() => scriptNode(sea, () => undefined, probe), /pi is running under a single executable application with no node on PATH/);
+	assert.throws(() => scriptNode(sea, () => "/opt/test-node/bin/fake", probe), /does not answer like node/);
+	assert.deepEqual(scriptNode({ execPath: "/usr/bin/node", version: "v24.1.0" }, () => assert.fail("node runs scripts itself"), probe), { node: "/usr/bin/node", version: "v24.1.0" });
+	// The test runs under node, which is neither.
+	assert.equal(thisRuntime().notNode, undefined);
+	assert.equal(thisRuntime().execPath, process.execPath);
+	assert.equal(thisRuntime({}, true).notNode, "a single executable application");
+	assert.equal(thisRuntime({ bun: "1.2.0" }, false).notNode, "bun");
+	const dir = tmp("pi-loops-host-");
+	// The background it would start runs on the node on PATH: the one that runs this test.
+	const { node } = hostCommand({ dir, packageDir: dir, runtime: sea });
+	assert.equal(node, fs.realpathSync(nodeOnPath()!));
 });
