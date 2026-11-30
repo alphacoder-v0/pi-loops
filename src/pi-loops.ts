@@ -31,12 +31,12 @@ import { LoopsLog, pruneLogs } from "./log.ts";
 import { type InboxEntry, belongsToProject, inProject, resolveInboxRef } from "./inbox.ts";
 import { McpPool } from "./mcp-pool.ts";
 import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver } from "./mcp.ts";
-import { capRedacted, plainLine, previewRedacted, redact, screenText } from "./redact.ts";
+import { capRedacted, previewRedacted, redact, screenText } from "./redact.ts";
 import { type AnswerReads, CANCELLED_LINE, answerLineFrom, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
 import { type StepRefusal, answerOpen } from "./ask.ts";
 import { shouldEmitSnapshot, snapshotFingerprint } from "./snapshot.ts";
-import { FRESH_RUNS_READ, burstLine, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardLines, runCardsHere, runLine, warningWords } from "./run-card.ts";
+import { FRESH_RUNS_READ, burstLine, cronRunsLines, freshRuns, panelRuns, placeRunCards, runCardDelivery, runCardLines, runCardsHere, runLine } from "./run-card.ts";
 import { type ShareMessage, renderShare, shareSummary, shareableMessages } from "./share.ts";
 import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, launcherAction, launcherSource, launcherState, launcherTarget, openPage, pageLaunchHost, refreshLauncher, slashDir, stopAndWait, stopService, uninstallLauncher, webPageRequest } from "./cli.ts";
 import { copyText, isRemoteTty } from "./browser-open.ts";
@@ -50,7 +50,7 @@ import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
-import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords, wokeWords } from "./job-lines.ts";
+import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
@@ -1640,24 +1640,8 @@ export default function piLoops(pi: ExtensionAPI) {
 					case "runs": {
 						const job = rest ? pick(rest) : undefined;
 						if (rest && !job) return;
-						const runs = jobRuns(stores.jobs.allRuns(), job?.id, 15);
-						if (!runs.length) {
-							show(ctx, "Runs: none yet", []);
-							return;
-						}
-						const newestFirst = [...runs].reverse();
-						// Each line through `plainLine` as its last step, as every `/cron` line is (src/job-lines.ts `jobLines`).
-						show(ctx, plainLine(`Recent runs${job ? ` of ${job.name ?? job.id}` : ""} (${runs.length}, newest first)`), [
-							...newestFirst.map((r, i) => {
-								const secs = Math.max(0, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000));
-								const who = job ? "" : `${r.jobName ?? r.jobId} `;
-								const cost = r.usage?.cost ? ` $${r.usage.cost.toFixed(3)}` : "";
-								const chk = r.checker ? (r.checker.ok ? `, checker kept ${r.checker.kept}/${r.checker.kept + r.checker.dropped.length + r.checker.unreviewed}` : ", checker FAILED") : "";
-								const tail = r.ok ? `${plural(r.findings, "finding")}${chk}${r.stateUpdated ? ", state updated" : ""}${notesCutWords(r)}${wokeWords(r)}` : r.stoppedBy === "person" ? `stopped by you ${r.stoppedFrom === "page" ? "from the page" : "from a terminal"}` : r.aborted ? "stopped" : `FAILED: ${previewRedacted(r.error ?? "?", 80)}`;
-								return `${String(i + 1).padStart(2)}. ${formatLocal(Date.parse(r.startedAt))} ${who}${secs}s${cost} · ${tail}${warningWords(r)}${r.sessionFile ? "" : " (no transcript)"}`;
-							}),
-							job ? `transcript: /cron trace ${job.name ?? job.id} <k>` : "transcript: /cron trace <job> <k>",
-						].map(plainLine));
+						const listed = cronRunsLines(jobRuns(stores.jobs.allRuns(), job?.id, 15), job);
+						show(ctx, listed.title, listed.lines);
 						return;
 					}
 					case "trace": {
