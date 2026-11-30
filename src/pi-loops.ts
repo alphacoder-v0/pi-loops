@@ -50,7 +50,7 @@ import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
-import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, wokeWords } from "./job-lines.ts";
+import { PANEL_RUN_LIMIT, heldJobsNotice, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords, wokeWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
@@ -59,11 +59,11 @@ import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
 import { budgetState, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
 import { runClockTick, decideRunNow } from "./clock.ts";
-import { openStores, removeJob } from "./stores.ts";
+import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
 import { TURN_TYPE } from "./mark.ts";
 import { renderTurn } from "./turn-render.ts";
-import { DISABLED_BY_PERSON, MAX_PROMPT_BYTES, type LoopJob, type RunRecord, resolveJobRef } from "./store.ts";
+import { MAX_PROMPT_BYTES, type LoopJob, type RunRecord, resolveJobRef } from "./store.ts";
 import { newId } from "./id.ts";
 import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
@@ -1413,7 +1413,7 @@ export default function piLoops(pi: ExtensionAPI) {
 								? [
 										`  mode: stateful loop (findings go to /inbox${job.verify ? " after the checker" : ""})`,
 										// It runs elsewhere: say what goes with it, and what stays with this window.
-										`  runs in the background with ${job.tools ? `the tools ${job.tools.join(", ")}` : job.builtinTools ? `this chat's built-in tools (${job.builtinTools.join(", ") || "none"})` : "pi's default tools"}${job.model ? ` on ${job.model}` : ""}${!projectNeedsTrust(job.cwd) ? "" : isExactlyTrusted(getAgentDir(), job.cwd) ? ", and this project's own settings and servers" : "; this project's own settings and servers only once /trust saves trust for it"}; not this window's -e extensions or flags`,
+										`  runs in the background with ${toolsWords(job)}${job.model ? ` on ${job.model}` : ""}${!projectNeedsTrust(job.cwd) ? "" : isExactlyTrusted(getAgentDir(), job.cwd) ? ", and this project's own settings and servers" : "; this project's own settings and servers only once /trust saves trust for it"}; not this window's -e extensions or flags`,
 									]
 								: ["  mode: inject-and-run (the result appears in this chat; while this chat is closed it still runs, in the background, and each run is a model turn)"]),
 							`  action: ${previewRedacted(job.prompt, 120)}`,
@@ -1469,9 +1469,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							const everywhere = scope === "--all-projects";
 							const targets = switchTargets(stores.jobs.load(), enable, (j) => everywhere || sameProject(j.cwd, session.cwd));
 							for (const j of targets) {
-								const at = stamp();
-								const after = enable ? await stores.jobs.enable(j.id) : await stores.jobs.disable(j.id, { code: "person", why: DISABLED_BY_PERSON, at });
-								if (enable) stores.clock.clear(j.id, at);
+								const after = await switchJob(stores, j.id, enable);
 								cronControlAudit(enable ? "enable" : "disable", "slash", j, after ?? j);
 							}
 							refreshBadge();
@@ -1484,9 +1482,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							await answerInTerminal(ctx, { kind: "schedule", job });
 							return;
 						}
-						const at = stamp();
-						const after = enable ? await stores.jobs.enable(job.id) : await stores.jobs.disable(job.id, { code: "person", why: DISABLED_BY_PERSON, at });
-						if (enable) stores.clock.clear(job.id, at);
+						const after = await switchJob(stores, job.id, enable);
 						cronControlAudit(enable ? "enable" : "disable", "slash", job, after ?? job);
 						ctx.ui.notify(`${enable ? "enabled" : "disabled"} cron job ${job.name ? `"${job.name}"` : job.id}`, "info");
 						return;

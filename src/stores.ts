@@ -5,7 +5,8 @@ import { Inbox } from "./inbox.ts";
 import { RequestStore } from "./requests.ts";
 import { runHistory, type JobHistory } from "./job-status.ts";
 import { RunList } from "./run-list.ts";
-import { JobStore, type LoopJob } from "./store.ts";
+import { DISABLED_BY_PERSON, JobStore, type LoopJob } from "./store.ts";
+import { stamp } from "./schedule.ts";
 import { TriggerStore } from "./triggers.ts";
 import { HOLD_ENDED, holdLine, resumeUpgrade } from "./upgrade-hold.ts";
 
@@ -62,6 +63,17 @@ export function openStores(dir: string, log: (line: string) => void = () => {}):
 		},
 		history,
 	};
+}
+
+/**
+ * A person turns job `id` on or off. On, its cursor is cleared at `at`, so the slots it missed while
+ * it was off are not caught up; off, it is `disabled` by the person. The job as it is now, or undefined.
+ */
+export async function switchJob(stores: Pick<Stores, "jobs" | "clock">, id: string, on: boolean, at: string = stamp()): Promise<LoopJob | undefined> {
+	if (!on) return stores.jobs.disable(id, { code: "person", why: DISABLED_BY_PERSON, at });
+	const after = await stores.jobs.enable(id);
+	stores.clock.clear(id, at);
+	return after;
 }
 
 /** How long `removeJob` waits for an aborted run to write its record. */
