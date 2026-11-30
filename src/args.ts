@@ -231,3 +231,25 @@ export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 	if (!touched) throw new Error(`nothing to change; ${usage}`);
 	return out;
 }
+
+/**
+ * The finding `/inbox claim|dismiss|open` names, and a dismiss's reason. A claim or an open takes the
+ * whole argument as the ref, less its first `--all`, which lists every project. A dismiss takes its
+ * first word as the ref and the rest as why (`/inbox dismiss 3 that file is generated`), and `--all`
+ * counts only before the reason starts (`dismiss --all 3 …`, `dismiss 3 --all …`): a reason that
+ * mentions `--all` in passing must not re-number the list the person is looking at and dismiss
+ * another project's finding.
+ */
+export function parseInboxTarget(sub: "claim" | "dismiss" | "open", rest: string): { target: string; reason: string; machineWide: boolean } {
+	const ALL = /(^|\s)--all(\s|$)/;
+	if (sub !== "dismiss") return { target: rest.replace(ALL, " ").trim(), reason: "", machineWide: ALL.test(rest) };
+	const words = rest.split(/\s+/).filter(Boolean);
+	let machineWide = words[0] === "--all";
+	if (machineWide) words.shift();
+	const target = words.shift() ?? "";
+	if (words[0] === "--all") {
+		machineWide = true;
+		words.shift();
+	}
+	return { target, reason: words.join(" "), machineWide };
+}
