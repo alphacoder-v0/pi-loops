@@ -8,6 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { procStart } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
@@ -66,6 +67,8 @@ export interface SpawnHostOptions {
 	thinking?: string;
 	node?: string;
 	nodeVersion?: string;
+	/** The runtime to find node for, when not this process's (a test). */
+	runtime?: Runtime;
 	/** A person started it by name: with `[host] auto = false` it stays until stopped, not only while a window is open. */
 	asked?: boolean;
 	/**
@@ -115,24 +118,49 @@ function projectRoot(dir: string, home: string): string | undefined {
 }
 
 /**
- * The command line that runs the host: node (the one on PATH under bun), pi's module resolver, the
+ * The process pi runs in: its binary, its node version, and what it is when that binary does not run a
+ * script it is given. Under bun it is not node; in a single executable application that embeds node
+ * (Raft's agent runner is one) it runs only its own script, so `<binary> <entry>` fails.
+ */
+export interface Runtime {
+	execPath: string;
+	version: string;
+	notNode?: "bun" | "a single executable application";
+}
+
+/** This process's runtime: `versions` and `sea` are this process's own unless a test gives others. */
+export function thisRuntime(versions: { bun?: string } = process.versions as { bun?: string }, sea: boolean = isSea()): Runtime {
+	const notNode = versions.bun ? "bun" : sea ? "a single executable application" : undefined;
+	return { execPath: process.execPath, version: process.version, ...(notNode ? { notNode } : {}) };
+}
+
+/** What `node --version` prints for `file`. */
+function nodeVersionOf(file: string): string {
+	return execFileSync(file, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, cwd: os.homedir() }).trim();
+}
+
+/**
+ * The node that runs a script for this process (the background, the launcher): its own binary, or,
+ * when that binary is not one that runs a script, the node on PATH, resolved once so the file that is
+ * probed is the file that is started.
+ */
+export function scriptNode(runtime: Runtime = thisRuntime(), find: () => string | undefined = () => nodeOnPath(), probe: (file: string) => string = nodeVersionOf): { node: string; version: string } {
+	if (!runtime.notNode) return { node: runtime.execPath, version: runtime.version };
+	const onPath = find();
+	if (!onPath) throw new Error(`pi-loops needs node in the background, and pi is running under ${runtime.notNode} with no node on PATH`);
+	const found = fs.existsSync(onPath) ? fs.realpathSync(onPath) : onPath;
+	const version = probe(found);
+	if (!/^v\d+\./.test(version)) throw new Error(`pi-loops needs node in the background, and ${onPath} does not answer like node (${previewRedacted(version, 40)})`);
+	return { node: found, version };
+}
+
+/**
+ * The command line that runs the host: node (`scriptNode`), pi's module resolver, the
  * entry, and the environment it needs. `spawnHost` starts it detached; `pi-loops start --foreground`
  * runs it in the terminal, for a service manager the person set up.
  */
 export function hostCommand(opts: SpawnHostOptions): { node: string; args: string[]; env: NodeJS.ProcessEnv } {
-	let node = opts.node ?? process.execPath;
-	let nodeVersion = opts.nodeVersion ?? process.version;
-	// Under bun the running binary is not node; the host needs node, so the one on PATH runs it.
-	if ((process.versions as any).bun && !opts.node) {
-		const onPath = nodeOnPath();
-		if (!onPath) throw new Error("pi-loops needs node in the background, and pi is running under bun with no node on PATH");
-		// The file that is probed is the file that is started: a shim or symlink is resolved once.
-		const found = fs.realpathSync(onPath);
-		const version = execFileSync(found, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, cwd: os.homedir() }).trim();
-		if (!/^v\d+\./.test(version)) throw new Error(`pi-loops needs node in the background, and ${onPath} does not answer like node (${previewRedacted(version, 40)})`);
-		node = found;
-		nodeVersion = version;
-	}
+	const { node, version: nodeVersion } = opts.node ? { node: opts.node, version: opts.nodeVersion ?? process.version } : scriptNode(opts.runtime);
 	const env: NodeJS.ProcessEnv = { ...process.env, PI_LOOPS_STARTED_BY: opts.startedBy ?? `pid ${process.pid}`, PI_LOOPS_DIR: path.resolve(opts.dir), ...(opts.piPackage ? { PI_LOOPS_PI_PACKAGE: opts.piPackage } : {}), ...(opts.model ? { PI_LOOPS_HOST_MODEL: opts.model } : {}), ...(opts.thinking ? { PI_LOOPS_HOST_THINKING: opts.thinking } : {}), ...(opts.asked ? { PI_LOOPS_HOST_ASKED: "1" } : {}) };
 	// Only the process that is started to replace another is told so, never one that merely inherits
 	// the environment of such a process. And it is not a service manager's because the one it replaces

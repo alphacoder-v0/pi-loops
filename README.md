@@ -33,7 +33,8 @@ reaches you is what changed rather than everything that is there.
 Node ≥ 22.6 (pi loads the TypeScript sources directly) and pi ≥ 0.84.3 to load it into — 0.85 is
 what this is tested against, and an older pi is refused at load with a line that names the version
 it needs, rather than a link error naming one missing export. The process that runs your loops always
-runs on node, also when pi runs under bun: it then uses the `node` on your PATH. Nothing else:
+runs on node, also when pi runs under bun or inside a single executable application that embeds
+node: it then uses the `node` on your PATH. Nothing else:
 pi-loops has no runtime dependencies. What you do want first is a provider you can actually talk to — run `pi`, send
 one message, make sure you get an answer. pi-loops runs sub-agents while you are not watching, and
 the first sign of credentials that do not work should not be an empty inbox tomorrow morning.

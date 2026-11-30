@@ -39,7 +39,7 @@ pi-loops status                  # 看一眼没有 pi 开着时在跑的自动�
 
 Node ≥ 22.6（pi 直接加载 TypeScript 源码），pi ≥ 0.84.3（实际在 0.85 上测；更老的 pi 会在加载时被明确拒绝，报一句写明所需版本的话，而不是一个缺导出的链接错误），以及**一个真的能说上话的 provider**——先跑一次 `pi`，发一句，确认有回答。pi-loops 会在你不看着的时候替你跑子代理；凭据没配好，别等到第二天早上看见空 inbox 才知道。
 
-pi-loops 自己没有任何运行时依赖。负责跑 loop 的 后台进程始终用 node 运行；pi 跑在 bun 下时，pi-loops 使用 PATH 上的 `node`。
+pi-loops 自己没有任何运行时依赖。负责跑 loop 的 后台进程始终用 node 运行；pi 跑在 bun 下，或者跑在内嵌 node 的单文件程序里时，pi-loops 使用 PATH 上的 `node`。
 
 ### 2. 装上
 

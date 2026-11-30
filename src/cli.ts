@@ -30,7 +30,7 @@ import { type PersonAnswers, conversationFile, personAnswers } from "./answers.t
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
-import { crashPaused, crashPauseText, ensureHost, HANDS_OVER_ITSELF, HOST_LOG, hostCommand, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
+import { crashPaused, crashPauseText, ensureHost, HANDS_OVER_ITSELF, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { loadConfig, pageBindPort } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
@@ -1174,7 +1174,7 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 		return 0;
 	}
 	const { entryDir, node, agentDir } = launcherSource();
-	const { file, state } = launcherState(entryDir, node, agentDir, target);
+	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target);
 	if (state === "foreign") {
 		out(`left ${file} as it is: it is not a pi-loops launcher, so it is somebody's own`);
 		return 1;
@@ -1235,8 +1235,12 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 		return 1;
 	}
 	if (dir && !isOnPath(target)) out(`note: ${target} is not on your PATH, so the command will not be found there yet`);
-	const { entryDir, node, agentDir } = launcherSource();
+	const { entryDir, node, why, agentDir } = launcherSource();
 	const file = path.join(target, "pi-loops");
+	if (node === undefined) {
+		out(`could not write ${file}: ${why}`);
+		return 1;
+	}
 	try {
 		fs.mkdirSync(target, { recursive: true });
 		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir), { mode: 0o755 });
@@ -1291,9 +1295,22 @@ export function launcherScript(entryDir: string, node: string, agentDir: string)
 	].join("\n");
 }
 
-/** What a launcher for *this* copy is written from, so a caller needs to know none of the three. */
-export function launcherSource(): { entryDir: string; node: string; agentDir: string } {
-	return { entryDir: path.dirname(fileURLToPath(import.meta.url)), node: process.execPath, agentDir: piAgentDir() };
+/**
+ * What a launcher for *this* copy is written from, so a caller needs to know none of the three. Its
+ * node is the binary that runs this process, bun's too, which runs a script it is given. In a single
+ * executable application that embeds node the binary runs only its own script, so the node is
+ * `scriptNode`'s; when there is none that pi-loops trusts, there is no node, `why` says so, and no
+ * launcher is written: one that looked node up on PATH as it runs could find the very file
+ * `nodeOnPath` turned down.
+ */
+export function launcherSource(runtime: Runtime = thisRuntime()): { entryDir: string; node?: string; why?: string; agentDir: string } {
+	const at = { entryDir: path.dirname(fileURLToPath(import.meta.url)), agentDir: piAgentDir() };
+	if (runtime.notNode !== "a single executable application") return { ...at, node: runtime.execPath };
+	try {
+		return { ...at, node: scriptNode(runtime).node };
+	} catch (err) {
+		return { ...at, why: err instanceof Error ? err.message : String(err) };
+	}
 }
 
 /**

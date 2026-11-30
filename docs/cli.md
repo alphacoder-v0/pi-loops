@@ -315,7 +315,9 @@ node src/cli-entry.mjs install-launcher --dir ~/bin
 
 `install-launcher` clears the choice `uninstall-launcher` remembered.
 
-It writes a small `sh` script that names the node you ran it with and the package it lives in — a
+It writes a small `sh` script that names the node you ran it with (the `node` on your `PATH` when
+pi runs in a single executable application that embeds node, whose binary does not run a script it
+is given; with no such node, it writes none and says why) and the package it lives in — a
 launcher rather than a symlink. Neither path is trusted for ever: if the package is not where it
 was, the launcher looks in both of the directories above (the ones pi installs into, under the agent
 directory this was written with), so installing again by the other route does not break it, and if
