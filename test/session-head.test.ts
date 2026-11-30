@@ -120,3 +120,13 @@ test("[session-file-name] a session file is named as pi names it: the start with
 	const { piSessionFileName } = await import("../src/session-head.ts");
 	assert.equal(piSessionFileName("2026-01-01T10:20:30.456Z", "01a08416-1111-2222-3333-4444444444aa"), "2026-01-01T10-20-30-456Z_01a08416-1111-2222-3333-4444444444aa.jsonl");
 });
+
+test("[head-no-wait] a FIFO named like a transcript is no conversation, and reading it does not wait for a writer", { skip: process.platform === "win32" }, async () => {
+	const { spawnSync } = await import("node:child_process");
+	const dir = tmp("pi-loops-fifo-");
+	const fifo = path.join(dir, "2026-01-01T00-00-00-000Z_x.jsonl");
+	if (spawnSync("mkfifo", [fifo]).status !== 0) return; // no mkfifo here: nothing to hold
+	const started = Date.now();
+	assert.equal(readSessionHead(fifo), undefined);
+	assert.ok(Date.now() - started < 2000, "it did not wait");
+});

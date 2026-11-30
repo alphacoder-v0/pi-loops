@@ -27,8 +27,11 @@ const HEAD_BYTES = 64 * 1024;
 
 export function readSessionHead(file: string, bytes: number = HEAD_BYTES): SessionHead | undefined {
 	try {
-		const fd = fs.openSync(file, "r");
+		// Never waits: a FIFO named `*.jsonl` would hold a plain open until something writes to it. A
+		// link is followed, as pi follows it for `--session`; what it leads to must be a regular file.
+		const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
 		try {
+			if (!fs.fstatSync(fd).isFile()) return undefined;
 			return headOf(fd, bytes);
 		} finally {
 			fs.closeSync(fd);
