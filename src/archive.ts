@@ -23,8 +23,8 @@ import { type CommandGate, type GatePolicy, commandGateOf, defaultGatePolicy, ga
 import { previewRedacted } from "./redact.ts";
 import { computeNext, formatSchedule, isValidSchedule, stamp } from "./schedule.ts";
 import type { Clock, ClockFile, RunClose } from "./clock.ts";
-import { fromArchiveCarry, fromV2, toArchiveJob, type V2Job } from "./convert-v2.ts";
-import { DISABLED_BY_PERSON, type JobStore, newId, type LoopJob } from "./store.ts";
+import { fromArchiveCarry, toArchiveJob } from "./convert-v2.ts";
+import { DISABLED_BY_PERSON, fromV2, type JobStore, newId, type LoopJob, type V2Job } from "./store.ts";
 import { type DynamicTriggerRule, type TriggerStore, newRuleId } from "./triggers.ts";
 
 export const ARCHIVE_SCHEMA = "pi-loops.session_export.v1";

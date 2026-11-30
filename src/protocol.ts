@@ -3,9 +3,9 @@
  * docs/loops.md: the sub-agent ends its reply with <loop-state>…</loop-state>
  * and zero or more <inbox>…</inbox> tags. Extraction never fails a run.
  */
+import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { formatDuration } from "./schedule.ts";
-import { gateShown } from "./gate.ts";
 
 export const LOOP_STATE_MAX_CHARS = 2000;
 export const INBOX_TEXT_MAX_CHARS = 500;
@@ -98,29 +98,8 @@ export interface LoopPromptMeta {
 	asked?: readonly string[];
 	/** The row's `woken`: one note per follow-up that started this run. */
 	woken?: readonly string[];
-	/** `gateLines` of the reading the row names (`payload.events`): what the loop's gate read this time. */
+	/** `readingLines` (src/gate.ts) of the reading the row names (`payload.events`): what the loop's gate read this time. */
 	gate?: readonly string[];
-}
-
-/** What a gate read, as the event stores it (src/gate.ts `lookCommand`). */
-export interface GateReadingText {
-	command: string;
-	exit?: number | null;
-	stdout?: string;
-	why?: string;
-	refused?: string;
-}
-
-/**
- * The `[gate]` block's lines: the command, its exit code and its output as it was read (at most
- * 4000 characters, the gate's cap), or why the look failed, which is why the gate did not hold the run.
- */
-export function gateLines(r: GateReadingText): string[] {
-	const command = `command: ${gateShown(r.command)}`;
-	const failed = r.refused !== undefined ? `refused: ${r.refused}` : r.why;
-	if (failed !== undefined) return [command, `the gate failed (${failed}), so it did not hold this run; look for yourself what changed`];
-	const out = r.stdout ?? "";
-	return [command, `exit code: ${r.exit ?? "none"}`, out.trim() ? "output:" : "output: (none)", ...(out.trim() ? out.replace(/\n$/, "").split("\n") : [])];
 }
 
 export function composeLoopPrompt(action: string, previousState: string | undefined, meta?: LoopPromptMeta): string {
@@ -313,4 +292,12 @@ export function parseRunOutput(text: string): ParsedRunOutput {
 		findings,
 		droppedFindings: Math.max(0, all.length - INBOX_TAGS_PER_RUN),
 	};
+}
+
+/**
+ * The id of a finding that is filed once: `inb-` and the first 32 hex of SHA-256(`seed`). It has
+ * the shape of every other finding id. Pure.
+ */
+export function findingId(seed: string): string {
+	return `inb-${createHash("sha256").update(seed).digest("hex").slice(0, 32)}`;
 }

@@ -134,16 +134,16 @@ src/pi-resolver.mjs         where that hook looks for them; src/pi-resolver.d.mt
 
 storage
 src/lane.ts                 a lane's id and its one grammar: a conversation's session id, `@cron-…` for a loop, `@check-…` for a project's checks; the file name it gives
-src/store.ts                jobs.json (version 3: definitions only), state/, runs.jsonl, sessions/
+src/store.ts                jobs.json (version 3: definitions only; version 2's shape, `V2Job` and `fromV2`, which the conversion and an archive's import read through), state/, runs.jsonl, sessions/
 src/inbox.ts                inbox.jsonl
 src/events.ts               events.jsonl: what arrived from outside (an MCP push, a gate's reading), stored as received before anything reads it; rotated by rename to events.1.jsonl
 src/archive.ts              .pisession export/import
 src/lock.ts                 the mkdir lock, atomic writes, is-that-pid-alive
-src/convert-v2.ts           what older versions left in the loops directory, at every start: a version 2 jobs.json converted to version 3 (cursors to clock.json, owed slots to rows), retired files removed; version 2's shape (`V2Job`, `fromV2`) lives here, and the store and an archive's import read through it
+src/convert-v2.ts           what older versions left in the loops directory, at every start: a version 2 jobs.json converted to version 3 (cursors to clock.json, owed slots to rows), retired files removed
 src/upgrade-hold.ts         the upgrade's pause: upgrade-hold.json, which the conversion writes and which ends when no older pi-loops runs here (one look for a person, two in a row for a tick), and the check that pi-loops 0.22 no longer runs here
 src/paths.ts                realpathish: the deepest existing ancestor's realpath, so a path that is not there yet resolves as its parent does
 src/snapshot.ts             the pi_loops_snapshot fingerprint, and when a new entry is worth writing
-src/config.ts               config.toml and the environment overrides
+src/config.ts               config.toml and the environment overrides, the loops directory (`defaultLoopsDir`) and pi's agent directory (`piAgentDir`)
 src/ui-prefs.ts             ui.json: the preferences that outlive a session, merged one key at a time
 src/seen.ts                 seen.json: when each conversation last listed /inbox, and what its loops did since
 
@@ -177,6 +177,7 @@ test/slow/handover-*.test.ts the hand-over with real processes, in four files th
 test/push-wiring.test.ts    a push in the background: stored raw first, its rows written again at start, an injecting push deduped against its own process
 test/push-crash.test.ts     a push and a restart after a crash at each write: stored with no row, a row not claimed, a claim with no record, a record with the row still claimed, a closed row; each runs once or not again
 test/child-stdin.test.ts    a file of src/ that writes to a child's stdin has an error listener on it (EPIPE would end pi); a source scan
+test/module-graph.test.ts   no module of src/ reaches itself through value imports; a source scan. Move what a lower module needs below it, or pass it in
 test/check-tick.test.ts     the periodic check: one row per project and poll, the collapse onto an active check, the gates, the failure backoff, promotion
 test/workflows.test.ts      every CI workflow sets its token's permissions and pins each action by commit
 test/package-files.test.ts  the package leaves out what this repository's tools write outside git: the tracker wizard's file, the example's __pycache__/

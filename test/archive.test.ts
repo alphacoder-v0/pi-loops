@@ -6,8 +6,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { ARCHIVE_SCHEMA, applyImport, automationOf, defaultExportPath, exportSession, importSession, inspectArchive, offerToEnable, parseActivateMode, readTar, writeTar } from "../src/archive.ts";
 import { JobStore } from "../src/store.ts";
-import { fromV2, type V2Job } from "../src/convert-v2.ts";
-import { clockStore } from "../src/stores.ts";
+import { fromV2, type V2Job } from "../src/store.ts";
+import { clockStore } from "../src/clock.ts";
 import { type DynamicTriggerRule, TriggerStore } from "../src/triggers.ts";
 
 /** An export of jobs written as a version 2 file held them: their definitions, and their cursors as clock.json holds them. */

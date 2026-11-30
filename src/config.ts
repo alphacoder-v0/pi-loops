@@ -22,9 +22,9 @@
  *   allow_host = ["box.example"]  # names the page answers to besides loopback and a tailnet's
  */
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { parseToml } from "./toml.ts";
-import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS } from "./triggers.ts";
 
 export interface LoopsConfig {
 	allowProjectHooks: boolean;
@@ -48,7 +48,32 @@ export interface LoopsConfig {
 	errors: string[];
 }
 
+/**
+ * The loops directory pi-loops uses when nobody moved it: `loops` under pi's agent directory, even
+ * when `PI_LOOPS_DIR` points elsewhere. Only that one gets the host's fixed page port and a login
+ * unit; a moved directory is a test run or a second setup.
+ */
+export function homeLoopsDir(agentDir: string): string {
+	return path.join(agentDir, "loops");
+}
+
+export function defaultLoopsDir(agentDir?: string): string {
+	if (process.env.PI_LOOPS_DIR) return process.env.PI_LOOPS_DIR;
+	return path.join(agentDir ?? piAgentDir(), "loops");
+}
+
+/**
+ * pi's agent directory, by pi's rule (its `getAgentDir`): `PI_CODING_AGENT_DIR` with a leading `~`
+ * expanded, else `~/.pi/agent`. Here so that `pi-loops` does not load pi's SDK, about a second, for
+ * a path; test/store.test.ts holds it to the SDK's answer.
+ */
+export function piAgentDir(): string {
+	const env = process.env.PI_CODING_AGENT_DIR;
+	return env ? env.replace(/^~(?=$|\/)/, os.homedir()) : path.join(os.homedir(), ".pi", "agent");
+}
+
 export const DEFAULT_TRIGGER_RUN_TIMEOUT_SECS = 15 * 60;
+export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
 export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
 export const DEFAULT_PAGE_PORT = 4173;
 

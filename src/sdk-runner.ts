@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { DefaultResourceLoader, type ModelRegistry, ModelRuntime, SessionManager, SettingsManager, createAgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
-import { envFlag } from "./config.ts";
+import { envFlag, defaultLoopsDir } from "./config.ts";
 import { isInsideDir } from "./paths.ts";
 import { previewRedacted } from "./redact.ts";
 import { AUTOMATION_TOOLS, type GuardDeps, type GuardReport, GuardSeats, subagentGuardExtension } from "./guard.ts";
@@ -20,10 +20,10 @@ import type { ToolLimit } from "./ask.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { projectNeedsTrust } from "./trust.ts";
 import { wakeMeTool } from "./tools.ts";
-import { clockStore } from "./stores.ts";
+import { clockStore } from "./clock.ts";
 import { RequestStore } from "./requests.ts";
 import { loopLane } from "./lane.ts";
-import { JobStore, defaultLoopsDir } from "./store.ts";
+import { JobStore } from "./store.ts";
 
 export interface InProcessRunnerDeps {
 	agentDir: string;

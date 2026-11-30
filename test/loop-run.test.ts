@@ -22,7 +22,7 @@ import { tmp } from "./tmp.ts";
 import { fakeRunner } from "./fake-runner.ts";
 import { EventLog } from "../src/events.ts";
 import { commandDigest } from "../src/gate.ts";
-import { findingId } from "../src/inbox.ts";
+import { findingId } from "../src/protocol.ts";
 
 const now = Date.now();
 const makeJob = (over: Partial<LoopJob> = {}): LoopJob => ({

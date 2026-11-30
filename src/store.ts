@@ -11,15 +11,14 @@
  *   *.lock               mkdir locks
  */
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
-import { fromV2, type V2Job } from "./convert-v2.ts";
+import type { JobClock } from "./clock.ts";
 import { randomBytes } from "node:crypto";
 import { withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { parseLane } from "./lane.ts";
 import { headerId } from "./session-head.ts";
 import { OVERFLOW_FILE, notesDirOf, walkNoLinks } from "./notes.ts";
-import type { Schedule } from "./schedule.ts";
+import { type Schedule, stamp, validStamp } from "./schedule.ts";
 
 export const MAX_PROMPT_BYTES = 8192;
 
@@ -204,30 +203,6 @@ export const PINNED_TRANSCRIPTS_MAX = 100;
 
 /** Past this the run log is halved (docs/configuration.md). */
 export const RUNS_ROTATE_BYTES = 1_000_000;
-
-/**
- * The loops directory pi-loops uses when nobody moved it: `loops` under pi's agent directory, even
- * when `PI_LOOPS_DIR` points elsewhere. Only that one gets the host's fixed page port and a login
- * unit; a moved directory is a test run or a second setup.
- */
-export function homeLoopsDir(agentDir: string): string {
-	return path.join(agentDir, "loops");
-}
-
-export function defaultLoopsDir(agentDir?: string): string {
-	if (process.env.PI_LOOPS_DIR) return process.env.PI_LOOPS_DIR;
-	return path.join(agentDir ?? piAgentDir(), "loops");
-}
-
-/**
- * pi's agent directory, by pi's rule (its `getAgentDir`): `PI_CODING_AGENT_DIR` with a leading `~`
- * expanded, else `~/.pi/agent`. Here so that `pi-loops` does not load pi's SDK, about a second, for
- * a path; test/store.test.ts holds it to the SDK's answer.
- */
-export function piAgentDir(): string {
-	const env = process.env.PI_CODING_AGENT_DIR;
-	return env ? env.replace(/^~(?=$|\/)/, os.homedir()) : path.join(os.homedir(), ".pi", "agent");
-}
 
 /**
  * Which session a plain (inject) job belongs to. A sub-agent that schedules one is acting for the
@@ -784,4 +759,81 @@ export function resolveJobRef(jobs: LoopJob[], ref: string, opts?: { ordinals?: 
 	if (exact) return exact;
 	const byPrefix = jobs.filter((j) => j.id.startsWith(trimmed));
 	return byPrefix.length === 1 ? byPrefix[0] : undefined;
+}
+
+/** The eleven counters a job of a version 2 `jobs.json` carried beside its definition. */
+export interface V2Counters {
+	lastDueAt?: string;
+	lastFiredAt?: string;
+	lastCompletedAt?: string;
+	lastError?: string;
+	running?: RunningMarker;
+	runCount: number;
+	skippedOverlap: number;
+	/** Failures in a row. Cleared by a success; drives the backoff in the scheduler. */
+	consecutiveFailures?: number;
+	/**
+	 * A slot handed back unrun: the host's turn in a closed conversation was taken back by a window,
+	 * or stopped by the host itself (a stop, an upgrade, the budget), or its process died before a
+	 * record was written. The next dispatch runs it at once instead of calling it missed — the
+	 * catch-up rule is for slots nobody tried, and this one was tried. Cleared by the next claim.
+	 */
+	owedSlot?: string;
+	/**
+	 * Runs in a row that started and never finished: the process running them died mid-run. Three
+	 * park the job (disabled, with why) rather than letting one that takes its process down with it
+	 * do so on every start. Cleared by a run that finishes, and by enabling the job again.
+	 */
+	interruptions?: number;
+	/**
+	 * When this job's `cwd` was first found missing, if it still is.
+	 *
+	 * A directory that is not there at this instant is usually not a directory that is gone: a
+	 * network mount, an external disk or an encrypted volume comes up *after* the first pi does at
+	 * boot. Disabling on the first miss killed jobs for being twenty seconds early. Cleared the
+	 * moment the directory is back — so this is a transient marker like `lastError`, which is why
+	 * it does not bump `JOBS_FILE_VERSION`: an older build sharing this directory drops it on its
+	 * next write, and the only consequence is that the grace period starts again.
+	 */
+	cwdMissingSince?: string;
+}
+
+/** A job as a version 2 `jobs.json` holds it: the definition and the counters, and no `disabled`. */
+export type V2Job = Omit<LoopJob, "disabled" | "proposed"> & V2Counters;
+
+/** The end of the `lastError` of a job whose conversation was gone: such a job is `disabled.code: "session-gone"`, and `/cron gc` removes it. */
+export const DEAD_SESSION_MARKER = "no longer exists (/cron gc removes it)";
+
+/** Read a version 2 job as its version 3 definition and clock entry. */
+export function fromV2(job: V2Job): { job: LoopJob; clock: JobClock } {
+	const {
+		lastDueAt, lastFiredAt, runCount, lastCompletedAt, lastError, running: _running,
+		skippedOverlap, consecutiveFailures: _consecutiveFailures,
+		owedSlot: _owedSlot, interruptions: _interruptions, cwdMissingSince: _cwdMissingSince,
+		clearedAt, ...definition
+	} = job as V2Job & { clearedAt?: unknown };
+	// A hand-edited file may hold anything: each field is kept only when it is what it says, and a
+	// field that is not is dropped alone, so the rest of the cursor stays readable (src/clock.ts validEntry).
+	const due = validStamp(lastDueAt) ? lastDueAt : undefined;
+	const fired = validStamp(lastFiredAt) ? lastFiredAt : undefined;
+	const error = typeof lastError === "string" ? lastError : undefined;
+	const noteAt = due ?? (validStamp(job.createdAt) ? job.createdAt : undefined);
+	let disabled: Disabled | undefined;
+	if (!job.enabled) {
+		const why = error ?? DISABLED_BY_PERSON;
+		const code: Disabled["code"] = why.endsWith(DEAD_SESSION_MARKER) ? "session-gone" : why.startsWith("disabled: cwd ") ? "cwd-missing" : why.startsWith("parked: ") ? "interrupted" : why.startsWith("disabled: ") ? "schedule" : "person";
+		const at = [lastCompletedAt, lastFiredAt, job.createdAt].find(validStamp) ?? stamp(0);
+		disabled = { code, why, at };
+	}
+	return {
+		job: { ...definition, enabled: job.enabled, ...(disabled ? { disabled } : {}) },
+		clock: {
+			...(due ? { slot: due } : {}),
+			...(fired ? { fired } : {}),
+			runs: Number.isInteger(runCount) && runCount >= 0 ? runCount : 0,
+			...(Number.isInteger(skippedOverlap) && skippedOverlap > 0 ? { collapsed: skippedOverlap } : {}),
+			...(error && job.enabled && noteAt ? { note: { at: noteAt, text: error } } : {}),
+			...(validStamp(clearedAt) ? { cleared: clearedAt } : {}),
+		},
+	};
 }

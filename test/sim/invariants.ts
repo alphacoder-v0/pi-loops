@@ -6,7 +6,8 @@
  * a dead letter; which exit a row may take), so a change to the engine's own constants is a change
  * these checks see.
  */
-import { type InboxEntry, findingId } from "../../src/inbox.ts";
+import { findingId } from "../../src/protocol.ts";
+import { type InboxEntry } from "../../src/inbox.ts";
 import type { Row } from "../../src/requests.ts";
 import { type Conversation, type Copy, type Removal, type World, answered, countsFor, everyProcess, failedHandOvers, held, label, who } from "./world.ts";
 

@@ -14,7 +14,8 @@
  */
 import assert from "node:assert/strict";
 import { type EngineSinks, type Executor, DEAD_AFTER_ATTEMPTS, drain, proofOf } from "../../src/engine.ts";
-import { Inbox, findingId } from "../../src/inbox.ts";
+import { findingId } from "../../src/protocol.ts";
+import { Inbox } from "../../src/inbox.ts";
 import { RequestStore, type UnclaimedRow } from "../../src/requests.ts";
 import { stamp } from "../../src/schedule.ts";
 import type { RunRecord } from "../../src/store.ts";

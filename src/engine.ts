@@ -15,7 +15,8 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import { isAnswerRow } from "./ask.ts";
-import { type Inbox, findingId } from "./inbox.ts";
+import { findingId } from "./protocol.ts";
+import type { Inbox } from "./inbox.ts";
 import { type ConversationId, type Lane, type LaneId, parseLane } from "./lane.ts";
 import { redact } from "./redact.ts";
 import { type LeaseHolder, type LeaseStore, type ProcessProbe, type SessionLease, holderAlive, holderDelivers, systemProbe } from "./lease.ts";

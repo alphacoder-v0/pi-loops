@@ -1,8 +1,6 @@
 import * as fs from "node:fs";
-import * as path from "node:path";
-import { type ClockFile, ClockStore } from "./clock.ts";
+import { type ClockFile, type ClockStore, clockStore } from "./clock.ts";
 import { convertStores } from "./convert-v2.ts";
-import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { Inbox } from "./inbox.ts";
 import { RequestStore } from "./requests.ts";
 import { runHistory, type JobHistory } from "./job-status.ts";
@@ -24,11 +22,6 @@ export interface Stores {
 	readonly rules: TriggerStore;
 	book(): Book;
 	history(): ReadonlyMap<string, JobHistory>;
-}
-
-/** The cursors of a loops directory (`clock.json`), for a reader that opens no other store. */
-export function clockStore(dir: string): ClockStore {
-	return new ClockStore({ file: path.join(dir, "clock.json"), lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
 }
 
 /** The run history of each job, read again only when the run log changed (its size and mtime). */

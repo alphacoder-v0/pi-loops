@@ -6,7 +6,7 @@
  * operations by sub-agents are audited into `triggers-audit.jsonl`. Injected so it can be unit-tested.
  */
 import * as fs from "node:fs";
-import { type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import * as path from "node:path";
 import type { LoopsConfig } from "./config.ts";
 import { HookRunner, runEndEvent, runStartEvent } from "./hooks.ts";
@@ -31,7 +31,7 @@ import { stamp } from "./schedule.ts";
 import { budgetState, jobCounts, runHistory } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
 import { SubagentSlots } from "./slots.ts";
-import { type LoopJob, type RunRecord, newId } from "./store.ts";
+import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord, newId } from "./store.ts";
 import { RUNTIME_RIDERS, type Rider, type Riders, type TickFacts } from "./ticker.ts";
 import { openStores, type Stores } from "./stores.ts";
 import { createLoopLanes, createCheckLanes, abortRemovedJobs, type CheckLanes, type LoopLanes } from "./background-executor.ts";
@@ -45,7 +45,6 @@ import { checkCap, checkSessionDir, promotionToInbox } from "./check-run.ts";
 import { withinProject } from "./paths.ts";
 import { auditCronFinish, auditCronStart, controlPlanePreflight } from "./triggers.ts";
 import { shortSessionId } from "./session-head.ts";
-import { DEAD_SESSION_MARKER } from "./convert-v2.ts";
 import { EventLog, type RawEvent } from "./events.ts";
 import { type DeriveDeps, type InjectDeps, PUSH_WINDOW_MS, type PushDelivery, derivePush, eventsInRows, injectPush, pushTrigger, rawPush } from "./push.ts";
 

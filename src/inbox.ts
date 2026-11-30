@@ -6,7 +6,6 @@
  * Appends are line-atomic; status rewrites are serialized through a file lock.
  * Corrupt lines are skipped on read and written back verbatim by every rewrite, never deleted.
  */
-import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { type AnswerWrite, type AskFields, keptByRotation, readAskFields, screenAskFields, screenWords } from "./ask.ts";
@@ -146,14 +145,6 @@ type Line =
 	  };
 type FindingLine = Extract<Line, { stored: InboxEntry }>;
 const isFindingLine = (line: Line): line is FindingLine => line.stored !== undefined;
-
-/**
- * The id of a finding that is filed once: `inb-` and the first 32 hex of SHA-256(`seed`). It has
- * the shape of every other finding id. Pure.
- */
-export function findingId(seed: string): string {
-	return `inb-${createHash("sha256").update(seed).digest("hex").slice(0, 32)}`;
-}
 
 /** The shape of every finding's id, `newId("inb")`'s and `findingId`'s alike. */
 const FINDING_ID = /^inb-[0-9a-f]{32}$/;

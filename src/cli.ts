@@ -31,10 +31,10 @@ import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
 import { crashPaused, crashPauseText, ensureHost, HANDS_OVER_ITSELF, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
-import { loadConfig, pageBindPort } from "./config.ts";
+import { loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
-import { JobStore, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./store.ts";
+import { JobStore } from "./store.ts";
 import { automationBadge, previewText, readSessionHead, shortSessionId } from "./session-head.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
 import { TriggerStore } from "./triggers.ts";
@@ -304,7 +304,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		return typeof v === "string" ? v : undefined;
 	};
 	const agentDir = piAgentDir();
-	const loopsDir = process.env.PI_LOOPS_DIR || defaultLoopsDir(agentDir);
+	const loopsDir = defaultLoopsDir(agentDir);
 	const cwd = path.resolve(str("cwd") ?? process.cwd());
 
 	if (command === "web" || command === "tui") return launch(argv, out);
@@ -1823,7 +1823,7 @@ export function loopsDir(ours: string[]): string {
 	if (at !== -1 && ours[at + 1]) return ours[at + 1];
 	const eq = ours.find((a) => a.startsWith("--loops-dir="));
 	if (eq) return eq.slice("--loops-dir=".length);
-	return process.env.PI_LOOPS_DIR || defaultLoopsDir(piAgentDir());
+	return defaultLoopsDir();
 }
 
 /**

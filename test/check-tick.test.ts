@@ -16,7 +16,8 @@ import { checkLane } from "../src/lane.ts";
 import { LeaseStore } from "../src/lease.ts";
 import type { RunnerResult, SubagentRequest, SubagentRunner } from "../src/runner.ts";
 import { stamp } from "../src/schedule.ts";
-import { clockStore, openStores } from "../src/stores.ts";
+import { clockStore } from "../src/clock.ts";
+import { openStores } from "../src/stores.ts";
 import { TriggerStore, extractDynamicRuleIds } from "../src/triggers.ts";
 
 const USAGE = { input: 1, output: 1, cost: 0, turns: 1 };

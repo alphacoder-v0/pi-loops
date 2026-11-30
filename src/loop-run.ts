@@ -2,10 +2,10 @@ import * as path from "node:path";
 import { askedLines, resolveCap } from "./ask.ts";
 import { type EngineSinks, applyFate, plainJobRow, plainRunId } from "./engine.ts";
 import { OVERFLOW_FILE, notesFileLines, notesFiles as listNotesFiles, notesWrite, reportedFor } from "./notes.ts";
-import { findingKind, composeCheckerPrompt, composeLoopPrompt, gateLines, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
+import { findingKind, composeCheckerPrompt, composeLoopPrompt, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import type { EventLog } from "./events.ts";
 import { screenedJobId } from "./inbox.ts";
-import { commandReadingOf, readingDigest, type CommandReading } from "./gate.ts";
+import { commandReadingOf, readingDigest, readingLines, type CommandReading } from "./gate.ts";
 import type { ClaimedRow, Row, UnclaimedRow } from "./requests.ts";
 import { RunList, STOPPED_BY_PERSON } from "./run-list.ts";
 import { previewRedacted, redact } from "./redact.ts";
@@ -15,7 +15,7 @@ import { type JobHistory, firedBy, runHistory } from "./job-status.ts";
 import { type LoopSettlement, INTERRUPTED, loopEnd, oneShotDoneV3, runEnd, settleLoop } from "./settle.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import type { Stores } from "./stores.ts";
-import { type Disabled, type LoopJob, type ProcessStop, type RunRecord } from "./store.ts";
+import type { Disabled, LoopJob, ProcessStop, RunRecord } from "./store.ts";
 
 export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
 
@@ -85,7 +85,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
 		const timeoutMs = job.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
 		let gate: string[] | undefined;
-		try { const read = gateReadingOf(row, deps.events); gate = read && gateLines(read.reading); }
+		try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
 		catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${error instanceof Error ? error.message : String(error)}`, undefined, job); }
 		const prompt = composeLoopPrompt(job.prompt, previousState, {
 			name: job.name,

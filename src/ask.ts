@@ -12,11 +12,10 @@
 import { createHash } from "node:crypto";
 import { backoffFor, DEAD_AFTER_ATTEMPTS } from "./backoff.ts";
 import type { InboxEntry as Finding, InboxStatus, NewFinding } from "./inbox.ts";
-import { findingId } from "./inbox.ts";
 import { cardText } from "./redact.ts";
 import type { ConversationId, LaneId } from "./lane.ts";
 import { loopLane, parseLane } from "./lane.ts";
-import { capChars, findingKind, INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
+import { capChars, findingId, findingKind, INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import type { ClaimedRow, Row, UnclaimedRow } from "./requests.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 

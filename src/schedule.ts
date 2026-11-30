@@ -189,6 +189,9 @@ export function stamp(ms: number = Date.now()): string {
 	return `${new Date(shifted).toISOString().slice(0, -1)}${localOffset(ms)}`; // the one stamp built from UTC: this is stamp() itself
 }
 
+/** Whether `value` is a time `Date.parse` reads, as a stored stamp must be. */
+export function validStamp(value: unknown): value is string { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
+
 /** A local timestamp that says which zone it is in, for anywhere the surrounding screen does not. */
 export function formatLocalZoned(ts: number): string {
 	return `${formatLocal(ts)} ${localOffset(ts)}`;
