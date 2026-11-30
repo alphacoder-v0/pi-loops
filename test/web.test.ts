@@ -1457,6 +1457,14 @@ test("a jobs.json the store cannot read lists no jobs on the page and says why i
 		}
 		const said = web.logs.filter((l) => /^pi-loops web: jobs: /.test(l));
 		assert.equal(said.length, 1, `the reason once, not once per poll: ${JSON.stringify(said)}`);
+		// A newer version's file, which /cron refuses, lists nothing either; a damaged rules file the same.
+		fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 4, jobs: [{ id: "cron-newer", name: "newer", schedule: { kind: "every", ms: 60000 }, prompt: "p", cwd: project, enabled: true, stateful: true, createdAt: new Date().toISOString() }] }));
+		fs.writeFileSync(path.join(loops, "triggers.json"), "{ torn");
+		const state = (await (await fetch(`${web.url}state?token=${web.token}`)).json()) as any;
+		assert.deepEqual(state.automation.jobs, [], "a newer version's jobs are not listed");
+		assert.deepEqual(state.automation.rules, [], "nor a damaged file's rules");
+		assert.match(web.logs.join("\n"), /pi-loops web: jobs: .*version 4 was written by a newer pi-loops/);
+		assert.match(web.logs.join("\n"), /pi-loops web: rules: /);
 	} finally {
 		await web.stop();
 	}

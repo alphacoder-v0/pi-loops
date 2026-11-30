@@ -10,7 +10,8 @@ All notable changes to pi-loops are documented here. The format follows
 - **The browser page reads loops and rules the way `/cron` and `/triggers` do.** A `jobs.json` or
   `triggers.json` that pi-loops cannot read (damaged, or written by a newer version) lists nothing
   on the page, as it does in `/cron`, and the page's log says why once. The page used to say nothing
-  about a damaged file, and to list a newer version's jobs, which this version does not run.
+  about a damaged file, and to list a newer version's jobs, which this version does not run; the
+  count of proposals that need you no longer counts that file's either.
 
 ### Fixed
 

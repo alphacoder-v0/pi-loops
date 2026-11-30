@@ -24,4 +24,20 @@ export default [
 		replace: 'if (stamp === "") {',
 		commands: [all("test/page-server.test.ts"), all("test/web.test.ts"), all("test/host-runtime.test.ts")],
 	},
+	{
+		id: "03",
+		title: "the page reads jobs.json raw again, a newer version's jobs and all",
+		file: "src/page-server.ts",
+		find: 'const loopsHere = (): LoopJob[] => readFor("jobs", () => jobStore.load());',
+		replace: 'const loopsHere = (): LoopJob[] => readFor("jobs", () => JSON.parse(fs.readFileSync(jobStore.jobsFile, "utf8")).jobs ?? []);',
+		commands: [web("the store cannot read")],
+	},
+	{
+		id: "04",
+		title: "a newer version's proposals are counted",
+		file: "src/conversation-rows.ts",
+		find: 'if (key === "jobs" && typeof file?.version === "number" && file.version > JOBS_FILE_VERSION) return out;',
+		replace: "",
+		commands: [{ argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=a proposal counts", "test/conversation-rows.test.ts"], files: ["test/conversation-rows.test.ts"] }],
+	},
 ];
