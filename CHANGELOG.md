@@ -22,6 +22,11 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- **A tool of your `mcp.toml` named like one of pi's own no longer replaces it in the background.**
+  pi-loops in the background named its servers' tools against its own MCP tools only, so a server
+  with a tool called `read`, `bash` or `edit` replaced pi's built-in in every loop, check and held
+  turn it ran. That tool is now `<server>_<name>` there, as it always was in a window.
+
 - **The browser page's conversation list counts what needs you from the inbox itself.** It kept its own
   reader of `inbox.jsonl`, which counted a line the inbox does not read (one with a malformed id), so a
   conversation could show a flag with no card behind it, and missed a decision an older version wrote
