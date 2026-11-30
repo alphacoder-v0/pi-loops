@@ -147,11 +147,15 @@ test("[cron-cost] /cron cost's window and lines: today from local midnight, <n>d
 	assert.deepEqual(costWindow("7d", now), { since: now - 7 * 86_400_000, label: "the last 7d" });
 	assert.deepEqual(costWindow("all", now), { since: 0, label: "since the run log was last rotated" });
 	assert.equal(costWindow("week", now), undefined);
+	assert.equal(costWindow("7days", now), undefined, "the number of days and d, nothing after");
 	const byJob = new Map(Array.from({ length: 13 }, (_, i) => [`cron-${i}`, { cost: i / 100, runs: i === 1 ? 1 : 2, ...(i === 12 ? { name: "big" } : {}) }]));
 	const said = costLines("today", { total: 0.78, runs: 25, rotated: 0.1, byJob } as never, { spent: 1, cap: 5, over: false }, (id) => (id === "cron-12" ? "6 findings · 6 dismissed" : undefined));
 	assert.equal(said.title, "Automation cost today: $0.780 over 25 runs");
 	assert.deepEqual(said.lines.slice(0, 3), ["  including $0.100 from runs the log has already rotated away", "  today's budget: $1.00 of $5.00", "  $0.120  2 runs  big  —  6 findings · 6 dismissed"]);
 	assert.equal(said.lines.length, 2 + 12 + 1, "twelve jobs, then how many more");
 	assert.equal(said.lines.at(-1), "  (+1 more)");
+	const twelve = costLines("today", { total: 0.66, runs: 24, rotated: 0, byJob: new Map([...byJob].slice(0, 12)) } as never, { spent: 6, cap: 5, over: true }, () => undefined);
+	assert.equal(twelve.lines.at(-1)?.startsWith("  $0.000"), true, "twelve jobs: no line counts more");
+	assert.equal(twelve.lines[0], "  today's budget: $6.00 of $5.00 — dispatching is paused");
 	assert.deepEqual(costLines("today", { total: 0, runs: 0, rotated: 0, byJob: new Map() } as never, { spent: 0, cap: 0, over: false }, () => undefined).lines, ["  no budget cap set ([limits] daily_budget_usd)", "  nothing has run in this window"]);
 });
