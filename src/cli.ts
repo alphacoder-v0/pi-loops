@@ -21,7 +21,8 @@ import { fileURLToPath } from "node:url";
 import { isRemoteTty, openFileTarget, openUrl, thisMachine } from "./browser-open.ts";
 import { GATES_HEAD, applyImport, automationOf, exportSession, defaultExportPath, importSession, importedGateLines, inspectArchive, offerToEnable, parseActivateMode } from "./archive.ts";
 import { API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, COPY_KEY_MS, askHost, hostSocketPath, openConversations, renderHostSnapshot, requestLines, requestQueues, ringHost } from "./host-control-channel.ts";
-import { heldTurnFor, modeOf, plainJobRow, plainRunId, stopRow } from "./engine.ts";
+import { heldTurnFor, loopRunRow, plainRunId, stopRow } from "./engine.ts";
+import { proposedWaits } from "./clock.ts";
 import { EventLog } from "./events.ts";
 import { loopLane } from "./lane.ts";
 import { LeaseStore, openWindowPids, procStart, sessionFileName } from "./lease.ts";
@@ -643,11 +644,10 @@ async function eventsCommand(positional: string[], loopsDir: string, out: (line:
 	// A `cron-run:` row runs past the enabled check, the budget and the slots. A proposed loop is refused as
 	// `/cron run` refuses it; a disabled loop takes no gate reading, so its replay is refused too.
 	const name = plainLine(job.name ?? job.id);
-	if (job.proposed) return refuse(`event ${shown}: ${name} is proposed and waits for your yes: /cron enable ${name} asks again`);
+	if (job.proposed) return refuse(`event ${shown}: ${name} ${proposedWaits(name)}`);
 	if (!job.enabled) return refuse(`event ${shown}: ${name} is disabled — /cron enable ${name} first`);
-	const runSource = `cron-run:${job.id}` as const;
-	const base = plainJobRow({ ...job, sessionId: lane }, plainRunId(job.id, `replay ${event.id} ${at}`), runSource, "", by, now);
-	const row = { ...base, lane, mode: modeOf("loop", "input", runSource, "turn"), payload: { ...base.payload!, events: [event.id] } };
+	const base = loopRunRow(job, lane, plainRunId(job.id, `replay ${event.id} ${at}`), by, now);
+	const row = { ...base, payload: { ...base.payload!, events: [event.id] } };
 	if (!stores.requests.appendIfAbsent(row)) return refuse(`event ${shown}: its replay is already queued`);
 	return said([lane]);
 }

@@ -58,7 +58,7 @@ import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGua
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
 import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
-import { runClockTick, decideRunNow } from "./clock.ts";
+import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
 import { TURN_TYPE } from "./mark.ts";
@@ -1411,7 +1411,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						const job = pick(rest);
 						if (!job) return;
 						if (job.proposed) {
-							ctx.ui.notify(`${job.name ?? job.id} is proposed and waits for your yes: /cron enable ${job.name ?? job.id} asks again`, "warning");
+							ctx.ui.notify(`${job.name ?? job.id} ${proposedWaits(job.name ?? job.id)}`, "warning");
 							return;
 						}
 						// A loop runs in the host; a plain job only in the window holding its conversation.

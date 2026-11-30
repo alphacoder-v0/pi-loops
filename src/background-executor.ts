@@ -12,7 +12,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { type ResolvedCap, isAnswerRow, resolveCap } from "./ask.ts";
-import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, modeOf, plainRunId, plainJobRow, proofOf, quietMark, sessionFileEntries, stillQuiet } from "./engine.ts";
+import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, loopRunRow, plainRunId, proofOf, quietMark, sessionFileEntries, stillQuiet } from "./engine.ts";
+import { proposedWaits } from "./clock.ts";
 import { type ConversationId, parseLane } from "./lane.ts";
 import { DELIVERY_JOB_ID, type LeaseHolder, type LeaseStore, closedConversation, liveHolderPid } from "./lease.ts";
 import { markDetails, markFor } from "./mark.ts";
@@ -695,14 +696,14 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			if (!job) return "is no longer in the store";
 			if (!job.stateful) return "cannot run: its id is not a loop id";
 			// A proposal runs only after the person sets it up, whoever asks for a run (design 2.5).
-			if (job.proposed) return `is proposed and waits for your yes: /cron enable ${job.name ?? job.id} asks again`;
+			if (job.proposed) return proposedWaits(job.name ?? job.id);
 			const lane = loopLane(job.id);
 			if (runs.all().some((run) => run.jobId === jobId) || (lane !== undefined && stores.requests.list(lane).some((row) => !!row.run))) return "is already running";
 			if (stopped) return "cannot run: pi-loops is stopping";
 			if (!lane) return "cannot run: its id is not a loop id";
 			const id = plainRunId(job.id, stamp());
-			const base = plainJobRow({ ...job, sessionId: lane }, id, `cron-run:${job.id}`, "", deps.engine().self(), Date.now());
-			const row: UnclaimedRow = { ...base, lane, mode: modeOf("loop", "input", `cron-run:${job.id}`, "turn"), payload: { ...base.payload!, ...(requestedBy ? { requested_by: requestedBy.sessionId } : {}) } };
+			const base = loopRunRow(job, lane, id, deps.engine().self(), Date.now());
+			const row: UnclaimedRow = { ...base, payload: { ...base.payload!, ...(requestedBy ? { requested_by: requestedBy.sessionId } : {}) } };
 			stores.requests.appendIfAbsent(row);
 			// Main's run moved the last fire to now, so for an every or a one-shot schedule a slot that waited
 			// (for a slot, the budget, a backoff) was not run after it: that slot's row is spent by this run.

@@ -871,13 +871,18 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 	}
 }
 
+/** Why a proposed job does not run now, whoever asks: only the person's yes sets it up (design 2.5). */
+export function proposedWaits(name: string): string {
+	return `is proposed and waits for your yes: /cron enable ${name} asks again`;
+}
+
 export type RunNow = { readonly refused: string } | { readonly row: UnclaimedRow; readonly move: CursorMove; readonly session: string; readonly epoch: number };
 
 /** Decide a plain job's immediate run without changing its scheduled slot. */
 export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefined, rows: readonly Row[], scope: Pick<TickScope, "kind" | "self"> & { readonly view: OwnerView; readonly epoch: number | undefined }, now: number): RunNow {
 	if (!job) return { refused: "is no longer in the store" };
 	if (rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && row.run)) return { refused: "is already running" };
-	if (job.proposed) return { refused: `is proposed and waits for your yes: /cron enable ${job.name ?? job.id} asks again` };
+	if (job.proposed) return { refused: proposedWaits(job.name ?? job.id) };
 	if (!job.enabled) return { refused: "is disabled (/cron enable it first)" };
 	const where = whereRuns(job, scope.view);
 	if (where.kind === "aside") return { refused: "belongs to this conversation, but this window shows an older copy of it — /resume this session to run it" };
