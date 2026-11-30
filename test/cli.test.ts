@@ -1644,7 +1644,6 @@ async function fakeBackground(dir: string, record: Partial<HostServiceRecord>, h
 		run: async () => true,
 		ring: () => undefined,
 		pageOpen: async () => ({ error: "not in this test" }),
-		pageKey: () => ({ error: "not in this test" }),
 		pair: () => ({ error: "not in this test" }),
 		...handlers,
 	});
