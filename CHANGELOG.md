@@ -5,6 +5,21 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.6] - 2026-11-30
+
+### Upgrade notes
+
+- **From 0.24.5 you do not need to restart.** For an npm install, pi-loops 0.24.5 in the background
+  sees 0.24.6 on disk and restarts as 0.24.6 by itself: about a minute after `pi update
+  --extensions`, or at once after `pi-loops upgrade`. With a run in flight it waits for the run to
+  end first, 30 minutes at the latest; meanwhile `pi-loops status` says `pi-loops 0.24.6 is
+  installed; taking over when the run or turn in flight ends, at <time> at the latest`, and
+  `pi-loops upgrade` says so and exits 0. Loops, rules and findings stay as they were. For a git
+  install, run `pi-loops restart`. A pi that is open keeps the pi-loops it loaded until you restart it.
+- **If `pi-loops` fails with `error: unknown command '<entry>'`**, update with
+  `pi update --extensions`, which is pi's command and works; the first pi you open afterwards writes
+  the launcher again (below).
+
 ### Fixed
 
 - **The `pi-loops` launcher no longer stops working after a pi in a single executable application
