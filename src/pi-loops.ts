@@ -802,7 +802,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		}
 	}
 
-	/** Why the host is not running when it should be, as the badge and `/cron host` say it; undefined while it runs or has nothing to run. */
 	/**
 	 * Why the loops are not running in a host right now, when they are not: it could not start, it kept
 	 * crashing and is paused, or it runs but its control socket does not answer. One value per state, so
