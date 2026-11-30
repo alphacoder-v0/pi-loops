@@ -67,7 +67,7 @@ src/settle.ts               how a plain job's turn ends, as one table: what beco
 src/loop-run.ts              one loop run, its stop record, and its ordered closing writes
 src/notes.ts                a loop's notes: the one cap at the write, the `[reported]` lines, the `[notes-files]` lines
 src/ticker.ts               one process timer and its typed, ordered riders
-src/stores.ts               stores of a loops directory, opened once, and job removal
+src/stores.ts               stores of a loops directory, opened once, job removal, and a person's on or off of a job (`switchJob`)
 src/push.ts                 what a stored push becomes: a row in each project's check lane, decided over the event log and the lane under its lock, or a delivery into a chat; its replay
 src/check-run.ts            one check of a project's rules: the sub-agent run, its audit rows and findings, its run record in the check lane, its promotions
 src/check-tick.ts           a project's periodic check as a row: the poll interval, the rules' gates, then one `check:` row in the check lane

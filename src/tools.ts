@@ -8,7 +8,7 @@
 import { QUIET_MARK_AFTER, SIGNAL_WINDOW_MS, loopSignal } from "./job-signal.ts";
 import { formatWait, queuedPrompt, type QueuedPrompt, runningRun } from "./engine.ts";
 import { type ListedJob, listedJob, listedJobs } from "./job-status.ts";
-import { gateFields, statusField, statusWord, wakeFields } from "./job-lines.ts";
+import { gateFields, statusField, statusWord, toolsWords, wakeFields } from "./job-lines.ts";
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
@@ -17,10 +17,10 @@ import { Type, type TSchema } from "typebox";
 import { plainLine, previewRedacted } from "./redact.ts";
 import { computeNext, formatSchedule, nextRunAt, parseSchedule, stamp } from "./schedule.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
-import { removeJob } from "./stores.ts";
+import { removeJob, switchJob } from "./stores.ts";
 import type { Stores } from "./stores.ts";
 import type { RunList } from "./run-list.ts";
-import { DISABLED_BY_PERSON, MAX_PROMPT_BYTES, type JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef } from "./store.ts";
+import { MAX_PROMPT_BYTES, type JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef } from "./store.ts";
 import { newId } from "./id.ts";
 import type { RequestStore, Row } from "./requests.ts";
 import type { Inbox } from "./inbox.ts";
@@ -431,7 +431,7 @@ async function createCron(host: ToolHost, scope: ToolScope, input: CreateJobInpu
 	host.refreshBadge();
 	const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
 	// The model tells the person, so it has to know the costs a person would otherwise hear in /cron add.
-	const tools = job.tools ? `the tools ${job.tools.join(", ")}` : job.builtinTools ? `this chat's built-in tools (${job.builtinTools.join(", ") || "none"})` : "pi's default tools";
+	const tools = toolsWords(job);
 	const where = job.stateful
 		? `Findings will appear in /inbox${job.verify ? " after an independent checker reviews them" : ""}. It runs in the background with ${tools}, not this window's -e extensions or flags.`
 		: `Its result will appear in this chat. While this chat is closed it still runs, in the background, and each run is a model turn. Its turns run with ${tools} under the dangerous-command guard. ${capWords(job).model} In the background they also run without this window's -e extensions or flags.`;
@@ -727,9 +727,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 				const denied = await host.confirmTool(ctx, { label: `${params.enabled ? "enable" : "disable"} cron job ${job.name ?? job.id}`, tool: "set_cron_job_state", reason: params.enabled ? "enable a cron job from a model-facing tool (`enabled` = true)" : "disable a cron job of another project", preview: `${formatSchedule(job.schedule)}: ${previewRedacted(job.prompt, 120)}`, args: params }, scope.hop);
 				if (denied) return deny(denied);
 			}
-			const at = stamp();
-			const updated = (params.enabled ? await jobsOf(host).enable(job.id) : await jobsOf(host).disable(job.id, { code: "person", why: DISABLED_BY_PERSON, at })) ?? job;
-			if (params.enabled) host.stores.clock.clear(job.id, at);
+			const updated = (await switchJob(host.stores, job.id, params.enabled)) ?? job;
 			const auditEntryId = host.cronControlAudit(params.enabled ? "enable" : "disable", scope.actor, job, updated);
 			return {
 				content: [{ type: "text", text: `updated cron job ${updated.id}\nstate: ${updated.enabled ? "enabled" : "disabled"}\nschedule: ${formatSchedule(updated.schedule)}\naction: ${previewRedacted(updated.prompt, 120)}` }],
