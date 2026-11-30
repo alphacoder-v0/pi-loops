@@ -5,7 +5,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { realpathish } from "../src/paths.ts";
 import { withinProject } from "../src/paths.ts";
-import { isInsideDir } from "../src/sdk-runner.ts";
+import { isInsideDir } from "../src/paths.ts";
 
 test("project identity is a realpath and includes subdirectories", () => {
 	const dir = fs.realpathSync(tmp("pi-loops-paths-"));

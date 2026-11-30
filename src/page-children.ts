@@ -259,7 +259,7 @@ export class PageChild {
 	/**
 	 * The session's directory, as pi reports it. `@mention` expansion and path completion are anchored
 	 * here and nowhere else: the browser is told this value and echoes it back on every request, and a
-	 * root that the caller supplies is not a boundary at all — `isUnder(f, "/")` is true of every file
+	 * root that the caller supplies is not a boundary at all — `isInsideDir("/", f)` is true of every file
 	 * on the disk. Reaching those routes already needs the token, which /rpc turns into the whole
 	 * session, so this is an invariant kept rather than a hole closed.
 	 */

@@ -13,6 +13,13 @@ All notable changes to pi-loops are documented here. The format follows
   about a damaged file, and to list a newer version's jobs, which this version does not run; the
   count of proposals that need you no longer counts that file's either.
 
+- **A link in pi's sessions directory is not read as a session's id.** pi-loops read a session file's
+  id three ways; it now reads it one way, the one that opens no link, waits on nothing and reads the
+  first 64 KB, as the conversation list does. A job whose conversation is reachable only through a
+  link with a name pi does not give its files is treated as one whose conversation is gone (pi does
+  not make such links), and a session whose first line is longer than 4 KB is no longer taken for one
+  that is gone.
+
 ### Fixed
 
 - **The browser page's conversation list counts what needs you from the inbox itself.** It kept its own

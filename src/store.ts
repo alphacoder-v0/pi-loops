@@ -17,6 +17,7 @@ import { fromV2, type V2Job } from "./convert-v2.ts";
 import { randomBytes } from "node:crypto";
 import { withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { parseLane } from "./lane.ts";
+import { headerId } from "./session-head.ts";
 import { OVERFLOW_FILE, notesDirOf, walkNoLinks } from "./notes.ts";
 import type { Schedule } from "./schedule.ts";
 
@@ -268,36 +269,10 @@ export function sessionExists(sessionsRoot: string, sessionId: string): boolean 
 	for (const [dir, files] of rest) {
 		for (const f of files) {
 			if (!f.endsWith(".jsonl")) continue;
-			if (sessionIdOf(path.join(dir, f)) === sessionId) return true;
+			if (headerId(path.join(dir, f)) === sessionId) return true;
 		}
 	}
 	return false;
-}
-
-/** The id in a session file's header, without reading the transcript behind it. */
-function sessionIdOf(file: string): string | undefined {
-	let head: string;
-	try {
-		// A regular file, checked before it is opened. Anything else in this directory is not a
-		// session — and a fifo named like one never returns from `openSync`, which would hang the
-		// scan this is called from, on the scheduler's tick, for ever.
-		if (!fs.statSync(file).isFile()) return undefined;
-		const fd = fs.openSync(file, "r");
-		try {
-			const buf = Buffer.alloc(4096);
-			head = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
-		} finally {
-			fs.closeSync(fd);
-		}
-	} catch {
-		return undefined;
-	}
-	try {
-		const header = JSON.parse(head.split("\n", 1)[0] ?? "");
-		return header?.type === "session" && typeof header.id === "string" ? header.id : undefined;
-	} catch {
-		return undefined;
-	}
 }
 
 /** `<prefix>-<uuid simple>` (32 hex). Prefixes, names and ordinals still resolve (`resolveJobRef`). */

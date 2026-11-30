@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { holderDelivers, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
 import { stamp } from "./schedule.ts";
-import { previewText, readSessionHead, type SessionHead } from "./session-head.ts";
+import { headerId, previewText, readSessionHead, type SessionHead } from "./session-head.ts";
 
 /** Who has a conversation open, in the list's words: a terminal, the page, pi-loops in the background, or nobody. */
 export type HolderKind = "terminal" | "page" | "background" | "none";
@@ -85,30 +85,6 @@ export function plainText(text: string): string {
 		.replace(/\u001b[[(][0-9;?]*[ -/]*[@-~]/g, "")
 		.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
 		.replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
-}
-
-/** The id in a session file's first line, read from its first 4 KB; a longer first line is read whole by `readSessionHead`. */
-export function readHeaderId(file: string): string | undefined {
-	let text = "";
-	try {
-		const fd = fs.openSync(file, "r");
-		try {
-			const buf = Buffer.alloc(4096);
-			text = buf.toString("utf8", 0, fs.readSync(fd, buf, 0, buf.length, 0));
-		} finally {
-			fs.closeSync(fd);
-		}
-	} catch {
-		return undefined; // gone, or not readable
-	}
-	const cut = text.indexOf("\n");
-	if (cut < 0 && text.length >= 4000) return readSessionHead(file)?.id;
-	try {
-		const header = JSON.parse(cut < 0 ? text : text.slice(0, cut));
-		return header?.type === "session" && typeof header.id === "string" ? header.id : undefined;
-	} catch {
-		return undefined; // a torn header: not a session file anyone can open
-	}
 }
 
 /**
@@ -224,7 +200,7 @@ export class ConversationIndex {
 	/** How many times every directory was looked at: one per answer. */
 	scans = 0;
 
-	constructor(sessionsRoot: string | undefined, read: HeadReader = (file) => readSessionHead(file), leaseFiles: () => readonly string[] = () => [], readId: IdReader = readHeaderId) {
+	constructor(sessionsRoot: string | undefined, read: HeadReader = (file) => readSessionHead(file), leaseFiles: () => readonly string[] = () => [], readId: IdReader = headerId) {
 		this.sessionsRoot = sessionsRoot;
 		this.read = read;
 		this.leaseFiles = leaseFiles;

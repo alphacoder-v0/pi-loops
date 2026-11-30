@@ -63,7 +63,7 @@ import {
 } from "./page-children.ts";
 import { removeOpenFile, sweepOpenFiles, writeOpenFile } from "./open-file.ts";
 import { DEVICE_COOKIE, DEVICE_STORAGE_KEY, DeviceStore, KEY_KINDS, type KeyKind, UrlKeys } from "./page-devices.ts";
-import { realpathish, sameProject } from "./paths.ts";
+import { isInsideDir, realpathish, sameProject } from "./paths.ts";
 import { RequestStore, type Row } from "./requests.ts";
 import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
@@ -309,19 +309,6 @@ export function addedMessage(file: string, from: number, to: number): boolean {
 	}
 }
 
-/**
- * Is `child` inside `ancestor`? A `startsWith` on the resolved path is not this test: with ancestor
- * `/home/u/proj`, `/home/u/proj-secrets/.env` passes it. Symlinks are resolved first — `realpathish`
- * resolves as much of each path as exists, so a file that is not there yet still answers — which
- * means a link planted in the project cannot point out of it either.
- */
-function isUnder(child: string, ancestor: string) {
-	const realRoot = realpathish(ancestor);
-	const realPath = realpathish(child);
-	const rel = path.relative(realRoot, realPath);
-	return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
-}
-
 /* ------------------------------------------------------------------ what a prompt needs first */
 
 /**
@@ -397,7 +384,7 @@ function expandMentions(text: string, cwd: string) {
 		seen.add(rel);
 		const file = path.resolve(cwd, rel);
 		// A mention must not read outside the project, and a huge file is a mistake, not a mention.
-		if (!isUnder(file, cwd)) continue;
+		if (!isInsideDir(cwd, file)) continue;
 		let stat;
 		try {
 			stat = fs.statSync(file);
@@ -740,7 +727,7 @@ function complete(text: any, cwd: string, child: PageChild) {
 	if (/\s/.test(partial)) return [];
 	const dir = path.resolve(cwd, partial.endsWith("/") ? partial : path.dirname(partial));
 	// Completion must not become a file browser for the whole disk.
-	if (!isUnder(dir, cwd)) return [];
+	if (!isInsideDir(cwd, dir)) return [];
 	const leaf = partial.endsWith("/") ? "" : path.basename(partial);
 	let entries;
 	try {
@@ -835,11 +822,11 @@ export function lanAddresses(port: number) {
  * not already have: it can read those files, and print them.
  */
 function previewRoot(file: string, child: PageChild) {
-	if (isUnder(file, child.sessionCwd)) return child.sessionCwd;
+	if (isInsideDir(child.sessionCwd, file)) return child.sessionCwd;
 	const home = os.homedir();
 	// A container with HOME=/ would make the whole disk a preview root, which is not a home
 	// directory in any sense this rule means.
-	if (home && home !== "/" && isUnder(file, home)) return home;
+	if (home && home !== "/" && isInsideDir(home, file)) return home;
 	return undefined;
 }
 
@@ -2265,7 +2252,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	function readableRun(named: string): string | undefined {
 		try {
 			const file = fs.realpathSync(named);
-			return isUnder(file, path.join(LOOPS_DIR, "sessions")) && fs.statSync(file).isFile() ? file : undefined;
+			return isInsideDir(path.join(LOOPS_DIR, "sessions"), file) && fs.statSync(file).isFile() ? file : undefined;
 		} catch {
 			return undefined; // not there any more, or gone between resolving it and looking at it
 		}
@@ -2865,7 +2852,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					// ~/Documents/cfg pointing into ~/.config is how that door gets used.
 					const real = realpathish(file);
 					const rel = path.relative(realpathish(root), real);
-					if (rel.split(path.sep).some((seg) => seg.startsWith(".")) || isUnder(file, LOOPS_DIR)) {
+					if (rel.split(path.sep).some((seg) => seg.startsWith(".")) || isInsideDir(LOOPS_DIR, file)) {
 						return void res.writeHead(403).end("not a file this previews");
 					}
 					const type = PREVIEW_TYPES[path.extname(real).toLowerCase()];
@@ -2874,7 +2861,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					// service-account keys named like ordinary JSON and password exports named like ordinary
 					// CSV, and neither is a thing anybody previews — while a picture or a page is exactly
 					// what an agent leaves in Downloads for a person to open.
-					const inSessionDir = isUnder(file, child.sessionCwd);
+					const inSessionDir = isInsideDir(child.sessionCwd, file);
 					if (!inSessionDir && !VISUAL_TYPES.has(path.extname(real).toLowerCase())) {
 						return void res.writeHead(415).end("outside the session directory, only pictures, PDFs and pages are shown");
 					}

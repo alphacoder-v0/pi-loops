@@ -754,6 +754,29 @@ test("a device cookie alone reaches nothing behind the token; with its secret it
 	}
 });
 
+test("a preview inside the session's directory opens any file, except one of the loops directory there", { timeout: 20_000 }, async () => {
+	// The loops directory is pi-loops' own: a preview never opens it, even when it lies inside the
+	// session's directory under a name that does not start with a dot (PI_LOOPS_DIR can put it there).
+	// A file of the session's directory is any type, where one outside it is a picture, a PDF or a page.
+	const dir = tmp("pi-loops-page-server-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
+		fs.writeFileSync(path.join(dir, "notes.txt"), "plain text\n");
+		fs.mkdirSync(page.loops, { recursive: true });
+		fs.writeFileSync(path.join(page.loops, "notes.txt"), "pi-loops' own\n");
+		const open = async (p: string) => {
+			const r = await fetch(`${page.url}c/s1/file?path=${encodeURIComponent(p)}&key=${await mintKey(page, "s1", "file", p)}`, { signal: AbortSignal.timeout(5_000) });
+			await r.text();
+			return r.status;
+		};
+		assert.equal(await open("notes.txt"), 200, "a text file of the session's directory");
+		assert.equal(await open(path.relative(dir, path.join(page.loops, "notes.txt"))), 403, "and not one of the loops directory");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("a FIFO named as a file is refused at once, and the rest of the page keeps answering", { timeout: 20_000 }, async () => {
 	// Found in round 3: open(2) on a FIFO with no writer blocks, and this is the event loop of the
 	// process that runs every loop, rule and conversation. Broken, this test blocks the whole test
