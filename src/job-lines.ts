@@ -241,15 +241,15 @@ export function wakeFields(job: ListedJob, now: number): string[] {
 	];
 }
 
-/**
- * A gated loop's gate (design 6.7), as `/cron` says it under the loop: how long its output has said
- * the same, or why the gate is failing and that the loop runs without it meanwhile.
- */
 /** The tools a job's runs have, as a sentence says them. */
 export function toolsWords(job: Pick<LoopJob, "tools" | "builtinTools">): string {
 	return job.tools ? `the tools ${job.tools.join(", ")}` : job.builtinTools ? `this chat's built-in tools (${job.builtinTools.join(", ") || "none"})` : "pi's default tools";
 }
 
+/**
+ * A gated loop's gate (design 6.7), as `/cron` says it under the loop: how long its output has said
+ * the same, or why the gate is failing and that the loop runs without it meanwhile.
+ */
 export function gateLines(job: ListedJob, now: number): string[] {
 	const gate = job.status.gate;
 	if (!gate) return [];

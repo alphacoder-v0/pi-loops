@@ -194,6 +194,10 @@ test("[cron-runs] /cron runs: newest first, each run's outcome, and where its tr
 	assert.match(mine.lines[2], /^ 3\. .* 5s · stopped by you from the page \(no transcript\)$/);
 	assert.match(mine.lines[3], /^ 4\. .* 5s \$0\.012 · 2 findings, checker kept 1\/2, state updated$/);
 	assert.equal(mine.lines[4], "transcript: /cron trace todo <k>");
+	const said = cronRunsLines([record({ jobName: "a\u001b[2Jb", notesCut: { from: 9000, to: 8000 }, warning: "w" } as never)]);
+	assert.doesNotMatch(said.lines[0], /\u001b/, "each line is plain: no escape reaches the terminal");
+	assert.match(said.lines[0], /notes cut 9000→8000/, "and says the notes were cut");
+	assert.ok(said.lines[0].includes(warningWords({ warning: "w" } as never)), "and the run's warning");
 	const all = cronRunsLines(runs.slice(0, 1));
 	assert.equal(all.title, "Recent runs (1, newest first)");
 	assert.match(all.lines[0], / todo 5s /, "every job's runs name the job");
