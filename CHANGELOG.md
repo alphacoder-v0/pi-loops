@@ -47,12 +47,14 @@ All notable changes to pi-loops are documented here. The format follows
   Only a held turn's did: one cache now holds both kinds of loaded set, and the stop releases all.
 - **The browser page masks secrets with the list the terminal uses.** It kept a shorter list of its
   own, so a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL
-  or a `password: …` pair in a job's prompt or last error, a rule's condition or action, the error
-  of a message the page could not send, or pi's last words reached every attached browser as
-  written. The panel's goal line, the condition and the evaluator's last reason, is masked now too;
-  the conversation's own events, which carry what you typed after `/goal`, reach the page as they
-  reach a terminal. The page now uses the list `/cron`, `/inbox` and `/session-share` use, and the
-  mask says which shape it hid: `[REDACTED:<shape>]`, not `[REDACTED]`.
+  or a `password: …` pair in a job's prompt or last error, a rule's condition or action, or pi's
+  last words reached every attached browser as written. The error of a message the page could not
+  send was masked only when pi refused the message before a turn started, and the goal the panel
+  reads (its condition and the evaluator's last reason) was not masked at all; both are masked now. The `goal_state` entry that pi appends to the conversation still carries
+  the condition and the last reason as written in the page's event stream: the page does not show
+  it, and a terminal does not draw it. The page now uses the list `/cron`, `/inbox` and
+  `/session-share` use, and the mask says which shape it hid: `[REDACTED:<shape>]`, not
+  `[REDACTED]`.
 
 ## [0.24.6] - 2026-11-30
 
