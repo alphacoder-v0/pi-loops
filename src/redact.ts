@@ -67,6 +67,12 @@ export function plainLine(text: string): string {
 	return text.replace(UNSHOWN, " ");
 }
 
+/** `text` in at most `max` characters, the cut marked by an ellipsis inside that count: for a slot of a fixed width. Counts characters, not UTF-16 code units. */
+export function fitChars(text: string, max: number): string {
+	const chars = Array.from(text);
+	return chars.length <= max ? text : `${chars.slice(0, max - 1).join("")}…`;
+}
+
 /** Redacted and capped, but with the text's own line structure intact: capped, never reflowed. */
 export function capRedacted(input: string, maxChars: number): string {
 	const chars = Array.from(redact(input));

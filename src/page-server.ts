@@ -38,7 +38,7 @@ import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import { isId } from "./id.ts";
-import { plainLine, redact, screenText } from "./redact.ts";
+import { fitChars, plainLine, redact, screenText } from "./redact.ts";
 import { readSessionHead, shortSessionId } from "./session-head.ts";
 import { JobStore, type LoopJob, MAX_PROMPT_BYTES } from "./store.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -226,7 +226,7 @@ const VIEW_TEXT_MAX_CHARS = 4000;
 function viewCard(id: unknown, data: { title?: unknown; lines?: unknown } | undefined): HistoryCard {
 	const lines = Array.isArray(data?.lines) ? data.lines.filter((l): l is string => typeof l === "string") : [];
 	const text = redact([typeof data?.title === "string" ? data.title : "", ...lines].join("\n"));
-	const [title = "", ...rest] = (text.length > VIEW_TEXT_MAX_CHARS ? `${text.slice(0, VIEW_TEXT_MAX_CHARS - 1)}…` : text).split("\n");
+	const [title = "", ...rest] = fitChars(text, VIEW_TEXT_MAX_CHARS).split("\n");
 	return { role: VIEW_ENTRY, ...(typeof id === "string" ? { id } : {}), title, lines: rest };
 }
 

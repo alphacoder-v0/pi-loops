@@ -4,7 +4,7 @@
  * is a line in the panel above the editor only. A run that was stopped is not a failure and gets no
  * card.
  */
-import { screenText } from "./redact.ts";
+import { fitChars, screenText } from "./redact.ts";
 import { loopLabel, wokeWords } from "./job-lines.ts";
 import { OVERFLOW_FILE } from "./notes.ts";
 import { plural } from "./plural.ts";
@@ -45,7 +45,7 @@ export function runCardLines(r: Pick<RunRecord, "ok" | "requestedBy" | "summary"
 	const lines = r.warning ? [`! ${screenText(previewRedacted(r.warning, ERROR_CHARS))}`] : [];
 	if (!r.requestedBy || !r.ok || !r.summary) return lines;
 	const first = screenText(r.summary.split("\n").find((line) => line.trim()) ?? "").trim();
-	return first ? [...lines, first.length > ERROR_CHARS ? `${first.slice(0, ERROR_CHARS - 1)}…` : first] : lines;
+	return first ? [...lines, fitChars(first, ERROR_CHARS)] : lines;
 }
 
 /** One line for a run: the card's title, the panel's row and the burst line say it the same way. `name` is the loop's, when it has one. */

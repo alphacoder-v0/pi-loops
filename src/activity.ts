@@ -7,7 +7,7 @@
 import type { InboxEntry } from "./inbox.ts";
 import { questionHeadline, ruleResultText, splitFinding } from "./inbox-card.ts";
 import { failingJobs } from "./job-health.ts";
-import { redact } from "./redact.ts";
+import { fitChars, redact } from "./redact.ts";
 import { runCardFor, runCardsHere } from "./run-card.ts";
 import type { ListedJob } from "./job-status.ts";
 import type { RunRecord } from "./store.ts";
@@ -83,7 +83,7 @@ export interface ActivityInput {
 /** Text from a file another process wrote, as one redacted line: a field of the wrong type is no text. */
 const clip = (text: unknown, n = ACTIVITY_TEXT_CHARS) => {
 	const one = redact(typeof text === "string" ? text : "").replace(/\s+/g, " ").trim();
-	return one.length > n ? `${one.slice(0, n - 1)}…` : one;
+	return fitChars(one, n);
 };
 const secondsBetween = (from: string | undefined, to: string) => {
 	const s = from ? Math.round((Date.parse(to) - Date.parse(from)) / 1000) : 0;

@@ -179,6 +179,7 @@ test/push-wiring.test.ts    a push in the background: stored raw first, its rows
 test/push-crash.test.ts     a push and a restart after a crash at each write: stored with no row, a row not claimed, a claim with no record, a record with the row still claimed, a closed row; each runs once or not again
 test/child-stdin.test.ts    a file of src/ that writes to a child's stdin has an error listener on it (EPIPE would end pi); a source scan
 test/module-graph.test.ts   no module of src/ reaches itself through value imports; a source scan. Move what a lower module needs below it, or pass it in
+test/cut-text.test.ts       no text in src/ is cut by `.slice` and an ellipsis (half an emoji); a source scan. Cut through fitChars or capRedacted (src/redact.ts)
 test/check-tick.test.ts     the periodic check: one row per project and poll, the collapse onto an active check, the gates, the failure backoff, promotion
 test/workflows.test.ts      every CI workflow sets its token's permissions and pins each action by commit
 test/package-files.test.ts  the package leaves out what this repository's tools write outside git: the tracker wizard's file, the example's __pycache__/

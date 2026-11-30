@@ -9,6 +9,7 @@
 import { FAILING_AFTER } from "./backoff.ts";
 import type { ListedJob } from "./job-status.ts";
 import { checkLane } from "./lane.ts";
+import { fitChars } from "./redact.ts";
 import type { DynamicTriggerRule } from "./triggers.ts";
 
 /**
@@ -26,7 +27,7 @@ export function failingSummary(jobs: readonly ListedJob[]): string | undefined {
 	const worst = failing[0];
 	if (!worst) return undefined;
 	const label = worst.name ?? worst.id;
-	return `${failing.length} ${failing.length === 1 ? "loop" : "loops"} failing (${label.length > 24 ? `${label.slice(0, 23)}…` : label} ×${worst.status.streak})`;
+	return `${failing.length} ${failing.length === 1 ? "loop" : "loops"} failing (${fitChars(label, 24)} ×${worst.status.streak})`;
 }
 
 /**
