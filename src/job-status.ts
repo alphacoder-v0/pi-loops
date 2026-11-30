@@ -59,14 +59,17 @@ export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, b
 	};
 }
 
-/** The earliest next run of the enabled loops, as `/cron` says each (`nextRunAt`: the quiet a loop asked for counts); undefined when none has one. */
-export function nextDue(jobs: readonly ListedJob[], now: number): number | undefined {
-	const next = jobs
-		.filter((j) => j.enabled && j.stateful)
+/** The earliest next run of `jobs`, as `/cron` says each (`nextRunAt`: the quiet a loop asked for counts); undefined when none has one. */
+export function earliestNextRun(jobs: readonly ListedJob[], now: number): number | undefined {
+	return jobs
 		.map((j) => nextRunAt({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now))
 		.filter((n): n is number => n !== undefined)
 		.sort((a, b) => a - b)[0];
-	return next;
+}
+
+/** The background's next due: the earliest next run of the enabled loops (`pi-loops status`, the Background view). */
+export function nextDue(jobs: readonly ListedJob[], now: number): number | undefined {
+	return earliestNextRun(jobs.filter((j) => j.enabled && j.stateful), now);
 }
 
 /** A record of a project's check: its `jobId` is the check lane (`@check-…`), which is no job of jobs.json and no loop. */

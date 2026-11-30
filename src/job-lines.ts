@@ -241,6 +241,36 @@ export function wakeFields(job: ListedJob, now: number): string[] {
 	];
 }
 
+/**
+ * What a window says of this project's automation when it starts: that its loops and rules are
+ * paused and why (a warning), or how many are active, when the next one runs and which are failing;
+ * nothing when there is none of either. `pausedLoops` counts the enabled loops, `active` the jobs that
+ * run here.
+ */
+export function startLine(f: { pausedLoops: number; active: number; rules: number; paused?: string; next?: number; failing?: string }): { text: string; level: "info" | "warning" } | undefined {
+	if (f.paused && (f.pausedLoops || f.rules)) return { level: "warning", text: `[cron] ${plural(f.pausedLoops, "loop")} and ${plural(f.rules, "rule")} here are paused: ${f.paused}` };
+	if (!f.active && !f.rules) return undefined;
+	return { level: "info", text: `[cron] ${plural(f.active, "loop")} and ${plural(f.rules, "rule")} active here${f.next ? ` · next ${formatLocal(f.next)}` : ""}${f.failing ? ` · ${f.failing} — /cron runs` : ""}` };
+}
+
+/** What a closing window names when it says what happens to the automation: the loops and rules, and this conversation's plain jobs. */
+export function quitWhat(work: { loops: number; rules: number }, plainJobs: number): string {
+	return [work.loops || work.rules ? `${plural(work.loops, "loop")} and ${plural(work.rules, "rule")}` : "", plainJobs ? `${plural(plainJobs, "plain job")} of this conversation (each run a model turn)` : ""].filter(Boolean).join(", and ");
+}
+
+/**
+ * What a closing window says happens to `what` once it is gone: it stops with this window (`[host]
+ * auto = false` and no other window), keeps running in the background, keeps running once the start
+ * this window began is up, is paused and why, or runs once pi-loops does.
+ */
+export function quitLine(what: string, f: { lastWindow: boolean; live: boolean; startedOnQuit: boolean; pause?: string }): string {
+	if (f.lastWindow) return `${what} stop with this window ([host] auto = false); they run again once a pi window is open`;
+	if (f.live) return `${what} keep running in the background; pi-loops stop ends them`;
+	if (f.startedOnQuit) return `${what} keep running once pi-loops has started in the background; pi-loops stop ends them`;
+	if (f.pause) return `${what} are paused: ${f.pause}`;
+	return `${what} run in the background once pi-loops is running: pi-loops start`;
+}
+
 /** What the status line of a window counts, each already read. */
 export interface BadgeFacts {
 	newCount: number;
