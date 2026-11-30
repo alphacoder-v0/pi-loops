@@ -10,7 +10,7 @@ import { type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import * as path from "node:path";
 import type { LoopsConfig } from "./config.ts";
 import { HookRunner, runEndEvent, runStartEvent } from "./hooks.ts";
-import { type McpNotification, PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
+import { type McpNotification, PI_BUILTIN_TOOL_NAMES, mcpTaken } from "./mcp.ts";
 import { redact } from "./redact.ts";
 import { keepNotice, parseRingNote, type Notice } from "./host-control-channel.ts";
 import type { SubagentRequest, SubagentRunner } from "./runner.ts";
@@ -796,7 +796,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			// A held turn is the conversation's own turn, as in a window (hop 0, actor "tool"): the
 			// tools list and bind as they would there. A loop's run is a sub-agent's.
 			const automation = automationTools(req.kind === "held" ? { hop: 0, actor: "tool", parentSessionId: req.parentSessionId, parentCwd: req.parentCwd } : { hop: req.hop, actor: "sub-agent", parentSessionId: req.parentSessionId, parentCwd: req.parentCwd }, toolHostFor(req));
-			const taken = new Set([...PI_BUILTIN_TOOL_NAMES, ...shared.map((t) => t.name), ...automation.map((t) => t.name)]);
+			const taken = mcpTaken([...shared.map((t) => t.name), ...automation.map((t) => t.name)]);
 			const project = req.cwd ? ((await deps.projectMcpTools?.(req.cwd, taken, req.trusted)) ?? []) : [];
 			return [...shared, ...project, ...automation];
 		},

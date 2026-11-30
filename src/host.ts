@@ -36,7 +36,7 @@ import { Ticker, HOST_RIDERS, HANDOVER_RIDER, BACKGROUND_RIDERS, type Riders } f
 import { McpPool } from "./mcp-pool.ts";
 import { deliveryOf } from "./push.ts";
 import { ruleLook } from "./check-tick.ts";
-import { McpSource, droppedNotificationMessage, loadMcpConfigFiles, mcpToolDefinitions, mcpTokenResolver, type McpNotification, type McpServerConfig } from "./mcp.ts";
+import { McpSource, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver, type McpNotification, type McpServerConfig } from "./mcp.ts";
 import { failingJobs } from "./job-health.ts";
 import { jobRuns, listedJobs } from "./job-status.ts";
 import { loopLabel } from "./job-lines.ts";
@@ -310,7 +310,7 @@ function startMcpSource(cfg: McpServerConfig): void {
 			}
 			const already = mcpToolNames.get(cfg.name) ?? [];
 			const defs = mcpToolDefs.get(cfg.name) ?? [];
-			const taken = new Set([...mcpToolDefs.values()].flat().map((d) => d.name));
+			const taken = mcpTaken([...mcpToolDefs.values()].flat().map((d) => d.name));
 			for (const { def } of mcpToolDefinitions(src, tools, taken, already)) defs.push(def);
 			mcpToolNames.set(cfg.name, already);
 			mcpToolDefs.set(cfg.name, defs);

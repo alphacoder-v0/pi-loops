@@ -256,6 +256,21 @@ test("the built-in tool names pi-loops reserves match the installed pi", async (
 	assert.deepEqual([...PI_BUILTIN_TOOL_NAMES].sort(), names.sort(), "pi added or removed a built-in tool: update PI_BUILTIN_TOOL_NAMES");
 });
 
+test("an MCP tool named as a pi built-in takes its server's prefix, so it never replaces the built-in", async () => {
+	// A custom tool registered under a built-in's name replaces it. The background named its servers'
+	// tools against its own MCP tools only, so a server in mcp.toml with a tool called `read` or `bash`
+	// replaced pi's own in every background run. Every taken set now starts from mcpTaken.
+	const { mcpTaken, mcpToolDefinitions, PI_BUILTIN_TOOL_NAMES } = await import("../src/mcp.ts");
+	const source = new McpSource({ name: "srv", transport: "stdio", command: "true", args: [], source: "user" } as any, {});
+	const tools = ["read", "bash", "search"].map((name) => ({ name, inputSchema: { type: "object", properties: {} } })) as any[];
+	const named = mcpToolDefinitions(source, tools, mcpTaken([]), []).map((d) => d.name);
+	assert.deepEqual(named, ["srv_read", "srv_bash", "search"]);
+	// What the background did: a set of its own MCP tools only, and `read` kept its bare name.
+	assert.deepEqual(mcpToolDefinitions(source, tools, new Set(), []).map((d) => d.name), ["read", "bash", "search"], "the hazard mcpTaken closes");
+	for (const builtin of PI_BUILTIN_TOOL_NAMES) assert.equal(mcpTaken(["x"]).has(builtin), true, builtin);
+	assert.equal(mcpTaken(["x"]).has("x"), true);
+});
+
 test("a stdio server that closes its input while it runs is a closed connection, not an uncaught EPIPE that ends pi", async () => {
 	// An uncaught error ends the process in every mode pi-loops runs in: an `error` event on the server's stdin with no
 	// listener would end the editor and every loop, rule and connection in it.
