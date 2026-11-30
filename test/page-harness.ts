@@ -119,6 +119,7 @@ export async function startTestPage(dir: string, fake: string, extra: { pool?: P
 		sessions: { known: (id) => leases.read(id) },
 		log,
 		onListenError: (err) => log(`listen: ${err.message}`),
+		stopRun: () => ({ finished: true }),
 		...extra.server,
 	});
 	const url = server.url();

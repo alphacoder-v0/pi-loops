@@ -481,7 +481,7 @@ test("stopRun: a held turn stops through its conversation's queue, a loop run is
 	assert.deepEqual(stopRun(a, { ...deps(), abortRun: () => false }, { prefix: false }), { finished: true });
 });
 
-test("the socket's abort answers through stopRun when the process has one, and says a held turn's stop went to its queue", async () => {
+test("the socket's abort answers through stopRun, and says a held turn's stop went to its queue", async () => {
 	const dir = tmp("pi-loops-chan-stop-");
 	const server = serveHostChannel(dir, { status: snapshot, stopRun: (id) => (id === "run-held" ? { stopping: "row" } : id === "run-loop" ? { stopping: "run" } : { finished: true }), abortCheck: () => false, stop: () => undefined });
 	try {

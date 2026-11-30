@@ -2386,13 +2386,6 @@ test("POST /loops/stop: the whole run id goes to pi-loops, which answers at once
 	} finally {
 		await page.stop();
 	}
-	// A page served without pi-loops' stop (a test, an older wiring) has nothing to stop with.
-	const bare = await startTestPage(tmp("pi-loops-page-stop-"), fakePi(dir, { sessionId: "s1" }));
-	try {
-		assert.equal((await bare.post("loops/stop", { runId: RUN })).status, 404);
-	} finally {
-		await bare.stop();
-	}
 });
 
 test("a loop row carries its run, its signal and one suggestion; apply writes one patch and a cron_control_plane row, Keep only the kept key, a stale key is 409", { timeout: 20_000 }, async () => {
