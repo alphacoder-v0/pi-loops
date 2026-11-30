@@ -24,7 +24,7 @@ import { formatLocal, stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
 import type { SubagentSlot, SubagentSlots } from "./slots.ts";
-import type { JobStore, LoopJob, RunRecord } from "./store.ts";
+import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { FAILING_AFTER } from "./backoff.ts";
 import { loopLane, type LaneId } from "./lane.ts";
 import { type CheckDeps, type GateLet, envelopeOf, runCheck } from "./check-run.ts";
@@ -474,7 +474,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		if (!file) return;
 		// The upgrade's pause is part of the decision (src/engine.ts): its end is a change, as jobs.json's is.
 		const holdFile = fileMark(path.join(deps.dir, HOLD_FILE));
-		const files = [fileMark(file), fileMark(path.join(deps.dir, "jobs.json")), holdFile];
+		const files = [fileMark(file), fileMark(path.join(deps.dir, JOBS_FILE)), holdFile];
 		const now = Date.now();
 		const queued = requests.list(sessionId);
 		if (stillQuiet(quiet.get(sessionId), files, queued, now)) return;

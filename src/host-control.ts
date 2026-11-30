@@ -10,6 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { backoffFor } from "./backoff.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
@@ -223,6 +224,9 @@ export async function waitForHost(dir: string, pid: number, timeoutMs = 3000): P
 export const HOST_SERVICE_FILE = "host-service.json";
 export const HOST_SERVICE_LOCK = "host-service.lock";
 export const HOST_SPAWNS_FILE = "host-spawns.json";
+const HOST_SPAWNS_LOCK = "host-spawns.lock";
+/** A background that cannot start waits the first steps of the one table (src/backoff.ts), then the last of them again. */
+const SPAWN_BACKOFF_STEPS = 3;
 
 export interface HostServiceRecord {
 	v: 1;
@@ -421,8 +425,7 @@ export function recentCrashReason(log: Pick<HostSpawnLog, "crashes" | "lastError
 
 /** Record a host going away uncleanly, with why. Synchronous and locked: the crashing host calls it on its way out. */
 export function recordCrash(dir: string, reason: string, now = Date.now()): HostSpawnLog {
-	return withFileLockSync(path.join(dir, "host-spawns.lock"), () => {
-		const log = readSpawnLog(dir);
+	return withSpawnLog(dir, (log, save) => {
 		log.crashes = [...(log.crashes ?? []), stamp(now)].slice(-10);
 		log.lastError = reason;
 		const ended = pauseEndsAt(log);
@@ -431,43 +434,48 @@ export function recordCrash(dir: string, reason: string, now = Date.now()): Host
 			log.pauses = ended !== undefined && now - ended < CRASH_PAUSE.maxMs ? (log.pauses ?? 1) + 1 : 1;
 			log.pausedAt = stamp(now);
 		}
-		writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`);
+		save();
 		return log;
 	});
 }
 
 /** True for the first caller to evict `pid`: the eviction is counted once, however many windows made it. */
 function claimEviction(dir: string, pid: number): boolean {
-	return withFileLockSync(path.join(dir, "host-spawns.lock"), () => {
-		const log = readSpawnLog(dir);
+	return withSpawnLog(dir, (log, save) => {
 		if (log.evictedPid === pid) return false;
 		log.evictedPid = pid;
-		writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`);
+		save();
 		return true;
 	});
 }
 
 /** A person started the host by name: the crash budget and any upgrade claim start over. */
 export function clearCrashes(dir: string): void {
-	withFileLockSync(path.join(dir, "host-spawns.lock"), () => {
-		const log = readSpawnLog(dir);
+	withSpawnLog(dir, (log, save) => {
 		if (!log.crashes?.length && !log.upgradedBy && !log.pausedAt) return;
 		delete log.crashes;
 		delete log.pausedAt;
 		delete log.pauses;
 		delete log.upgradedBy;
-		writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`);
+		save();
 	});
 }
 
 /** Record which newer pi-loops asked the host to make way (see `HostSpawnLog.upgradedBy`). */
 export function recordUpgrader(dir: string, upgrader: { pid: number; version: string; procStart?: string } | undefined): void {
-	withFileLockSync(path.join(dir, "host-spawns.lock"), () => {
-		const log = readSpawnLog(dir);
+	withSpawnLog(dir, (log, save) => {
 		if (upgrader) log.upgradedBy = upgrader;
 		else if (!log.upgradedBy) return;
 		else delete log.upgradedBy;
-		writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`);
+		save();
+	});
+}
+
+/** `change` the spawn log under its lock; it calls `save` when it changed the log. */
+function withSpawnLog<T>(dir: string, change: (log: HostSpawnLog, save: () => void) => T): T {
+	return withFileLockSync(path.join(dir, HOST_SPAWNS_LOCK), () => {
+		const log = readSpawnLog(dir);
+		return change(log, () => writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`));
 	});
 }
 
@@ -482,8 +490,7 @@ export function readSpawnLog(dir: string): HostSpawnLog {
 }
 
 export function recordSpawn(dir: string, event: { kind: "attempt"; by: number } | { kind: "outcome"; by: number; outcome: SpawnOutcome; error?: string }, now = Date.now()): HostSpawnLog {
-	return withFileLockSync(path.join(dir, "host-spawns.lock"), () => {
-		const log = readSpawnLog(dir);
+	return withSpawnLog(dir, (log, save) => {
 		if (event.kind === "attempt") log.attempts.push({ at: stamp(now), by: event.by });
 		else {
 			let attempt = [...log.attempts].reverse().find((a) => a.by === event.by && a.outcome === undefined);
@@ -502,10 +509,10 @@ export function recordSpawn(dir: string, event: { kind: "attempt"; by: number } 
 			if (!failures) {
 				delete log.notBefore;
 				if (event.outcome === "up") delete log.lastError;
-			} else log.notBefore = stamp(now + (failures === 1 ? 60_000 : failures === 2 ? 300_000 : 1_800_000));
+			} else log.notBefore = stamp(now + backoffFor(Math.min(failures, SPAWN_BACKOFF_STEPS)));
 		}
 		log.attempts = log.attempts.slice(-20);
-		writeFileAtomic(path.join(dir, HOST_SPAWNS_FILE), `${JSON.stringify(log, null, 2)}\n`);
+		save();
 		return log;
 	});
 }

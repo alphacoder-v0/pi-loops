@@ -6,11 +6,11 @@ import { answerStep } from "./ask.ts";
 import { Inbox, UNDER_INBOX_LOCK } from "./inbox.ts";
 import { writerAlive } from "./lease.ts";
 import { RequestStore } from "./requests.ts";
-import { TriggerStore } from "./triggers.ts";
+import { RULES_FILE, RULES_LOCK, TriggerStore } from "./triggers.ts";
 import { type JobClock, type RunClose, clockStore } from "./clock.ts";
 import { stamp, validStamp } from "./schedule.ts";
 import { holdUpgrade, upgradeHeld } from "./upgrade-hold.ts";
-import { DISABLED_BY_PERSON, fromV2, JOBS_FILE_VERSION, JobStore, type LoopJob, type RunningMarker, type V2Job } from "./store.ts";
+import { DISABLED_BY_PERSON, fromV2, JOBS_FILE, JOBS_FILE_VERSION, JOBS_LOCK, JobStore, type LoopJob, type RunningMarker, type V2Job } from "./store.ts";
 
 /** Private files of older versions that nothing reads now. */
 export const RETIRED_FILES: readonly string[] = ["next-runs.json", "scheduler.json", "presence", "polls.json", "dedup.json"];
@@ -98,9 +98,9 @@ function retiredFilesThere(dir: string): boolean {
  * parse is left for the store to say what is wrong with it. A second run finds nothing to fill.
  */
 function convertRules(dir: string, log: (line: string) => void): number {
-	const file = path.join(dir, "triggers.json");
+	const file = path.join(dir, RULES_FILE);
 	if (!fs.existsSync(file)) return 0;
-	return withFileLockSync(path.join(dir, "triggers.lock"), () => {
+	return withFileLockSync(path.join(dir, RULES_LOCK), () => {
 		let parsed: { rules?: unknown };
 		try { parsed = JSON.parse(fs.readFileSync(file, "utf8")) as typeof parsed; }
 		catch { return 0; }
@@ -124,12 +124,12 @@ function convertRules(dir: string, log: (line: string) => void): number {
 
 function convertJobs(dir: string, log: (line: string) => void): { jobs: number; held: boolean } {
 	const none = { jobs: 0, held: false };
-	const jobsFile = path.join(dir, "jobs.json");
+	const jobsFile = path.join(dir, JOBS_FILE);
 	// No jobs.json: an upgrade only when a file that only an older version writes is there (rules, and no
 	// loop). It holds too, and an empty version 3 file says it is done.
 	if (!fs.existsSync(jobsFile)) {
 		if (!retiredFilesThere(dir)) return none;
-		return withFileLockSync(path.join(dir, "jobs.lock"), () => {
+		return withFileLockSync(path.join(dir, JOBS_LOCK), () => {
 			if (fs.existsSync(jobsFile)) return none; // another process did it meanwhile
 			holdUpgrade(dir);
 			writeFileAtomic(jobsFile, `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: [] }, null, 2)}\n`);
@@ -137,7 +137,7 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 			return { jobs: 0, held: true };
 		});
 	}
-	return withFileLockSync(path.join(dir, "jobs.lock"), () => {
+	return withFileLockSync(path.join(dir, JOBS_LOCK), () => {
 		let text: string;
 		try { text = fs.readFileSync(jobsFile, "utf8"); }
 		catch (err: any) { if (err?.code === "ENOENT") return none; throw err; }
