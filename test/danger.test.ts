@@ -1116,3 +1116,12 @@ test("[git-setup-dir] a write into git's directory under .config is asked about,
 	assert.equal(reasonOf("ls ~/.config/git"), GIT_SETUP, "a reader that names the directory with no slash is asked, one question");
 	assert.equal(reasonOf("cat ~/.config/git/config"), undefined, "a reader of a file in it is not");
 });
+
+test("[tool-path] a tool's path is read as pi reads it: ~/ under the home directory, and a file:// URL this cannot read is refused", () => {
+	const loops = path.join(os.homedir(), ".pi", "agent", "loops");
+	const rel = path.relative(os.homedir(), loops);
+	assert.equal(pathToolReason({ toolName: "read", input: { path: `~/${rel}/jobs.json` } }, "/tmp", loops), OWN_FILES, "~/ is the home directory");
+	assert.equal(pathToolReason({ toolName: "read", input: { path: "file://elsewhere/x" } }, "/tmp", loops), OWN_FILES, "a URL with a host: refused, not read");
+	assert.equal(gitSetupPathReason({ toolName: "write", input: { path: "file://elsewhere/x" } }, "/tmp"), GIT_SETUP, "the same for a git setup");
+	assert.equal(pathToolReason({ toolName: "read", input: { path: "file:///tmp/x" } }, "/tmp", loops), undefined, "the control: a URL this reads, outside the loops directory");
+});
