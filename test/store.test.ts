@@ -581,3 +581,10 @@ test("a proposal is stored with enabled false and its conversation, and JobStore
 	const after = await store.enable("cron-p");
 	assert.deepEqual([after?.enabled, after?.proposed], [false, proposed]);
 });
+
+test("[run-records-of] the run log's one reading: each line that is a JSON object, past a torn line, a blank one and one that is no object", async () => {
+	const { runRecordsOf } = await import("../src/store.ts");
+	const text = `{"runId":"a","jobId":"j"}\n{"runId":"b","jo\n\nnull\n[1]\n42\n{"runId":"c","jobId":"k"}\n`;
+	assert.deepEqual(runRecordsOf(text).map((r) => r.runId), ["a", "c"]);
+	assert.deepEqual(runRecordsOf(""), []);
+});
