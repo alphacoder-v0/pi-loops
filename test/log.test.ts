@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { LoopsLog, MAX_LOG_BYTES, MAX_LOG_LINE_CHARS, pruneLogs, rotateInPlace } from "../src/log.ts";
+import { LoopsLog, MAX_LOG_BYTES, MAX_LOG_LINE_CHARS, logText, pruneLogs, rotateInPlace } from "../src/log.ts";
 
 test("diagnostics survive the window they were printed in", () => {
 	const dir = tmp("pi-loops-log-");
@@ -67,4 +67,10 @@ test("a log directory that cannot be written is not itself a problem", () => {
 	const log = new LoopsLog(dir, "pi-1.log");
 	log.warn("this cannot be written anywhere"); // must not throw
 	assert.deepEqual(log.tail(), []);
+});
+
+test("[log-text] a log line's text is redacted and cut at MAX_LOG_LINE_CHARS, in every log", () => {
+	assert.doesNotMatch(logText("key=sk-abcdefghij1234567890abcd"), /sk-abcdefghij1234567890abcd/);
+	assert.equal(logText("x".repeat(MAX_LOG_LINE_CHARS + 5)), `${"x".repeat(MAX_LOG_LINE_CHARS)}…`);
+	assert.equal(logText("plain"), "plain");
 });

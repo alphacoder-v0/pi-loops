@@ -22,6 +22,11 @@ export const MAX_LOG_BYTES = 2_000_000;
  */
 export const MAX_LOG_LINE_CHARS = 4000;
 
+/** What a log line says of `message`: redacted, and cut at `MAX_LOG_LINE_CHARS`. Every log of this project writes through it. */
+export function logText(message: string): string {
+	return capRedacted(message, MAX_LOG_LINE_CHARS);
+}
+
 /**
  * Halve a log file in place once it passes `maxBytes`. One home for "rotated at 2 MB": the headless
  * host writes its own file (its stdout and stderr go there too, so an MCP server's chatter lands in
@@ -53,7 +58,7 @@ export class LoopsLog {
 
 	write(level: LogLevel, message: string): void {
 		if (this.failed) return; // a log that cannot be written must never become the loudest problem
-		const line = `${stamp()} ${level.padEnd(5)} ${capRedacted(message, MAX_LOG_LINE_CHARS)}\n`;
+		const line = `${stamp()} ${level.padEnd(5)} ${logText(message)}\n`;
 		try {
 			fs.mkdirSync(path.dirname(this.file), { recursive: true });
 			fs.appendFileSync(this.file, line);
