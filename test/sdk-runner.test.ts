@@ -4,7 +4,7 @@ import { tmp, track } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { budgetStopReason, capTools, collect, createInFlightCosts, createInProcessRunner, disposeSubSession, isInsideDir, resolveRunModel, sharedSubSessionResources, subSessionResources, subSessionTools, keepBuiltins, unwrapModelRuntime, usageSince, heldSubSessionResources, releaseHeldResources, releaseSharedResources, HELD_IDLE_MS, loopRunTools, withOwnTools } from "../src/sdk-runner.ts";
+import { budgetStopReason, capTools, collect, createInFlightCosts, createInProcessRunner, disposeSubSession, isInsideDir, resolveRunModel, subSessionResources, subSessionTools, keepBuiltins, unwrapModelRuntime, usageSince, loadedSubSessionResources, releaseLoadedResources, HELD_IDLE_MS, loopRunTools, withOwnTools } from "../src/sdk-runner.ts";
 import { GUARD_PATH, GuardSeats, subagentGuardExtension } from "../src/guard.ts";
 import { resolveCap } from "../src/ask.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -189,23 +189,23 @@ test("the parent's extensions are loaded once per (cwd, trust) and shared by eve
 	fs.writeFileSync(ext, `export default function (pi) { globalThis.__piLoopsExtLoads = (globalThis.__piLoopsExtLoads ?? 0) + 1; }\n`);
 	const deps = { agentDir: home, parentFlags: { ...flags, extensionPaths: [ext] }, isTrusted: () => false, ownDir: own };
 
-	const first = (await sharedSubSessionResources({ cwd }, deps)).resources;
-	const second = (await sharedSubSessionResources({ cwd }, deps)).resources;
+	const first = (await loadedSubSessionResources({ cwd }, deps)).resources;
+	const second = (await loadedSubSessionResources({ cwd }, deps)).resources;
 	assert.equal(second.loader, first.loader, "one loaded set for this cwd, not one per run");
 	assert.equal((globalThis as any).__piLoopsExtLoads, 1, "the extension factory ran once, not once per tick");
 	assert.equal(first.loader.getExtensions().extensions.some((e) => e.resolvedPath === ext), true, "and the parent's -e extension is in it");
 
-	const trusted = (await sharedSubSessionResources({ cwd }, { ...deps, isTrusted: () => true })).resources;
+	const trusted = (await loadedSubSessionResources({ cwd }, { ...deps, isTrusted: () => true })).resources;
 	assert.notEqual(trusted.loader, first.loader, "trust is part of the key: a trusted loader never reaches an untrusted cwd");
 	assert.deepEqual([first.settingsManager.isProjectTrusted(), trusted.settingsManager.isProjectTrusted()], [false, true]);
 	// Loops and checks take no trust from a request: only saved trust for this exact directory.
-	const asked = (await sharedSubSessionResources({ cwd, trusted: true } as any, deps)).resources;
+	const asked = (await loadedSubSessionResources({ cwd, trusted: true } as any, deps)).resources;
 	assert.equal(asked.settingsManager.isProjectTrusted(), false, "a request cannot lend itself trust");
 	// An AGENTS.md written later reaches the next run: the set is loaded again, not kept for days.
 	fs.writeFileSync(path.join(cwd, "AGENTS.md"), "# project rules\n");
-	const reread = (await sharedSubSessionResources({ cwd }, deps)).resources;
+	const reread = (await loadedSubSessionResources({ cwd }, deps)).resources;
 	assert.notEqual(reread.loader, first.loader, "a project file changed: a new set");
-	assert.equal(await sharedSubSessionResources({ cwd }, deps).then((r) => r.resources.loader), reread.loader, "and kept while nothing changes");
+	assert.equal(await loadedSubSessionResources({ cwd }, deps).then((r) => r.resources.loader), reread.loader, "and kept while nothing changes");
 });
 
 test("a newer shared set does not shut the one a running loop still uses; that one shuts down when the run ends", async () => {
@@ -218,9 +218,9 @@ test("a newer shared set does not shut the one a running loop still uses; that o
 	const g = globalThis as any;
 	g.__sharedShutdowns = 0;
 	const deps = { agentDir, parentFlags: { ...flags, extensionPaths: [ext] }, isTrusted: () => false, ownDir: tmp("pi-loops-own-") };
-	const running = await sharedSubSessionResources({ cwd }, deps);
+	const running = await loadedSubSessionResources({ cwd }, deps);
 	fs.writeFileSync(path.join(agentDir, "settings.json"), "{}\n");
-	const next = await sharedSubSessionResources({ cwd }, deps);
+	const next = await loadedSubSessionResources({ cwd }, deps);
 	assert.notEqual(next.resources.loader, running.resources.loader, "a new set for the next run");
 	await new Promise((r) => setTimeout(r, 200));
 	assert.equal(g.__sharedShutdowns, 0, "the running loop keeps its extensions");
@@ -228,9 +228,38 @@ test("a newer shared set does not shut the one a running loop still uses; that o
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal(g.__sharedShutdowns, 1, "they shut down once it is done");
 	next.done();
-	assert.equal(releaseSharedResources(deps, { now: Date.now() + HELD_IDLE_MS + 1 }), 1, "and an idle set is released after an hour");
+	assert.equal(await releaseLoadedResources({ now: Date.now() + HELD_IDLE_MS + 1 }), 1, "and an idle set is released after an hour");
 	await new Promise((r) => setTimeout(r, 500));
 	assert.equal(g.__sharedShutdowns, 2);
+});
+
+test("pi-loops stopping shuts a loop's set as it does a conversation's, and only conversations count against the cap", async () => {
+	// Before one cache held both, the stop released only the conversations' sets: a loop project's
+	// extensions never got their session_shutdown when pi-loops went.
+	await releaseLoadedResources({ idleMs: 0, keep: 0 }); // what earlier tests left cached
+	const ext = path.join(tmp("pi-loops-ext-"), "closer.ts");
+	fs.writeFileSync(ext, `export default function (pi: any) {\n\tpi.on("session_shutdown", () => { (globalThis as any).__stopShutdowns = ((globalThis as any).__stopShutdowns ?? 0) + 1; });\n}\n`);
+	const g = globalThis as any;
+	g.__stopShutdowns = 0;
+	const deps = { agentDir: tmp("pi-loops-agent-"), parentFlags: { ...flags, extensionPaths: [ext] }, isTrusted: () => false, ownDir: tmp("pi-loops-own-") };
+	const loops = [tmp("pi-loops-proj-"), tmp("pi-loops-proj-")];
+	for (const cwd of loops) (await loadedSubSessionResources({ cwd }, deps)).done();
+	const cwd = tmp("pi-loops-proj-");
+	for (let i = 0; i < 3; i++) (await loadedSubSessionResources({ cwd, sessionFile: `/conversations/${i}.jsonl` }, deps)).done();
+	// Two conversations at most: the oldest goes, and the loops' sets stay whatever the cap says.
+	assert.equal(await releaseLoadedResources({ keep: 2 }), 1, "one conversation over the cap");
+	assert.equal(await releaseLoadedResources({ idleMs: 0, keep: 0 }), 4, "the stop releases the two loops' sets and the two conversations left");
+	await new Promise((r) => setTimeout(r, 500));
+	assert.equal(g.__stopShutdowns, 5, "each set's extension got its session_shutdown");
+	// A conversation keeps its set for its idle hour, as it always did: an edited AGENTS.md reaches a
+	// loop's next run, and a held turn's only when the conversation's set is loaded again.
+	const held = (await loadedSubSessionResources({ cwd, sessionFile: "/conversations/kept.jsonl" }, deps));
+	held.done();
+	fs.writeFileSync(path.join(cwd, "AGENTS.md"), "# edited\n");
+	const again = (await loadedSubSessionResources({ cwd, sessionFile: "/conversations/kept.jsonl" }, deps));
+	again.done();
+	assert.equal(again.resources.loader, held.resources.loader, "a conversation's set is kept across an edit");
+	await releaseLoadedResources({ idleMs: 0, keep: 0 });
 });
 
 test("a held turn reports only its own reply and cost, measured from where the conversation stood", () => {
@@ -272,19 +301,19 @@ test("a conversation's held turns share one loaded extension set, released with 
 	const cwd = tmp("pi-loops-proj-");
 	const ext = path.join(tmp("pi-loops-ext-"), "counter.ts");
 	fs.writeFileSync(ext, `export default function (pi: any) {\n\t(globalThis as any).__heldLoads = ((globalThis as any).__heldLoads ?? 0) + 1;\n\tpi.on("session_shutdown", () => { (globalThis as any).__heldShutdowns = ((globalThis as any).__heldShutdowns ?? 0) + 1; });\n}\n`);
-	await releaseHeldResources({ idleMs: 0, keep: 0 }); // what earlier held-turn tests left cached
+	await releaseLoadedResources({ idleMs: 0, keep: 0 }); // what earlier held-turn tests left cached
 	const g = globalThis as any;
 	g.__heldLoads = 0;
 	g.__heldShutdowns = 0;
 	const deps = { agentDir: tmp("pi-loops-agent-"), parentFlags: { ...flags, extensionPaths: [ext] }, isTrusted: () => false, ownDir: tmp("pi-loops-own-") };
-	for (let i = 0; i < 3; i++) (await heldSubSessionResources({ cwd, sessionFile: "/conversations/a.jsonl" }, deps)).done();
+	for (let i = 0; i < 3; i++) (await loadedSubSessionResources({ cwd, sessionFile: "/conversations/a.jsonl" }, deps)).done();
 	assert.equal(g.__heldLoads, 1, "three turns of one conversation load its extensions once");
-	const b = await heldSubSessionResources({ cwd, sessionFile: "/conversations/b.jsonl" }, deps);
+	const b = await loadedSubSessionResources({ cwd, sessionFile: "/conversations/b.jsonl" }, deps);
 	assert.equal(g.__heldLoads, 2, "another conversation gets a set of its own");
-	assert.equal(await releaseHeldResources({ now: Date.now() + HELD_IDLE_MS + 1 }), 1, "only the idle set goes; b's turn is still running");
+	assert.equal(await releaseLoadedResources({ now: Date.now() + HELD_IDLE_MS + 1 }), 1, "only the idle set goes; b's turn is still running");
 	assert.equal(g.__heldShutdowns, 1, "and its extensions were told to shut down");
 	b.done();
-	assert.equal(await releaseHeldResources({ idleMs: 0, keep: 0 }), 1, "the host stopping releases the rest");
+	assert.equal(await releaseLoadedResources({ idleMs: 0, keep: 0 }), 1, "the host stopping releases the rest");
 	assert.equal(g.__heldShutdowns, 2);
 });
 
@@ -384,7 +413,7 @@ test("a finished run does not leave the shared extensions stale for the next run
 	// Stands in for an extension that uses its `pi` on every tool call, as pi-permission-system does.
 	fs.writeFileSync(ext, `export default function (pi) { globalThis.__piLoopsSharedPi = pi; pi.events.on("pi-loops-test", () => { globalThis.__piLoopsHeard = (globalThis.__piLoopsHeard ?? 0) + 1; }); }\n`);
 	const deps = { agentDir: tmp("pi-loops-agent-"), parentFlags: { ...flags, extensionPaths: [ext] }, isTrusted: () => false, ownDir: tmp("pi-loops-own-") };
-	const { loader } = (await sharedSubSessionResources({ cwd: tmp("pi-loops-proj-") }, deps)).resources;
+	const { loader } = (await loadedSubSessionResources({ cwd: tmp("pi-loops-proj-") }, deps)).resources;
 	// What a finished run's session.dispose() does to the runtime the shared extensions captured.
 	loader.getExtensions().runtime.invalidate();
 	const pi = (globalThis as any).__piLoopsSharedPi;
