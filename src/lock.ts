@@ -132,9 +132,8 @@ export async function withFileLock<T>(lockPath: string, fn: () => Promise<T> | T
 	}
 }
 
-/** Write via temp file + rename so readers never see a torn file. */
 /**
- * `mode` sets the permissions the temporary file is created with, for a file that carries a secret
+ * Write via temp file + rename so readers never see a torn file. `mode` sets the permissions the temporary file is created with, for a file that carries a secret
  * (`host-service.json` holds the status page's token): a chmod after the rename would leave it
  * readable under the umask for that moment.
  */

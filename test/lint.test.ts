@@ -60,6 +60,16 @@ const CLEAN = `export async function fine(): Promise<number> {
 }
 `;
 
+const ORPHAN = `/** first */
+/** second */
+export function bad(): void {}
+/** correct */
+export function good(): void {}
+// section
+/** also correct */
+export function goodAfterLineComment(): void {}
+`;
+
 const PAGE = `const num = (v) => Number(v) || 0;
 num("1");
 numm("1");
@@ -68,7 +78,7 @@ try { JSON.parse("x"); } catch {}
 try { JSON.parse("x"); } catch { /* a bad line is skipped on purpose */ }
 `;
 
-const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "web/page.js": PAGE };
+const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "web/page.js": PAGE };
 let output = "";
 
 function findings(file: string): string[] {
@@ -95,6 +105,12 @@ test("an empty catch needs a reason, and a commented one is left alone", () => {
 	const found = findings("catch.ts");
 	assert.equal(found.length, 1, output);
 	assert.match(found[0], /^src\/catch\.ts:4:\d+\s+silent-catch/);
+});
+
+test("a doc comment followed by another is orphaned", () => {
+	const found = findings("orphan.ts");
+	assert.equal(found.length, 1, output);
+	assert.match(found[0], /^src\/orphan\.ts:1:\d+\s+orphan-doc/);
 });
 
 // The exit code of a clean run is `npm run lint` on this repository, which CI runs.

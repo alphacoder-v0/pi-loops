@@ -331,11 +331,10 @@ install line that answered 404. It holds every install command in every document
 is a route yet), the pinned tag, the repository and the package name. Only fenced blocks count, so
 prose about pi's own layout stays free.
 
-### The lint rules, and why these two
+### The lint rules, and why each
 
 `scripts/lint.mjs` borrows the TypeScript compiler through npx (no dependency, the way
-`typecheck.mjs` borrows `tsc`) and checks two things it can see with types that a reader cannot see
-reliably:
+`typecheck.mjs` borrows `tsc`) and checks four things a reader cannot see reliably:
 
 - **floating-promise** — a promise that is neither awaited nor given a `.catch`. **pi installs no
   `unhandledRejection` handler**, so a rejection nobody is waiting for does not warn: it ends the
@@ -344,6 +343,11 @@ reliably:
   Three separate incidents in this project came from this one class.
 - **silent-catch** — `catch {}` with no comment. Dropping an error is often right here (a torn
   line, a missing optional file); doing it without saying why is how the next reader loses an hour.
+- **utc-stamp** — `toISOString()` writes UTC, and a time a person reads is local (`stamp()` in
+  src/schedule.ts). A file name and pi's own session header are the exceptions, said on the line.
+- **orphan-doc** — a doc comment followed directly by another documents nothing: an editor shows
+  the second one, and the first one's words are lost or describe the wrong declaration. It cost
+  this project three times in one cleanup, and 21 places in src/ had it when the rule came.
 
 Add a rule when a class of mistake has cost the project twice. Do not add style rules: this is a
 correctness gate, not a formatter.

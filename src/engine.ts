@@ -1341,10 +1341,9 @@ export interface DrainResult {
 
 const stripPrefix = (text: string) => text.replace(/^\[Trigger [^\]]+\]\s*/, "");
 
-/**
- * The dead letter: the finding first, then the audit line, then the removal. A crash after the
- * finding writes it again on the next drain and loses nothing; the reverse order lost the row.
- */
+// The dead letter: the finding first, then the audit line, then the removal. A crash after the
+// finding writes it again on the next drain and loses nothing; the reverse order lost the row.
+
 /** A prompt that never reached its conversation, as its inbox finding reads: why first, then the prompt. */
 export function deadLetterText(why: string, prompt: string): string {
 	return `could not be delivered (${why}): ${prompt}`;

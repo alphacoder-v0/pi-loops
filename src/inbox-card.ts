@@ -118,17 +118,17 @@ export function ruleResultText(text: string): string {
 	return rest || text;
 }
 
+/** A question's headline, from its `ask`: what a card, the activity strip and a notification show. Never cut from the finding's text. */
+export function questionHeadline(ask: NonNullable<InboxEntry["ask"]>): string {
+	return cardText(ask.title) || "a run asks";
+}
+
 /**
  * A question's card parts, from its `ask`: the headline is who asks (`ask.title`), the call's
  * command and reason are fields of their own, and the clauses are the words `questionFinding` of
  * src/ask.ts writes, with who asks as `answerWho` names it. Screened, redacted and on one line, as
  * any card text is.
  */
-/** A question's headline, from its `ask`: what a card, the activity strip and a notification show. Never cut from the finding's text. */
-export function questionHeadline(ask: NonNullable<InboxEntry["ask"]>): string {
-	return cardText(ask.title) || "a run asks";
-}
-
 function questionParts(entry: InboxEntry, ask: NonNullable<InboxEntry["ask"]>, ctx: CardContext): Pick<InboxCard, "headline" | "waits" | "ifNot" | "question"> {
 	const { tool, command, reason } = ask.call;
 	const who = answerWho(entry, ask.lane, ctx.loopName);

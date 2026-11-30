@@ -179,11 +179,29 @@ function checkSilentCatch(node) {
 	report(node, "silent-catch", "empty catch with no comment: say why the error is safe to drop");
 }
 
+const reportedOrphanDocs = new Set();
+function checkOrphanDoc(node) {
+	const file = node.getSourceFile();
+	const comments = ts.getLeadingCommentRanges(file.text, node.getFullStart()) ?? [];
+	const docs = comments.filter((range) => file.text.slice(range.pos, range.end).startsWith("/**"));
+	const adjacent = docs.filter((range, index) => {
+		const next = docs[index + 1];
+		return next && /^[ \t]*\r?\n[ \t]*$/.test(file.text.slice(range.end, next.pos));
+	});
+	for (const range of adjacent) {
+		if (reportedOrphanDocs.has(range.pos)) continue;
+		reportedOrphanDocs.add(range.pos);
+		const { line, character } = file.getLineAndCharacterOfPosition(range.pos);
+		problems.push({ file: path.relative(process.cwd(), file.fileName), line: line + 1, column: character + 1, rule: "orphan-doc", message: "a doc comment documents the declaration under it, and this one is followed by another: merge them, or make this one // comments" });
+	}
+}
+
 for (const file of program.getSourceFiles()) {
 	if (!files.includes(file.fileName)) continue;
 	const visit = (node) => {
 		checkFloatingPromise(node);
 		checkSilentCatch(node);
+		checkOrphanDoc(node);
 		checkUtcStamp(node);
 		ts.forEachChild(node, visit);
 	};

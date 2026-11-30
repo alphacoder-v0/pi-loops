@@ -218,7 +218,6 @@ export function checkJobName(name: string | undefined, existing: LoopJob[]): voi
 	if (existing.some((j) => j.name === name)) throw new Error(`a cron job named "${name}" already exists`);
 }
 
-/** `/cron add` and `cron_create`: validate, fill the defaults, record who created it and where. */
 /** The tools a job was asked for and does not have: built-ins the chat making it lacks. */
 export function toolsDropped(asked: readonly string[] | undefined, kept: readonly string[] | undefined): string[] {
 	return (asked ?? []).filter((t) => !(kept ?? []).includes(t));
@@ -244,6 +243,9 @@ export function checkJobInput(input: Pick<CreateJobInput, "schedule" | "prompt" 
 	return resolveJobCwd(session.cwd, input.cwd);
 }
 
+/**
+ * `/cron add` and `cron_create`: validate, fill the defaults, record who created it and where.
+ */
 export async function createLoopJob(host: ToolStoresHost & Pick<ToolHost, "session" | "ensureHost">, input: CreateJobInput, scope?: JobScope): Promise<LoopJob> {
 	const existing = jobsOf(host as ToolHost).load();
 	const cwd = checkJobInput(input, existing, host.session());

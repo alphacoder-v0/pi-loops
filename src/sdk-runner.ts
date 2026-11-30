@@ -38,13 +38,13 @@ export interface InProcessRunnerDeps {
 	 * own from `agentDir`, which is the same credentials by a longer route and one that misses both.
 	 */
 	getParentModelRuntime?: () => ModelRuntime | ModelRegistry | undefined;
+	/** A warning about a project's runs that a window of that project should show (the host's notices). */
+	notice?: (text: string, cwd: string) => void;
 	/**
 	 * The parent session's active tool names, handed to the sub-agent as its tool list. Without them
 	 * pi falls back to its four-tool default, which both drops what the session has (grep, find,
 	 * web_fetch…) and keeps what the session took away (`-xt`).
 	 */
-	/** A warning about a project's runs that a window of that project should show (the host's notices). */
-	notice?: (text: string, cwd: string) => void;
 	getParentTools?: () => string[] | undefined;
 	getParentThinking: () => string | undefined;
 	/** The parent's live tools for this run: every MCP server's tools plus the automation tools at hop 1. */
@@ -381,12 +381,6 @@ export function resolveRunModel(
 	return { error: `model ${pinned} is not available (${reason}) and the session has none (check /model or /login)` };
 }
 
-/**
- * The tool allowlist for one run. A job's own `--tools` is an allowlist over what the parent has
- * (never a way to gain a tool the session gave up); with no `--tools` the run inherits the
- * parent's active set. Custom tools (this run's MCP servers and the automation tools) are always
- * added, because pi's allowlist filters those too and they are the sub-agent's whole point.
- */
 /** `active` with its built-in tools replaced by `builtins`; every other tool is left as it is. */
 export function keepBuiltins(active: string[], builtins: string[]): string[] {
 	return [...new Set([...active.filter((t) => !PI_BUILTIN_TOOL_NAMES.includes(t)), ...builtins])];
@@ -409,6 +403,11 @@ export interface RunTools {
 }
 
 /**
+ * The tool allowlist for one run. A job's own `--tools` is an allowlist over what the parent has
+ * (never a way to gain a tool the session gave up); with no `--tools` the run inherits the
+ * parent's active set. Custom tools (this run's MCP servers and the automation tools) are always
+ * added, because pi's allowlist filters those too and they are the sub-agent's whole point.
+ *
  * The tools of a run. A request with a guard seat has the tools of its cap and nothing of its own:
  * a list is the allowlist or the built-ins the session is made with (when both are lists, a built-in
  * the built-ins leave out is taken out of the allowlist); `within` cuts what the session gives, after

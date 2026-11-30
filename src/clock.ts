@@ -49,7 +49,6 @@ export interface GateLast { at: string; state?: PathState; digest?: string; fail
  * when that reading was taken. A reading that opened a wake is in `events.jsonl`, not here.
  */
 export interface GateClock { looks: number; last?: GateLast; seen?: { digest: string; at: string } }
-/** The versioned clock file. Unknown job keys are preserved by writes; `rules` is there once a rule's gate was looked at. */
 /** A project's periodic check: when its check lane last got a row (src/check-tick.ts). */
 export interface CheckClock { fired: string }
 /**
@@ -58,6 +57,7 @@ export interface CheckClock { fired: string }
  * (src/host-runtime.ts `rederivePushes`).
  */
 export interface PushClock { derived: number }
+/** The versioned clock file. Unknown job keys are preserved by writes; `rules` is there once a rule's gate was looked at. */
 export interface ClockFile { v: 1; jobs: Record<string, JobClock>; rules?: Record<string, GateClock>; checks?: Record<string, CheckClock>; pushes?: PushClock }
 /** The cursor stamps as this ticker read them. */
 export interface CursorRead { readonly slot?: string; readonly fired?: string }

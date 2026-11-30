@@ -521,7 +521,6 @@ try {
 	if (err?.code !== "ENOENT") log(`host-page-token: ${err?.message ?? err}`);
 }
 
-/** Every tick: am I still the host the record names (a stale lock break can let two claim). */
 /**
  * Every ten minutes: forget conversations nothing refers to any more. A lease is written for every
  * conversation a window opens; one that nobody holds and that has no plain job, rule, queued request,
@@ -550,6 +549,7 @@ const hostRiders: Riders<(typeof HOST_RIDERS)[number] | typeof HANDOVER_RIDER> =
 	// The upgrade's pause ends by itself on the second clear look in a row, a tick apart at least, so
 	// a tick that runs early (a restarted ticker) is not the second look.
 	"hold": (now, facts) => holdWatch.tick(now, facts.tickMs),
+	/** Every tick: am I still the host the record names (a stale lock break can let two claim). */
 	"still-named": () => {
 		if (hostServiceNames(dir, process.pid, startedAt)) return;
 		log("host-service.json no longer names this process; leaving");
