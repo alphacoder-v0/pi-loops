@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fromV2, type LoopJob, type RunRecord, type V2Job } from "../src/store.ts";
-import { jobRuns, jobStatus, listedJob, runHistory } from "../src/job-status.ts";
+import { costLines, costWindow, jobRuns, jobStatus, localMidnight, listedJob, runHistory } from "../src/job-status.ts";
 import type { JobClock } from "../src/clock.ts";
 import type { Row } from "../src/requests.ts";
 
@@ -136,4 +136,22 @@ test("[listed-failure-kept] A loop's failure stays its last error when a later c
 	assert.equal(plain.status.error, "401 Unauthorized", "a plain job's too");
 	const clean = listedJob(job(), { runs: 1, note }, [], runHistory([record({ ok: true, finishedAt: T(1) })]).get("cron-job"));
 	assert.deepEqual([clean.status.error, clean.status.errorIs], [note.text, { kind: "note" }], "with no failure, the note shows");
+});
+
+test("[cron-cost] /cron cost's window and lines: today from local midnight, <n>d, all, and any other word refused", () => {
+	const now = Date.parse("2026-03-04T15:00:00.000Z");
+	const midnight = new Date(now);
+	midnight.setHours(0, 0, 0, 0);
+	assert.equal(localMidnight(now), midnight.getTime());
+	assert.deepEqual(costWindow("today", now), { since: midnight.getTime(), label: "today" });
+	assert.deepEqual(costWindow("7d", now), { since: now - 7 * 86_400_000, label: "the last 7d" });
+	assert.deepEqual(costWindow("all", now), { since: 0, label: "since the run log was last rotated" });
+	assert.equal(costWindow("week", now), undefined);
+	const byJob = new Map(Array.from({ length: 13 }, (_, i) => [`cron-${i}`, { cost: i / 100, runs: i === 1 ? 1 : 2, ...(i === 12 ? { name: "big" } : {}) }]));
+	const said = costLines("today", { total: 0.78, runs: 25, rotated: 0.1, byJob } as never, { spent: 1, cap: 5, over: false }, (id) => (id === "cron-12" ? "6 findings · 6 dismissed" : undefined));
+	assert.equal(said.title, "Automation cost today: $0.780 over 25 runs");
+	assert.deepEqual(said.lines.slice(0, 3), ["  including $0.100 from runs the log has already rotated away", "  today's budget: $1.00 of $5.00", "  $0.120  2 runs  big  —  6 findings · 6 dismissed"]);
+	assert.equal(said.lines.length, 2 + 12 + 1, "twelve jobs, then how many more");
+	assert.equal(said.lines.at(-1), "  (+1 more)");
+	assert.deepEqual(costLines("today", { total: 0, runs: 0, rotated: 0, byJob: new Map() } as never, { spent: 0, cap: 0, over: false }, () => undefined).lines, ["  no budget cap set ([limits] daily_budget_usd)", "  nothing has run in this window"]);
 });

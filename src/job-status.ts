@@ -5,22 +5,58 @@ import { runEnd } from "./settle.ts";
 import type { ClockFile, JobClock } from "./clock.ts";
 import type { ClaimedRow, RequestStore, Row } from "./requests.ts";
 import { computeNext, formatLocal } from "./schedule.ts";
+import { plural } from "./plural.ts";
 import { DISABLED_BY_PERSON, type Disabled, type JobStore, type LoopJob, type RunningMarker, type RunRecord } from "./store.ts";
 
 export interface BudgetState { readonly spent: number; readonly cap: number; readonly over: boolean }
+
+/** The local midnight that begins the day of `now`: where "today" starts, for the budget and for `/cron cost`. */
+export function localMidnight(now: number): number {
+	const midnight = new Date(now);
+	midnight.setHours(0, 0, 0, 0);
+	return midnight.getTime();
+}
 
 /** Automation cost since local midnight. An unreadable run log does not stop the clock. */
 export function budgetState(ledger: Pick<JobStore, "spend">, capValue: number | undefined, now: number): BudgetState {
 	const cap = capValue ?? 0;
 	if (cap <= 0) return { spent: 0, cap: 0, over: false };
-	const midnight = new Date(now);
-	midnight.setHours(0, 0, 0, 0);
 	try {
-		const spent = ledger.spend(midnight.getTime()).total;
+		const spent = ledger.spend(localMidnight(now)).total;
 		return { spent, cap, over: spent >= cap };
 	} catch {
 		return { spent: 0, cap, over: false }; // an unreadable run log must not stop the clock
 	}
+}
+
+/** `/cron cost`'s window, `today`, `<n>d` or `all`: when it starts and how a title names it; undefined for any other word. */
+export function costWindow(window: string, now: number): { since: number; label: string } | undefined {
+	if (window === "all") return { since: 0, label: "since the run log was last rotated" };
+	if (window === "today") return { since: localMidnight(now), label: "today" };
+	if (/^\d+d$/.test(window)) return { since: now - Number(window.slice(0, -1)) * 86_400_000, label: `the last ${window}` };
+	return undefined;
+}
+
+/**
+ * What `/cron cost` shows for one window: the total, the budget, then the twelve jobs that cost most,
+ * each beside what it bought (`worthOf`, its findings in the same window and what a person did with
+ * them). `$0.410  28 runs  pr-watch  —  6 findings · 6 dismissed` is a line that answers itself.
+ */
+export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, budget: BudgetState, worthOf: (jobId: string) => string | undefined): { title: string; lines: string[] } {
+	const byJob = [...spend.byJob.entries()].sort((a, b) => b[1].cost - a[1].cost);
+	return {
+		title: `Automation cost ${label}: $${spend.total.toFixed(3)} over ${plural(spend.runs, "run")}`,
+		lines: [
+			...(spend.rotated > 0 ? [`  including $${spend.rotated.toFixed(3)} from runs the log has already rotated away`] : []),
+			...(budget.cap > 0 ? [`  today's budget: $${budget.spent.toFixed(2)} of $${budget.cap.toFixed(2)}${budget.over ? " — dispatching is paused" : ""}`] : ["  no budget cap set ([limits] daily_budget_usd)"]),
+			...byJob.slice(0, 12).map(([id, e]) => {
+				const worth = worthOf(id);
+				return `  $${e.cost.toFixed(3)}  ${plural(e.runs, "run")}  ${e.name ?? id}${worth ? `  —  ${worth}` : ""}`;
+			}),
+			...(byJob.length > 12 ? [`  (+${byJob.length - 12} more)`] : []),
+			...(spend.runs ? [] : ["  nothing has run in this window"]),
+		],
+	};
 }
 
 /** A record of a project's check: its `jobId` is the check lane (`@check-…`), which is no job of jobs.json and no loop. */

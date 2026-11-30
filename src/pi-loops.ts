@@ -57,7 +57,7 @@ import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
-import { budgetState, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
+import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
 import { runClockTick, decideRunNow } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
@@ -1522,39 +1522,15 @@ export default function piLoops(pi: ExtensionAPI) {
 					case "cost": {
 						// The run log already holds every number; nothing added them up before, so a
 						// headless host could run for a week before anyone saw the bill.
-						const window = rest.trim() || "today";
-						const now = Date.now();
-						const since = (() => {
-							if (window === "all") return 0;
-							if (/^\d+d$/.test(window)) return now - Number(window.slice(0, -1)) * 86_400_000;
-							const midnight = new Date(now);
-							midnight.setHours(0, 0, 0, 0);
-							return midnight.getTime();
-						})();
-						if (window !== "today" && window !== "all" && !/^\d+d$/.test(window)) {
+						const window = costWindow(rest.trim() || "today", Date.now());
+						if (!window) {
 							ctx.ui.notify("usage: /cron cost [today|7d|all]", "warning");
 							return;
 						}
-						const spend = stores.jobs.spend(since);
-						const byJob = [...spend.byJob.entries()].sort((a, b) => b[1].cost - a[1].cost);
-						const budget = budgetState(stores.jobs, config.dailyBudgetUsd, Date.now());
-						const label = window === "all" ? "since the run log was last rotated" : window === "today" ? "today" : `the last ${window}`;
-						// The price beside what it bought: a loop's findings in the same window, and what a
-						// person did with them. `$0.410  28 run(s)  pr-watch  —  6 findings · 6 dismissed` is
-						// a line that answers itself.
 						const runsInLog = stores.jobs.allRuns();
 						const inboxAll = stores.inbox.list();
-						const worthOf = (id: string) => signalSummary(loopSignal(id, runsInLog, inboxAll, since));
-						show(ctx, `Automation cost ${label}: $${spend.total.toFixed(3)} over ${plural(spend.runs, "run")}`, [
-							...(spend.rotated > 0 ? [`  including $${spend.rotated.toFixed(3)} from runs the log has already rotated away`] : []),
-							...(budget.cap > 0 ? [`  today's budget: $${budget.spent.toFixed(2)} of $${budget.cap.toFixed(2)}${budget.over ? " — dispatching is paused" : ""}`] : ["  no budget cap set ([limits] daily_budget_usd)"]),
-							...byJob.slice(0, 12).map(([id, e]) => {
-								const worth = worthOf(id);
-								return `  $${e.cost.toFixed(3)}  ${plural(e.runs, "run")}  ${e.name ?? id}${worth ? `  —  ${worth}` : ""}`;
-							}),
-							...(byJob.length > 12 ? [`  (+${byJob.length - 12} more)`] : []),
-							...(spend.runs ? [] : ["  nothing has run in this window"]),
-						]);
+						const said = costLines(window.label, stores.jobs.spend(window.since), budgetState(stores.jobs, config.dailyBudgetUsd, Date.now()), (id) => signalSummary(loopSignal(id, runsInLog, inboxAll, window.since)));
+						show(ctx, said.title, said.lines);
 						return;
 					}
 					case "gc": {
