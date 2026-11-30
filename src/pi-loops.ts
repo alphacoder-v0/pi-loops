@@ -32,7 +32,7 @@ import { type InboxEntry, belongsToProject, inProject, resolveInboxRef } from ".
 import { McpPool } from "./mcp-pool.ts";
 import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver } from "./mcp.ts";
 import { capRedacted, previewRedacted, redact, screenText } from "./redact.ts";
-import { type AnswerReads, CANCELLED_LINE, answerLineFrom, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
+import { type AnswerReads, CANCELLED_LINE, answerLineFrom, findingTranscript, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
 import { type StepRefusal, answerOpen } from "./ask.ts";
 import { shouldEmitSnapshot, snapshotFingerprint } from "./snapshot.ts";
@@ -2064,7 +2064,7 @@ export default function piLoops(pi: ExtensionAPI) {
 								ctx.ui.notify(`inbox entry ${target} is from ${screenText(homeRel(entry.cwd))}: open it from a pi in that project`, "warning");
 								return;
 							}
-							const transcript = entry.transcript ?? stores.jobs.allRuns().find((record) => record.runId === entry.run_id)?.sessionFile;
+							const transcript = findingTranscript(entry, stores.jobs.allRuns());
 							if (!transcript || !fs.existsSync(transcript)) {
 								ctx.ui.notify(`transcript for inbox entry ${target} is gone (pruned, or the run kept none)`, "warning");
 								return;

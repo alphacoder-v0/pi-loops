@@ -1940,8 +1940,12 @@ test("See the run is offered only for a transcript the server would read", { tim
 		fs.writeFileSync(outside, "{}\n");
 		fs.symlinkSync(outside, path.join(runs, "link.jsonl"));
 		writeInbox(page.loops, [finding({ transcript: inside }), finding({ id: `inb-${hex(2)}`, transcript: outside }), finding({ id: `inb-${hex(3)}`, transcript: path.join(runs, "link.jsonl") }), finding({ id: `inb-${hex(4)}`, transcript: path.join(runs, "..", "..", "inbox.jsonl") })]);
+		// A finding that names no transcript of its own: its run's, from the run log, as the route reads it.
+		const record = (runId: string, sessionFile: string) => JSON.stringify({ runId, jobId: "cron-1", stateful: true, cwd: "/p", pid: 1, startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:00:01.000Z", ok: true, findings: 1, droppedFindings: 0, stateUpdated: false, sessionFile });
+		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), `${record("run-in", inside)}\n${record("run-out", outside)}\n`);
+		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ ...finding({ id: `inb-${hex(5)}` }), transcript: undefined, run_id: "run-in" })}\n${JSON.stringify({ ...finding({ id: `inb-${hex(6)}` }), transcript: undefined, run_id: "run-out" })}\n`);
 		const cards = (await page.get("inbox")).body.cards;
-		assert.deepEqual(cards.map((c: any) => [c.id, c.hasTranscript]), [[`inb-${hex(1)}`, true], [`inb-${hex(2)}`, false], [`inb-${hex(3)}`, false], [`inb-${hex(4)}`, false]]);
+		assert.deepEqual(cards.map((c: any) => [c.id, c.hasTranscript]), [[`inb-${hex(1)}`, true], [`inb-${hex(2)}`, false], [`inb-${hex(3)}`, false], [`inb-${hex(4)}`, false], [`inb-${hex(5)}`, true], [`inb-${hex(6)}`, false]]);
 	} finally {
 		await page.stop();
 	}
