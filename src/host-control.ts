@@ -542,28 +542,38 @@ export interface EnsureInput {
 /** Why a newer window leaves an older background alone (`decideEnsure`): it hands over to the window's copy by itself. */
 export const HANDS_OVER_ITSELF = "pi-loops in the background hands over to this version by itself";
 
-export type EnsureAction = { kind: "none"; reason: string } | { kind: "spawn" } | { kind: "upgrade" };
+/**
+ * Why a window starts nothing, as a word every reader switches on, beside the line a person reads
+ * (`reason`). A crash pause also carries its own words (`pause`), which the badge shows.
+ */
+export type EnsureNone =
+	| { kind: "none"; why: "env-off" | "hands-over" | "running" | "nothing" | "newer" | "stopped" | "backing-off" | "starting"; reason: string }
+	| { kind: "none"; why: "paused"; reason: string; pause: string };
+export type EnsureAction = EnsureNone | { kind: "spawn" } | { kind: "upgrade" };
 
 export function decideEnsure(input: EnsureInput): EnsureAction {
-	if (input.envOff) return { kind: "none", reason: "PI_LOOPS_HOST=off" };
+	if (input.envOff) return { kind: "none", why: "env-off", reason: "PI_LOOPS_HOST=off" };
 	if (input.host) {
 		const cmp = compareVersions(input.myVersion, input.host.version);
 		// It looks at that copy every tick and waits for its runs in flight; making way now would cut them (#299).
-		if (cmp > 0 && input.host.followsMine && !input.asked) return { kind: "none", reason: HANDS_OVER_ITSELF };
+		if (cmp > 0 && input.host.followsMine && !input.asked) return { kind: "none", why: "hands-over", reason: HANDS_OVER_ITSELF };
 		if (cmp > 0 || (cmp === 0 && input.myPiVersion !== undefined && input.host.piVersion !== undefined && compareVersions(input.myPiVersion, input.host.piVersion) > 0)) return { kind: "upgrade" };
-		return { kind: "none", reason: "running" };
+		return { kind: "none", why: "running", reason: "running" };
 	}
 	const work = input.automation;
-	if (!input.asked && !input.page && !work.loops && !work.rules && !work.pushServers && !work.closedSessionJobs && !work.closedMailboxes && !work.openAnswers) return { kind: "none", reason: "nothing to run" };
+	if (!input.asked && !input.page && !work.loops && !work.rules && !work.pushServers && !work.closedSessionJobs && !work.closedMailboxes && !work.openAnswers) return { kind: "none", why: "nothing", reason: "nothing to run" };
 	// The newer client that asked the old host to make way starts its own; an older one starting the
 	// old code in the gap is how two versions traded the host back and forth, aborting runs each time.
-	if (input.upgrader?.alive && compareVersions(input.myVersion, input.upgrader.version) < 0) return { kind: "none", reason: `a newer pi-loops (pid ${input.upgrader.pid}) is already running` };
-	if (!input.asked && crashPaused(input.spawns, input.now)) return { kind: "none", reason: `paused: ${crashPauseText(input.spawns, "/pi-loops start")}` };
+	if (input.upgrader?.alive && compareVersions(input.myVersion, input.upgrader.version) < 0) return { kind: "none", why: "newer", reason: `a newer pi-loops (pid ${input.upgrader.pid}) is already running` };
+	if (!input.asked && crashPaused(input.spawns, input.now)) {
+		const pause = crashPauseText(input.spawns, "/pi-loops start");
+		return { kind: "none", why: "paused", reason: `paused: ${pause}`, pause };
+	}
 	// `[host] auto = false` does not keep a window from starting it: it makes the process leave once
 	// no window is open (`leavesWithWindows`), as 0.22.8 ran loops only while a pi was open.
-	if (input.stopped) return { kind: "none", reason: "stopped (/pi-loops start resumes it)" };
-	if (!input.asked && !input.page && input.spawns.notBefore && input.now < Date.parse(input.spawns.notBefore)) return { kind: "none", reason: `backing off until ${input.spawns.notBefore}` };
-	if (input.spawns.attempts.some((a) => a.outcome === undefined && input.now - Date.parse(a.at) < 10_000 && input.now >= Date.parse(a.at))) return { kind: "none", reason: "a start is in progress" };
+	if (input.stopped) return { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" };
+	if (!input.asked && !input.page && input.spawns.notBefore && input.now < Date.parse(input.spawns.notBefore)) return { kind: "none", why: "backing-off", reason: `backing off until ${input.spawns.notBefore}` };
+	if (input.spawns.attempts.some((a) => a.outcome === undefined && input.now - Date.parse(a.at) < 10_000 && input.now >= Date.parse(a.at))) return { kind: "none", why: "starting", reason: "a start is in progress" };
 	return { kind: "spawn" };
 }
 
@@ -761,6 +771,37 @@ export interface EnsureHostOptions extends SpawnHostOptions, MakeWayOptions {
 	 * progress for 10 s, and `up` undefined.
 	 */
 	wait?: boolean;
+}
+
+/** Why a window's loops are not running in the background right now, when it knows: it could not start, it keeps crashing and is paused, or it runs but its control socket does not answer. */
+export interface HostState { readonly kind: "start-failed" | "crash-paused" | "channel-broken"; readonly detail: string }
+
+/**
+ * A window's next `HostState` after `ensureHost` answered `out`. A start it waited on clears it or
+ * says why it failed; one it did not wait on is the next window's to see. A background that runs,
+ * hands over to this version by itself, has nothing to run or is newer clears it; a backoff is a
+ * start that failed (`startError` says why), a crash pause is a pause. Every other answer leaves it.
+ */
+export function nextHostState(current: HostState | undefined, out: { action: EnsureAction; pid?: number; up?: boolean; error?: string }, startError: () => string): HostState | undefined {
+	const action = out.action;
+	if (action.kind === "spawn") {
+		if (out.pid && out.up === undefined && !out.error) return current;
+		return out.up ? undefined : { kind: "start-failed", detail: startError() };
+	}
+	if (action.kind === "upgrade") return current;
+	switch (action.why) {
+		case "running":
+		case "hands-over":
+		case "nothing":
+		case "newer":
+			return undefined;
+		case "backing-off":
+			return { kind: "start-failed", detail: startError() };
+		case "paused":
+			return { kind: "crash-paused", detail: action.pause };
+		default:
+			return current;
+	}
 }
 
 /**
