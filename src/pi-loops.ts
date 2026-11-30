@@ -19,7 +19,7 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ToolDefin
 import { SessionManager, VERSION as PI_VERSION, copyToClipboard, formatDimensionNote, getAgentDir, readStoredCredential, resizeImage } from "@earendil-works/pi-coding-agent";
 import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseActivateMode } from "./archive.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
-import { parseAddArgs, parseSetArgs, splitCommand, tokenize } from "./args.ts";
+import { parseAddArgs, parseInboxTarget, parseSetArgs, splitCommand, tokenize } from "./args.ts";
 import { defaultLoopsDir, envFlag, hostEnvOff, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, goalWaitingLine, settledTurn, transcriptFromMessages } from "./goal.ts";
 import { sameProject } from "./paths.ts";
@@ -2084,26 +2084,8 @@ export default function piLoops(pi: ExtensionAPI) {
 					case "claim":
 					case "dismiss":
 					case "open": {
-						// `/inbox dismiss 3 that file is generated`: the first word names the finding, the rest is
-						// why, and the reason goes to the loop that reported it, in its next run's prompt. A
-						// claim takes the whole argument as the ref, as it always has. For a dismiss, `--all`
-						// only counts before the reason starts (`dismiss --all 3 …`, `dismiss 3 --all …`): a
-						// reason that mentions `--all` in passing must not re-number the list the person is
-						// looking at and dismiss another project's finding.
-						let target = ref;
-						let reason = "";
-						let machineWide = everywhere;
-						if (sub === "dismiss") {
-							const words = rest.split(/\s+/).filter(Boolean);
-							machineWide = words[0] === "--all";
-							if (machineWide) words.shift();
-							target = words.shift() ?? "";
-							if (words[0] === "--all") {
-								machineWide = true;
-								words.shift();
-							}
-							reason = words.join(" ");
-						}
+						// The reason of a dismiss goes to the loop that reported it, in its next run's prompt.
+						const { target, reason, machineWide } = parseInboxTarget(sub, rest);
 						// Numbers are the numbers on screen — this project's list, as `/cron` does it; an id
 						// or a prefix still resolves machine-wide, so a finding can be claimed from anywhere.
 						const all = stores.inbox.listNew();

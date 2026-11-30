@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { CRON_ADD_USAGE, parseAddArgs, parseSetArgs, splitCommand, tokenize } from "../src/args.ts";
+import { CRON_ADD_USAGE, parseAddArgs, parseInboxTarget, parseSetArgs, splitCommand, tokenize } from "../src/args.ts";
 
 test("tokenize handles quotes and offsets", () => {
 	const t = tokenize(`--name x "0 9 * * *" say "hi there"`);
@@ -177,4 +177,14 @@ test("parseAddArgs: --gate takes one quoted command and makes the job a loop; wi
 	assert.equal(parseAddArgs(`--gate "grep -c \\"x\\" log" every 1h x`).gate, 'grep -c "x" log');
 	assert.throws(() => parseAddArgs("--gate true --inject every 1h x"), /--gate is for a loop/);
 	assert.throws(() => parseAddArgs("--gate"), /--gate needs a value/);
+});
+
+test("[inbox-target] /inbox dismiss: the first word is the finding, the rest is why, and --all counts only before the reason", () => {
+	assert.deepEqual(parseInboxTarget("dismiss", "3 that file is generated"), { target: "3", reason: "that file is generated", machineWide: false });
+	assert.deepEqual(parseInboxTarget("dismiss", "--all 3 old"), { target: "3", reason: "old", machineWide: true });
+	assert.deepEqual(parseInboxTarget("dismiss", "3 --all old"), { target: "3", reason: "old", machineWide: true });
+	assert.deepEqual(parseInboxTarget("dismiss", "3 not for --all of us"), { target: "3", reason: "not for --all of us", machineWide: false }, "a reason that mentions --all keeps this project's numbers");
+	assert.deepEqual(parseInboxTarget("dismiss", ""), { target: "", reason: "", machineWide: false });
+	assert.deepEqual(parseInboxTarget("claim", "3 --all"), { target: "3", reason: "", machineWide: true }, "a claim takes the whole argument, less --all");
+	assert.deepEqual(parseInboxTarget("open", "inb-ab cd"), { target: "inb-ab cd", reason: "", machineWide: false });
 });
