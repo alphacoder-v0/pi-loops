@@ -10,7 +10,7 @@ import { type CheckDeps, type CheckInput, TRIGGER_SESSIONS_KEPT, checkCap, check
 import { DEFAULT_TRIGGER_RUN_TIMEOUT_SECS } from "../src/config.ts";
 import { checkLane } from "../src/lane.ts";
 import { runHistory } from "../src/job-status.ts";
-import { clockStore } from "../src/stores.ts";
+import { clockStore } from "../src/clock.ts";
 import { type Trigger, TriggerStore, buildPeriodicCheckTrigger, extractDynamicRuleIds } from "../src/triggers.ts";
 import type { RunnerResult, SubagentRequest } from "../src/runner.ts";
 import { fakeRunner } from "./fake-runner.ts";

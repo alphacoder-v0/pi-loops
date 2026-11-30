@@ -26,8 +26,8 @@ import { formatSchedule, nextRunStamp, scheduleWords, stamp } from "./schedule.t
 import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
 import { failingJobs } from "./job-health.ts";
 import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
-import type { ClockFile } from "./clock.ts";
-import { clockStore, historyOf } from "./stores.ts";
+import { type ClockFile, clockStore } from "./clock.ts";
+import { historyOf } from "./stores.ts";
 import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
@@ -67,7 +67,7 @@ import { isInsideDir, realpathish, sameProject } from "./paths.ts";
 import { RequestStore, type Row } from "./requests.ts";
 import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
-import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS, type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
+import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
 import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
 import { loadConfig } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
@@ -2190,7 +2190,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	/** `GET /watch`: every proposal as its card (src/watch-plan.ts `proposalCard`). A file read: it starts no pi. */
 	function watchListing(): { status: number; body: Record<string, unknown> } {
-		const ctx = { now: Date.now(), pollSecs: loadConfig(LOOPS_DIR).triggerPollIntervalSecs ?? DEFAULT_TRIGGER_POLL_INTERVAL_SECS, home: process.env.HOME };
+		const ctx = { now: Date.now(), pollSecs: loadConfig(LOOPS_DIR).triggerPollIntervalSecs, home: process.env.HOME };
 		try {
 			return { status: 200, body: { proposals: proposals().flatMap((p) => proposalCard(p, ctx) ?? []) } };
 		} catch (err: any) {

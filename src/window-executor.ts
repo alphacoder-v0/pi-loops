@@ -39,7 +39,8 @@ import { type RowMark, TURN_TYPE, type TurnDetails, markDetails, markFor, markOn
 import { previewRedacted } from "./redact.ts";
 import type { ClaimedRow, ImageContent, RequestMode, RequestStore, Row, UnclaimedRow } from "./requests.ts";
 import { type RunList, STOPPED_BY_PERSON } from "./run-list.ts";
-import { type LoopJob, type RunRecord, defaultLoopsDir } from "./store.ts";
+import { defaultLoopsDir } from "./config.ts";
+import type { LoopJob, RunRecord } from "./store.ts";
 import { stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { type PersonSlot, type Slot, type TurnSlot, answerTurnEnd, claimOf, personInput, settleSlots } from "./window-claim.ts";

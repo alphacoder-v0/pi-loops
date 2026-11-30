@@ -353,7 +353,7 @@ test("[gate-person-only] a table: every surface shows a gate as stored, and a ga
 	const { askTitle, planCard, planOf, proposalCard } = await import("../src/watch-plan.ts");
 	const { listedJob } = await import("../src/job-status.ts");
 	const { gateFields, gateLines: cronLines } = await import("../src/job-lines.ts");
-	const { gateLines: promptLines } = await import("../src/protocol.ts");
+	const { readingLines: promptLines } = await import("../src/gate.ts");
 	const { offerToEnable } = await import("../src/archive.ts");
 	const now = Date.now();
 	const surfaces = (command: string, name: string, failing?: string): string[] => {

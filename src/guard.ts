@@ -18,7 +18,7 @@ import { cardText } from "./redact.ts";
 import { type LaneId, parseLane } from "./lane.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { stamp } from "./schedule.ts";
-import { defaultLoopsDir } from "./store.ts";
+import { defaultLoopsDir } from "./config.ts";
 
 /** One call as the `tool_call` event gives it. */
 export interface ToolCallFacts {

@@ -11,7 +11,8 @@ import { Inbox } from "../src/inbox.ts";
 import { TriggerStore } from "../src/triggers.ts";
 import { JobStore, JobsNotConverted } from "../src/store.ts";
 import { RequestStore } from "../src/requests.ts";
-import { clockStore, openStores } from "../src/stores.ts";
+import { clockStore } from "../src/clock.ts";
+import { openStores } from "../src/stores.ts";
 
 /** A loops directory as an older version left it: the retired files, and files that stay. */
 function seeded(): { dir: string; kept: Record<string, string> } {

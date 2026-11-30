@@ -808,6 +808,19 @@ machine. Everything here follows from that, and each one has a price.
     restart, since the background that runs then has no such rider; and a checkout or a git install
     still needs `pi-loops restart`, or a new pi, after each update.
 
+31. **The modules of `src/` import each other in one direction.** No module reaches itself through
+    the value imports of others (`test/module-graph.test.ts`). Through 0.24.7, nineteen modules made one
+    cycle: the job store imported the conversion of version 2, which imported the job store; the
+    config imported a default from the rule store; `protocol.ts` imported the gate to show a command.
+    In a cycle, the load order decides whether a binding exists when a module's top level runs, and
+    each module of the cycle depends on all the others, so none can be read or tested alone. A
+    value that a lower module needs lives in it or below it: a default in `config.ts`, a stored
+    file's every version in its store, a finding's id in `protocol.ts`. `import type` is not an
+    edge, because it is erased before the code runs; `import { type A }` is, because Node's type
+    stripping keeps it as an import of the module. The cost: a fact sometimes lives one module
+    lower than its first reader would put it, and a new import that closes a cycle fails the test
+    until the fact moves.
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It

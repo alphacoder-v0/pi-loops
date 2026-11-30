@@ -1,13 +1,14 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
+import * as path from "node:path";
 import { failurePause } from "./backoff.ts";
 import { landed, plainCollapseKey, plainJobRow, plainRunId } from "./engine.ts";
 import { loopLane, type LaneId } from "./lane.ts";
 import { openWhere, ownerSession, whereRuns, type OwnerView } from "./job-owner.ts";
-import type { LockOptions } from "./lock.ts";
+import { type LockOptions, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import type { RequestStore, Row, UnclaimedRow } from "./requests.ts";
 
-import { computeDue, formatLocal, formatLocalZoned, isValidSchedule, nextRunAt, parseSchedule, stamp } from "./schedule.ts";
+import { computeDue, formatLocal, formatLocalZoned, isValidSchedule, nextRunAt, parseSchedule, stamp, validStamp } from "./schedule.ts";
 import type { Disabled, JobStore, LoopJob, RunRecord } from "./store.ts";
 import { firedBy, jobStatus, type JobHistory } from "./job-status.ts";
 import { oneShotDoneV3 } from "./settle.ts";
@@ -128,8 +129,6 @@ export interface GateClocks {
 }
 /** The file belongs to a newer version and must not be replaced. */
 export class ClockNewer extends Error {}
-
-export function validStamp(value: unknown): value is string { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
 
 /** Drop malformed entries while preserving the valid jobs in the clock file. */
 export function validEntry(value: unknown): JobClock | undefined {
@@ -892,4 +891,9 @@ export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefin
 	const id = plainRunId(job.id, at);
 	const row = plainJobRow(job, id, `cron-run:${job.id}`, "", scope.self, now);
 	return { row, session, epoch: scope.epoch, move: { job: job.id, read: { ...(clock?.slot === undefined ? {} : { slot: clock.slot }), ...(clock?.fired === undefined ? {} : { fired: clock.fired }) }, fired: at, fires: true, note: null } };
+}
+
+/** The cursors of a loops directory (`clock.json`), for a reader that opens no other store. */
+export function clockStore(dir: string): ClockStore {
+	return new ClockStore({ file: path.join(dir, "clock.json"), lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
 }

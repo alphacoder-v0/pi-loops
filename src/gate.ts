@@ -22,7 +22,7 @@ import * as path from "node:path";
 import { dangerousCommandReason } from "./danger.ts";
 import { BoundedText } from "./hooks.ts";
 import { plainLine, redact } from "./redact.ts";
-import { defaultLoopsDir } from "./store.ts";
+import { defaultLoopsDir } from "./config.ts";
 
 /** A path gate. `of` is the condition it was read from; `raw` the path as typed; `resolved` the absolute path. */
 export interface PathGate {
@@ -116,6 +116,18 @@ export function commandReadingOf(raw: string): CommandReading | undefined {
 	}
 	const r = parsed as Partial<CommandReading> | null;
 	return r && typeof r.command === "string" ? (r as CommandReading) : undefined;
+}
+
+/**
+ * The `[gate]` block's lines: the command, its exit code and its output as it was read (at most
+ * 4000 characters, the gate's cap), or why the look failed, which is why the gate did not hold the run.
+ */
+export function readingLines(r: CommandReading): string[] {
+	const command = `command: ${gateShown(r.command)}`;
+	const failed = r.refused !== undefined ? `refused: ${r.refused}` : r.why;
+	if (failed !== undefined) return [command, `the gate failed (${failed}), so it did not hold this run; look for yourself what changed`];
+	const out = r.stdout ?? "";
+	return [command, `exit code: ${r.exit ?? "none"}`, out.trim() ? "output:" : "output: (none)", ...(out.trim() ? out.replace(/\n$/, "").split("\n") : [])];
 }
 
 /** The digest a reading gives, as `gateDecision` compares it; undefined for a reading that failed. */

@@ -7,88 +7,10 @@ import { answerStep } from "./ask.ts";
 import { Inbox, UNDER_INBOX_LOCK } from "./inbox.ts";
 import { RequestStore } from "./requests.ts";
 import { TriggerStore } from "./triggers.ts";
-import { type JobClock, type RunClose, validStamp } from "./clock.ts";
-import { stamp } from "./schedule.ts";
+import { type JobClock, type RunClose, clockStore } from "./clock.ts";
+import { stamp, validStamp } from "./schedule.ts";
 import { holdUpgrade, upgradeHeld } from "./upgrade-hold.ts";
-import { clockStore } from "./stores.ts";
-import { DISABLED_BY_PERSON, type Disabled, JOBS_FILE_VERSION, JobStore, type LoopJob, type RunningMarker } from "./store.ts";
-
-/** The eleven counters a job of a version 2 `jobs.json` carried beside its definition. */
-export interface V2Counters {
-	lastDueAt?: string;
-	lastFiredAt?: string;
-	lastCompletedAt?: string;
-	lastError?: string;
-	running?: RunningMarker;
-	runCount: number;
-	skippedOverlap: number;
-	/** Failures in a row. Cleared by a success; drives the backoff in the scheduler. */
-	consecutiveFailures?: number;
-	/**
-	 * A slot handed back unrun: the host's turn in a closed conversation was taken back by a window,
-	 * or stopped by the host itself (a stop, an upgrade, the budget), or its process died before a
-	 * record was written. The next dispatch runs it at once instead of calling it missed — the
-	 * catch-up rule is for slots nobody tried, and this one was tried. Cleared by the next claim.
-	 */
-	owedSlot?: string;
-	/**
-	 * Runs in a row that started and never finished: the process running them died mid-run. Three
-	 * park the job (disabled, with why) rather than letting one that takes its process down with it
-	 * do so on every start. Cleared by a run that finishes, and by enabling the job again.
-	 */
-	interruptions?: number;
-	/**
-	 * When this job's `cwd` was first found missing, if it still is.
-	 *
-	 * A directory that is not there at this instant is usually not a directory that is gone: a
-	 * network mount, an external disk or an encrypted volume comes up *after* the first pi does at
-	 * boot. Disabling on the first miss killed jobs for being twenty seconds early. Cleared the
-	 * moment the directory is back — so this is a transient marker like `lastError`, which is why
-	 * it does not bump `JOBS_FILE_VERSION`: an older build sharing this directory drops it on its
-	 * next write, and the only consequence is that the grace period starts again.
-	 */
-	cwdMissingSince?: string;
-}
-
-/** A job as a version 2 `jobs.json` holds it: the definition and the counters, and no `disabled`. */
-export type V2Job = Omit<LoopJob, "disabled" | "proposed"> & V2Counters;
-
-/** The end of the `lastError` of a job whose conversation was gone: such a job is `disabled.code: "session-gone"`, and `/cron gc` removes it. */
-export const DEAD_SESSION_MARKER = "no longer exists (/cron gc removes it)";
-
-/** Read a version 2 job as its version 3 definition and clock entry. */
-export function fromV2(job: V2Job): { job: LoopJob; clock: JobClock } {
-	const {
-		lastDueAt, lastFiredAt, runCount, lastCompletedAt, lastError, running: _running,
-		skippedOverlap, consecutiveFailures: _consecutiveFailures,
-		owedSlot: _owedSlot, interruptions: _interruptions, cwdMissingSince: _cwdMissingSince,
-		clearedAt, ...definition
-	} = job as V2Job & { clearedAt?: unknown };
-	// A hand-edited file may hold anything: each field is kept only when it is what it says, and a
-	// field that is not is dropped alone, so the rest of the cursor stays readable (src/clock.ts validEntry).
-	const due = validStamp(lastDueAt) ? lastDueAt : undefined;
-	const fired = validStamp(lastFiredAt) ? lastFiredAt : undefined;
-	const error = typeof lastError === "string" ? lastError : undefined;
-	const noteAt = due ?? (validStamp(job.createdAt) ? job.createdAt : undefined);
-	let disabled: Disabled | undefined;
-	if (!job.enabled) {
-		const why = error ?? DISABLED_BY_PERSON;
-		const code: Disabled["code"] = why.endsWith(DEAD_SESSION_MARKER) ? "session-gone" : why.startsWith("disabled: cwd ") ? "cwd-missing" : why.startsWith("parked: ") ? "interrupted" : why.startsWith("disabled: ") ? "schedule" : "person";
-		const at = [lastCompletedAt, lastFiredAt, job.createdAt].find(validStamp) ?? stamp(0);
-		disabled = { code, why, at };
-	}
-	return {
-		job: { ...definition, enabled: job.enabled, ...(disabled ? { disabled } : {}) },
-		clock: {
-			...(due ? { slot: due } : {}),
-			...(fired ? { fired } : {}),
-			runs: Number.isInteger(runCount) && runCount >= 0 ? runCount : 0,
-			...(Number.isInteger(skippedOverlap) && skippedOverlap > 0 ? { collapsed: skippedOverlap } : {}),
-			...(error && job.enabled && noteAt ? { note: { at: noteAt, text: error } } : {}),
-			...(validStamp(clearedAt) ? { cleared: clearedAt } : {}),
-		},
-	};
-}
+import { DISABLED_BY_PERSON, fromV2, JOBS_FILE_VERSION, JobStore, type LoopJob, type RunningMarker, type V2Job } from "./store.ts";
 
 /** Private files of older versions that nothing reads now. */
 export const RETIRED_FILES: readonly string[] = ["next-runs.json", "scheduler.json", "presence", "polls.json", "dedup.json"];

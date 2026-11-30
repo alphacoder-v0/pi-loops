@@ -4,7 +4,7 @@ import { applyJobEdit, nextRunOf } from "../src/job-edit.ts";
 import { checkJobName } from "../src/tools.ts";
 import { parseSchedule } from "../src/schedule.ts";
 import { parseSetArgs } from "../src/args.ts";
-import { fromV2, type V2Job } from "../src/convert-v2.ts";
+import { fromV2, type V2Job } from "../src/store.ts";
 
 const NOON = Date.parse("2026-09-09T12:00:00Z");
 

@@ -16,7 +16,8 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { type EngineSinks, type Executor, closeRun, drain, plainRunId, proofOf } from "../../src/engine.ts";
-import { Inbox, findingId } from "../../src/inbox.ts";
+import { findingId } from "../../src/protocol.ts";
+import { Inbox } from "../../src/inbox.ts";
 import { type ClaimedRow, RequestStore, type Row, type UnclaimedRow } from "../../src/requests.ts";
 import { RunList } from "../../src/run-list.ts";
 import { stamp } from "../../src/schedule.ts";

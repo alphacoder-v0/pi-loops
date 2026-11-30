@@ -41,7 +41,8 @@ import {
 	repairRows,
 } from "../src/ask.ts";
 import { ASKS_OPEN_PER_LANE, answerPrompt, askedLines, waitingLanes } from "../src/ask.ts";
-import { type InboxEntry as Finding, findingId } from "../src/inbox.ts";
+import { findingId } from "../src/protocol.ts";
+import { type InboxEntry as Finding } from "../src/inbox.ts";
 import type { ResolvedCap } from "../src/ask.ts";
 import { BACKOFF_MS } from "../src/backoff.ts";
 import type { ClaimedRow, Row } from "../src/requests.ts";

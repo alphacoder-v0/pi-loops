@@ -13,7 +13,8 @@ import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { withinProject } from "../src/paths.ts";
 import { budgetState } from "../src/job-status.ts";
 import { reportedFor } from "../src/notes.ts";
-import { JOBS_FILE_VERSION, JobStore, type LoopJob, type RunRecord, newId, owningSessionId, piAgentDir, resolveJobRef, sessionExists } from "../src/store.ts";
+import { piAgentDir } from "../src/config.ts";
+import { JOBS_FILE_VERSION, JobStore, type LoopJob, type RunRecord, newId, owningSessionId, resolveJobRef, sessionExists } from "../src/store.ts";
 
 
 function job(over: Partial<LoopJob> = {}): LoopJob {

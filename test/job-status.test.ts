@@ -1,10 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fromV2, type V2Job } from "../src/convert-v2.ts";
+import { fromV2, type LoopJob, type RunRecord, type V2Job } from "../src/store.ts";
 import { jobRuns, jobStatus, listedJob, runHistory } from "../src/job-status.ts";
 import type { JobClock } from "../src/clock.ts";
 import type { Row } from "../src/requests.ts";
-import type { LoopJob, RunRecord } from "../src/store.ts";
 
 const at = "2026-01-02T03:04:05.000Z";
 const job = (over: Partial<LoopJob> = {}): LoopJob => ({ id: "cron-job", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "work", cwd: "/", enabled: true, catchUp: true, createdAt: at, ...over });

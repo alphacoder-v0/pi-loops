@@ -7,7 +7,7 @@ import { formatLocal } from "../src/schedule.ts";
 import { capWords } from "../src/guard.ts";
 import { parseSchedule, stamp } from "../src/schedule.ts";
 import type { RunRecord } from "../src/store.ts";
-import { fromV2, type V2Job } from "../src/convert-v2.ts";
+import { fromV2, type V2Job } from "../src/store.ts";
 import { dayTime } from "../src/clock.ts";
 import { type ListedJob, listedJob, runHistory } from "../src/job-status.ts";
 
@@ -24,7 +24,7 @@ const SESSION = "01a09fef-2222";
 
 /**
  * The jobs here are written as a version 2 file held them, and converted as a start converts them
- * (src/convert-v2.ts `fromV2`): the definition for jobs.json, the cursor for clock.json.
+ * (src/store.ts `fromV2`): the definition for jobs.json, the cursor for clock.json.
  */
 const linesFor = (jobs: V2Job[], opts: Partial<Parameters<typeof jobLines>[1]> = {}) =>
 	jobLines(jobs.map((j) => fromV2(j).job), { clock: Object.fromEntries(jobs.map((j) => [j.id, fromV2(j).clock])), runs: [], inbox: [], requests: () => [], view: { sessionId: SESSION, holdsOwn: true, holderOf: () => undefined }, now: NOW, home: HOME, cwdExists: () => true, showCwd: false, ...opts });
