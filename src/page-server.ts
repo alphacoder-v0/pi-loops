@@ -1462,7 +1462,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			// (a model, a key) and how to set it up, where the holder can only say no turn started. A row
 			// that failed for another reason keeps its own.
 			const refused = child.live.refusedSend;
-			const error = refused && row.last_error === NO_TURN_WHY && refused.at >= Date.parse(row.created_at) ? redact(refused.error) : row.last_error;
+			const error = refused && row.last_error === NO_TURN_WHY && refused.at >= Date.parse(row.created_at) ? redact(refused.error) : maskSecrets(row.last_error);
 			audit.appendAudit({ cwd: row.payload?.cwd ?? "", type: "request", traceId: row.id, state: "failed", sourceLabel: row.source, eventLabel: sessionId, details: { session_id: sessionId, error, returned: "to the composer" } });
 			child.broadcast({ type: "send_failed", id: row.id, text: row.payload?.text ?? "", images, error });
 		}

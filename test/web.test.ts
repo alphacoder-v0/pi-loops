@@ -1298,19 +1298,24 @@ test("the panel shows each job's next run from the job itself, with no file betw
 
 test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, async () => {
 	// The panel now shows a job's whole prompt and last error, so a credential in either would travel
-	// whole to every attached browser. The server masks them with the same shapes as the stderr tail
-	// before /state leaves the process, and it must not fall back to the old ninety-character cut.
+	// whole to every attached browser. The server masks them with `redact`, the list the terminal and a
+	// shared gist use, before /state leaves the process, and it must not fall back to the old
+	// ninety-character cut. The shapes after `key` were ones the page's own shorter list let through.
 	const dir = tmp("pi-loops-web-");
 	const project = tmp("pi-loops-proj-");
 	const loops = path.join(dir, "loops");
 	fs.mkdirSync(loops, { recursive: true });
 	const key = "sk-" + "A".repeat(24);
 	const err = "ghp_" + "B".repeat(36);
-	const prompt = "a prompt longer than ninety characters, carrying " + key + " and a tail a slice would have dropped";
+	const others = ["sk_live_" + "C".repeat(24), "DEPLOY_TOKEN=" + "D".repeat(12), "https://bob:" + "E".repeat(10) + "@example.com"];
+	const prompt = "a prompt longer than ninety characters, carrying " + key + " " + others.join(" ") + " and a tail a slice would have dropped";
 	fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [
 		{ id: "cron-secret", name: "secret", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt, cwd: project, enabled: true, catchUp: true, createdAt: new Date().toISOString(), runCount: 0, lastError: err },
 	] }));
 	convertStores(loops); // as pi-loops converts 0.24.2's file at its start
+	// A rule and a goal carry text a person typed too, and the page shows both.
+	fs.writeFileSync(path.join(loops, "triggers.json"), JSON.stringify({ rules: [{ id: "rule-secret", condition: "the deploy with " + others[0] + " fails", action: "page me with DEPLOY_TOKEN=" + "F".repeat(12), cwd: project, enabled: true, createdAt: new Date().toISOString() }] }));
+	const goal = { condition: "until " + others[2] + " answers", status: "pursuing", iterations: 1, lastReason: "it said " + key, updatedAt: new Date().toISOString() };
 
 	const answering = [
 		"#!/usr/bin/env node",
@@ -1323,6 +1328,7 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 		"    let m; try { m = JSON.parse(line); } catch { continue; }",
 		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
 		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
+		`    if (m.type === "get_state") process.stdout.write(JSON.stringify({ type: "entry_appended", entry: { type: "custom", customType: "goal_state", data: ${JSON.stringify(goal)} } }) + "\\n");`,
 		"  }",
 		"});",
 		"setInterval(() => {}, 1e9);",
@@ -1331,13 +1337,26 @@ test("a key in a job's prompt does not reach the page", { timeout: 30_000 }, asy
 	const web = await startWeb(dir, answering);
 	try {
 		const { url, token } = web;
-		const state = (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+		let state: any;
+		// The goal reaches this side as an event pi writes, after its first answer.
+		for (const until = Date.now() + 10_000; ; await new Promise((r) => setTimeout(r, 50))) {
+			state = (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+			if (state.goal || Date.now() > until) break;
+		}
 		const job = state.automation.jobs.find((j: any) => j.id === "cron-secret");
 
 		assert.ok(job, "the job reached /state");
 		assert.equal(job.prompt.includes(key), false, "the key in the prompt is masked");
+		for (const c of "CDE") assert.equal(job.prompt.includes(c.repeat(10)), false, `and so is the ${c}… secret`);
 		assert.equal(job.lastError.includes(err), false, "and so is the one in the error");
 		assert.match(job.prompt, /tail a slice would have dropped/, "and the prompt is whole, not cut at ninety");
+		const rule = state.automation.rules.find((r: any) => r.id === "rule-secret");
+		assert.ok(rule, "the rule reached /state");
+		for (const c of "CF") assert.equal(JSON.stringify(rule).includes(c.repeat(10)), false, `the rule's ${c}… secret is masked`);
+		assert.match(rule.condition, /the deploy with \[REDACTED:stripe_key\] fails/, "and the rule still reads");
+		assert.ok(state.goal, "the goal reached /state");
+		assert.equal(JSON.stringify(state.goal).includes("E".repeat(10)) || JSON.stringify(state.goal).includes(key), false, "the goal's condition and reason are masked");
+		assert.equal(state.goal.status, "pursuing");
 	} finally {
 		await web.stop();
 	}
@@ -1432,11 +1451,11 @@ test("a credential in pi's dying words does not reach the page", { timeout: 30_0
 		assert.match(events, /pi_exit/, `the page is told pi went; got:\n${events.slice(-400)}`);
 		assert.match(events, /auth failed/, "and told why, which is the point of the event");
 		assert.doesNotMatch(events, /sk-aaaa/, "without the key it was refused with");
-		assert.match(events, /\[REDACTED\]/, "masked rather than dropped, so the line still reads");
+		assert.match(events, /\[REDACTED:openai_anthropic_key\]/, "masked rather than dropped, so the line still reads");
 		// This process's stderr is host.log when pi-loops serves the page, a file on disk: the line
 		// lands there masked, and the key it was refused with lands nowhere.
 		assert.doesNotMatch(own.join(""), /sk-aaaa/, "the key is not written to this process's own stderr");
-		assert.match(own.join(""), /auth failed for \[REDACTED\]/, "the masked line still says what went wrong");
+		assert.match(own.join(""), /auth failed for \[REDACTED:openai_anthropic_key\]/, "the masked line still says what went wrong");
 	} finally {
 		process.stderr.write = write;
 		await web.stop();
@@ -1517,7 +1536,7 @@ test("a key that lands across the cut is masked, not halved", { timeout: 30_000 
 
 		assert.match(events, /pi_exit/, `the page is told pi went; got:\n${events.slice(-200)}`);
 		assert.doesNotMatch(events, /a{20}/, "no part of the key leaves this process");
-		assert.match(events, /\[REDACTED\]/, "it was masked where it was");
+		assert.match(events, /\[REDACTED:openai_anthropic_key\]/, "it was masked where it was");
 	} finally {
 		await web.stop();
 	}

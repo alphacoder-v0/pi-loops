@@ -1145,5 +1145,5 @@ weaker, and worth converting whenever one of them breaks.
       one event that could have carried a credential was pi's stderr, broadcast when it exits to say
       why: a provider that refuses to authenticate prints the key it was refused with, so that tail
       is capped and redacted before it leaves this process. `host.log`, in the owner's 0600 loops
-      directory, has all of it, uncapped but masked by the same `maskSecrets`.
+      directory, has all of it, uncapped but masked by the same `redact` that masks the terminal and a shared gist.
       `test/web.test.ts`: *a credential in pi's dying words does not reach the page*.
