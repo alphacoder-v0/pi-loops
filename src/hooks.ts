@@ -15,6 +15,7 @@ import { previewRedacted, redact } from "./redact.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
+import { MAX_LOG_LINE_CHARS } from "./log.ts";
 
 /**
  * `run_start` / `run_end` exist because a scheduled run is not a turn. A run can happen with no
@@ -28,8 +29,8 @@ export type HookEvent = (typeof HOOK_EVENTS)[number];
 
 const DEFAULT_TIMEOUT_MS = 5000;
 const MAX_SUMMARY_CHARS = 2000;
-/** What a hook may put in the log per run. The same bound stderr has used for the failure message. */
-const MAX_OUTPUT_CHARS = 4000;
+/** What a hook may put in the log per run: a log line's own cap (the 4000 characters docs/hooks.md promises), also the bound of stderr in the failure message. */
+const MAX_OUTPUT_CHARS = MAX_LOG_LINE_CHARS;
 
 /**
  * A stream's output, decoded as it arrives and kept up to a bound counted in characters.

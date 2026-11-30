@@ -1348,3 +1348,18 @@ test("[upgrade-hold] while the upgrade's pause holds, no caller starts anything:
 		await host.stop();
 	}
 });
+
+test("[host-log-redact] every line the background's runtime logs is redacted at the door, whichever part of it says it", async () => {
+	const dir = tmp("pi-loops-host-log-");
+	const logs: string[] = [];
+	const stores = openStores(dir, () => {});
+	const host = createHostRuntime({ dir, stores, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
+	try {
+		const secret = `sk-ant-api03-${"a".repeat(40)}`;
+		stores.rules.onPersistenceError?.(`could not write the audit: token ${secret}`);
+		assert.equal(logs.length, 1);
+		assert.ok(!logs[0].includes(secret), logs[0]);
+	} finally {
+		await host.stop();
+	}
+});
