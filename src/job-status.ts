@@ -253,20 +253,20 @@ export function firedBy(row: Pick<Row, "source" | "collapsed_slot"> & { readonly
 /**
  * A job as every list shows it, each value derived as main wrote it into its version 2 file:
  *
- * run        the live claim on a row of the loop's lane
- * fired      that claim's start while it goes (main wrote it at the launch), else the cursor's
- * due        none while a row waits to start: main wrote it at the launch, and the slot of the
- * launch before is not kept, so it is not shown
- * due, fired neither, for a row that is owed again (an interrupted run, a one-shot's second try)
- * and for a loop parked after interrupted runs: main rolled both back so that the slot
- * fires again
- * completed  the end of the newest run that wrote its own record
- * streak     the failed records at the end of the run log
- * error      the first that applies: a disabled job's reason; why a waiting row waits
- * (`Row.waiting`, which the background writes); an interrupted run's retry; a slot
- * skipped while the run goes (`Row.skipped`); nothing else while it goes (the launch
- * cleared it); then the last failure (while it is the newest run that ended, and
- * not one before an enable); then the clock's note
+ *   run        the live claim on a row of the loop's lane
+ *   fired      that claim's start while it goes (main wrote it at the launch), else the cursor's
+ *   due        none while a row waits to start: main wrote it at the launch, and the slot of the
+ *              launch before is not kept, so it is not shown
+ *   due, fired neither, for a row that is owed again (an interrupted run, a one-shot's second try)
+ *              and for a loop parked after interrupted runs: main rolled both back so that the slot
+ *              fires again
+ *   completed  the end of the newest run that wrote its own record
+ *   streak     the failed records at the end of the run log
+ *   error      the first that applies: a disabled job's reason; why a waiting row waits
+ *              (`Row.waiting`, which the background writes); an interrupted run's retry; a slot
+ *              skipped while the run goes (`Row.skipped`); nothing else while it goes (the launch
+ *              cleared it); then the last failure (while it is the newest run that ended, and
+ *              not one before an enable); then the clock's note
  *
  * A plain job's values come from its cursor and its run log in the same way; its last error stays
  * until a success, as its turns wrote it.

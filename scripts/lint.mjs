@@ -184,13 +184,19 @@ function checkOrphanDoc(node) {
 	const file = node.getSourceFile();
 	const comments = ts.getLeadingCommentRanges(file.text, node.getFullStart()) ?? [];
 	const docs = comments.filter((range) => file.text.slice(range.pos, range.end).startsWith("/**"));
+	// A file's first doc comment, a blank line before the next one, is the file's header (what the module is for).
+	const header = /\/\*\*/.exec(file.text)?.index;
 	const adjacent = docs.filter((range, index) => {
 		const next = docs[index + 1];
-		return next && /^[ \t]*\r?\n[ \t]*$/.test(file.text.slice(range.end, next.pos));
+		if (!next) return false;
+		const between = file.text.slice(range.end, next.pos);
+		if (!/^\s*$/.test(between)) return false;
+		return !(range.pos === header && /\n[ \t]*\r?\n/.test(between));
 	});
 	for (const range of adjacent) {
-		if (reportedOrphanDocs.has(range.pos)) continue;
-		reportedOrphanDocs.add(range.pos);
+		const key = `${file.fileName}:${range.pos}`;
+		if (reportedOrphanDocs.has(key)) continue;
+		reportedOrphanDocs.add(key);
 		const { line, character } = file.getLineAndCharacterOfPosition(range.pos);
 		problems.push({ file: path.relative(process.cwd(), file.fileName), line: line + 1, column: character + 1, rule: "orphan-doc", message: "a doc comment documents the declaration under it, and this one is followed by another: merge them, or make this one // comments" });
 	}
