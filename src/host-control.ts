@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { backoffFor } from "./backoff.ts";
+import type { RunnerResult } from "./runner.ts";
 import { logText } from "./log.ts";
 import { hostEnvOff } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
@@ -306,6 +307,20 @@ export function hostServiceAlive(rec: HostServiceRecord): boolean {
 	// process (`writerAlive`). Read as a mismatch, one failed `ps` had a window remove a healthy host's
 	// record and count a crash; trusted alone, a pid reused since a reboot could be sent SIGKILL.
 	return writerAlive(rec.pid, rec.procStart, rec.startedAt) && commandMatches(rec.pid, rec.entry);
+}
+
+/**
+ * A host started by a service manager has its environment, not a shell's: a provider key that is
+ * only exported in `.bashrc` is not there. When a run fails on authentication, the error says so, so
+ * the failure in `/cron` points at its cause instead of at the job.
+ */
+const AUTH_FAILURE = /\b(401|403|unauthori[sz]ed|authentication|api[ _-]?key|invalid[ _-]?key|no credentials|not logged in)\b/i;
+export function explainAuthFailure(result: RunnerResult, how: { managed: HostServiceRecord["managed"]; startedBy: string | undefined }): RunnerResult {
+	if (result.ok || !AUTH_FAILURE.test(result.errorMessage ?? "")) return result;
+	// Started by a window, it has that window's environment, for days: a key exported in another shell
+	// since, or in the window's shell after it started, never reached it.
+	const whose = how.managed === "foreground" ? "pi-loops was started with --foreground by a service manager, so keys exported only in your shell do not reach it" : `pi-loops in the background has the environment of ${how.startedBy || "the window that started it"}; pi-loops restart from a shell gives it that shell's`;
+	return { ...result, errorMessage: `${result.errorMessage} (${whose}; keys saved with pi's /login always reach it)` };
 }
 
 /**
