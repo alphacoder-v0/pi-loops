@@ -8,6 +8,7 @@
  * only keeps them.
  */
 import { createHash } from "node:crypto";
+import { hex32 } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { RestoredRow } from "./ask.ts";
@@ -256,7 +257,7 @@ export class RequestStore {
 
 	/** Where a row's image bytes are: one file per row, its name derived from a digest of the row id, never from the id as written. */
 	imageFile(lane: LaneId, rowId: string): string {
-		return path.join(this.dir, "requests", `${laneFileName(lane)}.${createHash("sha256").update(rowId).digest("hex").slice(0, 32)}.images.json`);
+		return path.join(this.dir, "requests", `${laneFileName(lane)}.${hex32(rowId)}.images.json`);
 	}
 
 	/** Every line of the file, parsed where this version can: a removal keeps the lines it cannot. An id that is no lane has no lines. */

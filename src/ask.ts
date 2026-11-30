@@ -10,7 +10,7 @@
  * Pure: it reads no clock, no file and no process. Time and facts come in as arguments.
  */
 import { createHash } from "node:crypto";
-import { hashId, hex32 } from "./id.ts";
+import { hashId, hex32, isId } from "./id.ts";
 import { backoffFor, DEAD_AFTER_ATTEMPTS } from "./backoff.ts";
 import type { InboxEntry as Finding, InboxStatus, NewFinding } from "./inbox.ts";
 import { cardText } from "./redact.ts";
@@ -156,8 +156,7 @@ export function besideId(id: string, what: Beside): string {
  * only the characters a row id may hold.
  */
 function rowHex(id: string): string {
-	const own = /^inb-([0-9a-f]{32})$/.exec(id);
-	return own ? own[1] : hex32(`row | ${id}`);
+	return isId("inb", id) ? id.slice("inb-".length) : hex32(`row | ${id}`);
 }
 export const answerRowId = (id: string): `ans-${string}` => `ans-${rowHex(id)}`;
 export const noRowId = (id: string): `no-${string}` => `no-${rowHex(id)}`;
