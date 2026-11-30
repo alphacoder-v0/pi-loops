@@ -3368,7 +3368,9 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * `launcherAction` in src/cli.ts.
 	 */
 	async function keepLauncher(ctx: ExtensionContext): Promise<void> {
-		const { entryDir, node, agentDir } = launcherSource();
+		const { entryDir, node, why, agentDir } = launcherSource();
+		// No node pi-loops trusts to write into it: the launcher stays as it is, whatever it says now.
+		if (node === undefined) return log.info(`launcher: left as it is: ${why}`);
 		const target = launcherTarget(undefined);
 		const prefs = readUiPrefs(dir);
 		const state = target ? launcherState(entryDir, node, agentDir, target).state : undefined;

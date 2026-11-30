@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { Inbox } from "../src/inbox.ts";
 import { reportedFor } from "../src/notes.ts";
 import { readUiPrefs, writeUiPref } from "../src/ui-prefs.ts";
-import { UsageError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, cliRoute, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
+import { UsageError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, cliRoute, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, type Executor, type ExecutorView, drain, plainJobRow } from "../src/engine.ts";
@@ -19,7 +19,7 @@ import { TriggerStore } from "../src/triggers.ts";
 import { formatLocal, stamp } from "../src/schedule.ts";
 import { JobStore } from "../src/store.ts";
 import { API_KEY_REFUSAL, type HostChannelHandlers, type PageOpenRequest, serveHostChannel } from "../src/host-control-channel.ts";
-import { CRASH_SAID_MS, decideEnsure, HOST_SERVICE_FILE, hostCommand, leavesWithWindows, openWindows, type HostServiceRecord, recentCrashReason, recordCrash, recordSpawn, RESTART_WAIT_LINE, WINDOWS_GRACE_MS } from "../src/host-control.ts";
+import { CRASH_SAID_MS, decideEnsure, HOST_SERVICE_FILE, hostCommand, leavesWithWindows, nodeOnPath, openWindows, type HostServiceRecord, recentCrashReason, recordCrash, recordSpawn, RESTART_WAIT_LINE, WINDOWS_GRACE_MS } from "../src/host-control.ts";
 import { PI_LOOPS_VERSION } from "../src/version.ts";
 import { HOLD_ENDED, HOLD_FIRST, holdLine, holdUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
 
@@ -2169,4 +2169,23 @@ test("upgrade's lookup is bounded: a source that does not answer in time says so
 	// A git install is not moved by pi update --extensions: the hint is not given there.
 	const git = releaseLookup(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, "https://github.com/alphacoder-v0/pi-loops")!;
 	assert.deepEqual(readLatest(git, run({ status: null, error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) })), { error: `could not reach https://github.com/alphacoder-v0/pi-loops within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again` });
+});
+
+test("a launcher written from a pi that is not node names the node on PATH, never that pi's binary", () => {
+	// A pi-loops loaded by Raft's agent runner, a single executable application, wrote its binary into
+	// the launcher, and every `pi-loops` then failed with `unknown command '<entry>'`.
+	const sea = { execPath: "/home/u/.local/bin/raft-computer", version: "v24.22.3", notNode: "a single executable application" } as const;
+	assert.equal(launcherSource(sea).node, fs.realpathSync(nodeOnPath()!));
+	assert.equal(launcherSource().node, process.execPath, "a pi that is node names itself, as before");
+	assert.equal(launcherSource({ execPath: "/opt/bun/bin/bun", version: "v24.3.0", notNode: "bun" }).node, "/opt/bun/bin/bun", "bun runs a script it is given: the launcher names it, as before");
+	// With no node on PATH that pi-loops trusts, there is none to write, and no launcher is written.
+	const { PATH } = process.env;
+	try {
+		process.env.PATH = "node_modules/.bin:.";
+		const none = launcherSource(sea);
+		assert.equal(none.node, undefined);
+		assert.match(none.why ?? "", /pi is running under a single executable application with no node on PATH/);
+	} finally {
+		process.env.PATH = PATH;
+	}
 });
