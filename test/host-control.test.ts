@@ -424,3 +424,19 @@ test("an upgrade the removed socket cannot deliver stops the old process, starts
 		try { process.kill(old.pid!, "SIGKILL"); } catch { /* already gone */ }
 	}
 });
+
+test("[live-host-service] the live background's record: its own process is live, a pid that runs something else is not", async () => {
+	const { liveHostService } = await import("../src/host-control.ts");
+	const dir = tmp("pi-loops-live-");
+	const write = (pid: number) => fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify({ v: 1, pid, startedAt: new Date().toISOString(), version: "0.23.0", entry: "/elsewhere/src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" }));
+	assert.equal(liveHostService(dir), undefined, "no record");
+	write(process.pid);
+	assert.equal(liveHostService(dir)?.pid, process.pid, "the background asking of its own record");
+	const stranger = spawn("sleep", ["30"], { stdio: "ignore" });
+	try {
+		write(stranger.pid!);
+		assert.equal(liveHostService(dir), undefined, "a live pid whose command line is not the record's entry: the page no longer takes it as the background");
+	} finally {
+		stranger.kill();
+	}
+});

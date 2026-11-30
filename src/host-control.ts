@@ -308,6 +308,16 @@ export function hostServiceAlive(rec: HostServiceRecord): boolean {
 	return writerAlive(rec.pid, rec.procStart, rec.startedAt) && commandMatches(rec.pid, rec.entry);
 }
 
+/**
+ * The record of pi-loops in the background of `dir` while its process runs (`hostServiceAlive`: its
+ * pid, start time and command line), else undefined. The background itself, asking of its own record,
+ * needs no look at the process table.
+ */
+export function liveHostService(dir: string): HostServiceRecord | undefined {
+	const rec = readHostService(dir);
+	return rec && (rec.pid === process.pid || hostServiceAlive(rec)) ? rec : undefined;
+}
+
 export function claimHostService(dir: string, rec: HostServiceRecord, alive: (r: HostServiceRecord) => boolean = hostServiceAlive): { claimed: true } | { claimed: false; other: HostServiceRecord } {
 	return withFileLockSync(path.join(dir, HOST_SERVICE_LOCK), () => {
 		const other = readHostService(dir);

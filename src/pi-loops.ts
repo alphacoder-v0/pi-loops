@@ -70,7 +70,7 @@ import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { SubagentSlots } from "./slots.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
-import { HOST_LOG, crashPaused, crashPauseText, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, readHostService, readSpawnLog, type HostServiceRecord } from "./host-control.ts";
+import { HOST_LOG, crashPaused, crashPauseText, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
 import { type PromoteTarget, promotionToInbox, checkSessionDir } from "./check-run.ts";
 import { EventLog, type RawEvent } from "./events.ts";
@@ -185,10 +185,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	/** Whether those two are connected: they run in the always-on host, so they are live while it is. */
 	const localSourcesConnected = (): boolean => !!liveHostRecord();
 	/** The host this loops directory has, when its process is really there. */
-	const liveHostRecord = (): HostServiceRecord | undefined => {
-		const rec = readHostService(dir);
-		return rec && hostServiceAlive(rec) ? rec : undefined;
-	};
+	const liveHostRecord = (): HostServiceRecord | undefined => liveHostService(dir);
 
 	/** `pi --approve` (pi's own spelling of it): trust for this process, which pi grants without asking. */
 	const APPROVED = process.argv.slice(2).some((arg) => arg === "--approve" || arg === "-a");
