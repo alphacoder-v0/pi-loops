@@ -1642,7 +1642,7 @@ async function fakeBackground(dir: string, record: Partial<HostServiceRecord>, h
 	const write = () => fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
 	const server = serveHostChannel(dir, {
 		status: () => ({ pid: rec.pid }) as any,
-		abortRun: () => false,
+		stopRun: () => ({ finished: true }),
 		abortCheck: () => false,
 		stop: () => undefined,
 		run: async () => true,

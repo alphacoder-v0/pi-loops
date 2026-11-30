@@ -589,9 +589,9 @@ test("Stop it stops the run a lease names when pi-loops has not said which turn 
 	const aborted: string[] = [];
 	const leases = new LeaseStore(path.join(dir, "loops"));
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), {
-		server: { heldTurn: () => undefined, abortRun: (runId) => {
+		server: { heldTurn: () => undefined, stopRun: (runId) => {
 				aborted.push(runId);
-				return true;
+				return { stopping: "run" };
 			}, sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s1"), holder: leases.read("s1")?.holder }) } },
 	});
 	try {
@@ -636,9 +636,9 @@ test("Stop it on the waiting page stops the turn from a real browser, and not fr
 	const dir = tmp("pi-loops-page-server-");
 	const aborted: string[] = [];
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), {
-		server: { heldTurn: () => ({ runId: "run-1", label: "nightly" }), abortRun: (runId) => {
+		server: { heldTurn: () => ({ runId: "run-1", label: "nightly" }), stopRun: (runId) => {
 				aborted.push(runId);
-				return true;
+				return { stopping: "run" };
 			}, sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s1") }) } },
 	});
 	try {
@@ -2569,14 +2569,13 @@ test("the Background view says a run a person stopped was stopped, not FAIL", ()
 test("the waiting page's Stop it goes through the same stop as a loop row's, as the page's", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-server-");
 	const stops: string[] = [];
-	const aborted: string[] = [];
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), {
-		server: { heldTurn: () => ({ runId: RUN, label: "nightly" }), stopRun: (id) => (stops.push(id), { stopping: "row" }), abortRun: (id) => (aborted.push(id), true), sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s1") }) } },
+		server: { heldTurn: () => ({ runId: RUN, label: "nightly" }), stopRun: (id) => (stops.push(id), { stopping: "row" }), sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s1") }) } },
 	});
 	try {
 		const stop = await fetch(`${page.url}c/s1/stop-turn`, { method: "POST", headers: { "x-pi-web-token": TEST_TOKEN, "sec-fetch-site": "same-origin" } });
 		assert.equal(stop.status, 204);
-		assert.deepEqual([stops, aborted], [[RUN], []], "stopRun, which writes the request row and records the page, never the bare abort");
+		assert.deepEqual(stops, [RUN], "stopRun writes the request row and records the page");
 	} finally {
 		await page.stop();
 	}

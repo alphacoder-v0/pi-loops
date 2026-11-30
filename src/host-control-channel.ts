@@ -436,9 +436,8 @@ export function stopRunFrom(source: "cli" | "person", prefix: boolean, host: Sto
 
 export interface HostChannelHandlers {
 	status: () => HostSnapshot;
-	abortRun: (runId: string) => boolean;
-	/** When given, `abort` with a run id goes through here instead of `abortRun` (src/host.ts). */
-	stopRun?: (runId: string) => StopAnswer;
+	/** `abort` with a run id (src/host-control-channel.ts stopRun, through src/host.ts stopRunFrom). */
+	stopRun: (runId: string) => StopAnswer;
 	abortCheck: (traceId: string) => boolean;
 	/**
 	 * Called once per leave, and once more with `stop` when a plain stop cuts short the wait of a
@@ -533,11 +532,11 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 				if (req.op === "page-open") socket.setTimeout(timeouts["page-open"]);
 				if (req.op === "status") return { ok: true, snapshot: handlers.status() };
 				if (req.op === "abort") {
-					if (req.runId && handlers.stopRun) {
+					if (req.runId) {
 						const answer = handlers.stopRun(req.runId);
 						return "stopping" in answer ? { ok: true, aborted: true, stopping: answer.stopping } : { ok: true, aborted: false };
 					}
-					return { ok: true, aborted: req.runId ? handlers.abortRun(req.runId) : req.traceId ? handlers.abortCheck(req.traceId) : false };
+					return { ok: true, aborted: req.traceId ? handlers.abortCheck(req.traceId) : false };
 				}
 				if (req.op === "run") {
 					if (typeof req.jobId !== "string") return { ok: false, error: "run needs a jobId" };
