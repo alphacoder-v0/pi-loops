@@ -182,7 +182,6 @@ test("the page's three ops answer over the socket, and page-open refuses what wo
 		run: async () => true,
 		ring: () => undefined,
 		pageOpen: async (req) => (opened.push(req), { url: "http://127.0.0.1:4173/c/s1/", sessionId: "s1", openKey: "k1", reused: true, ignoredArgs: ["--model", "x"] }),
-		pageKey: (sessionId) => (sessionId === "s1" ? { openKey: "k2" } : { error: "pi-loops knows no conversation nope" }),
 		pair: () => ({ code: "654321", addresses: ["http://192.168.1.5:4173/"] }),
 	});
 	try {
@@ -201,8 +200,6 @@ test("the page's three ops answer over the socket, and page-open refuses what wo
 		assert.deepEqual(await askHost(dir, { op: "page-open", cwd: "relative/dir", piArgs: [] }), { ok: false, error: "page-open needs cwd, an absolute path to a directory" });
 		assert.deepEqual(await askHost(dir, { op: "page-open", cwd: path.join(cwd, "not-there"), piArgs: [] }), { ok: false, error: "page-open needs cwd, an absolute path to a directory" });
 		assert.equal(opened.length, 1, "nothing refused reached the page");
-		assert.deepEqual(await askHost(dir, { op: "page-key", sessionId: "s1" }), { ok: true, openKey: "k2" });
-		assert.deepEqual(await askHost(dir, { op: "page-key", sessionId: "nope" }), { ok: false, error: "pi-loops knows no conversation nope" });
 		assert.deepEqual(await askHost(dir, { op: "pair" }), { ok: true, code: "654321", addresses: ["http://192.168.1.5:4173/"] });
 	} finally {
 		server.close();
@@ -221,7 +218,6 @@ test("the control socket gives page-open 30 s and every other op 10 s", async ()
 		run: () => after(300, true as const),
 		ring: () => undefined,
 		pageOpen: () => after(300, { url: "http://127.0.0.1:4173/c/s1/", sessionId: "s1", openKey: "k1" }),
-		pageKey: () => ({ openKey: "k" }),
 		pair: () => ({ code: "1", addresses: [] }),
 	};
 	// The same table, scaled down: an answer slower than `other` and faster than `page-open`.
@@ -240,7 +236,7 @@ test("a pi-loops waiting on page-open settles when pi-loops drops the connection
 	const dir = tmp("pi-loops-chan-");
 	const server = serveHostChannel(
 		dir,
-		{ status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => undefined, run: async () => true, ring: () => undefined, pageOpen: () => new Promise(() => undefined), pageKey: () => ({ openKey: "k" }), pair: () => ({ code: "1", addresses: [] }) },
+		{ status: snapshot, abortRun: () => false, abortCheck: () => false, stop: () => undefined, run: async () => true, ring: () => undefined, pageOpen: () => new Promise(() => undefined), pair: () => ({ code: "1", addresses: [] }) },
 		undefined,
 		{ "page-open": 300, other: 100 },
 	);

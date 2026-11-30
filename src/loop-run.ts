@@ -21,22 +21,11 @@ export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
 
 export interface LoopSinks {
 	started(job: LoopJob, row: ClaimedRow): void;
-	finished(record: RunRecordM4b): void;
+	finished(record: RunRecord): void;
 	filed?(): void;
 	retired?(job: LoopJob, reason: string): void;
 	log(message: string, level?: "info" | "warning", job?: Pick<LoopJob, "cwd">): void;
 }
-
-export type RunRecordM4b = RunRecord & {
-	row?: string;
-	stop?: ProcessStop;
-	/** Findings the run reported that the repeat rule did not file again: a `new` finding of the loop has the same text. Absent when there were none. */
-	repeats?: number;
-	/** The notes of the follow-ups that started this run (`cause: "wake"`): `/cron runs` says the first, and `wake_me` counts these runs. */
-	woken?: string[];
-	/** Their ids, as the row carried them (`woken_ids`). */
-	woken_ids?: string[];
-};
 
 /** The job a loop lane's row names: the clock's slot, a person's `/cron run`, or the loop's follow-up. */
 export function rowJob(source: Row["source"]): string {
@@ -177,7 +166,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		const finishedAt = stamp(now());
 		const aborted = !result.ok && (result.stopReason === "aborted" || abort?.aborted === true);
 		const byPerson = aborted && abort?.reason === STOPPED_BY_PERSON;
-		const record: RunRecordM4b = {
+		const record: RunRecord = {
 			runId, row: row.id, jobId: job.id, jobName: job.name, stateful: true, cwd: job.cwd,
 			pid: row.run.pid, startedAt: row.run.started_at, finishedAt, ok: result.ok,
 			exitCode: result.exitCode,
@@ -257,26 +246,26 @@ function runChecker(job: LoopJob, runId: string, makerState: string | undefined,
 	})();
 }
 
-export function stoppedTogether(claim: ClaimedRow["run"], claims: readonly ClaimedRow[], records: readonly RunRecordM4b[]): ProcessStop {
+export function stoppedTogether(claim: ClaimedRow["run"], claims: readonly ClaimedRow[], records: readonly RunRecord[]): ProcessStop {
 	const same = (run: ClaimedRow["run"]): boolean => run.pid === claim.pid && run.procStart === claim.procStart;
-	const namesClaim = (record: RunRecordM4b, run: ClaimedRow["run"]): boolean => record.runId === run.id && Date.parse(record.startedAt) >= Date.parse(run.started_at);
+	const namesClaim = (record: RunRecord, run: ClaimedRow["run"]): boolean => record.runId === run.id && Date.parse(record.startedAt) >= Date.parse(run.started_at);
 	const runs = new Set<string>([claim.id]);
 	for (const row of claims) if (same(row.run) && !records.some((record) => namesClaim(record, row.run))) runs.add(row.id);
 	for (const record of records) if (record.interrupted && record.stop?.pid === claim.pid && record.stop.procStart === claim.procStart) for (const id of record.stop.runs) runs.add(id);
 	return { pid: claim.pid, ...(claim.procStart === undefined ? {} : { procStart: claim.procStart }), runs: [...runs].sort() };
 }
 
-export function aloneIn(record: RunRecordM4b): boolean {
+export function aloneIn(record: RunRecord): boolean {
 	return record.stop === undefined || record.stop.runs.length <= 1;
 }
 
-export function ensureRecord(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "holder">, now: number, ended?: RunRecordM4b): RunRecordM4b {
+export function ensureRecord(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "holder">, now: number, ended?: RunRecord): RunRecord {
 	const self = deps.holder();
 	const own = row.run.pid === self.pid && row.run.procStart === self.procStart;
 	const claims = own ? [] : deps.stores.requests.lanes().filter((lane) => lane.kind === "loop").flatMap((lane) => deps.stores.requests.list(lane.id).flatMap((candidate) => candidate.run ? [candidate as ClaimedRow] : []));
-	let existing: RunRecordM4b | undefined;
+	let existing: RunRecord | undefined;
 	deps.stores.jobs.appendRunOnce((records) => {
-		existing = records.find((record) => record.runId === row.run.id && Date.parse(record.startedAt) >= Date.parse(row.run.started_at)) as RunRecordM4b | undefined;
+		existing = records.find((record) => record.runId === row.run.id && Date.parse(record.startedAt) >= Date.parse(row.run.started_at));
 		if (existing) return undefined;
 		return ended ?? {
 			runId: row.run.id, row: row.id, jobId: rowJob(row.source),
@@ -285,10 +274,10 @@ export function ensureRecord(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" |
 			findings: 0, droppedFindings: 0, stateUpdated: false, interrupted: true,
 			...(row.payload?.woken?.length ? { cause: "wake" as const, woken: row.payload.woken } : {}),
 			...(row.payload?.woken_ids?.length ? { woken_ids: row.payload.woken_ids } : {}),
-			...(own ? {} : { stop: stoppedTogether(row.run, claims, records as RunRecordM4b[]) }),
+			...(own ? {} : { stop: stoppedTogether(row.run, claims, records) }),
 		};
 	});
-	return existing ?? (deps.stores.jobs.listRuns().find((record) => record.runId === row.run.id && Date.parse(record.startedAt) >= Date.parse(row.run.started_at)) as RunRecordM4b);
+	return existing ?? (deps.stores.jobs.listRuns().find((record) => record.runId === row.run.id && Date.parse(record.startedAt) >= Date.parse(row.run.started_at))!);
 }
 
 export interface RunClose { readonly ordinal?: number; readonly fired?: string; readonly slot?: string; readonly seen?: { readonly digest: string; readonly at: string } }
@@ -297,16 +286,16 @@ export type Fate =
 	| { readonly do: "owed" }
 	| { readonly do: "retry"; readonly attempts: number; readonly why: string; readonly wait?: false }
 	| { readonly do: "dead"; readonly attempts: number; readonly why: string };
-export type ClosedM4b = { readonly end: ReturnType<typeof runEnd>; readonly outcome: "removed" | "waiting" | "failed" | "dead"; readonly job?: LoopJob };
+export type ClosedLoopRun = { readonly end: ReturnType<typeof runEnd>; readonly outcome: "removed" | "waiting" | "failed" | "dead"; readonly job?: LoopJob };
 export type CloseStep =
-	| { readonly write: "run-end"; readonly record: RunRecordM4b }
+	| { readonly write: "run-end"; readonly record: RunRecord }
 	| { readonly write: "clock"; readonly job: string; readonly close: RunClose }
 	| { readonly write: "disable"; readonly job: string; readonly disabled: Disabled }
 	| { readonly write: "successor"; readonly row: UnclaimedRow };
 export type RowStep = { readonly write: "row"; readonly fate: Fate };
 export type ClosePlan = readonly [...CloseStep[], RowStep];
 export interface CloseInput {
-	readonly row: ClaimedRow; readonly job: LoopJob | undefined; readonly record: RunRecordM4b; readonly history: JobHistory; readonly self: Row["created_by"]; readonly now: number;
+	readonly row: ClaimedRow; readonly job: LoopJob | undefined; readonly record: RunRecord; readonly history: JobHistory; readonly self: Row["created_by"]; readonly now: number;
 	/** The gate reading the row named (`gateReadingOf`): `seen` when the run succeeded and the reading is of the job's gate as it is now. */
 	readonly gate?: { readonly reading: CommandReading; readonly at: string };
 }
@@ -334,13 +323,13 @@ export function closeSteps(input: CloseInput): ClosePlan {
 	return [...steps, { write: "row", fate: settled.row }] as ClosePlan;
 }
 
-export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "engine" | "sinks" | "holder" | "events">, now: number, ended?: RunRecordM4b): Promise<ClosedM4b> {
+export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "engine" | "sinks" | "holder" | "events">, now: number, ended?: RunRecord): Promise<ClosedLoopRun> {
 	const fail = (what: string, error: unknown): void => deps.sinks.log(`loop run ${row.id}: ${what} failed: ${error instanceof Error ? error.message : String(error)}`, "warning");
 	// A run that ended here closes on what it holds, as main's end of a run does: a store that cannot be
 	// read or written now is logged, and the row is still written last. Whatever still throws before the
 	// row is written, the loop lane's drain spends the slot of a claim of this process whose run has left
 	// the list (src/background-executor.ts), so the lane does not stay "running" and the slot runs once.
-	let record: RunRecordM4b;
+	let record: RunRecord;
 	let recorded = true;
 	try {
 		record = ensureRecord(row, deps, now, ended);
@@ -365,7 +354,7 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 	let gate: CloseInput["gate"];
 	try { gate = job?.gate ? gateReadingOf(current, deps.events) : undefined; }
 	catch (error) { fail("gate reading read", error); }
-	let outcome: ClosedM4b["outcome"] = "waiting";
+	let outcome: ClosedLoopRun["outcome"] = "waiting";
 	let closedJob = job;
 	for (const step of closeSteps({ row: current, job, record, history, self: deps.engine().self(), now, ...(gate ? { gate } : {}) })) {
 		if (step.write === "row") {

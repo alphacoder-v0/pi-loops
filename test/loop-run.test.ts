@@ -12,12 +12,12 @@ import type { SubagentRequest } from "../src/runner.ts";
 import { createInProcessRunner } from "../src/sdk-runner.ts";
 import { openStores } from "../src/stores.ts";
 import { DEFAULT_RUN_TIMEOUT_MS, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
-import type { LoopRunDeps, ProcessStop, RunRecordM4b } from "../src/loop-run.ts";
+import type { LoopRunDeps, ProcessStop } from "../src/loop-run.ts";
 import { type EngineSinks } from "../src/engine.ts";
 import { RequestStore, type ClaimedRow, type UnclaimedRow } from "../src/requests.ts";
 import { RunList } from "../src/run-list.ts";
 import { stamp } from "../src/schedule.ts";
-import { type LoopJob } from "../src/store.ts";
+import { type LoopJob, type RunRecord } from "../src/store.ts";
 import { tmp } from "./tmp.ts";
 import { fakeRunner } from "./fake-runner.ts";
 import { EventLog } from "../src/events.ts";
@@ -43,7 +43,7 @@ function setup() {
 	const dir = tmp("pi-loops-loop-run-");
 	const stores = openStores(dir);
 	const runs = new RunList();
-	const finished: RunRecordM4b[] = [];
+	const finished: RunRecord[] = [];
 	const logs: string[] = [];
 	const createdBy = { pid: process.pid, instance: "test", version: "test" };
 	const engine: EngineSinks = {
@@ -73,7 +73,7 @@ function rowFor(dir: string, createdBy: ClaimedRow["created_by"], at = stamp(now
 	return new RunList().claim(requests, row, { pid, procStart },  { jobId: "cron-0123456789abcdef0123456789abcdef", label: "check", promptPreview: "check", ctrl: new AbortController() }, Date.parse(at)) as ClaimedRow;
 }
 
-function interruptedRecord(row: ClaimedRow, stop?: ProcessStop): RunRecordM4b {
+function interruptedRecord(row: ClaimedRow, stop?: ProcessStop): RunRecord {
 	return { runId: row.run.id, row: row.id, jobId: row.source.startsWith("cron-run:") ? row.source.slice("cron-run:".length) : row.source.slice("cron:".length), stateful: true, cwd: process.cwd(), pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(now), ok: false, error: "the process running it stopped", findings: 0, droppedFindings: 0, stateUpdated: false, interrupted: true, ...(stop ? { stop } : {}) };
 }
 
@@ -104,7 +104,7 @@ test("[loop-R3] close plan writes the record, clock and row in order and repeats
 	const job = await f.stores.jobs.add(makeJob());
 	const row = rowFor(f.dir, { ...f.createdBy, pid: 99999999, procStart: "dead" });
 	const claim = { ...row, run: { ...row.run, pid: 99999999, procStart: "dead" } };
-	const ended: RunRecordM4b = { ...interruptedRecord(claim), ok: true, error: undefined, interrupted: undefined, ordinal: 1 };
+	const ended: RunRecord = { ...interruptedRecord(claim), ok: true, error: undefined, interrupted: undefined, ordinal: 1 };
 	const history = { ordinal: 1, streak: 0, spent: new Set<string>([ended.runId]) };
 	const plan = closeSteps({ row: claim, job: job as LoopJob, record: ended, history, self: f.createdBy, now });
 	assert.deepEqual(plan.map((step) => step.write), ["run-end", "clock", "row"]);
@@ -188,7 +188,7 @@ test("[kept-last-fired] a loop's fired stamp is its claim start, including cron-
 	const startedAt = stamp(now - 5_000);
 	const row = rowFor(f.dir, f.createdBy, startedAt);
 	const claim = { ...row, source: "cron-run:cron-0123456789abcdef0123456789abcdef" as const };
-	const record: RunRecordM4b = { ...interruptedRecord(claim), ok: true, error: undefined, interrupted: undefined, ordinal: 1 };
+	const record: RunRecord = { ...interruptedRecord(claim), ok: true, error: undefined, interrupted: undefined, ordinal: 1 };
 	await closeLoopRun(claim, f.deps, now, record);
 	assert.equal(f.stores.book().clock.jobs[job.id].fired, startedAt);
 	assert.equal("lastFiredAt" in f.stores.jobs.load()[0], false, "the definition holds no cursor");
@@ -311,7 +311,7 @@ test("[M5a.8d] a loop run whose model writes into the loops directory by a relat
 });
 
 /** One run of `job` through `runLoop` with a runner that answers `reply` (or does `act` first), from a fresh row. */
-async function oneRun(f: ReturnType<typeof setup>, job: LoopJob, id: string, reply: string | ((request: SubagentRequest) => { ok: boolean; text: string; timedOut?: boolean })): Promise<{ prompt: string; record: RunRecordM4b }> {
+async function oneRun(f: ReturnType<typeof setup>, job: LoopJob, id: string, reply: string | ((request: SubagentRequest) => { ok: boolean; text: string; timedOut?: boolean })): Promise<{ prompt: string; record: RunRecord }> {
 	const row: UnclaimedRow = { v: 3, id, lane: `@${job.id}`, kind: "input", source: `cron:${job.id}`, mode: "unattended", wake: "turn", payload: { text: "x", cwd: job.cwd }, created_at: stamp(now), created_by: f.createdBy, attempts: 0 };
 	f.stores.requests.append(row);
 	const claimed = f.deps.runs.claim(f.stores.requests, row, f.deps.holder(), { jobId: job.id, label: "watch", promptPreview: "x", ctrl: new AbortController() }, now)!;

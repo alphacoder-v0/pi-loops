@@ -21,7 +21,7 @@ import { Inbox } from "../../src/inbox.ts";
 import { TriggerStore } from "../../src/triggers.ts";
 import { stamp, type Schedule } from "../../src/schedule.ts";
 import { runEnd, type RunEnd } from "../../src/settle.ts";
-import { closeLoopRun, closeSteps, type LoopRunDeps, type RunRecordM4b } from "../../src/loop-run.ts";
+import { closeLoopRun, closeSteps, type LoopRunDeps } from "../../src/loop-run.ts";
 import { jobCounts, jobStatus, runHistory, type JobHistory } from "../../src/job-status.ts";
 import { JobStore, type LoopJob, type RunRecord } from "../../src/store.ts";
 import { type Random, weighted } from "./prng.ts";
@@ -68,7 +68,7 @@ export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly 
 	for (const [id, entry] of world.followups) {
 		if (!entry.replaced && entry.rows.size === 0 && readClock(internal, entry.job)?.followup?.id !== id) return `follow-up ${id} of job ${entry.job} left clock.json and is in no row`;
 		if (entry.rows.size > 1) return `follow-up ${id} of job ${entry.job} was put in ${entry.rows.size} rows: ${[...entry.rows].join(", ")}`;
-		const runs = world.records.filter((record) => (record as RunRecordM4b).woken_ids?.includes(id) && ["succeeded", "failed", "stopped"].includes(runEnd(record).how));
+		const runs = world.records.filter((record) => record.woken_ids?.includes(id) && ["succeeded", "failed", "stopped"].includes(runEnd(record).how));
 		if (runs.length > 1) return `follow-up ${id} of job ${entry.job} ran ${runs.length} times: ${runs.map((record) => `${record.runId}@${record.startedAt}`).join(", ")}`;
 	}
 	for (const job of world.jobs) {
@@ -273,7 +273,7 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 	async function close(row: ClaimedRow, how: RunEnd["how"], dies?: number): Promise<void> {
 		const job = JOBS.find((item) => loopLane(item.id) === row.lane)!;
 		const previous = world.records.find((record) => record.runId === row.id && record.startedAt === row.run.started_at);
-		const record: RunRecordM4b = previous as RunRecordM4b ?? { runId: row.id, row: row.id, jobId: job.id, stateful: job.stateful, cwd: job.cwd, pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(world.now), ok: how === "succeeded", ...(how === "failed" ? { error: "failed" } : {}), ...(how === "stopped" ? { aborted: true as const, stoppedBy: "person" as const } : how === "handed-back" ? { aborted: true as const } : how === "interrupted" ? { interrupted: true as const } : {}), findings: 0, droppedFindings: 0, stateUpdated: false, ordinal: world.records.filter((entry) => entry.jobId === job.id && (entry.ok || !!entry.error)).length + 1, ...(row.payload?.woken?.length ? { cause: "wake" as const, woken: row.payload.woken } : {}), ...(row.payload?.woken_ids?.length ? { woken_ids: row.payload.woken_ids } : {}) };
+		const record: RunRecord = previous as RunRecord ?? { runId: row.id, row: row.id, jobId: job.id, stateful: job.stateful, cwd: job.cwd, pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(world.now), ok: how === "succeeded", ...(how === "failed" ? { error: "failed" } : {}), ...(how === "stopped" ? { aborted: true as const, stoppedBy: "person" as const } : how === "handed-back" ? { aborted: true as const } : how === "interrupted" ? { interrupted: true as const } : {}), findings: 0, droppedFindings: 0, stateUpdated: false, ordinal: world.records.filter((entry) => entry.jobId === job.id && (entry.ok || !!entry.error)).length + 1, ...(row.payload?.woken?.length ? { cause: "wake" as const, woken: row.payload.woken } : {}), ...(row.payload?.woken_ids?.length ? { woken_ids: row.payload.woken_ids } : {}) };
 		const item = ledger(job.id, slotFromId(row.id));
 		if (!previous) {
 			world.records.push(record);

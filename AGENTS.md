@@ -108,7 +108,7 @@ running with no pi open
 src/host.ts                 the always-on pi-loops process: claim, self-check
 src/host-entry.mjs          the process pi-loops runs as, loading TypeScript under node_modules
 src/host-control.ts         the service record and ensure/spawn/evict decisions
-src/host-control-channel.ts the control socket: status, abort, stop, run, upgrade, handover, ring, page-open, page-key and pair ops
+src/host-control-channel.ts the control socket: status, abort, stop, run, upgrade, handover, ring, page-open and pair ops
 src/handover.ts             the background follows its own copy on disk: the look at the copy, the pure decision (a higher version, quiet files, runs in flight, the retry backoff), what a start does about its claim (`successorStep`: leave, take, or ready with exit 75 under `start --foreground`), when the old process starts no run (`holdsRuns`), every line the hand-over says; what `pi-loops upgrade` does after its install (`afterUpgrade`, its effects passed in) and prints, and the line of a window older than the background
 src/page-server.ts          the browser page's server, run by pi-loops on 127.0.0.1:4173: routes under /c/<session>/, the token and Origin checks, pairing, the Background view
 src/conversation-rows.ts    the page's conversation list as a file read: pi's session files, leases, requests and the inbox, never a pi

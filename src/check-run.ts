@@ -147,7 +147,6 @@ export interface CheckInput {
 	readonly signal: AbortSignal;
 	/** `since`: when this run's claim started. A row that is retried keeps its id, so a record of the same id from before it (an interrupted one) is another run's. */
 	readonly run: { readonly id: string; readonly row?: string; readonly cause: "check" | "push"; readonly since?: string };
-	readonly onStarted?: (promptPreview: string) => void;
 }
 
 export interface CheckOutcome {
@@ -175,7 +174,6 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	}
 	const startedAt = stamp(deps.now());
 	const prompt = renderDynamicTriggerPrompt(trigger, [...rules]);
-	input.onStarted?.(previewRedacted(prompt, 80)); // 80 characters is a banner, not a prompt
 	deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: trigger.traceId, state: "running", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, details: { rule_count: rules.length, cwd, ...(gates?.prechecked?.length ? { prechecked: gates.prechecked } : {}), ...(gates?.events?.length ? { events: gates.events } : {}), ...envelopeOf(trigger) } });
 
 	// The check runs with the model the rules were created under, not whatever the process that
