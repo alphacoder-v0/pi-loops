@@ -28,14 +28,14 @@ import { failingJobs } from "./job-health.ts";
 import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
 import { type ClockFile, clockStore } from "./clock.ts";
 import { historyOf } from "./stores.ts";
-import { loopLane, parseLane } from "./lane.ts";
+import { loopLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
 import { Inbox, type InboxEntry, inProject } from "./inbox.ts";
-import { type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, answerLine, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, yesPageLine } from "./inbox-card.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
-import { type StepRefusal, answerRowId } from "./ask.ts";
+import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import { isId } from "./id.ts";
 import { plainLine, redact, screenText } from "./redact.ts";
@@ -1805,13 +1805,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		}
 	}
 
-	/** Whether a window has the conversation of `e`'s question open and runs its turns: where a yes to it runs after the current turn. */
-	function questionWindowOpen(e: InboxEntry): boolean {
-		const lane = e.ask?.lane;
-		if (lane === undefined || parseLane(lane)?.kind !== "conversation") return false;
-		const holder = leaseOf(lane)?.holder;
-		return holder?.kind === "terminal" && holderAlive(holder) && holderDelivers(holder);
-	}
+	/** The stores a finding's answer line reads (src/inbox-card.ts answerLineFrom). */
+	const answerReads: AnswerReads = { rows: (lane) => requests.list(lane), runSummary: (runId) => signalSources().runs.find((r) => r.runId === runId)?.summary, lease: leaseOf };
 
 	/**
 	 * The conversation `sessionId` names, when it is still there: open in the page, or a session file
@@ -1918,7 +1913,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			.slice(0, INBOX_CARDS_MAX)
 			.map((c) => {
 				const e = byId.get(c.id)!;
-				const line = answerLine(e, answerRowOf(e), runSummary(e), questionWindowOpen(e));
+				const line = answerLineFrom(e, answerReads);
 				return { ...c, ...(line ? { line } : {}), ...(e.answer?.state === "pending" ? { cancel: true as const } : {}) };
 			});
 		// What happened in the project while nobody looked: the terminal's session-start line counts the same (src/seen.ts).
@@ -2101,23 +2096,6 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return { status: 200, body: { ok: true, op: applied.op, line: `now ${scheduleWords(after.schedule)}`, schedule: scheduleWords(after.schedule), ...next } };
 	}
 
-	/** The `ans-` row of a finding's answer, for why a pending one waits; undefined when there is none to read. */
-	function answerRowOf(e: InboxEntry): Row | undefined {
-		if (e.answer?.state !== "pending" || e.lane === undefined) return undefined;
-		try {
-			return requests.list(e.lane).find((r) => r.id === answerRowId(e.id));
-		} catch {
-			return undefined; // a lane the store refuses has no row
-		}
-	}
-
-	/** The summary of the run a done answer ran, while the run log has its record. */
-	function runSummary(e: InboxEntry): string | undefined {
-		if (e.answer?.state !== "done") return undefined;
-		const runId = e.answer.run.id;
-		return signalSources().runs.find((r) => r.runId === runId)?.summary;
-	}
-
 	/** A yes or a no that wrote nothing: the finding is gone, or a person answered it first. */
 	function refusedAnswer(refusal: StepRefusal): { status: number; body: Record<string, unknown> } {
 		if (refusal.refused === "missing") return { status: 404, body: { error: "no such finding" } };
@@ -2145,7 +2123,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const lane = said.said === "Y1" ? said.lane : entry.lane;
 		const kept = !!entry.transcript && fs.existsSync(entry.transcript);
 		audit.appendAudit({ cwd: entry.cwd, type: "request", traceId: entry.id, state: "claimed", sourceLabel: entry.source, eventLabel: lane, details: { finding: entry.id, from: "page", said: said.said, ...(said.said === "Y1" && !said.queued ? { queued: false } : {}) } });
-		return { status: 200, body: { ok: true, id: entry.id, said: said.said, ...(lane ? { lane } : {}), line: yesPageLine(said, whoOf(entry, lane), kept, questionWindowOpen(entry)) } };
+		return { status: 200, body: { ok: true, id: entry.id, said: said.said, ...(lane ? { lane } : {}), line: yesPageLine(said, whoOf(entry, lane), kept, questionWindowOpen(entry, leaseOf)) } };
 	}
 
 	/** `POST /inbox/dismiss`: a person's no. A reason (a chip's words, or typed, at most 500 characters) goes to the loop's next run; none is a silent dismiss. */

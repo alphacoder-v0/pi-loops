@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { questionFinding } from "../src/ask.ts";
+import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, cancelRefusal, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -374,4 +374,23 @@ test("a question's card is drawn from its ask: the command whole in its own fiel
 	const tool = inboxCard(entry({ ...made.entry, id: made.id, kind: "checkpoint", ask: { ...made.entry.ask!, title: "issue-triage asks to use write", call: { tool: "write", tool_call_id: "c2", input_sha256: "b".repeat(64), reason: "reads or writes pi-loops' own files" } } }), ctx)!;
 	assert.deepEqual([tool.headline, tool.question], ["issue-triage asks to use write", { tool: "write", reason: "reads or writes pi-loops' own files" }], "a call with no command names its tool and no command");
 	assert.deepEqual(inboxCard(entry({ kind: "checkpoint", text: "Close #412? · waits: the release · if not: it ships open" }), ctx)!.question, undefined, "a finding with no ask keeps today's card");
+});
+
+test("[answer-reads] the answer line reads its row, its run's summary and the question's window from the stores, and a lane the store refuses reads as none", () => {
+	const claimed = (over: Partial<InboxEntry>) => entry({ status: "claimed", answered_by: "page", claimed_by: "s1", lane: "@cron-0123", ...over });
+	const pending = claimed({ answer: { state: "pending", at: AT } });
+	const waiting = { id: answerRowId(pending.id), waiting: "the budget is spent" } as Row;
+	const none = { rows: () => [], runSummary: () => undefined, lease: () => undefined };
+	assert.equal(answerLineFrom(pending, { ...none, rows: () => [waiting] }), "Waiting to run: the budget is spent", "the answer's own row");
+	assert.equal(answerLineFrom(pending, { ...none, rows: () => [{ ...waiting, id: "ans-other" }] }), "Waiting to run", "another finding's row is not it");
+	assert.equal(answerLineFrom(pending, { ...none, rows: () => { throw new Error("refused"); } }), "Waiting to run", "a refused lane has no row");
+	assert.equal(answerLineFrom(claimed({ answer: { state: "done", run: RUN, at: AT } }), { ...none, runSummary: (id) => (id === RUN.id ? "Closed #412." : undefined) }), "Done · Closed #412.");
+	const asked = claimed({ ask: { ...QUESTION, lane: "sid-1" as never }, answer: { state: "pending", at: AT } });
+	const window = { kind: "terminal", pid: process.pid, instance: "w", acquiredAt: new Date().toISOString() };
+	assert.equal(questionWindowOpen(asked, () => ({ holder: window }) as never), true, "a live terminal that delivers holds the question's conversation");
+	assert.equal(questionWindowOpen(asked, () => ({ holder: { ...window, aside: true } }) as never), false, "one standing aside runs nothing");
+	assert.equal(questionWindowOpen(asked, () => ({ holder: { ...window, kind: "host" } }) as never), false, "the background is no window");
+	assert.equal(questionWindowOpen(asked, () => { throw new Error("refused"); }), false, "a refused lane has no lease");
+	assert.equal(questionWindowOpen(claimed({ ask: QUESTION }), () => ({ holder: window }) as never), false, "a loop's question has no window");
+	assert.equal(answerLineFrom(asked, { ...none, lease: () => ({ holder: window }) as never }), "Approved. It runs in this conversation after the current turn.", "the line says where the yes runs");
 });

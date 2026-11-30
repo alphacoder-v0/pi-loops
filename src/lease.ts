@@ -230,6 +230,11 @@ export function holderAlive(h: Pick<LeaseHolder, "pid" | "procStart" | "acquired
 	return writerAlive(h.pid, h.procStart, h.acquiredAt, probe);
 }
 
+/** Whether `h` is an open window that runs its conversation's turns: a live terminal that delivers. */
+export function windowRuns(h: LeaseHolder | null | undefined, probe: ProcessProbe = systemProbe): h is LeaseHolder {
+	return !!h && h.kind === "terminal" && holderAlive(h, probe) && holderDelivers(h);
+}
+
 export function sameHolder(a: Pick<LeaseHolder, "pid" | "instance">, b: Pick<LeaseHolder, "pid" | "instance">): boolean {
 	return a.pid === b.pid && a.instance === b.instance;
 }

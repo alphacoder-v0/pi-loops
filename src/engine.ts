@@ -19,7 +19,7 @@ import { findingId } from "./protocol.ts";
 import type { Inbox } from "./inbox.ts";
 import { type ConversationId, type Lane, type LaneId, parseLane } from "./lane.ts";
 import { redact } from "./redact.ts";
-import { type LeaseHolder, type LeaseStore, type ProcessProbe, type SessionLease, holderAlive, holderDelivers, systemProbe } from "./lease.ts";
+import { type LeaseHolder, type LeaseStore, type ProcessProbe, type SessionLease, holderAlive, systemProbe, windowRuns } from "./lease.ts";
 import { withinProject } from "./paths.ts";
 import { type ImageContent, type RequestMode, type RequestStore, type Row, imageRef, type UnclaimedRow, type ClaimedRow } from "./requests.ts";
 import type { LockOptions } from "./lock.ts";
@@ -508,7 +508,7 @@ export function promotionTarget(forSession: string | undefined, view: PromotionV
 export function promotionView(leases: Pick<LeaseStore, "read" | "list">, cwd: string | undefined, probe: ProcessProbe = systemProbe): PromotionView {
 	const windowOf = (lease: SessionLease | undefined): LeaseHolder | undefined => {
 		const holder = lease?.holder;
-		return holder && holder.kind === "terminal" && holderAlive(holder, probe) && holderDelivers(holder) ? holder : undefined;
+		return windowRuns(holder, probe) ? holder : undefined;
 	};
 	return {
 		open: (id) => windowOf(leases.read(id)) !== undefined,
