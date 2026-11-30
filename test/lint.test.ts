@@ -88,6 +88,9 @@ numm("1");
 fetch("/state");
 try { JSON.parse("x"); } catch {}
 try { JSON.parse("x"); } catch { /* a bad line is skipped on purpose */ }
+/** pushed off */
+/** its own */
+function draw() {}
 `;
 
 const UTC = `export const shown = new Date(0).toISOString();
@@ -140,10 +143,11 @@ test("a clean file passes", () => {
 // The page is browser JavaScript that nothing type-checks: `num is not defined` shipped in four
 // releases. A rejection there does not end pi, so floating-promise is not asked of it.
 test("in the page script, a name never declared and an empty catch are found; a floating promise is not", () => {
-	assert.deepEqual(findings("web/page.js").map((l) => /^src\/web\/page\.js:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`), ["3 undefined-name", "5 silent-catch"], output);
+	assert.deepEqual(findings("web/page.js").map((l) => /^src\/web\/page\.js:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`), ["3 undefined-name", "5 silent-catch", "7 orphan-doc"], output);
 });
 
 test("a UTC time for a person is found; a file name's or pi's own format, said there, is not", () => {
 	const found = findings("utc.ts").map((l) => /^src\/utc\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
 	assert.deepEqual(found, ["1 utc-stamp"]);
 });
+

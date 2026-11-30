@@ -246,6 +246,7 @@ for (const pageFile of pages.map((p) => pageProgram.getSourceFile(p))) {
 	}
 	const visitPage = (node) => {
 		checkSilentCatch(node);
+		checkOrphanDoc(node);
 		ts.forEachChild(node, visitPage);
 	};
 	visitPage(pageFile);

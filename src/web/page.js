@@ -629,6 +629,11 @@ function capped(text, n) {
   return chars.length > n ? chars.slice(0, n).join("") + "\n… (" + chars.length + " chars)" : chars.join("");
 }
 
+/** `1 loop`, `2 loops`: a count a person reads, as src/plural.ts says it (the page cannot import it). */
+function plural(n, one, many) {
+  return n + " " + (n === 1 ? one : many || one + "s");
+}
+
 /**
  * Long text cut at n characters, with an ellipsis only when something was dropped.
  *
@@ -795,7 +800,7 @@ function describeGroup(group, nowLine) {
     return;
   }
   const unique = [...new Set(group.names)];
-  group.what.textContent = n + (n === 1 ? " step · " : " steps · ") + unique.slice(0, 4).join(", ") + (unique.length > 4 ? "…" : "");
+  group.what.textContent = plural(n, "step") + " · " + unique.slice(0, 4).join(", ") + (unique.length > 4 ? "…" : "");
 }
 
 /** Anything that is not part of the work ends the stretch: an answer, a message, a notice. */
@@ -1038,13 +1043,14 @@ function alreadyDrawn(text) {
   return true;
 }
 
+/** The pi-loops:view entries in the feed, by id; emptied with the feed. */
+const drawnViews = new Set();
+
 /**
  * One message onto the screen. fromStream says it arrived live rather than out of the transcript:
  * a live one may be the echo of something this page already drew, and a live assistant message has
  * already been rendered by the deltas that built it.
  */
-/** The pi-loops:view entries in the feed, by id; emptied with the feed. */
-const drawnViews = new Set();
 function renderMessage(message, fromStream) {
   if (!message) return;
   // A try that failed after it said something is a row of its own, under what it said.
@@ -1064,7 +1070,7 @@ function renderMessage(message, fromStream) {
   if (message.role === "user") {
     const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
     const imgs = typeof message.content === "string" ? 0 : (message.content || []).filter((c) => c.type === "image").length;
-    const shown = text + (imgs ? "\n[" + imgs + (imgs === 1 ? " image]" : " images]") : "");
+    const shown = text + (imgs ? "\n[" + plural(imgs, "image") + "]" : "");
     // The Watch box's sentence, echoed: the turn that carries it is the one whose end counts.
     if (fromStream && watchReading && text === watchReading.text) watchReading.turn = true;
     saidFirst(text);
@@ -1194,7 +1200,7 @@ function drawQueue() {
     const what = document.createElement("span");
     // Offered: whole and wrapped, since send vouches for every word of it.
     what.className = q.offered ? "qtext full" : "qtext";
-    what.textContent = q.text + (q.images ? " [" + q.images + (q.images === 1 ? " image]" : " images]") : "");
+    what.textContent = q.text + (q.images ? " [" + plural(q.images, "image") + "]" : "");
     line.append(who, what);
     if (q.offered) line.append(button("send", "Send it now, from this page", send(q.id)), button("discard", "Forget it", cancel(q.id)));
     else if (stuck && stuck.button) line.append(button(stuck.button, "Take it out of the queue and send it to this page's pi, as before 0.24", sendHere(q.id)), button("✕", "Cancel this before it runs", cancel(q.id)));
@@ -1389,7 +1395,7 @@ function drawLoopRow(slot, j) {
   const g = j.signal;
   // Only what is not zero: a row with nothing to say about its month says nothing.
   const said = g ? [
-    num(g.findings30d) ? num(g.findings30d) + " finding" + (num(g.findings30d) === 1 ? "" : "s") + " in 30 days" : "",
+    num(g.findings30d) ? plural(num(g.findings30d), "finding") + " in 30 days" : "",
     num(g.claimed30d) ? num(g.claimed30d) + " claimed" : "",
     num(g.dismissed30d) ? num(g.dismissed30d) + " dismissed" : "",
     // A failing loop's empty runs are its errors, which the red line already says.
@@ -1469,8 +1475,8 @@ function renderSidebar(s) {
     // The project switcher above the list is the way to the other project.
     const jobsAway = num(a.elsewhere?.jobs);
     const rulesAway = num(a.elsewhere?.rules);
-    if (jobsAway) html += '<div class="notice">+ ' + jobsAway + " loop" + (jobsAway === 1 ? "" : "s") + " in other projects</div>";
-    if (rulesAway) html += '<div class="notice">+ ' + rulesAway + " rule" + (rulesAway === 1 ? "" : "s") + " in other projects</div>";
+    if (jobsAway) html += '<div class="notice">+ ' + plural(jobsAway, "loop") + " in other projects</div>";
+    if (rulesAway) html += '<div class="notice">+ ' + plural(rulesAway, "rule") + " in other projects</div>";
     const check = s.lastPoll || a.lastCheck;
     if (check) html += '<div class="notice">last check: ' + safeText(check.state || "") + " · " + esc(clock(check.at)) + "</div>";
     // The open state survives the redraw by being read out before the panel is rebuilt and put back
@@ -1919,7 +1925,7 @@ $("composer").onsubmit = async (e) => {
   // command that does not exist over rpc, so the two-word spelling is free to mean the extension's.
   text = text.replace(/^\/session\s+(export|import)\b/i, (_m, sub) => "/session-" + sub.toLowerCase());
   const payload = { text, images };
-  const shown = text + (images.length ? "\n[" + images.length + (images.length === 1 ? " image]" : " images]") : "");
+  const shown = text + (images.length ? "\n[" + plural(images.length, "image") + "]" : "");
   // Drawn at once only when it is next: with anything already queued it would be drawn above what runs
   // before it; pi's own echo draws it in place when its turn comes.
   if (!busy && !(state.requests || []).length) {
@@ -1965,7 +1971,7 @@ $("findq").oninput = () => {
     if (q.length < 2) { $("findn").textContent = ""; return; }
     const r = await api("/find", { q });
     const hits = r.hits || [];
-    $("findn").textContent = hits.length + (hits.length === 1 ? " hit" : " hits");
+    $("findn").textContent = plural(hits.length, "hit");
     // Results go into the feed rather than a separate pane: it is where you were already reading.
     row("notice", "", "find: " + q);
     for (const h of hits.slice(0, 20)) row("hit", h.role + " · " + clock(h.when), "…" + h.excerpt + "…");
@@ -2330,13 +2336,12 @@ function remember(key, value) {
   }
 }
 
-/**
- * What you have typed and not sent is the only copy of it, and this page reloads for its own
- * reasons: the header button, the banner that says the page is stale, a phone that discards a
- * backgrounded tab. None of them should cost a prompt. sessionStorage rather than localStorage,
- * because two tabs of this address are open at once by design and one tab's typing must not land in
- * the other's box. As with the theme, the store may refuse — that costs the draft, never the page.
- */
+// What you have typed and not sent is the only copy of it, and this page reloads for its own
+// reasons: the header button, the banner that says the page is stale, a phone that discards a
+// backgrounded tab. None of them should cost a prompt. sessionStorage rather than localStorage,
+// because two tabs of this address are open at once by design and one tab's typing must not land in
+// the other's box. As with the theme, the store may refuse — that costs the draft, never the page.
+
 /** One draft per conversation: a row of the list loads another conversation in this same tab. */
 const draftKey = () => "pi-web-draft:" + SESSION;
 /**
@@ -3333,12 +3338,11 @@ let awayMarking = false, awayError = "", awayCleared, awayDrawn, awayScrolled = 
 /** The sentence, part by part: each part stays whole on a narrow screen. Runs are the activity strip's to count, decisions the cards'. */
 function awayParts(s) {
   const n = (k) => num(s[k]);
-  const plural = (k, one) => n(k) + " " + one + (n(k) === 1 ? "" : "s");
   const since = typeof s.since === "string" && Number.isFinite(Date.parse(s.since)) ? "Since " + sinceWords(Date.parse(s.since), Date.parse(s.asOf)) : "In the last day";
   const parts = [[{ text: since }]];
   // Said only when it is not every finding: "4 findings, 4 from this conversation" says nothing.
   const here = n("fromThisConversation") !== n("findings") ? n("fromThisConversation") : 0;
-  if (n("findings")) parts.push([{ text: plural("findings", "finding") + (here ? ", " + here + " from this conversation" : "") }]);
+  if (n("findings")) parts.push([{ text: plural(n("findings"), "finding") + (here ? ", " + here + " from this conversation" : "") }]);
   if (n("costUsd") > 0) parts.push([{ text: "$" + n("costUsd").toFixed(2) }]);
   return parts;
 }
@@ -3679,7 +3683,7 @@ function activityLine(i) {
   }
   if (i.stopped) bits.push(i.stoppedBy === "person" ? "stopped by you" : "stopped");
   else if (i.ok === false) bits.push(plain(str(i.error || "failed")));
-  else bits.push(num(i.findings) + " finding" + (num(i.findings) === 1 ? "" : "s"));
+  else bits.push(plural(num(i.findings), "finding"));
   if (i.warning) bits.push("! " + plain(str(i.warning)));
   if (num(i.seconds)) bits.push(num(i.seconds) + "s");
   if (num(i.costUsd)) bits.push("$" + num(i.costUsd).toFixed(3));
@@ -3704,9 +3708,9 @@ function drawStripInto(slot) {
   head.className = "strip-head";
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
   // Runs are counted even at none, unless the day had only rule results: "0 runs" would be the news then.
-  head.append(textEl("span", "", "loop activity" + (sum.runs || !sum.results ? " · " + sum.runs + " run" + (sum.runs === 1 ? "" : "s") + " today" : "")));
+  head.append(textEl("span", "", "loop activity" + (sum.runs || !sum.results ? " · " + plural(sum.runs, "run") + " today" : "")));
   if (sum.failed) head.append(textEl("span", "bad", "· " + sum.failed + " failed"));
-  if (sum.results) head.append(textEl("span", "", "· " + sum.results + " rule result" + (sum.results === 1 ? "" : "s")));
+  if (sum.results) head.append(textEl("span", "", "· " + plural(sum.results, "rule result")));
   head.append(textEl("span", "chev", stripOpen ? "▾" : "▸"));
   head.addEventListener("click", () => {
     stripOpen = !stripOpen;
