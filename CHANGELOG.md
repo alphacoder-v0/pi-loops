@@ -11,7 +11,7 @@ All notable changes to pi-loops are documented here. The format follows
 
 - **From 0.24.6 you do not need to restart.** For an npm install, pi-loops in the background
   restarts as 0.24.7 by itself after `pi update --extensions` or `pi-loops upgrade`, when its runs
-  in flight end. For a git install, run `pi-loops restart`.
+  in flight end, 30 minutes at the latest. For a git install, run `pi-loops restart`.
 - **A tool of a server in your `mcp.toml` named `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`
   or `powershell` is `<server>_<name>` in the background now**, as it was in a window. A loop or rule
   whose prompt names such a tool by its bare name gets pi's own tool there.
@@ -45,13 +45,14 @@ All notable changes to pi-loops are documented here. The format follows
   with `sessionId` in place of `session_id`.
 - **When pi-loops stops, the extensions that loops and checks loaded get their `session_shutdown`.**
   Only a held turn's did: one cache now holds both kinds of loaded set, and the stop releases all.
-- **The browser page masks every secret the terminal masks.** It kept a shorter list of its own, so
-  a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL or a
-  `password: …` pair in a job's prompt or last error, a rule's condition or action, or pi's last
-  words reached every attached browser as written. A goal's condition and the evaluator's last
-  reason reached it with nothing masked at all; they are masked now too. The page now uses the list
-  `/cron`, `/inbox` and `/session-share` use, and the mask says which shape it hid:
-  `[REDACTED:<shape>]`, not `[REDACTED]`.
+- **The browser page masks secrets with the list the terminal uses.** It kept a shorter list of its
+  own, so a Stripe key (`sk_live_…`), a `…_TOKEN=…` assignment, a JWT, a `user:password@` in a URL
+  or a `password: …` pair in a job's prompt or last error, a rule's condition or action, the error
+  of a message the page could not send, or pi's last words reached every attached browser as
+  written. The panel's goal line, the condition and the evaluator's last reason, is masked now too;
+  the conversation's own events, which carry what you typed after `/goal`, reach the page as they
+  reach a terminal. The page now uses the list `/cron`, `/inbox` and `/session-share` use, and the
+  mask says which shape it hid: `[REDACTED:<shape>]`, not `[REDACTED]`.
 
 ## [0.24.6] - 2026-11-30
 
