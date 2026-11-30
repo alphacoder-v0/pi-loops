@@ -170,12 +170,13 @@ test("[convert-live] A run marker whose process lives gets one line: that older 
 	const dir = tmp("pi-loops-convert-");
 	const slot = new Date(Date.now() - 60_000).toISOString();
 	// A pid that is alive: this process's parent, which is not this process.
-	writeV2(dir, [v2Loop(dir, { id: "cron-dead", lastDueAt: slot, running: { runId: "dead-run", pid: 2_000_000_000, startedAt: slot } }), v2Loop(dir, { id: "cron-live", lastDueAt: slot, running: { runId: "live-run", pid: process.ppid, startedAt: new Date().toISOString() } })]);
+	writeV2(dir, [v2Loop(dir, { id: "cron-dead", lastDueAt: slot, running: { runId: "dead-run", pid: 2_000_000_000, startedAt: slot } }), v2Loop(dir, { id: "cron-live", lastDueAt: slot, running: { runId: "live-run", pid: process.ppid, startedAt: new Date().toISOString() } }), v2Loop(dir, { id: "cron-reboot", lastDueAt: slot, running: { runId: "reboot-run", pid: process.ppid, startedAt: "2000-01-01T00:00:00.000Z" } })]);
 	const said: string[] = [];
 	convertStores(dir, (line) => void said.push(line));
 	assert.equal(new RequestStore(dir).list("@cron-dead").length, 0, "the dead marker's slot is not queued: the pause holds the job");
 	assert.equal(new RequestStore(dir).list("@cron-live").length, 0);
 	assert.ok(said.some((line) => /cron-live: an older pi-loops process still runs it; its record will come/.test(line)));
+	assert.ok(!said.some((line) => /cron-reboot: an older pi-loops process still runs it/.test(line)), "a marker from before this boot names another process, whose pid is alive now");
 	assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "jobs.json"), "utf8")).version, 3);
 });
 

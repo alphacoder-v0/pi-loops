@@ -82,6 +82,7 @@ test("host-service.json: a record is live only while its pid, start time and com
 		await new Promise((r) => setTimeout(r, 100));
 		assert.equal(hostServiceAlive(rec({ pid: child.pid!, entry: "/elsewhere/src/host.ts" })), false, "a record naming another entry path is not this process");
 		assert.equal(hostServiceAlive(rec({ pid: child.pid! })), true, "exact entry match");
+		assert.equal(hostServiceAlive(rec({ pid: child.pid!, startedAt: "2000-01-01T00:00:00.000Z" })), false, "a record from before this boot, with no start time to compare, names another process");
 		const start = procStart(child.pid!);
 		if (start) {
 			assert.equal(hostServiceAlive(rec({ pid: child.pid!, procStart: start })), true, "the recorded start time matches");
