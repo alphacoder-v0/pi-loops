@@ -262,11 +262,13 @@ this copy was installed. For a GitHub install that is the only way to move: `pi 
 moves as well, and `upgrade` leaves it that way; one pinned to an exact version stays pinned, to the
 new one.
 
-pi-loops in the background restarts on the new version by itself: after `pi-loops upgrade`, which says when it has, and
+For an npm install, pi-loops in the background restarts on the new version by itself: after `pi-loops upgrade`, which says when it has, and
 about a minute after `pi update --extensions`. Both wait while runs or page turns are in flight, 30
-minutes at most, and what still runs then is cut and runs again on the new version. A pi that is
+minutes at most, and what still runs then is cut and runs again on the new version. For a git install, run
+`pi-loops restart` after `pi-loops upgrade`. A pi that is
 open keeps the pi-loops it loaded; restart it to load the new one. The move to the first release
-that does this still needs one restart, of pi or with `pi-loops restart`. The launcher does not need reinstalling: pi keeps a
+that does this still needs one restart, of pi or with `pi-loops restart`, and that restart does not wait: a run in
+flight is cut and runs again on the new version. The launcher does not need reinstalling: pi keeps a
 package at the same path whatever its version — `~/.pi/agent/npm/node_modules/<name>` or
 `~/.pi/agent/git/<host>/<owner>/<repo>`.
 
