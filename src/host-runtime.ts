@@ -38,7 +38,7 @@ import { openStores, type Stores } from "./stores.ts";
 import { createLoopLanes, createCheckLanes, abortRemovedJobs, type CheckLanes, type LoopLanes } from "./background-executor.ts";
 import { gateSources, runClockTick, type TickScope } from "./clock.ts";
 import { type GatePolicy, lookCommand } from "./gate.ts";
-import { FAILING_AFTER, failurePause } from "./backoff.ts";
+import { FAILING_AFTER, failurePauseEnds } from "./backoff.ts";
 import { computeDue } from "./schedule.ts";
 import { type ToolHost, automationTools, controlTarget, createLoopJob } from "./tools.ts";
 import type { GuardSeats } from "./guard.ts";
@@ -617,10 +617,8 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			catch (error) { log(`cron ${job.name ?? job.id}: ${errorText(error)}`); continue; }
 			if (due === undefined && !background.owes(job, now)) continue;
 			if (due !== undefined && budget.over) continue;
-			const history = stores.history().get(job.id);
-			const streak = history?.streak ?? 0;
-			const failedAt = history?.failed?.at;
-			if (streak >= FAILING_AFTER && failedAt && now - Date.parse(failedAt) < failurePause(streak)) continue;
+			const pauseEnds = failurePauseEnds(stores.history().get(job.id));
+			if (pauseEnds !== undefined && now < pauseEnds) continue;
 			const permit = slots.acquire();
 			if (!permit) continue;
 			const dueAt = due === undefined ? undefined : stamp(due);

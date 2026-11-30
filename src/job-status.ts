@@ -1,4 +1,4 @@
-import { failurePause } from "./backoff.ts";
+import { failurePauseEnds } from "./backoff.ts";
 import { claimAlive, plainCollapseKey } from "./engine.ts";
 import { loopLane, parseLane } from "./lane.ts";
 import { runEnd } from "./settle.ts";
@@ -161,8 +161,7 @@ export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: reado
 	const mine = rows.filter((row) => row.kind === "input" && (job.stateful ? row.lane === loopLane(job.id) : row.collapse_key === key));
 	const runningRow = mine.find((row) => row.run);
 	const queuedRow = mine.filter((row) => !row.run).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
-	const pause = history ? failurePause(history.streak) : 0;
-	const retryAt = history?.failed && pause > 0 ? Date.parse(history.failed.at) + pause : undefined;
+	const retryAt = failurePauseEnds(history);
 	return {
 		state,
 		...(state === "disabled" && job.disabled ? { disabled: job.disabled } : {}),

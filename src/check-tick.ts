@@ -7,7 +7,7 @@
 import { hashId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { failurePause } from "./backoff.ts";
+import { failurePauseEnds } from "./backoff.ts";
 import type { ClockStore, GateClocks } from "./clock.ts";
 import { modeOf } from "./engine.ts";
 import type { EventLog } from "./events.ts";
@@ -75,9 +75,8 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 
 	/** A project whose checks failed three times in a row waits its pause after the last failure (src/backoff.ts), from the run log. */
 	const backingOff = (lane: LaneId, now: number): boolean => {
-		const history = deps.history().get(lane);
-		if (!history?.failed) return false;
-		return now - Date.parse(history.failed.at) < failurePause(history.streak);
+		const ends = failurePauseEnds(deps.history().get(lane));
+		return ends !== undefined && now < ends;
 	};
 
 	async function lookCommandGate(rule: DynamicTriggerRule, gate: CommandGate, now: number): Promise<RuleLook> {

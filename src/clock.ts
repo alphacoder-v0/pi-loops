@@ -1,7 +1,7 @@
 import { hashId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { failurePause } from "./backoff.ts";
+import { failurePauseEnds } from "./backoff.ts";
 import { landed, plainCollapseKey, plainJobRow, plainRunId } from "./engine.ts";
 import { loopLane, type LaneId } from "./lane.ts";
 import { openWhere, ownerSession, whereRuns, type OwnerView } from "./job-owner.ts";
@@ -557,10 +557,9 @@ function decideFollowup(job: LoopJob, input: TickInput, slot: TickDecision): Fol
 	if (slot.do === "row") return { ...at, write: "onto", onto: slot.row.id };
 	const queued = data.rows.find((row) => row.kind === "input" && !row.run && row.lane === lane && row.collapse_key === plainCollapseKey(job.id));
 	if (queued) return { ...at, write: "onto", onto: queued.id };
-	const history = data.history;
-	const wait = failurePause(history?.streak ?? 0);
+	const pauseEnds = failurePauseEnds(data.history);
 	const base = plainJobRow(job, followup.id, `cron:${job.id}`, "", view.self, view.now);
-	const row: UnclaimedRow = { ...base, lane, source: `wake:${job.id}`, mode: "unattended", payload: { ...base.payload!, woken: [followup.note], woken_ids: [followup.id] }, ...(wait && history?.failed ? { not_before: stamp(Date.parse(history.failed.at) + wait) } : {}) };
+	const row: UnclaimedRow = { ...base, lane, source: `wake:${job.id}`, mode: "unattended", payload: { ...base.payload!, woken: [followup.note], woken_ids: [followup.id] }, ...(pauseEnds !== undefined ? { not_before: stamp(pauseEnds) } : {}) };
 	return { ...at, write: "row", row };
 }
 
@@ -624,9 +623,8 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 		if (!taken.event) return { do: "pass", job: job.id, why: "gate-unstored" };
 		events = [taken.event];
 	}
-	const streak = data.history?.streak ?? 0;
-	const wait = job.stateful || view.kind === "background" ? failurePause(streak) : 0;
-	const not_before = wait ? stamp(Date.parse(data.history!.failed!.at) + wait) : undefined;
+	const pauseEnds = job.stateful || view.kind === "background" ? failurePauseEnds(data.history) : undefined;
+	const not_before = pauseEnds === undefined ? undefined : stamp(pauseEnds);
 	const base = plainJobRow(job, id, `cron:${job.id}`, missed && mineKind === "plain" ? `\n(catching up a run due ${formatLocal(slot)})` : "", view.self, view.now);
 	const row: UnclaimedRow = { ...base, lane, payload: { ...base.payload!, slot: spend.slot, ...(missed && mineKind === "loop" ? { catch_up: true } : {}), ...(events ? { events } : {}) } as UnclaimedRow["payload"], ...(not_before ? { not_before } : {}) };
 	return { ...spend, do: "row", row, ...(refused ? { replaces: refused.id } : {}), ...(missed && view.catchUp && job.catchUp ? { missed } : {}) };

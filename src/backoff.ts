@@ -16,3 +16,9 @@ export const FAILING_AFTER = 3;
 export function failurePause(streak: number): number {
 	return streak < FAILING_AFTER ? 0 : backoffFor(streak - FAILING_AFTER + 1);
 }
+
+/** When the pause after a loop's or a check's last failure ends (its `failurePause` after that failure), or undefined when it has none. */
+export function failurePauseEnds(history: { readonly streak: number; readonly failed?: { readonly at: string } } | undefined): number | undefined {
+	const pause = history?.failed ? failurePause(history.streak) : 0;
+	return pause ? Date.parse(history!.failed!.at) + pause : undefined;
+}
