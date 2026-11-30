@@ -962,8 +962,15 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 		assert.deepEqual(got.body.projects.map((p: any) => p.cwd), [api, web]);
 		await addProposals(page.loops, "a", api);
 		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: "i2", status: "new", kind: "checkpoint", session_id: "b", text: "no card" })}\n`);
-		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: `inb-${"2".repeat(32)}`, status: "dismissed", kind: "checkpoint", session_id: "b", text: "decided" })}\n`);
-		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [2, 1], "a job and a rule proposed in a; a line the inbox does not read, and a decided one, count nothing");
+		const line = (fields: object) => fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ status: "new", kind: "checkpoint", session_id: "b", text: "t", ...fields })}\n`);
+		line({ id: `inb-${"2".repeat(32)}`, status: "dismissed", text: "decided" });
+		line({ id: `inb-${"3".repeat(32)}`, kind: "news", text: "news is not a decision" });
+		line({ id: `inb-${"4".repeat(32)}`, text: "" });
+		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [2, 1], "a job and a rule proposed in a; a line the inbox does not read, a decided one, news and an empty one count nothing");
+		// An entry an older version wrote names its session `sessionId`: the inbox reads it, and so does the count.
+		const { session_id: _, ...older } = { id: `inb-${"5".repeat(32)}`, status: "new", kind: "checkpoint", session_id: "", text: "from an older version", sessionId: "a" };
+		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify(older)}\n`);
+		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [3, 1], "the older field counts for its conversation");
 
 		assert.equal((await page.get("conversations")).body.cwd, api, "without a cwd: the newest project");
 		assert.equal((await page.get("conversations?session=c")).body.cwd, web, "or the project of the conversation the page shows");

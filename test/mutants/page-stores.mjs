@@ -48,4 +48,20 @@ export default [
 		replace: 'if (e.kind === "checkpoint" && e.text !== "") add(e.session_id);',
 		commands: [{ argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=GET /conversations lists a project", "test/page-server.test.ts"], files: ["test/page-server.test.ts"] }],
 	},
+	{
+		id: "07",
+		title: "news counts as a decision that needs you",
+		file: "src/page-server.ts",
+		find: 'if (e.status === "new" && e.kind === "checkpoint" && e.text !== "") add(e.session_id);',
+		replace: 'if (e.status === "new" && e.text !== "") add(e.session_id);',
+		commands: [{ argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=GET /conversations lists a project", "test/page-server.test.ts"], files: ["test/page-server.test.ts"] }],
+	},
+	{
+		id: "08",
+		title: "an entry with no text counts as one that needs you",
+		file: "src/page-server.ts",
+		find: 'if (e.status === "new" && e.kind === "checkpoint" && e.text !== "") add(e.session_id);',
+		replace: 'if (e.status === "new" && e.kind === "checkpoint") add(e.session_id);',
+		commands: [{ argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=GET /conversations lists a project", "test/page-server.test.ts"], files: ["test/page-server.test.ts"] }],
+	},
 ];
