@@ -8,8 +8,10 @@ import { tmp } from "./tmp.ts";
 import { loadConfig } from "../src/config.ts";
 import { convertStores } from "../src/convert-v2.ts";
 import { jobCounts, runHistory } from "../src/job-status.ts";
+import type { JobClock } from "../src/clock.ts";
+import { DISABLED_BY_PERSON, type LoopJob } from "../src/store.ts";
+import { addJob, listed } from "./jobs.ts";
 import { clockStore } from "../src/stores.ts";
-import { addV2, viewV2 } from "./v2-jobs.ts";
 import { plainJobRow, plainRunId } from "../src/engine.ts";
 import { abortRemovedJobs, createBackgroundExecutor, spentOwnClaim } from "../src/background-executor.ts";
 import { createHostRuntime } from "../src/host-runtime.ts";
@@ -92,7 +94,7 @@ function scene(script: (req: any, call: number) => any, over: Partial<Parameters
 			await kick();
 			await host.drain(5000);
 		},
-		job: (id = "cron-held") => viewV2(host.stores, id),
+		job: (id = "cron-held") => listed(host.stores, id),
 		runs: () => store.allRuns(),
 		rows: () => requests.list(sessionId),
 		/** How many times a prompt of this job is in the conversation. */
@@ -103,32 +105,32 @@ function scene(script: (req: any, call: number) => any, over: Partial<Parameters
 type Scene = ReturnType<typeof scene>;
 
 /** A plain job of the closed conversation whose slot is due now. `once` makes it a one-shot. */
-const job = (s: Pick<Scene, "sessionId" | "dir">, over: Record<string, unknown> = {}) => ({ id: "cron-held", schedule: { kind: "every" as const, ms: 3_600_000 }, stateful: false, sessionId: s.sessionId, prompt: "remind me", cwd: s.dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), runCount: 0, skippedOverlap: 0, ...over });
-/** The same job with its slot not due: it fired a minute ago. */
-const notDue = () => ({ lastDueAt: new Date(Date.now() - 60_000).toISOString(), lastFiredAt: new Date(Date.now() - 60_000).toISOString(), runCount: 1 });
+const job = (s: Pick<Scene, "sessionId" | "dir">, over: Partial<LoopJob> = {}): LoopJob => ({ id: "cron-held", schedule: { kind: "every" as const, ms: 3_600_000 }, stateful: false, sessionId: s.sessionId, prompt: "remind me", cwd: s.dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), ...over });
+/** The cursor of that job with its slot not due: it fired a minute ago. */
+const notDue = (): JobClock => ({ slot: new Date(Date.now() - 60_000).toISOString(), fired: new Date(Date.now() - 60_000).toISOString(), runs: 1 });
 /** A row of that job as a window's clock writes it, left in the queue when the window quit. */
-const leftRow = (s: Scene, id: string, over: Record<string, unknown> = {}) => ({ ...plainJobRow(job(s) as any, id, "cron:cron-held", "", { pid: 1, instance: "w1", version: "0" }), ...over });
+const leftRow = (s: Scene, id: string, over: Record<string, unknown> = {}) => ({ ...plainJobRow(job(s), id, "cron:cron-held", "", { pid: 1, instance: "w1", version: "0" }), ...over });
 
 test("[clock-row] pi-loops in the background writes a due slot's row under its derived id and runs it as a held turn in the conversation's own file; a job whose conversation it does not know is not fired", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, { tools: ["read"], builtinTools: ["grep"] }) as any);
-		await addV2(s.host.stores, job(s, { id: "cron-nowhere", sessionId: "no-such-conversation" }) as any);
+		await addJob(s.host.stores, job(s, { tools: ["read"], builtinTools: ["grep"] }));
+		await addJob(s.host.stores, job(s, { id: "cron-nowhere", sessionId: "no-such-conversation" }));
 		await s.tick();
 		assert.equal(s.calls.length, 1);
 		const fired = s.job()!;
-		const id = plainRunId("cron-held", fired.lastDueAt!);
+		const id = plainRunId("cron-held", fired.status.due!);
 		assert.deepEqual([s.calls[0].kind, s.calls[0].sessionFile, s.calls[0].prompt, s.calls[0].runId, s.calls[0].parentSessionId], ["held", s.file, `[Trigger ${id}] remind me`, id, s.sessionId]);
 		// As the conversation's owner: the job's own tools, no trust that pi has not saved, the default limit of a turn.
 		assert.deepEqual([s.calls[0].tools, s.calls[0].builtinTools, s.calls[0].trusted, s.calls[0].timeoutMs, s.calls[0].hop, s.calls[0].parentCwd], [["read"], ["grep"], false, 15 * 60_000, 1, s.dir]);
 		const [record] = s.runs();
 		assert.deepEqual([record.runId, record.jobId, record.ok, record.stateful, record.sessionFile, record.aborted], [id, "cron-held", true, false, s.file, undefined]);
 		assert.deepEqual([record.usage, record.summary, record.forSession], [USAGE, "done", s.sessionId], "a turn was billed: its cost is in the run log");
-		assert.deepEqual([fired.runCount, fired.lastCompletedAt, fired.running, fired.owedSlot, fired.lastError], [1, record.finishedAt, undefined, undefined, undefined]);
+		assert.deepEqual([fired.status.runs, fired.status.completed, fired.status.error], [1, record.finishedAt, undefined]);
 		assert.deepEqual([s.rows(), s.prompts()], [[], 1], "the row left once its prompt was in the conversation");
 		assert.equal(new LeaseStore(s.dir).read(s.sessionId)?.holder, null, "the conversation is given back");
 		const nowhere = s.job("cron-nowhere")!;
-		assert.deepEqual([nowhere.runCount, nowhere.lastFiredAt], [0, undefined], "no file to write into: its slot is not spent");
+		assert.deepEqual([nowhere.status.runs, nowhere.status.fired], [0, undefined], "no file to write into: its slot is not spent");
 		// The slot is spent: the next tick asks nothing.
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.prompts()], [1, 1]);
@@ -140,7 +142,7 @@ test("[clock-row] pi-loops in the background writes a due slot's row under its d
 test("[held-guard] a plain job's held turn has a guard seat in its conversation's lane: a dangerous call there files a question for that conversation, under the job's cap and no model of its own", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, { name: "remind", tools: ["bash", "read"], model: "fake/pinned", timeoutMs: 120_000 }) as any);
+		await addJob(s.host.stores, job(s, { name: "remind", tools: ["bash", "read"], model: "fake/pinned", timeoutMs: 120_000 }));
 		await s.tick();
 		assert.equal(s.calls.length, 1);
 		const req = s.calls[0];
@@ -176,7 +178,7 @@ test("[turn-lease] [runs-list] [R1] [R2] while a held turn runs: its row has the
 		return { ok: true, exitCode: 0, timedOut: false, text: "done", usage: USAGE };
 	});
 	try {
-		await addV2(s.host.stores, job(s, { name: "reminder" }) as any);
+		await addJob(s.host.stores, job(s, { name: "reminder" }));
 		await s.kick();
 		const began = Date.now();
 		while (during.afterTick === undefined && Date.now() - began < 5000) await new Promise((r) => setTimeout(r, 20));
@@ -212,7 +214,7 @@ test("[take-back] a window that takes the conversation after the prompt was writ
 		return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "taken back: a window opened this conversation", stopReason: "aborted", usage: USAGE };
 	});
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		const opens = opened!.mock.callCount();
 		opened!.mock.restore();
@@ -224,7 +226,7 @@ test("[take-back] a window that takes the conversation after the prompt was writ
 		const rows = s.rows();
 		assert.deepEqual(rows.map((r) => [r.id, r.source, r.run, r.attempts]), [[plainRunId("cron-held", `after ${id}`), "cron:cron-held", undefined, 0]], "the row is gone, and one successor is queued for the window");
 		const after = s.job()!;
-		assert.deepEqual([after.runCount, after.owedSlot, after.consecutiveFailures, after.lastError], [1, undefined, undefined, undefined], "a hand-back is no failure, and the successor is the owed work");
+		assert.deepEqual([after.status.runs, after.status.streak, after.status.error], [1, 0, undefined], "a hand-back is no failure, and the successor is the owed work");
 		assert.equal(new LeaseStore(s.dir).read(s.sessionId)?.holder?.kind, "terminal", "the window keeps the conversation");
 	} finally {
 		await s.host.stop();
@@ -234,14 +236,14 @@ test("[take-back] a window that takes the conversation after the prompt was writ
 test("a turn that fails after its prompt was written is a failed run: recorded, counted, its slot spent, and not asked again", async () => {
 	const s = scene(fails("the model refused", { written: true }));
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		const [record] = s.runs();
 		assert.deepEqual([record.ok, record.error, record.aborted], [false, "the model refused", undefined]);
 		assert.deepEqual({ stateful: record.stateful, forSession: record.forSession, cost: record.usage?.cost }, { stateful: false, forSession: s.sessionId, cost: 0.01 });
 		assert.equal(s.host.stores.jobs.spend(0).total, 0.01, "its cost counts in the spend the daily budget reads");
 		const after = s.job()!;
-		assert.deepEqual([after.runCount, after.consecutiveFailures, after.lastError, after.lastCompletedAt], [1, 1, "the model refused", record.finishedAt]);
+		assert.deepEqual([after.status.runs, after.status.streak, after.status.error, after.status.completed], [1, 1, "the model refused", record.finishedAt]);
 		assert.deepEqual(s.rows(), []);
 		await s.tick();
 		assert.equal(s.calls.length, 1);
@@ -253,11 +255,11 @@ test("a turn that fails after its prompt was written is a failed run: recorded, 
 test("[settle-one-shot] a one-shot whose turn fails is asked once more, by a successor row, and is retired after its second failure", async () => {
 	const s = scene(fails("the model refused", { written: true }));
 	try {
-		await addV2(s.host.stores, job(s, { schedule: { kind: "once", at: Date.now() - 1_000 } }) as any);
+		await addJob(s.host.stores, job(s, { schedule: { kind: "once", at: Date.now() - 1_000 } }));
 		await s.tick();
 		const first = s.calls[0].runId;
 		assert.deepEqual(s.rows().map((r) => r.id), [plainRunId("cron-held", `after ${first}`)]);
-		assert.deepEqual([s.job()?.consecutiveFailures, s.job()?.lastError], [1, "the model refused (one-shot: retrying once)"]);
+		assert.deepEqual([s.job()?.status.streak, s.job()?.status.error], [1, "the model refused (one-shot: retrying once)"]);
 		// The retry is a row: the next tick runs it, though no slot is due.
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[1].runId, s.rows(), s.job()], [2, plainRunId("cron-held", `after ${first}`), [], undefined], "the second failure retires it");
@@ -270,7 +272,7 @@ test("[settle-one-shot] a one-shot whose turn fails is asked once more, by a suc
 test("a one-shot whose turn succeeds is retired when the turn ends", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, { schedule: { kind: "once", at: Date.now() - 1_000 } }) as any);
+		await addJob(s.host.stores, job(s, { schedule: { kind: "once", at: Date.now() - 1_000 } }));
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.job(), s.rows(), s.prompts()], [1, undefined, [], 1]);
 	} finally {
@@ -281,13 +283,13 @@ test("a one-shot whose turn succeeds is retired when the turn ends", async () =>
 test("a turn that pi-loops stops itself before its prompt is written leaves its row owed, and the next tick runs it though no slot is due and catch-up is off", async () => {
 	const s = scene((req, call) => (call === 1 ? fails(BUDGET, { written: false })(req) : ok(req)));
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		const id = s.calls[0].runId;
 		assert.deepEqual(s.rows().map((r) => [r.id, r.run, r.attempts, r.not_before]), [[id, undefined, 0, undefined]], "owed: the claim is cleared, and nothing is counted");
-		assert.deepEqual([s.runs()[0].aborted, s.job()?.consecutiveFailures, s.job()?.runCount, s.requestAudit()], [true, undefined, 1, []]);
+		assert.deepEqual([s.runs()[0].aborted, s.job()?.status.streak, s.job()?.status.runs, s.requestAudit()], [true, 0, 1, []]);
 		await s.tick();
-		assert.deepEqual([s.calls.length, s.calls[1].runId, s.rows(), s.prompts(), s.job()?.runCount], [2, id, [], 1, 1], "the same row runs again, and its slot is not counted twice");
+		assert.deepEqual([s.calls.length, s.calls[1].runId, s.rows(), s.prompts(), s.job()?.status.runs], [2, id, [], 1, 1], "the same row runs again, and its slot is not counted twice");
 		assert.deepEqual(s.runs().map((r) => [r.runId, r.aborted, r.ok]), [[id, true, false], [id, undefined, true]], "two records in the run log, with one run id");
 	} finally {
 		await s.host.stop();
@@ -297,11 +299,11 @@ test("a turn that pi-loops stops itself before its prompt is written leaves its 
 test("[settle-successor] a turn that pi-loops stops itself after its prompt was written is done, and one successor row asks again: not a successor and an owed slot", async () => {
 	const s = scene((req, call) => (call === 1 ? fails(BUDGET, { written: true })(req) : ok(req)));
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		const id = s.calls[0].runId;
 		const next = plainRunId("cron-held", `after ${id}`);
-		assert.deepEqual([s.rows().map((r) => r.id), s.job()?.owedSlot, s.job()?.runCount], [[next], undefined, 1]);
+		assert.deepEqual([s.rows().map((r) => r.id), s.job()?.status.runs], [[next], 1]);
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[1].runId, s.rows(), s.prompts()], [2, next, [], 2]);
 	} finally {
@@ -312,11 +314,11 @@ test("[settle-successor] a turn that pi-loops stops itself after its prompt was 
 test("a row that a window left in the queue is run once, under its own id, though no slot is due", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, notDue()) as any);
+		await addJob(s.host.stores, job(s), notDue());
 		s.requests.append(leftRow(s, "run-left"));
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[0].runId, s.calls[0].prompt, s.runs()[0].runId, s.rows()], [1, "run-left", "[Trigger run-left] remind me", "run-left", []]);
-		assert.equal(s.job()?.runCount, 1, "the window counted its slot when it wrote the row");
+		assert.equal(s.job()?.status.runs, 1, "the window counted its slot when it wrote the row");
 		await s.tick();
 		assert.equal(s.calls.length, 1);
 	} finally {
@@ -327,7 +329,7 @@ test("a row that a window left in the queue is run once, under its own id, thoug
 test("a row whose prompt is already in the conversation is done, not run again", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, notDue()) as any);
+		await addJob(s.host.stores, job(s), notDue());
 		const left = leftRow(s, "run-left");
 		SessionManager.open(s.file).appendMessage({ role: "user", content: "[Trigger run-left] remind me", piLoopsRow: { lane: s.sessionId, id: "run-left", at: left.created_at }, timestamp: Date.now() } as any);
 		aged(s.file);
@@ -342,12 +344,12 @@ test("a row whose prompt is already in the conversation is done, not run again",
 test("[ended-by-record] a turn that fails before its prompt is written spends its slot: the failure is recorded and counted, the row leaves, and the prompt is not asked again", async () => {
 	const s = scene(fails("no credentials", { written: false }));
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		const [record] = s.runs();
 		assert.deepEqual([record.ok, record.error, record.aborted, record.interrupted], [false, "no credentials", undefined, undefined]);
 		assert.deepEqual([s.rows(), s.prompts(), s.requestAudit()], [[], 0, []], "no retry, no audit line, and no dead letter");
-		assert.deepEqual([s.job()?.runCount, s.job()?.consecutiveFailures, s.job()?.lastError], [1, 1, "no credentials"]);
+		assert.deepEqual([s.job()?.status.runs, s.job()?.status.streak, s.job()?.status.error], [1, 1, "no credentials"]);
 		assert.deepEqual(s.host.stores.inbox.list(), []);
 		await s.tick();
 		assert.equal(s.calls.length, 1);
@@ -359,12 +361,12 @@ test("[ended-by-record] a turn that fails before its prompt is written spends it
 test("a slot waits behind a row of its job that backs off: no lease is taken, the slot is not spent, and the row keeps its attempts until its third, which is a dead letter", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		// The row of a turn whose process stopped twice before its prompt was written: it backs off.
 		s.requests.append(leftRow(s, "run-left", { attempts: 2, last_error: "the process running it stopped", not_before: new Date(Date.now() + 5 * 60_000).toISOString() }));
 		const epoch = new LeaseStore(s.dir).read(s.sessionId)?.epoch;
 		await s.tick();
-		assert.deepEqual([s.calls.length, s.rows().map((r) => [r.id, r.attempts]), s.job()?.lastFiredAt, s.job()?.skippedOverlap, new LeaseStore(s.dir).read(s.sessionId)?.epoch], [0, [["run-left", 2]], undefined, 0, epoch], "the due slot waits, and the conversation is not taken");
+		assert.deepEqual([s.calls.length, s.rows().map((r) => [r.id, r.attempts]), s.job()?.status.fired, s.job()?.status.collapsed, new LeaseStore(s.dir).read(s.sessionId)?.epoch], [0, [["run-left", 2]], undefined, 0, epoch], "the due slot waits, and the conversation is not taken");
 		// Its backoff is over, and the process that claims it stops a third time: the claim of a process that is gone.
 		s.requests.update(s.sessionId, "run-left", { not_before: undefined });
 		assert.equal(s.requests.claim(s.sessionId, "run-left", { id: "run-left", pid: 999_999_999, started_at: new Date().toISOString() } as any), true);
@@ -381,11 +383,11 @@ test("a slot waits behind a row of its job that backs off: no lease is taken, th
 test("a due slot is spent onto the row a window left, not run after it: one turn, and the overlap is counted", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		s.requests.append(leftRow(s, "run-left"));
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[0].runId, s.rows(), s.prompts()], [1, "run-left", [], 1]);
-		assert.deepEqual([s.job()?.skippedOverlap, s.job()?.runCount, !!s.job()?.lastFiredAt], [1, 0, true], "the slot is spent as an overlap, with no row of its own");
+		assert.deepEqual([s.job()?.status.collapsed, s.job()?.status.runs, !!s.job()?.status.fired], [1, 0, true], "the slot is spent as an overlap, with no row of its own");
 	} finally {
 		await s.host.stop();
 	}
@@ -394,14 +396,14 @@ test("a due slot is spent onto the row a window left, not run after it: one turn
 test("a /cron run row left queued in a closed conversation waits for a window and does not stop the job's schedule in the background", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s) as any);
-		const asked = { ...plainJobRow(job(s) as any, "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }) };
+		await addJob(s.host.stores, job(s));
+		const asked = { ...plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }) };
 		s.requests.append(asked);
 		await s.tick();
 		assert.equal(s.calls.length, 1, "the clock's slot runs");
 		assert.notEqual(s.calls[0].runId, "run-asked");
 		assert.deepEqual(s.rows().map((r) => [r.id, r.mode, r.run]), [["run-asked", "attended", undefined]], "the person's row is a window's to run");
-		assert.deepEqual([s.job()?.runCount, s.job()?.skippedOverlap], [1, 0]);
+		assert.deepEqual([s.job()?.status.runs, s.job()?.status.collapsed], [1, 0]);
 	} finally {
 		await s.host.stop();
 	}
@@ -422,7 +424,7 @@ test("a rule's result that is queued while a held turn runs is not written besid
 		return { ok: true, exitCode: 0, timedOut: false, text: "done", usage: USAGE };
 	});
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.kick();
 		const began = Date.now();
 		while (during.file === undefined && Date.now() - began < 5000) await new Promise((r) => setTimeout(r, 20));
@@ -447,13 +449,13 @@ test("[R2] a due slot is spent onto a row of its job that had failed, which keep
 		return ok(req);
 	});
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		// A row of an earlier slot whose turn was cut off once, its backoff over.
 		s.requests.append(leftRow(s, "run-refused", { attempts: 1, last_error: "the process running it stopped", not_before: new Date(Date.now() - 1_000).toISOString() }));
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[0].runId, attempts], [1, "run-refused", 1], "the row runs, with the attempt it had: a new slot's row does not take its place");
 		assert.deepEqual([busy.runId, busy.jobId], ["run-refused", "cron-held"]);
-		assert.deepEqual([s.rows(), s.job()?.skippedOverlap, s.job()?.runCount], [[], 1, 0], "the due slot is spent onto it, as an overlap");
+		assert.deepEqual([s.rows(), s.job()?.status.collapsed, s.job()?.status.runs], [[], 1, 0], "the due slot is spent onto it, as an overlap");
 	} finally {
 		await s.host.stop();
 	}
@@ -464,7 +466,7 @@ test("a rule's push that asks for a turn waits for a window: pi-loops in the bac
 	try {
 		const { ruleResultRow } = await import("../src/engine.ts");
 		s.requests.append({ ...ruleResultRow(s.sessionId, "[Trigger t-push] look at the alert", { traceId: "t-push", sourceLabel: "x", cwd: s.dir }, { pid: 1, instance: "w1", version: "0" }), source: "push:srv:key" as const, wake: "turn" as const, mode: "unattended" as const });
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		assert.equal(s.calls.length, 1);
 		assert.match(s.calls[0].prompt, /remind me$/);
@@ -472,7 +474,7 @@ test("a rule's push that asks for a turn waits for a window: pi-loops in the bac
 		// And a plain job's row is not started by a delivery: its turn starts at its job's tick, where its slot is.
 		const idle = scene(ok);
 		try {
-			await addV2(idle.host.stores, job(idle, { ...notDue(), enabled: false }) as any);
+			await addJob(idle.host.stores, job(idle, { enabled: false, disabled: { code: "person", why: DISABLED_BY_PERSON, at: new Date().toISOString() } }), notDue());
 			idle.requests.append(leftRow(idle, "run-left"));
 			await idle.tick();
 			assert.deepEqual([idle.calls.length, idle.rows().map((r) => [r.id, r.run, r.attempts])], [0, [["run-left", undefined, 0]]], "a disabled job's row waits, with no attempt counted");
@@ -487,7 +489,7 @@ test("a rule's push that asks for a turn waits for a window: pi-loops in the bac
 test("a claim of this process whose run is not going is closed at the next tick, also while a window holds the conversation: the window is not held by it", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s, notDue()) as any);
+		await addJob(s.host.stores, job(s), notDue());
 		s.requests.append(leftRow(s, "run-left"));
 		// The claim of a turn whose closing did not happen: this process lives, and nothing runs.
 		assert.equal(s.requests.claim(s.sessionId, "run-left", { id: "run-left", pid: process.pid, procStart: procStart(process.pid), started_at: new Date().toISOString() } as any), true);
@@ -505,8 +507,8 @@ test("a claim of this process whose run is not going is closed at the next tick,
 test("a drain starts the turn of the job it was fired for, and no other job's: a second job's row in the same conversation starts at its own tick, as its own job", async () => {
 	const s = scene(ok);
 	try {
-		await addV2(s.host.stores, job(s) as any);
-		await addV2(s.host.stores, job(s, { id: "cron-other", prompt: "remind me too", ...notDue() }) as any);
+		await addJob(s.host.stores, job(s));
+		await addJob(s.host.stores, job(s, { id: "cron-other", prompt: "remind me too" }), notDue());
 		// The other job's row was queued first, so it sorts before the due slot's row.
 		s.requests.append({ ...plainJobRow(job(s, { id: "cron-other", prompt: "remind me too" }) as any, "run-other", "cron:cron-other", "", { pid: 1, instance: "w1", version: "0" }, Date.now() - 60_000) });
 		for (let i = 0; i < 3 && s.runs().length < 2; i++) {
@@ -572,14 +574,14 @@ test("[take-back] a window that takes the conversation before the model is asked
 		return 0;
 	};
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.tick();
 		assert.equal(taken, true);
 		assert.equal(s.calls.length, 0, "the model is not asked for a turn whose conversation is gone");
 		const [record] = s.runs();
 		assert.deepEqual([record.aborted, record.stoppedBy, record.ok], [true, undefined, false]);
 		assert.deepEqual(s.rows().map((r) => [r.run, r.attempts]), [[undefined, 0]], "owed to the window");
-		assert.deepEqual([s.job()?.consecutiveFailures, s.job()?.interruptions, s.prompts()], [undefined, undefined, 0]);
+		assert.deepEqual([s.job()?.status.streak, jobCounts(runHistory(s.runs()).get("cron-held"), undefined).interrupted, s.prompts()], [0, 0, 0]);
 	} finally {
 		await s.host.stop();
 	}
@@ -595,7 +597,7 @@ test("a turn that is going when pi-loops stops is handed back, not failed: its r
 		return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "aborted", stopReason: "aborted", usage: USAGE };
 	});
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		await s.kick();
 		// A turn that never starts fails here, and does not hold the suite.
 		await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error("the turn did not start")), 10_000).unref())]);
@@ -605,7 +607,7 @@ test("a turn that is going when pi-loops stops is handed back, not failed: its r
 		const [record] = s.runs();
 		assert.deepEqual([record.runId, record.aborted, record.stoppedBy], [id, true, undefined]);
 		assert.deepEqual(s.rows().map((r) => [r.id, r.run]), [[plainRunId("cron-held", `after ${id}`), undefined]]);
-		assert.deepEqual([s.job()?.consecutiveFailures, s.job()?.runCount], [undefined, 1]);
+		assert.deepEqual([s.job()?.status.streak, s.job()?.status.runs], [0, 1]);
 	} finally {
 		await s.host.stop();
 	}
@@ -616,7 +618,7 @@ test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's
 	try {
 		// 0.24.2 ran the turn with a marker on the job and no row, and its process stopped.
 		const fired = new Date(Date.now() - 30_000).toISOString();
-		const marked = (runId: string) => ({ lastDueAt: fired, lastFiredAt: fired, running: { runId, pid: 999_999_999, startedAt: fired } });
+		const marked = (runId: string) => ({ lastDueAt: fired, lastFiredAt: fired, running: { runId, pid: 999_999_999, startedAt: fired } }) as Partial<LoopJob>;
 		SessionManager.open(s.file).appendMessage({ role: "user", content: "[Trigger run-written] remind me", timestamp: Date.now() } as any);
 		aged(s.file);
 		const other = closedConversation(s.dir);
@@ -631,7 +633,7 @@ test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's
 		for (let i = 0; i < 2; i++) await s.tick();
 		assert.equal(s.calls.filter((c) => c.jobId === "cron-held").length, 0, "the prompt 0.24.2 wrote is not asked again");
 		const written = s.job()!;
-		assert.deepEqual([written.running, written.runCount, written.lastFiredAt], [undefined, 1, fired], "the prompt 0.24.2 wrote is counted, and its stamps stand");
+		assert.deepEqual([written.status.runs, written.status.fired], [1, fired], "the prompt 0.24.2 wrote is counted, and its stamps stand");
 	} finally {
 		await s.host.stop();
 	}
@@ -673,7 +675,7 @@ function bare(over: Partial<Parameters<typeof createBackgroundExecutor>[0]> = {}
 
 test("when the clock loses the slot, pi-loops in the background starts nothing in that conversation at that tick, also when a prompt of the job waits there", async () => {
 	const b = bare();
-	const held = await addV2(b, job(b) as any);
+	const held = await addJob(b, job(b));
 	b.requests.append(leftRow(b as any, "run-left"));
 	const due = new Date(Date.now() - 1_000).toISOString();
 	await b.background.fire(held, due, b.permit, async () => "lost" as const, Date.now());
@@ -688,7 +690,7 @@ test("a held turn runs as its job and its conversation's directory are set: the 
 	const asked: unknown[] = [];
 	const b = bare({ ownerTrusts: (cwd) => (asked.push(cwd), cwd === b.dir) });
 	// The job names another directory, as one that a model chose can: trust is not asked for it.
-	const held = await addV2(b, job(b, { ...notDue(), timeoutMs: 42_000, cwd: tmp("pi-loops-elsewhere-") }) as any);
+	const held = await addJob(b, job(b, { timeoutMs: 42_000, cwd: tmp("pi-loops-elsewhere-") }), notDue());
 	b.requests.append(leftRow(b as any, "run-left"));
 	await b.background.fire(held, undefined, b.permit, async () => "fired" as const, Date.now());
 	assert.deepEqual([b.calls[0].timeoutMs, b.calls[0].trusted, b.calls[0].cwd, asked], [42_000, true, b.dir, [b.dir]]);
@@ -705,25 +707,25 @@ test("a plain job that fails for the third time in a row in the background is sa
 	const said: Array<[string, string]> = [];
 	let call = 0;
 	const b = bare({ runner: (async (req: any) => (++call <= 2 ? fails("boom", { written: true }) : fails(BUDGET, { written: false }))(req)) as any, failing: (message, failing) => void said.push([message, failing.id]) });
-	const held = await addV2(b, job(b, notDue()) as any);
+	const held = await addJob(b, job(b), notDue());
 	failedBefore(b.jobs, 1);
 	b.requests.append(leftRow(b as any, "run-left"));
 	await b.background.fire(held, undefined, b.permit, async () => "fired" as const, Date.now());
-	assert.deepEqual([viewV2(b, "cron-held").consecutiveFailures, said], [2, []]);
+	assert.deepEqual([listed(b, "cron-held").status.streak, said], [2, []]);
 	b.requests.append(leftRow(b as any, "run-left-2"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
 	const third = [["cron-held has failed 3 times in a row; backing off (last: boom)", "cron-held"]];
-	assert.deepEqual([viewV2(b, "cron-held").consecutiveFailures, said], [3, third]);
+	assert.deepEqual([listed(b, "cron-held").status.streak, said], [3, third]);
 	// A turn that pi-loops stops itself is no failure: the count stands at three, and nothing is said again.
 	b.requests.append(leftRow(b as any, "run-left-3"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
-	assert.deepEqual([call, viewV2(b, "cron-held").consecutiveFailures, said], [3, 3, third]);
+	assert.deepEqual([call, listed(b, "cron-held").status.streak, said], [3, 3, third]);
 });
 
 test("a slot waits behind a row of its job that is at its last attempt and has no dead letter yet: the clock is not asked, no lease is taken, and no turn starts", async () => {
 	// A row with three attempts is in the queue only when a process stopped as it filed the dead letter.
 	const b = bare();
-	const held = await addV2(b, job(b) as any);
+	const held = await addJob(b, job(b));
 	b.requests.append(leftRow(b as any, "run-left", { attempts: 3, last_error: "the process running it stopped" }));
 	const epoch = b.leases.read(b.sessionId)?.epoch;
 	let clocked = 0;
@@ -760,8 +762,8 @@ test("a drain stops where a window takes the conversation: the result it wrote s
 test("[loop-R1] a loop lane claims and starts its row once, and a second drain cannot claim it again", async () => {
 	const s = scene(() => ({ ok: true, exitCode: 0, timedOut: false, text: "done", usage: USAGE }));
 	try {
-		await addV2(s.host.stores, job(s, { stateful: true, catchUp: true }) as any);
-		await s.host.tick();
+		await addJob(s.host.stores, job(s, { stateful: true, catchUp: true }));
+		await s.kick();
 		const end = Date.now() + 5_000;
 		while (!s.host.stores.jobs.allRuns().length && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 10));
 		const lane = `@${s.job()!.id}`;
@@ -821,7 +823,7 @@ test("[overlap-at-drain] the pre-pass leaves a dead own claim on an ans- row; a 
 	try {
 		const id = "cron-0123456789abcdef0123456789abcdef";
 		const lane = loopLane(id)!;
-		const job = { id, schedule: { kind: "cron" as const, expr: "*/10 * * * *" }, stateful: true, prompt: "look", cwd: s.dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 3_700_000).toISOString(), runCount: 0, skippedOverlap: 0 };
+		const job = { id, schedule: { kind: "cron" as const, expr: "*/10 * * * *" }, stateful: true, prompt: "look", cwd: s.dir, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 3_700_000).toISOString() };
 		await s.host.stores.jobs.add(job as any);
 		const t0 = Date.now();
 		const self = { pid: process.pid, procStart: procStart(process.pid) };
@@ -877,7 +879,7 @@ test("[wake-me] the next drain of a removed loop's lane removes a lone follow-up
 
 test("a row of the job at its second attempt, its backoff over, is started under its own id", async () => {
 	const b = bare();
-	const held = await addV2(b, job(b, notDue()) as any);
+	const held = await addJob(b, job(b), notDue());
 	b.requests.append(leftRow(b as any, "run-left", { attempts: 2, last_error: "the process running it stopped", not_before: new Date(Date.now() - 1_000).toISOString() }));
 	assert.equal(b.background.owes(held, Date.now()), true);
 	await b.background.fire(held, undefined, b.permit, async () => "fired" as const, Date.now());
@@ -887,11 +889,11 @@ test("a row of the job at its second attempt, its backoff over, is started under
 test("the runtime gives a held turn what pi trusts for its conversation's directory, and says a plain job that keeps failing in the log and in its project's windows", async () => {
 	const s = scene(fails("boom", { written: true }), { ownerTrusts: (cwd) => cwd === s.dir });
 	try {
-		await addV2(s.host.stores, job(s) as any);
+		await addJob(s.host.stores, job(s));
 		failedBefore(s.host.stores.jobs, 2);
 		await s.tick();
 		const line = "cron-held has failed 3 times in a row; backing off (last: boom)";
-		assert.deepEqual([s.calls[0].trusted, s.job()?.consecutiveFailures], [true, 3]);
+		assert.deepEqual([s.calls[0].trusted, s.job()?.status.streak], [true, 3]);
 		assert.deepEqual([s.logs.includes(line), s.host.notices().filter((n) => n.text === line).map((n) => n.cwd)], [true, [s.dir]]);
 	} finally {
 		await s.host.stop();
