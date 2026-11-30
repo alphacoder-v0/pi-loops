@@ -749,17 +749,15 @@ export function sessionFileEntries(file: string): unknown[] {
 
 /**
  * The modes each executor runs (design §6.3): a window every one, since the person is there to be
- * asked; the background process no attended row, which waits for a window. The view carries the one
- * for its kind, and `decideDrain` asks it after it has recomputed the row's mode itself.
+ * asked; the background process no attended row, which waits for a window. `decideDrain` asks the one
+ * of the view's kind after it has recomputed the row's mode itself.
  */
 export const CEILING: Record<ExecutorView["kind"], (mode: RequestMode) => boolean> = { window: () => true, held: (mode) => mode !== "attended" };
 
 export interface ExecutorView {
 	kind: "window" | "held";
-	/** Whether this executor runs rows of `mode` (`CEILING`); a row above it waits for an executor that does. */
-	ceiling(mode: RequestMode): boolean;
 	/**
-	 * Why this executor leaves the row for later, its mode apart (that is `ceiling`, and the engine
+	 * Why this executor leaves the row for later, its mode apart (that is `CEILING`, and the engine
 	 * recomputes the mode itself); undefined when nothing of its own holds the row. `decideDrain` waits
 	 * with this reason, which is computed each time and stored nowhere. A window: always undefined.
 	 * pi-loops in the background: a turn of its own is writing the conversation, or the row is a turn
@@ -1227,7 +1225,7 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 			actions.push({ do: "exit", row, exit: "stale" });
 			return done();
 		}
-		if (!view.ceiling(row.mode)) {
+		if (!CEILING[view.kind](row.mode)) {
 			wait(`${row.mode} rows wait for a window`);
 			return done();
 		}

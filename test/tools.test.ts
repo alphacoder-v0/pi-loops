@@ -5,7 +5,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { fakeRunner } from "./fake-runner.ts";
-import { ownerViewOf } from "../src/job-owner.ts";
 import { openStores } from "../src/stores.ts";
 import { type ConfirmTurn, GATE_NEEDS_PERSON, RULE_GATE_NEEDS_PERSON, type ToolHost, automationTools, confirmControlPlane, controlTarget, createLoopJob, wakeMeTool } from "../src/tools.ts";
 import { parseSchedule, stamp } from "../src/schedule.ts";
@@ -17,7 +16,7 @@ function tools() {
 	const mine = path.join(dir, "mine");
 	fs.mkdirSync(mine);
 	const stores = openStores(dir);
-	const host: ToolHost = { stores, owner: () => ownerViewOf({ sessionId: "s", cwd: mine }, undefined), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: mine }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined };
+	const host: ToolHost = { stores, owner: () => ({ sessionId: "s", holdsOwn: true }), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: mine }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined };
 	const defs = automationTools({ hop: 0, actor: "tool" }, host);
 	const call = (name: string, args: Record<string, unknown>) => defs.find((t) => t.name === name)!.execute("i", args, undefined, undefined, { hasUI: true } as any);
 	return { stores, call };
@@ -52,7 +51,7 @@ test("a person's turn in a conversation pi has not saved proposes nothing: the p
 	const t = tools();
 	const dir = tmp("pi-loops-tools-nosession-");
 	const stores = openStores(dir);
-	const host: ToolHost = { stores, owner: () => ownerViewOf({ cwd: dir }, undefined), rules: stores.rules, pollSecs: () => 600, session: () => ({ cwd: dir }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined };
+	const host: ToolHost = { stores, owner: () => ({ holdsOwn: false }), rules: stores.rules, pollSecs: () => 600, session: () => ({ cwd: dir }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined };
 	for (const [name, args] of [["cron_create", { schedule: "every 10m", action: "look" }], ["new_trigger", { condition: "c", action: "a" }]] as const) {
 		const out = await automationTools({ hop: 0, actor: "tool" }, host).find((d) => d.name === name)!.execute("i", args, undefined, undefined, { hasUI: true } as any);
 		assert.equal(out.isError, true, name);
@@ -65,7 +64,7 @@ test("[M5b.9] confirmTool in a window: the person's own turn gets pi's confirm; 
 	const dir = tmp("pi-loops-tools-confirm-");
 	const stores = openStores(dir);
 	let turn: ConfirmTurn = { kind: "person" };
-	const host: ToolHost = { stores, owner: () => ownerViewOf({ sessionId: "s", cwd: dir }, undefined), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: dir }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: (ctx, req, hop) => confirmControlPlane(ctx, req, hop, turn), refreshBadge: () => undefined, scheduledTurn: () => turn.kind === "scheduled" };
+	const host: ToolHost = { stores, owner: () => ({ sessionId: "s", holdsOwn: true }), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: dir }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: (ctx, req, hop) => confirmControlPlane(ctx, req, hop, turn), refreshBadge: () => undefined, scheduledTurn: () => turn.kind === "scheduled" };
 	const confirms: string[] = [];
 	let answer = false;
 	const ctx = { hasUI: true, ui: { notify: () => undefined, confirm: async (title: string) => (confirms.push(title), answer), select: async () => assert.fail("no select") } } as any;

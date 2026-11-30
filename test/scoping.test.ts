@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { ownerViewOf } from "../src/job-owner.ts";
 import { openStores } from "../src/stores.ts";
 import { TriggerStore, parseTriggerRule } from "../src/triggers.ts";
 import { ruleLines } from "../src/rule-lines.ts";
@@ -24,7 +23,7 @@ function fixture() {
 	const stores = openStores(dir);
 	const host: ToolHost = {
 		stores,
-		owner: () => ownerViewOf({ sessionId: "s", cwd: mine }, undefined),
+		owner: () => ({ sessionId: "s", holdsOwn: true }),
 		rules: stores.rules,
 		pollSecs: () => 600,
 		session: () => ({ sessionId: "s", cwd: mine }),
@@ -422,7 +421,7 @@ test("cron_create says so while nothing runs in the background, as cron_list doe
 	const reason = "pi-loops is stopped — /pi-loops start";
 	const stores = openStores(dir);
 	// A scheduled turn: there `cron_create` creates at once (design 2.5); in a person's own turn it proposes, and a proposal runs nowhere until its yes.
-	const host: ToolHost = { stores, owner: () => ownerViewOf({ sessionId: "s", cwd: mine }, { heldEpoch: () => 1, holderOf: () => process.pid, hostPaused: () => reason }), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: mine }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined, scheduledTurn: () => true };
+	const host: ToolHost = { stores, owner: () => ({ sessionId: "s", holdsOwn: true, holderOf: () => process.pid, hostPaused: reason }), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: mine }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined, scheduledTurn: () => true };
 	try {
 		const tools = automationTools({ hop: 0, actor: "tool" }, host);
 		const loop = await tools.find((t) => t.name === "cron_create")!.execute("i", { schedule: "every 5m", action: "watch", stateful: true }, undefined, undefined, ctx);
