@@ -1125,3 +1125,9 @@ test("[tool-path] a tool's path is read as pi reads it: ~/ under the home direct
 	assert.equal(gitSetupPathReason({ toolName: "write", input: { path: "file://elsewhere/x" } }, "/tmp"), GIT_SETUP, "the same for a git setup");
 	assert.equal(pathToolReason({ toolName: "read", input: { path: "file:///tmp/x" } }, "/tmp", loops), undefined, "the control: a URL this reads, outside the loops directory");
 });
+
+test("[launch-route] a pi-loops call is a launch exactly when pi-loops reads it as one (cliRoute): --version alone prints, --version with more launches", () => {
+	const ANSWERS = "answers for a person";
+	for (const c of ["pi-loops -v --web", "pi-loops --version --tui", "pi-loops -v --model x"]) assert.equal(dangerousCommandReason(c, HOME), ANSWERS, c);
+	for (const c of ["pi-loops -v", "pi-loops --version", "pi-loops -h --web", "pi-loops --help"]) assert.equal(dangerousCommandReason(c, HOME), undefined, c);
+});

@@ -11,6 +11,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { plural } from "./plural.ts";
 import { piPackage } from "./pi-resolver.mjs";
+import { LAUNCH_FLAGS, USAGE_SECTIONS, cliRoute } from "./cli-route.ts";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -75,12 +76,6 @@ export function noTerminalRefusal(input: { web: boolean; tui: boolean; interacti
 	return `pi-loops: there is no terminal here to open pi in; run pi-loops --web to open the page, or pi-loops -- -p "<prompt>" for one answer`;
 }
 
-/**
- * Flags `pi-loops` reads for itself when launching; everything else is pi's. `port`, `host`,
- * `allow-host` and `no-auth` are claimed only to be refused: the page outlives the command now, so
- * its address lives in config.toml.
- */
-const LAUNCH_FLAGS = new Set(["web", "tui", "port", "host", "allow-host", "no-open", "no-auth", "loops-dir", "help"]);
 /** The ones that take the next argument as their value. */
 const LAUNCH_FLAGS_WITH_VALUE = new Set(["port", "host", "allow-host", "loops-dir"]);
 
@@ -1036,41 +1031,6 @@ async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void
 	for (const line of report.lines) out(line);
 	return report.code;
 }
-
-/**
- * Starting a session is the thing you do most often, so bare `pi-loops` does it, and so does
- * anything that begins with a flag — `pi-loops --model x` should mean what `pi --model x` means.
- *
- * A bare word is never passed on, though: `pi-loops exprot` is a typo, and turning it into an
- * argument for pi would start a session and hide the mistake, which is the worst of both.
- *
- * `-h` or `--help` anywhere before a `--` asks how a subcommand works, and asking must not run it:
- * `install-launcher --help` wrote the launcher and `upgrade --help` ran the upgrade. After `--`
- * they are pi's.
- *
- * `--version` alone names this pi-loops; `pi-loops --tui -- --version` still asks pi.
- */
-export function cliRoute(argv: string[]): "launch" | "subcommand" | "help" | "version" {
-	const first = argv[0];
-	if (first === undefined) return "launch";
-	if (first === "--help" || first === "-h" || first === "help") return "help";
-	if (argv.length === 1 && (first === "--version" || first === "-v")) return "version";
-	if (first.startsWith("-")) return "launch";
-	const dashdash = argv.indexOf("--");
-	const before = dashdash === -1 ? argv.slice(1) : argv.slice(1, dashdash);
-	if (Object.hasOwn(USAGE_SECTIONS, first) && before.some((a) => a === "-h" || a === "--help")) return "help";
-	// Known or not, a word goes down the subcommand path — which is where the unknown-command
-	// message lives, and `web` and `tui` are handled there as launch words.
-	return "subcommand";
-}
-
-/** Each subcommand, and the line that starts its section of `CLI_USAGE`. */
-const USAGE_SECTIONS: Record<string, string> = {
-	web: "pi-loops [--web", tui: "pi-loops [--web", open: "pi-loops open", upgrade: "pi-loops upgrade", "install-launcher": "pi-loops install-launcher", "uninstall-launcher": "pi-loops uninstall-launcher",
-	export: "pi-loops export", import: "pi-loops import", sessions: "pi-loops sessions", inspect: "pi-loops inspect",
-	resume: "pi-loops resume", start: "pi-loops start | stop", stop: "pi-loops start | stop", restart: "pi-loops start | stop", status: "pi-loops start | stop",
-	abort: "pi-loops start | stop", host: "pi-loops start | stop", pair: "pi-loops pair", recipe: "pi-loops recipe", inbox: "pi-loops inbox", events: "pi-loops events",
-};
 
 /** The flags every subcommand reads. */
 const GLOBAL_FLAGS = new Set(["cwd", "help"]);

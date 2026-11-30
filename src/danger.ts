@@ -11,6 +11,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { notesDirOf } from "./notes.ts";
 import { realpathish } from "./paths.ts";
+import { LAUNCH_FLAGS, cliRoute } from "./cli-route.ts";
 
 const SHELL_WORD = /\b(bash|sh|zsh|fish|dash|ksh)\b/;
 
@@ -432,10 +433,8 @@ const ANSWERS = "answers for a person";
  * `ANSWER_SUBVERBS` entry) writes rows that run a loop or a check again.
  */
 const ANSWER_VERBS = new Set(["start", "import", "pair", "open", "web", "tui", "resume"]);
-/** The first words after pi-loops that print and leave, where any other flag there opens the page (`cliRoute`). */
-const NOT_A_LAUNCH = new Set(["--help", "-h", "--version", "-v"]);
-/** The flags only a launch takes (`LAUNCH_FLAGS` of src/cli.ts): a launch wherever pi-loops is, the head of a sub-command or not. */
-const LAUNCH_FLAG = /^--(?:web|tui|port|host|allow-host|no-open|no-auth|loops-dir)(?:=|$)/;
+/** The flags only a launch takes (`LAUNCH_FLAGS`, src/cli-route.ts): a launch wherever pi-loops is, the head of a sub-command or not. */
+const LAUNCH_FLAG = new RegExp(`^--(?:${[...LAUNCH_FLAGS].filter((f) => f !== "help").join("|")})(?:=|$)`);
 /** Verbs that answer or change state after a group: `inbox claim`, `recipe add` (the one install verb). */
 const ANSWER_SUBVERBS = new Map<string, ReadonlySet<string>>([
 	["inbox", new Set(["claim", "dismiss", "cancel", "clear"])],
@@ -448,8 +447,8 @@ const ANSWER_WORDS = /\$\{?IFS\}?|[\s{},]+/;
 /**
  * Whether a pi-loops of `piLoopsPrograms` runs a verb that answers for a person, changes state or
  * hands out what signs a browser in to the page: `start`, `import`, `pair`, `open`, `web`, `tui`, a
- * launch (pi-loops at the head of a sub-command with nothing after it or a first word that is a flag
- * other than `NOT_A_LAUNCH`, and anywhere with a `LAUNCH_FLAG` first), `status` with `--url` (the
+ * launch (pi-loops at the head of a sub-command where its own reading of the words, `cliRoute`, is a
+ * launch, and anywhere with a `LAUNCH_FLAG` first), `status` with `--url` (the
  * page's address with its token), after `inbox` or `recipe` one of its `ANSWER_SUBVERBS`, or a word
  * the shell expands in that verb's place (`pi-loops inbox $V`). Fail closed as `stopsPiLoops` is:
  * the verb anywhere after the program counts, so `pi-loops recipe show start` is refused too. One
@@ -471,7 +470,7 @@ function answersForPerson(invocations: readonly ProgramRun[]): boolean {
 	return invocations.some(({ rest, head }) => {
 		const words = rest.split(ANSWER_WORDS).filter(Boolean);
 		const first = words[1];
-		if (first === undefined ? head : (head && first.startsWith("-") && !NOT_A_LAUNCH.has(first)) || LAUNCH_FLAG.test(first)) return true;
+		if ((head && cliRoute(words.slice(1)) === "launch") || (first !== undefined && LAUNCH_FLAG.test(first))) return true;
 		if (words.includes("status") && words.some((w) => /^--url\b/.test(w))) return true;
 		let after: ReadonlySet<string> = new Set(); // the verbs an `inbox` or `recipe` read so far opens
 		for (let i = 0; i < words.length; i++) {
