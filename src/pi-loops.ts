@@ -42,7 +42,7 @@ import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, lau
 import { copyText, isRemoteTty } from "./browser-open.ts";
 import { execFile } from "node:child_process";
 import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
-import { applyJobEdit } from "./job-edit.ts";
+import { applyJobEdit, editLines } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines } from "./job-lines.ts";
 import { plural } from "./plural.ts";
@@ -1603,27 +1603,8 @@ export default function piLoops(pi: ExtensionAPI) {
 						const setRow = scheduleAudit(job, updated, { sourceLabel: "slash" });
 						if (setRow) stores.rules.appendAudit({ ...setRow, traceId: newTraceId() });
 						for (const line of applied.changed) log.info(`cron ${updated.id}: ${line}`);
-						// A typo in a cron expression is invisible until it fails to fire, so the next run is
-						// part of the confirmation.
-						const nextRun =
-							applied.nextRun.kind === "disabled"
-								? `— (disabled; /cron enable ${updated.name ?? updated.id})`
-								: applied.nextRun.kind === "due"
-									? "due now (the next tick will fire it)"
-									: applied.nextRun.kind === "at"
-										? formatLocal(applied.nextRun.at)
-										: "—";
-						show(ctx, `updated cron job ${updated.id}${updated.name ? ` "${updated.name}"` : ""}`, [
-							`  action: ${previewRedacted(updated.prompt, 120)}`,
-							`  schedule: ${formatSchedule(updated.schedule)}`,
-							`  next run: ${nextRun}`,
-							`  model: ${updated.model ?? "(the running session's current model)"}`,
-							`  thinking: ${updated.thinking ?? "(the running session's current level)"}`,
-							`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : "default"}`,
-							`  tools: ${updated.tools?.length ? updated.tools.join(", ") : updated.stateful ? "(this chat's built-in tools)" : "(none: its turns run uncapped, as your own do)"}`,
-							...(woke === undefined ? [] : [`  wake: ${woke ? "removed what the loop set; it runs on its schedule" : "(the loop had set none)"}`]),
-							...(change.gate === undefined ? [] : [`  gate: ${updated.gate ? `\`${gateShown(updated.gate.command)}\` runs first; no model call while it prints what the last run saw` : "(none: every due slot runs)"}`]),
-						]);
+						const said = editLines(updated, applied.nextRun, { woke, gate: change.gate !== undefined });
+						show(ctx, said.title, said.lines);
 						return;
 					}
 					case "state": {

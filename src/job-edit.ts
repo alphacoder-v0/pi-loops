@@ -11,7 +11,8 @@
  * lock, so a tick that started a run between the read and the write has already set `running` —
  * assigning a whole job built from a stale copy would erase it.
  */
-import { computeDue, computeNext, formatSchedule, stamp, type DueInput, type Schedule } from "./schedule.ts";
+import { computeDue, computeNext, formatLocal, formatSchedule, stamp, type DueInput, type Schedule } from "./schedule.ts";
+import { previewRedacted } from "./redact.ts";
 import type { JobClock } from "./clock.ts";
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { LoopJob } from "./store.ts";
@@ -139,4 +140,35 @@ export function nextRunOf(job: LoopJob, clock: JobClock | undefined, now: number
 	if (computeDue(input, now) !== undefined) return { kind: "due" };
 	const at = computeNext(input, now);
 	return at === undefined ? { kind: "none" } : { kind: "at", at };
+}
+
+/**
+ * What `/cron set` says after an edit of `job`: its id and name, then what it does now. The next run
+ * is part of it, because a typo in a cron expression is invisible until it fails to fire. `woke` is
+ * what clearing the loop's wake found (undefined when the edit did not clear it); `gate` is whether
+ * the edit named the gate.
+ */
+export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean; gate: boolean }): { title: string; lines: string[] } {
+	const next =
+		nextRun.kind === "disabled"
+			? `— (disabled; /cron enable ${job.name ?? job.id})`
+			: nextRun.kind === "due"
+				? "due now (the next tick will fire it)"
+				: nextRun.kind === "at"
+					? formatLocal(nextRun.at)
+					: "—";
+	return {
+		title: `updated cron job ${job.id}${job.name ? ` "${job.name}"` : ""}`,
+		lines: [
+			`  action: ${previewRedacted(job.prompt, 120)}`,
+			`  schedule: ${formatSchedule(job.schedule)}`,
+			`  next run: ${next}`,
+			`  model: ${job.model ?? "(the running session's current model)"}`,
+			`  thinking: ${job.thinking ?? "(the running session's current level)"}`,
+			`  timeout: ${job.timeoutMs ? `${Math.round(job.timeoutMs / 1000)}s` : "default"}`,
+			`  tools: ${job.tools?.length ? job.tools.join(", ") : job.stateful ? "(this chat's built-in tools)" : "(none: its turns run uncapped, as your own do)"}`,
+			...(said.woke === undefined ? [] : [`  wake: ${said.woke ? "removed what the loop set; it runs on its schedule" : "(the loop had set none)"}`]),
+			...(!said.gate ? [] : [`  gate: ${job.gate ? `\`${gateShown(job.gate.command)}\` runs first; no model call while it prints what the last run saw` : "(none: every due slot runs)"}`]),
+		],
+	};
 }

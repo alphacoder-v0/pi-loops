@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyJobEdit, nextRunOf } from "../src/job-edit.ts";
+import { applyJobEdit, editLines, nextRunOf } from "../src/job-edit.ts";
 import { checkJobName } from "../src/tools.ts";
 import { parseSchedule } from "../src/schedule.ts";
 import { parseSetArgs } from "../src/args.ts";
@@ -129,4 +129,15 @@ test("/cron set <loop> --gate '<command>' sets the loop's gate in a patch, --gat
 	assert.throws(() => edit(job(), { gate: "  " }, ctx()), /a gate needs a command/);
 	assert.throws(() => edit(job(), { gate: "sudo ls" }, ctx()), /the gate would be refused when it runs: sudo invocation/);
 	assert.throws(() => edit(job(), { gate: "ls\nrm x" }, ctx()), /a gate is one line/);
+});
+
+test("[edit-lines] /cron set confirms what the job does now, its next run in words, and the wake and gate only when the edit named them", () => {
+	const job = { id: "cron-a", name: "prs", schedule: parseSchedule("every 10m"), stateful: true, prompt: "look at the PRs", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" } as never;
+	const said = editLines(job, { kind: "due" }, { gate: false });
+	assert.equal(said.title, 'updated cron job cron-a "prs"');
+	assert.deepEqual(said.lines, ["  action: look at the PRs", "  schedule: every 10m", "  next run: due now (the next tick will fire it)", "  model: (the running session's current model)", "  thinking: (the running session's current level)", "  timeout: default", "  tools: (this chat's built-in tools)"]);
+	assert.equal(editLines(job, { kind: "disabled" }, { gate: false }).lines[2], "  next run: — (disabled; /cron enable prs)");
+	assert.equal(editLines(job, { kind: "none" }, { gate: false }).lines[2], "  next run: —");
+	assert.deepEqual(editLines(job, { kind: "none" }, { woke: true, gate: true }).lines.slice(-2), ["  wake: removed what the loop set; it runs on its schedule", "  gate: (none: every due slot runs)"]);
+	assert.equal(editLines({ ...(job as object), gate: { kind: "command", command: "gh pr list" } } as never, { kind: "none" }, { woke: false, gate: true }).lines.at(-1), "  gate: `gh pr list` runs first; no model call while it prints what the last run saw");
 });
