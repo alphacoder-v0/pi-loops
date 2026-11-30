@@ -208,7 +208,7 @@ export function resourceStamp(cwd: string, agentDir: string): string {
 
 /** A loaded set no run uses any more: its extensions get their `session_shutdown`, logged if that fails. */
 function releaseEntry(entry: LoadedEntry, cwd: string, deps: Pick<InProcessRunnerDeps, "log">): void {
-	entry.release().catch((err: any) => deps.log?.(`outdated resources in ${cwd}: ${err?.message ?? err}`));
+	entry.release().catch((err: any) => deps.log?.(`resources released in ${cwd}: ${err?.message ?? err}`));
 }
 
 /**
@@ -260,9 +260,11 @@ export async function loadedSubSessionResources(req: Pick<SubagentRequest, "cwd"
 		}
 	}
 	loadedKeyFor.set(slot, key);
+	if (held && !loadedResources.has(key)) await releaseLoadedResources({ keep: HELD_RESOURCES_MAX - 1 });
+	// Read after that await: another load of this key may have begun meanwhile, and it is shared, so no
+	// set is left out of the map, never to get its session_shutdown.
 	let entry = loadedResources.get(key);
 	if (!entry) {
-		if (held) await releaseLoadedResources({ keep: HELD_RESOURCES_MAX - 1 });
 		const loading = (async () => {
 			const resources = subSessionResources(req, { ...deps, isTrusted: () => trusted });
 			await resources.loader.reload();
@@ -349,9 +351,9 @@ async function shutdownResources(resources: SubSessionResources | undefined, cwd
 		if (created === "timeout") return;
 		session = created.session as unknown as typeof session;
 		const sent = await Promise.race([session!.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }), deadline]);
-		if (sent === "timeout") deps.log?.(`held-turn extensions in ${cwd} did not finish session_shutdown within ${HELD_SHUTDOWN_MS / 1000}s`);
+		if (sent === "timeout") deps.log?.(`extensions loaded in ${cwd} did not finish session_shutdown within ${HELD_SHUTDOWN_MS / 1000}s`);
 	} catch (err: any) {
-		deps.log?.(`held-turn extensions in ${cwd}: shutdown failed: ${err?.message ?? err}`);
+		deps.log?.(`extensions loaded in ${cwd}: shutdown failed: ${err?.message ?? err}`);
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (session) disposeSubSession(session, deps.log);

@@ -262,6 +262,37 @@ test("pi-loops stopping shuts a loop's set as it does a conversation's, and only
 	await releaseLoadedResources({ idleMs: 0, keep: 0 });
 });
 
+test("a held turn takes the trust its request carries and says nothing to the conversation; a loop's run says what did not load", async () => {
+	await releaseLoadedResources({ idleMs: 0, keep: 0 }); // what earlier tests left cached
+	const broken = path.join(tmp("pi-loops-ext-"), "broken.ts");
+	fs.writeFileSync(broken, "export default function (pi: any) { throw new Error('does not load'); }\n");
+	const notices: string[] = [];
+	const deps = { agentDir: tmp("pi-loops-agent-"), parentFlags: { ...flags, extensionPaths: [broken] }, isTrusted: () => false, ownDir: tmp("pi-loops-own-"), notice: (m: string) => notices.push(m) };
+	// A project with a file that needs trust: the untrusted notice is for a loop's run there.
+	const cwd = tmp("pi-loops-proj-");
+	fs.mkdirSync(path.join(cwd, ".pi"));
+	fs.writeFileSync(path.join(cwd, ".pi", "hooks.toml"), "");
+	const held = await loadedSubSessionResources({ cwd, sessionFile: "/conversations/t.jsonl", trusted: true }, deps);
+	held.done();
+	assert.equal(held.resources.settingsManager.isProjectTrusted(), true, "the owner's trust reaches the conversation's own loader");
+	const other = tmp("pi-loops-proj-");
+	fs.mkdirSync(path.join(other, ".pi"));
+	fs.writeFileSync(path.join(other, ".pi", "hooks.toml"), "");
+	(await loadedSubSessionResources({ cwd: other, sessionFile: "/conversations/u.jsonl" }, deps)).done();
+	assert.deepEqual(notices, [], "a held turn tells nobody about a loop's extension or trust, trusted or not");
+	const loop = await loadedSubSessionResources({ cwd }, deps);
+	loop.done();
+	assert.equal(loop.resources.settingsManager.isProjectTrusted(), false, "a loop's run has only saved trust");
+	assert.equal(notices.some((m) => /is not trusted/.test(m)), true, "a loop's run says the project is not trusted");
+	assert.equal(notices.some((m) => /a loop's extension .* did not load/.test(m)), true, "and which extension did not load");
+	// Two turns of one conversation that load at once share one set: none is left out of the cache.
+	const [a, b] = await Promise.all([1, 2].map(() => loadedSubSessionResources({ cwd, sessionFile: "/conversations/both.jsonl" }, deps)));
+	a.done();
+	b.done();
+	assert.equal(a.resources.loader, b.resources.loader, "one set for both");
+	assert.equal(await releaseLoadedResources({ idleMs: 0, keep: 0 }), 4, "the stop finds every set: the three conversations' and the loop's");
+});
+
 test("a held turn reports only its own reply and cost, measured from where the conversation stood", () => {
 	const before = { tokens: { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 }, cost: 7, assistantMessages: 1 };
 	const after = { tokens: { input: 1100, output: 1020, cacheRead: 5, cacheWrite: 0 }, cost: 7.05, assistantMessages: 2 };
