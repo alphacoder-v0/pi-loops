@@ -17,6 +17,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, NeedsYouCounts, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
 import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint } from "./engine.ts";
+import { readHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { DELIVERY_JOB_ID, holderAlive, holderDelivers, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
@@ -24,9 +25,9 @@ import { ACTIVITY_WINDOW_MS, activityFrom, attentionFrom, machineWide } from "./
 import { formatSchedule, nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
 import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
 import { failingJobs } from "./job-health.ts";
-import { type JobHistory, type ListedJob, listedJob, runHistory } from "./job-status.ts";
+import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
 import type { ClockFile } from "./clock.ts";
-import { clockStore } from "./stores.ts";
+import { clockStore, historyOf } from "./stores.ts";
 import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
@@ -66,7 +67,7 @@ import { realpathish, sameProject } from "./paths.ts";
 import { RequestStore, type Row } from "./requests.ts";
 import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
-import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS, newTraceId, TriggerStore } from "./triggers.ts";
+import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS, type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
 import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
 import { loadConfig } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
@@ -305,14 +306,6 @@ export function addedMessage(file: string, from: number, to: number): boolean {
 		}
 	} catch {
 		return false; // gone: nothing to read again
-	}
-}
-
-export function readJson(file: string, fallback: any) {
-	try {
-		return JSON.parse(fs.readFileSync(file, "utf8"));
-	} catch {
-		return fallback;
 	}
 }
 
@@ -795,8 +788,8 @@ const SAFE_SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
  * repeated: this is a line of news printed once on the way out.
  */
 export function liveHostPid(dir: string) {
-	const rec = readJson(path.join(dir, "host-service.json"), undefined);
-	if (!rec || rec.v !== 1 || !pidAlive(rec.pid)) return undefined;
+	const rec = readHostService(dir);
+	if (!rec || !pidAlive(rec.pid)) return undefined;
 	return rec.pid;
 }
 
@@ -1215,13 +1208,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// pi's own word first: before the first message there is no session file to read a header from,
 		// and the window's own plain job was marked as another session's.
 		const currentSession = sessionId || (child.sessionFile ? readSessionHead(child.sessionFile)?.id : undefined);
-		const jobsFile = readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] });
 		/**
 		 * This project's jobs, and the count of everything in other projects goes with it, because a
 		 * list that silently drops things is worse than a longer list.
 		 */
 		const inThisProject = (j: any) => sameProject(j.cwd, cwd);
-		const allJobs = listedRaw(Array.isArray(jobsFile.jobs) ? jobsFile.jobs : []);
+		const allJobs = listed(loopsHere());
 		const now = Date.now();
 		const hostPid = liveHostPid(LOOPS_DIR);
 		const hostUp = hostPid !== undefined;
@@ -1295,7 +1287,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			// one runs nowhere, and the card already says it is off.
 			asleep: j.enabled ? asleepNote(owned(j), view) : undefined,
 		}));
-		const allRules = readJson(path.join(LOOPS_DIR, "triggers.json"), { rules: [] }).rules ?? [];
+		const allRules = rulesHere();
 		const rules = allRules
 			.filter(inThisProject)
 			.map((r: any) => cleanRow({ id: r.id, condition: maskSecrets(r.condition), action: maskSecrets(r.action), enabled: !!r.enabled, proposed: !!r.proposed, fireOnce: !!r.fireOnce, firedAt: r.firedAt, ...ruleWait(r) } as Record<string, unknown>));
@@ -1330,25 +1322,37 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	const audit = new TriggerStore(LOOPS_DIR);
 	const jobStore = new JobStore(LOOPS_DIR);
 	const clock = clockStore(LOOPS_DIR);
-	let histories: { stamp: string; byJob: ReadonlyMap<string, JobHistory> } | undefined;
-	/** The entries of jobs.json as the lists show them: a loop's run, failures and last error come from its rows and run log (src/job-status.ts `listedJob`). */
-	const listedRaw = (raw: any[]): ListedJob[] => {
+	const history = historyOf(jobStore);
+	/**
+	 * Read for a list, the way /cron and /triggers read them: a file that cannot be read lists as no
+	 * entries and says why in the log, once for each reason, since the page asks again on every poll.
+	 */
+	const said = new Map<string, string>();
+	const readFor = <T>(kind: string, load: () => T[]): T[] => {
+		try {
+			const read = load();
+			said.delete(kind);
+			return read;
+		} catch (err: any) {
+			const why = String(err?.message ?? err);
+			if (said.get(kind) !== why) opts.log(`pi-loops web: ${kind}: ${why}`);
+			said.set(kind, why);
+			return [];
+		}
+	};
+	const loopsHere = (): LoopJob[] => readFor("jobs", () => jobStore.load());
+	const rulesHere = (): DynamicTriggerRule[] => readFor("rules", () => audit.load());
+	/** The jobs as the lists show them: a loop's run, failures and last error come from its rows and run log (src/job-status.ts `listedJob`). */
+	const listed = (jobs: readonly LoopJob[]): ListedJob[] => {
 		let byJob: ReadonlyMap<string, JobHistory> = new Map();
-		if (raw.some((j) => typeof j?.id === "string")) {
-			try {
-				let stamp = "-";
-				try { const s = fs.statSync(jobStore.runsFile); stamp = `${s.size}:${s.mtimeMs}`; }
-				catch { /* no run log yet */ }
-				if (histories?.stamp !== stamp) histories = { stamp, byJob: runHistory(jobStore.allRuns()) };
-				byJob = histories.byJob;
-			} catch (err: any) {
-				opts.log(`pi-loops web: loop state: ${err?.message ?? err}`);
-			}
+		if (jobs.length) {
+			try { byJob = history(); }
+			catch (err: any) { opts.log(`pi-loops web: loop state: ${err?.message ?? err}`); }
 		}
 		let cursors: ClockFile["jobs"] = {};
 		try { cursors = clock.read().jobs; }
 		catch (err: any) { opts.log(`pi-loops web: clock: ${err?.message ?? err}`); }
-		return raw.map((j) => {
+		return jobs.map((j) => {
 			try {
 				let rows: Row[] = [];
 				try { const lane = j?.stateful && typeof j.id === "string" ? loopLane(j.id) : undefined; if (lane) rows = requests.list(lane); }
@@ -1379,7 +1383,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	/** Whether `cwd` is one of the projects `GET /conversations` lists. */
 	function knownProject(cwd: string): boolean {
-		const jobs = readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs;
+		const jobs = loopsHere();
 		return index.projects({ projectCwds: () => projectCwds(leases.list(), jobs, (h) => holderAlive(h)) }).some((p) => p.cwd === cwd);
 	}
 
@@ -1393,7 +1397,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return alive.get(key) as boolean;
 		};
 		const waiting = new Set<string>(requests.sessions());
-		const jobs = readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs;
+		const jobs = loopsHere();
 		const readers: RowReaders = {
 			lease: (id) => byId.get(id),
 			alive: aliveOnce,
@@ -1466,7 +1470,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			audit.appendAudit({ cwd: row.payload?.cwd ?? "", type: "request", traceId: row.id, state: "failed", sourceLabel: row.source, eventLabel: sessionId, details: { session_id: sessionId, error, returned: "to the composer" } });
 			child.broadcast({ type: "send_failed", id: row.id, text: row.payload?.text ?? "", images, error });
 		}
-		const jobNames = new Map<string, string>((readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs ?? []).map((j: any) => [j?.id, j?.name]).filter(([id, name]: any) => typeof id === "string" && typeof name === "string"));
+		const jobNames = new Map<string, string>(loopsHere().flatMap((j) => (typeof j.id === "string" && typeof j.name === "string" ? [[j.id, j.name] as [string, string]] : [])));
 		return rows
 			.filter((row) => !failed.includes(row))
 			.map((row) => ({
@@ -1847,8 +1851,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	const jobNames = () => {
-		const jobs = readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs;
-		return new Map<string, { id: string; name?: string }>((Array.isArray(jobs) ? jobs : []).flatMap((j: any) => (typeof j?.id === "string" ? [[j.id, typeof j.name === "string" ? { id: j.id, name: j.name } : { id: j.id }]] : [])));
+		return new Map<string, { id: string; name?: string }>(loopsHere().flatMap((j) => (typeof j?.id === "string" ? [[j.id, typeof j.name === "string" ? { id: j.id, name: j.name } : { id: j.id }]] : [])));
 	};
 
 	/**
@@ -1860,12 +1863,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (cwdAsked && !knownProject(cwdAsked)) return { status: 404, body: { error: "no such project" } };
 		const here = sessionAsked ? idFrom(sessionAsked) : undefined;
 		const cwd = cwdAsked || (here ? (leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined) || undefined;
-		const jobList = listedRaw(objectsIn(readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs));
+		const jobList = listed(loopsHere());
 		const findings = inbox.list();
 		const attentionNow = (inCwd: string | undefined) => attentionFrom({ findings, jobs: jobList, cwd: inCwd, inProject: sameProject, budget: opts.budget?.(), day: stamp().slice(0, 10) });
 		// A conversation asked about that is in no project known: no project's items or counts, not the whole machine's.
 		if (sessionAsked && !cwd) return { status: 200, body: { cwd: null, items: [], more: 0, failed: 0, attention: machineWide(attentionNow(undefined)) } };
-		const ruleList = objectsIn(readJson(path.join(LOOPS_DIR, "triggers.json"), { rules: [] }).rules);
+		const ruleList = rulesHere();
 		const activity = activityFrom({
 			runs: tailRecords(path.join(LOOPS_DIR, "runs.jsonl")),
 			audit: tailRecords(path.join(LOOPS_DIR, "triggers-audit.jsonl")),
@@ -1905,7 +1908,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		};
 		const scoped = (entries: InboxEntry[]) => (cwd ? inProject(entries, cwd, sameAsked) : entries);
 		const jobs = jobNames();
-		const rules = new Map(objectsIn(readJson(path.join(LOOPS_DIR, "triggers.json"), { rules: [] }).rules).map((r) => [String(r.id), r.condition]));
+		const rules = new Map(rulesHere().map((r) => [String(r.id), r.condition]));
 		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined) };
 		const cards = cardsOf(scoped(fresh), ctx);
 		const transcripts = new Map(fresh.map((e) => [e.id, e.transcript]));
@@ -1938,7 +1941,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			opts.log(`pi-loops web: away summary: ${err?.message ?? err}`);
 		}
 		// The loops of this project that count as failing: listed with the decisions, under Needs you.
-		const failing = failingJobs(listedRaw(objectsIn(readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs)).filter((j) => !cwd || sameAsked(String(j.cwd ?? ""), cwd))).map((j) => ({ id: j.id, label: loopLabel({ id: j.id, name: typeof j.name === "string" ? j.name : undefined }), streak: j.status.streak }));
+		const failing = failingJobs(listed(loopsHere()).filter((j) => !cwd || sameAsked(String(j.cwd ?? ""), cwd))).map((j) => ({ id: j.id, label: loopLabel({ id: j.id, name: typeof j.name === "string" ? j.name : undefined }), streak: j.status.streak }));
 		const offer = cwd && here ? startersFor(cwd, leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined;
 		return { status: 200, body: { cwd: cwd ?? null, cards: shown, more: cards.length - shown.length, handled, elsewhere: fresh.length - scoped(fresh).length, chips: DISMISS_CHIPS, away, failing, ...(offer ? { starters: offer } : {}) } };
 	}
@@ -1952,8 +1955,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 */
 	function startersFor(cwd: string, conversationCwd: string | undefined): Starter[] | undefined {
 		if (!conversationCwd || !sameProject(cwd, conversationCwd)) return undefined;
-		const inHere = (list: unknown) => objectsIn(list).some((x) => typeof x.cwd === "string" && sameProject(x.cwd, cwd));
-		if (inHere(readJson(path.join(LOOPS_DIR, "jobs.json"), { jobs: [] }).jobs) || inHere(readJson(path.join(LOOPS_DIR, "triggers.json"), { rules: [] }).rules)) return undefined;
+		const inHere = (list: readonly { cwd?: unknown }[]) => list.some((x) => typeof x.cwd === "string" && sameProject(x.cwd, cwd));
+		if (inHere(loopsHere()) || inHere(rulesHere())) return undefined;
 		if (!starterList) {
 			try {
 				starterList = starters(listRecipes());
@@ -2077,12 +2080,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (!job || typeof job.cwd !== "string" || !job.cwd || !knownProject(job.cwd)) return { status: 404, body: { error: "no such loop" } };
 		const now = Date.now();
 		// As the page listed it: no suggestion for a loop whose run is going (its claim, `listedJob`).
-		const suggestion = suggestTune(listedRaw([job])[0], signalOf(job.id, now), now);
+		const suggestion = suggestTune(listed([job])[0], signalOf(job.id, now), now);
 		const changed ={ status: 409, body: { error: "the suggestion changed" } };
 		if (!suggestion || suggestion.key !== key) return changed;
 		// Re-checked under the lock: the loop as the key was computed for it, and not kept meanwhile
 		// (Keep in one tab and Apply in another: only the first lands).
-		const sameSchedule = (j: LoopJob) => j.enabled && !listedRaw([j])[0].status.run && j.tuneKept !== key && formatSchedule(j.schedule) === formatSchedule(job.schedule);
+		const sameSchedule = (j: LoopJob) => j.enabled && !listed([j])[0].status.run && j.tuneKept !== key && formatSchedule(j.schedule) === formatSchedule(job.schedule);
 		if (choice === "keep") {
 			let kept = false;
 			await jobStore.update(job.id, (j) => {
@@ -3101,44 +3104,15 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		}),
 	);
 
-	/** The last 64 KB of a file in the loops directory, newest line first; [] when there is none. */
-	function tailLines(name: string) {
-		try {
-			const fd = fs.openSync(path.join(LOOPS_DIR, name), "r");
-			try {
-				const size = fs.fstatSync(fd).size;
-				const len = Math.min(size, 64 * 1024);
-				const buf = Buffer.alloc(len);
-				fs.readSync(fd, buf, 0, len, size - len);
-				return buf.toString("utf8").split("\n").reverse();
-			} finally {
-				fs.closeSync(fd);
-			}
-		} catch {
-			return []; // no such file yet
-		}
-	}
-
 	/**
 	 * This project's latest rule check, from the tail of `triggers-audit.jsonl`. Checks run in the
 	 * background, so their results no longer reach this session, where the "last check" line came from.
 	 */
 	function lastCheckIn(cwd: string) {
-		for (const line of tailLines("triggers-audit.jsonl")) {
-			let r;
-			try {
-				r = JSON.parse(line);
-			} catch {
-				continue; // the first line of the tail is usually cut
-			}
-			if (r && r.type === "trigger_result" && r.sourceLabel === "local:dynamic" && r.state !== "running" && typeof r.cwd === "string" && sameProject(r.cwd, cwd)) return { state: String(r.state), at: r.ts ?? r.at };
+		for (const r of tailRecords(path.join(LOOPS_DIR, "triggers-audit.jsonl"), 64 * 1024).reverse()) {
+			if (r.type === "trigger_result" && r.sourceLabel === "local:dynamic" && r.state !== "running" && typeof r.cwd === "string" && sameProject(r.cwd, cwd)) return { state: String(r.state), at: r.ts ?? r.at };
 		}
 		return undefined;
-	}
-
-	/** The objects of a JSON array read from a file another process writes; anything else is no entry. */
-	function objectsIn(list: unknown): any[] {
-		return Array.isArray(list) ? list.filter((x) => x && typeof x === "object" && typeof x.id === "string") : [];
 	}
 
 	/**

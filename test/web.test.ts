@@ -1426,6 +1426,42 @@ test("a signed-in browser reloading a stale pairing code does not spend a guess"
 	}
 });
 
+test("a jobs.json the store cannot read lists no jobs on the page and says why in the log, once", { timeout: 30_000 }, async () => {
+	// The page reads jobs and rules the way /cron and /triggers do, through their stores. A damaged
+	// file lists nothing rather than half a file, and the page polls, so the reason is logged once.
+	const dir = tmp("pi-loops-web-");
+	const loops = path.join(dir, "loops");
+	fs.mkdirSync(loops, { recursive: true });
+	fs.writeFileSync(path.join(loops, "jobs.json"), "");
+	const project = tmp("pi-loops-proj-");
+	const answering = [
+		"#!/usr/bin/env node",
+		'let buf = "";',
+		'process.stdin.on("data", (d) => {',
+		"  buf += d; let i;",
+		'  while ((i = buf.indexOf("\\n")) !== -1) {',
+		"    const line = buf.slice(0, i); buf = buf.slice(i + 1);",
+		"    let m; try { m = JSON.parse(line); } catch { continue; }",
+		`    const data = m.type === "get_state" ? { cwd: ${JSON.stringify(project)} } : { messages: [] };`,
+		'    process.stdout.write(JSON.stringify({ type: "response", id: m.id, success: true, data }) + "\\n");',
+		"  }",
+		"});",
+		"setInterval(() => {}, 1e9);",
+		"",
+	].join("\n");
+	const web = await startWeb(dir, answering);
+	try {
+		for (let i = 0; i < 3; i++) {
+			const state = (await (await fetch(`${web.url}state?token=${web.token}`)).json()) as any;
+			assert.deepEqual(state.automation.jobs, [], "no jobs are listed");
+		}
+		const said = web.logs.filter((l) => /^pi-loops web: jobs: /.test(l));
+		assert.equal(said.length, 1, `the reason once, not once per poll: ${JSON.stringify(said)}`);
+	} finally {
+		await web.stop();
+	}
+});
+
 test("a credential in pi's dying words does not reach the page", { timeout: 30_000 }, async () => {
 	// A provider that refuses to authenticate is one of the commonest reasons pi exits at all, and
 	// what it prints on the way out is the key it was refused with. That tail is broadcast to every

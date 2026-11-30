@@ -31,6 +31,22 @@ export function clockStore(dir: string): ClockStore {
 	return new ClockStore({ file: path.join(dir, "clock.json"), lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
 }
 
+/** The run history of each job, read again only when the run log changed (its size and mtime). */
+export function historyOf(jobs: JobStore): () => ReadonlyMap<string, JobHistory> {
+	let stamp = "";
+	let histories: ReadonlyMap<string, JobHistory> = new Map();
+	return () => {
+		let current = "missing";
+		try { const stat = fs.statSync(jobs.runsFile); current = `${stat.size}:${stat.mtimeMs}`; }
+		catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+		if (current !== stamp) {
+			histories = runHistory(jobs.allRuns());
+			stamp = current;
+		}
+		return histories;
+	};
+}
+
 export function openStores(dir: string, log: (line: string) => void = () => {}): Stores {
 	const { removed, held } = convertStores(dir, log);
 	if (removed.length) log(`removed ${removed.join(", ")}: files of an older version that nothing reads now`);
@@ -45,23 +61,13 @@ export function openStores(dir: string, log: (line: string) => void = () => {}):
 	const requests = new RequestStore(dir);
 	const rules = new TriggerStore(dir);
 	const clock = clockStore(dir);
-	let historyStamp = "";
-	let histories: ReadonlyMap<string, JobHistory> = new Map();
+	const history = historyOf(jobs);
 	return {
 		dir, jobs, clock, inbox, requests, rules,
 		book() {
 			return { jobs: jobs.load(), clock: clock.read() };
 		},
-		history() {
-			let current = "missing";
-			try { const stat = fs.statSync(jobs.runsFile); current = `${stat.size}:${stat.mtimeMs}`; }
-			catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-			if (current !== historyStamp) {
-				histories = runHistory(jobs.allRuns());
-				historyStamp = current;
-			}
-			return histories;
-		},
+		history,
 	};
 }
 
