@@ -16,7 +16,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ModelRuntime, SettingsManager, VERSION as PI_VERSION, getAgentDir, readStoredCredential, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
-import { loadConfig, pageBindPort, pageLocalUrl, pageOnLoopback, defaultLoopsDir, homeLoopsDir } from "./config.ts";
+import { loadConfig, pageLocalUrl, pageOnLoopback, defaultLoopsDir, pagePortOf } from "./config.ts";
 import { stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
 import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
@@ -74,8 +74,12 @@ const dir = defaultLoopsDir(agentDir);
 const PACKAGE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 fs.mkdirSync(dir, { recursive: true });
 const logFile = path.join(dir, HOST_LOG);
+// Run by `pi-loops start --foreground` (a service manager the person set up), or spawned by a pi window.
+const managed: HostServiceRecord["managed"] = process.env.PI_LOOPS_HOST_MANAGED === "foreground" ? "foreground" : "spawned";
+// Who started this process, as the one that spawned it wrote it.
+const startedBy = process.env.PI_LOOPS_STARTED_BY;
 // Run with `pi-loops start --foreground`, a line also goes to the terminal, or the service manager's journal.
-const logToStdout = process.env.PI_LOOPS_HOST_MANAGED === "foreground";
+const logToStdout = managed === "foreground";
 const log = (msg: string) => {
 	const line = `${stamp()} ${logText(msg)}\n`;
 	if (logToStdout) process.stdout.write(line);
@@ -180,7 +184,7 @@ const inProcessRunner = createInProcessRunner({
 	log: (msg) => log(`sub-agent: ${msg}`),
 	notice: (text, cwd) => host.notice(text, cwd),
 });
-const runner: SubagentRunner = async (req) => explainAuthFailure(await inProcessRunner(req), { managed, startedBy: process.env.PI_LOOPS_STARTED_BY });
+const runner: SubagentRunner = async (req) => explainAuthFailure(await inProcessRunner(req), { managed, startedBy });
 /**
  * The browser page's pis, one per open conversation. Built before the claim: what it does at once is
  * stop the children of a pi-loops that is gone, which a second process losing the claim may do too.
@@ -411,8 +415,6 @@ process.on("uncaughtException", (err) => {
 });
 process.on("unhandledRejection", (err: any) => log(`unhandled rejection: ${redact(String(err?.stack ?? err))}`));
 
-// Run by `pi-loops start --foreground` (a service manager the person set up), or spawned by a pi window.
-const managed: HostServiceRecord["managed"] = process.env.PI_LOOPS_HOST_MANAGED === "foreground" ? "foreground" : "spawned";
 // After the crash budget paused it, a service manager would restart it at once after each failure:
 // it waits the pause out instead, as a window does, and goes on early when /pi-loops start ends it.
 // A stop while it waits is a clean stop (the signal handlers above).
@@ -648,7 +650,7 @@ function startSuccessor(version: string, now: number): void {
 	const logFrom = logSize();
 	let pid: number;
 	try {
-		pid = spawnHost({ dir, packageDir: PACKAGE_DIR, piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy: process.env.PI_LOOPS_STARTED_BY, succeeds: process.pid, onExit: (code, signal) => successorEnded(code, signal) });
+		pid = spawnHost({ dir, packageDir: PACKAGE_DIR, piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy, succeeds: process.pid, onExit: (code, signal) => successorEnded(code, signal) });
 	} catch (err: any) {
 		handoverDidNotStart(version, previewRedacted(String(err?.message ?? err), 200), now);
 		return;
@@ -735,7 +737,7 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 		pid: process.pid,
 		host: os.hostname(),
 		startedAt,
-		startedBy: process.env.PI_LOOPS_STARTED_BY || undefined,
+		startedBy: startedBy || undefined,
 		model: session.model,
 		version: PI_LOOPS_VERSION,
 		handover: handoverStatus(handoverAction, PI_LOOPS_VERSION),
@@ -838,7 +840,7 @@ const stopHost = {
 /** The browser page, on the port `pageBindPort` picks. A taken port costs the page, never the loops. */
 const pageBind = {
 	host: config.pageHost,
-	port: pageBindPort(config, { defaultDir: path.resolve(dir) === path.resolve(homeLoopsDir(agentDir)), env: process.env.PI_LOOPS_PAGE_PORT }),
+	port: pagePortOf(config, dir, agentDir),
 };
 const pageWhere = `${pageBind.host}:${pageBind.port}`;
 const pageLocal = pageOnLoopback(pageBind.host);

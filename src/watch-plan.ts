@@ -5,6 +5,7 @@
  * question from the record (`planOf`), and `answerProposal` is the one way an answer lands: P2 sets
  * it up, P3 removes it, each only while it is still proposed.
  */
+import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS } from "./config.ts";
 import { hashId } from "./id.ts";
 import { dangerousCommandReason } from "./danger.ts";
 import { gateShown } from "./gate.ts";
@@ -142,7 +143,7 @@ function checksFirst(command: string): [string, string] {
 function cardRows(card: WatchCard): [string, string][] {
 	const rows: [string, string][] = [];
 	if (card.kind === "rule") {
-		rows.push(["Waits for", card.when], ["Looks", looksWords(card.looksEverySecs ?? 600)]);
+		rows.push(["Waits for", card.when], ["Looks", looksWords(card.looksEverySecs ?? DEFAULT_TRIGGER_POLL_INTERVAL_SECS)]);
 		if (card.gate !== undefined) rows.push(checksFirst(card.gate));
 		rows.push(["Then", card.does]);
 	} else {

@@ -34,7 +34,7 @@ import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
 import { crashPaused, crashPauseText, ensureHost, liveHostService, noPageComing, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
-import { hostEnvOff, loadConfig, pageBindPort, defaultLoopsDir, homeLoopsDir, piAgentDir } from "./config.ts";
+import { hostEnvOff, loadConfig, defaultLoopsDir, piAgentDir, pagePortOf, expandHome } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
 import { JobStore } from "./store.ts";
@@ -1106,7 +1106,8 @@ export async function installLauncherWithConfirm(args: string[], confirm: (title
  * `~` on the way here, so it is expanded now or becomes a directory named `~`.
  */
 export function slashDir(args: string[]): string | undefined {
-	return launcherDirFlag(parseCliArgs(["install-launcher", ...args]).flags)?.replace(/^~(?=$|\/)/, os.homedir());
+	const dir = launcherDirFlag(parseCliArgs(["install-launcher", ...args]).flags);
+	return dir === undefined ? undefined : expandHome(dir);
 }
 
 /**
@@ -1629,7 +1630,7 @@ function socketOpen(socketPath: string): Promise<boolean> {
  */
 export function pageAddress(dir: string): string {
 	const config = loadConfig(dir);
-	const port = pageBindPort(config, { defaultDir: path.resolve(dir) === path.resolve(homeLoopsDir(piAgentDir())), env: process.env.PI_LOOPS_PAGE_PORT });
+	const port = pagePortOf(config, dir, piAgentDir());
 	return port ? `${config.pageHost}:${port}` : `${config.pageHost} (on a free port; pi-loops status names it)`;
 }
 

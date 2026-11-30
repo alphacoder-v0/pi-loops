@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { tmp } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { envFlag, loadConfig, pageBindPort } from "../src/config.ts";
+import * as os from "node:os";
+import { envFlag, expandHome, loadConfig, pageBindPort, pagePortOf } from "../src/config.ts";
 
 test("config.toml: every key, and what an invalid values diagnosed", () => {
 	const dir = tmp("pi-loops-cfg-");
@@ -152,4 +153,29 @@ test("[page-local-url] the address this machine reaches the page at, for every b
 	assert.equal(pageLocalUrl("::1", 4173), "http://[::1]:4173/", "where a ::1 bind listens, not 127.0.0.1");
 	assert.equal(pageLocalUrl("192.168.1.5", 4173), "http://192.168.1.5:4173/");
 	assert.deepEqual(["127.0.0.1", "::1", "localhost", "0.0.0.0"].map(pageOnLoopback), [true, true, true, false]);
+});
+
+test("[page-port-of] the port for a loops directory: the default directory by pi's agent directory, then PI_LOOPS_PAGE_PORT, as pi-loops binds and as pi-loops says", () => {
+	const agent = tmp("pi-loops-agent-");
+	const home = path.join(agent, "loops");
+	const other = tmp("pi-loops-other-");
+	const saved = process.env.PI_LOOPS_PAGE_PORT;
+	delete process.env.PI_LOOPS_PAGE_PORT;
+	try {
+		assert.equal(pagePortOf(loadConfig(home), home, agent), 4173);
+		assert.equal(pagePortOf(loadConfig(other), other, agent), 0);
+		assert.equal(pagePortOf(loadConfig(home), `${home}/`, agent), 4173, "the same directory however it is written");
+		process.env.PI_LOOPS_PAGE_PORT = "4300";
+		assert.equal(pagePortOf(loadConfig(other), other, agent), 4300);
+	} finally {
+		if (saved === undefined) delete process.env.PI_LOOPS_PAGE_PORT;
+		else process.env.PI_LOOPS_PAGE_PORT = saved;
+	}
+});
+
+test("[expand-home] a leading ~ alone or before / is the home directory; any other ~ is a name", () => {
+	assert.equal(expandHome("~"), os.homedir());
+	assert.equal(expandHome("~/bin"), path.join(os.homedir(), "bin"));
+	assert.equal(expandHome("~bob/bin"), "~bob/bin");
+	assert.equal(expandHome("/a/~/b"), "/a/~/b");
 });

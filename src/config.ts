@@ -69,7 +69,12 @@ export function defaultLoopsDir(agentDir?: string): string {
  */
 export function piAgentDir(): string {
 	const env = process.env.PI_CODING_AGENT_DIR;
-	return env ? env.replace(/^~(?=$|\/)/, os.homedir()) : path.join(os.homedir(), ".pi", "agent");
+	return env ? expandHome(env) : path.join(os.homedir(), ".pi", "agent");
+}
+
+/** A leading `~` (alone or before `/`) as the home directory: a path no shell expanded on its way here. */
+export function expandHome(p: string): string {
+	return p.replace(/^~(?=$|\/)/, os.homedir());
 }
 
 export const DEFAULT_TRIGGER_RUN_TIMEOUT_SECS = 15 * 60;
@@ -102,6 +107,11 @@ export function pageBindPort(config: Pick<LoopsConfig, "pagePort" | "pagePortSet
 	if (where.env && Number.isInteger(env) && env >= 0 && env <= 65535) return env;
 	if (config.pagePortSet) return config.pagePort;
 	return where.defaultDir ? config.pagePort : 0;
+}
+
+/** `pageBindPort` for the loops directory `dir`, with this process's `PI_LOOPS_PAGE_PORT`: what pi-loops binds and what `pi-loops` says it binds. */
+export function pagePortOf(config: Pick<LoopsConfig, "pagePort" | "pagePortSet">, dir: string, agentDir: string): number {
+	return pageBindPort(config, { defaultDir: path.resolve(dir) === path.resolve(homeLoopsDir(agentDir)), env: process.env.PI_LOOPS_PAGE_PORT });
 }
 
 /**
