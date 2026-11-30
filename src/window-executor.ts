@@ -364,7 +364,6 @@ export class WindowExecutor implements Executor {
 			unstarted: new Set([...this.slots.flatMap((slot) => (slot.whose === "turn" && slot.at === "unstarted" && !slot.left ? [slot.mark.id] : [])), ...this.resizing]),
 			gone: this.gone,
 			believed: (row) => this.producedRows.get(row.id) === requestFingerprint(row),
-			connected: () => true,
 			producerAlive: (row) => this.alive(row),
 			// A page's row this window was rung for is this window's as a local row is: the ring that
 			// makes it the person's also names the pi it was typed into.
