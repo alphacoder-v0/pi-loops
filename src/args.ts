@@ -253,3 +253,17 @@ export function parseInboxTarget(sub: "claim" | "dismiss" | "open", rest: string
 	}
 	return { target, reason: words.join(" "), machineWide };
 }
+
+/**
+ * What `/cron trace [job] [k] [checker]` names: the job (all words but the last when there are two
+ * or more), the k-th latest run (1 when only the job or nothing is given; NaN when the last word is no
+ * number, which the caller refuses), and whether the checker's run is wanted.
+ */
+export function parseTraceArgs(rest: string): { ref: string; k: number; checker: boolean } {
+	const parts = rest.split(/\s+/).filter(Boolean);
+	const checker = parts[parts.length - 1]?.toLowerCase() === "checker";
+	if (checker) parts.pop();
+	const k = parts.length > 1 ? Number(parts[parts.length - 1]) : 1;
+	const ref = parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] ?? "";
+	return { ref, k, checker };
+}

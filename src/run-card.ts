@@ -144,3 +144,11 @@ export function cronRunsLines(runs: readonly RunRecord[], job?: Pick<LoopJob, "i
 		].map(plainLine),
 	};
 }
+
+/** What `/cron trace … checker` says of a run's checker before its transcript: how it ended, what it kept and dropped, and why each was dropped. */
+export function checkerLines(checker: NonNullable<RunRecord["checker"]>): string[] {
+	return [
+		`checker ${checker.ok ? "ok" : `FAILED: ${checker.error}`} · kept ${checker.kept} · dropped ${checker.dropped.length} · unreviewed ${checker.unreviewed} · ${Math.round(checker.durationMs / 1000)}s${checker.cost ? ` $${checker.cost.toFixed(3)}` : ""}${checker.model ? ` · ${checker.model}` : ""}`,
+		...checker.dropped.map((drop) => `  dropped: ${drop.text} — ${drop.reason}`),
+	];
+}
