@@ -230,6 +230,11 @@ export function holderAlive(h: Pick<LeaseHolder, "pid" | "procStart" | "acquired
 	return writerAlive(h.pid, h.procStart, h.acquiredAt, probe);
 }
 
+/** Which process `h` is: pi-loops in the background (`host`), the page's own pi (`page`, a terminal lease the page wrote), or a terminal. */
+export function holderKind(h: LeaseHolder): "terminal" | "page" | "host" {
+	return h.kind === "host" ? "host" : h.page === true ? "page" : "terminal";
+}
+
 /** Whether `h` is an open window that runs its conversation's turns: a live terminal that delivers. */
 export function windowRuns(h: LeaseHolder | null | undefined, probe: ProcessProbe = systemProbe): h is LeaseHolder {
 	return !!h && h.kind === "terminal" && holderAlive(h, probe) && holderDelivers(h);
@@ -625,7 +630,7 @@ export class LeaseBinding {
 	holderKindOf(sessionId: string): LeaseHolder["kind"] | "page" | undefined {
 		const holder = this.store.read(sessionId)?.holder;
 		if (!holder || !holderAlive(holder, this.probe)) return undefined;
-		return holder.kind === "terminal" && holder.page === true ? "page" : holder.kind;
+		return holderKind(holder);
 	}
 
 	private take(): AcquireOutcome {

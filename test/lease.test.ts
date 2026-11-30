@@ -492,3 +492,11 @@ test("[held-is-a-turn] a lease taken while a row is held says so from the start"
 	assert.equal(page.bind("s").outcome, "acquired");
 	assert.equal(store.read("s")?.holder?.turnSince, "2026-01-01T00:00:01.000Z");
 });
+
+test("[holder-kind] which process holds a lease: the background, the page's pi, or a terminal", async () => {
+	const { holderKind } = await import("../src/lease.ts");
+	const h = { pid: 1, instance: "i", acquiredAt: "t", pushServers: [] };
+	assert.equal(holderKind({ ...h, kind: "host" } as never), "host");
+	assert.equal(holderKind({ ...h, kind: "terminal", page: true } as never), "page");
+	assert.equal(holderKind({ ...h, kind: "terminal" } as never), "terminal");
+});

@@ -20,7 +20,7 @@ import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerp
 import { liveHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { DELIVERY_JOB_ID, holderAlive, holderDelivers, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
+import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
 import { ACTIVITY_WINDOW_MS, activityFrom, attentionFrom, machineWide } from "./activity.ts";
 import { formatSchedule, nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
 import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
@@ -891,8 +891,9 @@ export function sessionRows(input: SessionRowsInput): SessionRow[] {
 		const holder = lease?.holder;
 		let view: SessionHolderView;
 		if (holder && input.alive(holder)) {
-			if (holder.kind === "terminal" && holder.page === true) view = { kind: "page", pid: holder.pid, since: holder.acquiredAt };
-			else if (holder.kind === "terminal") view = { kind: "terminal", pid: holder.pid, ...(holder.mode ? { mode: holder.mode } : {}), since: holder.acquiredAt, pushServers: holder.pushServers };
+			const kind = holderKind(holder);
+			if (kind === "page") view = { kind: "page", pid: holder.pid, since: holder.acquiredAt };
+			else if (kind === "terminal") view = { kind: "terminal", pid: holder.pid, ...(holder.mode ? { mode: holder.mode } : {}), since: holder.acquiredAt, pushServers: holder.pushServers };
 			// Named the way the page's waiting line names it: a job's id is 32 characters no person typed.
 			else view = { kind: "host", ...(holder.busy ? { busy: (holder.busy.jobId && input.jobName(holder.busy.jobId)) || holder.busy.runId.slice(0, 12) } : {}), since: holder.acquiredAt };
 		} else view = { kind: "nobody" };
@@ -3116,7 +3117,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			holderOf: (id) => holder(id)?.pid,
 			holderKind: (id) => {
 				const h = holder(id);
-				return !h ? undefined : h.kind === "host" ? "host" : h.page === true ? "page" : "terminal";
+				return h && holderKind(h);
 			},
 			hostRuns: (id) => {
 				const file = parseLane(id)?.kind === "conversation" ? leaseOf(id)?.sessionFile : undefined;

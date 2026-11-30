@@ -10,7 +10,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { holderDelivers, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
+import { holderDelivers, holderKind, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
 import { stamp } from "./schedule.ts";
 import { headerId, previewText, readSessionHead, type SessionHead } from "./session-head.ts";
 
@@ -145,7 +145,8 @@ function lruSet<K, V>(map: Map<K, V>, key: K, v: V, cap: number): void {
 export function holderOf(lease: Partial<Pick<SessionLease, "holder">> | undefined, alive: (h: LeaseHolder) => boolean, openInPage: boolean): { kind: HolderKind; pid?: number; delivers: boolean } {
 	const h = lease?.holder;
 	if (h && alive(h)) {
-		const kind: HolderKind = h.kind === "host" ? "background" : h.page === true ? "page" : "terminal";
+		const own = holderKind(h);
+		const kind: HolderKind = own === "host" ? "background" : own;
 		return { kind, pid: h.pid, delivers: holderDelivers(h) };
 	}
 	return openInPage ? { kind: "page", delivers: true } : { kind: "none", delivers: false };
