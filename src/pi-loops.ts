@@ -97,6 +97,7 @@ import { pidAlive } from "./lock.ts";
 import { shortSessionId } from "./session-head.ts";
 import { ruleLines as listRules, triggerStatusLines } from "./rule-lines.ts";
 import { ConversationIndex, projectLabel } from "./conversation-rows.ts";
+import { errorText } from "./error-text.ts";
 
 interface ViewData {
 	title: string;
@@ -2921,7 +2922,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						ctx.ui.notify(`unknown /recipe command: ${sub}. usage: /recipe ${RECIPE_USAGE}`, "warning");
 				}
 			} catch (e) {
-				ctx.ui.notify(`/recipe ${sub}: ${(e as Error).message}`, "error");
+				ctx.ui.notify(`/recipe ${sub}: ${errorText(e)}`, "error");
 			}
 		},
 	});
@@ -3532,7 +3533,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			try {
 				await recipeAdd(ctx, words, true);
 			} catch (e) {
-				ctx.ui.notify(`/recipe add: ${(e as Error).message}`, "error");
+				ctx.ui.notify(`/recipe add: ${errorText(e)}`, "error");
 			}
 		}
 		lastCtx = ctx;

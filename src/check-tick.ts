@@ -19,6 +19,7 @@ import type { RequestStore, UnclaimedRow } from "./requests.ts";
 import { stamp } from "./schedule.ts";
 import { DEFAULT_TICK_MS } from "./ticker.ts";
 import { type DynamicTriggerRule, type TriggerStore, newTraceId } from "./triggers.ts";
+import { errorText } from "./error-text.ts";
 
 /** The source of a periodic check's row, and of `/triggers run`'s. */
 export const CHECK_SOURCE = "check:local:dynamic";
@@ -84,7 +85,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 		try {
 			before = deps.clock.readGate(rule.id);
 		} catch (err) {
-			deps.log(`rule ${rule.id}: its gate state was not read: ${err instanceof Error ? err.message : String(err)}`);
+			deps.log(`rule ${rule.id}: its gate state was not read: ${errorText(err)}`);
 		}
 		const last = Math.max(before?.last ? Date.parse(before.last.at) : -Infinity, commandLooks.get(rule.id) ?? -Infinity);
 		if (now - last < GATE_LOOK_EVERY_MS) return { decision: "hold" };
@@ -97,7 +98,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 			try {
 				event = deps.events.append(`gate:${rule.id}`, reading.raw);
 			} catch (err) {
-				deps.log(`rule ${rule.id}: its gate reading was not stored, so it is not checked this poll: ${err instanceof Error ? err.message : String(err)}`);
+				deps.log(`rule ${rule.id}: its gate reading was not stored, so it is not checked this poll: ${errorText(err)}`);
 				return { decision: "hold" };
 			}
 		}
@@ -105,7 +106,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 		try {
 			deps.clock.noteGate(rule.id, reading.look.kind === "command" ? { at, digest: reading.look.digest } : { at, failed: reading.look.kind === "failed" ? reading.look.why : "not a command reading" }, decision === "hold");
 		} catch (err) {
-			deps.log(`rule ${rule.id}: its gate reading was not counted: ${err instanceof Error ? err.message : String(err)}`);
+			deps.log(`rule ${rule.id}: its gate reading was not counted: ${errorText(err)}`);
 		}
 		if (reading.look.kind === "failed") deps.log(`rule ${rule.id}: gate failing: ${reading.look.why}; the model checks the rule until it works`);
 		return { decision, ...(event ? { event: event.id } : {}), ...(event && reading.look.kind === "command" ? { seen: { rule: rule.id, digest: reading.look.digest, at: event.received_at } } : {}) };
@@ -120,7 +121,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 			try {
 				event = deps.events.append(`gate:${rule.id}`, reading.raw).id;
 			} catch (err) {
-				deps.log(`rule ${rule.id}: its gate reading was not stored, so it is not checked this poll: ${err instanceof Error ? err.message : String(err)}`);
+				deps.log(`rule ${rule.id}: its gate reading was not stored, so it is not checked this poll: ${errorText(err)}`);
 				return { state, decision: "hold" };
 			}
 		}
@@ -128,7 +129,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 		try {
 			before = deps.clock.noteGate(rule.id, { at: stamp(now), state }, decision === "hold")?.last?.state;
 		} catch (err) {
-			deps.log(`rule ${rule.id}: its gate reading was not counted: ${err instanceof Error ? err.message : String(err)}`);
+			deps.log(`rule ${rule.id}: its gate reading was not counted: ${errorText(err)}`);
 		}
 		const row = (auditState: string, summary: string) =>
 			deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: auditState, sourceLabel: "local:dynamic", eventLabel: rule.id, summary, details: { rule_id: rule.id, path: gate.raw, resolved: gate.resolved } });
@@ -154,7 +155,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 				// A checkout that is gone cannot be checked: without this guard the rules poll, and bill, forever.
 				if (cwd && !fs.existsSync(cwd)) {
 					for (const rule of group) {
-						await deps.rules.setEnabled(rule.id, false).catch((err: unknown) => deps.log(`rule ${rule.id}: not disabled: ${err instanceof Error ? err.message : String(err)}`));
+						await deps.rules.setEnabled(rule.id, false).catch((err: unknown) => deps.log(`rule ${rule.id}: not disabled: ${errorText(err)}`));
 						deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "disabled", sourceLabel: "local:dynamic", eventLabel: rule.id, summary: `cwd ${cwd} no longer exists`, details: { reason: "cwd missing" } });
 					}
 					deps.log(`disabled ${group.length} rule(s): cwd ${cwd} no longer exists (re-enable after restoring it)`);

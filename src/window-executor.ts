@@ -44,6 +44,7 @@ import type { LoopJob, RunRecord } from "./store.ts";
 import { stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { type PersonSlot, type Slot, type TurnSlot, answerTurnEnd, claimOf, personInput, settleSlots } from "./window-claim.ts";
+import { errorText } from "./error-text.ts";
 
 /**
  * Whose turn the agent is in, and under what cap (design §4.4, §6.3): a pi-loops row, with the mode
@@ -897,7 +898,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 			deps.log(`answer ${row.id.slice(0, 12)} in ${row.lane}: ${closed.state}${outcome.ok ? "" : ` (${outcome.error})`}`);
 		} catch (error) {
 			// The claim stays on the row and the run leaves the list: the next drain finds it not live (F2, F3).
-			deps.log(`answer ${row.id.slice(0, 12)} in ${row.lane}: could not close (${error instanceof Error ? error.message : String(error)})`);
+			deps.log(`answer ${row.id.slice(0, 12)} in ${row.lane}: could not close (${errorText(error)})`);
 		} finally {
 			deps.runs.remove(row.run.id);
 			turns.delete(row.run.id);
@@ -932,7 +933,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 		try {
 			sent = deps.executor.answerTurn(start.row, answerPrompt(start.finding, start.row.id, now), rowCap, now);
 		} catch (error) {
-			why = error instanceof Error ? error.message : String(error);
+			why = errorText(error);
 		}
 		if (sent === "sent") turn.handed = true;
 		else await close(turn, { ok: false, error: why }, now);
@@ -951,7 +952,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 		try {
 			await deps.answers.repair((candidate) => candidate.id === lane.id && deps.executor.holds(lane.id), now);
 		} catch (error) {
-			deps.log(`answers: the rows of open answers in ${lane.id} could not be checked: ${error instanceof Error ? error.message : String(error)}`);
+			deps.log(`answers: the rows of open answers in ${lane.id} could not be checked: ${errorText(error)}`);
 		}
 	};
 	const answersOnce = async (now: number, tick: boolean): Promise<MeetOutcome[]> => {
@@ -969,7 +970,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 			try {
 				met = await deps.answers.meet(lane, row.id, executorFor(lane), now);
 			} catch (error) {
-				deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${error instanceof Error ? error.message : String(error)}`);
+				deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${errorText(error)}`);
 				continue;
 			}
 			out.push(met);
@@ -986,7 +987,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 				try {
 					await answersOnce(now, tick);
 				} catch (error) {
-					deps.log(`answers: ${error instanceof Error ? error.message : String(error)}`);
+					deps.log(`answers: ${errorText(error)}`);
 				}
 				return engine();
 			}),

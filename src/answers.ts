@@ -42,6 +42,7 @@ import { stamp } from "./schedule.ts";
 import { laneTranscript, ownTranscript } from "./session-head.ts";
 import type { JobStore, RunRecord } from "./store.ts";
 import type { TriggerStore } from "./triggers.ts";
+import { errorText } from "./error-text.ts";
 
 /** The audit states of an answer row's exits (design 2.1). `converted` is the conversion's. */
 export type AnswerExit = "stale" | "job-removed" | "refused" | "dead" | "cancelled" | "converted";
@@ -224,7 +225,7 @@ function appendAfterLock(deps: Pick<PersonAnswersDeps, "requests" | "log">, row:
 		deps.requests.appendIfAbsent(row);
 		return true;
 	} catch (err: unknown) {
-		deps.log(`answers: the row ${row.id} could not be appended to ${row.lane}: ${err instanceof Error ? err.message : String(err)}`);
+		deps.log(`answers: the row ${row.id} could not be appended to ${row.lane}: ${errorText(err)}`);
 		return false;
 	}
 }
@@ -394,7 +395,7 @@ export function createAnswers(deps: AnswersDeps): Answers {
 			record = found ?? written ?? fresh;
 		} catch (err: unknown) {
 			if (!ended) throw err;
-			deps.log(`answers: the record of ${row.run.id} could not be written: ${err instanceof Error ? err.message : String(err)}`);
+			deps.log(`answers: the record of ${row.run.id} could not be written: ${errorText(err)}`);
 			record = fresh;
 		}
 
@@ -511,7 +512,7 @@ export function createAnswers(deps: AnswersDeps): Answers {
 				try {
 					requests.update(lane.id, row.id, { waiting: out.why });
 				} catch (err: unknown) {
-					deps.log(`answers: why ${row.id} waits could not be written: ${err instanceof Error ? err.message : String(err)}`);
+					deps.log(`answers: why ${row.id} waits could not be written: ${errorText(err)}`);
 				}
 			}
 			return out;

@@ -35,6 +35,7 @@ import { pushTrigger } from "./push.ts";
 import { type DynamicTriggerRule, type Trigger, type TriggerStore, buildPeriodicCheckTrigger } from "./triggers.ts";
 import { runLoop, closeLoopRun, type LoopRunDeps } from "./loop-run.ts";
 import { budgetState, loopWait } from "./job-status.ts";
+import { errorText } from "./error-text.ts";
 
 /** A closed conversation this process holds: its lease at the epoch it took, and its file. */
 export interface Held {
@@ -613,7 +614,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				if (!job) { permit.release(); return "sent"; }
 				const claimed = runs.claim(stores.requests, row, deps.holder(), { jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController() }, now);
 				if (!claimed) { permit.release(); return "sent"; }
-				const task = runLoop(claimed, job, deps).finally(() => { permit.release(); inFlight.delete(task); }).catch((error) => deps.sinks.log(`loop ${jobId}: ${error instanceof Error ? error.message : String(error)}`));
+				const task = runLoop(claimed, job, deps).finally(() => { permit.release(); inFlight.delete(task); }).catch((error) => deps.sinks.log(`loop ${jobId}: ${errorText(error)}`));
 				inFlight.add(task);
 				return "sent";
 			},
@@ -660,7 +661,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				deps.sinks.log(`cron ${current?.name ?? jobId}: skipped: previous run still active (its ${slot} slot)`, "info", current);
 			}
 		} catch (error) {
-			deps.sinks.log(`loop ${jobId}: could not count an overlap: ${error instanceof Error ? error.message : String(error)}`, undefined, current);
+			deps.sinks.log(`loop ${jobId}: could not count an overlap: ${errorText(error)}`, undefined, current);
 		}
 		// The lists cannot ask the gates (a window does not know the slots or the budget): the reason
 		// this drain saw is written on each row that still waits, when it changed, as main wrote lastError.
@@ -672,7 +673,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				if (why !== row.waiting) stores.requests.update(lane.id, row.id, { waiting: why });
 			}
 		} catch (error) {
-			deps.sinks.log(`loop ${jobId}: could not note why its row waits: ${error instanceof Error ? error.message : String(error)}`, undefined, current);
+			deps.sinks.log(`loop ${jobId}: could not note why its row waits: ${errorText(error)}`, undefined, current);
 		}
 		return result;
 	}
@@ -687,7 +688,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 					if (!removed) continue;
 				}
 				try { await drainLane(lane, now); }
-				catch (error) { deps.sinks.log(`loop lane ${lane.id}: ${error instanceof Error ? error.message : String(error)}`); }
+				catch (error) { deps.sinks.log(`loop lane ${lane.id}: ${errorText(error)}`); }
 			}
 		},
 		drain: drainLane,
@@ -717,7 +718,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				}
 			}
 			try { await drainLane(parseLane(lane) as Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, Date.now()); }
-			catch (error) { deps.sinks.log(`loop lane ${lane}: ${error instanceof Error ? error.message : String(error)}`); }
+			catch (error) { deps.sinks.log(`loop lane ${lane}: ${errorText(error)}`); }
 			return true;
 		},
 		async stop(drainMs) {
@@ -838,7 +839,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 				const task = runCheck(deps.check(), { trigger, rules, ...(gates ? { gates } : {}), signal, run: { id: claimed.run.id, row: row.id, cause: periodic ? "check" : "push", since: claimed.run.started_at } })
 					.then(async () => { await closeRun(requests, deps.engine(), claimed, proofOf(lane, () => [], deps.allRuns), Date.now()); })
 					.finally(() => { runs.remove(claimed.run.id); permit.release(); inFlight.delete(task); })
-					.catch((error) => deps.log(`check lane ${lane}: ${error instanceof Error ? error.message : String(error)}`));
+					.catch((error) => deps.log(`check lane ${lane}: ${errorText(error)}`));
 				inFlight.add(task);
 				return "sent";
 			},
@@ -858,7 +859,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			for (const lane of requests.lanes()) if (lane.kind === "check") {
 				if (!requests.list(lane.id).some(checkRow)) continue;
 				try { await drainLane(lane.id, now); }
-				catch (error) { deps.log(`check lane ${lane.id}: ${error instanceof Error ? error.message : String(error)}`); }
+				catch (error) { deps.log(`check lane ${lane.id}: ${errorText(error)}`); }
 			}
 		},
 		drain: drainLane,
