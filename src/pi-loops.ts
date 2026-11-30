@@ -19,7 +19,7 @@ import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ToolDefin
 import { SessionManager, VERSION as PI_VERSION, copyToClipboard, formatDimensionNote, getAgentDir, readStoredCredential, resizeImage } from "@earendil-works/pi-coding-agent";
 import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseActivateMode } from "./archive.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
-import { parseAddArgs, parseInboxTarget, parseSetArgs, splitCommand, tokenize } from "./args.ts";
+import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "./args.ts";
 import { defaultLoopsDir, envFlag, hostEnvOff, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, goalWaitingLine, settledTurn, transcriptFromMessages } from "./goal.ts";
 import { sameProject } from "./paths.ts";
@@ -36,7 +36,7 @@ import { type AnswerReads, CANCELLED_LINE, answerLineFrom, answerWho, background
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
 import { type StepRefusal, answerOpen } from "./ask.ts";
 import { shouldEmitSnapshot, snapshotFingerprint } from "./snapshot.ts";
-import { FRESH_RUNS_READ, burstLine, cronRunsLines, freshRuns, panelRuns, placeRunCards, runCardDelivery, runCardLines, runCardsHere, runLine } from "./run-card.ts";
+import { FRESH_RUNS_READ, burstLine, checkerLines, cronRunsLines, freshRuns, panelRuns, placeRunCards, runCardDelivery, runCardLines, runCardsHere, runLine } from "./run-card.ts";
 import { type ShareMessage, renderShare, shareSummary, shareableMessages } from "./share.ts";
 import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, launcherAction, launcherSource, launcherState, launcherTarget, openPage, pageLaunchHost, refreshLauncher, slashDir, stopAndWait, stopService, uninstallLauncher, webPageRequest } from "./cli.ts";
 import { copyText, isRemoteTty } from "./browser-open.ts";
@@ -1602,11 +1602,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						return;
 					}
 					case "trace": {
-						const parts = rest.split(/\s+/).filter(Boolean);
-						const wantChecker = parts[parts.length - 1]?.toLowerCase() === "checker";
-						if (wantChecker) parts.pop();
-						const k = parts.length > 1 ? Number(parts[parts.length - 1]) : 1;
-						const ref = parts.length > 1 ? parts.slice(0, -1).join(" ") : parts[0] ?? "";
+						const { ref, k, checker: wantChecker } = parseTraceArgs(rest);
 						const job = ref ? pick(ref) : undefined;
 						if (ref && !job) return;
 						if (!Number.isInteger(k) || k < 1) {
@@ -1626,8 +1622,7 @@ export default function piLoops(pi: ExtensionAPI) {
 								return;
 							}
 							const checker = run.checker;
-							const lines = [`checker ${checker.ok ? "ok" : `FAILED: ${checker.error}`} · kept ${checker.kept} · dropped ${checker.dropped.length} · unreviewed ${checker.unreviewed} · ${Math.round(checker.durationMs / 1000)}s${checker.cost ? ` $${checker.cost.toFixed(3)}` : ""}${checker.model ? ` · ${checker.model}` : ""}`];
-							for (const drop of checker.dropped) lines.push(`  dropped: ${drop.text} — ${drop.reason}`);
+							const lines = checkerLines(checker);
 							if (checker.sessionFile) lines.push("", ...summarizeSessionFile(checker.sessionFile, { maxLines: 60 }).map((line) => line.text), "", `full transcript: pi --session ${checker.sessionFile}`);
 							show(ctx, `checker trace: ${head}`, lines);
 							return;

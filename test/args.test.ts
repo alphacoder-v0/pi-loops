@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { CRON_ADD_USAGE, parseAddArgs, parseInboxTarget, parseSetArgs, splitCommand, tokenize } from "../src/args.ts";
+import { CRON_ADD_USAGE, parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "../src/args.ts";
 
 test("tokenize handles quotes and offsets", () => {
 	const t = tokenize(`--name x "0 9 * * *" say "hi there"`);
@@ -187,4 +187,12 @@ test("[inbox-target] /inbox dismiss: the first word is the finding, the rest is 
 	assert.deepEqual(parseInboxTarget("dismiss", ""), { target: "", reason: "", machineWide: false });
 	assert.deepEqual(parseInboxTarget("claim", "3 --all"), { target: "3", reason: "", machineWide: true }, "a claim takes the whole argument, less --all");
 	assert.deepEqual(parseInboxTarget("open", "inb-ab cd"), { target: "inb-ab cd", reason: "", machineWide: false });
+});
+
+test("[trace-args] /cron trace [job] [k] [checker]: the last word is k when there are two, checker comes last", () => {
+	assert.deepEqual(parseTraceArgs(""), { ref: "", k: 1, checker: false });
+	assert.deepEqual(parseTraceArgs("prs"), { ref: "prs", k: 1, checker: false });
+	assert.deepEqual(parseTraceArgs("prs 3"), { ref: "prs", k: 3, checker: false });
+	assert.deepEqual(parseTraceArgs("my loop 2 Checker"), { ref: "my loop", k: 2, checker: true });
+	assert.ok(Number.isNaN(parseTraceArgs("my loop").k), "two words: the second is read as k, and the caller refuses it");
 });

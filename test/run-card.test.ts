@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CARDED_FIRST_RUNS, burstLine, cronRunsLines, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardFor, runCardLines, runCardsHere, runLine, warningWords } from "../src/run-card.ts";
+import { CARDED_FIRST_RUNS, burstLine, checkerLines, cronRunsLines, freshRuns, notesCutWords, panelRuns, placeRunCards, runCardDelivery, runCardFor, runCardLines, runCardsHere, runLine, warningWords } from "../src/run-card.ts";
 import { previewRedacted } from "../src/redact.ts";
 import type { RunRecord } from "../src/store.ts";
 
@@ -198,4 +198,9 @@ test("[cron-runs] /cron runs: newest first, each run's outcome, and where its tr
 	assert.equal(all.title, "Recent runs (1, newest first)");
 	assert.match(all.lines[0], / todo 5s /, "every job's runs name the job");
 	assert.equal(all.lines[1], "transcript: /cron trace <job> <k>");
+});
+
+test("[checker-lines] /cron trace … checker: how the checker ended, what it kept and why it dropped each", () => {
+	assert.deepEqual(checkerLines({ ok: true, kept: 1, dropped: [{ text: "a", reason: "not real" }], unreviewed: 0, durationMs: 2400, cost: 0.0042, model: "m" } as never), ["checker ok · kept 1 · dropped 1 · unreviewed 0 · 2s $0.004 · m", "  dropped: a — not real"]);
+	assert.deepEqual(checkerLines({ ok: false, error: "timeout", kept: 0, dropped: [], unreviewed: 2, durationMs: 0 } as never), ["checker FAILED: timeout · kept 0 · dropped 0 · unreviewed 2 · 0s"]);
 });
