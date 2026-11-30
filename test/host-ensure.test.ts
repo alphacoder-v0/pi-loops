@@ -316,11 +316,15 @@ test("[host-state] what a window says of the background after each answer of ens
 	assert.equal(nextHostState(was, { action: { kind: "spawn" }, pid: 9, up: true }, err), undefined);
 	assert.deepEqual(nextHostState(undefined, { action: { kind: "spawn" }, up: false }, err), { kind: "start-failed", detail: "it exited" });
 	assert.equal(nextHostState(was, { action: { kind: "upgrade" } }, err), was);
-	for (const over of [{ host: { version: "0.23.0" } }, { automation: { loops: 0, rules: 0, pushServers: 0 } }, { upgrader: { pid: 4242, version: "9.0.0", alive: true } }]) assert.equal(nextHostState(was, { action: none(over) }, err), undefined, JSON.stringify(over));
+	for (const over of [{ host: { version: "0.23.0" } }, { host: { version: "0.22.0", followsMine: true } }, { automation: { loops: 0, rules: 0, pushServers: 0 } }, { upgrader: { pid: 4242, version: "9.0.0", alive: true } }]) assert.equal(nextHostState(was, { action: none(over) }, err), undefined, JSON.stringify(over));
 	assert.deepEqual(nextHostState(undefined, { action: none({ spawns: { attempts: [], notBefore: "2099-01-01T00:00:00Z" } }) }, err), { kind: "start-failed", detail: "it exited" }, "a backoff is a start that failed");
 	const crashes = Array.from({ length: 3 }, () => new Date().toISOString());
 	const paused = none({ spawns: { attempts: [], crashes, pausedAt: new Date().toISOString() } });
 	assert.equal(paused.kind === "none" && paused.why, "paused");
-	assert.deepEqual(nextHostState(undefined, { action: paused }, err), { kind: "crash-paused", detail: (paused as { pause: string }).pause });
-	for (const over of [{ envOff: true }, { stopped: true }]) assert.equal(nextHostState(was, { action: none(over) }, err), was, `${JSON.stringify(over)} says nothing of the background's state`);
+	const detail = nextHostState(undefined, { action: paused }, err);
+	assert.equal(detail?.kind, "crash-paused");
+	assert.match(detail!.detail, /^pi-loops stopped unexpectedly 3 times within 5 minutes — see .*, or \/pi-loops start resumes it now$/, "the pause's own words, without the reason's `paused: `");
+	const starting = { attempts: [{ at: new Date().toISOString(), by: 1 }] };
+	for (const over of [{ envOff: true }, { stopped: true }, { spawns: starting }]) assert.equal(nextHostState(was, { action: none(over) }, err), was, `${JSON.stringify(over)} says nothing of the background's state`);
+	assert.equal(none({ spawns: starting }).kind === "none" && (none({ spawns: starting }) as { why: string }).why, "starting", "the control: a start in progress");
 });

@@ -61,7 +61,7 @@ src/pi-floor.ts             the oldest pi this extension loads into, read before
 
 the pipelines
 src/backoff.ts              the one table of waits after a failure: a row, a loop, a rule check
-src/job-status.ts           what a list shows for one job, folded from its clock, rows and run history; `listedJob`, a loop's run, failures and last error as every list reads them
+src/job-status.ts           what a list shows for one job, folded from its clock, rows and run history; `listedJob`, a loop's run, failures and last error as every list reads them; what `/cron cost` says
 src/clock.ts                the schedule cursor in clock.json, pure tick decisions and their compare-and-set writes
 src/settle.ts               how a plain job's turn ends, as one table: what becomes of its row and of its job, for each way a run ends
 src/loop-run.ts              one loop run, its stop record, and its ordered closing writes
@@ -82,7 +82,7 @@ src/protocol.ts             <loop-state>/<inbox>/<verdict> protocol, caps
 src/schedule.ts             cron / every / once parsing, due computation
 src/job-edit.ts             what /cron set decides, as a function: which stamp to anchor, what runs next
 src/recipe.ts               what /recipe decides: manifest parsing (each [[job]] checked as the /cron add line it stands for), install, exclude, update merge
-src/args.ts                 /cron add argument parsing
+src/args.ts                 the arguments of /cron add, /cron set, /cron trace and /inbox claim|dismiss|open
 src/thinking.ts             which thinking levels exist, asked wherever one is typed or handed over
 src/slots.ts                the one sub-agent concurrency pool both pipelines and /goal draw from
 src/run-list.ts             the runs that are going in this process, as one list; a claim on a row is written only through it
@@ -93,7 +93,7 @@ src/rule-lines.ts           what `/triggers` prints, out of the unimportable ext
 src/job-name.ts             the name a loop gets when it is made without one
 src/job-owner.ts            where a job runs, as one question the scheduler, the lists and `/cron run` all ask the same way
 src/job-tune.ts             the one change the page suggests for a loop, decided from its signal, never applied by itself
-src/run-card.ts             what a finished run writes into the conversation, and which runs are fresh (`freshRuns`)
+src/run-card.ts             what a finished run writes into the conversation, and which runs are fresh (`freshRuns`); what `/cron runs` and `/cron trace … checker` say
 src/inbox-card.ts           a finding as a person reads it: card, terminal line, `screenText`, and the claim prompt
 src/activity.ts             the page's activity strip and attention counts, computed from the run, audit and inbox files
 
