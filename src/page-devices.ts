@@ -40,15 +40,25 @@ const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const DEVICE_ID = /^[0-9a-f]{32}$/;
 
 /**
+ * Constant-time compare of a secret someone gave with the one kept, so it cannot be found a byte at a
+ * time. Lengths are compared as bytes: `timingSafeEqual` throws on buffers of different byte lengths,
+ * and a guess of the right number of characters with one non-ASCII character in it reached that
+ * throw before any check passed.
+ */
+export function sameSecret(given: string, kept: string): boolean {
+	const a = Buffer.from(given);
+	const b = Buffer.from(kept);
+	return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/**
  * Whether `secret` is the one this device was given. Undefined `record`: no such device, which is
  * 401 rather than 403 because there is nothing to count a try against.
  */
 export function deviceVerdict(record: DeviceRecord | undefined, secret: string | undefined): "ok" | "unknown" | "bad" {
 	if (!record) return "unknown";
 	if (!secret) return "bad";
-	const given = Buffer.from(sha256(secret));
-	const kept = Buffer.from(record.secretHash);
-	return given.length === kept.length && timingSafeEqual(given, kept) ? "ok" : "bad";
+	return sameSecret(sha256(secret), record.secretHash) ? "ok" : "bad";
 }
 
 /** The file as read, or an empty one when it is missing, malformed, or was made for another token. */

@@ -8,7 +8,7 @@
  * human is a bad wire format.
  */
 import { holdLine, olderPids, olderRunningLine, resumeUpgrade, upgradeHeld } from "./upgrade-hold.ts";
-import { randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -63,7 +63,7 @@ import {
 	type PageChild,
 } from "./page-children.ts";
 import { removeOpenFile, sweepOpenFiles, writeOpenFile } from "./open-file.ts";
-import { DEVICE_COOKIE, DEVICE_STORAGE_KEY, DeviceStore, KEY_KINDS, type KeyKind, UrlKeys } from "./page-devices.ts";
+import { DEVICE_COOKIE, DEVICE_STORAGE_KEY, DeviceStore, KEY_KINDS, type KeyKind, UrlKeys, sameSecret } from "./page-devices.ts";
 import { isInsideDir, realpathish, sameProject } from "./paths.ts";
 import { RequestStore, type Row } from "./requests.ts";
 import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
@@ -598,16 +598,9 @@ function placeRefused(req: RequestFacts, opts: CheckOptions): { status: 403; why
 	return undefined;
 }
 
-/**
- * Constant-time compare, so a token cannot be found a byte at a time. Lengths are compared as bytes:
- * `timingSafeEqual` throws on buffers of different byte lengths, and a token of the right number of
- * characters with one non-ASCII character in it reached that throw before any check passed.
- */
+/** The page's token, compared in constant time (`sameSecret`). */
 function sameToken(given: string | undefined, token: string) {
-	if (given === undefined) return false;
-	const a = Buffer.from(given);
-	const b = Buffer.from(token);
-	return a.length === b.length && timingSafeEqual(a, b);
+	return given !== undefined && sameSecret(given, token);
 }
 
 /**
@@ -1639,7 +1632,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			if (given) spendTry();
 			return false;
 		}
-		if (timingSafeEqual(Buffer.from(given), Buffer.from(pairCode))) {
+		if (sameSecret(given, pairCode)) {
 			clearPairCode();
 			return true;
 		}

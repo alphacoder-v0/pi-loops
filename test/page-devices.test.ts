@@ -82,3 +82,11 @@ test("a cookie naming an inherited property is no device, not a crash", () => {
 		assert.deepEqual(store.trade(id, "x"), { status: 401, why: "no device" }, id);
 	}
 });
+
+test("[same-secret] a secret is compared in constant time, and a guess of another byte length is refused, not thrown on", async () => {
+	const { sameSecret } = await import("../src/page-devices.ts");
+	assert.equal(sameSecret("a".repeat(32), "a".repeat(32)), true);
+	assert.equal(sameSecret("a".repeat(31) + "b", "a".repeat(32)), false);
+	assert.equal(sameSecret("a".repeat(31) + "é", "a".repeat(32)), false, "the same number of characters, more bytes");
+	assert.equal(sameSecret("", "a"), false);
+});
