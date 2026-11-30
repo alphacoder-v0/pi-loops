@@ -17,10 +17,9 @@ import { type LaneId, checkLane } from "./lane.ts";
 import { plainLine, redact } from "./redact.ts";
 import type { RequestStore, UnclaimedRow } from "./requests.ts";
 import { stamp } from "./schedule.ts";
+import { DEFAULT_TICK_MS } from "./ticker.ts";
 import { type DynamicTriggerRule, type TriggerStore, newTraceId } from "./triggers.ts";
 
-/** The ticker's interval (src/ticker.ts, 30 s): no poll comes sooner. */
-export const POLL_TICK_MS = 30_000;
 
 /** The source of a periodic check's row, and of `/triggers run`'s. */
 export const CHECK_SOURCE = "check:local:dynamic";
@@ -192,5 +191,5 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 /** What the page's rule row says about a rule that waits for a path: its last look (`clock.json`), and when the next one is. */
 export function ruleLook(clock: Pick<GateClocks, "readGate">, ruleId: string, pollIntervalSecs: number): { look: PathState; nextAt: number } | undefined {
 	const last = clock.readGate(ruleId)?.last;
-	return last?.state && { look: last.state, nextAt: Date.parse(last.at) + Math.max(pollIntervalSecs * 1000, POLL_TICK_MS) };
+	return last?.state && { look: last.state, nextAt: Date.parse(last.at) + Math.max(pollIntervalSecs * 1000, DEFAULT_TICK_MS) };
 }

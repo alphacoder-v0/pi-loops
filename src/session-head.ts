@@ -94,7 +94,12 @@ export function ownTranscript(file: string, sessionId: string): string | undefin
 	return headerId(file) === sessionId ? file : undefined;
 }
 
-/** pi names a session's file `<timestamp>_<session id>.jsonl` (`SessionManager`) in a loop's or a check's directory; `<session id>.jsonl` is the same session's file without the stamp. The header still decides. */
+/** The name pi gives a session's file (`SessionManager`): its start as an ISO time with `:` and `.` as `-`, then `_<session id>.jsonl`. */
+export function piSessionFileName(startedAt: string, sessionId: string): string {
+	return `${startedAt.replace(/[:.]/g, "-")}_${sessionId}.jsonl`;
+}
+
+/** pi names a session's file `<timestamp>_<session id>.jsonl` (`piSessionFileName`) in a loop's or a check's directory; `<session id>.jsonl` is the same session's file without the stamp. The header still decides. */
 const namedFor = (name: string, sessionId: string): boolean => name === `${sessionId}.jsonl` || name.endsWith(`_${sessionId}.jsonl`);
 
 /** The one transcript in `dir` whose name and header name `sessionId`; undefined when none or more than one does. */
