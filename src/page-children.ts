@@ -19,7 +19,7 @@ import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { redact } from "./redact.ts";
 import { realpathish } from "./paths.ts";
 import { stamp } from "./schedule.ts";
-import { readSessionHead, shortSessionId } from "./session-head.ts";
+import { piSessionFileName, readSessionHead, shortSessionId } from "./session-head.ts";
 
 /**
  * Run one of the page's callbacks so that nothing it throws, or rejects with, leaves it.
@@ -707,7 +707,7 @@ export class PageChild {
 	newSessionPath() {
 		const dir = this.sessionsDir();
 		if (!dir) return undefined;
-		return path.join(dir, `${new Date().toISOString().replace(/[:.]/g, "-")}_${randomUUID()}.jsonl`);
+		return path.join(dir, piSessionFileName(new Date().toISOString(), randomUUID()));
 	}
 
 	/**

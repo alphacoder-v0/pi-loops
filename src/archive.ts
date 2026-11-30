@@ -26,6 +26,8 @@ import type { Clock, ClockFile, RunClose } from "./clock.ts";
 import { fromArchiveCarry, toArchiveJob } from "./convert-v2.ts";
 import { DISABLED_BY_PERSON, fromV2, type JobStore, type LoopJob, type V2Job } from "./store.ts";
 import { newId } from "./id.ts";
+import { plural } from "./plural.ts";
+import { piSessionFileName } from "./session-head.ts";
 import { type DynamicTriggerRule, type TriggerStore, newRuleId } from "./triggers.ts";
 
 export const ARCHIVE_SCHEMA = "pi-loops.session_export.v1";
@@ -369,7 +371,7 @@ export function importSession(input: ImportInput): ImportSummary {
 	const timestamp = now.toISOString();
 	const { parentSession: _parent, parentSessionPath: _parentPath, ...headerRest } = parsed.header as Record<string, unknown>;
 	const header = { ...headerRest, id: sessionId, cwd: input.targetCwd, timestamp, importedFrom: { session_id: parsed.header.id, cwd: manifest.source?.cwd, exported_at: manifest.created_at, pi_version: manifest.pi_version, pi_loops_version: manifest.pi_loops_version } };
-	const sessionPath = path.join(input.sessionDir, `${timestamp.replace(/[:.]/g, "-")}_${sessionId}.jsonl`);
+	const sessionPath = path.join(input.sessionDir, piSessionFileName(timestamp, sessionId));
 
 	// Every sidecar is staged and validated before anything is committed: a rejected archive
 	// must not leave an orphan session file behind.
@@ -582,7 +584,7 @@ export async function offerToEnable(
 	const pending = imp.originallyEnabledJobs.length + imp.originallyEnabledRules.length;
 	if (!pending || !confirm) return none;
 	const gates = importedGateLines(imp, { jobs: imp.originallyEnabledJobs, rules: imp.originallyEnabledRules });
-	const ok = await confirm("Enable imported automation?", `${count(imp.originallyEnabledJobs.length, "loop")} and ${count(imp.originallyEnabledRules.length, "rule")} were enabled in the source conversation. Enable them here now?${gates.length ? `\n${GATES_HEAD}\n${gates.join("\n")}` : ""}`);
+	const ok = await confirm("Enable imported automation?", `${plural(imp.originallyEnabledJobs.length, "loop")} and ${plural(imp.originallyEnabledRules.length, "rule")} were enabled in the source conversation. Enable them here now?${gates.length ? `\n${GATES_HEAD}\n${gates.join("\n")}` : ""}`);
 	if (!ok) return none;
 	for (const id of imp.originallyEnabledJobs) {
 		const before = jobStore.load().find((j) => j.id === id);
@@ -627,13 +629,8 @@ class Dedup {
 
 	notes(): string[] {
 		const out: string[] = [];
-		if (this.jobs) out.push(`${count(this.jobs, "loop")} already imported from this archive ${this.jobs === 1 ? "was" : "were"} skipped`);
-		if (this.rules) out.push(`${count(this.rules, "rule")} already imported from this archive ${this.rules === 1 ? "was" : "were"} skipped`);
+		if (this.jobs) out.push(`${plural(this.jobs, "loop")} already imported from this archive ${this.jobs === 1 ? "was" : "were"} skipped`);
+		if (this.rules) out.push(`${plural(this.rules, "rule")} already imported from this archive ${this.rules === 1 ? "was" : "were"} skipped`);
 		return out;
 	}
-}
-
-/** `1 loop`, `2 loops`: a count a person reads, never `loop(s)`. */
-function count(n: number, one: string): string {
-	return `${n} ${n === 1 ? one : `${one}s`}`;
 }

@@ -115,3 +115,8 @@ test("a conversation's short form is its id's first 13 characters, a prefix --se
 	assert.equal(conversationLabel(a), "01a1c183-7467");
 	assert.equal(conversationLabel(a, "fix the flaky test"), '01a1c183-7467 "fix the flaky test"');
 });
+
+test("[session-file-name] a session file is named as pi names it: the start with : and . as -, then _<id>.jsonl", async () => {
+	const { piSessionFileName } = await import("../src/session-head.ts");
+	assert.equal(piSessionFileName("2026-01-01T10:20:30.456Z", "01a08416-1111-2222-3333-4444444444aa"), "2026-01-01T10-20-30-456Z_01a08416-1111-2222-3333-4444444444aa.jsonl");
+});
