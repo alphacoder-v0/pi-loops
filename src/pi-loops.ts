@@ -94,7 +94,7 @@ const GOAL_STATUS_KEY = "pi-loops-goal";
 const GOAL_EVALUATOR_TIMEOUT_MS = 120_000;
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { shortSessionId } from "./session-head.ts";
-import { auditLines, ruleLines as listRules, runningLines, triggerStatusLines } from "./rule-lines.ts";
+import { auditLines, ruleLines as listRules, runningLines, triggerStatusLines, checkFailureCard } from "./rule-lines.ts";
 import { ConversationIndex, projectLabel } from "./conversation-rows.ts";
 import { errorText } from "./error-text.ts";
 
@@ -864,9 +864,10 @@ export default function piLoops(pi: ExtensionAPI) {
 		checkLooked = true;
 		if (!poll || poll.traceId === checkShown) return;
 		checkShown = poll.traceId;
-		if (first || poll.outcome === "no match" || /^matched/.test(poll.outcome) || !lastCtx?.hasUI) return; // the first look only records where things are
-		const title = `trigger ${poll.sourceLabel} FAILED (${poll.outcome})`;
-		const lines = [...(poll.summary ? previewRedacted(poll.summary, 600).split("\n").slice(0, 8) : []), `trace ${poll.traceId.slice(0, 8)} · /triggers audit`];
+		if (first || !lastCtx?.hasUI) return; // the first look only records where things are
+		const card = checkFailureCard(poll);
+		if (!card) return;
+		const { title, lines } = card;
 		if (lastCtx.mode === "tui") show(lastCtx, title, lines);
 		else lastCtx.ui.notify([title, ...lines].join("\n"), "warning");
 	}

@@ -121,3 +121,13 @@ test("[rule-fields-dropped] a rule whose project has three failed check records 
 	const left = rule({ consecutiveFailures: 7, lastCheckFailedAt: "2026-09-15T01:00:00.000Z" } as Partial<DynamicTriggerRule>);
 	assert.deepEqual(ruleLines([left], { ...opts, history: runHistory([]) }), [" 1. dyn-0123abcd when the file /tmp/ready exists -> tell me"], "the fields on the rule count for nothing");
 });
+
+test("[check-card] a window's card for its project's last rule check: only a failure is news, with the summary's first eight lines and the trace", async () => {
+	const { checkFailureCard } = await import("../src/rule-lines.ts");
+	const base = { sourceLabel: "local:dynamic", traceId: "0123456789abcdef", summary: undefined as string | undefined };
+	assert.equal(checkFailureCard({ ...base, outcome: "no match" }), undefined);
+	assert.equal(checkFailureCard({ ...base, outcome: "matched 2" }), undefined);
+	const summary = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n");
+	assert.deepEqual(checkFailureCard({ ...base, outcome: "failed", summary }), { title: "trigger local:dynamic FAILED (failed)", lines: [...Array.from({ length: 8 }, (_, i) => `line ${i + 1}`), "trace 01234567 · /triggers audit"] });
+	assert.deepEqual(checkFailureCard({ ...base, outcome: "timed out" })?.lines, ["trace 01234567 · /triggers audit"]);
+});

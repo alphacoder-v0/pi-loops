@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- A window's card for a rule check that failed shows the first eight lines of its summary, where it
+  showed the whole summary run together on one line.
 - The page no longer shows a plain job as running when the process that claimed its turn is gone,
   as `/cron` already did not.
 - pi-loops in the background reads `mcp.toml` again when its size changes, not only its modification
