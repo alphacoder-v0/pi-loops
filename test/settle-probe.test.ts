@@ -15,9 +15,10 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { openTerminal } from "./journey/terminal.mjs";
 import { tmp } from "./tmp.ts";
+import { setTimeout as delay } from "node:timers/promises";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => delay(ms);
 
 function commandPath(name: string): string | undefined {
 	const result = spawnSync("sh", ["-c", 'command -v "$1"', "sh", name], { encoding: "utf8", timeout: 10000 });

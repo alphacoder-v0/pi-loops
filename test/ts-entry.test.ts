@@ -9,7 +9,7 @@ import { needsJiti } from "../src/ts-entry.mjs";
 
 
 /** A directory shaped like pi's install: what the resolver's map is relative to. */
-function fakePi(): string {
+function fakePiInstall(): string {
 	const dir = tmp("pi-loops-tsentry-");
 	fs.writeFileSync(path.join(dir, "package.json"), `{ "name": "@earendil-works/pi-coding-agent" }`);
 	for (const rel of ["dist/index.js", "node_modules/@earendil-works/pi-ai/dist/index.js", "node_modules/@earendil-works/pi-agent-core/dist/index.js", "node_modules/@earendil-works/pi-tui/dist/index.js", "node_modules/typebox/build/index.mjs"]) {
@@ -40,7 +40,7 @@ test("only a copy with node_modules above it needs jiti to load its own TypeScri
 });
 
 test("the jiti aliases and the loader hook point at the same files, so the two routes cannot drift", async () => {
-	const pi = fakePi();
+	const pi = fakePiInstall();
 	const { piAliases, resolve } = await resolverFor(pi, "aliases");
 	const aliases = piAliases();
 	assert.deepEqual(Object.keys(aliases).sort(), ["@earendil-works/pi-agent-core", "@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "typebox"]);
@@ -58,7 +58,7 @@ test("the jiti aliases and the loader hook point at the same files, so the two r
 });
 
 test("pi's package directory is the one PI_LOOPS_PI_PACKAGE names, and a directory with no pi in it is not believed", async () => {
-	const pi = fakePi();
+	const pi = fakePiInstall();
 	const { piPackage } = await resolverFor(pi, "told");
 	assert.equal(piPackage(), pi);
 	const empty = tmp("pi-loops-tsentry-");
