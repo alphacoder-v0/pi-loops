@@ -47,7 +47,7 @@ import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
-import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, closedConversation, openWindowPids, procStart } from "./lease.ts";
+import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, openWindowPids, procStart, hostMayHold } from "./lease.ts";
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
 import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, quitLine, quitWhat, startLine, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
@@ -93,7 +93,6 @@ const GOAL_STATUS_KEY = "pi-loops-goal";
 /** The evaluator is one tool-less read of a capped transcript; it must not hold a turn for 15 minutes. */
 const GOAL_EVALUATOR_TIMEOUT_MS = 120_000;
 import { PI_LOOPS_VERSION } from "./version.ts";
-import { pidAlive } from "./lock.ts";
 import { shortSessionId } from "./session-head.ts";
 import { ruleLines as listRules, triggerStatusLines } from "./rule-lines.ts";
 import { ConversationIndex, projectLabel } from "./conversation-rows.ts";
@@ -135,9 +134,9 @@ export default function piLoops(pi: ExtensionAPI) {
 	function markSeenIfShown(everywhere: boolean): void {
 		markProjectSeen(dir, everywhere ? ALL_PROJECTS : session.cwd, stamp());
 	}
-	/** Closed, and the host may take it (src/lease.ts closedConversation). */
+	/** Closed, and the host may take it (src/lease.ts hostMayHold; a window cannot see the page's). */
 	function closedHere(sessionId: string | undefined): boolean {
-		return closedConversation(binding.store, sessionId);
+		return hostMayHold(binding.store, sessionId);
 	}
 	const requests = stores.requests;
 	/** This process, as the rows it produces name it: the one that runs them while it is on the conversation. */
@@ -863,7 +862,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		try {
 			// A marker whose process is gone is not a run. A loop's run is the live claim on its row (`listedJob`).
 			const jobs = listedNow();
-			const marked = jobs.flatMap((j) => { const run = j.status.run; return run && (!run.host || run.host === os.hostname()) && pidAlive(run.pid) ? [{ job: j, run }] : []; }).map(({ job: j, run }) => ({ id: run.runId, source: "Cron", event: j.id, label: j.name ?? j.id, startedAt: run.startedAt, promptPreview: previewRedacted(j.prompt, 80), check: false, inHost: true }));
+			const marked = jobs.flatMap((j) => { const run = j.status.run; return run ? [{ job: j, run }] : []; }).map(({ job: j, run }) => ({ id: run.runId, source: "Cron", event: j.id, label: j.name ?? j.id, startedAt: run.startedAt, promptPreview: previewRedacted(j.prompt, 80), check: false, inHost: true }));
 			// A plain job's turn in a closed conversation has no marker: it is the claim on the job's row.
 			const held = heldTurns(jobs, (sessionId) => requests.list(sessionId)).map(({ jobId, run }) => {
 				const j = jobs.find((x) => x.id === jobId)!;

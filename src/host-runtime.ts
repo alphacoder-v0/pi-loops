@@ -14,7 +14,7 @@ import { type McpNotification, PI_BUILTIN_TOOL_NAMES, mcpTaken } from "./mcp.ts"
 import { redact } from "./redact.ts";
 import { keepNotice, parseRingNote, type Notice } from "./host-control-channel.ts";
 import type { SubagentRequest, SubagentRunner } from "./runner.ts";
-import { type LeaseHolder, LeaseStore, closedConversation, liveHolderPid, procStart, sameHolder } from "./lease.ts";
+import { type LeaseHolder, LeaseStore, liveHolderPid, procStart, sameHolder, hostMayHold } from "./lease.ts";
 import { type EngineSinks, laneClaimLive, promotionTarget, promotionView, ruleResultRow, proofOf, sessionFileEntries } from "./engine.ts";
 import type { ClaimedRow, Row } from "./requests.ts";
 import { type AnswerLanes, createAnswerLanes } from "./answer-lanes.ts";
@@ -174,7 +174,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	/** What this process does to the queue of a closed conversation (src/background-executor.ts). Made below, once the stores are there. */
 	let background: BackgroundExecutor;
 	/** A plain job the host may fire: a conversation pi-loops knows the file of, that nobody holds and the page does not have open. */
-	const canHold = (sessionId: string | undefined): boolean => !(sessionId !== undefined && deps.pageHolds?.(sessionId)) && closedConversation(leases, sessionId);
+	const canHold = (sessionId: string | undefined): boolean => hostMayHold(leases, sessionId, deps.pageHolds);
 	/** What this process's tools see: every loop runs here, and a plain job whose conversation is closed. */
 	const ownerView: OwnerView = { holdsOwn: false, hostRuns: (sessionId) => canHold(sessionId) };
 
