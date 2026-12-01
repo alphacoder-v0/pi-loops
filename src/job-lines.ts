@@ -19,7 +19,7 @@ import type { ClaimedRow, Row } from "./requests.ts";
 import { type JobClock, dayTime } from "./clock.ts";
 import { type ListedJob, listedJob, runHistory, earliestNextRun } from "./job-status.ts";
 import { loopLane } from "./lane.ts";
-import { formatLocal, formatSchedule, nextRunAt, stamp } from "./schedule.ts";
+import { computeNext, formatLocal, formatSchedule, nextRunAt, stamp } from "./schedule.ts";
 import { failurePause } from "./backoff.ts";
 import type { CapWords } from "./guard.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
@@ -462,4 +462,26 @@ export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	}
 	if (i.hookEvents.length) lines.push({ text: `Hooks  cli_hooks ${plural(i.hookEvents.length, "rule")} (${[...new Set(i.hookEvents)].join(", ")})`, tone: "head" });
 	return lines;
+}
+
+/**
+ * The `cron_control_plane` entry an add, enable, disable or remove leaves in the session (never in
+ * the model's context): which job, its schedule and prompt preview, enabled before and after, the
+ * next run of a job left enabled (`fired` is its cursor's last fire), and whether it was removed.
+ */
+export function controlPlaneEntry(f: { id: string; op: "add" | "enable" | "disable" | "remove"; actor: "slash" | "tool" | "sub-agent" | "clock"; before?: LoopJob; after?: LoopJob; fired?: string; now: number }): Record<string, unknown> {
+	const job = f.after ?? f.before;
+	const next = f.after?.enabled ? computeNext({ schedule: f.after.schedule, createdAt: Date.parse(f.after.createdAt), fired: f.fired ? Date.parse(f.fired) : undefined }, f.now) : undefined;
+	return {
+		audit_entry_id: f.id,
+		op: f.op,
+		actor: f.actor,
+		job_id: job?.id,
+		schedule: job ? formatSchedule(job.schedule) : undefined,
+		action_preview: job ? previewRedacted(job.prompt, 120) : undefined,
+		before_enabled: f.before?.enabled,
+		after_enabled: f.after?.enabled,
+		next_run: next ? stamp(next) : undefined,
+		removed: !!f.before && !f.after,
+	};
 }
