@@ -385,7 +385,8 @@ weaker, and worth converting whenever one of them breaks.
       path says so on its row, with the next look from the process that checks rules*.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
       **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
-      **Handled**; the conversations come after the inbox, and the starters last. A card names its loop
+      **Handled**; the conversations come after the inbox, and the starters last (while they are not in
+      the first run, below). A card names its loop
       only when the list holds more than one loop's findings. **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
       Every card carries its finding's whole id; no button names a position. `test/web-page.test.ts`:
@@ -396,7 +397,8 @@ weaker, and worth converting whenever one of them breaks.
       and the starters last*.
 - [x] Every group label of the list is a heading: **Needs you**, **News**, **Handled**,
       **Conversations** and **Start with a loop** are level 3, **Today** and **Earlier** level 4, so a
-      screen reader moves between them. They look as the labels did. `test/web-page.test.ts`: *every
+      screen reader moves between them. **Start with a loop** is drawn only while the starters are in
+      the list; in the first run the section's own level-2 heading replaces it. They look as the labels did. `test/web-page.test.ts`: *every
       group label of the list is a heading: Needs you, News, Handled and Start with a loop are h3,
       with the same words*; *the list shows this project's conversations under a Conversations
       heading, grouped Today and Earlier when both are there, with the open one marked, and each row
@@ -463,12 +465,13 @@ weaker, and worth converting whenever one of them breaks.
       mark keeps the card and says why. `test/web-page.test.ts`: *the away card: the first window's
       words, nothing without a finding, and a refused mark keeps the card*. `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a
       512-byte body, a known project and a time not in the future, and writes only seen.json*.
-- [x] A project with no loop and no rule offers three starters last in the list (daily-digest,
-      pr-watch, changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its
-      recipe's `line` (one sentence of at most twelve words; its summary when it has none), whole, and
-      **Add**. Only for the open conversation's project, since Add installs there.
+- [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
+      changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its recipe's `line`
+      (one sentence of at most twelve words; its summary when it has none), whole, and **Add**, a
+      secondary button. Only for the open conversation's project, since Add installs there.
       `test/web-page.test.ts`: *a starter's line shows whole, never cut, and a starter that costs
-      nothing shows no cost*. `test/recipe.test.ts`: *every packaged recipe says what it does in one
+      nothing shows no cost*; *[first run] an empty conversation in a project with no loop shows what
+      a loop is, the starters and Describe your own…, in the conversation's place*. `test/recipe.test.ts`: *every packaged recipe says what it does in one
       sentence of at most twelve words*; *a starter carries its line whole, and a recipe without one
       carries its summary*. `test/page-server.test.ts`: *GET /inbox offers three starters, in the design's
       order, only for the open conversation's project and only while it has no loop and no rule*.
@@ -479,6 +482,17 @@ weaker, and worth converting whenever one of them breaks.
       empty project shows three starters, each its name, one line and Add, and Add runs the wizard
       with the constant command*; *a starter the pi refuses says why; a terminal-held conversation shows
       the terminal command instead of Add*.
+- [x] The first run: while the open conversation has no message and the starters are offered, the
+      conversation's place shows **Loops work while you are away**, one sentence on what a loop is,
+      the starters in a grid (one column on a phone, up to three across), and a secondary
+      **Describe your own…** that opens the Watch for… box. The starters are one element with two
+      homes: here, and otherwise last in the list. The first message, from this page or any other
+      window, hides it and puts the starters back in the list; an error or a notice of the page's
+      own (a message pi refused, a model it could not switch to) is not a message and leaves it. `test/web-page.test.ts`: *[first run]
+      an empty conversation in a project with no loop shows what a loop is, the starters and Describe
+      your own…, in the conversation's place*; *[first run] the first message, a conversation with
+      messages or no starter hides the first run, and the starters go back to the end of the list;
+      an error row does not*.
 - [x] An open reason box keeps its text, its selection and its focus when the list is drawn again
       (the 15-second poll, or an action on another card), and closing it with **Cancel** or **No…**
       keeps the text for when it is opened again. `test/web-page.test.ts`: *an open reason box
@@ -607,8 +621,9 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *every time on the page is in one format, the away card's 24-hour
       words, ahead as well as behind*.
 - [x] Runtime: MCP servers and their state, hook count and events, tool count, last poll, snapshot
-      age and version, while the project has a loop or a rule. A project with neither shows
-      **+ Add a loop** there instead, which opens the Watch for… box. Whether pi-loops is running is
+      age and version, while the project has a loop or a rule. A project with neither shows *No loops
+      in this project yet.* and a secondary **+ Watch for…** there instead, the list's words for the
+      same box, which it opens. Whether pi-loops is running is
       the status bar's. `test/web-page.test.ts`: *a project with no loop shows one way to add one in
       the Loops pane, and no runtime counters*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
@@ -1019,7 +1034,8 @@ weaker, and worth converting whenever one of them breaks.
 
 - **An empty conversation that says what it is ("A pi session, in a browser.").** Owner decision
   for 0.24.0, the layout explains: a blank conversation with a focused composer explains itself,
-  and the composer's placeholder says what to type. The undo that empties a conversation still goes
+  and the composer's placeholder says what to type. A project with no loop and no rule is the one
+  exception: its empty conversation shows the first run (above). The undo that empties a conversation still goes
   through the one reload path (*undoing the only message empties the conversation and puts the
   message back in the composer*).
 - **The hint row under the composer ("Enter send · Shift+Enter newline · paste images").** It
@@ -1028,8 +1044,15 @@ weaker, and worth converting whenever one of them breaks.
   line of the ⋯ sheet.
 - **A starter's meta line (`reads only`, the budget in words, "asks you to describe your tracker
   first") and the "or describe a loop" link.** `reads only` was true of every starter; the cost is
-  a chip by the name; the wizard asks for the tracker when it needs it; and `+ Watch for…` above the
-  list is the one way to describe a loop.
+  a chip by the name; the wizard asks for the tracker when it needs it; and the one box that
+  describes a loop is *Watch for…*, opened by `+ Watch for…` above the list, by the same words in
+  the empty Loops pane, and by *Describe your own…* in the first run.
+- **+ Add a loop, a primary button in the empty Loops pane, and a primary Add on each starter.** One
+  action had two names (+ Add a loop opened the box titled *Watch for…*), and a first run offered
+  four primary-looking ways in at once. The Loops pane now says *+ Watch for…*, and a starter's Add
+  is secondary. `test/web-page.test.ts`: *a project with no loop shows one way to add one in the
+  Loops pane, and no runtime counters*; *[first run] an empty conversation in a project with no loop
+  shows what a loop is, the starters and Describe your own…, in the conversation's place*.
 - **A dim `not said` under a decision, the meta line on every card, and a greyed Open the run.** A row
   shows only when the loop gave it a value, and Open the run shows only when there is a run to see.
   The yes's own answer says where it runs (*Yes posts the finding's id and this conversation,

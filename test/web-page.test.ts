@@ -4016,6 +4016,49 @@ test("a starter the pi refuses says why; a terminal-held conversation shows the 
 	none.dom.dispose();
 });
 
+test("[first run] an empty conversation in a project with no loop shows what a loop is, the starters and Describe your own…, in the conversation's place", { timeout: 20_000 }, async () => {
+	const section = /<section id="firstRun" hidden aria-labelledby="firstRunH">([\s\S]*?)<\/section>\s*<div id="feed" role="log"/.exec(PAGE)?.[1] ?? "";
+	assert.match(section, /^\s*<h2 id="firstRunH">Loops work while you are away<\/h2>\s*<p>A loop runs on a schedule in the background, keeps notes between runs, and puts what it finds in your inbox\. Start with one of these, or describe your own\.<\/p>\s*<button type="button" id="firstRunWatch">Describe your own…<\/button>\s*$/, "the heading, one paragraph and a secondary button, directly before the feed");
+	const { dom, cards, button, g } = await startersPage();
+	const doc = g.document;
+	assert.equal(doc.getElementById("firstRun").hidden, false, "nothing said yet and starters offered: the first run shows");
+	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "the starters are in it");
+	assert.equal(cards().length, 3);
+	assert.ok(!allOf(doc.getElementById("startersSlot")).some((e: any) => e.className === "grp"), "its own heading says what Start with a loop said");
+	for (const c of cards()) assert.notEqual(button(c, "Add").className, "primary", "a starter's Add is secondary: one primary at a time");
+	doc.getElementById("firstRunWatch").onclick();
+	assert.equal(doc.getElementById("watch").open, true, "Describe your own… opens the Watch for… box");
+	dom.dispose();
+	assert.match(PAGE, /#firstRun #startersSlot\{grid-template-columns:repeat\(auto-fit,minmax\(min\(100%,12rem\),1fr\)\)/, "one column on a phone, up to three when there is room");
+	assert.match(PAGE, /#firstRun\[hidden\]\{display:none\}/, "hidden means hidden: its display:grid would beat the browser's own rule");
+	assert.match(PAGE, /#firstRun\{flex:1 1 auto;min-height:0;overflow-y:auto;/, "it takes the empty feed's room and scrolls itself: one box, not two");
+	assert.match(PAGE, /#firstRun:not\(\[hidden\]\)\+#feed\{flex:0 1 auto;padding-top:0;padding-bottom:0\}/);
+});
+
+test("[first run] the first message, a conversation with messages or no starter hides the first run, and the starters go back to the end of the list; an error row does not", { timeout: 20_000 }, async () => {
+	const { dom, g } = await startersPage();
+	const doc = g.document;
+	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"));
+	// A message pi refused is an error row of the page's own: nothing was said.
+	dom.source().onmessage({ data: JSON.stringify({ type: "send_failed", text: "hello", error: "model not available — check credentials" }) });
+	assert.ok(allOf(doc.getElementById("feed")).some((e: any) => /\berr\b/.test(e.className ?? "")), "the refusal is in the feed");
+	assert.equal(doc.getElementById("firstRun").hidden, false, "an error row is not a message: the first run stays");
+	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"));
+	// Said in another window of this conversation: the stream is the only news of it.
+	dom.source().onmessage({ data: JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "what does this repository do?" }] } }) });
+	assert.equal(doc.getElementById("firstRun").hidden, true, "something was said: the conversation has the pane");
+	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("lscroll"), "the one slot is back in the list");
+	assert.deepEqual(allOf(doc.getElementById("startersSlot")).filter((e: any) => e.className === "grp").map(textOf), ["Start with a loop"], "under its list heading");
+	dom.dispose();
+	const said = await startersPage({}, { ...STATE, messageCount: 3 });
+	assert.equal(said.g.document.getElementById("firstRun").hidden, true, "a conversation with messages shows them");
+	assert.equal(said.cards().length, 3, "the starters are still offered, in the list");
+	said.dom.dispose();
+	const none = await startersPage({ "/inbox?": { ...INBOX, cards: [] } });
+	assert.equal(none.g.document.getElementById("firstRun").hidden, true, "no starter came: an empty conversation explains itself");
+	none.dom.dispose();
+});
+
 /* ---------------- Watch for…: a watch from one sentence ---------------- */
 
 const WATCH_EXAMPLE = "When ~/build.done appears, run cargo test and show me the result";
@@ -5219,7 +5262,7 @@ test("every group label of the list is a heading: Needs you, News, Handled and S
 	assert.deepEqual(heads("cardsSlot"), [["h3", "grp", "News"], ["h3", "grp", "Handled"]]);
 	assert.equal(handledToggle()?.type, "button", "Handled's words are a button inside its heading");
 	dom.dispose();
-	const starters = await startersPage();
+	const starters = await startersPage({}, { ...STATE, messageCount: 3 });
 	assert.deepEqual(heads("startersSlot"), [["h3", "grp", "Start with a loop"]]);
 	starters.dom.dispose();
 	assert.match(PAGE, /\.grp\{margin:0;/, "a heading keeps the label's look: no margin of its own");
@@ -5473,13 +5516,17 @@ test("a project with no loop shows one way to add one in the Loops pane, and no 
 	const g = globalThis as any;
 	const dom = await startPage({ ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } }, { "/conversations": listAnswer(ROWS) });
 	const auto = g.document.getElementById("auto");
-	assert.equal(textOf(auto), "+ Add a loop");
+	assert.equal(textOf(auto), "No loops in this project yet. + Watch for…");
+	assert.equal(auto.children[0].tag, "p");
+	assert.equal(auto.children[0].className, "notice");
+	const add = buttonIn(auto, "+ Watch for…");
+	assert.equal(add.className, "", "secondary: the same words as the list's + Watch for…, which is not primary either");
 	assert.equal(g.document.getElementById("runtimeBox").hidden, true, "hooks, tools and mcp counts are not what an empty pane is for");
-	buttonIn(auto, "+ Add a loop").onclick();
+	add.onclick();
 	assert.equal(g.document.getElementById("watch").open, true, "it opens the Watch for… box");
 	dom.dispose();
 	const one = await startPage(STATE, { "/conversations": listAnswer(ROWS) });
-	assert.equal(buttonIn(g.document.getElementById("auto"), "+ Add a loop"), undefined, "a project with a loop lists it instead");
+	assert.equal(buttonIn(g.document.getElementById("auto"), "+ Watch for…"), undefined, "a project with a loop lists it instead");
 	assert.equal(g.document.getElementById("runtimeBox").hidden, false);
 	one.dispose();
 });
