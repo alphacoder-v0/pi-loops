@@ -23,7 +23,7 @@ import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitComm
 import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, parseDecision, pauseFor, goalWaitingLine, settledTurn, transcriptFromMessages, goalCommand } from "./goal.ts";
 import { sameProject } from "./paths.ts";
-import { isExactlyTrusted, projectNeedsTrust, sessionTrustCovers, windowTrusted } from "./trust.ts";
+import { isExactlyTrusted, sessionTrustCovers, windowTrusted, projectTrustState, trustClause } from "./trust.ts";
 import { HookRunner, type HookEventData, messageKind, messageSummary, resultSummary, truncateSummary } from "./hooks.ts";
 import { failingSummary, ruleFailureMark } from "./job-health.ts";
 import { loopSignal, signalSummary } from "./job-signal.ts";
@@ -1372,7 +1372,7 @@ export default function piLoops(pi: ExtensionAPI) {
 								? [
 										`  mode: stateful loop (findings go to /inbox${job.verify ? " after the checker" : ""})`,
 										// It runs elsewhere: say what goes with it, and what stays with this window.
-										`  runs in the background with ${toolsWords(job)}${job.model ? ` on ${job.model}` : ""}${!projectNeedsTrust(job.cwd) ? "" : isExactlyTrusted(getAgentDir(), job.cwd) ? ", and this project's own settings and servers" : "; this project's own settings and servers only once /trust saves trust for it"}; not this window's -e extensions or flags`,
+										`  runs in the background with ${toolsWords(job)}${job.model ? ` on ${job.model}` : ""}${trustClause(projectTrustState(getAgentDir(), job.cwd), true)}; not this window's -e extensions or flags`,
 									]
 								: ["  mode: inject-and-run (the result appears in this chat; while this chat is closed it still runs, in the background, and each run is a model turn)"]),
 							`  action: ${previewRedacted(job.prompt, 120)}`,
@@ -2724,7 +2724,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			if (dropped.length) lines.push(`    dropped from its tools: ${dropped.join(", ")} (this chat does not have it)`);
 		}
 		// What every loop here takes to the background, said once for the recipe rather than per job.
-		lines.push("", `  loops run in the background with this chat's built-in tools (${(session.builtinTools ?? []).join(", ") || "none"}), not this window's -e extensions or flags${projectNeedsTrust(session.cwd) && !isExactlyTrusted(getAgentDir(), session.cwd) ? "; this project's own settings and servers only once /trust saves trust for it" : ""}`);
+		lines.push("", `  loops run in the background with this chat's built-in tools (${(session.builtinTools ?? []).join(", ") || "none"}), not this window's -e extensions or flags${trustClause(projectTrustState(getAgentDir(), session.cwd), false)}`);
 		lines.push("", `  edit the playbooks in ${path.join(INSTALL_ROOT, m.name)}/ — a run reads them fresh every time; /cron run <job> tries one now`);
 		show(ctx, `installed recipe ${m.name} (${level})`, lines);
 		refreshBadge();

@@ -149,3 +149,12 @@ test("$HOME reached through a symlink is still not a project", () => {
 		if (before === undefined) delete process.env.HOME; else process.env.HOME = before;
 	}
 });
+
+test("[trust-clause] what a background run loads of a project's own files, in the words /cron add and /recipe add both say", async () => {
+	const { trustClause } = await import("../src/trust.ts");
+	assert.equal(trustClause("none", true), "", "a project with no files of its own says nothing");
+	assert.equal(trustClause("exact", true), ", and this project's own settings and servers");
+	assert.equal(trustClause("exact", false), "", "the recipe's line says only what waits for trust");
+	assert.equal(trustClause("needs", true), "; this project's own settings and servers only once /trust saves trust for it");
+	assert.equal(trustClause("needs", false), trustClause("needs", true), "the same words wherever a run waits for trust");
+});
