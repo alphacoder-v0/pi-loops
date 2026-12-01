@@ -17,7 +17,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { SessionManager, VERSION as PI_VERSION, copyToClipboard, formatDimensionNote, getAgentDir, readStoredCredential, resizeImage } from "@earendil-works/pi-coding-agent";
-import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseActivateMode } from "./archive.ts";
+import { ARCHIVE_EXT, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseSessionImportArgs } from "./archive.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "./args.ts";
 import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
@@ -2911,30 +2911,18 @@ export default function piLoops(pi: ExtensionAPI) {
 		description: `Import a ${ARCHIVE_EXT} archive: new session file here, cron jobs / trigger rules / loop state restored`,
 		handler: async (args, ctx) => {
 			lastCtx = ctx;
-			const parts = args.split(/\s+/).filter(Boolean);
-			let mode: ActivateMode = "ask";
-			let resume = false;
-			let targetCwd = session.cwd;
-			const positional: string[] = [];
+			let parsed: ReturnType<typeof parseSessionImportArgs>;
 			try {
-				for (let i = 0; i < parts.length; i++) {
-					const arg = parts[i];
-					if (arg === "--resume") resume = true;
-					// Both forms, as the command line takes them.
-					else if (arg.startsWith("--activate-triggers=")) mode = parseActivateMode(arg.slice("--activate-triggers=".length));
-					else if (arg === "--activate-triggers") mode = parseActivateMode(parts[++i]);
-					else if (arg === "--cwd") targetCwd = path.resolve(session.cwd, parts[++i] ?? ".");
-					else positional.push(arg);
-				}
+				parsed = parseSessionImportArgs(args, session.cwd);
 			} catch (err: any) {
 				ctx.ui.notify(errorText(err), "warning");
 				return;
 			}
-			if (positional.length !== 1) {
-				ctx.ui.notify("usage: /session-import <path> [--activate-triggers=off|ask|on] [--cwd <dir>] [--resume]", "warning");
+			if ("usage" in parsed) {
+				ctx.ui.notify(parsed.usage, "warning");
 				return;
 			}
-			const archivePath = path.resolve(session.cwd, positional[0]);
+			const { archivePath, mode, resume, targetCwd } = parsed;
 			ctx.ui.notify(ARCHIVE_WARNING, "warning");
 			try {
 				const store = stores.jobs;

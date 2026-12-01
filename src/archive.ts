@@ -634,3 +634,30 @@ class Dedup {
 		return out;
 	}
 }
+
+/** `/session-import`'s usage, said when it is not given one archive. */
+export const SESSION_IMPORT_USAGE = "usage: /session-import <path> [--activate-triggers=off|ask|on] [--cwd <dir>] [--resume]";
+
+/**
+ * `/session-import <path> [--activate-triggers=off|ask|on] [--cwd <dir>] [--resume]`, read against the
+ * window's `cwd`: the archive, how its rules come on, the project it lands in and whether the window
+ * resumes it. `--activate-triggers` takes both forms, as the command line does. A bad mode throws
+ * (`parseActivateMode`); anything but one archive is the usage.
+ */
+export function parseSessionImportArgs(args: string, cwd: string): { archivePath: string; mode: ActivateMode; resume: boolean; targetCwd: string } | { usage: string } {
+	const parts = args.split(/\s+/).filter(Boolean);
+	let mode: ActivateMode = "ask";
+	let resume = false;
+	let targetCwd = cwd;
+	const positional: string[] = [];
+	for (let i = 0; i < parts.length; i++) {
+		const arg = parts[i];
+		if (arg === "--resume") resume = true;
+		else if (arg.startsWith("--activate-triggers=")) mode = parseActivateMode(arg.slice("--activate-triggers=".length));
+		else if (arg === "--activate-triggers") mode = parseActivateMode(parts[++i]);
+		else if (arg === "--cwd") targetCwd = path.resolve(cwd, parts[++i] ?? ".");
+		else positional.push(arg);
+	}
+	if (positional.length !== 1) return { usage: SESSION_IMPORT_USAGE };
+	return { archivePath: path.resolve(cwd, positional[0]), mode, resume, targetCwd };
+}
