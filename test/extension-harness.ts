@@ -8,9 +8,11 @@
  * Each harness has its own loops directory, agent directory, project and HOME (a launcher kept on an
  * interactive start is looked for under HOME's .local/bin, so a person's own is never rewritten), and
  * none of the variables a developer's shell may set that change what a window does (the page child's
- * claim, project hooks). PI_LOOPS_HOST=off: no pi-loops in the background is started. Nothing reaches a
- * model: a test that would need one does not belong here.
+ * claim, project hooks). PI_LOOPS_HOST=off: no pi-loops in the background is started. No provider is
+ * reached: with `model`, the session's model is test/downstream/fake-model.mjs on loopback, which says
+ * the one reply it is given (a goal's evaluator, a sub-agent).
  */
+import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
@@ -36,6 +38,8 @@ export interface ExtensionHarness {
 	readonly entries: { type: string; data: unknown }[];
 	/** What it said through the UI (`ctx.ui.notify`), and what it printed without one. */
 	readonly said: Said[];
+	/** The status line's keys as it last set them (`ctx.ui.setStatus`). */
+	readonly status: ReadonlyMap<string, string | undefined>;
 	/** The context handed to every handler: the session, its UI and what pi answers about trust and idleness. */
 	readonly ctx: any;
 	/** Fire one of pi's events at every handler registered for it, in order. */
@@ -58,6 +62,8 @@ export interface HarnessOptions {
 	/** Answers to `ctx.ui.confirm` and `ctx.ui.select`, in order. Default: no and the first option. */
 	readonly confirms?: boolean[];
 	readonly selects?: (string | undefined)[];
+	/** A stand-in model the session runs on: what it replies to every request. Without it the session has a model no request can reach. */
+	readonly model?: { reply: string };
 	/** Whether pi saved trust for exactly the project before the session starts. Default no. */
 	readonly trustSaved?: boolean;
 	/** Run on the session before session_start: entries a resumed session already has. */
@@ -82,6 +88,18 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	}
 
 	if (options.trustSaved) new ProjectTrustStore(agentDir).set(cwd, true);
+	// The stand-in model: a loopback server pi reaches as provider `fake` through the agent directory's models.json.
+	let modelServer: ChildProcess | undefined;
+	if (options.model) {
+		const portFile = path.join(root, "model.port");
+		modelServer = spawn(process.execPath, [path.join(process.cwd(), "test", "downstream", "fake-model.mjs"), portFile], { env: { ...process.env, FAKE_MODEL_REPLY: options.model.reply }, stdio: "ignore" });
+		for (const end = Date.now() + 10_000; !fs.existsSync(portFile) || !fs.readFileSync(portFile, "utf8").trim(); ) {
+			if (Date.now() > end) throw new Error("the stand-in model did not start");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		const port = fs.readFileSync(portFile, "utf8").trim();
+		fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
+	}
 	const env: Record<string, string | undefined> = { HOME: root, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, PI_LOOPS_PAGE_CHILD: undefined, PI_ALLOW_PROJECT_HOOKS: undefined };
 	const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
 	for (const [k, v] of Object.entries(env)) {
@@ -94,6 +112,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	const handlers = new Map<string, Handler[]>();
 	const entries: { type: string; data: unknown }[] = [];
 	const said: Said[] = [];
+	const status = new Map<string, string | undefined>();
 	const flags = new Map<string, unknown>();
 	const pi = {
 		on: (event: string, handler: Handler) => void handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -120,7 +139,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		cwd,
 		mode,
 		hasUI: mode !== "print",
-		model: { provider: "test", id: "stand-in" },
+		model: options.model ? { provider: "fake", id: "fake-model" } : { provider: "test", id: "stand-in" },
 		thinkingLevel: "off",
 		sessionManager,
 		isProjectTrusted: () => options.projectTrusted ?? false,
@@ -130,7 +149,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 			notify: (text: string, level = "info") => void said.push({ text, level }),
 			confirm: async () => confirms.shift() ?? false,
 			select: async (_title: string, items: string[]) => (selects.length ? selects.shift() : items[0]),
-			setStatus: () => undefined,
+			setStatus: (key: string, text: string | undefined) => void status.set(key, text),
 			setWidget: () => undefined,
 		},
 	};
@@ -159,6 +178,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		handlers,
 		entries,
 		said,
+		status,
 		ctx,
 		async fire(event, payload = {}) {
 			// What the extension prints with no UI goes to the console: kept as said, at level "print".
@@ -190,6 +210,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 			try {
 				await harness.fire("session_shutdown", { reason: "quit" });
 			} finally {
+				modelServer?.kill();
 				restore();
 			}
 		},
