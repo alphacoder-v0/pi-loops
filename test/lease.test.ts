@@ -363,17 +363,13 @@ test("a page holder is a live window like any other: holderAlive and openWindowP
 	assert.deepEqual([...openWindowPids(store, live)].sort(), [30, 31]);
 });
 
-test("the page's pi and a terminal mark their lease, on every event TURN_EVENTS names and on no other, and say they do", () => {
-	// pi-loops.ts has no harness: its source is the thing pinned.
+test("the page's pi and a terminal say on their lease that they mark it (the page child's claim is the page's; which events mark it, [mark-turn-run] runs)", () => {
+	// The page child's claim is read from the environment the page sets: its source is pinned.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /const pageChild = claimPageChild\(\);/, "the page-child claim, read once and kept across the factory's re-runs (src/page-children.ts)");
 	assert.match(source, /new LeaseBinding\([^\n]*\.\.\.\(pageChild \? \{ page: true as const \} : \{\}\)/, "page: true on the holder");
-	// Which holder writes a turn is the binding's rule now (`turns` on the holder: the test of a print holder above); markTurn only reports pi's events.
-	assert.match(source, /function markTurn\(event: keyof typeof TURN_EVENTS\): void \{\n\t\ttry \{\n\t\t\tbinding\.markEvent\(event, stamp\(\)\);/, "markTurn hands each event to the binding, which decides (the test above)");
 	assert.match(source, /new LeaseBinding\([^\n]*\.\.\.\(pageChild \|\| leaseMode === "tui" \? \{ turns: true as const \} : \{\}\)/, "turns: true on a holder that writes them");
-	const marked = [...source.matchAll(/markTurn\("(\w+)"\)/g)].map((m) => m[1]).sort();
-	assert.deepEqual(marked, Object.keys(TURN_EVENTS).sort());
-	for (const event of marked) assert.match(source, new RegExp(`pi\\.on\\("${event}", [^\\n]*\\n(?:\\t\\t[^\\n]*\\n){0,3}?\\t\\tmarkTurn\\("${event}"\\)`), `${event} marks itself`);
+	// Which events mark the lease is held by running them ([mark-turn-run]).
 });
 
 test("a terminal's turnSince changes no takeover: another window still views a live terminal", () => {
@@ -499,4 +495,22 @@ test("[holder-kind] which process holds a lease: the background, the page's pi, 
 	assert.equal(holderKind({ ...h, kind: "host" } as never), "host");
 	assert.equal(holderKind({ ...h, kind: "terminal", page: true } as never), "page");
 	assert.equal(holderKind({ ...h, kind: "terminal" } as never), "terminal");
+});
+
+test("[mark-turn-run] a terminal marks its lease while pi runs a turn or compacts, from pi's events, and clears the mark when it settles", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const ext = await loadExtension({ mode: "tui" });
+	try {
+		const sessionId = ext.ctx.sessionManager.getSessionId();
+		const lease = () => JSON.parse(fs.readFileSync(path.join(ext.dir, "leases", `${sessionId}.json`), "utf8"));
+		assert.equal(lease().holder?.turnSince, undefined, "idle at the start");
+		for (const [start, end] of [["agent_start", "agent_settled"], ["session_before_compact", "session_compact"], ["session_before_compact", "session_compact_failed"]]) {
+			await ext.fire(start);
+			assert.ok(lease().holder?.turnSince, `${start} marks the lease`);
+			await ext.fire(end);
+			assert.equal(lease().holder?.turnSince, undefined, `${end} clears it`);
+		}
+	} finally {
+		await ext.stop();
+	}
 });

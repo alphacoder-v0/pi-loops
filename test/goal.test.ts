@@ -460,9 +460,7 @@ test("the input decision: a person's input resumes a waiting goal, and the exten
 test("the extension wires the waiting goal in: a person's input resumes it, the commands end it, and the words are design 6.5's", () => {
 	// src/pi-loops.ts has no harness (it is the default export); its source is the thing pinned.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	assert.match(source, /if \(executor\.inputSeen\([^\n]*\)\) answerGoal\(ctx\);/, "a person's input, as the window decides it, answers the goal");
 	assert.match(source, /if \(executor\.messageStarted\(e\.message, Date\.now\(\)\)\) answerGoal\(ctx\);/, "so does a person row's turn message in a terminal, which makes no input");
-	assert.match(source, /const resumed = goal && answeredGoal\(goal\);\s*if \(!resumed\) return;\s*persistGoal\(ctx, resumed\);\s*notifyOrLog\(ctx, "\[goal\] your answer resumed the goal", "info"\);/);
 	assert.match(source, /notifyOrLog\(ctx, goalWaitingLine\(outcome\.action\.reason\), "warning"\);/, "entering waiting: a warning, so it stays after a redraw");
 	assert.equal(goalWaitingLine("waiting on you: which branch should I push to?"), "[goal] waiting on you: which branch should I push to? Answer here and the goal goes on.", "a question keeps its own mark");
 	assert.equal(goalWaitingLine("waiting on you: the deploy key"), "[goal] waiting on you: the deploy key. Answer here and the goal goes on.");
@@ -489,4 +487,21 @@ test("[goal-command] /goal decides by arity: a bare word is a subcommand, anythi
 	const longer = goalCommand(live, "clear all the type errors", now) as any;
 	assert.deepEqual([longer.do, longer.next.condition, longer.drop], ["change", "clear all the type errors", true], "a longer text is a new goal, not a clear");
 	assert.match(longer.line, /^goal set: clear all the type errors — send a prompt to begin; evaluated after every turn, up to \d+ continuations$/);
+});
+
+test("[goal-wiring] a goal waiting on the person: their input resumes it and says so; input that is not a person's leaves it waiting", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const now = new Date();
+	const waiting = applyDecision({ ...newGoal("the app is deployed", now), iterations: 2 }, { ok: false, needsPerson: true, reason: "which branch?" }, now).state;
+	const ext = await loadExtension({ beforeStart: (sm) => void sm.appendCustomEntry(GOAL_ENTRY, waiting) });
+	try {
+		await ext.fire("input", { source: "extension", text: "[Trigger x] go" });
+		assert.ok(!ext.text().includes("your answer resumed the goal"), "an extension's input is not the person's answer");
+		await ext.fire("input", { source: "interactive", text: "push to main" });
+		assert.match(ext.text(), /\[goal\] your answer resumed the goal/);
+		await ext.command("goal", "");
+		assert.match(ext.text(), /Goal: pursuing/, "and the goal is pursued again");
+	} finally {
+		await ext.stop();
+	}
 });

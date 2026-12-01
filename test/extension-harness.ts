@@ -57,6 +57,8 @@ export interface HarnessOptions {
 	/** Answers to `ctx.ui.confirm` and `ctx.ui.select`, in order. Default: no and the first option. */
 	readonly confirms?: boolean[];
 	readonly selects?: (string | undefined)[];
+	/** Run on the session before session_start: entries a resumed session already has. */
+	readonly beforeStart?: (sessionManager: SessionManager) => void;
 }
 
 let loaded: Promise<(pi: any) => void> | undefined;
@@ -104,6 +106,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 
 	const mode = options.mode ?? "rpc";
 	const sessionManager = SessionManager.create(cwd, path.join(agentDir, "sessions", "--project--"));
+	options.beforeStart?.(sessionManager);
 	const confirms = [...(options.confirms ?? [])];
 	const selects = [...(options.selects ?? [])];
 	const ctx = {
