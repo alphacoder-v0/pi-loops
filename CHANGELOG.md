@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- The line a window says when a loop's turn waits for the current one names the loop by its label,
+  as `/cron` does (`queued: cron cron-01234567 runs after the current turn`), not by its whole id.
 - A window that takes its conversation back from pi-loops in the background while a scheduled turn
   runs says so as a warning (`Warning: [cron] pi-loops was answering a scheduled job …`). It was an
   info notice, and pi replaces an info notice with the next one, so the next turn's notice could
