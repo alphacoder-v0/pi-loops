@@ -203,9 +203,11 @@ weaker, and worth converting whenever one of them breaks.
       what happened afterwards. The reply that follows it shares the row — its label and copy
       button sit in the summary, so "ASSISTANT" and "6 steps · thinking, bash" are one line, not
       two — and the stretch continues past the reply rather than being cut in two. One button in
-      the header opens or closes every one of them.
+      the header opens or closes every one of them. On a touch screen a message's copy button is
+      44 px each way, taken from its margins, so its row is as tall as it was.
       `test/web-page.test.ts`: *a stretch of work is one row, and one button opens every one of
-      them*, *a reply without work keeps its own label row*, *the work row's live line is cut in
+      them*, *a reply without work keeps its own label row*, *on a touch screen a message's copy
+      button is 44 px each way, taken from its margins and not from the row*, *the work row's live line is cut in
       characters, not the units a string is counted in*.
 - [x] Replies render as Markdown — headings, lists, quotes, rules, tables, inline code, fenced
       code, and http(s) links. Headings come in three levels, none smaller or fainter than body
@@ -455,7 +457,12 @@ weaker, and worth converting whenever one of them breaks.
 - [x] **No…** and **Dismiss…** take a reason chip (`Not a bug`, `Already fixed`, `Duplicate`, `Too
       noisy`, `Not now`), a typed reason of at most 500 characters, or none; it is sent five seconds
       later, with **Undo** until then (see Confirmations), and the card then says
-      whether the loop's next run hears it. `test/web-page.test.ts`: *No then Not a bug posts that
+      whether the loop's next run hears it. The box opens on the chips and three buttons, **In my
+      own words…**, **No reason** and **Cancel**, and no field: **In my own words…** puts the field
+      and **Send** in its place and the focus in the field, and the box stays that way across the
+      list's redraw. `test/web-page.test.ts`: *the reason box opens on the chips and three buttons;
+      In my own words… shows the field and Send, across a redraw; No reason dismisses with none*;
+      *No then Not a bug posts that
       reason and says it goes to the loop's next run*; *a typed reason is sent as typed, and the
       field holds at most 500 characters*. `test/page-server.test.ts`: *a dismiss from the page
       stores the reason for the loop's next run and says so; past 500 characters it is refused*.
@@ -603,10 +610,12 @@ weaker, and worth converting whenever one of them breaks.
       its pinned model*. `test/page-server.test.ts`: *GET /activity: one
       project's runs and rule results*. `test/activity.test.ts`: *five runs of a loop are five items*.
 - [x] On a phone the strip stays one line closed and opens as a sheet that scrolls inside itself;
-      nothing in it scrolls sideways. The open strip takes its own room below the conversation, and a
-      conversation read to its end stays at its end. `test/web-page.test.ts`: *the strip stays one
-      line on a phone and nothing in it scrolls sideways*; *opening the strip keeps the end of the
-      conversation in view*.
+      nothing in it scrolls sideways. On a touch screen its closed head is 44 px tall, a thumb's
+      size. The open strip takes its own room below the conversation, and a conversation read to its
+      end stays at its end. `test/web-page.test.ts`: *the strip stays one line on a phone and nothing
+      in it scrolls sideways* (the 44 px of a touch screen, read from the stylesheet); *opening the
+      strip keeps the end of the conversation in view*. J4 measures the closed head at 390 px with a
+      mouse's pointer, and holds it to 44 px at most.
 - [x] The tab title has a dot while this conversation's project has a new decision or other new
       finding, and no number: `• pi-loops`, else `pi-loops`. A finding with no project marks every
       project, as the inbox lists it; a conversation in no project known is marked by nothing and gets
@@ -848,7 +857,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Clicking away from any dialog closes it. `test/web-page.test.ts`: *clicking outside a dialog
       closes it*.
 - [x] A yes (**Yes, do it**, **Look into it**, **Yes, run it once**) and a dismiss (a reason chip,
-      **Send**, **Dismiss without a reason**) on an inbox card are sent five seconds after the click.
+      **Send**, **No reason**) on an inbox card are sent five seconds after the click.
       Until then the card's buttons are one **Undo**, and its line says "Your yes goes in a moment."
       or "Dismissed in a moment.". Undo takes the focus when the button pressed had it, keeps it
       across the list's redraw, and gives it back to that button; Enter held down on the yes does not
@@ -1248,10 +1257,14 @@ weaker, and worth converting whenever one of them breaks.
       nothing else. `test/web.test.ts`: *the routes that only read are only read from*.
 - [x] A request another site started is refused on every route, whatever the browser attached. `test/web.test.ts`: *a request another site started is refused*.
 - [x] One address that does not change between launches, and a device is added by pointing its
-      camera at a QR — with the six digits as the fallback, never a curl command.
+      camera at a QR — with the six digits as the fallback, never a curl command. On an address only
+      this machine can reach there is no QR and no code: the dialog says so and puts each command
+      that makes the page reachable (`tailscale serve --bg <port>`, `pi-loops restart`) on a line
+      of its own with a **Copy** button.
       `test/web.test.ts`: *the token outlives the server*, *a phone gets in with the six-digit
       code*. `test/web-page.test.ts`: *adding a device shows a code and something to point a camera
-      at*, *the QR encoder still produces the matrix a scanner was shown*. A guess spends one of
+      at*, *the QR encoder still produces the matrix a scanner was shown*, *on an address only this
+      machine can reach, it says so instead of showing a useless QR or code*. A guess spends one of
       twenty tries, so a browser that is already signed in is recognised as signed in first —
       otherwise reloading a bookmark with a stale code on it burns the budget the phone needs.
       `test/web.test.ts`: *a signed-in browser reloading a stale pairing code does not spend a

@@ -115,6 +115,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .acts>.im{flex-basis:100%}
 .icard .acts,.icard .why{display:flex;flex-wrap:wrap;gap:6px}
 .icard .why[hidden]{display:none}
+.icard .why>.typed,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.icard .why>.typed[hidden]{display:none}
 .icard button{min-height:32px;padding:4px 10px;font-size:var(--fs-sm);border-radius:8px;max-width:100%}
 .icard button:disabled{opacity:.45;cursor:default}
 #send:disabled,#auto button:disabled{opacity:.45;cursor:default}
@@ -472,6 +474,9 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
    inheriting this one's letter-spacing, which spread every line of code out across the page. */
 #pairCode{text-align:center;font-size:calc(var(--fs-lg) * 2);letter-spacing:.28em;padding:8px 0 2px;font-variant-numeric:tabular-nums;font-family:var(--font-mono)}
 #pairWhere{text-align:center;padding-bottom:4px}
+#pairWhere p{margin:6px 0}
+#pairWhere .cmdline{display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap}
+#pairWhere code{border:1px solid var(--line);border-radius:5px;background:var(--side);padding:3px 7px;font-family:var(--font-mono);overflow-wrap:anywhere;white-space:normal}
 .detail-row{padding:4px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm);font-family:var(--font-mono)}
 .detail-row:last-child{border-bottom:0}
 /* A session is picked by recognising the conversation, so the first thing said is the line that
@@ -589,3 +594,13 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   #activitySlot ul{max-height:50vh}
 }
 @media (pointer:coarse){button,select,.icard button{min-height:40px}}
+/* A thumb needs 44px. The copy buttons get it in their margins, so a row stays as tall as it was:
+   a label row is 32px up to 900px (the rule above) and one line of text wider; the strip's head is
+   44px exactly, its height closed. */
+@media (pointer:coarse){.role button{min-width:44px;min-height:44px;margin:-6px 0}}
+@media (pointer:coarse) and (min-width:901px){.role button{margin:-13px 0}}
+@media (pointer:coarse){details.work>summary>button{min-width:44px;min-height:44px;margin:-14px 0}}
+/* The work row clips only sideways there: clipped up and down, its copy button would be the 35px of
+   the summary again. */
+@media (pointer:coarse){details.work{overflow-x:clip;overflow-y:visible}}
+@media (pointer:coarse){#activitySlot .strip-head{height:44px;min-height:44px}}

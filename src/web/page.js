@@ -591,6 +591,7 @@ function copyBtn(getText) {
 
 /** Make `b` copy what `getText` returns when clicked, and say on itself whether it did. Every copy button of the page. */
 function copyOnClick(b, getText) {
+  const label = b.textContent;
   b.onclick = async (e) => {
     e.stopPropagation();
     const text = getText();
@@ -612,7 +613,7 @@ function copyOnClick(b, getText) {
     } catch (_) {
       b.textContent = "copy failed";
     }
-    setTimeout(() => { b.textContent = "copy"; }, 1400);
+    setTimeout(() => { b.textContent = label; }, 1400);
   };
 }
 
@@ -2228,16 +2229,40 @@ $("adddev").onclick = async () => {
     const target = pick.value || candidates[0]?.url;
     const qr = target ? qrMatrix(target + "?pair=" + r.code) : undefined;
     $("pairQr").innerHTML = qr ? qrSvg(qr) : "";
-    $("pairWhere").textContent = target
-      ? "Scan it, or open " + target + " on that device and type the code. Good for " +
-        Math.round((r.expiresIn || 600) / 60) + " minutes, once."
-      : "This window is on " + thisWindow + ", which only this machine can reach. Run  tailscale serve --bg " +
-        (location.port || 80) + "  and reload, or set [page] host = \"0.0.0.0\" in config.toml and run  pi-loops restart.";
+    const where = $("pairWhere");
+    where.innerHTML = "";
+    if (target) {
+      where.textContent = "Scan it, or open " + target + " on that device and type the code. Good for " +
+        Math.round((r.expiresIn || 600) / 60) + " minutes, once.";
+      return;
+    }
+    // Each command on a line of its own, to copy: a command inside a sentence is retyped by hand.
+    const setting = document.createElement("p");
+    setting.append("and reload, or set ", textEl("code", "", "[page] host = \"0.0.0.0\""), " in config.toml and run");
+    where.append(
+      textEl("p", "", "This page answers only on this machine. To reach it from a phone, run"),
+      commandLine("tailscale serve --bg " + (location.port || 80)),
+      setting,
+      commandLine("pi-loops restart"),
+    );
   };
   pick.onchange = draw;
   draw();
   $("pairdlg").showModal();
 };
+/** A shell command as a line of its own: the command, and a Copy button for it. */
+function commandLine(command) {
+  const line = document.createElement("div");
+  line.className = "cmdline";
+  const code = document.createElement("code");
+  code.textContent = command;
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = "Copy";
+  copyOnClick(b, () => command);
+  line.append(code, b);
+  return line;
+}
 /**
  * Closing the dialog retires the code. It is a live grant that a camera resolves in one frame, so
  * leaving it armed — and on screen behind whatever you do next — because nobody pressed anything
@@ -2982,16 +3007,17 @@ let handledOpen = false;
 const openBodies = new Set();
 const CLAMP_CHARS = 180;
 /**
- * The reason boxes opened on cards, by finding id: whether open, what is typed, the selection and
- * whether it had focus. Kept here and not in the DOM, so the list's redraw (every 15 s, and after any
- * action) loses none of it, and closing a box keeps its text for when it is opened again. A
- * successful dismiss forgets it; so does the finding leaving the answer.
+ * The reason boxes opened on cards, by finding id: whether open, whether In my own words… showed the
+ * field, what is typed, the selection and whether it had focus. Kept here and not in the DOM, so the
+ * list's redraw (every 15 s, and after any action) loses none of it, and closing a box keeps its text
+ * for when it is opened again. A successful dismiss forgets it; so does the finding leaving the
+ * answer.
  */
 const openForms = new Map();
 /** The field each form is drawn in now, read back before the next redraw. */
 const formFields = new Map();
 const formOf = (id) => {
-  if (!openForms.has(id)) openForms.set(id, { open: false, text: "", selStart: null, selEnd: null, focused: false });
+  if (!openForms.has(id)) openForms.set(id, { open: false, own: false, text: "", selStart: null, selEnd: null, focused: false });
   return openForms.get(id);
 };
 function keepForms() {
@@ -3151,23 +3177,38 @@ function inboxCardEl(c, done, reopened) {
       b.dataset.reason = str(chip);
       why.append(b);
     }
+    // The chips and three buttons first; the field and Send wait behind In my own words…, so the
+    // box does not open on ten controls at once.
     const field = document.createElement("input");
     field.maxLength = 500;
     field.placeholder = "Or say why (the loop's next run reads it)";
     field.setAttribute("aria-label", "Why, in your words");
-    why.append(field, inboxButton("Send", "typed"), inboxButton("Dismiss without a reason", "bare"), inboxButton("Cancel", "cancel"));
+    const typed = document.createElement("div");
+    typed.className = "typed";
+    typed.hidden = true;
+    const send = inboxButton("Send", "typed");
+    typed.append(field, send);
+    const own = inboxButton("In my own words\u2026", "own");
+    const choices = document.createElement("div");
+    choices.className = "choices";
+    choices.append(own, inboxButton("No reason", "bare"), inboxButton("Cancel", "cancel"));
+    const chips = [...why.children];
+    why.append(typed, choices);
     card.append(why);
     const kept = openForms.get(c.id);
     if (kept) {
       why.hidden = !kept.open;
+      typed.hidden = !kept.own;
+      own.hidden = kept.own;
       field.value = kept.text;
     }
     formFields.set(c.id, field);
     field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
     parts.why = why;
     parts.field = field;
+    parts.typed = typed;
     // Every control of the card, the field too: nothing is sent twice while a post is out.
-    parts.buttons = [...acts.children, ...why.children];
+    parts.buttons = [...acts.children, ...chips, field, send, ...choices.children];
     answerParts.set(c.id, parts);
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
@@ -3236,6 +3277,13 @@ function onCardClick(c, b, parts) {
   if (act === "cancel") {
     parts.why.hidden = true;
     formOf(c.id).open = false;
+    return;
+  }
+  if (act === "own") {
+    formOf(c.id).own = true;
+    parts.typed.hidden = false;
+    b.hidden = true;
+    parts.field.focus();
     return;
   }
   if (act === "claim") return holdAct(c, b, "claim");
