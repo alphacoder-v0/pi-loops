@@ -23,6 +23,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- A window that takes its conversation back from pi-loops in the background while a scheduled turn
+  runs says so as a warning (`Warning: [cron] pi-loops was answering a scheduled job …`). It was an
+  info notice, and pi replaces an info notice with the next one, so the next turn's notice could
+  take its place before a person saw it.
 - The page no longer tells a person to type a terminal command: the activity strip's count of older
   runs says `… N more in the last day`, and a Loops pane with no snapshot yet says `no snapshot yet`.
 - `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
