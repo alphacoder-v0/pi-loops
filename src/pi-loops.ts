@@ -20,7 +20,7 @@ import { SessionManager, VERSION as PI_VERSION, copyToClipboard, formatDimension
 import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, defaultExportPath, exportSession, importSession, importedGateLines, offerToEnable, parseActivateMode } from "./archive.ts";
 import { Box, Text } from "@earendil-works/pi-tui";
 import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "./args.ts";
-import { defaultLoopsDir, envFlag, hostEnvOff, loadConfig } from "./config.ts";
+import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, goalWaitingLine, settledTurn, transcriptFromMessages } from "./goal.ts";
 import { sameProject } from "./paths.ts";
 import { isExactlyTrusted, projectNeedsTrust, sessionTrustCovers, windowTrusted } from "./trust.ts";
@@ -818,7 +818,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	function hostPauseReason(): string | undefined {
 		if (liveHostRecord()) return undefined;
 		if (readUiPrefs(dir).host === "stopped") return "pi-loops is stopped — /pi-loops start";
-		if (hostEnvOff()) return "PI_LOOPS_HOST=off in this pi's environment";
+		if (hostEnv() === "off") return "PI_LOOPS_HOST=off in this pi's environment";
 		// `[host] auto = false` pauses nothing while a window is open: this window starts the process, and
 		// it leaves with the last window (src/host-control.ts leavesWithWindows).
 		const spawns = readSpawnLog(dir);
@@ -2084,7 +2084,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a yes came to ${said.said}`, "warning");
 							return;
 						}
-						const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnvOff(), auto: config.hostAuto });
+						const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnv() === "off", auto: config.hostAuto });
 						ctx.ui.notify(yesTerminalLine(said, whoOf(said.finding, said.said === "Y1" ? said.lane : said.finding.lane), !!liveHostRecord(), from.session, off), said.said === "Y1" ? "info" : "warning");
 						return;
 					}
@@ -3332,7 +3332,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// executor delivers only in tui and rpc mode): a window or pi-loops in the background does.
 			const holdLine = holdLineForNoUi(dir, ctx.hasUI);
 			if (holdLine) process.stderr.write(holdLine);
-			const hostMode = ctx.mode === "tui" || ctx.mode === "rpc" || envFlag("LOOPS_HOST");
+			const hostMode = ctx.mode === "tui" || ctx.mode === "rpc" || hostEnv() === "on";
 			if (!hostMode) return;
 			// The host runs the loops; this window only makes sure there is one. Not awaited: a start can
 			// take seconds, and the session must not wait behind it. A probe here never counts toward

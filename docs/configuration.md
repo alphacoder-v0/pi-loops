@@ -109,7 +109,8 @@ startup that asks you to remove it.
 | `--trigger-poll-secs <n>` | ignored: pi-loops checks rules every `[triggers] poll_interval_secs`; passing it warns at session start |
 | `PI_LOOPS_DIR` | relocate the data directory |
 | `PI_ALLOW_PROJECT_HOOKS=1` | allow project hooks. `true` works too; anything else is off |
-| `PI_LOOPS_HOST=off` | prevent this process from starting pi-loops |
+| `PI_LOOPS_HOST=off` | prevent this process from starting pi-loops (any case) |
+| `PI_LOOPS_HOST=1` | in a `pi -p` run, make sure pi-loops runs in the background, as a window does. `true` works too. A window and the page always do; one variable, two meanings, read in `src/config.ts` (`hostEnv`) |
 | `PI_LOOPS_PAGE_PORT=<n>` | the browser page's port, 0 to 65535 (0 takes a free one); it wins over `[page] port`. Read when pi-loops in the background starts, so set it for `pi-loops restart` |
 | `PI_LOOPS_DEBUG=1` | add a line per provider retry, compaction and tool call of a sub-agent run to `logs/pi-<pid>.log` |
 | `PI_BIN` | the pi executable to start for `pi-loops --tui` and for each conversation in the page; without it the page starts the pi that pi-loops in the background runs on, never the one on `PATH` |

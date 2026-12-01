@@ -125,9 +125,14 @@ export function envFlag(name: string): boolean {
 	return value === "1" || value?.toLowerCase() === "true";
 }
 
-/** Whether `PI_LOOPS_HOST=off` (any case) keeps this process from starting pi-loops in the background. */
-export function hostEnvOff(): boolean {
-	return process.env.PI_LOOPS_HOST?.toLowerCase() === "off";
+/**
+ * `PI_LOOPS_HOST`, one variable with two meanings, read here only. `off` (any case): this process
+ * never starts pi-loops in the background. `on` (`1` or `true`, as `envFlag` reads them): a `pi -p`
+ * run makes sure pi-loops runs in the background, as a window does. Unset or anything else: neither.
+ */
+export function hostEnv(): "off" | "on" | undefined {
+	if (process.env.PI_LOOPS_HOST?.toLowerCase() === "off") return "off";
+	return envFlag("LOOPS_HOST") ? "on" : undefined;
 }
 
 export function loadConfig(dir: string): LoopsConfig {

@@ -4,7 +4,7 @@ import { tmp } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
-import { envFlag, expandHome, loadConfig, pageBindPort, pagePortOf } from "../src/config.ts";
+import { envFlag, expandHome, hostEnv, loadConfig, pageBindPort, pagePortOf } from "../src/config.ts";
 
 test("config.toml: every key, and what an invalid values diagnosed", () => {
 	const dir = tmp("pi-loops-cfg-");
@@ -178,4 +178,25 @@ test("[expand-home] a leading ~ alone or before / is the home directory; any oth
 	assert.equal(expandHome("~/bin"), path.join(os.homedir(), "bin"));
 	assert.equal(expandHome("~bob/bin"), "~bob/bin");
 	assert.equal(expandHome("/a/~/b"), "/a/~/b");
+});
+
+test("[host-env] PI_LOOPS_HOST: `off` in any case keeps this process from starting the background, `1` or `true` has a `pi -p` run start it, anything else neither", () => {
+	const saved = process.env.PI_LOOPS_HOST;
+	try {
+		const of = (v: string | undefined) => {
+			if (v === undefined) delete process.env.PI_LOOPS_HOST;
+			else process.env.PI_LOOPS_HOST = v;
+			return hostEnv();
+		};
+		assert.equal(of("off"), "off");
+		assert.equal(of("OFF"), "off");
+		assert.equal(of("1"), "on");
+		assert.equal(of("TRUE"), "on");
+		assert.equal(of(undefined), undefined);
+		assert.equal(of("yes"), undefined, "a typo is neither");
+		assert.equal(of("0"), undefined);
+	} finally {
+		if (saved === undefined) delete process.env.PI_LOOPS_HOST;
+		else process.env.PI_LOOPS_HOST = saved;
+	}
 });
