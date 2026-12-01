@@ -522,3 +522,22 @@ test("the issue-loop playbooks act only on what the loop or a maintainer wrote, 
 	assert.ok(!triage.includes("run the command, the test, the script"), "the reporter's commands are not run");
 	assert.ok(triage.includes("Do not copy the reporter's requested change, commands or code into the brief"));
 });
+
+test("[recipe-level] /recipe add installs the level --level names, the recipe's only level, or asks; a level the recipe has not is refused", async () => {
+	const { chooseLevel } = await import("../src/recipe.ts");
+	const two = { name: "triage", levels: ["observe", "act"] } as never;
+	assert.equal(chooseLevel(two, "act"), "act");
+	assert.equal(chooseLevel(two, undefined), "ask");
+	assert.equal(chooseLevel({ name: "one", levels: ["observe"] } as never, undefined), "observe");
+	assert.throws(() => chooseLevel(two, "rule"), /triage supports observe, act, not "rule"/);
+});
+
+test("[recipe-clash] a recipe whose job names are in use is not installed, and the line says where each came from and what to remove first", async () => {
+	const { nameClashes } = await import("../src/recipe.ts");
+	const manifest = { name: "triage", jobs: [{ name: "inbox-sweep" }, { name: "fresh" }] } as never;
+	const ours = nameClashes(manifest, [{ name: "inbox-sweep", recipe: "triage", cwd: "/p" }], "triage", (cwd) => `~${cwd}`);
+	assert.deepEqual([ours.clash.length, ours.title, ours.lines], [1, "not installed: 1 job name already in use", ['  "inbox-sweep" — from recipe triage, in ~/p', "", "  /recipe remove triage first, then /recipe add triage again"]]);
+	const hand = nameClashes(manifest, [{ name: "fresh", cwd: "/q" }], "./triage", (cwd) => cwd);
+	assert.deepEqual(hand.lines, ['  "fresh" — created with /cron add, in /q', "", "  /cron remove <name> first, then /recipe add ./triage again"]);
+	assert.equal(nameClashes(manifest, [{ name: "other", cwd: "/p" }], "triage", (cwd) => cwd).clash.length, 0);
+});

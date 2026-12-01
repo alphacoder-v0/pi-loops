@@ -56,7 +56,7 @@ import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleRea
 import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
 import { PAUSED_WHY, RunList, machineRunsOf, type MachineRun } from "./run-list.ts";
-import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
+import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles, chooseLevel, nameClashes } from "./recipe.ts";
 import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets, budgetHeldLine } from "./job-status.ts";
 import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
@@ -2570,12 +2570,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			ctx.ui.notify(written ? `${m.name} reads ${TRACKER_FILE}, and this project has none yet — the agent will write it with you now, and the install continues here as soon as it exists` : `${m.name} reads ${TRACKER_FILE}, and this project has none yet — the agent is already queued to write it with you; the install continues here as soon as it exists`, "info");
 			return;
 		}
-		let level: AutonomyLevel | undefined;
-		if (levelFlag) {
-			if (!m.levels.includes(levelFlag as AutonomyLevel)) throw new Error(`${m.name} supports ${m.levels.join(", ")}, not "${levelFlag}"`);
-			level = levelFlag as AutonomyLevel;
-		} else if (m.levels.length === 1) level = m.levels[0];
-		else {
+		const chosen = chooseLevel(m, levelFlag);
+		let level: AutonomyLevel | undefined = chosen === "ask" ? undefined : chosen;
+		if (chosen === "ask") {
 			const choice = await ctx.ui.select(`Autonomy level for ${m.name} (the lowest is the default)`, m.levels.map((l) => `${l} — ${LEVEL_TEXT[l]}`));
 			level = choice?.split(" ")[0] as AutonomyLevel | undefined;
 		}
@@ -2583,14 +2580,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			ctx.ui.notify("not installed", "info");
 			return;
 		}
-		const existing = stores.jobs.load();
-		const clash = m.jobs.map((j) => existing.find((e) => e.name === j.name)).filter((e): e is LoopJob => !!e);
-		if (clash.length) {
-			show(ctx, `not installed: ${plural(clash.length, "job name")} already in use`, [
-				...clash.map((e) => `  "${e.name}" — ${e.recipe ? `from recipe ${e.recipe}` : "created with /cron add"}, in ${homeRel(e.cwd)}`),
-				"",
-				`  ${clash.some((e) => e.recipe === m.name) ? `/recipe remove ${m.name}` : `/cron remove <name>`} first, then /recipe add ${ref} again`,
-			]);
+		const clashes = nameClashes(m, stores.jobs.load(), ref, homeRel);
+		if (clashes.clash.length) {
+			show(ctx, clashes.title, clashes.lines);
 			return;
 		}
 		const plan = planInstall(recipe, project, level);
