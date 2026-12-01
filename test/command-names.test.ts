@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { piPackage } from "../src/pi-resolver.mjs";
+import { loadExtension } from "./extension-harness.ts";
 
 /**
  * pi drops an extension command that shares a name with one of its own built-ins ("conflicts with
@@ -17,15 +18,13 @@ function builtinCommandNames(): string[] {
 	return [...source.matchAll(/name:\s*"([a-z][a-z0-9:-]*)"/g)].map((m) => m[1]);
 }
 
-function ourCommandNames(): string[] {
-	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	return [...source.matchAll(/registerCommand\("([a-z][a-z0-9-]*)"/g)].map((m) => m[1]);
-}
-
-test("no command of ours has the name of one of pi's own", () => {
+test("no command of ours has the name of one of pi's own", { timeout: 30_000 }, async () => {
 	const builtins = new Set(builtinCommandNames());
 	assert.ok(builtins.size > 10, `read ${builtins.size} built-in names — the parser has probably gone stale`);
-	const ours = ourCommandNames();
+	// The names the extension registers with pi, as pi loads it (test/extension-harness.ts).
+	const ext = await loadExtension();
+	const ours = [...ext.commands.keys()];
+	await ext.stop();
 	assert.ok(ours.length > 5, `read ${ours.length} of our commands — the parser has probably gone stale`);
 	const clashes = ours.filter((name) => builtins.has(name));
 	assert.deepEqual(clashes, [], `these are shadowed by pi's own commands and will not run in the terminal: ${clashes.join(", ")}`);

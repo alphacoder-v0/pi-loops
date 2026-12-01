@@ -1,0 +1,194 @@
+/**
+ * The extension as pi loads it, in a test: src/pi-loops.ts is the default export pi calls with its
+ * ExtensionAPI, so nothing imports it to call a function. This calls it with a stand-in API that keeps
+ * what it registers (commands, tools, handlers, renderers, flags), and with a stand-in context whose
+ * UI records what a person would read. A test fires pi's events and runs commands through it, and
+ * reads the stores, the entries the extension appended and the lines it said.
+ *
+ * Each harness has its own loops directory, agent directory and project, and its own PATH directory
+ * first on PATH (a launcher written for an interactive start goes there). PI_LOOPS_HOST=off: no
+ * pi-loops in the background is started. Nothing reaches a model: a test that would need one does not
+ * belong here.
+ */
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { tmp } from "./tmp.ts";
+
+type Handler = (event: any, ctx: any) => unknown;
+
+export interface Said {
+	readonly text: string;
+	readonly level: string;
+}
+
+export interface ExtensionHarness {
+	/** The loops directory, the agent directory and the project the session runs in. */
+	readonly dir: string;
+	readonly agentDir: string;
+	readonly cwd: string;
+	/** What the extension registered with pi. */
+	readonly commands: ReadonlyMap<string, { handler: (args: string, ctx: any) => unknown; getArgumentCompletions?: (prefix: string) => unknown; description?: string }>;
+	readonly tools: ReadonlyMap<string, any>;
+	readonly handlers: ReadonlyMap<string, readonly Handler[]>;
+	/** The entries it appended to the session (`pi.appendEntry`), in order. */
+	readonly entries: { type: string; data: unknown }[];
+	/** What it said through the UI (`ctx.ui.notify`), and what it printed without one. */
+	readonly said: Said[];
+	/** The context handed to every handler: the session, its UI and what pi answers about trust and idleness. */
+	readonly ctx: any;
+	/** Fire one of pi's events at every handler registered for it, in order. */
+	fire(event: string, payload?: unknown): Promise<void>;
+	/** Run `/<name> <args>` as pi runs a command. */
+	command(name: string, args?: string): Promise<void>;
+	/** Everything said or shown so far, as one text: notices and the views a command appended. */
+	text(): string;
+	/** session_shutdown, then the environment as it was. */
+	stop(): Promise<void>;
+}
+
+export interface HarnessOptions {
+	/** Whether the session has a UI (a terminal or the page): `hasUI` and `mode`. Default: an rpc session with a UI. */
+	readonly mode?: "tui" | "rpc" | "print";
+	/** What `ctx.isProjectTrusted()` answers. Default false. */
+	readonly projectTrusted?: boolean;
+	/** Files to write before the extension loads, relative to the loops directory (`loops/…`) or the project (`project/…`). */
+	readonly files?: Readonly<Record<string, string>>;
+	/** Answers to `ctx.ui.confirm` and `ctx.ui.select`, in order. Default: no and the first option. */
+	readonly confirms?: boolean[];
+	readonly selects?: (string | undefined)[];
+}
+
+let loaded: Promise<(pi: any) => void> | undefined;
+
+/** Load the extension into a fresh loops directory, project and session, and fire session_start. */
+export async function loadExtension(options: HarnessOptions = {}): Promise<ExtensionHarness> {
+	const root = tmp("pi-loops-ext-");
+	const dir = path.join(root, "loops");
+	const agentDir = path.join(root, "agent");
+	const cwd = path.join(root, "project");
+	const bin = path.join(root, "bin");
+	for (const d of [dir, agentDir, cwd, bin]) fs.mkdirSync(d, { recursive: true });
+	for (const [name, content] of Object.entries(options.files ?? {})) {
+		const [base, ...rest] = name.split("/");
+		const file = path.join(base === "loops" ? dir : base === "project" ? cwd : root, ...rest);
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, content);
+	}
+
+	const env = { PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+	const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+	Object.assign(process.env, env);
+
+	const commands = new Map<string, any>();
+	const tools = new Map<string, any>();
+	const handlers = new Map<string, Handler[]>();
+	const entries: { type: string; data: unknown }[] = [];
+	const said: Said[] = [];
+	const flags = new Map<string, unknown>();
+	const pi = {
+		on: (event: string, handler: Handler) => void handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+		registerCommand: (name: string, spec: any) => void commands.set(name, spec),
+		registerTool: (tool: any) => void tools.set(tool.name, tool),
+		registerMessageRenderer: () => undefined,
+		registerEntryRenderer: () => undefined,
+		registerFlag: (name: string, spec: any) => void flags.set(name, spec?.default),
+		getFlag: (name: string) => flags.get(name),
+		appendEntry: (type: string, data: unknown) => void entries.push({ type, data }),
+		getActiveTools: () => ["read", "bash", "edit", "write"],
+		getAllTools: () => [...tools.values()],
+		exec: async () => ({ stdout: "", stderr: "", code: 0 }),
+		sendUserMessage: () => undefined,
+		sendMessage: () => undefined,
+	};
+
+	const mode = options.mode ?? "rpc";
+	const sessionManager = SessionManager.create(cwd, path.join(agentDir, "sessions", "--project--"));
+	const confirms = [...(options.confirms ?? [])];
+	const selects = [...(options.selects ?? [])];
+	const ctx = {
+		cwd,
+		mode,
+		hasUI: mode !== "print",
+		model: { provider: "test", id: "stand-in" },
+		thinkingLevel: "off",
+		sessionManager,
+		isProjectTrusted: () => options.projectTrusted ?? false,
+		isIdle: () => true,
+		switchSession: async () => undefined,
+		ui: {
+			notify: (text: string, level = "info") => void said.push({ text, level }),
+			confirm: async () => confirms.shift() ?? false,
+			select: async (_title: string, items: string[]) => (selects.length ? selects.shift() : items[0]),
+			setStatus: () => undefined,
+			setWidget: () => undefined,
+		},
+	};
+
+	const restore = () => {
+		for (const [k, v] of Object.entries(saved)) {
+			if (v === undefined) delete process.env[k];
+			else process.env[k] = v;
+		}
+	};
+	const log = console.log;
+	try {
+		loaded ??= import("../src/pi-loops.ts").then((m) => m.default as (pi: any) => void);
+		(await loaded)(pi);
+	} catch (err) {
+		restore();
+		throw err;
+	}
+
+	const harness: ExtensionHarness = {
+		dir,
+		agentDir,
+		cwd,
+		commands,
+		tools,
+		handlers,
+		entries,
+		said,
+		ctx,
+		async fire(event, payload = {}) {
+			// What the extension prints with no UI goes to the console: kept as said, at level "print".
+			console.log = (...args: unknown[]) => void said.push({ text: args.join(" "), level: "print" });
+			try {
+				for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...(payload as object) }, ctx);
+			} finally {
+				console.log = log;
+			}
+		},
+		async command(name, args = "") {
+			const spec = commands.get(name);
+			if (!spec) throw new Error(`no command /${name} registered`);
+			console.log = (...a: unknown[]) => void said.push({ text: a.join(" "), level: "print" });
+			try {
+				await spec.handler(args, ctx);
+			} finally {
+				console.log = log;
+			}
+		},
+		text() {
+			const views = entries.filter((e) => e.type === "pi-loops:view").map((e) => {
+				const v = e.data as { title: string; lines: string[] };
+				return [v.title, ...v.lines].join("\n");
+			});
+			return [...said.map((s) => s.text), ...views].join("\n");
+		},
+		async stop() {
+			try {
+				await harness.fire("session_shutdown", { reason: "quit" });
+			} finally {
+				restore();
+			}
+		},
+	};
+	try {
+		await harness.fire("session_start", { reason: "startup" });
+	} catch (err) {
+		restore();
+		throw err;
+	}
+	return harness;
+}

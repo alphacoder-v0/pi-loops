@@ -188,6 +188,7 @@ test/package-files.test.ts  the package leaves out what this repository's tools 
 test/mutants/               the mutants that scripts/mutate.mjs puts into src/, one list for each module or feature: file, find text, replacement, and the commands of the tests that kill it
 test/mutate.test.ts         scripts/mutate.mjs on a checkout of its own: cheapest command first, the first fail kills, the deadline, INVALID, --changed, a list git does not track, a file outside the repository, a file put back on Ctrl-C and after a test that leaves a read-only directory
 test/check-exits.test.ts    what runs the checks exits non-zero when a check fails: scripts/test.mjs (a failed test, a test over its budget, report mode, the load factor), side-by-side.sh, and lanes.mjs beside a stand-in run.mjs (each exit, SIGHUP)
+test/extension-harness.ts   the extension as pi loads it: src/pi-loops.ts called with a stand-in ExtensionAPI and context, in a loops directory, agent directory and project of its own; a test fires pi's events, runs commands and reads what it said, appended and wrote
 test/tmp.ts                 every test's temporary directory: removed when the test passes, kept and named when it fails (PI_LOOPS_KEEP_TMP=1 keeps all), strays it started ended
 scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs, test.mjs, mutate.mjs (the mutation pass over the lists of test/mutants/) — TypeScript comes through npx, nothing is a dependency
 ```
@@ -377,8 +378,8 @@ To see a page edit without a restart, start pi-loops with `PI_LOOPS_PAGE_DEV=1` 
 
 ## Where a decision goes
 
-`src/pi-loops.ts` is the extension's default export, so nothing can import it and nothing in it can
-be tested. Anything it *decides* — which stamp to anchor when a schedule changes, whether a name is
+`src/pi-loops.ts` is the extension's default export: nothing imports it to call a function, and its
+wiring is tested only through `test/extension-harness.ts`, which loads it as pi does. Anything it *decides* — which stamp to anchor when a schedule changes, whether a name is
 usable, what a run's hook payload says — belongs in a module beside it, taking state and returning
 the change (`src/job-edit.ts` is the pattern: `applyJobEdit(job, edit, ctx)` returns a patch, the
 lines to log, and when the job runs next). What is left in the handler is reading arguments,
