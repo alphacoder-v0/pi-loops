@@ -545,3 +545,21 @@ test("[upgrade-hold] The start that converts ends the pause at once when no olde
 	assert.equal(upgradeHeld(older), true, "a start that did not convert ends nothing: a tick or a person's command does");
 	assert.deepEqual(later.filter((line) => line === HOLD_ENDED), []);
 });
+
+test("[prompt-written] the conversion counts a plain job's prompt as written only as every proof does: a user or custom message that starts with its label, not a reply that quotes it", () => {
+	const sid = "01a1dce4-8ad1-77c0-89b0-475ccfeaf691";
+	const slot = "2026-01-05T09:00:00.000Z";
+	const convert = (entry: unknown) => {
+		const dir = tmp("pi-loops-convert-written-");
+		writeV2(dir, [v2Loop(dir, { id: "cron-plain", stateful: false, sessionId: sid, lastDueAt: slot, running: { runId: "plain-run", pid: 2_000_000_000, startedAt: slot } })]);
+		const file = path.join(dir, "conversation.jsonl");
+		fs.writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: sid, timestamp: slot, cwd: dir })}\n${JSON.stringify(entry)}\n`);
+		fs.mkdirSync(path.join(dir, "leases"));
+		fs.writeFileSync(path.join(dir, "leases", `${sid}.json`), JSON.stringify({ v: 1, sessionId: sid, sessionFile: file, epoch: 1, holder: null, updatedAt: slot }));
+		convertStores(dir);
+		return clockStore(dir).read().jobs["cron-plain"];
+	};
+	const quoted = convert({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "You asked: [Trigger plain-run] check the PRs" }] } });
+	const written = convert({ type: "custom_message", customType: "pi-loops:turn", content: "[Trigger plain-run] check the PRs" });
+	assert.deepEqual([quoted?.runs, written?.runs], [0, 1], "a reply that quotes the label is no prompt and the run is not counted; the prompt itself is a run that happened");
+});

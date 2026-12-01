@@ -294,7 +294,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			},
 		}, {
 			book: () => stores.book(), history: () => stores.history(), requests, clock: stores.clock,
-			proof: (lane) => { const file = binding.store.read(lane)?.sessionFile; return proofOf(lane, () => file ? SessionManager.open(file).getEntries() : [], () => stores.jobs.allRuns()); },
+			proof: (lane) => { const file = binding.store.read(lane)?.sessionFile; return proofOf(lane, () => file ? sessionFileEntries(file) : [], () => stores.jobs.allRuns()); },
 			cwdExists: fs.existsSync, heldEpoch: (id) => binding.heldEpoch(id),
 		}, {
 			jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) },
