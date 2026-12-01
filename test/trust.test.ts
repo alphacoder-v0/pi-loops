@@ -158,3 +158,18 @@ test("[trust-clause] what a background run loads of a project's own files, in th
 	assert.equal(trustClause("needs", true), "; this project's own settings and servers only once /trust saves trust for it");
 	assert.equal(trustClause("needs", false), trustClause("needs", true), "the same words wherever a run waits for trust");
 });
+
+test("[trust-state] a project with none of its own files needs no trust; one with .pi/mcp.toml needs it until pi saves trust for exactly it", async () => {
+	const { projectTrustState, trustClause } = await import("../src/trust.ts");
+	const { ProjectTrustStore } = await import("@earendil-works/pi-coding-agent");
+	const agentDir = tmp("pi-loops-trust-agent-");
+	const bare = tmp("pi-loops-trust-bare-");
+	assert.equal(projectTrustState(agentDir, bare), "none");
+	const own = tmp("pi-loops-trust-own-");
+	fs.mkdirSync(path.join(own, ".pi"));
+	fs.writeFileSync(path.join(own, ".pi", "mcp.toml"), "");
+	assert.equal(projectTrustState(agentDir, own), "needs");
+	new ProjectTrustStore(agentDir).set(own, true);
+	assert.equal(projectTrustState(agentDir, own), "exact");
+	assert.equal(trustClause(projectTrustState(agentDir, own), true), ", and this project's own settings and servers");
+});

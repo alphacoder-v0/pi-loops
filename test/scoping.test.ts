@@ -650,3 +650,12 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 	} finally {
 	}
 });
+
+test("/cron remove passes its reference as a removal, and says where a job it reached outside this project was (pi-loops.ts has no harness: its arm is pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
+	const start = source.indexOf('case "remove": {\n\t\t\t\t\t\t// `--purge`');
+	assert.ok(start > 0, "no /cron `case \"remove\"` arm in src/pi-loops.ts — this test's parser has gone stale");
+	const arm = source.slice(start, source.indexOf("\t\t\t\t\tcase ", start + 20));
+	assert.match(arm, /resolveCronRef\(jobs\(\), ref, session\.cwd, "remove"\)/, "a bare name resolves in this project only");
+	assert.match(arm, /elsewhere: sameProject\(job\.cwd, session\.cwd\) \? undefined : homeRel\(job\.cwd\)/, "a job reached by exact id outside this project says where it was");
+});

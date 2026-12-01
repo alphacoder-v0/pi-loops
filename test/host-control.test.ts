@@ -468,6 +468,8 @@ test("[host-pause-reason] why nothing runs: a stop by hand, then PI_LOOPS_HOST=o
 	const broken = { kind: "channel-broken", detail: "pid 7 does not answer" } as const;
 	assert.equal(problemIsNews(undefined, hostProblemLine(broken), broken), true, "a socket that stops answering is a warning of its own");
 	assert.equal(problemIsNews(undefined, hostProblemLine(failed), failed), false, "a failed start is said by the pause line, once");
+	const paused = { kind: "crash-paused", detail: "3 crashes" } as const;
+	assert.equal(problemIsNews(undefined, hostProblemLine(paused), paused), false, "so is a crash pause");
 	assert.equal(problemIsNews(hostProblemLine(broken), hostProblemLine(broken), broken), false, "the same line is not said twice");
 });
 

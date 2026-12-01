@@ -484,8 +484,8 @@ test("[goal-command] /goal decides by arity: a bare word is a subcommand, anythi
 	const paused = goalCommand(live, "pause", now) as any;
 	assert.deepEqual([paused.next, paused.drop, paused.line], [pauseGoal(live, now), false, "goal paused"]);
 	const resumed = goalCommand(paused.next, "resume", now) as any;
-	assert.deepEqual([resumed.next, resumed.line], [resumeGoal(paused.next, now), "goal resumed"]);
-	assert.equal((goalCommand({ ...live, status: "achieved" }, "resume", now) as any).line, "this goal was achieved; set a new one with /goal <condition>");
+	assert.deepEqual([resumed.do, resumed.next, resumed.drop, resumed.line], ["change", resumeGoal(paused.next, now), false, "goal resumed"], "a resume keeps queued continuations");
+	assert.deepEqual(goalCommand({ ...live, status: "achieved" }, "resume", now), { do: "refuse", line: "this goal was achieved; set a new one with /goal <condition>" });
 	const longer = goalCommand(live, "clear all the type errors", now) as any;
 	assert.deepEqual([longer.do, longer.next.condition, longer.drop], ["change", "clear all the type errors", true], "a longer text is a new goal, not a clear");
 	assert.match(longer.line, /^goal set: clear all the type errors — send a prompt to begin; evaluated after every turn, up to \d+ continuations$/);
