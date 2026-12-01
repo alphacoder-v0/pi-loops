@@ -2113,7 +2113,7 @@ async function listSessionsHere() {
 }
 
 $("compact").onclick = () => compactNow("");
-/** A new conversation in this page's pi: + New in this project, and /clear or /new typed. */
+/** A new session in this page's pi: /clear or /new typed. */
 function newHere() { swap("/session/new", {}, "new conversation — the one you left is in the list"); }
 
 /** The sessions of this project, newest first — the conversation, not the filename. */
@@ -3518,12 +3518,10 @@ $("project").onchange = () => {
 };
 /** The project the list shows: the open conversation's, or the one picked above it. */
 const listedProject = () => (listAnswer && typeof listAnswer.cwd === "string" && listAnswer.cwd ? listAnswer.cwd : undefined);
-/** Whether the list shows a project other than the open conversation's. */
-const otherProject = (project) => project !== undefined && !!cwd && project !== cwd;
 const projectName = (project) => plain(str(project)).split("/").filter(Boolean).pop() || plain(str(project));
 /**
- * A new conversation in another project the list offers: its pi started there by the server, which
- * answers with its address, /c/<id>/, and its id; or why it could not.
+ * A new conversation in the listed project: its pi is started by the server, which answers with
+ * its address, /c/<id>/, and its id; or why it could not.
  */
 async function startConversationIn(project) {
   const r = await inboxPost("/conversations/new", { cwd: project });
@@ -3531,10 +3529,10 @@ async function startConversationIn(project) {
   if (!m) return { error: plain(str(r.body && r.body.error) || "the server did not answer") };
   return { url: r.body.url, id: decodeURIComponent(m[1]) };
 }
-/** + New: in the project the list shows. The open conversation's starts a new session in this page's pi, as it always did. */
+/** + New starts a conversation with its own pi in the listed project and goes to it, leaving other tabs where they are. Typed /clear and /new start a new session in place. */
 $("newConv").onclick = () => {
-  const project = listedProject();
-  if (!otherProject(project)) return newHere();
+  // Before the list has answered, the open conversation's project.
+  const project = listedProject() || cwd || undefined;
   const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
   startConversationIn(project)
     .then((r) => (r.url ? location.assign(r.url) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
