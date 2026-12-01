@@ -28,6 +28,7 @@ test("a rule row carries marks only where the rule differs from the Watch card's
 test("/triggers status says in plain words what checks the rules, what it last found, and where the files are", () => {
 	const at = "2026-09-15T09:30:00.000+08:00";
 	const input = {
+		now: Date.parse(at),
 		rules: [rule(), rule({ enabled: false })],
 		pollIntervalSecs: 60,
 		running: true,

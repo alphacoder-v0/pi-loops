@@ -193,7 +193,7 @@ export function statusWord(job: ListedJob, now: number, next: number | undefined
 }
 
 /** A time on a list line: the clock time on the day of `now`, else the local date and time. */
-function timeWords(at: number, now: number): string {
+export function timeWords(at: number, now: number): string {
 	const [day, time] = [formatLocal(at), formatLocal(now)].map((s) => s.slice(0, 10));
 	return day === time ? formatLocal(at).slice(11) : formatLocal(at);
 }
@@ -409,6 +409,8 @@ export type PanelTone = "head" | "ok" | "dim" | "warn";
 
 /** What the widget shows for one project. The run line and a rule's failure mark come in made, as the run card and `/triggers` make them. */
 export interface PanelInput {
+	/** Now, for the times the panel says (`timeWords`). */
+	now: number;
 	rules: (Pick<DynamicTriggerRule, "condition" | "action" | "enabled" | "fireOnce" | "proposed"> & { failureMark?: string })[];
 	/** The last rule check here; only an outcome other than `no match` or `matched N` is shown. */
 	poll?: { at: string; outcome: string };
@@ -437,7 +439,7 @@ export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 		}
 		more(i.rules.length);
 	}
-	if (i.poll && i.poll.outcome !== "no match" && !/^matched \d+$/.test(i.poll.outcome)) lines.push({ text: `Last check  ${formatLocal(Date.parse(i.poll.at)).slice(11)} · ${i.poll.outcome}`, tone: "warn" });
+	if (i.poll && i.poll.outcome !== "no match" && !/^matched \d+$/.test(i.poll.outcome)) lines.push({ text: `Last check  ${timeWords(Date.parse(i.poll.at), i.now)} · ${i.poll.outcome}`, tone: "warn" });
 	if (i.jobs.length) {
 		// A proposal waits for its yes (design 6.3): it is counted as proposed, not as disabled.
 		const proposed = i.jobs.filter((j) => j.proposed).length;
@@ -450,7 +452,7 @@ export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	if (i.runs.length) {
 		lines.push({ text: "Runs", tone: "head" });
 		const names = new Map(i.jobs.map((j) => [j.id, j.name]));
-		for (const r of i.runs.slice(-PANEL_RUN_LIMIT).reverse()) lines.push({ text: `${formatLocal(Date.parse(r.finishedAt)).slice(11)} ${i.runText(r, names.get(r.jobId))}`, tone: r.ok ? "ok" : r.aborted ? "dim" : "warn" });
+		for (const r of i.runs.slice(-PANEL_RUN_LIMIT).reverse()) lines.push({ text: `${timeWords(Date.parse(r.finishedAt), i.now)} ${i.runText(r, names.get(r.jobId))}`, tone: r.ok ? "ok" : r.aborted ? "dim" : "warn" });
 		if (i.runs.length > PANEL_RUN_LIMIT) lines.push({ text: "… /cron runs", tone: "dim" });
 	}
 	if (i.sources.length) {

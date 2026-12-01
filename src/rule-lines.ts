@@ -8,6 +8,7 @@ import { plainLine, previewRedacted } from "./redact.ts";
 import { formatLocal } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import type { DynamicTriggerRule } from "./triggers.ts";
+import { timeWords } from "./job-lines.ts";
 
 export interface RuleLinesOptions {
 	/** `/triggers rules` numbers this project's rules; `--all` lists every project's with a dash. */
@@ -41,6 +42,8 @@ export function ruleLines(rules: readonly DynamicTriggerRule[], opts: RuleLinesO
 }
 
 export interface TriggerStatusInput {
+	/** Now, for the last check's time (`timeWords`). */
+	now: number;
 	rules: readonly Pick<DynamicTriggerRule, "enabled">[];
 	pollIntervalSecs: number;
 	/** Whether pi-loops runs in the background: it is what checks the rules. */
@@ -63,7 +66,7 @@ export function triggerStatusLines(i: TriggerStatusInput): string[] {
 	return [
 		`Rules: ${i.rules.length}${disabled ? `, ${disabled} disabled` : ""}`,
 		`Checks: every ${i.pollIntervalSecs}s while a rule is on, by pi-loops in the background${i.running ? "" : " — not running"}`,
-		i.lastCheck ? `Last check: ${formatLocal(Date.parse(i.lastCheck.at)).slice(11)} in ${projectLabel(i.lastCheck.cwd, i.home)} — ${i.lastCheck.outcome}` : "Last check: none yet",
+		i.lastCheck ? `Last check: ${timeWords(Date.parse(i.lastCheck.at), i.now)} in ${projectLabel(i.lastCheck.cwd, i.home)} — ${i.lastCheck.outcome}` : "Last check: none yet",
 		`MCP push sources: ${i.pushSources}${i.configError ? ` (config error: ${i.configError})` : ""}`,
 		`Sources: ${i.sources.total}, ${i.sources.connected} connected${i.sources.attention ? `, ${i.sources.attention} need attention` : ""}`,
 		`Running ${i.runningCount} · deduplicated ${i.deduplicated}`,
