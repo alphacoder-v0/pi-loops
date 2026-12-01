@@ -367,7 +367,7 @@ export const queuedTriggeredTurn = (runId: string): string => `queued triggered 
  * What the window says when a turn row is queued while pi is busy: one line naming the row and its
  * source, so a prompt waiting in the file is as visible as one pi used to queue under the editor. A
  * push keeps the line it had; a goal continuation says nothing more than its own notice did. `name`
- * is the plain job's, when the caller has it (the row names the job by id).
+ * is the loop's label (`loopLabel`), when the caller has the job (the row names the job by id).
  */
 export function waitingLine(source: Row["source"], id: string, name?: string): string | undefined {
 	if (source.startsWith("push:")) return queuedTriggeredTurn(id);

@@ -651,6 +651,22 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 	}
 });
 
+test("[queued-label] /cron run while pi is busy says the loop's label, not its whole id", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const ext = await loadExtension({ mode: "tui" });
+	try {
+		const id = "cron-0123456789abcdef0123456789abcdef";
+		const job = { id, schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd: ext.cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z", sessionId: ext.ctx.sessionManager.getSessionId() };
+		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job] }));
+		ext.ctx.isIdle = () => false; // a turn is running: the row waits, and the window says so
+		await ext.command("cron", `run ${id}`);
+		const queued = ext.said.map((s) => s.text).filter((t) => t.startsWith("queued: cron "));
+		assert.deepEqual(queued, ["queued: cron cron-01234567 runs after the current turn"], ext.text());
+	} finally {
+		await ext.stop();
+	}
+});
+
 test("/cron remove, run: a name reaches this project's job only, another project's job of that name stays, and one reached by its id says where it was", { timeout: 30_000 }, async () => {
 	const { loadExtension } = await import("./extension-harness.ts");
 	const job = (id: string, cwd: string) => ({ id, name: "ci", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" });
