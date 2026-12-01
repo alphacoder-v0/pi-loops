@@ -1677,13 +1677,19 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * `POST /conversations/new`: a new conversation in another project, as `+ New` starts one when the
 	 * list shows a project other than the open conversation's. `cwd` is a key into the projects the
 	 * list offers, never a path to start pi in; pi's arguments are that project's (`argsFor`), never
-	 * the request's. Started as a launch starts one (`startConversation`), under the same cap.
+	 * the request's. Started as a launch starts one (`startConversation`), under the same cap. With no
+	 * `cwd`, it is the project `/` would start one in (`rootPage`), which pi-loops chose, never HTTP.
 	 */
 	async function newConversation(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
-		if (Object.keys(b).some((k) => k !== "cwd") || typeof b.cwd !== "string" || !b.cwd || !knownProject(b.cwd)) return { status: 400, body: { error: "not a project the page lists" } };
+		if (Object.keys(b).length === 0) {
+			const root = rootPage();
+			if (!root || !("newIn" in root)) return { status: 409, body: { error: "there is no project to start a conversation in" } };
+			b = { cwd: root.newIn };
+		} else if (Object.keys(b).some((k) => k !== "cwd") || typeof b.cwd !== "string" || !b.cwd || !knownProject(b.cwd)) return { status: 400, body: { error: "not a project the page lists" } };
+		const cwd = b.cwd as string;
 		let fresh: { sessionId: string } | { error: string };
 		try {
-			fresh = await startConversation(pool, b.cwd, argsFor(undefined, b.cwd));
+			fresh = await startConversation(pool, cwd, argsFor(undefined, cwd));
 		} catch (err: any) {
 			return { status: 503, body: { error: errorText(err) } };
 		}
@@ -2236,6 +2242,32 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	/**
+	 * What a browser known by its device cookie alone gets on an address that needs the token: a page
+	 * that trades the cookie and the secret this origin keeps for it (`POST /token`), as Stop it does,
+	 * then does `then` with `token` in hand. The cookie alone reaches no title and starts nothing.
+	 */
+	function tokenShell(res: http.ServerResponse, then: string): void {
+		plainPage(res, 200, '<p id="said">Opening…</p>', {
+			script: `(async () => {
+  const said = (text) => { document.getElementById("said").textContent = text; };
+  let secret = "";
+  try { secret = localStorage.getItem(${JSON.stringify(DEVICE_STORAGE_KEY)}) || ""; } catch (e) {}
+  const t = await fetch("/token", { method: "POST", headers: { "x-pi-web-device-secret": secret } }).then((r) => r.json()).catch(() => ({}));
+  if (!t.token) return said("This browser is not signed in any more. Open the address pi-loops prints (pi-loops status --url).");
+  const token = t.token;
+  const post = (url, body) => fetch(url, { method: "POST", headers: { "x-pi-web-token": token, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.json()).catch(() => ({}));
+  ${then}
+})();`,
+		});
+	}
+	/** The Background view, for a browser that has only its cookie: a one-load key, minted with the token, in the address. */
+	const BACKGROUND_SHELL = `const k = await post("/key", { for: "background" });
+  if (k.key) location.replace("/background?key=" + encodeURIComponent(k.key)); else said(k.error || "The Background view is not available.");`;
+	/** A new conversation where `/` starts one, for a browser that has only its cookie: started by a post with the token. */
+	const START_SHELL = `const r = await post("/conversations/new", {});
+  if (r.url) location.replace(r.url); else said(r.error || "Could not start a conversation.");`;
+
+	/**
 	 * Stop it, on the waiting page. No cookie authenticates a post, so the button trades the device
 	 * cookie and the secret this origin keeps for the token, and posts with it.
 	 */
@@ -2353,16 +2385,21 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const noSuch = () => plainPage(res, 404, '<p>No such conversation.</p><p><a href="/">Back</a></p>', { secret });
 		if (pathId === null) return void noSuch();
 
+		// The token (in the address or a header), an open key or a pairing code: what starts a conversation
+		// or shows the Background view here. A browser with its cookie alone trades for the token first.
+		const mayAct = first || tokened;
 		let sessionId = pathId ?? keyed;
 		if (sessionId === undefined) {
 			const root = rootPage();
 			if (root && "newIn" in root) {
+				if (!mayAct) return void tokenShell(res, START_SHELL);
 				const fresh = await startConversation(pool, root.newIn, argsFor(undefined, root.newIn)).catch((err: any) => ({ error: errorText(err) }));
 				if ("error" in fresh) return void plainPage(res, 503, `<p>${escapeHtml(fresh.error)}.</p><p><a href="/">Back</a></p>`, { secret });
 				sessionId = fresh.sessionId;
 			} else sessionId = root?.sessionId;
 		}
 		if (sessionId === undefined) {
+			if (opts.background && !mayAct) return void tokenShell(res, BACKGROUND_SHELL);
 			if (opts.background) return void background(res, opts.background, "html", secret);
 			return void plainPage(res, 404, "<p>No conversation is open in the page yet.</p>", { secret });
 		}
@@ -2476,7 +2513,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				 * without the token gets it. The secret rides in a header no other site can set without a
 				 * preflight this server never answers, and only the page's own origin can read it.
 				 */
-				if (prefixed && route === "/token" && req.method === "POST") {
+				if (route === "/token" && req.method === "POST") {
 					const refused = placeRefused(facts, CHECK);
 					if (refused) return void json(res, { error: refused.why }, refused.status);
 					if (pathId === null) return void json(res, NO_SUCH, 404);
@@ -2502,10 +2539,22 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const ask = keyed === "preview" ? { kind: keyed, path: url.pathname.slice("/preview/".length) } : { kind: keyed, sessionId: pathId ?? undefined, path: keyed === "file" ? (url.searchParams.get("path") ?? "") : undefined };
 					if (!urlKeys.spend(key, ask)) return void json(res, { error: "bad key" }, 403);
 				}
-				// The Background view is read-only and has no token in it: a browser that paired may look.
+				// The Background view shows what people typed, so it is behind the token like the conversation
+				// list. A navigation carries no header: the page reaches it with a one-load key minted with the
+				// token, and a browser with its cookie alone gets the page that trades for one.
 				const view = !prefixed && req.method === "GET" && (url.pathname === "/background" || url.pathname === "/background.json");
-				const verdict = keyed || (view && !placeRefused(facts, CHECK) && devices.known(facts.device)) ? undefined : checkRequest(facts, CHECK);
-				if (verdict && !("ok" in verdict)) return void json(res, { error: verdict.why }, verdict.status);
+				const viewKeyed = view && !placeRefused(facts, CHECK) && urlKeys.spend(url.searchParams.get("key"), { kind: "background" });
+				const verdict = keyed || viewKeyed ? undefined : checkRequest(facts, CHECK);
+				if (verdict && !("ok" in verdict)) {
+					if (view && url.pathname === "/background" && !placeRefused(facts, CHECK) && devices.known(facts.device)) return void tokenShell(res, BACKGROUND_SHELL);
+					return void json(res, { error: verdict.why }, verdict.status);
+				}
+				if (!prefixed && url.pathname === "/key" && req.method === "POST") {
+					// Behind the token: the one key that is no conversation's.
+					const b = await body(req);
+					if (b?.for !== "background") return void json(res, { error: "a key here is for the Background view" }, 400);
+					return void json(res, { key: urlKeys.mint("", "background") });
+				}
 				// Before any body is read: a form post from another site can only send a few content types,
 				// and this one is not among them.
 				// Stop it, on the waiting page, posts nothing: it has no body and so no content type.
