@@ -427,9 +427,18 @@ test("an imported session lands where pi looks for it, not in a hand-rolled dire
 	assert.notEqual(path.basename(piDir), encodeURIComponent(cwd), "the two encodings genuinely differ");
 
 	// The CLI must produce exactly that directory; anything else is invisible to `pi --resume`.
-	const src = fs.readFileSync("src/cli.ts", "utf8");
-	assert.equal(/encodeURIComponent\(cwd\)/.test(src), false, "the CLI must not hand-roll pi's session directory name");
-	assert.match(src, /SessionManager\.create\(cwd\)\.getSessionDir\(\)/);
+	const { exportSession } = await import("../src/archive.ts");
+	const root = tmp("pi-loops-import-lands-");
+	const project = path.join(root, "proj");
+	fs.mkdirSync(project);
+	const sessionFile = path.join(root, "s.jsonl");
+	fs.writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "01a08416-0000-0000-0000-0000000000aa", cwd: "/old" })}\n`);
+	const archive = path.join(root, "a.pisession");
+	exportSession({ sessionFile, cwd: "/old", jobs: [], clock: { v: 1, jobs: {} }, rules: [], states: {}, outputPath: archive, piVersion: "x", piLoopsVersion: "y" });
+	const env = { PI_LOOPS_DIR: path.join(root, "loops"), PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" };
+	await withEnv(env, async () => assert.equal(await runCli(["import", archive, "--cwd", project], () => undefined), 0));
+	const where = await withEnv(env, () => SessionManager.create(project).getSessionDir());
+	assert.equal(fs.readdirSync(where).filter((f) => f.endsWith(".jsonl")).length, 1, `the imported session is in ${where}, where pi lists the project's sessions`);
 });
 
 test("sessions and inspect answer the questions export and import assume", async () => {
