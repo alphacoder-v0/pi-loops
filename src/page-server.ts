@@ -27,7 +27,7 @@ import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
 import { failingJobs } from "./job-health.ts";
 import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
 import { type ClockFile, clockStore } from "./clock.ts";
-import { historyOf } from "./stores.ts";
+import { historyOf, switchJob } from "./stores.ts";
 import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
@@ -1976,11 +1976,11 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return { entry };
 	}
 
-	/** A loop route's body: exactly `keys`, each a string, or the answer that refuses it. Nothing is read from a refused body. */
-	function exactly(b: Record<string, unknown>, keys: string[]): { status: number; body: Record<string, unknown> } | undefined {
+	/** A loop route's body: exactly `keys`, each a string (or a boolean, for the ones in `booleanKeys`), or the answer that refuses it. Nothing is read from a refused body. */
+	function exactly(b: Record<string, unknown>, keys: string[], booleanKeys: string[] = []): { status: number; body: Record<string, unknown> } | undefined {
 		const extra = Object.keys(b).filter((k) => !keys.includes(k));
 		if (extra.length) return { status: 400, body: { error: `unknown field ${JSON.stringify(extra[0].slice(0, 40))}` } };
-		const missing = keys.find((k) => typeof b[k] !== "string");
+		const missing = keys.find((k) => typeof b[k] !== "string" && !(booleanKeys.includes(k) && typeof b[k] === "boolean"));
 		if (missing) return { status: 400, body: { error: `${missing} must be a string` } };
 		return undefined;
 	}
@@ -2015,6 +2015,31 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return { status: 200, body: { ok: true, removed: clock.clearWake(job.id) } };
 		} catch (err: any) {
 			opts.log(`pi-loops web: wake ${jobId}: ${err?.stack ?? errorText(err)}`);
+			return { status: 500, body: { error: "could not change the loop" } };
+		}
+	}
+
+	/** `POST /loops/state {jobId, enabled}`: turn a listed loop on or off as `/cron enable|disable` does. */
+	async function setLoopState(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+		const enabled = b.enabled;
+		if (typeof enabled !== "boolean") return { status: 400, body: { error: "enabled is true or false" } };
+		const refused = exactly(b, ["jobId", "enabled"], ["enabled"]);
+		if (refused) return refused;
+		const jobId = b.jobId as string;
+		if (!PAGE_ID.test(jobId)) return { status: 400, body: { error: "bad job id" } };
+		try {
+			const job = jobStore.load().find((j) => j.id === jobId);
+			if (!job || typeof job.cwd !== "string" || !job.cwd || !knownProject(job.cwd)) return { status: 404, body: { error: "no such loop" } };
+			if (job.proposed) return { status: 409, body: { error: "the loop is proposed: answer the proposal" } };
+			if (job.enabled === enabled) return { status: 200, body: { ok: true, enabled, line: enabled ? "already on" : "already paused" } };
+			const after = await switchJob({ jobs: jobStore, clock }, job.id, enabled);
+			if (!after) return { status: 404, body: { error: "no such loop" } };
+			if (after.enabled !== enabled) return { status: 409, body: { error: "the loop is proposed: answer the proposal" } };
+			const row = scheduleAudit(job, after, { sourceLabel: "page" });
+			if (row) audit.appendAudit({ ...row, traceId: newTraceId() });
+			return { status: 200, body: { ok: true, enabled: after.enabled, line: after.enabled ? "resumed" : "paused" } };
+		} catch (err: any) {
+			opts.log(`pi-loops web: loop state ${jobId}: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not change the loop" } };
 		}
 	}
@@ -2661,10 +2686,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				}
 				// A loop row's Stop this run and its suggestion: behind the token like the inbox's actions,
 				// and like them they never start this page's pi.
-				if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake") && req.method === "POST") {
+				if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake" || url.pathname === "/loops/state") && req.method === "POST") {
 					const b = await inboxBody(req, LOOPS_BODY_MAX);
 					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : await tuneLoop(b.ok);
+					const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : url.pathname === "/loops/state" ? await setLoopState(b.ok) : await tuneLoop(b.ok);
 					return void json(res, done.body, done.status);
 				}
 				// The end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it. Behind the token.

@@ -124,6 +124,14 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					span.dataset[m[1]] = m[2];
 					e._slots.push(span);
 				}
+				// State buttons are parsed so the page's click wiring can be exercised.
+				e._stateButtons = [];
+				const states = /<button\b[^>]*data-state="([^"]*)"[^>]*data-on="([^"]*)"[^>]*>([^<]*)<\/button>/g;
+				while ((m = states.exec(e._html))) {
+					const button = el("button");
+					button.dataset.state = m[1]; button.dataset.on = m[2]; button._text = m[3];
+					e._stateButtons.push(button);
+				}
 				// A picture the session made: the page gives it an address once a key is minted for it.
 				e._files = [];
 				const files = /<img\b[^>]*\bdata-file="([^"]*)"[^>]*>/g;
@@ -143,7 +151,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			get innerHTML() { return e._html ?? ""; },
 			querySelector: () => el(),
-			querySelectorAll: (sel: string) => (sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
+			querySelectorAll: (sel: string) => (sel === "[data-state]" ? (e._stateButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
 			removeAttribute() {},
 			// What a browser does with Enter in a form, and the page's only way to send a line
@@ -4805,6 +4813,28 @@ test("a loop row shows its 30-day signal and one suggestion; Keep and the sugges
 		press(buttonIn(loopSlot(), "Keep"));
 		await settled();
 		assert.deepEqual(dom.calls.filter((c) => c.url === "/loops/tune").map((c) => c.body), [{ jobId: "cron-aaaaaaaa", key: suggestion.key, choice: "keep" }]);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("a loop card offers Pause or Resume except for a proposal; each posts its enabled state", { timeout: 20_000 }, async () => {
+	const state: any = loopState({});
+	state.automation.jobs.push(
+		{ ...state.automation.jobs[0], id: "cron-bbbbbbbb", name: "off", enabled: false },
+		{ ...state.automation.jobs[0], id: "cron-cccccccc", name: "proposed", enabled: false, proposed: { id: "proposal" } },
+	);
+	const dom = await startPage(state, { "/loops/state": { ok: true, enabled: false, line: "paused" } });
+	try {
+		const buttons = () => (globalThis as any).document.getElementById("auto").querySelectorAll("[data-state]") as any[];
+		assert.deepEqual(buttons().map((b) => [b.dataset.state, b._text]), [["cron-aaaaaaaa", "Pause"], ["cron-bbbbbbbb", "Resume"]]);
+		press(buttons()[0]);
+		await settled();
+		press(buttons()[1]);
+		await settled();
+		assert.deepEqual(dom.calls.filter((c) => c.url === "/loops/state").map((c) => c.body), [
+			{ jobId: "cron-aaaaaaaa", enabled: false }, { jobId: "cron-bbbbbbbb", enabled: true },
+		]);
 	} finally {
 		dom.dispose();
 	}

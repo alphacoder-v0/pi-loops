@@ -372,6 +372,12 @@ weaker, and worth converting whenever one of them breaks.
       writes one patch and a cron_control_plane row, Keep only the kept key, a stale key is 409*; *a
       loop whose findings were all dismissed is offered Pause, and applying it turns the loop off*;
       `test/job-tune.test.ts`.
+- [x] A loop's open card has **Pause** or **Resume**. The page posts `POST /loops/state`, which does
+      what `/cron disable` and `/cron enable` do and writes a `cron_control_plane` row.
+      `test/web-page.test.ts`: *a loop card offers Pause or Resume except for a proposal; each posts
+      its enabled state*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
+      enabled} pauses and resumes a loop as /cron disable and /cron enable do, behind the token*;
+      `test/job-tune.test.ts`.
 - [x] A rule that waits for a path says so on its row: *waits for ~/build.done · next look 09:22 · no
       model call until the file exists*. `test/web-page.test.ts`: *a rule that waits for a path says
       what it waits for and when it looks next*; `test/page-server.test.ts`: *a rule that waits for a

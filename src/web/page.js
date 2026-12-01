@@ -1266,6 +1266,8 @@ const stopNote = new Map();
 const tuneNote = new Map();
 /** The answer to a wake line's ✕, by loop id, until the next draw. */
 const wakeNote = new Map();
+/** The answer to a card's Pause or Resume, by loop id, until the next draw. */
+const stateNote = new Map();
 /** How long a stop may take before the row says so instead of claiming it. */
 const STOP_SLOW_MS = 8000;
 // A click anywhere outside a loop row closes an open confirm, sending nothing. The row's own buttons
@@ -1323,6 +1325,12 @@ async function sendTune(j, choice) {
 async function sendWake(j) {
   const r = await inboxPost("/loops/wake", { jobId: j.id });
   wakeNote.set(j.id, r.status === 200 ? (r.body.removed ? "Removed. It runs on its schedule." : "The loop had set none.") : "Could not do that: " + str(r.body && r.body.error || "no answer"));
+  refresh().catch(() => {});
+}
+
+async function sendState(j, enabled) {
+  const r = await inboxPost("/loops/state", { jobId: j.id, enabled });
+  stateNote.set(j.id, r.status === 200 ? (r.body.line === "already on" || r.body.line === "already paused" ? str(r.body.line) : enabled ? "Resumed." : "Paused.") : "Could not do that: " + str(r.body && r.body.error || "no answer"));
   refresh().catch(() => {});
 }
 
@@ -1393,6 +1401,8 @@ function drawLoopRow(slot, j) {
   if (j.gate && typeof j.gate.command === "string") slot.append(textEl("span", "runline", gateWords(j.gate)));
   const woke = wakeNote.get(j.id);
   if (woke) { slot.append(textEl("span", "signal note", woke)); wakeNote.delete(j.id); }
+  const changed = stateNote.get(j.id);
+  if (changed) { slot.append(textEl("span", "signal note", changed)); stateNote.delete(j.id); }
   const g = j.signal;
   // Only what is not zero: a row with nothing to say about its month says nothing.
   const said = g ? [
@@ -1451,6 +1461,7 @@ function renderSidebar(s) {
         '<div class="body">' +
         '<pre class="full">' + prompt + "</pre>" +
         '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
+        (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + (down ? " disabled" : "") + ">Pause</button>" : !(j.proposed || proposedKeys.has("schedule:" + str(j.id))) ? '<button data-state="' + safeText(j.id) + '" data-on="1"' + (down ? " disabled" : "") + ">Resume</button>" : "") +
         (fired ? '<div class="m">' + fired + "</div>" : "") +
         // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
         // and it says why nothing is happening rather than leaving you to find out from the silence.
@@ -1521,6 +1532,10 @@ function renderSidebar(s) {
       // not a way to open the prompt.
       e.preventDefault(); e.stopPropagation();
       api("/trigger/immediate", { id: b.dataset.run });
+    }));
+    box.querySelectorAll("[data-state]").forEach((b) => (b.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      sendState({ id: b.dataset.state }, b.dataset.on === "1").catch(() => {});
     }));
     box.querySelectorAll("[data-copy]").forEach((b) => {
       const card = b.closest?.("details[data-key]");

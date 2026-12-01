@@ -5,6 +5,12 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- A loop's card on the page has **Pause** and **Resume**: the page can turn a loop off and on again,
+  as `/cron disable` and `/cron enable` do. A loop paused from the page's suggestion could not be
+  resumed there.
+
 ### Fixed
 
 - `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
