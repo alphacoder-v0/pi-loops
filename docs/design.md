@@ -88,8 +88,8 @@ machine. Everything here follows from that, and each one has a price.
    closed conversations. Windows run only
    the plain jobs for conversations whose leases they hold. Rule results go to the conversation
    that created the rule, queued for its holder when needed; when no window holds it, pi-loops
-   appends the result to the conversation. A queued row pi-loops cannot run (an attended one, which
-   waits for a window) costs it no read of the conversation on a tick where the conversation,
+   appends the result to the conversation. A queued row pi-loops cannot run (an attended one other
+   than a plain job's `/cron run`, which waits for a window) costs it no read of the conversation on a tick where the conversation,
    `jobs.json` and the queue are as they were and no backoff has ended; it remembers the three at
    the last "nothing to do" and reads again when one moves. The inbox gets a result only when the conversation cannot
    be written; shell-created rules go to the inbox. An older pi-loops gets no special treatment while it
@@ -423,8 +423,9 @@ machine. Everything here follows from that, and each one has a price.
     loop's or a check's run) its preflight refuses. The cost is a question about a turn you did not start,
     answered after it. Nothing turns the cap off in a window: `[engine] window_guard` is retired in
     0.24.3, and a `config.toml` that still sets it gets one line at startup. The
-    background process runs no attended row at all; one waits for a window, and a `/cron run` row
-    left in a closed conversation does not hold the clock's slots, which run as if it were not there.
+    background process runs no attended row but one: a plain job's `/cron run` row in a closed
+    conversation, which it runs as the job's turn, under the job's cap and the guard above (a due slot
+    collapses onto it). Every other attended row waits for a window.
     `/cron run` is typed: its row goes before the clock's rows.
 
 23. **A chat message from the browser is a request too.** The page posts `/prompt` as before; for

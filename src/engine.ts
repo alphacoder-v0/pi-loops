@@ -297,8 +297,9 @@ export function typedByPerson(source: Row["source"]): boolean {
  * A row that runs in the process that produced it, whatever that process holds: what the person
  * typed into the window (`typedInWindow`) and a goal's continuation. Their turn belongs in the window
  * the person is looking at, and the goal's state is that window's; another executor runs one only
- * once its producer is gone. The background process never does (src/host-runtime.ts runs no
- * attended row). A `person` row is not local: its producer is the page's web.mjs, which runs nothing;
+ * once its producer is gone. The background process never does: the one attended row it runs is a
+ * plain job's `/cron run` row of a closed conversation, as that job's turn (src/background-executor.ts
+ * `viewOf`). A `person` row is not local: its producer is the page's web.mjs, which runs nothing;
  * the holder runs it (design §5, O2).
  */
 export function isLocal(row: Row): boolean {
@@ -758,8 +759,10 @@ export function sessionFileEntries(file: string): unknown[] {
 
 /**
  * The modes each executor runs (design §6.3): a window every one, since the person is there to be
- * asked; the background process no attended row, which waits for a window. `decideDrain` asks the one
- * of the view's kind after it has recomputed the row's mode itself.
+ * asked; the background process no attended row, which waits for a window, except a plain job's
+ * `/cron run` row, whose drain the background opens with the window's ceiling and its own `blocked`
+ * (src/background-executor.ts `viewOf`). `decideDrain` asks the one of the view's kind after it has
+ * recomputed the row's mode itself.
  */
 export const CEILING: Record<ExecutorView["kind"], (mode: RequestMode) => boolean> = { window: () => true, held: (mode) => mode !== "attended" };
 
