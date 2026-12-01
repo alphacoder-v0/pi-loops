@@ -347,7 +347,6 @@ test("a turn that settled while the evaluator ran is judged when it returns, and
 test("the extension wires the goal decisions in: the settle judges skipped turns, and every abort forgets them", () => {
 	// src/pi-loops.ts has no harness (it is the default export); its source is the thing pinned.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	assert.match(source, /judgeCaughtUp\(\(\) => evaluateGoal\(ctx\), skipped, \(\) => ctx\.isIdle\(\)\)/, "agent_settled judges through judgeCaughtUp");
 	assert.match(source, /if \(goalEvaluating\) \{\s*goalSkippedTurn = true;/, "a settle that finds the evaluator busy is remembered");
 	assert.equal(source.match(/goalAbort\?\.abort\(\);[^\n]*\n\s*goalSkippedTurn = false;/g)?.length, 2, "a write of the goal by /goal (goalCommand's change) and Esc each forget a skipped turn");
 	assert.match(source, /if \(!evaluationApplies\(goal, pursued, ctrl\.signal\.aborted\)\) return false;/, "an aborted evaluation is discarded");
@@ -461,10 +460,8 @@ test("the extension wires the waiting goal in: a person's input resumes it, the 
 	// src/pi-loops.ts has no harness (it is the default export); its source is the thing pinned.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /if \(executor\.messageStarted\(e\.message, Date\.now\(\)\)\) answerGoal\(ctx\);/, "so does a person row's turn message in a terminal, which makes no input");
-	assert.match(source, /notifyOrLog\(ctx, goalWaitingLine\(outcome\.action\.reason\), "warning"\);/, "entering waiting: a warning, so it stays after a redraw");
 	assert.equal(goalWaitingLine("waiting on you: which branch should I push to?"), "[goal] waiting on you: which branch should I push to? Answer here and the goal goes on.", "a question keeps its own mark");
 	assert.equal(goalWaitingLine("waiting on you: the deploy key"), "[goal] waiting on you: the deploy key. Answer here and the goal goes on.");
-	assert.match(source, /`goal: \$\{next\.status\}`/, "the status line reads goal: waiting");
 	assert.match(source, /heldOutcome\(pursued, outcome, branchMovedSince\(/, "a wait the session moved on from is held");
 });
 
@@ -529,4 +526,25 @@ test("[goal-command-run] /goal sets, pauses and clears the goal the session keep
 test("/goal drops a replaced or cleared goal's queued continuations (no run reaches that queue from outside yet: pinned)", () => {
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /const command = goalCommand\(goal, args\);[\s\S]*?if \(command\.drop\) dropQueuedContinuations\(\);\s*persistGoal\(ctx, command\.next\);/);
+});
+
+test("[goal-judge-run] a settled turn is judged against a pursued goal by the session's model: achieved says so and ends it; a question for the person waits, says so as a warning and on the status line", { timeout: 60_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const judged = async (reply: unknown) => {
+		const ext = await loadExtension({ model: { reply: JSON.stringify(reply) }, beforeStart: (sm) => void sm.appendCustomEntry(GOAL_ENTRY, newGoal("the tests pass")) });
+		try {
+			ext.ctx.sessionManager.appendMessage({ role: "user", content: "fix the tests", timestamp: Date.now() });
+			await ext.fire("agent_settled", { aborted: false });
+			return { said: ext.said.map((s) => [s.level, s.text] as const), last: (ext.entries.filter((e) => e.type === GOAL_ENTRY).at(-1)?.data as { status: string } | undefined)?.status, line: ext.status.get("pi-loops-goal") };
+		} finally {
+			await ext.stop();
+		}
+	};
+	const achieved = await judged({ ok: true, reason: "the tests pass now" });
+	assert.equal(achieved.last, "achieved");
+	assert.ok(achieved.said.some(([, text]) => text.startsWith("Goal achieved\n  condition: the tests pass\n  evidence: the tests pass now")), JSON.stringify(achieved.said));
+	const waiting = await judged({ ok: false, needs_person: true, reason: "which branch should I push to?" });
+	assert.equal(waiting.last, "waiting");
+	assert.ok(waiting.said.some(([level, text]) => level === "warning" && text === goalWaitingLine("waiting on you: which branch should I push to?")), JSON.stringify(waiting.said));
+	assert.equal(waiting.line, "goal: waiting");
 });
