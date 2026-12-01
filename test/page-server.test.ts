@@ -1731,6 +1731,34 @@ test("GET /inbox: one project's cards, decisions first, fifty at most, a torn li
 	}
 });
 
+test("GET /inbox gives a loop's card what a run of it typically costs: the median of its last ten runs that cost something; none for a loop with no such run, a removed loop or a rule", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-cost-");
+	const project = path.join(dir, "proj");
+	fs.mkdirSync(project);
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		await addLoop(page.loops, "cron-1", "issue-triage", project);
+		await addLoop(page.loops, "cron-2", "ci-watch", project);
+		const at = new Date().toISOString();
+		const run = (n: number, jobId: string, cost?: number) => JSON.stringify({ runId: `r${n}`, jobId, stateful: true, cwd: project, pid: 1, startedAt: at, finishedAt: at, ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, ...(cost === undefined ? {} : { usage: { input: 1, output: 1, turns: 1, cost } }) });
+		// Two dear runs, then ten that are the last ten costed ones; runs that cost nothing in between.
+		const costs = [5, 5, 0.01, 0.02, 0.03, 0.04, 0.05, 0.06, 0.07, 0.08, 0.09, 0.1];
+		const runs = [...costs.map((c, i) => run(i, "cron-1", c)), run(20, "cron-1"), run(21, "cron-1", 0), run(22, "cron-2", 0), run(23, "cron-3", 0.04), run(24, "dyn-1", 0.04)];
+		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), runs.join("\n") + "\n");
+		writeInbox(page.loops, [finding({ id: `inb-${hex(1)}`, cwd: project, job_id: "cron-1" }), finding({ id: `inb-${hex(2)}`, cwd: project, job_id: "cron-2", source: "cron:ci-watch" }), finding({ id: `inb-${hex(3)}`, cwd: project, job_id: "cron-3", source: "cron:gone" }), finding({ id: `inb-${hex(4)}`, cwd: project, job_id: "dyn-1", source: "trigger:local:dynamic", run_id: "t-1" })]);
+		const got = await page.get(`inbox?cwd=${encodeURIComponent(project)}&session=s1`);
+		assert.equal(got.status, 200);
+		const cards = new Map(got.body.cards.map((c: any) => [c.id, c]));
+		const loop = (n: number) => (cards.get(`inb-${hex(n)}`) as any).loop;
+		assert.equal(loop(1).runCost, 0.055);
+		assert.deepEqual(loop(2), { id: "cron-2", name: "ci-watch", label: "ci-watch" }, "no run that cost something: no cost");
+		assert.deepEqual(loop(3), { id: "cron-3", label: "cron-3" }, "a removed loop's card: no name and no cost, though its runs cost something");
+		assert.deepEqual([(cards.get(`inb-${hex(4)}`) as any).origin, loop(4)], ["rule", undefined], "a rule's card has no loop");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("GET /inbox carries the project's away summary, counted as the terminal counts it", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-away-");
 	const project = path.join(dir, "proj");
