@@ -439,7 +439,10 @@ and exits 0 without doing anything else; `pi-loops -h`, `pi-loops help` and `pi-
 `pi-loops --tui -- --version` prints pi's.
 A command typed wrong, such as a missing archive path, a flag the command does not read
 (`status does not take --json`) or a word it does not read (`export: unexpected argument "out.pisession"`),
-prints `pi-loops: <what is wrong>` and that command's usage, and exits 2. Any other error prints only its line and exits 1. An unknown command
+prints `pi-loops: <what is wrong>` and that command's usage, and exits 2. With `--json`, `pi-loops inbox`
+answers an unknown subcommand, a missing finding id and a `--reason` with no text as any other
+failure, so a program reads one object: exit 1 and `{"error": …}` ([downstream.md](downstream.md)
+§3). A flag it does not read is refused before that, with exit 2 and no JSON. Any other error prints only its line and exits 1. An unknown command
 names itself and the version you run, and exits 2.
 
 The command line reads, triages one finding at a time, moves sessions and replays a stored event.

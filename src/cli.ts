@@ -485,8 +485,10 @@ async function inboxCommand(positional: string[], opts: { all: boolean; json: bo
 	try {
 		return await inboxCommandBody(positional, opts, cwd, loopsDir, out, fail);
 	} catch (err: any) {
-		// A program reads one object either way: an unreadable file or a lock that timed out is an
-		// `error` on stdout, not a usage dump on stderr.
+		// A command typed wrong is answered with its usage and exit 2, as every other command is.
+		if (err instanceof UsageError && !opts.json) throw err;
+		// A program reads one object either way: a usage mistake, an unreadable file or a lock that
+		// timed out is an `error` on stdout and exit 1 (docs/downstream.md), not a usage dump on stderr.
 		return fail(errorText(err));
 	}
 }
@@ -512,10 +514,10 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 	}
 	if (sub === "cancel") {
 		const ref = positional[1];
-		if (!ref) return fail("inbox cancel needs a finding id");
+		if (!ref) throw new UsageError("inbox cancel needs a finding id");
 		const named = resolveInboxRef(inbox.list(), ref);
 		const taken = await shellAnswers(loopsDir).cancel(named?.id ?? ref.trim());
-		if ("refusal" in taken) return fail(taken.refusal.refused === "missing" ? `no inbox entry matching '${ref}'` : `inbox entry ${named?.id ?? ref} cannot be cancelled: ${cancelRefusal(taken.refusal)}`);
+		if ("refusal" in taken) return fail(taken.refusal.refused === "missing" ? `no inbox entry matching ${JSON.stringify(ref)}` : `inbox entry ${named?.id ?? JSON.stringify(ref)} cannot be cancelled: ${cancelRefusal(taken.refusal)}`);
 		if (opts.json) {
 			out(JSON.stringify({ finding: findingJson(taken.cancelled) }));
 			return 0;
@@ -525,14 +527,14 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 	}
 	if (sub === "claim" || sub === "dismiss") {
 		const ref = positional[1];
-		if (!ref) return fail(`inbox ${sub} needs a finding id`);
-		if (opts.reason === true) return fail("--reason needs a text (--reason=<text> when it starts with --)");
+		if (!ref) throw new UsageError(`inbox ${sub} needs a finding id`);
+		if (opts.reason === true) throw new UsageError("--reason needs a text (--reason=<text> when it starts with --)");
 		// An id or a prefix resolves machine-wide, as it does in /inbox, and only among what is new:
 		// a finding already claimed or dismissed is not decided twice. A number resolves to nothing
 		// here — `/inbox claim 3` is the number on a screen, and this command printed none — and the
 		// digits only pick the wording, since "no entry matching '1'" reads like a missing finding.
 		const entry = resolveInboxRef(inbox.listNew(), ref);
-		if (!entry) return fail(/^\d+$/.test(ref.trim()) ? `inbox ${sub} takes a finding id (inb-…) or a prefix of one, not a number` : `no new inbox entry matching '${ref}'`);
+		if (!entry) return fail(/^\d+$/.test(ref.trim()) ? `inbox ${sub} takes a finding id (inb-…) or a prefix of one, not a number` : `no new inbox entry matching ${JSON.stringify(ref)}`);
 		// Resolved outside the lock; the answer checks `new` again under it, so a claim racing this one
 		// (another shell, a terminal, the page) wins or loses as a whole.
 		const said = await shellAnswers(loopsDir).say(entry.id, sub === "claim" ? "yes" : "no", { by: "cli" }, sub === "dismiss" && opts.reason ? { reason: opts.reason } : {});
@@ -555,7 +557,7 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 		else out(`${updated.status} ${updated.id}`);
 		return 0;
 	}
-	return fail(`unknown inbox command ${JSON.stringify(sub)} (list | claim <id> | dismiss <id> [--reason <text>] | cancel <id>)`);
+	throw new UsageError(`unknown inbox command ${JSON.stringify(sub)} (list | claim <id> | dismiss <id> [--reason <text>] | cancel <id>)`);
 }
 
 /** A person's word from a shell (src/answers.ts). Its `no-` row, and the removal a cancel makes, are signed by this process. */
@@ -708,8 +710,7 @@ async function recipeCommand(positional: string[], opts: { level?: string; overw
 		for (const line of plan.addLines) out(`  /cron add ${line}`);
 		return 0;
 	}
-	out(`unknown recipe command ${JSON.stringify(sub)}: pi-loops recipe list | show <name|path> | add <name|path>`);
-	return 2;
+	throw new UsageError(`unknown recipe command ${JSON.stringify(sub)}: pi-loops recipe list | show <name|path> | add <name|path>`);
 }
 
 /** `v1.2.3` → comparable parts; anything else is not a release and is ignored. */

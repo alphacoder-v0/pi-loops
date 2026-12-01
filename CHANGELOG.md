@@ -5,6 +5,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
+  missing finding id, a `--reason` with no text) as every other command does: `pi-loops: <what is
+  wrong>`, the command's usage, and exit 2. `pi-loops inbox` printed the line alone and exited 1, and
+  `pi-loops recipe <unknown>` printed no usage. With `--json`, `pi-loops inbox` still exits 1 with
+  `{"error": …}`, as docs/downstream.md says.
+- `pi-loops inbox claim`, `dismiss` and `cancel` show an id that matches no finding encoded
+  (`matching "<id>"`), so a control sequence typed or pasted into it no longer reaches the terminal.
+
 ## [0.24.8] - 2026-12-01
 
 ### Upgrade notes
