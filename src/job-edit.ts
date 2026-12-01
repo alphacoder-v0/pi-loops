@@ -11,13 +11,25 @@
  * lock, so a tick that started a run between the read and the write has already set `running` —
  * assigning a whole job built from a stale copy would erase it.
  */
+import * as path from "node:path";
 import { computeDue, computeNext, formatLocal, formatSchedule, stamp, type DueInput, type Schedule } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import type { JobClock } from "./clock.ts";
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { LoopJob } from "./store.ts";
 
+/**
+ * Where `/cron set --cwd` and `/triggers set --cwd` move a job or rule: `raw` resolved against the
+ * session's project (an absolute path stays), refused when it is not a directory.
+ */
+export function movedCwd(sessionCwd: string, raw: string, isDirectory: (p: string) => boolean): string {
+	const resolved = path.resolve(sessionCwd, raw);
+	if (!isDirectory(resolved)) throw new Error(`--cwd ${resolved} is not a directory`);
+	return resolved;
+}
+
 export interface JobEdit {
+	cwd?: string;
 	model?: string | null;
 	thinking?: string | null;
 	timeoutMs?: number | null;
@@ -77,6 +89,10 @@ export function applyJobEdit(job: LoopJob, clock: JobClock | undefined, edit: Jo
 	const patch: Partial<LoopJob> = {};
 	let slot: string | undefined;
 	const changed: string[] = [];
+	if (edit.cwd !== undefined && edit.cwd !== job.cwd) {
+		patch.cwd = edit.cwd;
+		changed.push(`cwd changed from ${job.cwd} to ${edit.cwd}`);
+	}
 	if (edit.model !== undefined) patch.model = edit.model ?? undefined;
 	if (edit.thinking !== undefined) patch.thinking = edit.thinking ?? undefined;
 	if (edit.timeoutMs !== undefined) patch.timeoutMs = edit.timeoutMs ?? undefined;
@@ -146,9 +162,10 @@ export function nextRunOf(job: LoopJob, clock: JobClock | undefined, now: number
  * What `/cron set` says after an edit of `job`: its id and name, then what it does now. The next run
  * is part of it, because a typo in a cron expression is invisible until it fails to fire. `woke` is
  * what clearing the loop's wake found (undefined when the edit did not clear it); `gate` is whether
- * the edit named the gate.
+ * the edit named the gate; `cwd` is said when the edit moved the job, as the words the
+ * new directory's trust adds (`trustClause`), "" when none.
  */
-export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean; gate: boolean }): { title: string; lines: string[] } {
+export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean; gate: boolean; cwd?: string }): { title: string; lines: string[] } {
 	const next =
 		nextRun.kind === "disabled"
 			? `— (disabled; /cron enable ${job.name ?? job.id})`
@@ -167,6 +184,8 @@ export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean
 			`  thinking: ${job.thinking ?? "(the running session's current level)"}`,
 			`  timeout: ${job.timeoutMs ? `${Math.round(job.timeoutMs / 1000)}s` : "default"}`,
 			`  tools: ${job.tools?.length ? job.tools.join(", ") : job.stateful ? "(this chat's built-in tools)" : "(none: its turns run uncapped, as your own do)"}`,
+			...(said.cwd !== undefined ? [`  directory: ${job.cwd}${said.cwd}`] : []),
+			...(said.cwd !== undefined && job.disabled?.code === "cwd-missing" ? [`  still disabled: /cron enable ${job.name ?? job.id} turns it on`] : []),
 			...(said.woke === undefined ? [] : [`  wake: ${said.woke ? "removed what the loop set; it runs on its schedule" : "(the loop had set none)"}`]),
 			...(!said.gate ? [] : [`  gate: ${job.gate ? `\`${gateShown(job.gate.command)}\` runs first; no model call while it prints what the last run saw` : "(none: every due slot runs)"}`]),
 		],

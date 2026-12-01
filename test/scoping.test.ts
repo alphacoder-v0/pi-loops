@@ -689,6 +689,62 @@ test("[closed-run-down] /cron run of a plain job whose conversation is closed sa
 	}
 });
 
+test("/cron set and /triggers set move another project's record by id, and reject a missing directory", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const ext = await loadExtension();
+	try {
+		const target = path.join(path.dirname(ext.cwd), "moved-project");
+		fs.mkdirSync(target);
+		// The new directory has settings of its own, which pi has not been told to trust yet.
+		fs.mkdirSync(path.join(target, ".pi"));
+		fs.writeFileSync(path.join(target, ".pi", "settings.json"), "{}");
+		const id = "cron-aaaaaaaa";
+		// As the background leaves a loop whose checkout went away: disabled, with the reason a move does not undo.
+		const job = { id, schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "p", cwd: path.join(path.dirname(ext.cwd), "old-project"), enabled: false, disabled: { code: "cwd-missing", at: "2026-01-01T00:00:00.000Z", why: "gone" }, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" };
+		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job] }));
+		await ext.command("cron", `set ${id} --cwd ${target}`);
+		let stored = JSON.parse(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8")).jobs[0];
+		assert.equal(stored.id, id);
+		assert.equal(stored.cwd, target);
+		assert.ok(ext.text().includes(`directory: ${target}`), ext.text());
+		assert.ok(ext.text().includes(`still disabled: /cron enable ${id} turns it on`), "a person turns it on again on purpose");
+		assert.ok(ext.text().includes(`directory: ${target}; this project's own settings and servers only once /trust saves trust for it`), "it says the new directory is not trusted yet, as /cron add does");
+		const before = fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8");
+		await ext.command("cron", `set ${id} --cwd ${path.join(target, "missing")}`);
+		assert.equal(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8"), before, "invalid destination writes nothing");
+		const ruleId = `dyn-${"a".repeat(32)}`;
+		fs.writeFileSync(path.join(ext.dir, "triggers.json"), JSON.stringify({ version: 1, rules: [{ id: ruleId, condition: "x", action: "y", cwd: job.cwd, enabled: true, fireOnce: false, promoteToChat: false, createdAt: "2026-01-01T00:00:00.000Z" }] }));
+		await ext.command("triggers", `set ${ruleId} --cwd ${target}`);
+		stored = JSON.parse(fs.readFileSync(path.join(ext.dir, "triggers.json"), "utf8")).rules[0];
+		assert.equal(stored.id, ruleId);
+		assert.equal(stored.cwd, target);
+		assert.ok(ext.text().includes(`directory: ${target}`), ext.text());
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[moved-rule-gate] /triggers set --cwd reads a rule's path gate again in the new directory, and refuses a missing one", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const { TriggerStore } = await import("../src/triggers.ts");
+	const ext = await loadExtension();
+	try {
+		const old = path.join(path.dirname(ext.cwd), "old-project");
+		const target = path.join(path.dirname(ext.cwd), "moved-project");
+		fs.mkdirSync(target);
+		// A relative path in the condition was resolved when the rule was made: against the old project.
+		const rule = await new TriggerStore(ext.dir).add({ condition: "the file build/done exists", action: "tell me", cwd: old });
+		assert.equal((rule.gate as any)?.resolved, path.join(old, "build", "done"));
+		await ext.command("triggers", `set ${rule.id} --cwd ${path.join(target, "missing")}`);
+		assert.equal(new TriggerStore(ext.dir).load()[0].cwd, old, "a missing directory moves nothing");
+		await ext.command("triggers", `set ${rule.id} --cwd ${target}`);
+		const moved = new TriggerStore(ext.dir).load()[0];
+		assert.deepEqual([moved.cwd, (moved.gate as any)?.resolved, moved.precheck?.resolved], [target, path.join(target, "build", "done"), path.join(target, "build", "done")], "the gate looks where the project is now");
+	} finally {
+		await ext.stop();
+	}
+});
+
 test("/cron remove, run: a name reaches this project's job only, another project's job of that name stays, and one reached by its id says where it was", { timeout: 30_000 }, async () => {
 	const { loadExtension } = await import("./extension-harness.ts");
 	const job = (id: string, cwd: string) => ({ id, name: "ci", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" });

@@ -108,6 +108,9 @@ test("parseSetArgs: /cron set and /triggers set flags; `-` clears a pinned value
 	assert.equal(s.thinking, "high");
 	assert.equal(s.timeoutMs, 20 * 60_000);
 	assert.equal(s.name, "nightly");
+	assert.equal(parseSetArgs("issues --cwd ../x", { job: true }).cwd, "../x");
+	assert.equal(parseSetArgs("rule --cwd ../x").cwd, "../x");
+	assert.throws(() => parseSetArgs("issues --cwd -"), /--cwd cannot be cleared: every job and rule has a directory/);
 	const c = parseSetArgs(`3 --model - --thinking current --timeout -`);
 	assert.equal(c.ref, "3");
 	assert.equal(c.model, null, "`-` means: use the running session's model");

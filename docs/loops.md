@@ -690,6 +690,7 @@ Write the time if you mean a time.
 ```text
 /cron set <ref> --prompt "check the CI and report only what changed"
 /cron set <ref> --schedule "0 9 * * 1-5"
+/cron set <ref> --cwd <dir>
 ```
 
 The first version of a loop's prompt is always slightly wrong, and the fix used to be
@@ -700,6 +701,11 @@ neither takes `-` — a job always has a prompt and a schedule, so `-` would hav
 back to and is refused rather than silently emptying the prompt (`--prompt "-"`, quoted, is the
 literal text). The previous wording goes to the loops log, so a loop that starts behaving
 differently can be traced to the edit that caused it.
+
+`--cwd <dir>` moves a loop to another directory in place, as `/triggers set <id> --cwd <dir>` moves a
+rule: its id, notes and run history stay. It is how a loop follows a renamed or moved project. The
+directory must exist. Findings stay in the directory where they were found, and a moved rule's checks
+start in the new project's check lane.
 
 The new schedule is parsed before it is stored: a typo leaves the job untouched, and so does an
 expression that can never match (`0 0 30 2 *`). The confirmation prints the next run time, which is

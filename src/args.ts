@@ -77,8 +77,7 @@ const VALUE_FLAGS = new Set(["--name", "--cwd", "--model", "--thinking", "--tool
  * instead of a prompt injected into this chat) and `--verify` (a checker reviews its findings), and
  * they are also the two `/cron set` cannot change afterwards. Everything else — `--name --cwd
  * --model --thinking --tools --timeout --catchup|--no-catchup --checker-model` — tunes a job whose
- * shape is already decided (`/cron set` changes only the flags `parseSetArgs` reads; `--cwd` is not
- * one of them, issue #301), and `--loop` / `--inject` are `--stateful` and its absence said out
+ * shape is already decided (`/cron set` takes `--cwd` to move it in place), and `--loop` / `--inject` are `--stateful` and its absence said out
  * loud, so listing them here would be four spellings of one choice. `test/args.test.ts` holds that
  * split to the parser.
  */
@@ -149,6 +148,8 @@ export interface SetArgs {
 	ref: string;
 	/** `null` = clear the pin (use the running session's value from now on). */
 	model?: string | null;
+	/** The directory to move the job or rule to; resolved by the caller against the session's project. */
+	cwd?: string;
 	thinking?: string | null;
 	timeoutMs?: number | null;
 	name?: string | null;
@@ -175,7 +176,7 @@ export interface SetOptions {
  * `--model -` (or `current`) removes the pin.
  */
 export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
-	const usage = `usage: /cron|/triggers set <id> [--model <provider/id>|-] [--thinking <level>|-] [--timeout <dur>|-] [--name <n>|-]${opts.job ? ' [--tools a,b|-] [--prompt "<text>"] [--schedule "<expr>"] [--wake -] [--gate \'<command>\'|-]' : ""}`;
+	const usage = `usage: /cron|/triggers set <id> [--model <provider/id>|-] [--thinking <level>|-] [--timeout <dur>|-] [--name <n>|-] [--cwd <dir>]${opts.job ? ' [--tools a,b|-] [--prompt "<text>"] [--schedule "<expr>"] [--wake -] [--gate \'<command>\'|-]' : ""}`;
 	const tokens = tokenize(input);
 	const out: SetArgs = { ref: "" };
 	let touched = 0;
@@ -195,6 +196,10 @@ export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 		const clear = val === "-" || val.toLowerCase() === "current";
 		touched++;
 		if (t === "--model") out.model = clear ? null : val;
+		else if (t === "--cwd") {
+			if (clear) throw new Error("--cwd cannot be cleared: every job and rule has a directory");
+			out.cwd = val;
+		}
 		else if (t === "--thinking") out.thinking = clear ? null : requireThinkingLevel(val);
 		else if (t === "--timeout") out.timeoutMs = clear ? null : parseDuration(val);
 		else if (t === "--name") out.name = clear ? null : val;

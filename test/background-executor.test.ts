@@ -1016,7 +1016,7 @@ test("[cwd-missing-30min] a loop whose cwd is missing waits 30 minutes from the 
 		await s.host.loops.drain(parseLane(lane) as any, t1 + 30 * 60_000);
 		const disabled = book()?.disabled;
 		assert.equal(disabled?.code, "cwd-missing");
-		assert.match(disabled?.why ?? "", /^disabled: cwd .* has been missing since /);
+		assert.match(disabled?.why ?? "", /^disabled: cwd .* has been missing since .* \(\/cron set \S+ --cwd <dir> moves it, then \/cron enable \S+; or restore the directory\)$/, "it names the way out (#301)");
 		assert.deepEqual(s.requests.list(lane), [], "the slot is spent and the stale row is gone");
 		assert.equal(s.calls.length, 1);
 	} finally { await s.host.stop(); }

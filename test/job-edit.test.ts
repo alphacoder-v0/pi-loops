@@ -1,6 +1,9 @@
 import { test } from "node:test";
+import * as fs from "node:fs";
+import * as path from "node:path";
 import assert from "node:assert/strict";
-import { applyJobEdit, editLines, nextRunOf } from "../src/job-edit.ts";
+import { applyJobEdit, editLines, movedCwd, nextRunOf } from "../src/job-edit.ts";
+import { tmp } from "./tmp.ts";
 import { checkJobName } from "../src/tools.ts";
 import { formatLocal, parseSchedule } from "../src/schedule.ts";
 import { parseSetArgs } from "../src/args.ts";
@@ -21,6 +24,28 @@ const next = (j: V2Job, now: number) => nextRunOf(fromV2(j).job, fromV2(j).clock
 
 const ctx = (over: Partial<Parameters<typeof applyJobEdit>[3]> = {}) => ({
 	now: NOON, maxPromptBytes: 8192, checkName: checkJobName, others: [], ...over,
+});
+
+test("movedCwd resolves relative paths and refuses missing paths and files", () => {
+	assert.equal(movedCwd("/work/api", "../web", (p) => p === "/work/web"), "/work/web");
+	assert.equal(movedCwd("/work/api", "/srv/app", (p) => p === "/srv/app"), "/srv/app");
+	assert.throws(() => movedCwd("/work/api", "missing", () => false), /--cwd \/work\/api\/missing is not a directory/);
+	const dir = tmp("pi-loops-cwd-");
+	const file = path.join(dir, "file");
+	fs.writeFileSync(file, "");
+	const isDirectory = (p: string) => fs.existsSync(p) && fs.statSync(p).isDirectory();
+	assert.equal(movedCwd(dir, ".", isDirectory), dir);
+	assert.throws(() => movedCwd(dir, "file", isDirectory), new RegExp(`--cwd ${file} is not a directory`));
+});
+
+test("a cwd edit changes only the directory and the same directory is a no-op", () => {
+	const before = fromV2(job()).job;
+	const moved = applyJobEdit(before, undefined, { cwd: "/work/web" }, ctx());
+	assert.deepEqual(moved.patch, { cwd: "/work/web" });
+	assert.deepEqual(moved.changed, ["cwd changed from /work/api to /work/web"]);
+	const same = applyJobEdit(before, undefined, { cwd: before.cwd }, ctx());
+	assert.deepEqual(same.patch, {});
+	assert.deepEqual(same.changed, []);
 });
 
 test("changing a cron expression starts its clock at the edit, not retroactively", () => {
