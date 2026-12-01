@@ -14,6 +14,13 @@ All notable changes to pi-loops are documented here. The format follows
   `pi-loops events replay` takes a prefix that matches one event. Replay used to require reading
   `events.jsonl` by hand.
 
+### Changed
+
+- **+ New** on the page starts a conversation with a pi of its own in the project the list shows,
+  the open conversation's project too, and goes to it. Another tab on the conversation you left
+  stays there; it followed you before. `/clear` and `/new` typed are still a new session in the
+  same pi.
+
 ### Fixed
 
 - `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
