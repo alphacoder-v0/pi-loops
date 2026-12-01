@@ -1254,6 +1254,8 @@ function safeText(v) { return esc(plain(str(v))); }
 // every eight seconds, so the open flag has nowhere to live but here: read before the draw, restore
 // after it, and a card toggled between draws updates this at once through its own toggle event.
 const openCards = new Set();
+/** The Loops panel's today line while the panel has one; drawToday writes it. */
+let todayLine;
 
 /**
  * A loop row's Stop this run, kept across the 8-second redraw the way openCards is: the confirm a
@@ -1502,6 +1504,12 @@ function renderSidebar(s) {
     // A project with no loop and no rule: the one thing to do here is make one, not read counters.
     const none = !a.jobs.length && !a.rules.length;
     $("runtimeBox").hidden = none;
+    // The strip's answer has loop runs and rule results only: a job that runs in its conversation is not in it.
+    todayLine = a.jobs.some((j) => j.stateful) || a.rules.length ? textEl("p", "today", "") : undefined;
+    if (todayLine) {
+      box.insertBefore(todayLine, box.firstChild);
+      drawToday();
+    }
     if (none) {
       const add = document.createElement("button");
       add.type = "button";
@@ -1763,8 +1771,11 @@ async function refresh() {
   api("/stats").then((st) => {
     if (!st || st.error) return;
     const pct = st.contextUsage?.percent;
-    // Nothing spent yet: no badge, rather than "$0.000 · 0k · ctx 0%".
-    $("cost").textContent = !st.tokens?.total ? "" : "$" + (st.cost ?? 0).toFixed(3) + " · " + Math.round(st.tokens.total / 1000) + "k" + (pct == null ? "" : " · ctx " + Math.round(pct) + "%");
+    const tokens = st.tokens?.total ?? 0;
+    const cost = st.cost ?? 0;
+    // Nothing real spent yet: no badge, rather than "$0.000 · 0k · ctx 0%".
+    const spent = tokens >= 1000 || (tokens > 0 && cost >= 0.0005);
+    $("cost").textContent = !spent ? "" : "$" + cost.toFixed(3) + " · " + (tokens < 1000 ? "<1k" : Math.round(tokens / 1000) + "k") + (pct == null ? "" : " · ctx " + Math.round(pct) + "%");
     $("cost").hidden = !$("cost").textContent;
   });
   for (const ask of state.pendingAsks || []) onAsk(ask);
@@ -3767,13 +3778,33 @@ const sameDay = (iso) => {
 };
 
 
-/** What the strip says closed: the day's runs, failures and rule results. */
+/** The day's runs, failures, rule results and what they cost: what the strip says closed, and the Loops panel's today line. */
 function stripSummary(items) {
   const today = items.filter((i) => sameDay(i.finishedAt));
   const runs = today.filter((i) => i.kind === "run").length;
   const failed = today.filter((i) => i.ok === false && !i.stopped).length;
   const results = today.filter((i) => i.kind === "rule" && i.ok !== false).length;
-  return { runs, failed, results };
+  return { runs, failed, results, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
+}
+
+/** The Loops panel's first line, from the strip's numbers; nothing until the first answer. */
+function drawToday() {
+  if (!todayLine) return;
+  const a = activityAnswer;
+  const sum = a ? stripSummary(a.items) : undefined;
+  todayLine.hidden = !sum;
+  todayLine.textContent = !sum ? "" : "Nothing ran today yet.";
+  if (!sum || (!sum.runs && !sum.failed && !sum.results)) return;
+  // The answer keeps the newest items only: when it cut some of today's, each number is a floor.
+  const cut = num(a.more) > 0 && sameDay(a.items[a.items.length - 1].finishedAt);
+  const count = (n, one) => (cut ? n + "+ " + one + "s" : plural(n, one));
+  const parts = [];
+  // The same words as the strip head: runs even at none, unless the day had only rule results.
+  if (sum.runs || !sum.results) parts.push(count(sum.runs, "run"));
+  if (sum.results) parts.push(count(sum.results, "rule result"));
+  parts.push("$" + sum.costUsd.toFixed(2) + (cut ? "+" : ""));
+  if (sum.failed) parts.push(sum.failed + (cut ? "+" : "") + " failed");
+  todayLine.textContent = "Today: " + parts.join(" · ");
 }
 
 /** One row of the open strip, in words. */
@@ -3800,6 +3831,7 @@ function activityLine(i) {
 /** The strip, drawn again; a feed that was at its end stays there, though the open strip takes room from it. */
 function drawStrip() {
   drawStripInto($("activitySlot"));
+  drawToday();
   if (atBottom) feed.scrollTop = feed.scrollHeight;
 }
 

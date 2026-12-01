@@ -626,6 +626,16 @@ weaker, and worth converting whenever one of them breaks.
       same box, which it opens. Whether pi-loops is running is
       the status bar's. `test/web-page.test.ts`: *a project with no loop shows one way to add one in
       the Loops pane, and no runtime counters*.
+- [x] The Loops pane's first line, while the project has a loop or a rule, says what ran today and
+      what it cost: "Today: 3 runs · $0.12", "· 2 rule results" when a rule matched, "· 1 failed"
+      when something failed (a failed check too, though no run ran), or "Nothing ran today yet.". The
+      runs and rule results since local midnight, their failures and the sum of their costs come from
+      the answer the loop activity strip reads, counted by the one function that counts the strip's
+      head, so the two never disagree. When that answer cut some of today's items, each number is a
+      floor and says so: "5+ runs · $0.40+". A project with neither has no such line, and nor does one
+      whose only jobs run in their conversation, whose runs the strip never counts.
+      `test/web-page.test.ts`: *the Loops panel's first line says what ran today and what it cost, in
+      the strip's numbers*; *a project with no loop and no rule has no today line*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
       `test/web-page.test.ts`: *a count in the panel leads to the list behind it*.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
@@ -845,9 +855,11 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Attaching an image is refused, with the reason, by a model that cannot see one.
       `test/web-page.test.ts`: *a model that cannot see images has attach disabled and a pasted image
       refused*.
-- [x] Cost and token counts, once something is spent; before that the badge takes no room at any
-      width. `test/web-page.test.ts`: *the cost badge takes no room until something is spent, at
-      every width*.
+- [x] Cost and token counts, once something real is spent: 1000 tokens, or $0.0005. Under 1000
+      tokens the count reads `<1k`. Before that the badge takes no room at any width, rather than
+      showing "$0.000 · 0k". `test/web-page.test.ts`: *the cost badge takes no room until something
+      is spent, at every width*; *the cost badge waits for a cost, and the composer says only Message
+      pi*.
 - [x] Compact, undo (fork from your last message), find across the whole session including
       abandoned branches, export to HTML, and share as a redacted gist. Undo reloads the
       conversation through the one path every other thing that empties the feed uses, so an undone
@@ -983,23 +995,29 @@ weaker, and worth converting whenever one of them breaks.
       running, refuses after the crash budget, else starts*; `test/web.test.ts`: *a pi that refuses
       to start leaves the server answering, and its page says why*.
 - [x] **The Background view.** What pi-loops in the background is doing, in the page's words: every
-      conversation with where it is open (a terminal, this page, the background), its loops, rules
-      and what waits for it, and what waits in `pi-loops status`'s words, with no pid, every time in
-      the page's own format, at `/background`, behind the page's token or a one-load key minted with
-      it; a paired browser with its device cookie alone gets a page that trades the cookie and its
-      secret for the token and a key, then opens the view. `/background.json` keeps every field, behind
-      the token. `test/page-server.test.ts`: *GET / with no conversation to open is the Background
-      view; /background and /background.json answer to the token or a one-load key, and a paired
-      browser with its cookie alone gets the page that trades for one*, *the Background view shows what waits in the words pi-loops status
-      uses, where it is open left to the table*, *the Background view uses the page's words and the
-      page's times*, *the Background view's times are written by the page's own clock, from the
-      page*. The status bar's "pi-loops running in the background" is the one link to it, and a phone
-      shows the status bar under its Loops pane; it links back to the page,
-      follows the theme chosen on the page before its first paint, and draws a conversation's title
-      as text, as the list does. `test/page-server.test.ts`: *the Background view draws a
-      conversation's title as text: no escape sequence or bidi override*; `test/web-page.test.ts`:
-      *the status bar is the one way to the Background view, and a phone shows it under the Loops
-      pane*.
+      conversation by its title (its id's short form when it has none, the whole id under the
+      pointer), its project by the directory's name (the whole path under the pointer), where it is
+      open (a terminal, this page, the background), its jobs (the column counts the jobs that run in
+      the conversation, so a loop is not one of them), rules and what waits for it, and what waits
+      in `pi-loops status`'s words, with no pid, every time in the page's own format, at
+      `/background`, behind the page's token or a one-load key minted with it; a paired browser with
+      its device cookie alone gets a page that trades the cookie and its secret for the token and a
+      key, then opens the view. `/background.json` keeps every field, behind the token.
+      `test/page-server.test.ts`: *GET / with no conversation to open is the Background view;
+      /background and /background.json answer to the token or a one-load key, and a paired browser
+      with its cookie alone gets the page that trades for one*, *the Background view shows what
+      waits in the words pi-loops status uses, where it is open left to the table*, *the Background
+      view uses the page's words and the page's times*, *the Background view's times are written by
+      the page's own clock, from the page*. The status bar's "pi-loops running in the background" is
+      the one link to it, and a phone shows the status bar under its Loops pane; it links back to
+      the page, follows the theme chosen on the page before its first paint, and draws a
+      conversation's title as text, as the list does. `test/page-server.test.ts`: *the Background
+      view draws a conversation's title as text: no escape sequence or bidi override*, *the
+      Background view tells conversations apart by their title or first message*, *the Background
+      view names a project by its directory, the whole path under the pointer*, *the Background
+      view's jobs column counts a conversation's scheduled jobs, and a loop is not one of them*;
+      `test/web-page.test.ts`: *the status bar is the one way to the Background view, and a phone
+      shows it under the Loops pane*.
 - [x] **The Background view says a hand-over that waits or failed.** When a newer pi-loops is
       installed and has not taken over yet, the line `pi-loops status` prints after its version line
       is under the view's header: it waits for what is in flight, or, after a `!`, it did not start,

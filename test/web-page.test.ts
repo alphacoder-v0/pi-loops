@@ -4511,6 +4511,62 @@ test("the activity strip is one line until opened, then lists every run and rule
 	}
 });
 
+test("the Loops panel's first line says what ran today and what it cost, in the strip's numbers", { timeout: 20_000 }, async () => {
+	const midnight = new Date();
+	midnight.setHours(0, 0, 0, 0);
+	const yesterday = new Date(midnight.getTime() - 60_000).toISOString();
+	const priced = activityAnswer();
+	for (const [n, cost] of [[0, 0.005], [1, 0.0123], [2, 0.02]] as const) priced.items[n].costUsd = cost;
+	priced.items.push({ ...priced.items[1], id: "old", finishedAt: yesterday, costUsd: 5 });
+	const failing = activityAnswer();
+	failing.items.push({ ...failing.items[1], id: "bad", ok: false, error: "model refused", finishedAt: todayMinAgo(7) });
+	const quiet = activityAnswer();
+	quiet.items = quiet.items.filter((i: any) => i.kind === "rule");
+	const checkFailed = activityAnswer();
+	checkFailed.items = [{ ...checkFailed.items[0], ok: false, error: "the check failed", text: undefined }];
+	// The answer kept the newest items and cut some of today's: every number is a floor.
+	const cut = { ...activityAnswer(), more: 40 };
+	// It cut only yesterday's: today's numbers are whole.
+	const cutYesterday = { ...priced, more: 40 };
+	for (const [answer, want] of [
+		[{ ...activityAnswer(), items: [] }, "Nothing ran today yet."],
+		[quiet, "Today: 1 rule result · $0.00"],
+		[priced, "Today: 5 runs · 1 rule result · $0.04"],
+		[failing, "Today: 6 runs · 1 rule result · $0.00 · 1 failed"],
+		[checkFailed, "Today: 0 runs · $0.00 · 1 failed"],
+		[cut, "Today: 5+ runs · 1+ rule results · $0.00+"],
+		[cutYesterday, "Today: 5 runs · 1 rule result · $0.04"],
+	] as const) {
+		const { doc, slot, texts, done } = await activityPage(answer);
+		try {
+			const line = doc.getElementById("auto").children[0];
+			assert.equal(line.tag, "p");
+			assert.equal(line.className, "today");
+			assert.equal(line.hidden, false);
+			assert.equal(line.textContent, want, JSON.stringify(answer.items.map((i: any) => i.id)));
+			const head = slot().children[0] ? texts(slot().children[0]).join(" ") : "";
+			for (const [inHead, inLine] of [[/(\d+) runs? today/, /(\d+)\+? runs?/], [/· (\d+) failed/, /(\d+)\+? failed/], [/(\d+) rule results?/, /(\d+)\+? rule results?/]]) {
+				assert.equal(inLine.exec(want)?.[1], inHead.exec(head)?.[1], `the same numbers as the strip head: ${head}`);
+			}
+		} finally {
+			done();
+		}
+	}
+});
+
+test("a project with no loop and no rule has no today line", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	// A job that runs in its conversation is no loop: the strip's answer never counts its runs.
+	for (const jobs of [[], [{ ...STATE.automation.jobs[0], stateful: false }]]) {
+		const dom = await startPage({ ...STATE, automation: { ...STATE.automation, jobs, rules: [] } }, { "/conversations": listAnswer(ROWS), "/activity": activityAnswer() });
+		try {
+			assert.equal(g.document.getElementById("auto").children.some((c: any) => c.className === "today"), false, JSON.stringify(jobs));
+		} finally {
+			dom.dispose();
+		}
+	}
+});
+
 test("the page names no terminal command: the strip's count of older runs, and a pane with no snapshot yet", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
 	answer.more = 3;
@@ -5160,7 +5216,13 @@ test("the Watch now-check reads common time words as a watch, and a word that on
 
 
 test("the cost badge waits for a cost, and the composer says only Message pi", { timeout: 20_000 }, async () => {
-	for (const [stats, want] of [[{ cost: 0, tokens: { total: 0 }, contextUsage: { percent: 0 } }, ""], [{ cost: 0.0123, tokens: { total: 4200 }, contextUsage: { percent: 3 } }, "$0.012 · 4k · ctx 3%"]] as const) {
+	for (const [stats, want] of [
+		[{ cost: 0, tokens: { total: 0 }, contextUsage: { percent: 0 } }, ""],
+		[{ cost: 0.0001, tokens: { total: 400 }, contextUsage: { percent: 0 } }, ""],
+		[{ cost: 0.002, tokens: { total: 0 }, contextUsage: { percent: 0 } }, ""],
+		[{ cost: 0.002, tokens: { total: 400 }, contextUsage: { percent: 0 } }, "$0.002 · <1k · ctx 0%"],
+		[{ cost: 0.0123, tokens: { total: 4200 }, contextUsage: { percent: 3 } }, "$0.012 · 4k · ctx 3%"],
+	] as const) {
 		const dom = stubDom(STATE, { messages: [] }, new Map(), { "/stats": stats });
 		await new Function(pageScript())();
 		await dom.started();
@@ -5181,6 +5243,12 @@ test("the cost badge takes no room until something is spent, at every width", { 
 	const doc = (globalThis as any).document;
 	assert.equal(doc.getElementById("cost").hidden, true, "nothing spent: no empty pill");
 	dom.dispose();
+	const crumbs = stubDom(STATE, { messages: [] }, new Map(), { "/stats": { cost: 0.0001, tokens: { total: 400 }, contextUsage: { percent: 0 } } });
+	await new Function(pageScript())();
+	await crumbs.started();
+	await crumbs.poll();
+	assert.equal((globalThis as any).document.getElementById("cost").hidden, true, "400 tokens for a hundredth of a cent: still no pill, rather than $0.000 · 0k");
+	crumbs.dispose();
 	const spent = stubDom(STATE, { messages: [] }, new Map(), { "/stats": { cost: 0.0123, tokens: { total: 4200 }, contextUsage: { percent: 3 } } });
 	await new Function(pageScript())();
 	await spent.started();

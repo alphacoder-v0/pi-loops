@@ -354,6 +354,7 @@ img.shot{max-width:100%;max-height:26em;height:auto;border:1px solid var(--line)
 #loops>details{padding:8px 12px}
 #addLoop{width:100%;min-height:36px}
 #auto>p.notice{margin:0 0 9px}
+#auto>p.today{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 #loops h2,#loops>details>summary{font-size:var(--fs-md);font-weight:650;color:var(--ink);margin:0 0 9px;letter-spacing:0;text-transform:none}
 #loops>details>summary{cursor:pointer;margin:0;padding:4px 0}
 #loops>details[open]>summary{margin-bottom:6px}
