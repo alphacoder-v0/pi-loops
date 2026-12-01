@@ -945,8 +945,10 @@ export function renderHostPage(s: HostStatus): string {
 	const time = (iso: unknown) => `<time datetime="${e(iso)}">${e(iso)}</time>`;
 	const since = ({ sinceYouLooked: y }: SessionRow) => (y.runs === 0 && y.findings === 0 ? "—" : `${plural(y.runs, "run")}${y.failed ? `, ${y.failed} failed` : ""}, ${plural(y.findings, "finding")}${y.mine && y.mine !== y.findings ? `, ${y.mine} from this conversation` : ""}`);
 	// A title and a path are what someone typed or named: drawn as text, as the page's list draws them.
-	const rows = s.sessions.map((row) => `<tr><td>${e(plainText(conversationLabel(row.sessionId, row.title)))}</td><td>${e(plainText(row.cwd ?? "—"))}</td><td>${e(openIn(row.holder))}</td><td>${e(row.plainJobs)}</td><td>${e(row.rules)}</td><td>${e(row.mailbox)}</td><td>${e(since(row))}</td></tr>`).join("");
-	const table = `<div class="scroll"><table><thead><tr><th>conversation</th><th>project</th><th>where</th><th>loops</th><th>rules</th><th>waiting</th><th>since you looked</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+	// The cell names a conversation and a project; the whole id and path are a hover away.
+	const project = (cwd: string | undefined) => (cwd === undefined ? "<td>—</td>" : `<td title="${e(plainText(cwd))}">${e(plainText(path.basename(cwd) || cwd))}</td>`);
+	const rows = s.sessions.map((row) => `<tr><td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>${project(row.cwd)}<td>${e(openIn(row.holder))}</td><td>${e(row.plainJobs)}</td><td>${e(row.rules)}</td><td>${e(row.mailbox)}</td><td>${e(since(row))}</td></tr>`).join("");
+	const table = `<div class="scroll"><table><thead><tr><th>conversation</th><th>project</th><th>where</th><th>jobs</th><th>rules</th><th>waiting</th><th>since you looked</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 	const running = [...snap.runs.map((run) => `${e(run.label)} since ${time(run.startedAt)}: ${e(run.promptPreview)}`), ...snap.checks.map((check) => `check ${e(check.sourceLabel)}/${e(check.eventLabel)} since ${time(check.startedAt)}: ${e(check.cwd)}`)];
 	const runningHtml = running.length ? `<ul>${running.map((line) => `<li>${line}</li>`).join("")}</ul>` : `<p>nothing running right now</p>`;
 	const due = snap.nextDue ? `<p>next run ${time(snap.nextDue)}</p>` : "";
