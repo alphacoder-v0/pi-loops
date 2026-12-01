@@ -21,7 +21,7 @@ import { ARCHIVE_EXT, type ActivateMode, GATES_HEAD, applyImport, automationOf, 
 import { Box, Text } from "@earendil-works/pi-tui";
 import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "./args.ts";
 import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
-import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, goalWaitingLine, settledTurn, transcriptFromMessages } from "./goal.ts";
+import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, parseDecision, pauseFor, goalWaitingLine, settledTurn, transcriptFromMessages, goalCommand } from "./goal.ts";
 import { sameProject } from "./paths.ts";
 import { isExactlyTrusted, projectNeedsTrust, sessionTrustCovers, windowTrusted } from "./trust.ts";
 import { HookRunner, type HookEventData, messageKind, messageSummary, resultSummary, truncateSummary } from "./hooks.ts";
@@ -1942,38 +1942,21 @@ export default function piLoops(pi: ExtensionAPI) {
 		},
 		handler: async (args, ctx: ExtensionCommandContext) => {
 			lastCtx = ctx;
-			const text = args.trim();
-			// The subcommand arms are guarded by arity: anything longer than the bare
-			// word is a condition. Without that, `/goal clear all the type errors` wipes a live goal.
-			const sub = /^(pause|resume|clear|help|start)$/.test(text) ? text : "";
-			if (sub === "help") return show(ctx, "Goal", GOAL_HELP);
-			if (!text) {
+			// What the command does is goal.ts goalCommand; here it is applied.
+			const command = goalCommand(goal, args);
+			if (command.do === "help") return show(ctx, "Goal", GOAL_HELP);
+			if (command.do === "show") {
 				if (!goal) return show(ctx, "Goal: none", ["  /goal <condition>"]);
 				return show(ctx, `Goal: ${goal.status}`, [`  condition: ${previewRedacted(goal.condition, 200)}`, `  ${goal.iterations}/${MAX_CONTINUATIONS} continuations`, ...(goal.lastReason ? [`  evaluator: ${previewRedacted(goal.lastReason, 300)}`] : []), `  updated ${formatLocal(Date.parse(goal.updatedAt))}`]);
 			}
-			if (sub === "start") return ctx.ui.notify("usage: /goal start <prompt> — set a goal with /goal <condition>, then send the prompt to begin", "warning");
-			if (sub === "pause" || sub === "resume" || sub === "clear") {
-				if (!goal) return ctx.ui.notify("no active goal; set one with /goal <condition>", "warning");
-				// An evaluation in flight was decided about the goal as it was; stop it here, and do not
-				// judge a turn it skipped against the goal as it is now.
-				goalAbort?.abort();
-				goalSkippedTurn = false;
-				if (sub === "clear") {
-					dropQueuedContinuations();
-					persistGoal(ctx, clearGoal(goal));
-					return ctx.ui.notify("goal cleared", "info");
-				}
-				if (sub === "resume" && goal.status === "achieved") return ctx.ui.notify("this goal was achieved; set a new one with /goal <condition>", "warning");
-				// Resuming with the allowance spent starts it again (resumeGoal).
-				const next: GoalState = sub === "pause" ? pauseGoal(goal) : resumeGoal(goal);
-				persistGoal(ctx, next);
-				return ctx.ui.notify(`goal ${sub === "pause" ? "paused" : "resumed"}`, "info");
-			}
-			goalAbort?.abort(); // the old goal's evaluation is about a condition the user just replaced
+			if (command.do === "refuse") return ctx.ui.notify(command.line, "warning");
+			// An evaluation in flight was decided about the goal as it was; stop it here, and do not
+			// judge a turn it skipped against the goal as it is now.
+			goalAbort?.abort();
 			goalSkippedTurn = false;
-			dropQueuedContinuations();
-			persistGoal(ctx, newGoal(text));
-			ctx.ui.notify(`goal set: ${previewRedacted(text, 160)} — send a prompt to begin; evaluated after every turn, up to ${MAX_CONTINUATIONS} continuations`, "info");
+			if (command.drop) dropQueuedContinuations();
+			persistGoal(ctx, command.next);
+			ctx.ui.notify(command.line, "info");
 		},
 	});
 
