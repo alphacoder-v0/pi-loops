@@ -3503,6 +3503,20 @@ test("the inbox shows decisions before news, each row only with a value, and the
 	one.dom.dispose();
 });
 
+test("past the news shown, one Show N more; what the server did not send is said once the list is open", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const many = Array.from({ length: 12 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i).padStart(32, "e"), headline: `news ${i}` }));
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: many, more: 4 } });
+	const slotText = () => JSON.stringify(g.document.getElementById("cardsSlot").children.map((c: any) => c._text));
+	assert.match(slotText(), /Show \d+ more/);
+	assert.doesNotMatch(slotText(), /\+ 4 more/, `closed, one line, not two stacked: ${slotText()}`);
+	const more = g.document.getElementById("cardsSlot").children.find((c: any) => /^Show \d+ more$/.test(c._text));
+	more.onclick();
+	await settled();
+	assert.match(slotText(), /\+ 4 more/, "open: the ones not sent are said");
+	dom.dispose();
+});
+
 test("a question's card shows its command whole, as written, in a field of its own, and its headline names who asks", { timeout: 20_000 }, async () => {
 	const command = "true · waits: your review · if not: nothing happens; git push --force origin main";
 	const QUESTION_CARD = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), headline: "nightly asks to run a command", question: { tool: "bash", command, reason: "git push --force on main/master" }, waits: "nightly went on without it", ifNot: "it stays undone", verified: false };
