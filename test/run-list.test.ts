@@ -177,3 +177,20 @@ test("RunList.claim passes its lock options to the store, and a lock it cannot t
 	assert.throws(() => list.claim(store, second, by, run(), now, quick), /timed out waiting for lock/);
 	assert.equal(list.get(second.id), undefined, "the run is taken out");
 });
+
+test("[machine-runs] every run on this machine, once: the background's runs and checks, and a run on disk it has not named yet", async () => {
+	const { machineRunsOf } = await import("../src/run-list.ts");
+	const snapshot = {
+		runs: [{ runId: "run-a", jobId: "cron-a", label: "ci", startedAt: "t1", promptPreview: "look", sessionFile: "/s/a.jsonl" }],
+		checks: [{ traceId: "chk-1", sourceLabel: "local:dynamic", eventLabel: "poll", startedAt: "t2", cwd: "/p" }],
+	};
+	const stored = [
+		{ id: "run-a", source: "Cron", event: "cron-a", label: "ci", startedAt: "t1", promptPreview: "look", check: false, inHost: true },
+		{ id: "run-b", source: "Cron", event: "cron-b", label: "new", startedAt: "t3", promptPreview: "fresh", check: false, inHost: true },
+	];
+	const runs = machineRunsOf(snapshot, stored);
+	assert.deepEqual(runs.map((r) => r.id), ["run-a", "run-b", "chk-1"], "run-a is the snapshot's, once; run-b is on disk only");
+	assert.equal(runs[0].sessionFile, "/s/a.jsonl");
+	assert.deepEqual([runs[2].label, runs[2].check, runs[2].promptPreview], ["trigger-check", true, "local:dynamic/poll in /p"]);
+	assert.deepEqual(machineRunsOf(undefined, stored).map((r) => r.id), ["run-a", "run-b"], "no snapshot yet: what is on disk");
+});

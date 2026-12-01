@@ -117,3 +117,21 @@ export class RunList {
 		if (run) run.stoppedFrom ??= from;
 	}
 }
+
+/** A run going on this machine, as `/triggers running`, `/cron scheduler`, the badge and the snapshot list it. */
+export interface MachineRun { id: string; source: string; event: string; label: string; startedAt: string; promptPreview: string; sessionFile?: string; check: boolean; inHost: boolean }
+
+/**
+ * Every run going on this machine, from a window: what pi-loops in the background last said it runs
+ * (its snapshot's runs and checks), and the runs `stored` knows of that the snapshot does not name yet
+ * (a run it started since the window last asked: its claim is on disk at once, the snapshot comes on
+ * the next tick). One run is listed once.
+ */
+export function machineRunsOf(snapshot: { readonly runs?: readonly { runId: string; jobId: string; label: string; startedAt: string; promptPreview: string; sessionFile?: string }[]; readonly checks?: readonly { traceId: string; sourceLabel: string; eventLabel: string; startedAt: string; cwd: string }[] } | undefined, stored: readonly MachineRun[]): MachineRun[] {
+	const runs = snapshot?.runs ?? [];
+	return [
+		...runs.map((r) => ({ id: r.runId, source: "Cron", event: r.jobId, label: r.label, startedAt: r.startedAt, promptPreview: r.promptPreview, sessionFile: r.sessionFile, check: false, inHost: true })),
+		...stored.filter((r) => !runs.some((x) => x.runId === r.id)),
+		...(snapshot?.checks ?? []).map((c) => ({ id: c.traceId, source: c.sourceLabel, event: c.eventLabel, label: c.sourceLabel === "local:dynamic" ? "trigger-check" : c.sourceLabel, startedAt: c.startedAt, promptPreview: `${c.sourceLabel}/${c.eventLabel} in ${c.cwd}`, check: c.sourceLabel === "local:dynamic", inHost: true })),
+	];
+}
