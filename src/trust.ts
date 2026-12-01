@@ -79,3 +79,18 @@ export function sessionTrustCovers(sessionCwd: string, cwd: string): boolean {
 	if (!sessionCwd || !cwd) return false;
 	return withinProject(sessionCwd, cwd);
 }
+
+/**
+ * What a background run in `cwd` loads of the project's own files: `none` when the project has none
+ * that need trust, `exact` when pi saved trust for exactly this directory, `needs` until it does.
+ */
+export function projectTrustState(agentDir: string, cwd: string): "none" | "exact" | "needs" {
+	if (!projectNeedsTrust(cwd)) return "none";
+	return isExactlyTrusted(agentDir, cwd) ? "exact" : "needs";
+}
+
+/** The words a line about a background run ends with, for `projectTrustState`; `exact` is said only where `sayTrusted` asks. */
+export function trustClause(state: "none" | "exact" | "needs", sayTrusted: boolean): string {
+	if (state === "needs") return "; this project's own settings and servers only once /trust saves trust for it";
+	return state === "exact" && sayTrusted ? ", and this project's own settings and servers" : "";
+}
