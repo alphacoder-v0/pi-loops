@@ -4,7 +4,7 @@ import { loopLane, parseLane } from "./lane.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { answerStep } from "./ask.ts";
 import { Inbox, UNDER_INBOX_LOCK } from "./inbox.ts";
-import { writerAlive } from "./lease.ts";
+import { writerAlive, LeaseStore } from "./lease.ts";
 import { RequestStore } from "./requests.ts";
 import { RULES_FILE, RULES_LOCK, TriggerStore } from "./triggers.ts";
 import { type JobClock, type RunClose, clockStore } from "./clock.ts";
@@ -12,6 +12,7 @@ import { stamp, validStamp } from "./schedule.ts";
 import { holdUpgrade, upgradeHeld } from "./upgrade-hold.ts";
 import { DISABLED_BY_PERSON, fromV2, JOBS_FILE, JOBS_FILE_VERSION, JOBS_LOCK, JobStore, type LoopJob, type RunningMarker, type V2Job } from "./store.ts";
 import { errorText } from "./error-text.ts";
+import { conversationHas, sessionFileEntries } from "./engine.ts";
 
 /** Private files of older versions that nothing reads now. */
 export const RETIRED_FILES: readonly string[] = ["next-runs.json", "scheduler.json", "presence", "polls.json", "dedup.json"];
@@ -204,17 +205,12 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 	});
 }
 
+/** Whether the conversation's file holds the prompt of `runId`: the lease's file, read and judged as every proof of a row is (engine.ts sessionFileEntries, conversationHas). */
 function promptWritten(requests: RequestStore, session: string, runId: string): boolean {
-	const leasePath = path.join(requests.dir, "leases", `${session}.json`);
 	let file: string | undefined;
-	try { file = (JSON.parse(fs.readFileSync(leasePath, "utf8")) as { sessionFile?: string }).sessionFile; }
-	catch { /* no lease file */ }
-	if (!file) return false;
-	try {
-		// Only a regular file: a read of a FIFO would hold the conversion, and the start, for ever.
-		if (!fs.statSync(file).isFile()) return false;
-		return fs.readFileSync(file, "utf8").split("\n").some((line) => line.includes(`[Trigger ${runId}] `));
-	} catch { return false; }
+	try { file = new LeaseStore(requests.dir).read(session)?.sessionFile; }
+	catch { /* no lease, or one that is no lease */ }
+	return !!file && conversationHas(sessionFileEntries(file), runId);
 }
 
 /** The stores `convertClaimRows` reads and writes: a test logs each write and stops the process after any of them. */
