@@ -64,3 +64,21 @@ test("[append-lines] every JSONL store keeps the record it appends after a crash
 	rules.appendAudit({ state: "fired", condition: "c" } as never);
 	assert.equal(rules.listAudit(10).length, 1);
 });
+
+test("[audit-lock] an audit row waits for triggers-audit.lock, which another process holds while it rotates the file", async () => {
+	const { TriggerStore, AUDIT_LOCK } = await import("../src/triggers.ts");
+	const { spawn } = await import("node:child_process");
+	const dir = tmp("pi-loops-audit-lock-");
+	const rules = new TriggerStore(dir);
+	const lock = path.join(dir, AUDIT_LOCK);
+	fs.mkdirSync(lock);
+	// Another process holds the lock for 400 ms, then lets it go. The append and the rotation after it
+	// both take it inside one appendAudit, so from outside this sees that the call waits, not which half.
+	const other = spawn("sh", ["-c", `sleep 0.4; rm -rf "${lock}"`], { stdio: "ignore" });
+	const started = Date.now();
+	rules.appendAudit({ state: "fired", condition: "c" } as never);
+	const waited = Date.now() - started;
+	await new Promise((resolve) => other.on("exit", resolve));
+	assert.ok(waited >= 300, `the append waited for the lock (${waited} ms)`);
+	assert.equal(rules.listAudit(10).length, 1);
+});

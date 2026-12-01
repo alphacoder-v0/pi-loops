@@ -50,6 +50,7 @@ test("/triggers status says in plain words what checks the rules, what it last f
 		"Running 0 · deduplicated 2",
 		"Files: ~/.pi/agent/loops/triggers.json, ~/.pi/agent/loops/triggers-audit.jsonl (/triggers audit [N])",
 	]);
+	assert.ok(triggerStatusLines({ ...input, now: Date.parse(at) + 3 * 86_400_000 }).includes(`Last check: ${formatLocal(Date.parse(at))} in ~/code/acme-api — no match`), "a check on another day says its date (timeWords)");
 	assert.deepEqual(triggerStatusLines({ ...input, rules: [rule()], running: false, lastCheck: undefined, configError: "bad toml", sources: { total: 3, connected: 1, attention: 2 }, persistenceError: "disk full" }), [
 		"Rules: 1",
 		"Checks: every 60s while a rule is on, by pi-loops in the background — not running",

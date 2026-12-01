@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- pi-loops in the background reads `mcp.toml` again when its size changes, not only its modification
+  time, as it does for its other files.
 - A loop's gate line on the page says when its output last changed in the page's own format: a
   change on another day says `yesterday 15:05` or the day, where it said `15:05`.
 - The terminal panel's last check and runs, and `/triggers status`'s last check, show the date for a
