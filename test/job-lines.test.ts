@@ -432,3 +432,14 @@ test("[quit-line] a closing window says what happens to the automation it leaves
 	assert.equal(quitLine(what, { lastWindow: false, live: false, startedOnQuit: false }), "1 loop and 1 rule run in the background once pi-loops is running: pi-loops start");
 });
 
+
+test("[control-plane-entry] the cron_control_plane entry: the job, its schedule and prompt, enabled before and after, the next run of a job left enabled, and a removal", async () => {
+	const { controlPlaneEntry } = await import("../src/job-lines.ts");
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const job = { id: "cron-a", name: "ci", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look at the PRs", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T11:30:00.000Z" } as never;
+	const added = controlPlaneEntry({ id: "audit-1", op: "add", actor: "slash", after: job, now });
+	const { stamp } = await import("../src/schedule.ts");
+	assert.deepEqual(added, { audit_entry_id: "audit-1", op: "add", actor: "slash", job_id: "cron-a", schedule: "every 1h", action_preview: "look at the PRs", before_enabled: undefined, after_enabled: true, next_run: stamp(Date.parse("2026-03-04T12:30:00.000Z")), removed: false }, "an enabled job's next run: an hour after it was made");
+	assert.deepEqual([controlPlaneEntry({ id: "audit-2", op: "remove", actor: "tool", before: job, now }).removed, controlPlaneEntry({ id: "audit-2", op: "remove", actor: "tool", before: job, now }).next_run], [true, undefined], "a removal says so, with no next run");
+	assert.equal(controlPlaneEntry({ id: "a", op: "disable", actor: "slash", before: job, after: { ...(job as object), enabled: false } as never, now }).next_run, undefined, "a disabled job has no next run");
+});

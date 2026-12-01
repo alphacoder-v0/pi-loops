@@ -44,7 +44,7 @@ import { execFile } from "node:child_process";
 import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
 import { applyJobEdit, editLines } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
-import { jobLines as cronJobLines } from "./job-lines.ts";
+import { jobLines as cronJobLines, controlPlaneEntry } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, openWindowPids, procStart, hostMayHold } from "./lease.ts";
@@ -1174,25 +1174,12 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * command or a tool, leaves a custom entry in the session (never in LLM context).
 	 */
 	function cronControlAudit(op: "add" | "enable" | "disable" | "remove", actor: "slash" | "tool" | "sub-agent" | "clock", before?: LoopJob, after?: LoopJob): string {
-		const job = after ?? before;
-		const fired = after ? stores.clock.read().jobs[after.id]?.fired : undefined;
-		const next = after?.enabled ? computeNext({ schedule: after.schedule, createdAt: Date.parse(after.createdAt), fired: fired ? Date.parse(fired) : undefined }, Date.now()) : undefined;
 		// pi.appendEntry returns no id; mint one so tool results can point at the entry.
 		const auditEntryId = newId("audit");
 		// The scheduler's own retirements happen on every window's tick: a viewer leaves them to the holder.
 		if (actor === "clock" && !mayAppend()) return auditEntryId;
-		pi.appendEntry("cron_control_plane", {
-			audit_entry_id: auditEntryId,
-			op,
-			actor,
-			job_id: job?.id,
-			schedule: job ? formatSchedule(job.schedule) : undefined,
-			action_preview: job ? previewRedacted(job.prompt, 120) : undefined,
-			before_enabled: before?.enabled,
-			after_enabled: after?.enabled,
-			next_run: next ? stamp(next) : undefined,
-			removed: !!before && !after,
-		});
+		const fired = after ? stores.clock.read().jobs[after.id]?.fired : undefined;
+		pi.appendEntry("cron_control_plane", controlPlaneEntry({ id: auditEntryId, op, actor, before, after, fired, now: Date.now() }));
 		return auditEntryId;
 	}
 
