@@ -23,8 +23,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
-- A window's card for a rule check that failed shows the first eight lines of its summary, where it
-  showed the whole summary run together on one line.
+- What a window shows of a rule check or a push no longer repaints the terminal: the card for its
+  project's last check that failed screens the check's summary (a model's words), and the card for a
+  push it delivered screens the event name and the summary a server sent; a delivery that fails is
+  said redacted and screened, where it printed the error as it was.
 - The page no longer shows a plain job as running when the process that claimed its turn is gone,
   as `/cron` already did not.
 - pi-loops in the background reads `mcp.toml` again when its size changes, not only its modification

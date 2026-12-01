@@ -94,7 +94,7 @@ const GOAL_STATUS_KEY = "pi-loops-goal";
 const GOAL_EVALUATOR_TIMEOUT_MS = 120_000;
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { shortSessionId } from "./session-head.ts";
-import { auditLines, ruleLines as listRules, runningLines, triggerStatusLines, checkFailureCard } from "./rule-lines.ts";
+import { auditLines, ruleLines as listRules, runningLines, triggerStatusLines, checkFailureCard, pushCard, pushFailedLine } from "./rule-lines.ts";
 import { ConversationIndex, projectLabel } from "./conversation-rows.ts";
 import { errorText } from "./error-text.ts";
 
@@ -500,7 +500,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						})
 						.catch((err) => {
 							try {
-								if (lastCtx?.hasUI) lastCtx.ui.notify(`[triggers] ${errorText(err)}`, "warning");
+								if (lastCtx?.hasUI) lastCtx.ui.notify(pushFailedLine(errorText(err)), "warning");
 							} catch {
 								/* the notifier itself failed; nothing left to report to */
 							}
@@ -530,18 +530,9 @@ export default function piLoops(pi: ExtensionAPI) {
 	 */
 	function showTriggerCard(ctx: ExtensionContext, outcome: TriggerOutcome): void {
 		if (outcome.ok && outcome.delivery === "sub_agent") return;
-		const secs = Math.round(outcome.durationMs / 1000);
-		const cost = outcome.cost ? ` · $${outcome.cost.toFixed(3)}` : "";
-		const title = outcome.ok
-			? `trigger ${outcome.trigger.sourceLabel} · ${outcome.trigger.eventLabel} · ${secs}s${cost}${outcome.matchedRules.length ? ` · matched ${outcome.matchedRules.length}` : ""}${outcome.promoted ? " · promoted to chat" : ""}`
-			: `trigger ${outcome.trigger.sourceLabel} FAILED · ${secs}s`;
-		const lines: string[] = [];
-		if (!outcome.ok) lines.push(`! ${outcome.error ?? "unknown error"}`);
-		for (const r of outcome.matchedRules) lines.push(`• ${r.id.slice(0, 12)} when ${previewRedacted(r.condition, 60)} -> ${previewRedacted(r.action, 60)}${r.fireOnce ? " (fired once, now disabled)" : ""}`);
-		if (outcome.summary) lines.push(...previewRedacted(outcome.summary, 600).split("\n").slice(0, 8));
-		lines.push(`trace ${outcome.trigger.traceId.slice(0, 8)} · /triggers audit`);
-		if (ctx.mode === "tui") show(ctx, title, lines);
-		else ctx.ui.notify([title, ...lines].join("\n"), outcome.ok ? "info" : "warning");
+		const card = pushCard(outcome);
+		if (ctx.mode === "tui") show(ctx, card.title, card.lines);
+		else ctx.ui.notify([card.title, ...card.lines].join("\n"), card.level);
 	}
 
 	/* ------------------------------------------------------ lifecycle hooks */
