@@ -34,7 +34,8 @@ All notable changes to pi-loops are documented here. The format follows
 - A record appended to `runs.jsonl`, `inbox.jsonl` or `triggers-audit.jsonl` after a crash cut its
   last line short is kept: it starts on a new line, as `requests/` and `events.jsonl` already did.
 - `triggers-audit.jsonl` is rotated under its own lock (`triggers-audit.lock`), so an audit row a
-  window or pi-loops in the background appends during the rotation is not lost.
+  window or pi-loops in the background of this version appends during the rotation is not lost (a
+  window of an older version still open appends without it).
 - `pi-loops export` names the pi it ran beside in the archive (`pi_version`); it said `unknown`.
 - A run that types `pi-loops -v` (or `--version`) followed by more words is asked about as a
   person's call, as any other launch is: pi-loops reads such a call as a launch, and with `--web`
