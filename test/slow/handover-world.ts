@@ -40,11 +40,18 @@ export const NEXT = (() => {
 })();
 export const skip = process.platform === "win32" ? "POSIX signals" : false;
 
-// How long a wait may last: about three times what a passing run takes on a machine that does
-// nothing else, and that times the load for each core, as the budget of scripts/test.mjs is.
+// How long a wait may last, times the load for each core, as the budget of scripts/test.mjs is. Each
+// wait ends as soon as what it waits for comes, or as soon as it cannot come any more (`until`'s
+// `lost`), so a long limit costs time only when a scene fails.
 const LOAD = Math.max(1, os.loadavg()[0] / os.availableParallelism());
-/** A start of pi-loops from the copy, until it holds the record or has said why not: 1.5 s, and 4.5 s through jiti the first time. */
-export const STARTS_MS = 15_000 * LOAD;
+/**
+ * A start of pi-loops from the copy, until it holds the record or has said why not: 1.5 s, and 4.5 s
+ * through jiti the first time, on a machine that does nothing else. A start slows down much faster
+ * than the load grows: with 24 busy loops on 16 cores it took 17.8 to 22 s the first time and 9.5 to
+ * 12 s the second (issue #308), and the 1-minute load average this is scaled by lags a load that has
+ * just risen. Hence ten times the cold start.
+ */
+export const STARTS_MS = 45_000 * LOAD;
 /** A request is answered, and a process that was asked to leave is gone: half a second. */
 export const SOON_MS = 5_000 * LOAD;
 
