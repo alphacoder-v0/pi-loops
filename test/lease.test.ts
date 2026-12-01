@@ -530,3 +530,8 @@ test("[stand-aside-run] a window whose copy of the conversation is behind the fi
 		await ext.stop();
 	}
 });
+
+test("a window that is leaving writes no entry into its conversation: the lease goes back during session_shutdown (no run appends then from outside yet: pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
+	assert.match(source, /const mayAppend = \(\): boolean => !!lastCtx && !leaving && binding\.viewerOf === undefined && !binding\.standingAside;/);
+});

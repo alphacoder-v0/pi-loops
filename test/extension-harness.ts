@@ -5,10 +5,11 @@
  * UI records what a person would read. A test fires pi's events and runs commands through it, and
  * reads the stores, the entries the extension appended and the lines it said.
  *
- * Each harness has its own loops directory, agent directory and project, and its own PATH directory
- * first on PATH (a launcher written for an interactive start goes there). PI_LOOPS_HOST=off: no
- * pi-loops in the background is started. Nothing reaches a model: a test that would need one does not
- * belong here.
+ * Each harness has its own loops directory, agent directory, project and HOME (a launcher kept on an
+ * interactive start is looked for under HOME's .local/bin, so a person's own is never rewritten), and
+ * none of the variables a developer's shell may set that change what a window does (the page child's
+ * claim, project hooks). PI_LOOPS_HOST=off: no pi-loops in the background is started. Nothing reaches a
+ * model: a test that would need one does not belong here.
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -81,9 +82,12 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	}
 
 	if (options.trustSaved) new ProjectTrustStore(agentDir).set(cwd, true);
-	const env = { PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
+	const env: Record<string, string | undefined> = { HOME: root, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, PI_LOOPS_PAGE_CHILD: undefined, PI_ALLOW_PROJECT_HOOKS: undefined };
 	const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
-	Object.assign(process.env, env);
+	for (const [k, v] of Object.entries(env)) {
+		if (v === undefined) delete process.env[k];
+		else process.env[k] = v;
+	}
 
 	const commands = new Map<string, any>();
 	const tools = new Map<string, any>();

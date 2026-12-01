@@ -525,3 +525,8 @@ test("[goal-command-run] /goal sets, pauses and clears the goal the session keep
 		await ext.stop();
 	}
 });
+
+test("/goal drops a replaced or cleared goal's queued continuations (no run reaches that queue from outside yet: pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
+	assert.match(source, /const command = goalCommand\(goal, args\);[\s\S]*?if \(command\.drop\) dropQueuedContinuations\(\);\s*persistGoal\(ctx, command\.next\);/);
+});
