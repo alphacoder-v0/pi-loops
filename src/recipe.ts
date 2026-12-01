@@ -20,6 +20,7 @@ import { parseToml, type TomlTable, type TomlValue } from "./toml.ts";
 import { computeNext, formatSchedule, stamp } from "./schedule.ts";
 import { PI_LOOPS_VERSION as VERSION } from "./version.ts";
 import { errorText } from "./error-text.ts";
+import { plural } from "./plural.ts";
 
 export const AUTONOMY_LEVELS = ["report", "propose", "act"] as const;
 export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
@@ -875,4 +876,31 @@ export function mergeThreeWay(base: string, ours: string, theirs: string, git = 
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
+}
+
+/** Which autonomy level `/recipe add` installs: the one `--level` names (refused when the recipe has no such level), the recipe's only level, or `ask` the person. */
+export function chooseLevel(manifest: Pick<RecipeManifest, "name" | "levels">, flag: string | undefined): AutonomyLevel | "ask" {
+	if (flag) {
+		if (!manifest.levels.includes(flag as AutonomyLevel)) throw new Error(`${manifest.name} supports ${manifest.levels.join(", ")}, not "${flag}"`);
+		return flag as AutonomyLevel;
+	}
+	return manifest.levels.length === 1 ? manifest.levels[0] : "ask";
+}
+
+/**
+ * The jobs already on this machine whose names a recipe's jobs would take, and what `/recipe add`
+ * says about them: each, where it came from, and the removal to make first. A name is how a job is
+ * referred to, so a recipe never installs a second job of a name in use. `where` labels a project.
+ */
+export function nameClashes<J extends { name?: string; recipe?: string; cwd: string }>(manifest: Pick<RecipeManifest, "name" | "jobs">, existing: readonly J[], ref: string, where: (cwd: string) => string): { clash: J[]; title: string; lines: string[] } {
+	const clash = manifest.jobs.map((j) => existing.find((e) => e.name === j.name)).filter((e): e is J => !!e);
+	return {
+		clash,
+		title: `not installed: ${plural(clash.length, "job name")} already in use`,
+		lines: [
+			...clash.map((e) => `  "${e.name}" — ${e.recipe ? `from recipe ${e.recipe}` : "created with /cron add"}, in ${where(e.cwd)}`),
+			"",
+			`  ${clash.some((e) => e.recipe === manifest.name) ? `/recipe remove ${manifest.name}` : `/cron remove <name>`} first, then /recipe add ${ref} again`,
+		],
+	};
 }
