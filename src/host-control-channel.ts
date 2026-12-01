@@ -25,6 +25,7 @@ import type { RequestStore, Row, UnclaimedRow } from "./requests.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import type { RunRecord, RunRequester } from "./store.ts";
 import type { RunList } from "./run-list.ts";
+import { errorText } from "./error-text.ts";
 
 /** A new name on purpose: a 0.22 pi-loops talks to `host.sock`, and only to its own kind of host. */
 export const HOST_SOCKET = "host-service.sock";
@@ -70,7 +71,7 @@ function prepareSocketDir(socketPath: string, log?: (message: string) => void): 
 		}
 		return true;
 	} catch (err: any) {
-		return fail(err?.message ?? String(err));
+		return fail(errorText(err));
 	}
 	function fail(reason: string): boolean {
 		log?.(`control channel: refusing to listen — ${reason}`);
@@ -499,7 +500,7 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 	try {
 		fs.chmodSync(dir, 0o700);
 	} catch (err: any) {
-		log?.(`could not restrict ${dir} to this user: ${err?.message ?? err}`);
+		log?.(`could not restrict ${dir} to this user: ${errorText(err)}`);
 	}
 	try {
 		// `force` only swallows ENOENT: in a sticky temp directory this can be EPERM, and an
@@ -507,7 +508,7 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 		if (ownedSocket(socketPath)) fs.rmSync(socketPath, { force: true }); // left by a crashed host
 		else if (fs.existsSync(socketPath)) throw new Error(`${socketPath} exists and is not ours`);
 	} catch (err: any) {
-		log?.(`control channel: ${err?.message ?? err}`);
+		log?.(`control channel: ${errorText(err)}`);
 		return net.createServer(); // an unbound server: the host runs, `host status` falls back to the pid
 	}
 	// One leave per process: a window that finds an older version keeps asking it to make way every
@@ -575,20 +576,20 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 				return { ok: false, error: `unknown op ${JSON.stringify((req as any).op)}` };
 			};
 			answer()
-				.catch((err: any): HostResponse => ({ ok: false, error: err?.message ?? String(err) }))
+				.catch((err: any): HostResponse => ({ ok: false, error: errorText(err) }))
 				.then((response) => socket.end(`${JSON.stringify(response)}\n`, () => socket.destroy()))
 				.catch(() => socket.destroy());
 		});
 		socket.on("error", () => socket.destroy());
 		socket.setTimeout(timeouts.other, () => socket.destroy());
 	});
-	server.on("error", (err: any) => log?.(`control channel: ${err?.message ?? err}`));
+	server.on("error", (err: any) => log?.(`control channel: ${errorText(err)}`));
 	server.listen(socketPath, () => {
 		try {
 			fs.chmodSync(socketPath, 0o600);
 		} catch (err: any) {
 			// Never leave a reachable control socket behind because a chmod failed.
-			log?.(`could not restrict the control socket; closing it: ${err?.message ?? err}`);
+			log?.(`could not restrict the control socket; closing it: ${errorText(err)}`);
 			server.close();
 		}
 	});

@@ -14,6 +14,7 @@ import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { McpSource, loadProjectMcpConfig, mcpToolDefinitions, type McpNotification, type McpServerConfig } from "./mcp.ts";
 import { realpathish } from "./paths.ts";
 import { previewRedacted } from "./redact.ts";
+import { errorText } from "./error-text.ts";
 
 export interface McpPoolOptions {
 	/** Whether project-local config in `cwd` may be loaded at all (pi's saved trust decisions). */
@@ -118,7 +119,7 @@ export class McpPool {
 						entry.defs.push(...mcpToolDefinitions(src, tools, taken, []).map((d) => ({ ...d, server: cfg.name })));
 						this.opts.log?.(`mcp ${cfg.name} (${cwd}): ${tools.length} tool(s)`);
 					} catch (err: any) {
-						src.status.lastError = `tools/list failed: ${err?.message ?? err}`;
+						src.status.lastError = `tools/list failed: ${errorText(err)}`;
 					} finally {
 						settle();
 					}

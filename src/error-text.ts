@@ -1,8 +1,9 @@
 /**
- * An error as one line of text: an `Error`'s message, anything else thrown as `String()` makes it.
- * The `instanceof Error` reading of a caught error, written once. The `err?.message ?? err` reading
- * that much of src/ still writes inline differs for a plain object with a `message`.
+ * A caught error as one line of text: its `message` when it has one (an `Error`, or a plain object
+ * a library threw), else what `String()` makes of it. Every caught error that a record, a row's
+ * `last_error`, a reply or a log line says goes through here. A log line that wants the stack reads
+ * `err?.stack` first and falls back to this.
  */
 export function errorText(e: unknown): string {
-	return e instanceof Error ? e.message : String(e);
+	return String((e as { message?: unknown } | null | undefined)?.message ?? e);
 }

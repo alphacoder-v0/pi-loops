@@ -74,6 +74,7 @@ import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { DOOR, ICON, PAGE, readPage } from "./web.mjs";
 import { producerAlive } from "./window-executor.ts";
+import { errorText } from "./error-text.ts";
 
 export interface PageServerOptions {
 	dir: string;
@@ -144,7 +145,7 @@ export function webToken(dir: string, fail: (message: string) => never): string 
 			}),
 		);
 	} catch (err: any) {
-		return fail(err instanceof TokenRefused ? err.message : `pi-loops web: ${err?.message ?? err}`);
+		return fail(err instanceof TokenRefused ? err.message : `pi-loops web: ${errorText(err)}`);
 	}
 }
 
@@ -162,7 +163,7 @@ function readOrMakeToken(dir: string, fail: (message: string) => never): string 
 	try {
 		markerStat = fs.lstatSync(marker);
 	} catch (err: any) {
-		if (err?.code !== "ENOENT") fail(`pi-loops web: ${err?.message ?? err}`);
+		if (err?.code !== "ENOENT") fail(`pi-loops web: ${errorText(err)}`);
 	}
 	if (markerStat && !markerStat.isFile()) fail(`pi-loops web: ${marker} is not a regular file`);
 	const rotated = !!markerStat;
@@ -181,7 +182,7 @@ function readOrMakeToken(dir: string, fail: (message: string) => never): string 
 		if (err?.code !== "ENOENT") {
 			// Anything other than "not there yet" is a thing to say out loud rather than paper over
 			// by writing a new token: it means the path is not what this expects it to be.
-			fail(`pi-loops web: ${err?.message ?? err}`);
+			fail(`pi-loops web: ${errorText(err)}`);
 		}
 	}
 	const made = randomBytes(16).toString("hex");
@@ -193,7 +194,7 @@ function readOrMakeToken(dir: string, fail: (message: string) => never): string 
 		try {
 			fs.writeFileSync(marker, "", { mode: 0o600, flag: "wx" });
 		} catch (err: any) {
-			fail(`pi-loops web: could not write ${marker}: ${err?.message ?? err}`);
+			fail(`pi-loops web: could not write ${marker}: ${errorText(err)}`);
 		}
 	}
 	return made;
@@ -1109,12 +1110,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			try {
 				runs = jobStore.allRuns();
 			} catch (err: any) {
-				opts.log(`pi-loops web: runs: ${err?.message ?? err}`);
+				opts.log(`pi-loops web: runs: ${errorText(err)}`);
 			}
 			try {
 				entries = inbox.list();
 			} catch (err: any) {
-				opts.log(`pi-loops web: inbox: ${err?.message ?? err}`);
+				opts.log(`pi-loops web: inbox: ${errorText(err)}`);
 			}
 			signalCache = { stamp: key, runs, inbox: entries };
 		}
@@ -1263,7 +1264,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			inboxNew = fresh.length;
 			inboxDecisions = fresh.filter((e) => e.kind === "checkpoint").length;
 		} catch (err: any) {
-			opts.log(`pi-loops web: inbox: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: inbox: ${errorText(err)}`);
 		}
 
 		// MCP servers and hooks are deliberately not counted from the config files here: what matters
@@ -1291,7 +1292,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			said.delete(kind);
 			return read;
 		} catch (err: any) {
-			const why = String(err?.message ?? err);
+			const why = errorText(err);
 			if (said.get(kind) !== why) opts.log(`pi-loops web: ${kind}: ${why}`);
 			said.set(kind, why);
 			return [];
@@ -1304,11 +1305,11 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		let byJob: ReadonlyMap<string, JobHistory> = new Map();
 		if (jobs.length) {
 			try { byJob = history(); }
-			catch (err: any) { opts.log(`pi-loops web: loop state: ${err?.message ?? err}`); }
+			catch (err: any) { opts.log(`pi-loops web: loop state: ${errorText(err)}`); }
 		}
 		let cursors: ClockFile["jobs"] = {};
 		try { cursors = clock.read().jobs; }
-		catch (err: any) { opts.log(`pi-loops web: clock: ${err?.message ?? err}`); }
+		catch (err: any) { opts.log(`pi-loops web: clock: ${errorText(err)}`); }
 		return jobs.map((j) => {
 			try {
 				let rows: Row[] = [];
@@ -1317,7 +1318,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				return listedJob(j, typeof j?.id === "string" ? cursors[j.id] : undefined, rows, typeof j?.id === "string" ? byJob.get(j.id) : undefined);
 			} catch (err: any) {
 				// A hand-written entry the reader cannot fold lists with its definition and no status.
-				opts.log(`pi-loops web: loop state: ${err?.message ?? err}`);
+				opts.log(`pi-loops web: loop state: ${errorText(err)}`);
 				return { ...j, status: { runs: 0, collapsed: 0, streak: 0 } };
 			}
 		});
@@ -1396,7 +1397,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			return requests.images(row);
 		} catch (err: any) {
-			opts.log(`pi-loops web: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: ${errorText(err)}`);
 			return [];
 		}
 	}
@@ -1418,7 +1419,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			rows = queueOrder(requests.list(sessionId));
 		} catch (err: any) {
-			opts.log(`pi-loops web: requests: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: requests: ${errorText(err)}`);
 			return [];
 		}
 		const failed = rows.filter((row) => row.source === "person" && row.last_error !== undefined);
@@ -1514,7 +1515,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		child
 			.swapSession(undefined, { restoreModel: true, reopen: true })
 			.then((answer: any) => opts.log(answer?.success ? `page: ${shortSessionId(sessionId)} read again from disk; it is current` : `page: ${shortSessionId(sessionId)} could not be read again: ${answer?.error ?? "no answer"}`))
-			.catch((err: any) => opts.log(`page: ${shortSessionId(sessionId)} could not be read again: ${err?.message ?? err}`));
+			.catch((err: any) => opts.log(`page: ${shortSessionId(sessionId)} could not be read again: ${errorText(err)}`));
 	}
 	/** When each page pi last tried to catch up, so one that stays aside is not reloaded on every poll. */
 	const caughtUpAt = new WeakMap<PageChild, number>();
@@ -1684,7 +1685,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			fresh = await startConversation(pool, b.cwd, argsFor(undefined, b.cwd));
 		} catch (err: any) {
-			return { status: 503, body: { error: String(err?.message ?? err) } };
+			return { status: 503, body: { error: errorText(err) } };
 		}
 		if ("error" in fresh) return { status: 503, body: { error: fresh.error } };
 		return { status: 200, body: { url: `/c/${encodeURIComponent(fresh.sessionId)}/` } };
@@ -1722,7 +1723,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			return { child: await pool.open({ sessionId, sessionFile: known?.sessionFile, cwd: known?.cwd as string, piArgs: argsFor(sessionId, known?.cwd as string) }) };
 		} catch (err: any) {
-			return { status: 503, body: { error: String(err?.message ?? err) } };
+			return { status: 503, body: { error: errorText(err) } };
 		}
 	}
 
@@ -1743,7 +1744,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				.filter((l) => l.cwd === cwd && l.sessionId !== sessionId)
 				.map((l) => ({ cwd: l.cwd, at: Date.parse(l.updatedAt) || 0, args: pool.argsOf(l.sessionId) }));
 		} catch (err: any) {
-			opts.log(`pi-loops web: leases: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: leases: ${errorText(err)}`);
 		}
 		const project = projectArgs(cwd, [...live, ...recorded]);
 		if (project.length) return project;
@@ -1899,7 +1900,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			away = cwd ? awayIn(LOOPS_DIR, cwd, here, now, all) : null;
 		} catch (err: any) {
-			opts.log(`pi-loops web: away summary: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: away summary: ${errorText(err)}`);
 		}
 		// The loops of this project that count as failing: listed with the decisions, under Needs you.
 		const failing = failingJobs(listed(loopsHere()).filter((j) => !cwd || sameAsked(String(j.cwd ?? ""), cwd))).map((j) => ({ id: j.id, label: loopLabel({ id: j.id, name: typeof j.name === "string" ? j.name : undefined }), streak: j.status.streak }));
@@ -1922,7 +1923,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			try {
 				starterList = starters(listRecipes());
 			} catch (err: any) {
-				opts.log(`pi-loops web: starters: ${err?.message ?? err}`);
+				opts.log(`pi-loops web: starters: ${errorText(err)}`);
 				starterList = [];
 			}
 		}
@@ -2007,7 +2008,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			if (!job || !job.stateful || typeof job.cwd !== "string" || !job.cwd || !knownProject(job.cwd)) return { status: 404, body: { error: "no such loop" } };
 			return { status: 200, body: { ok: true, removed: clock.clearWake(job.id) } };
 		} catch (err: any) {
-			opts.log(`pi-loops web: wake ${jobId}: ${err?.stack ?? err?.message ?? err}`);
+			opts.log(`pi-loops web: wake ${jobId}: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not change the loop" } };
 		}
 	}
@@ -2029,7 +2030,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return await tuneJob(jobId, key, choice);
 		} catch (err: any) {
 			// The store's own words stay in the log: they name paths on this machine.
-			opts.log(`pi-loops web: tune ${jobId}: ${err?.stack ?? err?.message ?? err}`);
+			opts.log(`pi-loops web: tune ${jobId}: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not change the loop" } };
 		}
 	}
@@ -2144,7 +2145,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return { status: 200, body: { proposals: proposals().flatMap((p) => proposalCard(p, ctx) ?? []) } };
 		} catch (err: any) {
 			// The store's own words stay in the log: they name paths on this machine.
-			opts.log(`pi-loops web: watch: ${err?.stack ?? err?.message ?? err}`);
+			opts.log(`pi-loops web: watch: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not read the watches" } };
 		}
 	}
@@ -2174,7 +2175,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			});
 			return { status: 200, body: done.outcome === "already" ? { outcome: done.outcome, was: done.was, line: done.line } : { outcome: done.outcome, line: done.line } };
 		} catch (err: any) {
-			opts.log(`pi-loops web: watch answer ${id}: ${err?.stack ?? err?.message ?? err}`);
+			opts.log(`pi-loops web: watch answer ${id}: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not answer the watch" } };
 		}
 	}
@@ -2285,7 +2286,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		try {
 			status = read();
 		} catch (err: any) {
-			opts.log(`pi-loops web: background view: ${err?.message ?? err}`);
+			opts.log(`pi-loops web: background view: ${errorText(err)}`);
 			return void res.writeHead(500, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("status unavailable\n");
 		}
 		// The theme this browser chose on the page, before the first paint, as the page applies it.
@@ -2356,7 +2357,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (sessionId === undefined) {
 			const root = rootPage();
 			if (root && "newIn" in root) {
-				const fresh = await startConversation(pool, root.newIn, argsFor(undefined, root.newIn)).catch((err: any) => ({ error: String(err?.message ?? err) }));
+				const fresh = await startConversation(pool, root.newIn, argsFor(undefined, root.newIn)).catch((err: any) => ({ error: errorText(err) }));
 				if ("error" in fresh) return void plainPage(res, 503, `<p>${escapeHtml(fresh.error)}.</p><p><a href="/">Back</a></p>`, { secret });
 				sessionId = fresh.sessionId;
 			} else sessionId = root?.sessionId;
@@ -2723,7 +2724,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 						const answer = await child.rpc({ type: "prompt", message, streamingBehavior: mode === "steer" ? "steer" : "followUp", ...(images?.length ? { images } : {}) }, patience);
 						// A command can change what is loaded (`/reload`): the next chat message is routed on a
 						// list asked for after it, not before.
-						if (mode !== "steer") child.refreshCommands().catch((err) => opts.log(`pi-loops web: commands: ${err?.message ?? err}`));
+						if (mode !== "steer") child.refreshCommands().catch((err) => opts.log(`pi-loops web: commands: ${errorText(err)}`));
 						return void json(res, answer);
 					}
 					// No pi-loops in this pi (older than the floor, a load error, extensions off): nobody would
@@ -2742,7 +2743,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const row = personRow(randomUUID(), message, attached, { sessionId: child.sessionId, cwd: child.sessionCwd, createdBy: signed(child) });
 					requests.append(row, attached);
 					const holder = holderNow(child.sessionId, child);
-					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${err?.message ?? err}`));
+					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 					// Owner decision O2: a terminal that holds the session and delivers answers the row. One
 					// that holds it and cannot (standing aside, a one-shot run) is passed over: the page's own
 					// pi runs the row (src/engine.ts), unless it is the one standing aside, in which case nothing
@@ -2908,7 +2909,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const sid = child.sessionId;
 					if (sid && child.catalog.piLoopsLoaded !== false) {
 						for (const row of requests.list(sid)) if (row.kind === "input") requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
-						ring(child).catch((err) => opts.log(`pi-loops web: ring: ${err?.message ?? err}`));
+						ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 					}
 					return void json(res, await child.rpc({ type: "clear_queue" }));
 				}
@@ -2939,7 +2940,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
 					if (!requests.list(child.sessionId).some((row) => row.id === id && row.kind === "input")) return void json(res, { success: false, error: "not queued" }, 404);
 					requests.append(cancelRow(child.sessionId, { id }, "person", signed(child)));
-					ring(child).catch((err) => opts.log(`pi-loops web: ring: ${err?.message ?? err}`));
+					ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 					return void json(res, { success: true });
 				}
 				if (route === "/queue/send" && req.method === "POST") {
@@ -2954,7 +2955,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					if (requests.list(sid).some(person)) requests.update(sid, id, { created_by: signed(child) });
 					const row = requests.list(sid).find(person);
 					if (!row) return void json(res, { success: false, error: "not queued" }, 404);
-					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${err?.message ?? err}`));
+					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 					return void json(res, { success: true, sent: row.id });
 				}
 				if (route === "/trigger/immediate" && req.method === "POST") {
@@ -3036,7 +3037,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				}
 				json(res, { error: "not found" }, 404);
 			} catch (err: any) {
-				json(res, { error: String(err?.message ?? err) }, 500);
+				json(res, { error: errorText(err) }, 500);
 			}
 		}),
 	);

@@ -280,7 +280,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		"finished-runs": () => showFinishedRuns(),
 		snapshot: () => emitSnapshot(),
 		background: () => {
-			if (binding.here().holds) void hostTick(true).then(() => refreshBadge()).catch((err: any) => log.info(`host: ${err?.message ?? err}`));
+			if (binding.here().holds) void hostTick(true).then(() => refreshBadge()).catch((err: any) => log.info(`host: ${errorText(err)}`));
 			else refreshBadge();
 		},
 		// While the upgrade's pause holds, the window fires nothing either (src/upgrade-hold.ts).
@@ -433,7 +433,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		try {
 			tools = await source.listTools();
 		} catch (err: any) {
-			source.status.lastError = `tools/list failed: ${err?.message ?? err}`;
+			source.status.lastError = `tools/list failed: ${errorText(err)}`;
 			return;
 		}
 		const already = mcpToolNames.get(source.config.name) ?? [];
@@ -490,7 +490,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					try {
 						event = windowEvents.append(`mcp:${cfg.name}`, rawPush(n), { delivery });
 					} catch (err: any) {
-						triggerLog(`push from ${cfg.name} not acted on: it could not be stored first (${err?.message ?? err})`);
+						triggerLog(`push from ${cfg.name} not acted on: it could not be stored first (${errorText(err)})`);
 						return;
 					}
 					const stored = pushTrigger(event);
@@ -510,7 +510,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						})
 						.catch((err) => {
 							try {
-								if (lastCtx?.hasUI) lastCtx.ui.notify(`[triggers] ${err?.message ?? err}`, "warning");
+								if (lastCtx?.hasUI) lastCtx.ui.notify(`[triggers] ${errorText(err)}`, "warning");
 							} catch {
 								/* the notifier itself failed; nothing left to report to */
 							}
@@ -563,7 +563,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (!hookRunner?.hasHooksFor(data.event)) return;
 		// Hooks are awaited inline, so a hook always completes before the agent moves on
 		// (and nothing is lost at exit). `[hooks] mode = "async"` restores the queued-off-turn behavior.
-		if (config.hooksMode === "async") void hookRunner.fire(data, ctx?.signal).catch((err: any) => log.warn(`hooks: ${err?.message ?? err}`));
+		if (config.hooksMode === "async") void hookRunner.fire(data, ctx?.signal).catch((err: any) => log.warn(`hooks: ${errorText(err)}`));
 		else await hookRunner.fire(data, ctx?.signal);
 	}
 
@@ -637,7 +637,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// The window's one drain: a yes first (it runs after the current turn, before the next turn row,
 		// design 6.4), then the engine's, under one lock, so pi is handed one turn of ours at a time.
 		const result = await windowAnswers.drainWith(now, opts.tick === true, () => drain(sessionId, requests, executor, now, engineSinks(), opts));
-		if (result.retryAt !== undefined) armRetry(retryTimers, sessionId, result.retryAt - now + 50, () => void drainRequests().catch((err: any) => log.info(`requests: ${err?.message ?? err}`)));
+		if (result.retryAt !== undefined) armRetry(retryTimers, sessionId, result.retryAt - now + 50, () => void drainRequests().catch((err: any) => log.info(`requests: ${errorText(err)}`)));
 		// The badge counts what waits in the file: a drain is when that changes.
 		if (result.delivered.length || result.removed.length || result.dead.length) refreshBadge();
 		return result;
@@ -703,7 +703,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// `getEntries().length`, not `getEntryCount()`: the latter is newer than the pi floor.
 			if (SessionManager.open(file).getEntries().length <= ctx.sessionManager.getEntries().length) return;
 		} catch (err: any) {
-			log.info(`could not compare the session with what is on disk: ${err?.message ?? err}`);
+			log.info(`could not compare the session with what is on disk: ${errorText(err)}`);
 			return;
 		}
 		binding.standAside();
@@ -722,13 +722,13 @@ export default function piLoops(pi: ExtensionAPI) {
 		try {
 			leaveSession();
 		} catch (err: any) {
-			log.info(`requests: ${err?.message ?? err}`);
+			log.info(`requests: ${errorText(err)}`);
 		}
 		try {
 			noteBinding(binding.bind(sessionId, { sessionFile: ctx.sessionManager.getSessionFile(), cwd: ctx.cwd }));
 			watchRequests();
 		} catch (err: any) {
-			log.info(`lease: ${err?.message ?? err}`);
+			log.info(`lease: ${errorText(err)}`);
 		}
 	}
 
@@ -738,7 +738,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (!sessionId) return;
 		const left = releaseLocalRows(requests, sessionId, self, (row) => executor.delivered(row));
 		if (left.length) log.info(`left ${left.length} queued request(s) of session ${shortSessionId(sessionId)} to its holder`);
-		windowAnswers.leave(Date.now()).catch((err: any) => log.info(`answers: ${err?.message ?? err}`));
+		windowAnswers.leave(Date.now()).catch((err: any) => log.info(`answers: ${errorText(err)}`));
 	}
 
 	/** A request written for this conversation lands without waiting for the tick; the tick drains as well, because fs.watch can miss events. */
@@ -750,12 +750,12 @@ export default function piLoops(pi: ExtensionAPI) {
 		fs.mkdirSync(requestsDir, { recursive: true });
 		// One drain at a time and one more after it (src/engine.ts coalesced): every removal is a
 		// rewrite, and a rewrite is another event, so a burst of rows used to be three drains each.
-		const drainOnChange = coalesced(() => drainRequests().catch((err: any) => log.info(`requests: ${err?.message ?? err}`)));
+		const drainOnChange = coalesced(() => drainRequests().catch((err: any) => log.info(`requests: ${errorText(err)}`)));
 		requestWatch = fs.watch(requestsDir, (_event, name) => {
 			if (name !== `${sessionId}.jsonl`) return;
 			drainOnChange();
 		});
-		requestWatch.on("error", (err) => log.info(`requests watch: ${err?.message ?? err}`));
+		requestWatch.on("error", (err) => log.info(`requests watch: ${errorText(err)}`));
 	}
 
 	/**
@@ -782,9 +782,9 @@ export default function piLoops(pi: ExtensionAPI) {
 				}, 250);
 				storeWatchTimer.unref();
 			});
-			storeWatch.on("error", (err) => log.info(`store watch: ${err?.message ?? err}`));
+			storeWatch.on("error", (err) => log.info(`store watch: ${errorText(err)}`));
 		} catch (err: any) {
-			log.info(`store watch: ${err?.message ?? err}`); // the tick still redraws
+			log.info(`store watch: ${errorText(err)}`); // the tick still redraws
 		}
 	}
 
@@ -794,9 +794,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			const outcome = binding.refresh();
 			if (outcome) noteBinding(outcome);
 			binding.setPushServers(mcpSources.filter((src) => (src.config.injectSummary || src.config.injectAndRun) && src.status.state === "connected").map((src) => src.config.name));
-			drainRequests({ tick: true }).catch((err: any) => log.info(`requests: ${err?.message ?? err}`));
+			drainRequests({ tick: true }).catch((err: any) => log.info(`requests: ${errorText(err)}`));
 		} catch (err: any) {
-			log.info(`lease: ${err?.message ?? err}`);
+			log.info(`lease: ${errorText(err)}`);
 		}
 	}
 
@@ -1107,7 +1107,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		} catch (err: any) {
 			// Reached from the tick, which runs as `void this.tick()`; pi installs no
 			// unhandledRejection handler, so a throw here would take the session down.
-			log.warn(`snapshot failed: ${err?.message ?? err}`);
+			log.warn(`snapshot failed: ${errorText(err)}`);
 		}
 	}
 
@@ -1123,7 +1123,7 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	let storeErrorShown: string | undefined;
 	function storeReadFailed(err: any): void {
-		const message = err?.message ?? String(err);
+		const message = errorText(err);
 		if (message === storeErrorShown) return; // say it once per distinct problem, not once per tick
 		storeErrorShown = message;
 		if (lastCtx?.hasUI) lastCtx.ui.notify(`[cron] cannot read the automation store: ${message}`, "warning");
@@ -1626,7 +1626,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						ctx.ui.notify(`unknown /cron command: ${sub}. usage: /cron ${CRON_USAGE}`, "warning");
 				}
 			} catch (err: any) {
-				ctx.ui.notify(`cron: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`cron: ${errorText(err)}`, "error");
 			}
 	};
 
@@ -1848,7 +1848,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				try {
 					outcome = applyDecision(pursued, parseDecision(result.text));
 				} catch (err: any) {
-					outcome = pauseFor(pursued, err?.message ?? String(err));
+					outcome = pauseFor(pursued, errorText(err));
 				}
 			}
 			// A continuation or a wait belongs to the point the evaluation started from. If the session has
@@ -2124,7 +2124,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						ctx.ui.notify(`unknown /inbox subcommand: ${sub}; usage: /inbox ${INBOX_USAGE}`, "warning");
 				}
 			} catch (err: any) {
-				ctx.ui.notify(`inbox: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`inbox: ${errorText(err)}`, "error");
 			}
 		},
 	});
@@ -2439,7 +2439,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						ctx.ui.notify(`unknown /triggers command: ${sub}. usage: /triggers ${TRIGGERS_USAGE}`, "warning");
 				}
 			} catch (err: any) {
-				ctx.ui.notify(`triggers: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`triggers: ${errorText(err)}`, "error");
 			}
 		},
 	});
@@ -2475,7 +2475,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					const outcome = binding.refresh();
 					if (outcome) noteBinding(outcome);
 				} catch (err: any) {
-					log.info(`lease: ${err?.message ?? err}`);
+					log.info(`lease: ${errorText(err)}`);
 				}
 				const sessionId = binding.here().sessionId;
 				if (id && fingerprint && sessionId && !ringProduced(requests.list(sessionId), id, fingerprint, (row) => executor.produced(row))) log.info(`ring: no queued request ${id.slice(0, 8)} with that fingerprint; it runs capped`);
@@ -2497,7 +2497,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					// Said only when a clipboard command took the link. pi's copy can still get there through
 					// OSC 52, which no terminal confirms, so that try says nothing either way.
 					if (await copyText(link)) lines.push("  copied to the clipboard");
-					else await copyToClipboard(link).catch((err: any) => log.info(`/pi-loops web: copy: ${err?.message ?? err}`));
+					else await copyToClipboard(link).catch((err: any) => log.info(`/pi-loops web: copy: ${errorText(err)}`));
 					ctx.ui.notify(lines.join("\n"), "info");
 				};
 				const opened = await openPage(dir, req, { key: true, browser: isRemoteTty() ? "remote" : "yes", host }, (l) => lines.push(l), undefined, onLink);
@@ -2945,7 +2945,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			try {
 				messages = shareableMessages(ctx.sessionManager.buildContextEntries() as Array<{ type?: string; message?: ShareMessage }>);
 			} catch (err: any) {
-				ctx.ui.notify(`share: cannot read this session: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`share: cannot read this session: ${errorText(err)}`, "error");
 				return;
 			}
 			if (!messages.length) {
@@ -2971,7 +2971,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				// "wx": create, never follow or truncate something that is already at that path.
 				fs.writeFileSync(outFile, rendered.markdown, { mode: 0o600, flag: "wx" });
 			} catch (err: any) {
-				ctx.ui.notify(`share: could not write ${outFile}: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`share: could not write ${outFile}: ${errorText(err)}`, "error");
 				return;
 			}
 			show(ctx, `Ready to upload ${path.basename(outFile)}`, [...shareSummary(rendered, { public: isPublic }), `  local copy: ${outFile}`]);
@@ -2985,7 +2985,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// Shelling out to `gh` is what keeps this honest: the credential is already there and
 			// pi-loops never has to hold one.
 			// `--` so the filename is a filename even if a future path could look like a flag.
-			const gh = await pi.exec("gh", ["gist", "create", ...(isPublic ? ["--public"] : []), "--desc", `pi session ${ctx.sessionManager.getSessionId?.() ?? ""}`.trim(), "--", outFile]).catch((err: any) => ({ code: -1, stdout: "", stderr: err?.message ?? String(err) }) as any);
+			const gh = await pi.exec("gh", ["gist", "create", ...(isPublic ? ["--public"] : []), "--desc", `pi session ${ctx.sessionManager.getSessionId?.() ?? ""}`.trim(), "--", outFile]).catch((err: any) => ({ code: -1, stdout: "", stderr: errorText(err) }) as any);
 			const stdout = String(gh.stdout ?? "").trim();
 			const stderr = previewRedacted(String(gh.stderr ?? "").trim(), 300);
 			if (gh.code !== 0) {
@@ -3029,7 +3029,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					`session ${summary.sessionId.slice(0, 16)} entries=${summary.entryCount} triggers=${summary.hasTriggers ? "yes" : "no"} cron=${summary.hasCron ? "yes" : "no"} loop_state=${summary.loopStateCount}`,
 				]);
 			} catch (err: any) {
-				ctx.ui.notify(`session export failed: ${err?.code === "EEXIST" ? `${homeRel(outputPath)} already exists (refusing to overwrite)` : (err?.message ?? err)}`, "error");
+				ctx.ui.notify(`session export failed: ${err?.code === "EEXIST" ? `${homeRel(outputPath)} already exists (refusing to overwrite)` : errorText(err)}`, "error");
 			}
 		},
 	});
@@ -3054,7 +3054,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					else positional.push(arg);
 				}
 			} catch (err: any) {
-				ctx.ui.notify(err?.message ?? String(err), "warning");
+				ctx.ui.notify(errorText(err), "warning");
 				return;
 			}
 			if (positional.length !== 1) {
@@ -3097,7 +3097,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				}
 				if (resume) await ctx.switchSession(imp.sessionPath);
 			} catch (err: any) {
-				ctx.ui.notify(`session import failed: ${err?.message ?? err}`, "error");
+				ctx.ui.notify(`session import failed: ${errorText(err)}`, "error");
 			}
 		},
 	});
@@ -3154,7 +3154,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		confirmTool,
 		refreshBadge,
 		// A runtime that never sends session_start still gets its host this way (cron_create, new_trigger).
-		ensureHost: () => void hostTick(false).catch((err: any) => log.info(`host: ${err?.message ?? err}`)),
+		ensureHost: () => void hostTick(false).catch((err: any) => log.info(`host: ${errorText(err)}`)),
 		// The create tools ask only in the person's own turn: a scheduled turn keeps the window guard's gate.
 		scheduledTurn: () => unattendedTurn(executor.currentTurn()),
 	};
@@ -3326,7 +3326,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			for (const d of mcpDiagnostics) if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
 			await startMcpSources(); // tools for every process; pushes are consumed by interactive processes only
 			// A launcher that cannot be written or kept is logged, and never stops the session starting.
-			void keepLauncher(ctx).catch((err: any) => log.info(`launcher: ${err?.message ?? err}`));
+			void keepLauncher(ctx).catch((err: any) => log.info(`launcher: ${errorText(err)}`));
 			// tui and rpc processes stay alive and run the clock; `PI_LOOPS_HOST=1` starts it in a `pi -p`
 			// run too, which queues its conversation's due prompts but hands none to pi (the window
 			// executor delivers only in tui and rpc mode): a window or pi-loops in the background does.
@@ -3342,7 +3342,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// the tick does not say it a second time. Elsewhere the tick is what says it.
 			const saysPause = loadOrNone(() => stores.jobs.load()).some((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful) || loadOrNone(() => stores.rules.load()).some((r) => sameProject(r.cwd, session.cwd) && r.enabled);
 			shownPause = saysPause && hostHasWork() ? hostPauseReason() : undefined;
-			hostTick(false).catch((err: any) => log.info(`host: ${err?.message ?? err}`));
+			hostTick(false).catch((err: any) => log.info(`host: ${errorText(err)}`));
 			runsShownAfter = stamp();
 			ticker.start();
 			schedulerStarted = true;
@@ -3425,7 +3425,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		try {
 			binding.markEvent(event, stamp());
 		} catch (err: any) {
-			log.info(`lease: ${err?.message ?? err}`);
+			log.info(`lease: ${errorText(err)}`);
 		}
 	}
 
@@ -3465,7 +3465,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// it with the message (src/mark.ts).
 		const marked = executor.messageEnded(e.message, Date.now());
 		const role = (e.message as { role?: unknown } | undefined)?.role;
-		if ((role === "user" || role === "custom") && executor.handedOver.size) setImmediate(() => void drainRequests().catch((err: any) => log.info(`requests: ${err?.message ?? err}`)));
+		if ((role === "user" || role === "custom") && executor.handedOver.size) setImmediate(() => void drainRequests().catch((err: any) => log.info(`requests: ${errorText(err)}`)));
 		await fireHook({ event: "message_end", message_kind: messageKind(e.message), message_summary: messageSummary(e.message) }, ctx);
 		return marked;
 	});
@@ -3524,7 +3524,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// pi is idle now: what it no longer has is offered again by the drain below, unless a stop named it.
 		executor.settled(event.aborted);
 		// An answer's turn that ran closes now; a stop closes it unfinished.
-		await windowAnswers.settled(event.aborted, Date.now()).catch((err: any) => log.info(`answers: ${err?.message ?? err}`));
+		await windowAnswers.settled(event.aborted, Date.now()).catch((err: any) => log.info(`answers: ${errorText(err)}`));
 		// The tracker description `/recipe add` was waiting for: written during this turn, so the
 		// wizard picks up where it stopped — in the same project, with the same words.
 		if (pendingRecipeAdd && sameProject(pendingRecipeAdd.project, session.cwd) && fs.existsSync(path.join(pendingRecipeAdd.project, TRACKER_FILE))) {
@@ -3548,13 +3548,13 @@ export default function piLoops(pi: ExtensionAPI) {
 				};
 				return await judgeCaughtUp(() => evaluateGoal(ctx), skipped, () => ctx.isIdle());
 			} catch (err: any) {
-				if (ctx.hasUI) ctx.ui.notify(`[goal] ${err?.message ?? err}`, "warning");
+				if (ctx.hasUI) ctx.ui.notify(`[goal] ${errorText(err)}`, "warning");
 				return false;
 			}
 		};
-		await settledTurn(sessionId ? requests.list(sessionId) : [], executor.handedRows, (row) => executor.delivered(row), evaluate, () => drainRequests().catch((err: any) => log.info(`requests: ${err?.message ?? err}`)));
+		await settledTurn(sessionId ? requests.list(sessionId) : [], executor.handedRows, (row) => executor.delivered(row), evaluate, () => drainRequests().catch((err: any) => log.info(`requests: ${errorText(err)}`)));
 		// Not awaited: a selector waits on the person, and the settle must not wait with it.
-		runSettleOffers(ctx)?.catch((err: any) => log.info(`settle offers: ${err?.message ?? err}`));
+		runSettleOffers(ctx)?.catch((err: any) => log.info(`settle offers: ${errorText(err)}`));
 	});
 
 	/** The questions and proposals a selector at settle has shown in this process (src/settle-offer.ts): each once. */
@@ -3620,7 +3620,7 @@ export default function piLoops(pi: ExtensionAPI) {
 					});
 				}
 			} catch (err: any) {
-				log.info(`quit line: ${err?.message ?? err}`);
+				log.info(`quit line: ${errorText(err)}`);
 			}
 		}
 		// The host keeps running whatever this window does: nothing is handed off.
@@ -3642,16 +3642,16 @@ export default function piLoops(pi: ExtensionAPI) {
 		clearTimeout(storeWatchTimer);
 		storeWatchTimer = undefined;
 		// An answer's turn this window runs closes before the lease goes back.
-		await windowAnswers.leave(Date.now()).catch((err: any) => log.info(`answers: ${err?.message ?? err}`));
+		await windowAnswers.leave(Date.now()).catch((err: any) => log.info(`answers: ${errorText(err)}`));
 		try {
 			leaveSession();
 		} catch (err: any) {
-			log.info(`requests: ${err?.message ?? err}`);
+			log.info(`requests: ${errorText(err)}`);
 		}
 		try {
 			binding.release();
 		} catch (err: any) {
-			log.info(`lease release: ${err?.message ?? err}`);
+			log.info(`lease release: ${errorText(err)}`);
 		}
 		if (event.reason !== "quit") {
 			// Leaving by /new or /resume: in 0.22.8 that stopped the conversation's plain jobs, and now it
@@ -3662,7 +3662,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				const plain = left ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === left).length : 0;
 				leftLine = left ? leftConversationLine(left, plain, config.hostAuto) : undefined;
 			} catch (err: any) {
-				log.info(`left line: ${err?.message ?? err}`);
+				log.info(`left line: ${errorText(err)}`);
 			}
 			await hookRunner?.drain(3000);
 			return; // the replacement session_start starts everything again
@@ -3672,7 +3672,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// a process started now would only leave again.
 		// Started, not waited for: quitting has nothing to do with the answer, and the wait cost seconds.
 		if (mine && config.hostAuto) {
-			const out = await hostTick(false, false, false).catch((err: any) => void log.info(`host: ${err?.message ?? err}`));
+			const out = await hostTick(false, false, false).catch((err: any) => void log.info(`host: ${errorText(err)}`));
 			startedOnQuit = out?.action.kind === "spawn" && !!out.pid && !out.error;
 		}
 		await hookRunner?.drain(3000);

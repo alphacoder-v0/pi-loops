@@ -55,6 +55,7 @@ import { lastChecks } from "./check-run.ts";
 import { holdRider } from "./upgrade-hold.ts";
 import { HANDOVER_EXIT, HANDOVER_WHY, SUCCESSOR_KILL_MS, SUCCESSOR_START_MS, askingLine, clockTime, decideHandover, endingLine, failedLine, followsCopy, handedLine, handoverAnswer, handoverFailed, handoverLine, handoverStatus, holdsRuns, leavingForLine, lookAtCopy, notLeftLine, readyLine, refusesLeave, retryAt, stayingLine, stopsLateSuccessor, succeedsPid, successorStep, successorWhy, tookOverLine, type HandoverAction, type HandoverState } from "./handover.ts";
 import { piTooOld } from "./pi-floor.ts";
+import { errorText } from "./error-text.ts";
 
 // The oldest pi this code runs with, as the extension checks it before it loads (src/extension-entry.ts).
 // Thrown before anything is read or written: src/host-entry.mjs prints the sentence and leaves with
@@ -279,7 +280,7 @@ function reloadMcpIfChanged(): void {
 		mcpSources.splice(mcpSources.indexOf(source), 1);
 		mcpToolDefs.delete(source.config.name);
 		mcpToolNames.delete(source.config.name);
-		source.stop().catch((err: any) => log(`mcp ${source.config.name}: stop failed: ${err?.message ?? err}`));
+		source.stop().catch((err: any) => log(`mcp ${source.config.name}: stop failed: ${errorText(err)}`));
 		stopped++;
 	}
 	const fresh = next.servers.filter((cfg) => !mcpSources.some((source) => same(cfg, source.config)));
@@ -295,7 +296,7 @@ function startMcpSource(cfg: McpServerConfig): void {
 			try {
 				tools = await src.listTools();
 			} catch (err: any) {
-				src.status.lastError = `tools/list failed: ${err?.message ?? err}`;
+				src.status.lastError = `tools/list failed: ${errorText(err)}`;
 				return;
 			}
 			const already = mcpToolNames.get(cfg.name) ?? [];
@@ -341,7 +342,7 @@ function releaseRecord(code: number): void {
 		if (code === HANDOVER_EXIT) recordSpawn(dir, { kind: "attempt", by: process.pid });
 		removeHostService(dir, process.pid);
 	} catch (err: any) {
-		log(`could not remove the pi-loops record: ${err?.message ?? err}`);
+		log(`could not remove the pi-loops record: ${errorText(err)}`);
 	}
 }
 async function shutdown(code: number): Promise<void> {
@@ -364,7 +365,7 @@ async function shutdown(code: number): Promise<void> {
 		await mcpPool.stopAll();
 		await Promise.all(mcpSources.map((s) => s.stop()));
 	} catch (err: any) {
-		log(`shutdown: ${err?.message ?? err}`);
+		log(`shutdown: ${errorText(err)}`);
 	}
 	// The socket at that path is this process's only after its claim; before, it is the background's.
 	if (claimed) {
@@ -383,7 +384,7 @@ async function shutdown(code: number): Promise<void> {
 // `shutdown` stops stores, MCP servers and the scheduler; any of them can reject, and the process
 // is on its way out — so the exit does not depend on the shutdown succeeding.
 const leave = (code: number) => void shutdown(code).catch((err: any) => {
-	log(`shutdown failed: ${err?.message ?? err}`);
+	log(`shutdown failed: ${errorText(err)}`);
 	process.exit(code);
 });
 process.on("SIGTERM", () => leave(0));
@@ -405,10 +406,10 @@ process.on("uncaughtException", (err) => {
 	// Counted only for the process that is the background: one that has not claimed left nothing running.
 	if (claimed) {
 		try {
-			recordCrash(dir, `pi-loops crashed: ${previewRedacted(String(err?.message ?? err), 160)}; see ${HOST_LOG}`);
+			recordCrash(dir, `pi-loops crashed: ${previewRedacted(errorText(err), 160)}; see ${HOST_LOG}`);
 			removeHostService(dir, process.pid);
 		} catch (e: any) {
-			log(`could not record the crash: ${e?.message ?? e}`);
+			log(`could not record the crash: ${errorText(e)}`);
 		}
 	}
 	leave(1);
@@ -497,7 +498,7 @@ if (tookOverFrom) {
 	// This version runs: the mark that held older clients back while the old process left has done its job.
 	recordUpgrader(dir, undefined);
 	// The pool was built while the old process lived, when its children were its own to stop.
-	void pool.reapLeft().catch((err: any) => log(`page: ${err?.message ?? err}`));
+	void pool.reapLeft().catch((err: any) => log(`page: ${errorText(err)}`));
 }
 // Said once, to every window: also one whose code is older than the hand-over, which shows notices.
 if (succeeds !== undefined) host.notice(handedLine(PI_LOOPS_VERSION, tookOverFrom?.version));
@@ -506,7 +507,7 @@ try {
 	fs.unlinkSync(path.join(dir, "host-page-token"));
 	log("removed host-page-token: the page uses web-token now");
 } catch (err: any) {
-	if (err?.code !== "ENOENT") log(`host-page-token: ${err?.message ?? err}`);
+	if (err?.code !== "ENOENT") log(`host-page-token: ${errorText(err)}`);
 }
 
 /**
@@ -550,19 +551,19 @@ const hostRiders: Riders<(typeof HOST_RIDERS)[number] | typeof HANDOVER_RIDER> =
 	},
 	"conversation-sweep": (now) => {
 		try { sweepConversations(now); }
-		catch (err: any) { log(`conversation sweep: ${err?.message ?? err}`); }
+		catch (err: any) { log(`conversation sweep: ${errorText(err)}`); }
 	},
-	"page-sweep": (now) => { void pool.sweep(now).catch((err: any) => log(`page: idle sweep: ${err?.message ?? err}`)); },
+	"page-sweep": (now) => { void pool.sweep(now).catch((err: any) => log(`page: idle sweep: ${errorText(err)}`)); },
 	"page-bind": () => {
-		if (!page && pageWaiting?.reason === "older-page" && !pageBinding) void bindPageAndSay().catch((err: any) => log(`page: ${err?.message ?? err}`));
+		if (!page && pageWaiting?.reason === "older-page" && !pageBinding) void bindPageAndSay().catch((err: any) => log(`page: ${errorText(err)}`));
 	},
 	"heartbeat": (now) => {
 		try { updateHostService(dir, process.pid, { tickAt: stamp(now) }); }
-		catch (err: any) { log(`heartbeat: ${err?.message ?? err}`); }
+		catch (err: any) { log(`heartbeat: ${errorText(err)}`); }
 	},
 	"channel-heal": () => {
 		try { channel = healHostChannel(dir, channel, channelHandlers, log); }
-		catch (err: any) { log(`control channel heal: ${err?.message ?? err}`); }
+		catch (err: any) { log(`control channel heal: ${errorText(err)}`); }
 	},
 	// The last rider of the tick, after the runtime's (src/ticker.ts): a run this tick started is in flight when the look counts the runs.
 	"newer-copy": (now) => { considerHandover(now, false); },
@@ -652,14 +653,14 @@ function startSuccessor(version: string, now: number): void {
 	try {
 		pid = spawnHost({ dir, packageDir: PACKAGE_DIR, piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy, succeeds: process.pid, onExit: (code, signal) => successorEnded(code, signal) });
 	} catch (err: any) {
-		handoverDidNotStart(version, previewRedacted(String(err?.message ?? err), 200), now);
+		handoverDidNotStart(version, previewRedacted(errorText(err), 200), now);
 		return;
 	}
 	const signal = (name: "SIGTERM" | "SIGKILL") => {
 		try {
 			process.kill(pid, name);
 		} catch (err: any) {
-			if (err?.code !== "ESRCH") log(`could not stop pid ${pid}: ${err?.message ?? err}`);
+			if (err?.code !== "ESRCH") log(`could not stop pid ${pid}: ${errorText(err)}`);
 		}
 	};
 	const started = { version, pid, logFrom, timedOut: false, timer: setTimeout(() => {
@@ -694,9 +695,9 @@ function successorEnded(code: number | null, signal: NodeJS.Signals | null): voi
 		leavingForCopy = true;
 		log(leavingForLine(ended.version));
 		waitForPageTurns({ busy: () => pool.views().filter((c) => c.busy).length, log })
-			.catch((err: any) => log(`waiting for the page: ${err?.message ?? err}`))
+			.catch((err: any) => log(`waiting for the page: ${errorText(err)}`))
 			.finally(() => leave(HANDOVER_EXIT))
-			.catch((err: any) => log(`leaving: ${err?.message ?? err}`));
+			.catch((err: any) => log(`leaving: ${errorText(err)}`));
 		return;
 	}
 	handoverDidNotStart(ended.version, successorWhy({ code, signal, timedOut: ended.timedOut }, logSince(ended.logFrom)), Date.now());
@@ -712,7 +713,7 @@ function serveHostChannelSafely(...args: Parameters<typeof serveHostChannel>): R
 	try {
 		return serveHostChannel(...args);
 	} catch (err: any) {
-		log(`control channel unavailable: ${err?.message ?? err}`);
+		log(`control channel unavailable: ${errorText(err)}`);
 		return undefined;
 	}
 }
@@ -722,7 +723,7 @@ function rulesOrNone(): ReturnType<typeof host.stores.rules.load> {
 	try {
 		return host.stores.rules.load();
 	} catch (err: any) {
-		log(`rules: ${err?.message ?? err}`);
+		log(`rules: ${errorText(err)}`);
 		return [];
 	}
 }
@@ -876,7 +877,7 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
 			budget: () => host.budget(),
 			log,
 			onListenError: (err) => {
-				if (bound) log(`page: ${err?.message ?? err}`);
+				if (bound) log(`page: ${errorText(err)}`);
 				else resolve(err);
 			},
 		}).then(
@@ -913,7 +914,7 @@ async function bindPageOnce(): Promise<void> {
 		try {
 			updateHostService(dir, process.pid, { url: pageUrl, pageWaiting: undefined });
 		} catch (err: any) {
-			log(`could not record the page: ${err?.message ?? err}`);
+			log(`could not record the page: ${errorText(err)}`);
 		}
 		log(`page: ${pageUrl}`);
 		if (!pageLocal) log(`page on the local network, unencrypted: ${lanAddresses(got.port())[0]?.url ?? `http://${pageBind.host}:${got.port()}/`}`);
@@ -930,14 +931,14 @@ async function bindPageOnce(): Promise<void> {
 	try {
 		updateHostService(dir, process.pid, { pageWaiting });
 	} catch (err: any) {
-		log(`could not record the page: ${err?.message ?? err}`);
+		log(`could not record the page: ${errorText(err)}`);
 	}
 }
 
 /** One bind at a time: the first at start, then one per tick while an older page holds the port. */
 function bindPageAndSay(): Promise<void> {
 	pageBinding = bindPageOnce()
-		.catch((err: any) => log(`page: ${err?.message ?? err}`))
+		.catch((err: any) => log(`page: ${errorText(err)}`))
 		.finally(() => {
 			pageBinding = undefined;
 		});
@@ -989,9 +990,9 @@ const channelHandlers: HostChannelHandlers = {
 		log(reason === "upgrade" ? "a newer pi-loops asked this process to make way; leaving" : reason === "restart" ? "asked to restart; leaving" : "asked to stop; leaving");
 		if (!stopWaitsForPage(reason)) return leave(0);
 		waitForPageTurns({ busy: () => pool.views().filter((c) => c.busy).length, log })
-			.catch((err: any) => log(`waiting for the page: ${err?.message ?? err}`))
+			.catch((err: any) => log(`waiting for the page: ${errorText(err)}`))
 			.finally(() => leave(0))
-			.catch((err: any) => log(`leaving: ${err?.message ?? err}`));
+			.catch((err: any) => log(`leaving: ${errorText(err)}`));
 	},
 	handover: () => considerHandover(Date.now(), true),
 	run: (jobId, requestedBy) => host.loops.runNow(jobId, requestedBy),
@@ -1002,7 +1003,7 @@ const channelHandlers: HostChannelHandlers = {
 channel = serveHostChannelSafely(dir, channelHandlers, log);
 await firstBind;
 parentModel = await defaultModel().catch((err) => {
-	log(`default model: ${err?.message ?? err}`);
+	log(`default model: ${errorText(err)}`);
 	return undefined;
 });
 log(`default model: ${parentModel ? `${parentModel.provider}/${parentModel.id}` : "none (jobs must pin one)"}`);
@@ -1014,14 +1015,14 @@ try {
 	const lanes = host.rederivePushes((server) => mcpLoaded.servers.some((cfg) => cfg.name === server && deliveryOf(cfg) === "sub_agent"));
 	if (lanes) log(`pushes: ${lanes} row(s) written again for pushes stored before a stop`);
 } catch (err: any) {
-	log(`pushes stored before a stop: their rows could not be written (${err?.message ?? err})`);
+	log(`pushes stored before a stop: their rows could not be written (${errorText(err)})`);
 }
 ticker.start();
 // As in the minute timer below: a rules file that cannot be read must cost its rules, not every loop.
 try {
 	watchProjectPushServers();
 } catch (err: any) {
-	log(`project push servers: ${err?.message ?? err}`);
+	log(`project push servers: ${errorText(err)}`);
 }
 // The scheduler's timer is unref'd (an extension must never keep pi alive); the host wants to live,
 // and re-reads config.toml so edits take effect without a restart.
@@ -1029,14 +1030,14 @@ setInterval(() => {
 	try {
 		watchProjectPushServers();
 	} catch (err: any) {
-		log(`project push servers: ${err?.message ?? err}`);
+		log(`project push servers: ${errorText(err)}`);
 	}
 	config = loadConfig(dir);
 	logConfigErrors();
 	try {
 		reloadMcpIfChanged();
 	} catch (err: any) {
-		log(`mcp.toml: ${err?.message ?? err}`);
+		log(`mcp.toml: ${errorText(err)}`);
 	}
 	// And the model, on the same minute. This process can live for days: a credential added with
 	// `/login` in a pi that opened after this host started, or a provider that started resolving, would
@@ -1048,5 +1049,5 @@ setInterval(() => {
 			parentModel = model;
 			log(`default model: ${model.provider}/${model.id}`);
 		})
-		.catch((err: any) => log(`default model: ${err?.message ?? err}`));
+		.catch((err: any) => log(`default model: ${errorText(err)}`));
 }, 60_000);

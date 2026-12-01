@@ -14,6 +14,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { writeFileAtomic } from "./lock.ts";
 import { stamp } from "./schedule.ts";
+import { errorText } from "./error-text.ts";
 
 export const DEVICE_COOKIE = "pi_web_device";
 /** Where the page keeps the device secret. Shared by the page and the plain pages that hand it over. */
@@ -148,7 +149,7 @@ export class DeviceStore {
 			writeFileAtomic(this.file, `${JSON.stringify(this.data, null, 2)}\n`, 0o600);
 		} catch (err: any) {
 			// The device still works until pi-loops restarts; after that the browser pairs again.
-			this.log(`pi-loops web: could not write ${this.file}: ${err?.message ?? err}`);
+			this.log(`pi-loops web: could not write ${this.file}: ${errorText(err)}`);
 		}
 	}
 }

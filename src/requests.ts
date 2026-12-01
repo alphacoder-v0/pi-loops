@@ -15,6 +15,7 @@ import type { RestoredRow } from "./ask.ts";
 import { type ConversationId, type Lane, type LaneId, laneFileName, parseLane } from "./lane.ts";
 import { type LockOptions, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import type { PushDecision } from "./push.ts";
+import { errorText } from "./error-text.ts";
 
 /** pi's image part, as `pi.sendUserMessage` takes it; pi does not export the type from its package. */
 export interface ImageContent {
@@ -339,7 +340,7 @@ export class RequestStore {
 		try {
 			value = JSON.parse(fs.readFileSync(this.imageFile(row.lane, row.id), "utf8"));
 		} catch (err: any) {
-			throw new Error(`the images of request ${row.id} cannot be read: ${err?.message ?? err}`);
+			throw new Error(`the images of request ${row.id} cannot be read: ${errorText(err)}`);
 		}
 		const images = Array.isArray(value) ? (value as Array<Partial<ImageContent>>) : [];
 		const same = images.length === refs.length && refs.every((ref, i) => typeof images[i]?.data === "string" && images[i].mimeType === ref.mimeType && imageRef(images[i] as ImageContent).sha256 === ref.sha256);

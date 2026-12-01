@@ -19,6 +19,7 @@ import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { stamp } from "./schedule.ts";
 import { firstChars, fitChars } from "./redact.ts";
+import { errorText } from "./error-text.ts";
 
 export interface McpServerConfig {
 	name: string;
@@ -145,7 +146,7 @@ export function parseMcpConfig(doc: Record<string, unknown>, source: "user" | "p
 			} else out.servers.push(cfg);
 		} catch (err: any) {
 			const name = typeof s?.name === "string" ? s.name : `#${i + 1}`;
-			out.diagnostics.push(`mcp server '${name}' failed: ${err?.message ?? err}`);
+			out.diagnostics.push(`mcp server '${name}' failed: ${errorText(err)}`);
 		}
 	});
 	return out;
@@ -368,7 +369,7 @@ export class McpSource {
 		this.stopped = false;
 		// The loop handles its own connection errors; this catch is for everything else, because an
 		// escaping rejection has no handler above it (pi installs none) and would end the session.
-		void this.connectLoop().catch((err: any) => this.hooks.log?.(`mcp:${this.config.name}: connect loop stopped: ${err?.message ?? err}`));
+		void this.connectLoop().catch((err: any) => this.hooks.log?.(`mcp:${this.config.name}: connect loop stopped: ${errorText(err)}`));
 	}
 
 	get connected(): boolean {
@@ -459,7 +460,7 @@ export class McpSource {
 			} catch (err: any) {
 				this.cancelStableTimer();
 				if (this.stopped) return;
-				const msg = err?.message ?? String(err);
+				const msg = errorText(err);
 				// Only a real auth status stops the loop for good, and only from the HTTP transport: a
 				// stdio command path containing "auth" (`authbind`, /opt/oauth-mcp/…) or an exit code
 				// that happens to read 403 used to disable the server permanently.
@@ -597,9 +598,9 @@ export class McpSource {
 			const text = await this.cappedText(res, cap);
 			if (text.trim()) this.handleFrame(text.trim(), (frame) => void post(frame).catch(() => {}));
 		};
-		await this.request((frame) => void post(frame).catch((err) => this.hooks.log?.(`mcp:${this.config.name}: ${err?.message ?? err}`)), "initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT_INFO });
+		await this.request((frame) => void post(frame).catch((err) => this.hooks.log?.(`mcp:${this.config.name}: ${errorText(err)}`)), "initialize", { protocolVersion: PROTOCOL_VERSION, capabilities: {}, clientInfo: CLIENT_INFO });
 		await post({ jsonrpc: "2.0", method: "notifications/initialized" });
-		this.sendFrame = (frame) => void post(frame).catch((err) => this.hooks.log?.(`mcp:${this.config.name}: ${err?.message ?? err}`));
+		this.sendFrame = (frame) => void post(frame).catch((err) => this.hooks.log?.(`mcp:${this.config.name}: ${errorText(err)}`));
 		if (this.stopped) throw new Error("stopped during handshake");
 		this.markConnected();
 		await this.hooks.onConnected?.(this);
@@ -836,7 +837,7 @@ export function loadProjectMcpConfig(cwd: string): { servers: McpServerConfig[];
 		const parsed = parseMcpConfig(parseToml(fs.readFileSync(file, "utf8")), "project");
 		return { servers: parsed.servers, diagnostics: parsed.diagnostics };
 	} catch (err: any) {
-		return { servers: [], diagnostics: [`mcp config (project, ${file}): parse failed: ${err?.message ?? err}`] };
+		return { servers: [], diagnostics: [`mcp config (project, ${file}): parse failed: ${errorText(err)}`] };
 	}
 }
 
@@ -851,7 +852,7 @@ export function loadMcpConfigFiles(opts: { dir: string; cwd?: string; projectTru
 		try {
 			text = fs.readFileSync(file, "utf8");
 		} catch (err: any) {
-			if (err?.code !== "ENOENT") diagnostics.push(`mcp config (${source}, ${file}): read failed: ${err?.message ?? err}`);
+			if (err?.code !== "ENOENT") diagnostics.push(`mcp config (${source}, ${file}): read failed: ${errorText(err)}`);
 			return [];
 		}
 		try {
@@ -859,7 +860,7 @@ export function loadMcpConfigFiles(opts: { dir: string; cwd?: string; projectTru
 			diagnostics.push(...parsed.diagnostics);
 			return parsed.servers;
 		} catch (err: any) {
-			diagnostics.push(`mcp config (${source}, ${file}): parse failed: ${err?.message ?? err}`);
+			diagnostics.push(`mcp config (${source}, ${file}): parse failed: ${errorText(err)}`);
 			return [];
 		}
 	};
@@ -887,7 +888,7 @@ export function mcpToolDefinition(source: McpSource, tool: McpToolDef, name: str
 			try {
 				result = await source.callTool(tool.name, params as Record<string, unknown>, signal);
 			} catch (err: any) {
-				const msg = err?.message ?? String(err);
+				const msg = errorText(err);
 				return { content: [{ type: "text", text: msg === "cancelled" ? "cancelled" : `mcp call: ${msg}` }], isError: true, details: { name: tool.name, server: source.config.name, isError: true } };
 			}
 			const content = result.content.map((b) => (b.type === "text" ? { type: "text" as const, text: b.text } : b.type === "image" ? { type: "image" as const, data: b.data, mimeType: b.mimeType } : { type: "text" as const, text: `<resource>${JSON.stringify(b.resource)}</resource>` }));

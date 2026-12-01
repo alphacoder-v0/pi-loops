@@ -18,6 +18,7 @@ import { parseLane } from "./lane.ts";
 import { headerId } from "./session-head.ts";
 import { OVERFLOW_FILE, notesDirOf, walkNoLinks } from "./notes.ts";
 import { type Schedule, stamp, validStamp } from "./schedule.ts";
+import { errorText } from "./error-text.ts";
 
 export const MAX_PROMPT_BYTES = 8192;
 
@@ -373,7 +374,7 @@ export class JobStore {
 		try {
 			parsed = JSON.parse(text) as JobsFile;
 		} catch (err: any) {
-			throw new Error(`${this.jobsFile}: ${err?.message ?? err}`);
+			throw new Error(`${this.jobsFile}: ${errorText(err)}`);
 		}
 		// A file stamped by a newer pi-loops may carry fields this build does not know and would
 		// drop on its next write. Refuse it instead: two versions sharing a $HOME must not silently

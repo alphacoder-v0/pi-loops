@@ -185,7 +185,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		try {
 			leases.release(held.sessionId, deps.holder(), { epoch: held.epoch, fileMtimeMs });
 		} catch (err: any) {
-			log(`lease ${shortSessionId(held.sessionId)}: ${err?.message ?? err}`);
+			log(`lease ${shortSessionId(held.sessionId)}: ${errorText(err)}`);
 		}
 	}
 
@@ -297,7 +297,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			try {
 				await drain(held.sessionId, requests, executorFor(held, undefined), Date.now(), deps.sinks());
 			} catch (err: any) {
-				log(`requests for session ${shortSessionId(held.sessionId)}: ${err?.message ?? err}`);
+				log(`requests for session ${shortSessionId(held.sessionId)}: ${errorText(err)}`);
 			}
 			if (signal.aborted || !stillHolds()) {
 				// Stopped or taken back before it began: nothing to run, and no model call to start.
@@ -314,7 +314,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 				result = await deps.runner({ cwd, prompt: row.payload?.text ?? "", tools: job.tools, builtinTools: job.builtinTools, trusted: held.cwd ? !!deps.ownerTrusts?.(held.cwd) : false, timeoutMs: job.timeoutMs ?? deps.turnTimeoutMs, signal, hop: 1, kind: "held", jobId: job.id, runId, sessionFile: held.sessionFile, sessionId: held.sessionId, stillHolds, parentSessionId: held.sessionId, parentCwd: cwd, guard });
 			}
 		} catch (err: any) {
-			result = failedRun(err?.message ?? String(err));
+			result = failedRun(errorText(err));
 		}
 		// Taken back only if the turn did not complete: a window that arrives as the answer is saved
 		// has nothing to run again.
@@ -370,7 +370,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			if (closed.job && oneShotDoneV3(closed.job, { queued: jobQueued(closed.job.id, requests.list(held.sessionId)) || undefined, runs: deps.runsOf(closed.job.id), ...(streak ? { error: { streak } } : {}) })) await deps.jobs.remove(closed.job.id);
 		} catch (err: any) {
 			// The claim stays, and the run leaves the list below: the next delivery closes it.
-			log(`cron ${job.id}: could not close its turn (${err?.message ?? err})`);
+			log(`cron ${job.id}: could not close its turn (${errorText(err)})`);
 		} finally {
 			runs.remove(runId);
 		}
@@ -398,7 +398,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 				release(held, executor?.wrote() ?? false);
 			}
 		} catch (err: any) {
-			log(`cron ${job.name ?? job.id}: ${err?.message ?? err}`);
+			log(`cron ${job.name ?? job.id}: ${errorText(err)}`);
 		}
 	}
 
@@ -415,7 +415,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			if (delivered) log(`trigger ${traceId.slice(0, 8)}: appended to session ${shortSessionId(sessionId)}`);
 			return delivered;
 		} catch (err: any) {
-			log(`requests for session ${shortSessionId(sessionId)}: ${err?.message ?? err}`);
+			log(`requests for session ${shortSessionId(sessionId)}: ${errorText(err)}`);
 			// Giving the lease back below rings this process again; with the same failure waiting
 			// (an inbox it cannot write), that ring would fail the same way, for ever.
 			deps.deliveryFailed(sessionId);
@@ -449,7 +449,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			try {
 				await deps.answers(conversation.id);
 			} catch (err: any) {
-				log(`answers in session ${shortSessionId(sessionId)}: ${err?.message ?? err}`);
+				log(`answers in session ${shortSessionId(sessionId)}: ${errorText(err)}`);
 			}
 		}
 		const lease = leases.read(sessionId);
