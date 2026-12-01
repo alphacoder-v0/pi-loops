@@ -651,11 +651,19 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 	}
 });
 
-test("/cron remove passes its reference as a removal, and says where a job it reached outside this project was (pi-loops.ts has no harness: its arm is pinned)", () => {
-	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	const start = source.indexOf('case "remove": {\n\t\t\t\t\t\t// `--purge`');
-	assert.ok(start > 0, "no /cron `case \"remove\"` arm in src/pi-loops.ts — this test's parser has gone stale");
-	const arm = source.slice(start, source.indexOf("\t\t\t\t\tcase ", start + 20));
-	assert.match(arm, /resolveCronRef\(jobs\(\), ref, session\.cwd, "remove"\)/, "a bare name resolves in this project only");
-	assert.match(arm, /elsewhere: sameProject\(job\.cwd, session\.cwd\) \? undefined : homeRel\(job\.cwd\)/, "a job reached by exact id outside this project says where it was");
+test("/cron remove, run: a name reaches this project's job only, another project's job of that name stays, and one reached by its id says where it was", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const job = (id: string, cwd: string) => ({ id, name: "ci", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" });
+	const ext = await loadExtension();
+	try {
+		const elsewhere = path.join(path.dirname(ext.cwd), "elsewhere");
+		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job("cron-aaaaaaaa", elsewhere)] }));
+		await ext.command("cron", "remove ci");
+		assert.match(ext.text(), /no cron job with id 'ci' in .*another project's job needs its exact id/, ext.text());
+		assert.equal(JSON.parse(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8")).jobs.length, 1, "the other project's job stays");
+		await ext.command("cron", "remove cron-aaaaaaaa");
+		assert.match(ext.text(), /removed cron job "ci" in .*elsewhere/, "reached by its id, it says where it was");
+	} finally {
+		await ext.stop();
+	}
 });

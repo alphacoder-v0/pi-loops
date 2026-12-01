@@ -92,8 +92,18 @@ test("the host and window open stores through openStores, which runs conversion 
 	assert.match(host, /const stores = deps\.stores \?\? openStores\(dir, log\)/);
 	const background = fs.readFileSync(path.join(here, "..", "src", "host.ts"), "utf8");
 	assert.match(background, /const stores = openStores\(dir, log\)/);
-	const window = fs.readFileSync(path.join(here, "..", "src", "pi-loops.ts"), "utf8");
-	assert.match(window, /const stores = openStores\(dir,/);
+});
+
+test("a window converts what 0.24.2 left as it loads: its jobs.json is version 3 before its first command", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const v2 = `${JSON.stringify({ version: 2, jobs: [{ id: "cron-convert", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "work", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-01-05T08:00:00.000Z", runCount: 0, skippedOverlap: 0 }] }, null, 2)}\n`;
+	const ext = await loadExtension({ files: { "loops/jobs.json": v2 } });
+	try {
+		assert.equal(JSON.parse(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8")).version, 3);
+		assert.ok(fs.existsSync(path.join(ext.dir, "jobs.json.v2.bak")), "and the version 2 file is kept beside it");
+	} finally {
+		await ext.stop();
+	}
 });
 
 /** A `version: 2` jobs.json as 0.24.2 wrote it. */
