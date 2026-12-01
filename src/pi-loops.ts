@@ -57,7 +57,7 @@ import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
-import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets } from "./job-status.ts";
+import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets, budgetHeldLine } from "./job-status.ts";
 import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
 import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
@@ -305,7 +305,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				refreshBadge();
 			},
 			retired: (job) => cronControlAudit("remove", "clock", job as LoopJob, undefined),
-			budgetHeld: () => diagnostic(`today's automation has cost $${budgetState(stores.jobs, config.dailyBudgetUsd, now).spent.toFixed(2)} of the $${config.dailyBudgetUsd?.toFixed(2) ?? "0.00"} budget; dispatching is paused until tomorrow or a higher [limits] daily_budget_usd`),
+			budgetHeld: () => diagnostic(budgetHeldLine(budgetState(stores.jobs, config.dailyBudgetUsd, now))),
 			log: (message, level) => diagnostic(message, level),
 		}, now),
 	};

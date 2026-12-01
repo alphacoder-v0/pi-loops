@@ -12,7 +12,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { type ResolvedCap, isAnswerRow, resolveCap } from "./ask.ts";
-import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, loopRunRow, plainRunId, proofOf, quietMark, sessionFileEntries, stillQuiet } from "./engine.ts";
+import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, loopRunRow, plainRunId, proofOf, quietMark, sessionFileEntries, stillQuiet, jobOf } from "./engine.ts";
 import { proposedWaits } from "./clock.ts";
 import { type ConversationId, parseLane } from "./lane.ts";
 import { DELIVERY_JOB_ID, type LeaseHolder, type LeaseStore, closedConversation, liveHolderPid } from "./lease.ts";
@@ -132,12 +132,12 @@ export function heldCap(job: Pick<LoopJob, "tools" | "builtinTools" | "timeoutMs
 	return resolveCap({ cwd, tools: job?.tools, builtinTools: job?.builtinTools, timeoutMs: job?.timeoutMs }, defaultTimeoutMs);
 }
 
-/** The job a plain job's row names. */
-const jobOf = (row: Row): string | undefined => (row.source.startsWith("cron:") ? row.source.slice("cron:".length) : undefined);
+/** The job whose clock slot a plain job's row is (`cron:` only): a `/cron run` row and a follow-up wait for a window. */
+const slotJobOf = (row: Row): string | undefined => (row.source.startsWith("cron:") ? row.source.slice("cron:".length) : undefined);
 
 /** The job's row that `fire` would start now: unclaimed, not dead, its backoff over. */
 function turnOwed(rows: readonly Row[], jobId: string, now: number): UnclaimedRow | undefined {
-	return rows.find((r): r is UnclaimedRow => r.kind === "input" && r.wake === "turn" && jobOf(r) === jobId && !r.run && r.attempts < DEAD_AFTER_ATTEMPTS && !(r.not_before !== undefined && Date.parse(r.not_before) > now));
+	return rows.find((r): r is UnclaimedRow => r.kind === "input" && r.wake === "turn" && slotJobOf(r) === jobId && !r.run && r.attempts < DEAD_AFTER_ATTEMPTS && !(r.not_before !== undefined && Date.parse(r.not_before) > now));
 }
 
 export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecutor {
@@ -218,8 +218,8 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 				if (runs.turnIn(sessionId)) return "a turn of pi-loops is writing this conversation";
 				if (row.wake !== "turn") return undefined;
 				// A rule's push that asks for a turn waits for a window, as it always has.
-				if (jobOf(row) === undefined) return "turn rows wait for a window";
-				return job !== undefined && jobOf(row) === job.id ? undefined : "its turn starts at its job's next tick";
+				if (slotJobOf(row) === undefined) return "turn rows wait for a window";
+				return job !== undefined && slotJobOf(row) === job.id ? undefined : "its turn starts at its job's next tick";
 			},
 			// The rule of a lease's holder. A claim of this process whose run is not in the list (its
 			// closing threw) is closed by `deliverSession`, at every tick, before this is asked.
@@ -384,7 +384,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			const owed = turnOwed(rows, job.id, now);
 			// A row of this job that cannot start yet (it backs off, or it is at its last attempt and
 			// waits for its dead letter): the slot waits behind it, as it waits behind a turn that is going.
-			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && jobOf(r) === job.id && !r.run))) return;
+			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && slotJobOf(r) === job.id && !r.run))) return;
 			const held = take(lane.id, { runId: owed?.id ?? plainRunId(job.id, due ?? ""), jobId: job.id, since: stamp(now) });
 			if (!held) return; // busy, open, or written a moment ago: the slot stays owed
 			let executor: ReturnType<typeof executorFor> | undefined;
@@ -653,7 +653,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			const rows = stores.requests.list(lane.id);
 			// An answer's run is never one this drain started, so one the answer lane started in this tick counts too.
 			const going = rows.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow) && (isAnswerRow(row) || Date.parse(row.run.started_at) < now));
-			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" && row.source === `cron:${jobId}`) : [];
+			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" && slotJobOf(row) === jobId) : [];
 			for (const row of overlapped) {
 				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
 				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
@@ -684,7 +684,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				const jobId = lane.id.slice("@".length);
 				if (!stores.book().jobs.some((job) => job.id === jobId && job.stateful)) {
 					// A removed job's rows still need the drain that takes them out as `job-removed`; any other row in such a lane is not this executor's.
-					const removed = stores.requests.list(lane.id).some((row) => row.source.startsWith("cron:") || row.source.startsWith("cron-run:") || row.source.startsWith("wake:"));
+					const removed = stores.requests.list(lane.id).some((row) => jobOf(row.source) !== undefined);
 					if (!removed) continue;
 				}
 				try { await drainLane(lane, now); }
@@ -711,7 +711,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			// A cron expression's slot stayed due; it runs after, unless a drain finds this run still going
 			// (main's overlap at its next tick, `drainLane`).
 			if (job.schedule.kind === "every" || job.schedule.kind === "once") {
-				const owed = stores.requests.list(lane).filter((item) => !item.run && item.kind === "input" && item.source === `cron:${job.id}`);
+				const owed = stores.requests.list(lane).filter((item) => !item.run && item.kind === "input" && slotJobOf(item) === job.id);
 				if (owed.length) {
 					stores.requests.remove(lane, owed.map((item) => item.id));
 					deps.sinks.log(`cron ${job.name ?? job.id}: /cron run spends its waiting slot${owed.length === 1 ? "" : "s"} (${owed.map((item) => item.payload?.slot ?? item.created_at).join(", ")})`, "info", job as LoopJob);

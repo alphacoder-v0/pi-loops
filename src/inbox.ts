@@ -8,7 +8,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type AnswerWrite, type AskFields, keptByRotation, readAskFields, screenAskFields, screenWords } from "./ask.ts";
+import { type AnswerWrite, type AskFields, keptByRotation, readAskFields, screenAskFields, screenWords, answerOpen } from "./ask.ts";
 import type { LaneId } from "./lane.ts";
 import { type LockOptions, withFileLock, withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import { INBOX_TEXT_MAX_CHARS, type FindingKind, capChars } from "./protocol.ts";
@@ -145,6 +145,11 @@ type Line =
 	  };
 type FindingLine = Extract<Line, { stored: InboxEntry }>;
 const isFindingLine = (line: Line): line is FindingLine => line.stored !== undefined;
+
+/** Whether a finding is one `/inbox`, the page and the counts list: `new`, with an id and a text. One with no id or no text names nothing a person could read or act on. */
+export function isListed(e: Pick<InboxEntry, "status" | "id" | "text">): boolean {
+	return e.status === "new" && e.id !== "" && e.text !== "";
+}
 
 export class Inbox {
 	readonly file: string;
@@ -384,8 +389,7 @@ export class Inbox {
 	 * resolve numbers against it, so the order is decided once, here.
 	 */
 	listNew(): InboxEntry[] {
-		// A finding with no id or no text names nothing a person could read or act on: not listed, not counted.
-		const fresh = this.list().filter((e) => e.status === "new" && e.id !== "" && e.text !== "");
+		const fresh = this.list().filter(isListed);
 		return [...fresh.filter((e) => e.kind === "checkpoint"), ...fresh.filter((e) => e.kind !== "checkpoint")];
 	}
 
@@ -399,7 +403,7 @@ export class Inbox {
 	 */
 	pinnedTranscripts(of: string | { job: string } | { lane: LaneId }, dir: string): Set<string> {
 		const mine = typeof of === "string" ? (e: InboxEntry) => e.job_id === of : "job" in of ? (e: InboxEntry) => e.job_id === of.job : (e: InboxEntry) => e.lane === of.lane;
-		const open = (e: InboxEntry) => e.status === "new" || e.answer?.state === "pending" || e.answer?.state === "started";
+		const open = (e: InboxEntry) => e.status === "new" || answerOpen(e);
 		const pinned = this.list().filter((e) => mine(e) && open(e));
 		const ids = pinned.flatMap((e) => (e.ask ? (e.ask.session_id ?? []) : (e.transcript_id ?? [])));
 		const named = pinned.flatMap((e) => (!(e.ask ? e.ask.session_id : e.transcript_id) && e.transcript ? [path.resolve(e.transcript)] : []));

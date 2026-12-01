@@ -1,6 +1,6 @@
 import * as path from "node:path";
 import { askedLines, resolveCap } from "./ask.ts";
-import { type EngineSinks, applyFate, plainJobRow, plainRunId } from "./engine.ts";
+import { type EngineSinks, applyFate, plainJobRow, plainRunId, jobOf } from "./engine.ts";
 import { OVERFLOW_FILE, notesFileLines, notesFiles as listNotesFiles, notesWrite, reportedFor } from "./notes.ts";
 import { findingKind, composeCheckerPrompt, composeLoopPrompt, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import type { EventLog } from "./events.ts";
@@ -31,8 +31,7 @@ export interface LoopSinks {
 
 /** The job a loop lane's row names: the clock's slot, a person's `/cron run`, or the loop's follow-up. */
 export function rowJob(source: Row["source"]): string {
-	for (const prefix of ["cron-run:", "wake:", "cron:"]) if (source.startsWith(prefix)) return source.slice(prefix.length);
-	return source;
+	return jobOf(source) ?? source;
 }
 export type { ProcessStop } from "./store.ts";
 
@@ -382,7 +381,7 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 		catch (error) { fail("jobs read", error); }
 		if (current) {
 			const history = deps.stores.history().get(jobId) ?? { ordinal: 0, streak: 0, spent: new Set<string>() };
-			const queued = deps.stores.requests.list(row.lane).some((candidate) => candidate.source === `cron:${jobId}` || candidate.source === `cron-run:${jobId}` || candidate.source === `wake:${jobId}`);
+			const queued = deps.stores.requests.list(row.lane).some((candidate) => jobOf(candidate.source) === jobId);
 			if (oneShotDoneV3(current, { running: undefined, queued: queued || undefined, runs: history.ordinal, ...(history.streak ? { error: { streak: history.streak } } : {}) })) {
 				await deps.stores.jobs.remove(jobId);
 				deps.sinks.retired?.(current, history.streak >= 2 ? "one-shot failed twice" : "one-shot finished");

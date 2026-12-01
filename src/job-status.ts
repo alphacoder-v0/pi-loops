@@ -29,6 +29,11 @@ export function budgetState(ledger: Pick<JobStore, "spend">, capValue: number | 
 	}
 }
 
+/** What a window and pi-loops in the background say once a day when the budget holds dispatching back. */
+export function budgetHeldLine(budget: BudgetState): string {
+	return `today's automation has cost $${budget.spent.toFixed(2)} of the $${budget.cap.toFixed(2)} budget; dispatching is paused until tomorrow or a higher [limits] daily_budget_usd`;
+}
+
 /** `/cron cost`'s window, `today`, `<n>d` or `all`: when it starts and how a title names it; undefined for any other word. */
 export function costWindow(window: string, now: number): { since: number; label: string } | undefined {
 	if (window === "all") return { since: 0, label: "since the run log was last rotated" };
