@@ -228,6 +228,23 @@ export function resolveJobRefScoped(jobs: LoopJob[], ref: string, cwd: string): 
 }
 
 /**
+ * What a `/cron` reference names. A number is a place in this project's list. Otherwise, for a
+ * removal (`/cron remove`, which no command undoes) a name resolves in this project and another
+ * project's job needs its exact id, as `cron_remove` does (`resolveJobRefScoped`); for any other
+ * subcommand (`/cron run ci`) a name or id resolves machine-wide.
+ */
+export function resolveCronRef(jobs: LoopJob[], ref: string, cwd: string, mode: "any" | "remove"): LoopJob | undefined {
+	if (/^\d+$/.test(ref.trim())) return resolveJobRef(jobs.filter((j) => sameProject(j.cwd, cwd)), ref, { ordinals: true });
+	return mode === "remove" ? resolveJobRefScoped(jobs, ref, cwd) : resolveJobRef(jobs, ref);
+}
+
+/** The line a `/cron remove` ends with. `elsewhere` is the job's project, said when it is not this one; `statePath` where its kept notes are. */
+export function removedLine(job: Pick<LoopJob, "id" | "name" | "stateful">, o: { purge: boolean; aborted: number; statePath: string; elsewhere?: string }): string {
+	const kept = job.stateful && !o.purge ? `; its loop state is kept (${o.statePath}) — /cron gc --purge clears orphaned state` : o.purge && job.stateful ? " and its loop state" : "";
+	return `removed cron job ${job.name ? `"${job.name}"` : job.id}${o.elsewhere ? ` in ${o.elsewhere}` : ""}${kept}${o.aborted > 0 ? "; aborted its running run" : ""}`;
+}
+
+/**
  * The rule for a job's name, in one place because both `/cron add` and `/cron set --name` have to
  * apply it. A name is how a job is referred to (`/cron run ci`), so two jobs sharing one make every
  * reference ambiguous, and the resolution silently picks whichever the lookup reaches first.

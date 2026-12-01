@@ -379,14 +379,19 @@ test("cron_list promises no next run for a plain job of a session that is not op
  * have used to delete another checkout's job and report it in the same words as any other removal.
  * The slash command's own arm has no test harness, so its source is the thing pinned.
  */
-test("/cron remove resolves a reference the way cron_remove does, not the way /cron run does", () => {
-	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	const start = source.indexOf('case "remove": {\n\t\t\t\t\t\t// `--purge`');
-	assert.ok(start > 0, "no /cron `case \"remove\"` arm in src/pi-loops.ts — this test's parser has gone stale");
-	const arm = source.slice(start, source.indexOf("\t\t\t\t\tcase ", start + 20));
-	assert.match(arm, /resolveJobRefScoped\(all, ref, session\.cwd\)/, "a bare name must resolve in this project only");
-	assert.doesNotMatch(arm, /\bpick\(/, "the machine-wide helper must not decide what a removal deletes");
-	assert.match(arm, /sameProject\(job\.cwd, session\.cwd\) \? "" :/, "and a job reached by exact id outside this project must say where it was");
+test("/cron remove resolves a reference the way cron_remove does, not the way /cron run does", async () => {
+	const { resolveCronRef, removedLine } = await import("../src/tools.ts");
+	const here = "/work/here";
+	const there = "/work/there";
+	const mk = (id: string, name: string, cwd: string) => ({ id, name, cwd, stateful: true, enabled: true, schedule: { kind: "every", ms: 3_600_000 }, prompt: "p", catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" }) as never;
+	const jobs = [mk("cron-aaaaaaaa", "ci", there), mk("cron-bbbbbbbb", "mine", here)];
+	assert.equal(resolveCronRef(jobs, "ci", here, "any")?.id, "cron-aaaaaaaa", "/cron run resolves a name machine-wide");
+	assert.equal(resolveCronRef(jobs, "ci", here, "remove"), undefined, "a removal does not reach another project's job by name");
+	assert.equal(resolveCronRef(jobs, "cron-aaaaaaaa", here, "remove")?.id, "cron-aaaaaaaa", "its exact id does");
+	assert.equal(resolveCronRef(jobs, "mine", here, "remove")?.id, "cron-bbbbbbbb");
+	assert.equal(resolveCronRef(jobs, "1", here, "remove")?.id, "cron-bbbbbbbb", "a number is a place in this project's list");
+	assert.equal(removedLine(jobs[0] as never, { purge: false, aborted: 0, statePath: "~/s", elsewhere: "~/work/there" }), 'removed cron job "ci" in ~/work/there; its loop state is kept (~/s) — /cron gc --purge clears orphaned state', "a job reached outside this project says where it was");
+	assert.equal(removedLine(jobs[1] as never, { purge: true, aborted: 1, statePath: "~/s" }), 'removed cron job "mine" and its loop state; aborted its running run');
 });
 
 test("a job keeps the chat's built-in tools as its declared tools, borrows no trust, and a plain job is not pinned to a model", async () => {
