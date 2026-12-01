@@ -155,6 +155,11 @@ export interface JobStatus {
 	readonly runs: number;
 }
 
+/** How many runs a job has had: a loop's run log (`ordinal`) or its clock's count, whichever is ahead; a plain job's clock count. What lists show and the one-shot rule reads. */
+export function runCount(stateful: boolean, clock: Pick<JobClock, "runs"> | undefined, history: Pick<JobHistory, "ordinal"> | undefined): number {
+	return stateful ? Math.max(history?.ordinal ?? 0, clock?.runs ?? 0) : clock?.runs ?? 0;
+}
+
 export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, now: number): JobStatus {
 	const state = job.proposed ? "proposed" : job.enabled ? "enabled" : "disabled";
 	let next: number | undefined;
@@ -178,7 +183,7 @@ export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: reado
 		...(queuedRow ? { queued: { since: queuedRow.created_at, ...(queuedRow.not_before && Date.parse(queuedRow.not_before) > now ? { why: `backing off${queuedRow.last_error ? `: ${queuedRow.last_error}` : ""}` } : {}), attempts: queuedRow.attempts } } : {}),
 		...(history?.failed ? { error: { text: history.failed.error, streak: history.streak, ...(retryAt !== undefined && retryAt > now ? { retryAt } : {}) } } : {}),
 		...(clock?.note ? { note: clock.note.text } : {}),
-		runs: job.stateful ? Math.max(history?.ordinal ?? 0, clock?.runs ?? 0) : clock?.runs ?? 0,
+		runs: runCount(job.stateful, clock, history),
 	};
 }
 
@@ -301,12 +306,12 @@ export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: reado
 	// A person's disable wrote no error on main; any other disable wrote its reason.
 	const offWord = (failed: { readonly error: string } | undefined): string | undefined =>
 		job.disabled && job.disabled.why !== DISABLED_BY_PERSON ? job.disabled.why : failed?.error ?? clock?.note?.text;
-	const counts = { runs: Math.max(clock?.runs ?? 0, history?.ordinal ?? 0), collapsed: clock?.collapsed ?? 0, streak: history?.streak ?? 0 };
+	const counts = { runs: runCount(job.stateful, clock, history), collapsed: clock?.collapsed ?? 0, streak: history?.streak ?? 0 };
 	if (!job.stateful) {
 		// A plain job's turns kept their last error until the next success; a stop did not clear it.
 		const failed = history?.failed && afterEnable(history.failed.at) ? history.failed : undefined;
 		const error = word(job.enabled ? lastWord(failed, job.schedule?.kind === "once" && history?.streak === 1) : offWord(failed));
-		return { ...job, status: { ...(clock?.slot ? { due: clock.slot } : {}), ...(clock?.fired ? { fired: clock.fired } : {}), ...(history?.settled ? { completed: history.settled } : {}), ...counts, runs: clock?.runs ?? 0, ...(error.error ? error : {}) } };
+		return { ...job, status: { ...(clock?.slot ? { due: clock.slot } : {}), ...(clock?.fired ? { fired: clock.fired } : {}), ...(history?.settled ? { completed: history.settled } : {}), ...counts, ...(error.error ? error : {}) } };
 	}
 	const mine = rows.filter((row) => row.kind === "input");
 	const claim = mine.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow));

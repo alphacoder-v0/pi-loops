@@ -650,3 +650,17 @@ test("[gate-policy] a loop's gate written into jobs.json by hand that does not s
 		assert.deepEqual(gateLines(listed, now), [`    gate failing: refused: ${why}; prs runs without the gate until it works`], what);
 	}
 });
+
+test("[slot-due] the slot a job is due for counts from a live claim's fire and never stands on the cursor: the clock and the background's check before it takes a conversation ask the same", async () => {
+	const { slotDue } = await import("../src/clock.ts");
+	const { runCount } = await import("../src/job-status.ts");
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const plain = { id: "cron-plain", stateful: false, schedule: { kind: "every", ms: 3_600_000 } as const, createdAt: "2026-03-04T08:00:00.000Z" } as never;
+	const lastFired = stamp(now - 2 * 3_600_000);
+	assert.equal(slotDue(plain, { fired: lastFired, runs: 3 } as never, [], now), now, "the latest slot of its hours, more than an hour after it last fired");
+	// A turn started 10 minutes ago and still running: the background used to count from the cursor alone and take a conversation the clock then refused.
+	const claimed = { id: "r", kind: "input", lane: "s1", source: "cron:cron-plain", collapse_key: "cron:cron-plain", run: { id: "r", pid: 1, started_at: stamp(now - 600_000) } } as never;
+	assert.equal(slotDue(plain, { fired: lastFired, runs: 3 } as never, [claimed], now), undefined, "a claim's fire is the last fire: not due");
+	assert.equal(slotDue(plain, { slot: stamp(now), fired: lastFired, runs: 3 } as never, [], now), undefined, "the cursor already stands on that slot");
+	assert.deepEqual([runCount(true, { runs: 2 } as never, { ordinal: 5 } as never), runCount(true, { runs: 6 } as never, { ordinal: 5 } as never), runCount(false, { runs: 2 } as never, { ordinal: 5 } as never), runCount(false, undefined, undefined)], [5, 6, 2, 0], "a loop's log or clock, whichever is ahead; a plain job's clock");
+});

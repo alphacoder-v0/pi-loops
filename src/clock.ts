@@ -563,6 +563,22 @@ function decideFollowup(job: LoopJob, input: TickInput, slot: TickDecision): Fol
 	return { ...at, write: "row", row };
 }
 
+/**
+ * The slot `job` is due for at `now`, or undefined: its schedule from the later of the cursor's
+ * `fired` and its rows' claims (`firedOf`), and never a slot the cursor already stands on (an every
+ * schedule counts from `fired`, which a loop's collapse and a skip leave as they were, so the same slot
+ * comes back). `rows` are its lane's (all of them: the job's are picked here). Throws for a schedule
+ * that cannot be computed. The clock decides with it, and pi-loops in the background asks it before
+ * it takes a conversation for a plain job's slot.
+ */
+export function slotDue(job: Pick<LoopJob, "id" | "stateful" | "schedule" | "createdAt">, entry: JobClock | undefined, rows: readonly Row[], now: number): number | undefined {
+	const lane = job.stateful ? loopLane(job.id) : undefined;
+	const jobRows = rows.filter((row) => job.stateful ? row.lane === lane : row.collapse_key === plainCollapseKey(job.id));
+	const liveFired = firedOf(entry, jobRows);
+	const slot = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: entry?.slot === undefined ? undefined : Date.parse(entry.slot), fired: liveFired === undefined ? undefined : Date.parse(liveFired) }, now);
+	return slot === undefined || (entry?.slot !== undefined && slot <= Date.parse(entry.slot)) ? undefined : slot;
+}
+
 function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 	const { view, clock } = input;
 	const mine = view.mine.get(job.id);
@@ -582,13 +598,10 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 	const lane = job.stateful ? loopLane(job.id) : job.sessionId;
 	if (!lane) return { do: "pass", job: job.id, why: "no-lane" };
 	if (!data) return { do: "pass", job: job.id, why: "unread" };
-	const jobRows = data.rows.filter((row) => job.stateful ? row.lane === lane : row.collapse_key === plainCollapseKey(job.id));
-	const liveFired = firedOf(entry, jobRows);
 	let slot: number | undefined;
-	try { slot = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: entry?.slot === undefined ? undefined : Date.parse(entry.slot), fired: liveFired === undefined ? undefined : Date.parse(liveFired) }, view.now); }
+	try { slot = slotDue(job, entry, data.rows, view.now); }
 	catch (error) { return { do: "disable", job: job.id, disabled: { code: "schedule", why: `disabled: ${errorText(error)}`, at: stamp(view.now) } }; }
-	// An every schedule counts from `fired`, which a loop's collapse and a skip leave as they were: the same slot comes back, and the cursor already stands on it.
-	if (slot === undefined || (entry?.slot !== undefined && slot <= Date.parse(entry.slot))) return { do: "pass", job: job.id, why: "not-due" };
+	if (slot === undefined) return { do: "pass", job: job.id, why: "not-due" };
 	const mineKind = mine.kind;
 	const owner = mineKind === "loop" ? mine : { kind: "plain" as const, session: job.sessionId!, epoch: mine.epoch };
 	const spend: SlotSpend = { job: job.id, lane, slot: stamp(slot), read: readCursor, at: stamp(view.now), owner };
