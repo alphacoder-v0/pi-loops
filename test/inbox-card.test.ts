@@ -335,6 +335,11 @@ test("/inbox list lines keep numbering, dismissal, answers and thread context", 
 		"       Done · Closed #412.",
 	]);
 
+	const decided = entry({ id: `inb-${"4".repeat(32)}`, created_at: localTime, kind: "checkpoint", status: "claimed", ask: QUESTION });
+	assert.ok(!inboxListLines([decided], listOptions).some((line) => line.includes("/inbox claim 1")), "a question already decided has no claim or dismiss to offer");
+	const askingRoot = entry({ id: `inb-${"8".repeat(32)}`, kind: "checkpoint", status: "claimed", ask: QUESTION });
+	const replyToAsk = entry({ id: `inb-${"7".repeat(32)}`, created_at: localTime, re: askingRoot.id, text: "Your yes ran." });
+	assert.deepEqual(inboxListLines([replyToAsk], { ...listOptions, thread: { all: [askingRoot, replyToAsk] } }).length, 2, "a root heading its reply is its first line only, however many lines its card has");
 	const root = entry({ id: `inb-${"9".repeat(32)}`, status: "claimed", text: "Root finding. More context." });
 	const reply = entry({ id: `inb-${"3".repeat(32)}`, created_at: localTime, re: root.id, text: "Reply text." });
 	assert.deepEqual(inboxListLines([reply], { ...listOptions, thread: { all: [root, reply] } }), [
