@@ -450,3 +450,23 @@ test("[auth-hint] a run that failed on authentication says which environment the
 	const other = { ok: false, errorMessage: "timed out" } as never;
 	assert.equal(explainAuthFailure(other, { managed: "spawned", startedBy: undefined }), other, "another failure is left as it is");
 });
+
+test("[host-pause-reason] why nothing runs: a stop by hand, then PI_LOOPS_HOST=off, then a crash pause, then a start that failed; nothing while pi-loops runs", async () => {
+	const { hostPauseReason, hostProblemLine, problemIsNews } = await import("../src/host-control.ts");
+	const now = Date.parse("2026-03-04T12:00:00.000Z");
+	const calm = { pausedAt: undefined, pauses: 0 } as never;
+	const failed = { kind: "start-failed", detail: "node not found" } as const;
+	const base = { live: false, stopped: false, envOff: false, spawns: calm, state: undefined, now };
+	assert.equal(hostPauseReason({ ...base, live: true, stopped: true }), undefined, "running: no pause, whatever else is said");
+	assert.equal(hostPauseReason({ ...base, stopped: true, envOff: true, state: failed }), "pi-loops is stopped — /pi-loops start");
+	assert.equal(hostPauseReason({ ...base, envOff: true, state: failed }), "PI_LOOPS_HOST=off in this pi's environment");
+	assert.equal(hostPauseReason({ ...base, state: failed }), "pi-loops could not start — node not found");
+	assert.equal(hostPauseReason(base), undefined);
+	const crashed = { pausedAt: new Date(now - 60_000).toISOString(), pauses: 1 } as never;
+	assert.match(hostPauseReason({ ...base, spawns: crashed, state: failed }) ?? "", /\/pi-loops start/, "a crash pause before a failed start");
+	assert.equal(hostProblemLine(failed), "loops paused: pi-loops could not start — node not found");
+	const broken = { kind: "channel-broken", detail: "pid 7 does not answer" } as const;
+	assert.equal(problemIsNews(undefined, hostProblemLine(broken), broken), true, "a socket that stops answering is a warning of its own");
+	assert.equal(problemIsNews(undefined, hostProblemLine(failed), failed), false, "a failed start is said by the pause line, once");
+	assert.equal(problemIsNews(hostProblemLine(broken), hostProblemLine(broken), broken), false, "the same line is not said twice");
+});

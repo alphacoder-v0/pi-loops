@@ -70,7 +70,7 @@ import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { SubagentSlots } from "./slots.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
-import { HOST_LOG, crashPaused, crashPauseText, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord } from "./host-control.ts";
+import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
 import { type PromoteTarget, promotionToInbox, checkSessionDir } from "./check-run.ts";
 import { EventLog, type RawEvent } from "./events.ts";
@@ -806,25 +806,12 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * a warning is said once per state change and not once per wording of the same failure.
 	 */
 	let hostState: HostState | undefined;
-	const HOST_STATE_BADGE = { "start-failed": "loops paused: pi-loops could not start", "crash-paused": "loops paused: pi-loops keeps crashing", "channel-broken": "pi-loops is not answering" } as const;
-	/** The one-line reason, where a line has room for it. */
-	const hostProblemText = (): string | undefined => (hostState ? `${HOST_STATE_BADGE[hostState.kind]} — ${hostState.detail}` : undefined);
-	/**
-	 * Why loops, checks and the plain jobs of closed conversations will not run right now, or undefined
-	 * while a host runs or is about to. One answer for the badge, the `/cron` listing, the session-start
-	 * line and `/cron host`: a stop by hand, `[host] auto = false` and `PI_LOOPS_HOST=off` each pause
-	 * everything, and each used to leave every surface saying it would run.
-	 */
+	/** The one-line reason, where a line has room for it (host-control.ts hostProblemLine). */
+	const hostProblemText = (): string | undefined => hostProblemLine(hostState);
+	/** Why nothing runs right now (host-control.ts hostPauseReason), over what this window reads. */
 	function hostPauseReason(): string | undefined {
 		if (liveHostRecord()) return undefined;
-		if (readUiPrefs(dir).host === "stopped") return "pi-loops is stopped — /pi-loops start";
-		if (hostEnv() === "off") return "PI_LOOPS_HOST=off in this pi's environment";
-		// `[host] auto = false` pauses nothing while a window is open: this window starts the process, and
-		// it leaves with the last window (src/host-control.ts leavesWithWindows).
-		const spawns = readSpawnLog(dir);
-		if (crashPaused(spawns, Date.now())) return crashPauseText(spawns, "/pi-loops start");
-		if (hostState?.kind === "start-failed") return `pi-loops could not start — ${hostState.detail}`;
-		return undefined;
+		return pauseReasonOf({ live: false, stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnv() === "off", spawns: readSpawnLog(dir), state: hostState, now: Date.now() });
 	}
 	/** Why pi-loops is not running, where a line says it is not: why it is paused, else why it could not start or does not answer. */
 	const notRunningWhy = (): string | undefined => hostPauseReason() ?? hostProblemText();
@@ -979,7 +966,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			if (hostChannelBroken && liveHostRecord()) hostState = { kind: "channel-broken", detail: hostChannelBroken };
 			const now = hostProblemText();
 			// A crash-pause is said by the pause line below, in the same words: once, not twice.
-			if (now && now !== before && hostState?.kind !== "start-failed" && hostState?.kind !== "crash-paused" && lastCtx?.hasUI) lastCtx.ui.notify(`[cron] ${now}`, "warning");
+			if (problemIsNews(before, now, hostState) && lastCtx?.hasUI) lastCtx.ui.notify(`[cron] ${now}`, "warning");
 			// A pause is said once when it begins (another window stopped the host, a config edit), not per tick.
 			const pause = hostHasWork() ? hostPauseReason() : undefined;
 			if (pause && pause !== shownPause && lastCtx?.hasUI) lastCtx.ui.notify(`[cron] loops paused: ${pause}`, "warning");

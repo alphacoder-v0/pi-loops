@@ -823,6 +823,36 @@ export function noPageComing(out: { action: EnsureAction; error?: string }): str
 /** Why a window's loops are not running in the background right now, when it knows: it could not start, it keeps crashing and is paused, or it runs but its control socket does not answer. */
 export interface HostState { readonly kind: "start-failed" | "crash-paused" | "channel-broken"; readonly detail: string }
 
+/** A host state's words on the badge. */
+export const HOST_STATE_BADGE = { "start-failed": "loops paused: pi-loops could not start", "crash-paused": "loops paused: pi-loops keeps crashing", "channel-broken": "pi-loops is not answering" } as const;
+
+/** A host state as one line, where a line has room for its reason. */
+export function hostProblemLine(state: HostState | undefined): string | undefined {
+	return state ? `${HOST_STATE_BADGE[state.kind]} — ${state.detail}` : undefined;
+}
+
+/**
+ * Why loops, checks and the plain jobs of closed conversations will not run right now, or undefined
+ * while pi-loops runs in the background or is about to. One answer for the badge, the `/cron`
+ * listing, the session-start line and `/cron host`: a stop by hand, `PI_LOOPS_HOST=off`, a crash
+ * pause and a start that failed each pause everything, and each used to leave a surface saying it
+ * would run. `[host] auto = false` pauses nothing while a window is open: the window starts the
+ * process, and it leaves with the last window (`leavesWithWindows`).
+ */
+export function hostPauseReason(f: { live: boolean; stopped: boolean; envOff: boolean; spawns: Pick<HostSpawnLog, "pausedAt" | "pauses">; state: HostState | undefined; now: number }): string | undefined {
+	if (f.live) return undefined;
+	if (f.stopped) return "pi-loops is stopped — /pi-loops start";
+	if (f.envOff) return "PI_LOOPS_HOST=off in this pi's environment";
+	if (crashPaused(f.spawns, f.now)) return crashPauseText(f.spawns, "/pi-loops start");
+	if (f.state?.kind === "start-failed") return `pi-loops could not start — ${f.state.detail}`;
+	return undefined;
+}
+
+/** Whether a new problem line (`hostProblemLine`) is a warning of its own: a start that failed and a crash pause are said by the pause line, in the same words, once. */
+export function problemIsNews(before: string | undefined, now: string | undefined, state: HostState | undefined): boolean {
+	return !!now && now !== before && state?.kind !== "start-failed" && state?.kind !== "crash-paused";
+}
+
 /**
  * A window's next `HostState` after `ensureHost` answered `out`. A start it waited on clears it or
  * says why it failed; one it did not wait on is the next window's to see. A background that runs,
