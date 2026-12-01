@@ -273,6 +273,18 @@ export interface AuditRecord {
 	details?: Record<string, unknown>;
 }
 
+/**
+ * The path gate a rule's condition gives in `cwd`, with its precheck, or nothing when the condition is
+ * not only "<path> exists". Read in the process that makes or moves the rule: `~` is that process's
+ * home, which the background process started by a service manager may not share. A relative path
+ * resolves in `cwd`, so a rule made, imported or moved there reads it again (`add`, an archive's
+ * import, `/triggers set --cwd`).
+ */
+export function pathGateAt(condition: string, cwd: string): Pick<DynamicTriggerRule, "gate" | "precheck"> {
+	const only = pathOnlyCondition(condition, { cwd, home: os.homedir() });
+	return "gate" in only ? { gate: only.gate, precheck: precheckOf(only.gate) } : {};
+}
+
 export class TriggerStore {
 	readonly dir: string;
 	readonly rulesFile: string;
@@ -339,15 +351,9 @@ export class TriggerStore {
 			createdBy: { sessionId: input.sessionId },
 			...(input.proposed ? { proposed: input.proposed } : {}),
 		};
-		// Here, in the process that creates the rule: `~` is the creator's home, which the background
-		// process started by a service manager may not share.
-		const only = pathOnlyCondition(condition, { cwd: input.cwd, home: os.homedir() });
 		// A command gate the proposal carries is the rule's gate, with no `precheck`: 0.24.2 checks such a rule with the model each poll.
 		if (input.gate) rule.gate = { kind: "command", command: input.gate.command };
-		else if ("gate" in only) {
-			rule.gate = only.gate;
-			rule.precheck = precheckOf(only.gate);
-		}
+		else Object.assign(rule, pathGateAt(condition, input.cwd));
 		await this.mutate((rules) => {
 			rules.push(rule);
 		});

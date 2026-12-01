@@ -157,7 +157,7 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 						await deps.rules.setEnabled(rule.id, false).catch((err: unknown) => deps.log(`rule ${rule.id}: not disabled: ${errorText(err)}`));
 						deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "disabled", sourceLabel: "local:dynamic", eventLabel: rule.id, summary: `cwd ${cwd} no longer exists`, details: { reason: "cwd missing" } });
 					}
-					deps.log(`disabled ${group.length} rule(s): cwd ${cwd} no longer exists (re-enable after restoring it)`);
+					deps.log(`disabled ${group.length} rule(s): cwd ${cwd} no longer exists (/triggers set ${group[0].id} --cwd <dir> moves one, then /triggers enable ${group[0].id}; or restore the directory)`);
 					continue;
 				}
 				const lane = checkLane(cwd);

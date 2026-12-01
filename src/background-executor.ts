@@ -646,7 +646,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				const marked = missingSince(current.id);
 				const since = Date.parse(marked ?? "") || now;
 				if (now - since >= CWD_GRACE_MS) {
-					await stores.jobs.disable(current.id, { code: "cwd-missing", at: stamp(now), why: `disabled: cwd ${current.cwd} has been missing since ${formatLocal(since)} (re-enable after /cron add --cwd or restoring it)` });
+					await stores.jobs.disable(current.id, { code: "cwd-missing", at: stamp(now), why: `disabled: cwd ${current.cwd} has been missing since ${formatLocal(since)} (/cron set ${current.name ?? current.id} --cwd <dir> moves it, then /cron enable ${current.name ?? current.id}; or restore the directory)` });
 					stores.requests.remove(lane.id, [row.id]); // the slot is spent; a re-enabled job does not run the stale row
 					deps.sinks.log(`cron ${current.name ?? current.id}: disabled, cwd ${current.cwd} missing since ${formatLocal(since)}`, undefined, current);
 				} else if (!marked) stores.clock.cwdMissing(current.id, stamp(since));

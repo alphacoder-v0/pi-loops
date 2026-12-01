@@ -42,7 +42,7 @@ import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, lau
 import { copyText, isRemoteTty } from "./browser-open.ts";
 import { execFile } from "node:child_process";
 import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
-import { applyJobEdit, editLines } from "./job-edit.ts";
+import { applyJobEdit, editLines, movedCwd } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines, controlPlaneEntry, loopLabel } from "./job-lines.ts";
 import { plural } from "./plural.ts";
@@ -77,7 +77,7 @@ import { EventLog, type RawEvent } from "./events.ts";
 import { type TriggerOutcome, deliveryOf, eventsInRows, injectPush, pushTrigger, rawPush } from "./push.ts";
 import { checkRow } from "./check-tick.ts";
 import { scheduleAudit } from "./job-tune.ts";
-import { type Trigger, auditArgs, newTraceId, TriggerStore, resolveRuleRef } from "./triggers.ts";
+import { type Trigger, auditArgs, newTraceId, TriggerStore, pathGateAt, resolveRuleRef } from "./triggers.ts";
 import { type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, toolsDropped, resolveCronRef, removedLine } from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
 import { clearUiPref, panelEnabled, readUiPrefs, writeUiPref } from "./ui-prefs.ts";
@@ -186,6 +186,14 @@ export default function piLoops(pi: ExtensionAPI) {
 	const localSourcesConnected = (): boolean => !!liveHostRecord();
 	/** The host this loops directory has, when its process is really there. */
 	const liveHostRecord = (): HostServiceRecord | undefined => liveHostService(dir);
+	/** Whether `p` is a directory to move a job or rule to (`/cron set --cwd`, `/triggers set --cwd`). */
+	const isDirectory = (p: string): boolean => {
+		try {
+			return fs.statSync(p).isDirectory();
+		} catch {
+			return false; // a path that cannot be read is not a directory to move to
+		}
+	};
 
 	/** `pi --approve` (pi's own spelling of it): trust for this process, which pi grants without asking. */
 	const APPROVED = process.argv.slice(2).some((arg) => arg === "--approve" || arg === "-a");
@@ -1487,7 +1495,16 @@ export default function piLoops(pi: ExtensionAPI) {
 						// What this edit means — which stamp to anchor, whether the job is now due at once,
 						// whether the new expression will ever match — is decided in src/job-edit.ts, where
 						// it can be tested. Anything it refuses throws before the store is touched.
-						const applied = applyJobEdit(job, stores.clock.read().jobs[job.id], change, {
+						let cwd: string | undefined;
+						if (change.cwd !== undefined) {
+							try {
+								cwd = movedCwd(session.cwd, change.cwd, isDirectory);
+							} catch (err) {
+								ctx.ui.notify(errorText(err), "warning");
+								return;
+							}
+						}
+						const applied = applyJobEdit(job, stores.clock.read().jobs[job.id], { ...change, cwd }, {
 							now: Date.now(),
 							maxPromptBytes: MAX_PROMPT_BYTES,
 							checkName: checkJobName,
@@ -1504,7 +1521,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						const setRow = scheduleAudit(job, updated, { sourceLabel: "slash" });
 						if (setRow) stores.rules.appendAudit({ ...setRow, traceId: newTraceId() });
 						for (const line of applied.changed) log.info(`cron ${updated.id}: ${line}`);
-						const said = editLines(updated, applied.nextRun, { woke, gate: change.gate !== undefined });
+						const said = editLines(updated, applied.nextRun, { woke, gate: change.gate !== undefined, ...(applied.patch.cwd === undefined ? {} : { cwd: trustClause(projectTrustState(getAgentDir(), updated.cwd), false) }) });
 						show(ctx, said.title, said.lines);
 						return;
 					}
@@ -2190,12 +2207,30 @@ export default function piLoops(pi: ExtensionAPI) {
 					case "set": {
 						const change = parseSetArgs(rest);
 						if (change.name !== undefined) {
-							ctx.ui.notify("rules have no name; /triggers set takes --model, --thinking and --timeout", "warning");
+							ctx.ui.notify("rules have no name; /triggers set takes --model, --thinking, --timeout and --cwd", "warning");
 							return;
 						}
 						const rule = pickRule(change.ref);
 						if (!rule) return;
+						let cwd: string | undefined;
+						if (change.cwd !== undefined) {
+							try {
+								cwd = movedCwd(session.cwd, change.cwd, isDirectory);
+							} catch (err) {
+								ctx.ui.notify(errorText(err), "warning");
+								return;
+							}
+						}
 						const updated = await store.update(rule.id, (r) => {
+							if (cwd !== undefined) {
+								r.cwd = cwd;
+								// A path in the condition was resolved in the old directory: read it again here. A command gate is the person's, as written.
+								if (r.gate?.kind !== "command") {
+									delete r.gate;
+									delete r.precheck;
+									Object.assign(r, pathGateAt(r.condition, cwd));
+								}
+							}
 							if (change.model !== undefined) r.model = change.model ?? undefined;
 							if (change.thinking !== undefined) r.thinking = change.thinking ?? undefined;
 							if (change.timeoutMs !== undefined) r.timeoutMs = change.timeoutMs ?? undefined;
@@ -2205,6 +2240,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							`  model: ${updated.model ?? "(the running session's current model)"}`,
 							`  thinking: ${updated.thinking ?? "(the running session's current level)"}`,
 							`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : `default (${Math.round(config.triggerRunTimeoutMs / 1000)}s)`}`,
+							...(cwd === undefined || cwd === rule.cwd ? [] : [`  directory: ${updated.cwd}${trustClause(projectTrustState(getAgentDir(), updated.cwd), false)}`]),
 						]);
 						return;
 					}
