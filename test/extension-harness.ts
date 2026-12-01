@@ -38,6 +38,8 @@ export interface ExtensionHarness {
 	readonly entries: { type: string; data: unknown }[];
 	/** What it said through the UI (`ctx.ui.notify`), and what it printed without one. */
 	readonly said: Said[];
+	/** What it handed pi to send into the conversation (`pi.sendMessage`, `pi.sendUserMessage`), in order. */
+	readonly sent: { kind: "message" | "user"; content: unknown; options: unknown }[];
 	/** The status line's keys as it last set them (`ctx.ui.setStatus`). */
 	readonly status: ReadonlyMap<string, string | undefined>;
 	/** The context handed to every handler: the session, its UI and what pi answers about trust and idleness. */
@@ -113,6 +115,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	const entries: { type: string; data: unknown }[] = [];
 	const said: Said[] = [];
 	const status = new Map<string, string | undefined>();
+	const sent: { kind: "message" | "user"; content: unknown; options: unknown }[] = [];
 	const flags = new Map<string, unknown>();
 	const pi = {
 		on: (event: string, handler: Handler) => void handlers.set(event, [...(handlers.get(event) ?? []), handler]),
@@ -126,8 +129,8 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		getActiveTools: () => ["read", "bash", "edit", "write"],
 		getAllTools: () => [...tools.values()],
 		exec: async () => ({ stdout: "", stderr: "", code: 0 }),
-		sendUserMessage: () => undefined,
-		sendMessage: () => undefined,
+		sendUserMessage: (content: unknown, options: unknown) => void sent.push({ kind: "user", content, options }),
+		sendMessage: (content: unknown, options: unknown) => void sent.push({ kind: "message", content, options }),
 	};
 
 	const mode = options.mode ?? "rpc";
@@ -178,6 +181,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		handlers,
 		entries,
 		said,
+		sent,
 		status,
 		ctx,
 		async fire(event, payload = {}) {
