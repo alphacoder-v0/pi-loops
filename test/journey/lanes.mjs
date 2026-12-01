@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -29,16 +29,15 @@ for (let i = 0; i < argv.length; i++) {
 	const arg = argv[i];
 	if (arg === "--changed") {
 		// Every journey when the change since <ref> touches one of their paths (paths.mjs), none when it does not.
+		// Imported here: test/check-exits.test.ts runs this file alone, beside a stand-in run.mjs.
+		const { changedSince, journeyChanges } = await import("./paths.mjs");
 		const ref = argv[++i];
-		const diff = spawnSync("git", ["diff", "--name-only", ref ?? ""], { encoding: "utf8" });
-		const untracked = spawnSync("git", ["ls-files", "--others", "--exclude-standard"], { encoding: "utf8" });
-		if (!ref || diff.status !== 0) {
-			console.error(`--changed needs a ref git knows${diff.stderr ? `: ${diff.stderr.trim()}` : ""}`);
+		const changed = ref ? changedSince(ref) : { error: "" };
+		if (!changed.files) {
+			console.error(`--changed needs a ref git knows${changed.error ? `: ${changed.error}` : ""}`);
 			process.exit(2);
 		}
-		// Imported here: test/check-exits.test.ts runs this file alone, beside a stand-in run.mjs.
-		const { journeyChanges } = await import("./paths.mjs");
-		const touched = journeyChanges([...diff.stdout.split("\n"), ...untracked.stdout.split("\n")].filter(Boolean));
+		const touched = journeyChanges(changed.files);
 		if (!touched.length) {
 			console.log(`no change since ${ref} touches a journey path (test/journey/paths.mjs): no journey to run`);
 			process.exit(0);
