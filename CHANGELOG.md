@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- The page no longer tells a person to type a terminal command: the activity strip's count of older
+  runs says `… N more in the last day`, and a Loops pane with no snapshot yet says `no snapshot yet`.
 - `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
   missing finding id, a `--reason` with no text) as every other command does: `pi-loops: <what is
   wrong>`, the command's usage, and exit 2. `pi-loops inbox` printed the line alone and exited 1, and
