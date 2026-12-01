@@ -269,6 +269,8 @@ test("rules whose project is gone are disabled instead of polling and billing fo
 	await s.poll();
 	assert.equal(s.host.stores.rules.load().find((r) => r.id === gone.id)!.enabled, false, "the rule for the missing checkout is disabled");
 	assert.match(s.host.stores.rules.listAudit(5).map((a) => `${a.state} ${a.summary ?? ""}`).join("\n"), /disabled.*no longer exists/);
+	// The line names the way out: the command that moves the rule, then the one that turns it on (#301).
+	assert.ok(s.logs.some((l) => l.includes(`no longer exists (/triggers set ${gone.id} --cwd <dir> moves one, then /triggers enable ${gone.id}; or restore the directory)`)), s.logs.join("\n"));
 	assert.ok(s.runner.calls.every((c) => c.cwd !== doomed), "and no sub-agent was started in it");
 	assert.ok(s.runner.calls.some((c) => c.cwd === alive), "the live project still gets its check");
 });

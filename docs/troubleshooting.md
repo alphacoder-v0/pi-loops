@@ -29,6 +29,13 @@ belongs to a conversation whose file pi-loops never saw (`--resume` it once, or 
 in this chat); a loop marked
 `[orphan: cwd missing]` was disabled because its checkout is gone.
 
+**Moved or renamed a project.** Loops and rules stay with the old path; `/cron all` and `/triggers`
+from another project show them by id. A loop whose directory is gone is disabled after 30 minutes
+and marked `[orphan: cwd missing]`. From a pi opened in the new directory, move each one with
+`/cron set <loop> --cwd <new>` or `/triggers set <id> --cwd <new>`, then `/cron enable <loop>` or
+`/triggers enable <id>` if it was disabled. pi saves trust per path, so the new directory may need
+to be trusted again. Findings stay in the directory where they were found.
+
 **A run failed.** `/cron runs` shows the error; `/cron trace <job> 1` shows the sub-agent's
 transcript; `pi --session <file>` resumes it. Loop runs and rule checks run in the background. They
 use the credentials pi saved, the built-in tools of the chat the loop was made in (or the job's

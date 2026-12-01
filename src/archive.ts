@@ -15,11 +15,10 @@
  */
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { sameProject } from "./paths.ts";
 import { LOOP_STATE_MAX_CHARS, capChars } from "./protocol.ts";
-import { type CommandGate, type GatePolicy, commandGateOf, defaultGatePolicy, gateCommandWhy, gateShown, pathOnlyCondition, precheckOf } from "./gate.ts";
+import { type CommandGate, type GatePolicy, commandGateOf, defaultGatePolicy, gateCommandWhy, gateShown } from "./gate.ts";
 import { previewRedacted } from "./redact.ts";
 import { computeNext, formatSchedule, isValidSchedule, stamp } from "./schedule.ts";
 import type { Clock, ClockFile, RunClose } from "./clock.ts";
@@ -28,7 +27,7 @@ import { DISABLED_BY_PERSON, fromV2, type JobStore, type LoopJob, type V2Job } f
 import { newId } from "./id.ts";
 import { plural } from "./plural.ts";
 import { piSessionFileName } from "./session-head.ts";
-import { type DynamicTriggerRule, type TriggerStore, newRuleId } from "./triggers.ts";
+import { type DynamicTriggerRule, type TriggerStore, newRuleId, pathGateAt } from "./triggers.ts";
 
 export const ARCHIVE_SCHEMA = "pi-loops.session_export.v1";
 export const ARCHIVE_EXT = ".pisession";
@@ -458,12 +457,8 @@ export function importSession(input: ImportInput): ImportSummary {
 			// against this project and this home: the archive's was resolved on the machine that wrote it.
 			if (dedup.hasRule(rule)) continue;
 			const command = checkedGate(_theirGate, `rule "${previewRedacted(gateShown(raw.condition), 60)}"`);
-			const only = pathOnlyCondition(rule.condition, { cwd: input.targetCwd, home: os.homedir() });
 			if (command) rule.gate = command;
-			else if ("gate" in only) {
-				rule.gate = only.gate;
-				rule.precheck = precheckOf(only.gate);
-			}
+			else Object.assign(rule, pathGateAt(rule.condition, input.targetCwd));
 			if (input.existingRuleIds.has(rule.id)) rule.id = newRuleId();
 			if (raw.enabled) originallyEnabledRules.push(rule.id);
 			rules.push(rule);

@@ -7,6 +7,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Added
 
+- `/cron set <loop> --cwd <dir>` and `/triggers set <id> --cwd <dir>` move a loop or a rule to
+  another directory in place, keeping its id, notes and history: the way to follow a renamed or
+  moved project, which needed remove and add before. The `cwd-missing` notices name them.
 - A loop's card on the page has **Pause** and **Resume**: the page can turn a loop off and on again,
   as `/cron disable` and `/cron enable` do. A loop paused from the page's suggestion could not be
   resumed there.
