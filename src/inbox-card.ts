@@ -19,6 +19,7 @@ import { cardText, redact, screenText } from "./redact.ts";
 import type { Row } from "./requests.ts";
 import type { RunRecord } from "./store.ts";
 import { type SessionLease, windowRuns } from "./lease.ts";
+import { formatLocal } from "./schedule.ts";
 
 export interface InboxCard {
 	/** `inb-…`: the only thing a button sends. */
@@ -282,6 +283,57 @@ export function threadedLines<T>(rows: readonly ThreadRow<T>[], line: (entry: T,
 		const lines = line(row.entry, row.listed ? ++n : undefined);
 		return row.reply ? lines.map((l) => `${REPLY_INDENT}${l}`) : lines;
 	});
+}
+
+/**
+ * The `/inbox` list's lines: each finding as its card splits it, with id prefix, project, origin and
+ * time when numbered (the numbers are positions in `entries`, which claim and dismiss resolve
+ * against), its answer line when `answerLine` gives one, and replies under their root when `thread`
+ * is given.
+ */
+export function inboxListLines(
+	entries: readonly InboxEntry[],
+	o: {
+		numbered: boolean;
+		thread?: { all: readonly InboxEntry[] };
+		here?: string;
+		loopName: (jobId: string) => string | undefined;
+		projectOf: (cwd: string) => string;
+		answerLine?: (e: InboxEntry) => string | undefined;
+	},
+): string[] {
+	const ctx = { here: o.here, loopName: o.loopName };
+	// A reply under its root (threads); a list a number resolves against without threads keeps its own order.
+	const rows = o.thread ? threads(entries, o.thread.all) : entries.map((entry) => ({ entry, reply: false, listed: true }));
+	return threadedLines(rows, (e, n) => {
+		if (n === undefined) return contextLine(e);
+		const lines = entryLines(e, n - 1);
+		const said = o.answerLine?.(e);
+		return said && lines.length ? [...lines, `       ${said}`] : lines;
+	});
+	/** A root that is not listed, heading its replies: its first line, and what became of it. */
+	function contextLine(e: InboxEntry): string[] {
+		const card = inboxCard(e, ctx);
+		return card ? cardLines(card, `  [${e.status}] `, `  (${screenText(o.projectOf(e.cwd))}, ${screenText(cardOrigin(card))})`).slice(0, 1) : [];
+	}
+	function entryLines(e: InboxEntry, i: number): string[] {
+		const card = inboxCard(e, ctx);
+		if (!card) return [];
+		// Stored as an instant (ISO, UTC) and shown in this machine's timezone, like every other
+		// time pi-loops puts on a screen. It used to be the stored string with the `Z` sliced
+		// off — a UTC time wearing the shape of a local one, eight hours from the `next` on the
+		// `/cron` line above it, with nothing on either to say which was which.
+		const when = formatLocal(Date.parse(e.created_at));
+		// The project comes first of the three: with loops running in several checkouts it is what
+		// decides whether a finding is this morning's problem, and claiming runs it in that cwd.
+		// The inbox screens every field it reads from the file (`Inbox.list`); a loop's label comes
+		// from jobs.json and is screened here. None of them may repaint the terminal this prints in.
+		const why = e.dismiss_reason ? ` — dismissed: ${e.dismiss_reason}` : "";
+		const where = `${screenText(o.projectOf(e.cwd))}, ${screenText(cardOrigin(card))}`;
+		if (!o.numbered) return cardLines(card, `  [${e.status}] `, `${why}  (${where})`);
+		const lines = cardLines(card, `  ${i + 1}. [${e.id.slice(0, 12)}] `, `  (${where}, ${when})`);
+		return card.question && e.status === "new" ? [...lines, questionActions(i + 1)] : lines;
+	}
 }
 
 /**

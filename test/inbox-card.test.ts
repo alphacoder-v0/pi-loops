@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -308,6 +308,39 @@ test("[6.4] /inbox claim on a question of this window's own conversation says it
 test("[6.1] /inbox ends a new question with the two commands that answer it, by its number", () => {
 	assert.equal(questionActions(1), "       /inbox claim 1 runs it once · /inbox dismiss 1 [reason] says no");
 	assert.equal(questionActions(12), "       /inbox claim 12 runs it once · /inbox dismiss 12 [reason] says no");
+});
+
+test("/inbox list lines keep numbering, dismissal, answers and thread context", () => {
+	const localTime = new Date(2026, 10, 4, 9, 12).toISOString();
+	const listOptions = { numbered: true, here: "session-a", loopName: ctx.loopName, projectOf: () => "acme-api" };
+	const asked = entry({ id: `inb-${"1".repeat(32)}`, created_at: localTime, kind: "checkpoint", ask: QUESTION });
+	const news = entry({ id: `inb-${"2".repeat(32)}`, created_at: localTime, verified: true });
+	assert.deepEqual(inboxListLines([asked, news], listOptions), [
+		"  1. [inb-11111111] ⚑ nightly asks to run a command  (acme-api, issue-triage, 2026-11-04 09:12)",
+		"       command: git push --force origin fix/login",
+		"       why it asks: git push --force on main/master",
+		"       waiting on: issue-triage went on without it",
+		"       if you don't: it stays undone",
+		"       /inbox claim 1 runs it once · /inbox dismiss 1 [reason] says no",
+		"  2. [inb-22222222] ✓ CI green on main again. Run 412 took 3m.  (acme-api, issue-triage, 2026-11-04 09:12)",
+	]);
+
+	const dismissed = entry({ status: "dismissed", dismiss_reason: "duplicate" });
+	assert.deepEqual(inboxListLines([dismissed], { ...listOptions, numbered: false }), [
+		"  [dismissed] CI green on main again. Run 412 took 3m. — dismissed: duplicate  (acme-api, issue-triage)",
+	]);
+
+	assert.deepEqual(inboxListLines([news], { ...listOptions, answerLine: (e) => e.id === news.id ? "Done · Closed #412." : undefined }), [
+		"  1. [inb-22222222] ✓ CI green on main again. Run 412 took 3m.  (acme-api, issue-triage, 2026-11-04 09:12)",
+		"       Done · Closed #412.",
+	]);
+
+	const root = entry({ id: `inb-${"9".repeat(32)}`, status: "claimed", text: "Root finding. More context." });
+	const reply = entry({ id: `inb-${"3".repeat(32)}`, created_at: localTime, re: root.id, text: "Reply text." });
+	assert.deepEqual(inboxListLines([reply], { ...listOptions, thread: { all: [root, reply] } }), [
+		"  [claimed] Root finding. More context.  (acme-api, issue-triage)",
+		"      1. [inb-33333333] Reply text.  (acme-api, issue-triage, 2026-11-04 09:12)",
+	]);
 });
 
 test("[thread] a reply is listed under its root, numbered in that order; a root only in the inbox heads its replies unnumbered; a reply whose root is gone stands alone", () => {

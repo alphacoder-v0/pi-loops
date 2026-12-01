@@ -32,7 +32,7 @@ import { type InboxEntry, belongsToProject, inProject, resolveInboxRef } from ".
 import { McpPool } from "./mcp-pool.ts";
 import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver } from "./mcp.ts";
 import { capRedacted, previewRedacted, redact, screenText } from "./redact.ts";
-import { type AnswerReads, CANCELLED_LINE, answerLineFrom, findingTranscript, answerWho, backgroundOff, cancelRefusal, cardLines, cardOrigin, clearLeftTail, dismissOutcome, dismissTail, inboxCard, noQuestionLine, questionActions, threadOrder, threadedLines, threads, yesTerminalLine } from "./inbox-card.ts";
+import { type AnswerReads, CANCELLED_LINE, answerLineFrom, findingTranscript, answerWho, backgroundOff, cancelRefusal, clearLeftTail, dismissOutcome, dismissTail, inboxListLines, noQuestionLine, threadOrder, yesTerminalLine } from "./inbox-card.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
 import { type StepRefusal, answerOpen } from "./ask.ts";
 import { shouldEmitSnapshot, snapshotFingerprint } from "./snapshot.ts";
@@ -1677,45 +1677,17 @@ export default function piLoops(pi: ExtensionAPI) {
 	/** The project a finding came from, as `/cron` shows a job's: the directory name is enough to tell them apart. */
 	const projectOf = (cwd: string) => (cwd ? path.basename(cwd) || homeRel(cwd) : "—");
 
-	/**
-	 * List lines: the finding as src/inbox-card.ts splits it (a decision's clauses under it), id
-	 * prefix, project, source, when it arrived. The numbers are positions in `entries`, which is what
-	 * `claim` and `dismiss` resolve a number against.
-	 */
+	/** The `/inbox` list, from this window's stores (src/inbox-card.ts inboxListLines decides the lines). */
 	function inboxLines(entries: InboxEntry[], numbered: boolean, answered = false, thread?: { all: InboxEntry[] }): string[] {
 		const names = new Map(stores.jobs.load().map((j) => [j.id, j.name]));
-		const ctx = { here: session.sessionId, loopName: (id: string) => names.get(id) };
-		// A reply under its root (src/inbox-card.ts threads); a list a number resolves against without threads keeps its own order.
-		const rows = thread ? threads(entries, thread.all) : entries.map((entry) => ({ entry, reply: false, listed: true }));
-		return threadedLines(rows, (e, n) => {
-			if (n === undefined) return contextLine(e);
-			const lines = entryLines(e, n - 1);
-			const said = answered ? answerLineFrom(e, answerReads) : undefined;
-			return said && lines.length ? [...lines, `       ${said}`] : lines;
+		return inboxListLines(entries, {
+			numbered,
+			...(thread ? { thread } : {}),
+			here: session.sessionId,
+			loopName: (id) => names.get(id),
+			projectOf,
+			...(answered ? { answerLine: (e) => answerLineFrom(e, answerReads) } : {}),
 		});
-		/** A root that is not listed, heading its replies: its first line, and what became of it. */
-		function contextLine(e: InboxEntry): string[] {
-			const card = inboxCard(e, ctx);
-			return card ? cardLines(card, `  [${e.status}] `, `  (${screenText(projectOf(e.cwd))}, ${screenText(cardOrigin(card))})`).slice(0, 1) : [];
-		}
-		function entryLines(e: InboxEntry, i: number): string[] {
-			const card = inboxCard(e, ctx);
-			if (!card) return [];
-			// Stored as an instant (ISO, UTC) and shown in this machine's timezone, like every other
-			// time pi-loops puts on a screen. It used to be the stored string with the `Z` sliced
-			// off — a UTC time wearing the shape of a local one, eight hours from the `next` on the
-			// `/cron` line above it, with nothing on either to say which was which.
-			const when = formatLocal(Date.parse(e.created_at));
-			// The project comes first of the three: with loops running in several checkouts it is what
-			// decides whether a finding is this morning's problem, and claiming runs it in that cwd.
-			// The inbox screens every field it reads from the file (`Inbox.list`); a loop's label comes
-			// from jobs.json and is screened here. None of them may repaint the terminal this prints in.
-			const why = e.dismiss_reason ? ` — dismissed: ${e.dismiss_reason}` : "";
-			const where = `${screenText(projectOf(e.cwd))}, ${screenText(cardOrigin(card))}`;
-			if (!numbered) return cardLines(card, `  [${e.status}] `, `${why}  (${where})`);
-			const lines = cardLines(card, `  ${i + 1}. [${e.id.slice(0, 12)}] `, `  (${where}, ${when})`);
-			return card.question && e.status === "new" ? [...lines, questionActions(i + 1)] : lines;
-		}
 	}
 
 	/** The stores a finding's answer line reads (src/inbox-card.ts answerLineFrom). */
