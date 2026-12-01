@@ -111,6 +111,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .icmd{font-family:var(--font-mono);font-size:var(--fs-xs);white-space:pre-wrap;overflow-wrap:anywhere}
 .icard .dim{color:var(--dim)}
 .icard .im{color:var(--dim);font-size:var(--fs-xs)}
+.icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-xs)}
 .icard .acts>.im{flex-basis:100%}
 .icard .acts,.icard .why{display:flex;flex-wrap:wrap;gap:6px}
 .icard .why[hidden]{display:none}

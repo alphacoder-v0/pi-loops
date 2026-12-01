@@ -11,6 +11,8 @@ const FIRST_PROMPT = "triage the issues";
 const FIRST_ANSWER = "issue #14 has a reproduction and a brief";
 const YES_LINE = "Running in the background, in the run that reported it.";
 const CANCELLED = "Cancelled. The question is open again";
+/** What the card says in the five seconds before a yes is sent, while Undo can take it back. */
+const HELD_LINE = "Your yes goes in a moment.";
 
 export const id = "J3", title = "Act on a decision from the page: a yes runs in the background, in the run that reported it", expect = "head", active = true, milestone = "M5a", page = "new", tui = false, needs = ["agent-browser"];
 export function seed(dirs) {
@@ -91,11 +93,13 @@ export async function run(ctx) {
 		return { ok: open === false, last: open };
 	}, 10000);
 
-	// A yes while the loop is off waits to run, and Cancel takes it back: the same card, open again.
+	// A yes while the loop is off waits to run, and Take back my yes takes it back: the same card, open again.
+	// The yes is sent five seconds after the click; the wait below covers them.
 	watchLines();
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
-	await ctx.waitFor("the card says the yes runs in the background, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED) }), 15000);
-	const queued = await ctx.waitFor("the queued yes says it waits, with Cancel", () => {
+	const said = await ctx.waitFor("the card says the yes runs in the background, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED), value: linesOf(CLAIMED) }), 15000);
+	if (said.indexOf(HELD_LINE) === -1 || said.indexOf(HELD_LINE) > said.indexOf(YES_LINE)) throw new Error(`the card did not say the yes waits before it was sent: ${JSON.stringify(said)}`);
+	const queued = await ctx.waitFor("the queued yes says it waits, with Take back my yes", () => {
 		const now = card(CLAIMED);
 		return { ok: !!now && now.line.startsWith("Waiting to run") && now.acts.includes("withdraw"), last: now, value: now };
 	}, 15000);

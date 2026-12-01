@@ -386,12 +386,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
       **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
-      the first run, below). A card names its loop
-      only when the list holds more than one loop's findings. **Open the run** is there only when the finding has a run this page can read
+      the first run, below). A card's line of where it came from (its loop or rule) is there only
+      when the list holds more than one loop's findings; who acts on a yes is said whatever the list
+      holds (below). **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
       Every card carries its finding's whole id; no button names a position. `test/web-page.test.ts`:
-      *the inbox shows decisions before news, each row only with a value, and the loop only when
-      there is more than one*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
+      *the inbox shows decisions before news, each row only with a value, and where a card came from
+      only when there is more than one loop*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
       fifty at most, a torn line left out, and starts no pi*; `test/web-page.test.ts`: *the list reads
       the inbox as one block, what needs you, then news and what was handled, then the conversations,
       and the starters last*.
@@ -409,7 +410,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *a long news text shows three lines until clicked, or opened with
       Enter or Space, and stays open across a redraw; short text, a decision and a question are never
       cut*.
-- [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2):
+- [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2),
+      sent five seconds after the click, with **Undo** until then (see Confirmations):
       the run that reported the finding picks it up in the background, and the card says "Running in
       the background, in the run that reported it." (or that the run's transcript is gone, so the
       loop starts from the finding's text). A yes on a finding with no lane says why nothing runs:
@@ -420,6 +422,18 @@ weaker, and worth converting whenever one of them breaks.
       background, in the run that reported it; a second yes from any surface is refused with the
       state it found*; *a yes on a finding with no lane is not run: its answer says why and a news
       finding says so, in the same rewrite, and no row is queued*.
+- [x] Under the buttons, a loop's card says who acts on a yes: "issue-triage does it in the
+      background." on a decision, and "issue-triage looks into it in the background. About $0.04 a
+      run." on news, where the cost is the median of what the loop's last ten runs that cost
+      something cost ("<$0.01" under a cent), and is left out when the run log has no such run. A
+      question, a card from no loop, a card from a removed loop (a yes on it runs nothing) and a
+      handled card do not say it. `test/web-page.test.ts`: *[who] under its buttons a loop's decision
+      says the loop does it in the background, and news that the loop looks into it, with what a run
+      of it costs; a question, a card with no loop or a removed one, and a handled card say neither*.
+      `test/page-server.test.ts`: *GET /inbox gives a loop's card what a run of it typically costs:
+      the median of its last ten runs that cost something; none for a loop with no such run, a
+      removed loop or a rule*. `test/inbox-card.test.ts`: *a loop's typical run cost is the median of its last ten
+      runs that cost something, the checker's share in it*.
 - [x] The Loops pane lists loops and rules and nothing else; the list's cards say what is in the
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
@@ -439,7 +453,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.
 - [x] **No…** and **Dismiss…** take a reason chip (`Not a bug`, `Already fixed`, `Duplicate`, `Too
-      noisy`, `Not now`), a typed reason of at most 500 characters, or none; the card then says
+      noisy`, `Not now`), a typed reason of at most 500 characters, or none; it is sent five seconds
+      later, with **Undo** until then (see Confirmations), and the card then says
       whether the loop's next run hears it. `test/web-page.test.ts`: *No then Not a bug posts that
       reason and says it goes to the loop's next run*; *a typed reason is sent as typed, and the
       field holds at most 500 characters*. `test/page-server.test.ts`: *a dismiss from the page
@@ -535,11 +550,12 @@ weaker, and worth converting whenever one of them breaks.
       *under a closed Handled, a thread whose reply is still new stays in sight, and a settled thread
       folds*; *the Handled toggle keeps the focus when it is pressed and when the list is drawn
       again*.
-- [x] **Cancel** on a yes that waits to run takes it back, and the same card is open again with
-      its Yes and No; one that started or ended is refused with why ("It has already started: stop
-      it instead.", "It has already ended."). A running answer is stopped with Stop, as any run is.
-      `test/web-page.test.ts`: *Cancel on a yes that waits posts the finding's id; the same card is
-      open again with its buttons; one too late says why*. `test/page-server.test.ts`: *a cancel from the
+- [x] **Take back my yes** on a yes that waits to run takes it back, and the same card is open
+      again with its Yes and No; one that started or ended is refused with why ("It has already
+      started: stop it instead.", "It has already ended."). A running answer is stopped with Stop, as
+      any run is. **Cancel** is only the reason box's, which closes the box and sends nothing.
+      `test/web-page.test.ts`: *Take back my yes on a yes that waits posts the finding's id; the
+      same card is open again with its buttons; one too late says why*. `test/page-server.test.ts`: *a cancel from the
       page opens the question again; one that started or ended is refused in design 6.2's words*.
 - [x] **No…** on a question says that the run is told and the command is refused for 14 days ("You
       said no. <loop> is told on its next run, and the same command is refused for 14 days."), and a
@@ -831,6 +847,28 @@ weaker, and worth converting whenever one of them breaks.
       the browser waits up to fifteen minutes for a `/…` prompt, sixty seconds for anything else.
 - [x] Clicking away from any dialog closes it. `test/web-page.test.ts`: *clicking outside a dialog
       closes it*.
+- [x] A yes (**Yes, do it**, **Look into it**, **Yes, run it once**) and a dismiss (a reason chip,
+      **Send**, **Dismiss without a reason**) on an inbox card are sent five seconds after the click.
+      Until then the card's buttons are one **Undo**, and its line says "Your yes goes in a moment."
+      or "Dismissed in a moment.". Undo takes the focus when the button pressed had it, keeps it
+      across the list's redraw, and gives it back to that button; Enter held down on the yes does not
+      undo it. Undo sends nothing and gives the card back as it was, the reason box with what was
+      typed. After the five seconds the page posts the finding's id (a yes with the conversation the
+      page showed at the click, a dismiss with its reason), and the card says what the server
+      answered; a post that fails says "Not sent: … Try again." on the card, with its buttons, for a
+      minute. Once the post is out, Undo is off and takes nothing back. The wait is the page's own:
+      a page closed inside it, or left for another conversation (a row of the list or **+ New**
+      loads another page), sent nothing, and the finding stays new. A card that waits is drawn
+      waiting across the list's redraw, and Undo is off while pi-loops does not answer, as every
+      button that posts is. `test/web-page.test.ts`: *[undo] a yes waits five seconds on its card
+      with only Undo, then posts what a yes posts; Undo inside them posts nothing and gives the
+      buttons back*; *[undo] a reason chip, a typed reason and a dismiss without a reason wait the
+      same five seconds; Undo opens the reason box again with what was typed*; *[undo] a card that
+      waits to send is drawn waiting across the list's redraw, and its Undo is off while pi-loops does
+      not answer*; *[undo] the focus stays on Undo across the list's redraw and goes back to the
+      button pressed; Enter held down on Yes does not undo it*; *[undo] once the five seconds are up
+      and the post is out, Undo is off across a redraw and takes nothing back*; *a finding another
+      page already handled says so; a failed post keeps the buttons*.
 
 ## Session
 

@@ -33,7 +33,7 @@ import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
 import { Inbox, type InboxEntry, inProject, isListed } from "./inbox.ts";
-import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, typicalRunCosts, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
@@ -1884,7 +1884,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			const named = findingTranscript(e, runs);
 			return named && readableRun(named);
 		};
-		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined), transcript };
+		const costs = typicalRunCosts(runs);
+		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined), transcript, runCost: (id: string) => costs.get(id) };
 		const cards = cardsOf(scoped(fresh), ctx);
 		const shown: PageCard[] = cards.slice(0, INBOX_CARDS_MAX);
 		// The answers of the project: each open one, and each that ended within the activity strip's day.

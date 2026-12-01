@@ -2952,16 +2952,28 @@ async function refreshList() {
  * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
  * Every button sends the finding's whole id and nothing that becomes a prompt: Yes and Look into it
  * are a person's yes, which runs in the background in the run that reported the finding; No and
- * Dismiss take a reason that goes to the loop's next run; Cancel takes back a yes that waits. All
- * text goes in with textContent.
+ * Dismiss take a reason that goes to the loop's next run; Take back my yes takes back a yes that
+ * waits. All text goes in with textContent.
  */
 let inboxAnswer;
 /**
  * Cards acted on here, with the line the server answered: kept on screen until the next answers leave
- * them out. A cancel's (`open`) is on a card that is new again, which keeps its buttons; its line goes
- * after a minute.
+ * them out. An `open` one is on a card that is still new and keeps its buttons (a yes taken back, or
+ * a yes or dismiss that could not be sent); its line goes after a minute.
  */
 const inboxDone = new Map();
+/** How long a yes or a dismiss clicked here waits before it is sent, with Undo on its card. */
+const UNDO_MS = 5000;
+/**
+ * The yeses and dismisses clicked here and not sent yet, by finding id: `act`, `reason`, `from` (the
+ * conversation shown at the click), `pressed` (the `data-act` and `data-reason` of the button
+ * clicked), the timer that sends it, `sending` once it has gone out, and `parts`, the controls of its
+ * card as last drawn. Kept here and not in the DOM, so the list's redraw draws the card as waiting;
+ * kept nowhere else, so a page closed or left for another conversation in the wait sent nothing.
+ */
+const pendingActs = new Map();
+/** The controls of each card that can be answered, as last drawn, by finding id: Undo gives the focus back to the button pressed. */
+const answerParts = new Map();
 let newsOpen = false;
 const NEWS_SHOWN = 5;
 /** Whether Handled shows its settled cards: closed on each load, kept across redraws. */
@@ -3102,17 +3114,35 @@ function inboxCardEl(c, done, reopened) {
     if (dl.children.length) card.append(dl);
   } else if (c.body) card.append(bodyEl(c));
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
-  const stat = textEl("div", "cstat", done || c.line || "");
+  const answerable = (!done || reopened) && c.status === "new";
+  const held = answerable ? pendingActs.get(c.id) : undefined;
+  const stat = textEl("div", "cstat", held ? (held.act === "claim" ? "Your yes goes in a moment." : "Dismissed in a moment.") : done || c.line || "");
   stat.setAttribute("role", "status");
   const parts = { stat, buttons: [], why: undefined, field: undefined };
-  // A cancel made here says so on the card, which is new again and is answered as any new one.
-  if ((!done || reopened) && c.status === "new") {
+  if (held) {
+    // Clicked here and not sent yet: Undo is the one thing to do, until it goes out.
+    const acts = document.createElement("div");
+    acts.className = "acts";
+    const undo = inboxButton("Undo", "undo");
+    if (held.sending) undo.disabled = true;
+    // Enter held down on Yes repeats on Undo, which has the focus: a repeat is not a second press.
+    undo.addEventListener("keydown", (e) => { if (e && e.repeat) e.preventDefault(); });
+    acts.append(undo);
+    card.append(acts);
+    parts.buttons = [undo];
+    held.parts = parts;
+    // Undo is drawn where the yes was: the second click of a double-click on Yes is not an Undo.
+    card.addEventListener("click", (e) => { if (!(e && e.detail > 1)) onCardClick(c, e && e.target, parts); });
+  } else if (answerable) {
+    // A cancel made here says so on the card, which is new again and is answered as any new one.
     const acts = document.createElement("div");
     acts.className = "acts";
     acts.append(inboxButton(q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it", "claim", decision));
     acts.append(inboxButton(decision ? "No…" : "Dismiss…", "no"));
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
     card.append(acts);
+    // Only a loop that is still there: a yes on a removed loop's card runs nothing.
+    if (c.loop && c.loop.name && !q) card.append(textEl("p", "whoacts", whoActs(c, decision)));
     const why = document.createElement("div");
     why.className = "why";
     why.hidden = true;
@@ -3138,13 +3168,14 @@ function inboxCardEl(c, done, reopened) {
     parts.field = field;
     // Every control of the card, the field too: nothing is sent twice while a post is out.
     parts.buttons = [...acts.children, ...why.children];
+    answerParts.set(c.id, parts);
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
     // A yes that waits to run can be taken back, while the card says the server's line and not what
     // an action here answered; one that started is stopped with Stop.
     const acts = document.createElement("div");
     acts.className = "acts";
-    acts.append(inboxButton("Cancel", "withdraw"));
+    acts.append(inboxButton("Take back my yes", "withdraw"));
     card.append(acts);
     parts.buttons = [...acts.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
@@ -3152,6 +3183,19 @@ function inboxCardEl(c, done, reopened) {
   card.append(stat);
   return card;
 }
+
+/**
+ * Who acts on a yes, under a loop's card: its loop, in the background; on news, what a run of it
+ * typically costs when the server knows (GET /inbox's `loop.runCost`).
+ */
+function whoActs(c, decision) {
+  const name = originLabel(c);
+  if (decision) return name + " does it in the background.";
+  const cost = c.loop.runCost;
+  return name + " looks into it in the background." + (typeof cost === "number" && cost > 0 ? " About " + usd(cost) + " a run." : "");
+}
+/** A cost as a card says it: "$0.04", and "<$0.01" under a cent. */
+const usd = (n) => (n < 0.01 ? "<$0.01" : "$" + n.toFixed(2));
 
 /** A news card's text: past CLAMP_CHARS it shows three lines until clicked, or Enter or Space on it. */
 function bodyEl(c) {
@@ -3194,14 +3238,42 @@ function onCardClick(c, b, parts) {
     formOf(c.id).open = false;
     return;
   }
-  if (act === "claim") return void inboxAct(c, parts, "claim").catch(() => {});
+  if (act === "claim") return holdAct(c, b, "claim");
   if (act === "withdraw") return void inboxAct(c, parts, "withdraw").catch(() => {});
-  if (act === "reason") return void inboxAct(c, parts, "dismiss", b.dataset.reason).catch(() => {});
-  if (act === "bare") return void inboxAct(c, parts, "dismiss").catch(() => {});
+  if (act === "reason") return holdAct(c, b, "dismiss", b.dataset.reason);
+  if (act === "bare") return holdAct(c, b, "dismiss");
   if (act === "typed") {
     const text = str(parts.field.value).trim();
-    if (text) return void inboxAct(c, parts, "dismiss", text).catch(() => {});
+    if (text) return holdAct(c, b, "dismiss", text);
   }
+  if (act === "undo") return undoAct(c.id);
+}
+
+/** A yes or a dismiss waits UNDO_MS on its card, then is sent as it was clicked (inboxAct). `b` is the button pressed. */
+function holdAct(c, b, act, reason) {
+  const focused = document.activeElement === b;
+  const held = { act, reason, from: SESSION, pressed: { act: b.dataset.act, reason: b.dataset.reason }, sending: false, parts: undefined, timer: undefined };
+  held.timer = setTimeout(() => {
+    held.sending = true;
+    inboxAct(c, held.parts || { buttons: [] }, act, reason, held.from).catch(() => {});
+  }, UNDO_MS);
+  pendingActs.set(c.id, held);
+  drawInbox();
+  // The button pressed is gone with the redraw: a focus that was on it goes to Undo, which has five seconds.
+  if (focused && held.parts) held.parts.buttons[0].focus();
+}
+
+/** Undo: nothing was sent, and the card is drawn as it was, its reason box with what was typed; a focus on Undo goes back to the button pressed. */
+function undoAct(id) {
+  const held = pendingActs.get(id);
+  if (!held || held.sending) return;
+  const focused = !!held.parts && document.activeElement === held.parts.buttons[0];
+  clearTimeout(held.timer);
+  pendingActs.delete(id);
+  drawInbox();
+  const parts = answerParts.get(id);
+  const back = focused && parts && parts.buttons.find((b) => b.dataset.act === held.pressed.act && b.dataset.reason === held.pressed.reason);
+  if (back) back.focus();
 }
 
 /** The inbox, above the conversations: what needs you, then news, then what was handled. */
@@ -3212,6 +3284,9 @@ function drawInbox() {
   keepForms();
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
+  // So does a card's Undo, for the five seconds it waits.
+  const undoFocused = [...pendingActs.keys()].find((id) => { const h = pendingActs.get(id); return !!h.parts && document.activeElement === h.parts.buttons[0]; });
+  answerParts.clear();
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   if (!a) return;
@@ -3322,6 +3397,8 @@ function drawInbox() {
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   restoreForms();
+  const held = undoFocused === undefined ? undefined : pendingActs.get(undoFocused);
+  if (held && held.parts) held.parts.buttons[0].focus();
   drawInboxDot();
 }
 
@@ -3355,13 +3432,15 @@ async function showRun(id) {
   $("detail").showModal();
 }
 
-async function inboxAct(c, parts, act, reason) {
+/** Posts a card's act; `from` is the conversation the page showed when it was clicked. */
+async function inboxAct(c, parts, act, reason, from = SESSION) {
   const id = c.id;
   for (const b of parts.buttons) b.disabled = true;
-  const r = act === "claim" ? await inboxPost("/inbox/claim", { id, from: SESSION }) : act === "withdraw" ? await inboxPost("/inbox/cancel", { id }) : await inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
+  const r = act === "claim" ? await inboxPost("/inbox/claim", { id, from }) : act === "withdraw" ? await inboxPost("/inbox/cancel", { id }) : await inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
   // A cancel that came too late says why in the server's words: it started, or it ended.
   const late = act === "withdraw" && r.status === 409 && r.body && typeof r.body.error === "string" ? plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + "." : undefined;
   const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
+  const held = pendingActs.delete(id);
   if (settled !== undefined) {
     inboxDone.set(id, { line: settled, at: Date.now(), card: c, claim: act === "claim" && r.status === 200, open: act === "withdraw" && r.status === 200 });
     openForms.delete(id);
@@ -3372,8 +3451,15 @@ async function inboxAct(c, parts, act, reason) {
     refresh().catch(() => {});
     return;
   }
+  const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
+  if (held) {
+    // Its card shows Undo: drawn again with its buttons, and the line, as a yes taken back is.
+    inboxDone.set(id, { line: notSent, at: Date.now(), card: c, claim: false, open: true });
+    drawInbox();
+    return;
+  }
   for (const b of parts.buttons) b.disabled = false;
-  parts.stat.textContent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
+  parts.stat.textContent = notSent;
 }
 
 /* ---------------- the away card: what happened in this project while nobody looked (GET /inbox's away, docs/loops.md) ---------------- */
