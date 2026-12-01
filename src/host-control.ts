@@ -13,7 +13,7 @@ import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { backoffFor } from "./backoff.ts";
 import type { RunnerResult } from "./runner.ts";
 import { logText } from "./log.ts";
-import { hostEnvOff } from "./config.ts";
+import { hostEnv } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
 import { DEFAULT_TICK_MS } from "./ticker.ts";
@@ -870,7 +870,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		automation: opts.automation,
 		auto: opts.auto,
 		stopped: opts.stopped,
-		envOff: hostEnvOff(),
+		envOff: hostEnv() === "off",
 		now: Date.now(),
 		spawns,
 		host: rec ? { version: rec.version, piVersion: rec.piVersion, followsMine: rec.follows !== undefined && rec.follows === realpathish(opts.packageDir) } : undefined,
