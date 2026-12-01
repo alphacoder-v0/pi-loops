@@ -307,3 +307,33 @@ export function evaluationApplies(current: GoalState | undefined, pursued: GoalS
 	if (aborted) return false;
 	return !!current && current.status === "pursuing" && current.condition === pursued.condition;
 }
+
+/**
+ * What `/goal <text>` does. Each arm is guarded by arity: anything longer than the bare word is a
+ * condition, so `/goal clear all the type errors` sets that goal and does not wipe the live one.
+ * `change` is a write of the goal: the window stops an evaluation in flight and forgets a turn it
+ * skipped (it was decided about the goal as it was), drops queued continuations when `drop` says so,
+ * persists `next` and says `line`.
+ */
+export type GoalCommand =
+	| { readonly do: "help" }
+	| { readonly do: "show" }
+	| { readonly do: "refuse"; readonly line: string }
+	| { readonly do: "change"; readonly next: GoalState; readonly drop: boolean; readonly line: string };
+
+export function goalCommand(goal: GoalState | undefined, args: string, now = new Date()): GoalCommand {
+	const text = args.trim();
+	const sub = /^(pause|resume|clear|help|start)$/.test(text) ? text : "";
+	if (sub === "help") return { do: "help" };
+	if (!text) return { do: "show" };
+	if (sub === "start") return { do: "refuse", line: "usage: /goal start <prompt> — set a goal with /goal <condition>, then send the prompt to begin" };
+	if (sub === "pause" || sub === "resume" || sub === "clear") {
+		if (!goal) return { do: "refuse", line: "no active goal; set one with /goal <condition>" };
+		if (sub === "clear") return { do: "change", next: clearGoal(goal, now), drop: true, line: "goal cleared" };
+		if (sub === "resume" && goal.status === "achieved") return { do: "refuse", line: "this goal was achieved; set a new one with /goal <condition>" };
+		// Resuming with the allowance spent starts it again (resumeGoal).
+		return sub === "pause" ? { do: "change", next: pauseGoal(goal, now), drop: false, line: "goal paused" } : { do: "change", next: resumeGoal(goal, now), drop: false, line: "goal resumed" };
+	}
+	// The old goal's evaluation is about a condition the person just replaced.
+	return { do: "change", next: newGoal(text, now), drop: true, line: `goal set: ${previewRedacted(text, 160)} — send a prompt to begin; evaluated after every turn, up to ${MAX_CONTINUATIONS} continuations` };
+}

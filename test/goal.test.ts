@@ -349,9 +349,8 @@ test("the extension wires the goal decisions in: the settle judges skipped turns
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /judgeCaughtUp\(\(\) => evaluateGoal\(ctx\), skipped, \(\) => ctx\.isIdle\(\)\)/, "agent_settled judges through judgeCaughtUp");
 	assert.match(source, /if \(goalEvaluating\) \{\s*goalSkippedTurn = true;/, "a settle that finds the evaluator busy is remembered");
-	assert.equal(source.match(/goalAbort\?\.abort\(\);[^\n]*\n\s*goalSkippedTurn = false;/g)?.length, 3, "/goal pause|resume|clear, /goal <condition> and Esc each forget a skipped turn");
+	assert.equal(source.match(/goalAbort\?\.abort\(\);[^\n]*\n\s*goalSkippedTurn = false;/g)?.length, 2, "a write of the goal by /goal (goalCommand's change) and Esc each forget a skipped turn");
 	assert.match(source, /if \(!evaluationApplies\(goal, pursued, ctrl\.signal\.aborted\)\) return false;/, "an aborted evaluation is discarded");
-	assert.match(source, /: resumeGoal\(goal\);/, "/goal resume goes through resumeGoal");
 });
 
 test("[goal-resume] [goal-pause-from-waiting] [goal-clear-from-waiting] a waiting goal: a person's input resumes it, /goal pause and /goal clear end it, and input leaves a paused or budget-limited goal alone", () => {
@@ -469,6 +468,25 @@ test("the extension wires the waiting goal in: a person's input resumes it, the 
 	assert.equal(goalWaitingLine("waiting on you: the deploy key"), "[goal] waiting on you: the deploy key. Answer here and the goal goes on.");
 	assert.match(source, /`goal: \$\{next\.status\}`/, "the status line reads goal: waiting");
 	assert.match(source, /heldOutcome\(pursued, outcome, branchMovedSince\(/, "a wait the session moved on from is held");
-	assert.match(source, /persistGoal\(ctx, clearGoal\(goal\)\);/, "/goal clear");
-	assert.match(source, /sub === "pause" \? pauseGoal\(goal\) : resumeGoal\(goal\);/, "/goal pause");
+	assert.match(source, /const command = goalCommand\(goal, args\);[\s\S]*?if \(command\.drop\) dropQueuedContinuations\(\);\s*persistGoal\(ctx, command\.next\);/, "/goal applies what goalCommand decides");
+});
+
+test("[goal-command] /goal decides by arity: a bare word is a subcommand, anything longer a condition; pause, resume and clear change the goal through goal.ts, and clear and a new goal drop queued continuations", async () => {
+	const { goalCommand } = await import("../src/goal.ts");
+	const now = new Date("2026-06-01T12:00:00Z");
+	const live = newGoal("the tests pass", now);
+	assert.deepEqual(goalCommand(live, " help "), { do: "help" });
+	assert.deepEqual(goalCommand(live, ""), { do: "show" });
+	assert.deepEqual(goalCommand(undefined, "pause"), { do: "refuse", line: "no active goal; set one with /goal <condition>" });
+	assert.equal((goalCommand(live, "start") as any).line.startsWith("usage: /goal start <prompt>"), true);
+	const cleared = goalCommand(live, "clear", now) as any;
+	assert.deepEqual([cleared.do, cleared.next.status, cleared.drop, cleared.line], ["change", clearGoal(live, now).status, true, "goal cleared"]);
+	const paused = goalCommand(live, "pause", now) as any;
+	assert.deepEqual([paused.next, paused.drop, paused.line], [pauseGoal(live, now), false, "goal paused"]);
+	const resumed = goalCommand(paused.next, "resume", now) as any;
+	assert.deepEqual([resumed.next, resumed.line], [resumeGoal(paused.next, now), "goal resumed"]);
+	assert.equal((goalCommand({ ...live, status: "achieved" }, "resume", now) as any).line, "this goal was achieved; set a new one with /goal <condition>");
+	const longer = goalCommand(live, "clear all the type errors", now) as any;
+	assert.deepEqual([longer.do, longer.next.condition, longer.drop], ["change", "clear all the type errors", true], "a longer text is a new goal, not a clear");
+	assert.match(longer.line, /^goal set: clear all the type errors — send a prompt to begin; evaluated after every turn, up to \d+ continuations$/);
 });
