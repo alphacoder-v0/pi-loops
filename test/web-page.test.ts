@@ -4435,6 +4435,26 @@ test("the activity strip is one line until opened, then lists every run and rule
 	}
 });
 
+test("the page names no terminal command: the strip's count of older runs, and a pane with no snapshot yet", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	answer.more = 3;
+	const { slot, texts, done } = await activityPage(answer);
+	try {
+		slot().children[0]._on.click();
+		const rows = slot().children[1].children.map((li: any) => texts(li).join("|"));
+		assert.equal(rows.at(-1), "… 3 more in the last day", "a person on the page has no terminal to type /cron in");
+	} finally {
+		done();
+	}
+	const g = globalThis as any;
+	const dom = await startPage({ ...STATE, runtime: undefined }, { "/conversations": listAnswer(ROWS) });
+	try {
+		assert.equal(g.document.getElementById("runtime").textContent, "no snapshot yet");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("[run-warning-visible] a strip row says the run fell back from its pinned model", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
 	answer.items[1] = { ...answer.items[1], warning: "pinned model a/b is unavailable (no auth configured); using fake/fake-model <b>x</b>" };
