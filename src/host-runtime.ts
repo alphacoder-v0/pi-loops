@@ -15,7 +15,7 @@ import { redact } from "./redact.ts";
 import { keepNotice, parseRingNote, type Notice } from "./host-control-channel.ts";
 import type { SubagentRequest, SubagentRunner } from "./runner.ts";
 import { type LeaseHolder, LeaseStore, liveHolderPid, procStart, sameHolder, hostMayHold } from "./lease.ts";
-import { type EngineSinks, laneClaimLive, promotionTarget, promotionView, ruleResultRow, proofOf, sessionFileEntries } from "./engine.ts";
+import { type EngineSinks, laneClaimLive, promotionTarget, promotionView, ruleResultRow, proofOf, sessionFileEntries, landed } from "./engine.ts";
 import type { ClaimedRow, Row } from "./requests.ts";
 import { type AnswerLanes, createAnswerLanes } from "./answer-lanes.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
@@ -614,14 +614,22 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	};
 
 	const plainRuns = new Set<Promise<void>>();
+	/** What proves a row of `lane` landed in its conversation, read as the clock reads it (`runClockTick`'s sources). */
+	const plainProof = (lane: string) => {
+		const file = leases.read(lane)?.sessionFile;
+		return proofOf(lane, () => (file ? sessionFileEntries(file) : []), () => stores.jobs.allRuns());
+	};
 	function firePlain(now: number): void {
 		const book = stores.book();
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
 		for (const job of book.jobs) {
 			if (job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled) continue;
-			// The slot the clock would decide (clock.ts slotDue): asked before a conversation is taken for it.
+			// The slot the clock would decide (clock.ts slotDue, over the rows that have not landed, as runClockTick reads them): asked before a conversation is taken for it.
 			let due: number | undefined;
-			try { due = slotDue(job, book.clock.jobs[job.id], stores.requests.list(job.sessionId), now); }
+			try {
+				const proof = plainProof(job.sessionId);
+				due = slotDue(job, book.clock.jobs[job.id], stores.requests.list(job.sessionId).filter((row) => !landed(row, proof)), now);
+			}
 			catch (error) { log(`cron ${job.name ?? job.id}: ${errorText(error)}`); continue; }
 			if (due === undefined && !background.owes(job, now)) continue;
 			if (due !== undefined && budget.over) continue;
@@ -635,7 +643,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				const heldEpoch = leases.read(job.sessionId!)?.epoch;
 				if (heldEpoch === undefined || !leases.holds(job.sessionId!, me(), heldEpoch)) return "lost";
 				const scope: TickScope = { kind: "background", self: createdBy(), startedAt: tickerFacts.startedAt, tickMs: tickerFacts.tickMs, catchUp: deps.config().cronCatchUp, budgetOver: false, mine: (candidate) => candidate.id === job.id ? { kind: "plain", epoch: heldEpoch } : undefined };
-				const sources = { book: () => stores.book(), history: () => stores.history(), requests: stores.requests, clock: stores.clock, proof: (lane: string) => { const file = leases.read(lane)?.sessionFile; return proofOf(lane, () => file ? sessionFileEntries(file) : [], () => stores.jobs.allRuns()); }, cwdExists: fs.existsSync, heldEpoch: (sessionId: string) => leases.holds(sessionId, me(), heldEpoch) ? leases.read(sessionId)?.epoch : undefined };
+				const sources = { book: () => stores.book(), history: () => stores.history(), requests: stores.requests, clock: stores.clock, proof: plainProof, cwdExists: fs.existsSync, heldEpoch: (sessionId: string) => leases.holds(sessionId, me(), heldEpoch) ? leases.read(sessionId)?.epoch : undefined };
 				await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, log: (message) => log(message) }, now);
 				return stores.book().clock.jobs[job.id]?.slot === dueAt ? "fired" : "lost";
 			}, now);

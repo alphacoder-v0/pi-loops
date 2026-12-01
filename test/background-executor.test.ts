@@ -1023,6 +1023,7 @@ test("[kept-notices] loop failure and daily budget notices are each said once", 
 		await s.host.riders.notices(Date.now(), facts);
 		const notices = s.host.notices().map((item) => item.text);
 		assert.equal(notices.filter((text) => text === `${id} has failed 3 times in a row; backing off (last: boom)`).length, 1);
+		assert.equal(s.logs.filter((line) => line === `${id} has failed 3 times in a row; backing off (last: boom)`).length, 1, "the log says one failure once (sayFailing), where the notices would keep one of each text anyway");
 		assert.equal(notices.filter((text) => text.includes("budget; dispatching is paused")).length, 1);
 	} finally { await s.host.stop(); }
 });

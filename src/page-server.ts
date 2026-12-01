@@ -3155,7 +3155,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				const h = holder(id);
 				return h && holderKind(h);
 			},
-			hostRuns: (id) => parseLane(id)?.kind === "conversation" && hostMayHold(leases, id, (sessionId) => pool.get(sessionId) !== undefined),
+			hostRuns: (id) => parseLane(id)?.kind === "conversation" && hostMayHold(leases, id, (sessionId) => pool.has(sessionId)),
 			...(paused ? { hostPaused: paused } : {}),
 		};
 	}

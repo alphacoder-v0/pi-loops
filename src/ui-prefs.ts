@@ -118,7 +118,8 @@ export function clearUiPref(dir: string, key: keyof UiPrefs): void {
 /** `fn` under `ui.lock`. A lock that cannot be taken costs the preference, as a failed write does, never the command. */
 function underLock(dir: string, fn: () => void): void {
 	try {
-		withFileLockSync(path.join(dir, UI_LOCK), fn);
+		// The work under it is one small read and one write: a lock older than a second was left by a process that died.
+		withFileLockSync(path.join(dir, UI_LOCK), fn, { staleMs: 1_000 });
 	} catch {
 		// A preference is not worth failing the command that set it (see save).
 	}
