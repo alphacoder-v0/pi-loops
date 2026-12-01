@@ -353,3 +353,14 @@ test("after a server's input closes, the next server is the connection: the old 
 		await src.stop();
 	}
 });
+
+test("[push-admission] a window takes an injecting push only while it holds its conversation; a rule push is the background's, said dropped when a project server waits for trust", async () => {
+	const { windowPushAdmission } = await import("../src/mcp.ts");
+	const base = { delivery: "inject_summary", projectServer: false, projectTrusted: false, viewer: false, standingAside: false };
+	assert.deepEqual(windowPushAdmission(base), { do: "take" });
+	assert.deepEqual(windowPushAdmission({ ...base, viewer: true, standingAside: true }), { do: "ignore" }, "a viewer leaves it to the holder");
+	assert.deepEqual(windowPushAdmission({ ...base, standingAside: true }), { do: "drop", why: "this window shows an older copy of its conversation; /resume it to take pushes again" });
+	assert.deepEqual(windowPushAdmission({ ...base, delivery: "sub_agent" }), { do: "ignore" }, "a user server's rule push: the background's");
+	assert.deepEqual(windowPushAdmission({ ...base, delivery: "sub_agent", projectServer: true, projectTrusted: true }), { do: "ignore" });
+	assert.equal(windowPushAdmission({ ...base, delivery: "sub_agent", projectServer: true }).do, "drop", "a project server before /trust: dropped, saying why");
+});

@@ -30,7 +30,7 @@ import { loopSignal, signalSummary } from "./job-signal.ts";
 import { LoopsLog, pruneLogs } from "./log.ts";
 import { type InboxEntry, belongsToProject, inProject, resolveInboxRef } from "./inbox.ts";
 import { McpPool } from "./mcp-pool.ts";
-import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver } from "./mcp.ts";
+import { McpSource, PI_BUILTIN_TOOL_NAMES, type McpServerConfig, type McpToolDef, droppedNotificationMessage, loadMcpConfigFiles, mcpTaken, mcpToolDefinitions, mcpTokenResolver, windowPushAdmission } from "./mcp.ts";
 import { capRedacted, previewRedacted, redact, screenText } from "./redact.ts";
 import { type AnswerReads, CANCELLED_LINE, answerLineFrom, findingTranscript, answerWho, backgroundOff, cancelRefusal, clearLeftTail, dismissOutcome, dismissTail, inboxListLines, noQuestionLine, threadOrder, yesTerminalLine } from "./inbox-card.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
@@ -467,23 +467,14 @@ export default function piLoops(pi: ExtensionAPI) {
 					// A window handles only the inject_* pushes for the conversation it holds, each deduped
 					// against the pushes this window received. Rule pushes are the background's (below).
 					const delivery = deliveryOf(cfg);
-					// Rules are evaluated by the host alone, on its own connection to the server. It connects a
-					// project's own servers only once pi has saved trust for that directory: before that, this
-					// push reaches no rule, and the source says so rather than dropping it without a word.
-					if (delivery === "sub_agent") {
-						if (cfg.source === "project" && !isExactlyTrusted(getAgentDir(), session.cwd)) {
-							source.status.droppedCount++;
-							source.status.lastError = "rule pushes are checked in the background, which connects this project's servers only after /trust saves trust for it";
-						}
-						return;
-					}
-					// The window holding this conversation injects it; a second window on it would put it there twice.
-					if (binding.viewerOf !== undefined) return;
-					if (binding.standingAside) {
+					// Rules are the background's; an injecting push is the holder's (mcp.ts windowPushAdmission).
+					const admission = windowPushAdmission({ delivery, projectServer: cfg.source === "project", projectTrusted: delivery === "sub_agent" && isExactlyTrusted(getAgentDir(), session.cwd), viewer: binding.viewerOf !== undefined, standingAside: binding.standingAside });
+					if (admission.do === "drop") {
 						source.status.droppedCount++;
-						source.status.lastError = "this window shows an older copy of its conversation; /resume it to take pushes again";
-						return;
+						source.status.lastError = admission.why;
 					}
+					// A rule push is never taken here (windowPushAdmission); said again for the type of `delivery` below.
+					if (admission.do !== "take" || delivery === "sub_agent") return;
 					// Stored first (design 3.4), then mapped: a push with no dedup key stays in the log only.
 					let event: RawEvent;
 					try {
