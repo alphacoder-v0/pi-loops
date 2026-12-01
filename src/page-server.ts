@@ -72,7 +72,7 @@ import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts
 import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
 import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
-import { DOOR, ICON, PAGE, readPage } from "./web.mjs";
+import { DOOR, ICON, PAGE, readPage, THEME_SCRIPT } from "./web.mjs";
 import { producerAlive } from "./window-executor.ts";
 import { errorText } from "./error-text.ts";
 
@@ -914,8 +914,6 @@ const TOKENS = (() => {
 	return from >= 0 && to > from ? PAGE.slice(from, to).replace(/\/\*[\s\S]*?\*\//g, "") : "";
 })();
 
-/** The page's own before-first-paint rule (src/web.mjs): the theme chosen there, `localStorage.theme`. */
-const THEME_SCRIPT = `try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}\n`;
 
 /** The page's clock (src/web/page.js, between its markers), writing every `<time>` of the Background view in this browser's format. */
 const CLOCK_SCRIPT = (() => {

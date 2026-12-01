@@ -603,6 +603,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			return;
 		}
 		const lines = panelLines({
+			now: Date.now(),
 			rules: stores.rules.load().filter((r) => sameProject(r.cwd, session.cwd)).map((r) => ({ ...r, failureMark: ruleFailureMark(r, stores.history()) })),
 			poll: lastPoll(),
 			jobs: listedNow().filter((j) => sameProject(j.cwd, session.cwd)),
@@ -2177,6 +2178,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				switch (sub) {
 					case "status": {
 						const [first, ...lines] = triggerStatusLines({
+							now: Date.now(),
 							rules: store.load(),
 							pollIntervalSecs: config.triggerPollIntervalSecs,
 							running: !!liveHostRecord(),

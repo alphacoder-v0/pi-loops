@@ -585,6 +585,12 @@ function copyBtn(getText) {
   b.type = "button";
   b.textContent = "copy";
   b.title = "Copy this message";
+  copyOnClick(b, getText);
+  return b;
+}
+
+/** Make `b` copy what `getText` returns when clicked, and say on itself whether it did. Every copy button of the page. */
+function copyOnClick(b, getText) {
   b.onclick = async (e) => {
     e.stopPropagation();
     const text = getText();
@@ -598,8 +604,8 @@ function copyBtn(getText) {
         document.body.append(ta);
         ta.focus();
         ta.select();
-        const ok = document.execCommand("copy");
-        ta.remove();
+        let ok = false;
+        try { ok = document.execCommand("copy"); } finally { ta.remove(); }
         if (!ok) throw new Error("copy refused");
       }
       b.textContent = "copied";
@@ -608,7 +614,6 @@ function copyBtn(getText) {
     }
     setTimeout(() => { b.textContent = "copy"; }, 1400);
   };
-  return b;
 }
 
 /**
@@ -1328,8 +1333,9 @@ async function sendWake(j) {
 function gateWords(g) {
   if (typeof g.failing === "string") return "Gate failing: " + str(g.failing) + "; it runs without the gate until it works";
   const command = str(g.command);
-  const at = typeof g.since === "string" ? new Date(Date.parse(g.since)) : undefined;
-  const changed = at && Number.isFinite(at.getTime()) ? " · last changed " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") : "";
+  // In the page's one format (clock): a change on another day says which day.
+  const when = typeof g.since === "string" ? clock(g.since) : "";
+  const changed = when ? " · last changed " + when : "";
   return "No model call while `" + command + "` says the same" + changed;
 }
 
@@ -1521,29 +1527,7 @@ function renderSidebar(s) {
       b.type = "button";
       // Reads the prompt back from the DOM rather than holding a second copy in JS, the way the
       // feed's tool rows do, so the two can never fall out of step.
-      b.onclick = async (e) => {
-        e.stopPropagation();
-        const text = card?.querySelector?.("pre.full")?.textContent ?? "";
-        try {
-          if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(text);
-          else {
-            const ta = document.createElement("textarea");
-            ta.value = text;
-            ta.style.position = "fixed";
-            ta.style.opacity = "0";
-            document.body.append(ta);
-            ta.focus();
-            ta.select();
-            let ok = false;
-            try { ok = document.execCommand("copy"); } finally { ta.remove(); }
-            if (!ok) throw new Error("copy refused");
-          }
-          b.textContent = "copied";
-        } catch (_) {
-          b.textContent = "copy failed";
-        }
-        setTimeout(() => { b.textContent = "copy"; }, 1400);
-      };
+      copyOnClick(b, () => card?.querySelector?.("pre.full")?.textContent ?? "");
     });
   }
   renderRuntime(s.runtime, s.automation);
@@ -3287,6 +3271,11 @@ async function inboxAct(c, parts, act, reason) {
 
 /* ---------------- the away card: what happened in this project while nobody looked (GET /inbox's away, docs/loops.md) ---------------- */
 /* clock: */
+/** The calendar's words and the day arithmetic that sinceWords and clock share. */
+const MONTH_WORDS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const DAY_WORDS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const dayNumber = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
+const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
 /**
  * When sinceMs was, said from nowMs in this browser's time zone: "09:14", "yesterday 23:10",
  * "Mon 23:10", "Oct 28 23:10", "Oct 28 2025 23:10". nowMs is the server's clock (the answer's
@@ -3294,18 +3283,14 @@ async function inboxAct(c, parts, act, reason) {
  * sinceWords; test/web-page.test.ts holds the two to the same words.
  */
 function sinceWords(sinceMs, nowMs) {
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const pad = (n) => String(n).padStart(2, "0");
   const a = new Date(sinceMs);
   const b = new Date(nowMs);
-  const day = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
-  const apart = day(b) - day(a);
-  const time = pad(a.getHours()) + ":" + pad(a.getMinutes());
+  const apart = dayNumber(b) - dayNumber(a);
+  const time = hhmm(a);
   if (apart <= 0) return time;
   if (apart === 1) return "yesterday " + time;
-  if (apart < 7) return days[a.getDay()] + " " + time;
-  const date = months[a.getMonth()] + " " + a.getDate();
+  if (apart < 7) return DAY_WORDS[a.getDay()] + " " + time;
+  const date = MONTH_WORDS[a.getMonth()] + " " + a.getDate();
   return a.getFullYear() === b.getFullYear() ? date + " " + time : date + " " + a.getFullYear() + " " + time;
 }
 /**
@@ -3319,13 +3304,12 @@ function clock(iso) {
   if (at <= now) return sinceWords(at, now);
   const a = new Date(at);
   const b = new Date(now);
-  const day = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
-  const ahead = day(a) - day(b);
-  const time = String(a.getHours()).padStart(2, "0") + ":" + String(a.getMinutes()).padStart(2, "0");
+  const ahead = dayNumber(a) - dayNumber(b);
+  const time = hhmm(a);
   if (ahead <= 0) return time;
   if (ahead === 1) return "tomorrow " + time;
-  if (ahead < 7) return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][a.getDay()] + " " + time;
-  return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][a.getMonth()] + " " + a.getDate() + (a.getFullYear() === b.getFullYear() ? "" : " " + a.getFullYear()) + " " + time;
+  if (ahead < 7) return DAY_WORDS[a.getDay()] + " " + time;
+  return MONTH_WORDS[a.getMonth()] + " " + a.getDate() + (a.getFullYear() === b.getFullYear() ? "" : " " + a.getFullYear()) + " " + time;
 }
 /* :clock */
 /** A Mark all seen on its way, its refusal, the asOf it cleared, and the card's last fingerprint: module state, so a redraw keeps them. */

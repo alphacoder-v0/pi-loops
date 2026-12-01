@@ -236,6 +236,7 @@ test("the widget is the project's rules, loops, runs and MCP, with marks only wh
 	const at = (ms: number) => formatLocal(ms).slice(11);
 	const rule = { condition: "the file /tmp/ready exists", action: "tell me", enabled: true, fireOnce: true };
 	const input = {
+		now: NOW,
 		rules: [rule, { ...rule, condition: "a deploy fails", action: "open an issue", enabled: false, fireOnce: false }, { ...rule, condition: "CI is red", action: "say so", failureMark: "[failing ×4]" }],
 		poll: { at: new Date(NOW).toISOString(), outcome: "failed" },
 		jobs: ([job(), job({ id: "cron-0000aaaa", name: undefined, stateful: false, enabled: false, schedule: parseSchedule("every 1h", NOW), prompt: "remind me" }), job({ id: "cron-0000bbbb", name: "busy", skippedOverlap: 2 })] as V2Job[]).map(shown),
@@ -260,6 +261,8 @@ test("the widget is the project's rules, loops, runs and MCP, with marks only wh
 		{ text: "  github connected · 3 tools  slack error", tone: "warn" },
 		{ text: "Hooks  cli_hooks 1 rule (run_finished)", tone: "head" },
 	]);
+	const later = panelLines({ ...input, now: NOW + 3 * 86_400_000 }).map((l) => l.text);
+	assert.ok(later.includes(`Last check  ${formatLocal(NOW)} · failed`) && later.includes(`${formatLocal(NOW)} pr-watch ran`), "a time on another day says its date, as /cron's list does (timeWords)");
 	const quiet = panelLines({ ...input, poll: { at: input.poll.at, outcome: "no match" } }).map((l) => l.text);
 	assert.ok(!quiet.some((l) => l.startsWith("Last check")), "a check that found nothing is not news");
 	assert.ok(!panelLines({ ...input, poll: { at: input.poll.at, outcome: "matched 2" } }).some((l) => l.text.startsWith("Last check")), "nor one that matched: the rule's result says so");
@@ -296,7 +299,7 @@ test("[6.8] [kept-cron-list-fields] /cron says a failing loop's last failure, ho
 test("[panel] the widget counts a proposal as proposed, not as disabled", () => {
 	const proposal = { ...shown(job({ id: "cron-0000cccc", name: "pr-watch" })), enabled: false, proposed: { at: new Date(NOW).toISOString(), session: SESSION } };
 	const off = { ...shown(job({ id: "cron-0000dddd", name: "old" })), enabled: false };
-	const head = (jobs: ReturnType<typeof shown>[]) => panelLines({ rules: [], jobs, runs: [], runText: () => "", sources: [], hookEvents: [] }).find((l) => l.text.startsWith("Loops"))?.text;
+	const head = (jobs: ReturnType<typeof shown>[]) => panelLines({ now: NOW, rules: [], jobs, runs: [], runText: () => "", sources: [], hookEvents: [] }).find((l) => l.text.startsWith("Loops"))?.text;
 	assert.equal(head([shown(job()), proposal]), "Loops  2 · 1 proposed");
 	assert.equal(head([shown(job()), proposal, off]), "Loops  3 · 1 disabled · 1 proposed");
 });
@@ -329,7 +332,7 @@ test("/cron lists a proposal where it lists a disabled job, with the two command
 	assert.equal(proposalsNotice([proposed], [], "another"), undefined, "only this conversation's");
 	const rule = { id: "dyn-1", condition: "c", action: "a", enabled: false, fireOnce: true, promoteToChat: true, createdAt: "", cwd: "/", proposed: { at: "", session: SESSION } };
 	assert.equal(proposalsNotice([proposed], [rule], SESSION), "[cron] 2 watches wait for your yes: /cron enable pr-watch · /triggers enable dyn-1 ask again");
-	assert.equal(panelLines({ rules: [rule], jobs: [], runs: [], runText: () => "", sources: [], hookEvents: [] })[1].text, "c → a  [proposed]");
+	assert.equal(panelLines({ now: NOW, rules: [rule], jobs: [], runs: [], runText: () => "", sources: [], hookEvents: [] })[1].text, "c → a  [proposed]");
 });
 
 test("[wake-me] /cron under a loop: its next wake and its quiet, as the loop asked (design 6.6); /cron runs says a run woke itself", () => {

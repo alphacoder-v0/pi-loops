@@ -3,6 +3,9 @@
 // once at import, so the checks see the script as code. src/page-server.ts serves the strings.
 import * as fs from "node:fs";
 
+/** The rule applied before the first paint, in the page and in the Background view: the theme chosen on the page, `localStorage.theme`. */
+export const THEME_SCRIPT = `try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}\n`;
+
 /**
  * What an unauthorised browser gets. Deliberately not the token: this is the request that has not
  * proved anything. Telling you where it lives costs an attacker nothing they did not already have
@@ -45,8 +48,7 @@ export function readPage() {
 <script>
   // Before the first paint, which is the whole reason it is up here in a tag of its own rather
   // than with the rest of the script: applied any later, the page renders light and then blinks.
-  try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}
-</script>
+  ${THEME_SCRIPT}</script>
 <title>pi-loops</title>
 <style>
 ${css}</style>

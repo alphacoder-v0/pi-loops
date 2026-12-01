@@ -3878,8 +3878,9 @@ test("the page's clock takes a stamp or a number, and says nothing for a time it
 test("the page's since words are src/seen.ts's, across midnight, in two time zones", async () => {
 	const { sinceWords } = await import("../src/seen.ts");
 	const src = pageScript();
-	const body = /function sinceWords\(sinceMs, nowMs\) \{[\s\S]*?\n\}\n/.exec(src)?.[0];
-	assert.ok(body, "the page has its copy");
+	// The clock block whole, as the Background view takes it: sinceWords and the helpers it shares with clock.
+	const body = /\/\* clock: \*\/([\s\S]*?)\/\* :clock \*\//.exec(src)?.[1];
+	assert.ok(body?.includes("function sinceWords(sinceMs, nowMs)"), "the page has its copy");
 	const page = new Function(`${body}; return sinceWords;`)() as (a: number, b: number) => string;
 	const was = process.env.TZ;
 	try {
@@ -5361,7 +5362,13 @@ test("[gate-held-count] a gated loop's row says no model call while its command 
 	const state: any = loopState({ gate: { command: "gh pr list --json number,updatedAt", looks: 37, since: since.toISOString() } });
 	const dom = await startPage(state, {});
 	try {
-		assert.match(textOf(loopSlot()), new RegExp("No model call while `gh pr list --json number,updatedAt` says the same · last changed " + hhmm), "whole: a cut would hide what follows it");
+		assert.match(textOf(loopSlot()), new RegExp("No model call while `gh pr list --json number,updatedAt` says the same · last changed (yesterday )?" + hhmm), "whole: a cut would hide what follows it");
+		const yesterdayNoon = new Date();
+		yesterdayNoon.setDate(yesterdayNoon.getDate() - 1);
+		yesterdayNoon.setHours(12, 0, 0, 0);
+		state.automation.jobs[0] = { ...state.automation.jobs[0], gate: { command: "gh pr list", looks: 3, since: yesterdayNoon.toISOString() } };
+		await dom.poll();
+		assert.match(textOf(loopSlot()), /says the same · last changed yesterday 12:00/, "a change on another day says which day, in the page's one format");
 		state.automation.jobs[0] = { ...state.automation.jobs[0], gate: { command: "gh pr list", looks: 0, failing: "timed out after 5s" } };
 		await dom.poll();
 		assert.match(textOf(loopSlot()), /Gate failing: timed out after 5s; it runs without the gate until it works/);

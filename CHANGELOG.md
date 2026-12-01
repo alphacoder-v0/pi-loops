@@ -23,6 +23,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- A loop's gate line on the page says when its output last changed in the page's own format: a
+  change on another day says `yesterday 15:05` or the day, where it said `15:05`.
+- The terminal panel's last check and runs, and `/triggers status`'s last check, show the date for a
+  time on another day, as `/cron` does, where they showed the time alone.
 - A record appended to `runs.jsonl`, `inbox.jsonl` or `triggers-audit.jsonl` after a crash cut its
   last line short is kept: it starts on a new line, as `requests/` and `events.jsonl` already did.
 - `triggers-audit.jsonl` is rotated under its own lock (`triggers-audit.lock`), so an audit row a
