@@ -5,14 +5,38 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.9] - 2026-12-01
+
+### Upgrade notes
+
+- **From 0.24.8 you do not need to restart.** For an npm install, pi-loops in the background
+  restarts as 0.24.9 by itself after `pi update --extensions` or `pi-loops upgrade`, when its runs
+  in flight end, 30 minutes at the latest. For a git install, run `pi-loops restart`.
+- **`/cron run` of a plain job whose conversation is closed now spends a model turn** in the
+  background, where it was refused; a `/cron run` row left queued when you quit now runs there too.
+- **+ New on the page starts a second pi process** at a new address, in the open conversation's
+  project too (it counts against the page's cap of conversation processes). To clear the context in
+  the same pi and tab, type `/new` or `/clear`.
+- **A script that calls `pi-loops inbox` without `--json`** gets exit 2 and the message on stderr for
+  a command typed wrong, where it got exit 1 on stdout. With `--json` nothing changed.
+- **Messages a script may match changed:** an id that matches no finding is quoted JSON-style
+  (`matching "<id>"`, was `matching '<id>'`); the notices that disable a loop or a rule for a
+  missing directory name `/cron set … --cwd` and `/triggers set … --cwd` (they said `re-enable after
+  … restoring it`); the notice that a window took its conversation back from a scheduled turn is a
+  warning (`Warning: [cron] pi-loops was answering a scheduled job …`).
+
 ### Added
 
 - `/cron set <loop> --cwd <dir>` and `/triggers set <id> --cwd <dir>` move a loop or a rule to
-  another directory in place, keeping its id, notes and history: the way to follow a renamed or
-  moved project, which needed remove and add before. The `cwd-missing` notices name them.
+  another directory in place: the loop or rule keeps its id and its history, and a loop keeps its
+  notes. It is the way to follow a renamed or moved project, which needed remove and add before. The
+  directory must exist; the reply says it and whether pi trusts it; a loop disabled because its
+  directory went missing stays off until `/cron enable`; a rule's path condition is read again in the
+  new directory. The notices that disable a loop or a rule for a missing directory name these
+  commands.
 - A loop's card on the page has **Pause** and **Resume**: the page can turn a loop off and on again,
-  as `/cron disable` and `/cron enable` do. A loop paused from the page's suggestion could not be
-  resumed there.
+  as `/cron disable` and `/cron enable` do, and each writes a `cron_control_plane` audit row
+  (`paused`, `resumed`). A loop paused from the page's suggestion could not be resumed there.
 - `pi-loops events list [--limit <n>]` names stored pushes and gate readings, newest first.
   `pi-loops events replay` takes a prefix that matches one event. Replay used to require reading
   `events.jsonl` by hand.
@@ -21,7 +45,11 @@ All notable changes to pi-loops are documented here. The format follows
 
 - `/cron run` of a plain job whose conversation is closed runs it: pi-loops in the background runs
   the turn in that conversation, as it runs the job's scheduled turns, under the same tool cap and
-  guard. It was refused until the conversation was resumed.
+  guard. It was refused until the conversation was resumed. A `/cron run` row left queued when you
+  quit runs the same way, and a due slot of the job collapses onto it: one run, not two. A manual run
+  is not held by the job's failure pause; a job turned off after the run was asked runs nothing.
+  When pi-loops is not running, the run is refused (`did not start: pi-loops is not running …`), as
+  a loop's run is; when it is paused, the reply names the pause.
 - **+ New** on the page starts a conversation with a pi of its own in the project the list shows,
   the open conversation's project too, and goes to it. Another tab on the conversation you left
   stays there; it followed you before. `/clear` and `/new` typed are still a new session in the
@@ -30,20 +58,22 @@ All notable changes to pi-loops are documented here. The format follows
 ### Fixed
 
 - The line a window says when a loop's turn waits for the current one names the loop by its label,
-  as `/cron` does (`queued: cron cron-01234567 runs after the current turn`), not by its whole id.
+  as the panel and a run's card do (`queued: cron cron-01234567 runs after the current turn`), not
+  by its whole id.
 - The page's inbox no longer stacks `+ N more` under a closed list's **Show N more**: the findings
   the server did not send are counted once the list is open.
 - A window that takes its conversation back from pi-loops in the background while a scheduled turn
   runs says so as a warning (`Warning: [cron] pi-loops was answering a scheduled job …`). It was an
   info notice, and pi replaces an info notice with the next one, so the next turn's notice could
   take its place before a person saw it.
-- The page no longer tells a person to type a terminal command: the activity strip's count of older
-  runs says `… N more in the last day`, and a Loops pane with no snapshot yet says `no snapshot yet`.
+- The activity strip and the Loops pane no longer tell a person to type a terminal command: the
+  strip's count of older runs says `… N more in the last day`, and a Loops pane with no snapshot yet
+  says `no snapshot yet`.
 - `pi-loops inbox` and `pi-loops recipe` answer a command typed wrong (an unknown subcommand, a
-  missing finding id, a `--reason` with no text) as every other command does: `pi-loops: <what is
-  wrong>`, the command's usage, and exit 2. `pi-loops inbox` printed the line alone and exited 1, and
-  `pi-loops recipe <unknown>` printed no usage. With `--json`, `pi-loops inbox` still exits 1 with
-  `{"error": …}`, as docs/downstream.md says.
+  missing finding id, a `--reason` with no text) as the other subcommands do: `pi-loops: <what is
+  wrong>` and the command's usage on stderr, and exit 2. `pi-loops inbox` printed the line alone on
+  stdout and exited 1, and `pi-loops recipe <unknown>` printed the line alone on stdout. With
+  `--json`, `pi-loops inbox` still exits 1 with `{"error": …}` on stdout, as docs/downstream.md says.
 - `pi-loops inbox claim`, `dismiss` and `cancel` show an id that matches no finding JSON-encoded
   (`matching "<id>"`; it was `matching '<id>'`), and every error `pi-loops` prints has its control
   characters taken out (C0, C1 such as the 8-bit CSI, bidi overrides), so one typed or pasted into an
