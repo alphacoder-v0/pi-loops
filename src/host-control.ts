@@ -556,9 +556,33 @@ export function recordSpawn(dir: string, event: { kind: "attempt"; by: number } 
 	});
 }
 
+/**
+ * What waits on pi-loops in the background. `closedSessionJobs`: enabled plain jobs of conversations
+ * no window holds, which it fires. `closedMailboxes`: closed conversations with rows waiting.
+ * `openAnswers`: a person's yes that waits to run or runs, which only it runs.
+ */
+export interface HostWork { loops: number; rules: number; pushServers: number; closedSessionJobs?: number; closedMailboxes?: number; openAnswers?: number }
+
+/** Whether anything waits on pi-loops in the background: what starts it, and what makes a pause news. */
+export function hasHostWork(work: HostWork): boolean {
+	return !!(work.loops || work.rules || work.pushServers || work.closedSessionJobs || work.closedMailboxes || work.openAnswers);
+}
+
+/** `HostWork` counted from what a window reads: enabled jobs and rules, the push servers' work, closed conversations (`closed`), their mailboxes and the inbox's open answers. */
+export function hostWorkOf(f: { jobs: readonly { readonly enabled: boolean; readonly stateful: boolean; readonly sessionId?: string }[]; enabledRules: number; pushServers: number; closed: (sessionId: string | undefined) => boolean; mailboxes: readonly string[]; openAnswers: number }): Required<HostWork> {
+	const jobs = f.jobs.filter((j) => j.enabled);
+	return {
+		loops: jobs.filter((j) => j.stateful).length,
+		rules: f.enabledRules,
+		pushServers: f.pushServers,
+		closedSessionJobs: jobs.filter((j) => !j.stateful && f.closed(j.sessionId)).length,
+		closedMailboxes: f.mailboxes.filter((id) => f.closed(id)).length,
+		openAnswers: f.openAnswers,
+	};
+}
+
 export interface EnsureInput {
-	/** `closedSessionJobs`: enabled plain jobs of conversations no window holds, which the host fires. `openAnswers`: a person's yes that waits to run or runs, which only the host runs. */
-	automation: { loops: number; rules: number; pushServers: number; closedSessionJobs?: number; closedMailboxes?: number; openAnswers?: number };
+	automation: HostWork;
 	auto: boolean;
 	stopped: boolean;
 	envOff: boolean;
@@ -598,7 +622,7 @@ export function decideEnsure(input: EnsureInput): EnsureAction {
 		return { kind: "none", why: "running", reason: "running" };
 	}
 	const work = input.automation;
-	if (!input.asked && !input.page && !work.loops && !work.rules && !work.pushServers && !work.closedSessionJobs && !work.closedMailboxes && !work.openAnswers) return { kind: "none", why: "nothing", reason: "nothing to run" };
+	if (!input.asked && !input.page && !hasHostWork(work)) return { kind: "none", why: "nothing", reason: "nothing to run" };
 	// The newer client that asked the old host to make way starts its own; an older one starting the
 	// old code in the gap is how two versions traded the host back and forth, aborting runs each time.
 	if (input.upgrader?.alive && compareVersions(input.myVersion, input.upgrader.version) < 0) return { kind: "none", why: "newer", reason: `a newer pi-loops (pid ${input.upgrader.pid}) is already running` };
