@@ -250,8 +250,23 @@ test("a flag or a word a command does not read is refused, not ignored", async (
 });
 
 test("a usage mistake is a UsageError, so the entry point knows to show the usage", async () => {
-	for (const argv of [["import"], ["inspect"], ["recipe", "show"], ["sessions", "--limit", "0"], ["abort"]])
-		await assert.rejects(runCli(argv, () => undefined), (err: unknown) => err instanceof UsageError, argv.join(" "));
+	const root = tmp("pi-loops-usage-");
+	await withEnv({ PI_LOOPS_DIR: path.join(root, "loops"), PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
+		for (const argv of [["import"], ["inspect"], ["recipe", "show"], ["recipe", "frob"], ["sessions", "--limit", "0"], ["abort"], ["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss"], ["inbox", "cancel"], ["inbox", "dismiss", "inb-1", "--reason"]])
+			await assert.rejects(runCli([...argv, "--cwd", root], () => undefined), (err: unknown) => err instanceof UsageError, argv.join(" "));
+		// An id is the person's typing: a control sequence in it is shown encoded, never sent to the terminal.
+		for (const sub of ["claim", "dismiss", "cancel"]) {
+			const lines: string[] = [];
+			assert.equal(await runCli(["inbox", sub, "\u001b]0;pwn\u0007x", "--cwd", root], (l) => lines.push(l)), 1, sub);
+			assert.ok(lines.length && lines.every((l) => !/[\u0000-\u001f]/.test(l)), `${sub}: ${JSON.stringify(lines)}`);
+		}
+		// With --json a program reads one object either way: the contract of docs/downstream.md, exit 1 and `error`.
+		for (const argv of [["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss", "inb-1", "--reason"]]) {
+			const lines: string[] = [];
+			assert.equal(await runCli([...argv, "--cwd", root, "--json"], (l) => lines.push(l)), 1, argv.join(" "));
+			assert.ok(JSON.parse(lines.at(-1)!).error, argv.join(" "));
+		}
+	});
 });
 
 test("pi-loops inbox: list, claim and dismiss with no pi open, as JSON a program can read", async () => {
@@ -1155,8 +1170,7 @@ test("pi-loops recipe: list, show, and an add that copies but creates no job", a
 		assert.ok(lines.includes("pr-watch          Reports what changed on open pull requests: red checks, conflicts, unanswered reviews."), "a recipe not installed is its name and its one line, with no filler column");
 		await assert.rejects(runCli(["recipe", "add", "issue-loop", "--cwd", project, "--level", "report"], out), /supports propose, act, not "report"/);
 		lines.length = 0;
-		assert.equal(await runCli(["recipe", "nope", "--cwd", project], out), 2);
-		assert.match(lines.join("\n"), /unknown recipe command "nope"/);
+		await assert.rejects(runCli(["recipe", "nope", "--cwd", project], out), (err: unknown) => err instanceof UsageError && /unknown recipe command "nope"/.test(err.message));
 		lines.length = 0;
 		assert.equal(await runCli(["help"], out), 0);
 		assert.match(lines.join("\n"), /pi-loops recipe list/);
