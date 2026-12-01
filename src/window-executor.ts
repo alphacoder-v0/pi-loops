@@ -1152,7 +1152,7 @@ export function windowGuard(deps: WindowGuardDeps): (event: { toolName: string; 
 		try {
 			current = deps.current();
 		} catch (err: any) {
-			deps.log(`window guard failed on ${event.toolName}: ${err?.message ?? err}`);
+			deps.log(`window guard failed on ${event.toolName}: ${errorText(err)}`);
 			return { block: true, reason: refusal("the guard could not decide") };
 		}
 		try {
@@ -1168,7 +1168,7 @@ export function windowGuard(deps: WindowGuardDeps): (event: { toolName: string; 
 			};
 			return await guardCall(call, seatOf(current, ctx), guard, { declared, notShown });
 		} catch (err: any) {
-			deps.log(`window guard failed on ${event.toolName}: ${err?.message ?? err}`);
+			deps.log(`window guard failed on ${event.toolName}: ${errorText(err)}`);
 			return unattendedTurn(current) ? { block: true, reason: refusal("the guard could not decide") } : undefined;
 		}
 	};

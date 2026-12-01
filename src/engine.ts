@@ -32,6 +32,7 @@ import { stamp } from "./schedule.ts";
 import { INTERRUPTED, type RunEnd, type SettleCounts, type Settlement, runEnd, settle } from "./settle.ts";
 import { type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { type TriggerStore, checkDecidedFinding } from "./triggers.ts";
+import { errorText } from "./error-text.ts";
 
 /** How much of a dead row's text the finding carries. */
 export const DEAD_LETTER_CHARS = 400;
@@ -1207,7 +1208,7 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 				const exists = jobs.exists(jobId);
 				job = { exists, enabled: exists && jobs.enabled(jobId) };
 			} catch (err: any) {
-				wait(`cannot read the jobs: ${redact(err?.message ?? String(err))}`);
+				wait(`cannot read the jobs: ${redact(errorText(err))}`);
 				return done();
 			}
 			if (!job.exists) {
@@ -1603,7 +1604,7 @@ async function drainOnce(sessionId: string, store: RequestStore, executor: Execu
 					// One attempt, not two: the row is read again, and a row that has a claim now is not
 					// failed here. Its closing counts the attempt, once.
 					const queued = store.list(sessionId).find((r) => r.id === row.id);
-					if (queued && !queued.run) await failed(queued, redact(err?.message ?? String(err)), "backoff");
+					if (queued && !queued.run) await failed(queued, redact(errorText(err)), "backoff");
 					break;
 				}
 				out.delivered.push(row.id);

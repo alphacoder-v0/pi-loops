@@ -870,7 +870,7 @@ export function mergeThreeWay(base: string, ours: string, theirs: string, git = 
 			const err = e as { status?: number | null; stdout?: string; message?: string };
 			// A positive status is a conflict count and stdout still holds the merged text with markers.
 			if (typeof err.status === "number" && err.status > 0 && typeof err.stdout === "string") return { text: err.stdout, conflicts: true };
-			throw new Error(`git merge-file failed: ${err.message ?? String(e)}`);
+			throw new Error(`git merge-file failed: ${errorText(e)}`);
 		}
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });

@@ -24,6 +24,7 @@ import { clockStore } from "./clock.ts";
 import { RequestStore } from "./requests.ts";
 import { loopLane } from "./lane.ts";
 import { JobStore } from "./store.ts";
+import { errorText } from "./error-text.ts";
 
 export interface InProcessRunnerDeps {
 	agentDir: string;
@@ -195,7 +196,7 @@ export function resourceStamp(cwd: string, agentDir: string): string {
 
 /** A loaded set no run uses any more: its extensions get their `session_shutdown`, logged if that fails. */
 function releaseEntry(entry: LoadedEntry, cwd: string, deps: Pick<InProcessRunnerDeps, "log">): void {
-	entry.release().catch((err: any) => deps.log?.(`resources released in ${cwd}: ${err?.message ?? err}`));
+	entry.release().catch((err: any) => deps.log?.(`resources released in ${cwd}: ${errorText(err)}`));
 }
 
 /**
@@ -340,7 +341,7 @@ async function shutdownResources(resources: SubSessionResources | undefined, cwd
 		const sent = await Promise.race([session!.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }), deadline]);
 		if (sent === "timeout") deps.log?.(`extensions loaded in ${cwd} did not finish session_shutdown within ${HELD_SHUTDOWN_MS / 1000}s`);
 	} catch (err: any) {
-		deps.log?.(`extensions loaded in ${cwd}: shutdown failed: ${err?.message ?? err}`);
+		deps.log?.(`extensions loaded in ${cwd}: shutdown failed: ${errorText(err)}`);
 	} finally {
 		if (timer) clearTimeout(timer);
 		if (session) disposeSubSession(session, deps.log);
@@ -628,7 +629,7 @@ export function disposeSubSession(session: { dispose(): void }, log?: (message: 
 	try {
 		session.dispose();
 	} catch (err: any) {
-		log?.(`sub-agent dispose: ${err?.message ?? err}`);
+		log?.(`sub-agent dispose: ${errorText(err)}`);
 	}
 }
 
@@ -649,7 +650,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 	// Conversations whose held turns stopped coming give their extensions back within the idle window.
 	// So do the loops' shared sets that no run has used for as long.
 	const sweep = setInterval(() => {
-		releaseLoadedResources().catch((err: any) => deps.log?.(`idle resources: ${err?.message ?? err}`));
+		releaseLoadedResources().catch((err: any) => deps.log?.(`idle resources: ${errorText(err)}`));
 	}, 10 * 60 * 1000);
 	sweep.unref();
 	// Only a fallback for the headless host, which has no interactive session to borrow from. It
@@ -785,7 +786,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 				}
 				if (!model && !existing) return failedRun("no model is available for the sub-agent (the session has none and the job pins none)");
 			} catch (err: any) {
-				return failedRun(`model runtime: ${err?.message ?? err}`);
+				return failedRun(`model runtime: ${errorText(err)}`);
 			}
 
 			const shared = await untilStopped(deps.customTools(req));
@@ -885,7 +886,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			await session.prompt(req.prompt);
 			return collect(session, req, timedOut, undefined, telemetry, budgetStopMessage, baseline);
 		} catch (err: any) {
-			const message = err?.message ?? String(err);
+			const message = errorText(err);
 			if (session) return collect(session, req, timedOut, message, telemetry, budgetStopMessage, baseline);
 			return failedRun(budgetStopMessage ?? message, { warning: telemetry.warning });
 		} finally {

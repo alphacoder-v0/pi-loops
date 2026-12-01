@@ -16,6 +16,7 @@ import type { LoopJob, RunRecord } from "./store.ts";
 import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { MAX_LOG_LINE_CHARS } from "./log.ts";
+import { errorText } from "./error-text.ts";
 
 /**
  * `run_start` / `run_end` exist because a scheduled run is not a turn. A run can happen with no
@@ -244,7 +245,7 @@ export class HookRunner {
 		try {
 			text = fs.readFileSync(file, "utf8");
 		} catch (err: any) {
-			if (err?.code !== "ENOENT") this.diagnostics.push(`hooks ${source}: read ${file} failed: ${err?.message ?? err}`);
+			if (err?.code !== "ENOENT") this.diagnostics.push(`hooks ${source}: read ${file} failed: ${errorText(err)}`);
 			return undefined;
 		}
 		try {
@@ -252,7 +253,7 @@ export class HookRunner {
 			this.diagnostics.push(...parsed.diagnostics);
 			return parsed;
 		} catch (err: any) {
-			this.diagnostics.push(`hooks ${source}: parse ${file} failed: ${err?.message ?? err}`);
+			this.diagnostics.push(`hooks ${source}: parse ${file} failed: ${errorText(err)}`);
 			return undefined;
 		}
 	}
@@ -287,7 +288,7 @@ export class HookRunner {
 					const payload = this.payloadFor(h, data);
 					await this.runRule(h, payload, signal);
 				} catch (err: any) {
-					if (h.onFailure === "warn") this.opts.warn(`hook ${h.source} ${h.event}${h.tool ? ` (tool=${h.tool})` : ""} failed: ${previewRedacted(err?.message ?? String(err), 300)}`);
+					if (h.onFailure === "warn") this.opts.warn(`hook ${h.source} ${h.event}${h.tool ? ` (tool=${h.tool})` : ""} failed: ${previewRedacted(errorText(err), 300)}`);
 				}
 			}
 		};

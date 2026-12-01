@@ -20,6 +20,7 @@ import { redact } from "./redact.ts";
 import { realpathish } from "./paths.ts";
 import { stamp } from "./schedule.ts";
 import { piSessionFileName, readSessionHead, shortSessionId } from "./session-head.ts";
+import { errorText } from "./error-text.ts";
 
 /**
  * Run one of the page's callbacks so that nothing it throws, or rejects with, leaves it.
@@ -29,7 +30,7 @@ import { piSessionFileName, readSessionHead, shortSessionId } from "./session-he
  * the loops for half an hour (src/host-control.ts CRASH_BUDGET). A page bug is logged here instead.
  */
 export function guard<A extends unknown[]>(log: (line: string) => void, name: string, fn: (...args: A) => unknown): (...args: A) => void {
-	const report = (err: any) => log(`pi-loops web: ${name}: ${err?.stack ?? err?.message ?? err}`);
+	const report = (err: any) => log(`pi-loops web: ${name}: ${err?.stack ?? errorText(err)}`);
 	return (...args: A) => {
 		try {
 			const out = fn(...args);
@@ -352,7 +353,7 @@ export class PageChild {
 			"error",
 			on("pi stdin", (err: any) => {
 				this.alive = false;
-				this.log(`pi-loops web: pi's input closed: ${err?.message ?? err}`);
+				this.log(`pi-loops web: pi's input closed: ${errorText(err)}`);
 			}),
 		);
 
@@ -416,7 +417,7 @@ export class PageChild {
 			this.pi.stdin.write(line);
 			return true;
 		} catch (err: any) {
-			this.log(`pi-loops web: could not write to pi: ${err?.message ?? err}`);
+			this.log(`pi-loops web: could not write to pi: ${errorText(err)}`);
 			return false;
 		}
 	}
@@ -581,7 +582,7 @@ export class PageChild {
 			this.fileSeen = false;
 			if (switched) {
 				this.startedOver(s.sessionFile);
-				Promise.all([this.refreshCatalog(), this.primeRuntime()]).catch((err) => this.log(`pi-loops web: after a session switch: ${err?.message ?? err}`));
+				Promise.all([this.refreshCatalog(), this.primeRuntime()]).catch((err) => this.log(`pi-loops web: after a session switch: ${errorText(err)}`));
 			}
 		}
 		return cwd;
@@ -1146,14 +1147,14 @@ export class ChildPool {
 			child
 				.identify()
 				.then(() => void this.follow(child))
-				.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} which session it is in: ${err?.message ?? err}`)),
+				.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} which session it is in: ${errorText(err)}`)),
 		);
 		// What the page offers from the first load: the models, the thinking levels, the commands it
 		// routes a slash on, and the snapshot pi-loops last wrote into this conversation.
 		child
 			.refreshCatalog()
 			.then(() => child.primeRuntime())
-			.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} what it offers: ${err?.message ?? err}`));
+			.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} what it offers: ${errorText(err)}`));
 		return child;
 	}
 
@@ -1407,7 +1408,7 @@ export class ChildPool {
 		});
 		return Promise.all(each).then(
 			() => undefined,
-			(err: any) => this.opts.log(`pi-loops web: stopping what an earlier pi-loops left: ${err?.message ?? err}`),
+			(err: any) => this.opts.log(`pi-loops web: stopping what an earlier pi-loops left: ${errorText(err)}`),
 		);
 	}
 
@@ -1417,7 +1418,7 @@ export class ChildPool {
 			try {
 				process.kill(rec.pid, sig);
 			} catch (err: any) {
-				if (err?.code !== "ESRCH") this.opts.log(`pi-loops web: ${sig} to pi ${rec.pid}: ${err?.message ?? err}`);
+				if (err?.code !== "ESRCH") this.opts.log(`pi-loops web: ${sig} to pi ${rec.pid}: ${errorText(err)}`);
 			}
 		};
 		this.opts.log(`pi-loops web: stopping pi ${rec.pid} of ${rec.sessionId}, left running by an earlier pi-loops`);

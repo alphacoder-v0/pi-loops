@@ -255,7 +255,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		auditCronStart(stores.rules, job, row.run.id, row.collapsed_slot ?? row.payload?.slot);
 		log(`loop ${job.name ?? job.id}: run ${row.run.id.slice(0, 12)} started`);
 		const hooks = hookRunnerFor(job, row.run.id);
-		if (hooks) void hooks.fire(runStartEvent(job, row.run.id)).catch((err: any) => log(`hooks: ${err?.message ?? String(err)}`));
+		if (hooks) void hooks.fire(runStartEvent(job, row.run.id)).catch((err: any) => log(`hooks: ${errorText(err)}`));
 	};
 	/** `run_end` of a loop's run, a scheduled one or an answer's (C2). */
 	const loopFinished = (record: RunRecord): void => {
@@ -453,7 +453,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				leases.release(lease.sessionId, me(), { epoch: lease.epoch, fileMtimeMs: fileMtime(lease.sessionFile) });
 				log(`gave back session ${shortSessionId(lease.sessionId)}, held for run ${busy.runId} that is no longer running`);
 			} catch (err: any) {
-				log(`lease ${shortSessionId(lease.sessionId)}: ${err?.message ?? err}`);
+				log(`lease ${shortSessionId(lease.sessionId)}: ${errorText(err)}`);
 			}
 		}
 	}
@@ -471,13 +471,13 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			const swept = requests.sweepImages();
 			if (swept.length) log(`removed ${swept.length} image file(s) no request names any more`);
 		} catch (err: any) {
-			log(`requests: ${err?.message ?? err}`);
+			log(`requests: ${errorText(err)}`);
 		}
 		for (const sessionId of requests.sessions()) {
 			try {
 				await background.deliverSession(sessionId);
 			} catch (err: any) {
-				log(`requests for session ${shortSessionId(sessionId)}: ${err?.message ?? err}`);
+				log(`requests for session ${shortSessionId(sessionId)}: ${errorText(err)}`);
 			}
 		}
 	}
@@ -515,12 +515,12 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		delivering.add(sessionId);
 		background
 			.deliverSession(sessionId)
-			.catch((err: any) => log(`requests for session ${shortSessionId(sessionId)}: ${err?.message ?? err}`))
+			.catch((err: any) => log(`requests for session ${shortSessionId(sessionId)}: ${errorText(err)}`))
 			.then(() => {
 				delivering.delete(sessionId);
 				if (ringAgain.delete(sessionId)) ring(sessionId);
 			})
-			.catch((err: any) => log(`doorbell: ${err?.message ?? err}`));
+			.catch((err: any) => log(`doorbell: ${errorText(err)}`));
 	}
 
 	/** A row written into a check lane (a window's `/triggers run`, a push): run now, one drain of a lane at a time, as its own writes ring again. */
@@ -558,10 +558,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 					const note = parseRingNote(`${kind}:${file.slice(0, -ext.length)}`);
 					if (note) ring(note.sessionId);
 				});
-				watcher.on("error", (err) => log(`${sub} watch: ${err?.message ?? err}`));
+				watcher.on("error", (err) => log(`${sub} watch: ${errorText(err)}`));
 				watchers.push(watcher);
 			} catch (err: any) {
-				log(`${sub} watch: ${err?.message ?? err}`);
+				log(`${sub} watch: ${errorText(err)}`);
 			}
 		}
 	}

@@ -6,6 +6,7 @@
 import * as fs from "node:fs";
 import { jobTextOf, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted } from "./redact.ts";
+import { errorText } from "./error-text.ts";
 
 export interface TranscriptLine {
 	kind: "user" | "assistant" | "tool" | "result" | "meta";
@@ -42,7 +43,7 @@ export function summarizeSessionFile(file: string, opts: { maxLines?: number; wi
 	try {
 		text = fs.readFileSync(file, "utf8");
 	} catch (err: any) {
-		return [{ kind: "meta", text: `(transcript unavailable: ${err?.message ?? err})` }];
+		return [{ kind: "meta", text: `(transcript unavailable: ${errorText(err)})` }];
 	}
 	const lines: TranscriptLine[] = [];
 	for (const raw of text.split("\n")) {

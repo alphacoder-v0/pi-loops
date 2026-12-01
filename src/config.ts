@@ -25,6 +25,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseToml } from "./toml.ts";
+import { errorText } from "./error-text.ts";
 
 export interface LoopsConfig {
 	allowProjectHooks: boolean;
@@ -194,7 +195,7 @@ export function loadConfig(dir: string): LoopsConfig {
 			else cfg.errors.push(`hooks: ignoring invalid mode in ${file}: \`[hooks] mode\` must be "sync" or "async"`);
 		}
 	} catch (err: any) {
-		if (err?.code !== "ENOENT") cfg.errors.push(`${file}: ${err?.message ?? err}`);
+		if (err?.code !== "ENOENT") cfg.errors.push(`${file}: ${errorText(err)}`);
 	}
 	if (envFlag("ALLOW_PROJECT_HOOKS")) cfg.allowProjectHooks = true;
 	return cfg;

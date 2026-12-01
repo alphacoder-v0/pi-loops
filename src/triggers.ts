@@ -14,6 +14,7 @@ import { stamp } from "./schedule.ts";
 import { withFileLock, writeFileAtomic } from "./lock.ts";
 import { capRedacted, previewRedacted } from "./redact.ts";
 import { type CommandGate, type PathGate, type Precheck, pathOnlyCondition, precheckOf } from "./gate.ts";
+import { errorText } from "./error-text.ts";
 
 /** The rules, and the lock every writer of them holds (the conversion of 0.24.2's rules too). */
 export const RULES_FILE = "triggers.json";
@@ -301,7 +302,7 @@ export class TriggerStore {
 		try {
 			parsed = JSON.parse(text) as RulesFile;
 		} catch (err: any) {
-			throw new Error(`${this.rulesFile}: ${err?.message ?? err}`);
+			throw new Error(`${this.rulesFile}: ${errorText(err)}`);
 		}
 		if (!Array.isArray(parsed?.rules)) throw new Error(`${this.rulesFile}: missing "rules" array`);
 		// The pre-0.19.0 host stamp, dropped the way jobs.json drops it.
@@ -416,7 +417,7 @@ export class TriggerStore {
 			fs.mkdirSync(this.dir, { recursive: true });
 			fs.appendFileSync(this.auditFile, `${JSON.stringify(full)}\n`, "utf8");
 		} catch (err: any) {
-			const message = `trigger audit write failed: ${err?.message ?? err}`;
+			const message = `trigger audit write failed: ${errorText(err)}`;
 			this.lastPersistenceError = message;
 			this.onPersistenceError?.(message);
 		}
@@ -444,7 +445,7 @@ export class TriggerStore {
 		} catch (err: any) {
 			if (err?.code !== "ENOENT") {
 				// Unreadable (permissions, a directory in the way): empty audit, but say why in /triggers status.
-				const message = `trigger audit read failed: ${err?.message ?? err}`;
+				const message = `trigger audit read failed: ${errorText(err)}`;
 				this.lastPersistenceError = message;
 				this.onPersistenceError?.(message);
 			}

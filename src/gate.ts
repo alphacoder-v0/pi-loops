@@ -23,6 +23,7 @@ import { dangerousCommandReason } from "./danger.ts";
 import { BoundedText } from "./hooks.ts";
 import { plainLine, redact } from "./redact.ts";
 import { defaultLoopsDir } from "./config.ts";
+import { errorText } from "./error-text.ts";
 
 /** A path gate. `of` is the condition it was read from; `raw` the path as typed; `resolved` the absolute path. */
 export interface PathGate {
@@ -439,7 +440,7 @@ export async function lookCommand(command: string, opts: CommandLookOptions): Pr
 		try {
 			proc = spawn(isWin ? "cmd" : "sh", [isWin ? "/C" : "-c", command], { cwd: opts.cwd, stdio: ["ignore", "pipe", "ignore"], detached: !isWin });
 		} catch (err: any) {
-			failed(`could not start: ${err?.message ?? err}`, null);
+			failed(`could not start: ${errorText(err)}`, null);
 			return;
 		}
 		proc.stdout?.on("data", (d: Buffer) => stdout.push(d));

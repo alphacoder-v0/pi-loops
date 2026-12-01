@@ -35,6 +35,7 @@ import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { capWords } from "./guard.ts";
 import { WATCH_ASK_HEAD } from "./watch-plan.ts";
 import { type ClockStore, WAKE_NOTE_MAX, WAKE_RUNS_PER_DAY, decideWake, wakeSetText } from "./clock.ts";
+import { errorText } from "./error-text.ts";
 
 export interface ControlPlaneRequest {
 	/** What is being approved, value-free. */
@@ -514,7 +515,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 				try {
 					({ condition, action } = parseTriggerRule(params.spec));
 				} catch (err: any) {
-					return deny(err?.message ?? String(err));
+					return deny(errorText(err));
 				}
 			}
 			// The condition alone is where a schedule request lives: an action that names a routine ("post the daily report") is never one.
@@ -635,7 +636,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			try {
 				schedule = parseSchedule(params.schedule);
 			} catch (err: any) {
-				return deny(err?.message ?? String(err));
+				return deny(errorText(err));
 			}
 			const turn = turnOf(scope, host, ctx);
 			// A gate needs a person (design 3.3): accepted only in the person's own turn, where the call
@@ -658,7 +659,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 				try {
 					cwd = checkJobInput({ ...draft, stateful: where === "inbox", cwd: params.cwd }, jobsOf(host).load(), s);
 				} catch (err: any) {
-					return deny(err?.message ?? String(err));
+					return deny(errorText(err));
 				}
 				// The question is the consent, and it does not show a directory: a job it sets up runs in
 				// this project, so a `cwd` elsewhere (a prompt-injected one, say) is refused here.

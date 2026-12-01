@@ -19,6 +19,7 @@ import { type LaneId, parseLane } from "./lane.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { stamp } from "./schedule.ts";
 import { defaultLoopsDir } from "./config.ts";
+import { errorText } from "./error-text.ts";
 
 /** One call as the `tool_call` event gives it. */
 export interface ToolCallFacts {
@@ -418,7 +419,7 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 		verdict = judgeCall(call, turnOf([]), cfg);
 		if (verdict.kind !== "allow" && verdict.kind !== "granted") verdict = judgeCall(call, turnOf(seat ? deps.inbox.list() : []), cfg);
 	} catch (err: any) {
-		return block("the guard could not decide", refusedMessage("the guard could not decide", `the guard failed (${err?.message ?? err})`));
+		return block("the guard could not decide", refusedMessage("the guard could not decide", `the guard failed (${errorText(err)})`));
 	}
 	switch (verdict.kind) {
 		case "allow":
@@ -438,7 +439,7 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 						await deps.inbox.fileOnce(entry, id);
 						seat!.asked.push(entry.ask!.id);
 					} catch (err: any) {
-						return block(reason, refusedMessage(reason, `the question could not be filed (${err?.message ?? err})`));
+						return block(reason, refusedMessage(reason, `the question could not be filed (${errorText(err)})`));
 					}
 					return block(reason, askedMessage(reason));
 				}

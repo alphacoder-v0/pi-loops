@@ -271,7 +271,7 @@ function runChild(command: string, args: string[], env?: NodeJS.ProcessEnv): Pro
 	return new Promise((resolve) => {
 		const child = spawn(command, args, { stdio: "inherit", env: env ?? process.env });
 		child.on("error", (err: any) => {
-			process.stderr.write(`pi-loops: could not start ${command}: ${err?.message ?? err}\n`);
+			process.stderr.write(`pi-loops: could not start ${command}: ${errorText(err)}\n`);
 			resolve(1);
 		});
 		// A signal that reaches us reaches this child too: pi in a terminal shares the terminal's
@@ -487,7 +487,7 @@ async function inboxCommand(positional: string[], opts: { all: boolean; json: bo
 	} catch (err: any) {
 		// A program reads one object either way: an unreadable file or a lock that timed out is an
 		// `error` on stdout, not a usage dump on stderr.
-		return fail(err?.message ?? String(err));
+		return fail(errorText(err));
 	}
 }
 
@@ -1154,7 +1154,7 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 		try {
 			fs.rmSync(file);
 		} catch (err: any) {
-			out(`could not remove ${file}: ${err?.message ?? err}`);
+			out(`could not remove ${file}: ${errorText(err)}`);
 			return 1;
 		}
 		out(`removed ${file}`);
@@ -1212,7 +1212,7 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir), { mode: 0o755 });
 		fs.chmodSync(file, 0o755);
 	} catch (err: any) {
-		out(`could not write ${file}: ${err?.message ?? err}`);
+		out(`could not write ${file}: ${errorText(err)}`);
 		return 1;
 	}
 	// Whatever a session start was told once, this is the answer now: a launcher exists because
@@ -1372,7 +1372,7 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		fd = fs.openSync(file, "wx", 0o755);
 	} catch (err: any) {
 		if (err?.code === "EEXIST") return { kind: "none" };
-		return { kind: "failed", message: `could not write ${file}: ${err?.message ?? err}` };
+		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
 	}
 	try {
 		fs.writeSync(fd, launcherScript(entryDir, node, agentDir));
@@ -1382,7 +1382,7 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		// The file is ours, made a moment ago: a half-written one would read as somebody else's
 		// from then on and never be written again, so it goes.
 		fs.rmSync(file, { force: true });
-		return { kind: "failed", message: `could not write ${file}: ${err?.message ?? err}` };
+		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
 	}
 	fs.closeSync(fd);
 	return { kind: "added", file };
@@ -1414,7 +1414,7 @@ export function refreshLauncher(entryDir: string, node: string, agentDir: string
 		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir), { mode: 0o755 });
 		fs.chmodSync(file, 0o755);
 	} catch (err: any) {
-		return { ok: false, message: `could not refresh the \`pi-loops\` launcher at ${file}: ${err?.message ?? err}` };
+		return { ok: false, message: `could not refresh the \`pi-loops\` launcher at ${file}: ${errorText(err)}` };
 	}
 	return { ok: true, message: `refreshed the \`pi-loops\` launcher at ${file}: ${why}` };
 }
@@ -1691,7 +1691,7 @@ export function pageTarget(piArgs: string[], cwd: string, sessionsRoot = path.jo
 		const picked = pickSession(listSessions(sessionsRoot), { id, cwd });
 		return { sessionId: picked.id, sessionFile: picked.file, piArgs: rest };
 	} catch (err: any) {
-		return { error: err?.message ?? String(err) };
+		return { error: errorText(err) };
 	}
 }
 

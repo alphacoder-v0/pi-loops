@@ -24,6 +24,7 @@ import {
 	extractDynamicRuleIds,
 	renderDynamicTriggerPrompt,
 } from "./triggers.ts";
+import { errorText } from "./error-text.ts";
 
 /** Where a promotion / injection went: the chat of this process, the queue of the conversation that created the rule (src/requests.ts), the inbox, or nowhere because an earlier one with its key is still queued. */
 export type PromoteTarget = "chat" | "queued" | "inbox" | "collapsed";
@@ -188,7 +189,7 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 		const guard = lane === undefined ? undefined : { lane, origin: { source: `trigger:${trigger.sourceLabel}`, run_id: trigger.traceId, cwd, who: `the check of ${path.basename(cwd) || cwd}` }, cap };
 		result = await deps.runner({ cwd, prompt, model, thinking, timeoutMs: cap.timeoutMs, signal, sessionDir: checkSessionDir(deps.jobs, cwd), hop: deps.hop + 1, parentSessionId: deps.session.sessionId, parentCwd: deps.session.cwd, kind: "trigger", traceId: trigger.traceId, ...(guard ? { guard } : {}) });
 	} catch (err: any) {
-		result = failedRun(err?.message ?? String(err));
+		result = failedRun(errorText(err));
 	}
 	// Per project, not one budget for the machine: three projects polling every ten minutes used
 	// to exhaust a shared 40 within a couple of hours, taking the evidence with them. The key has
@@ -222,7 +223,7 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 				if (there.run_id === trigger.traceId) filed++;
 				inboxDecision = there.run_id === trigger.traceId ? "filed" : (inboxDecision ?? "repeat");
 			} catch (err: any) {
-				deps.log(`trigger ${trigger.traceId.slice(0, 8)}: inbox append failed: ${err?.message ?? err}`);
+				deps.log(`trigger ${trigger.traceId.slice(0, 8)}: inbox append failed: ${errorText(err)}`);
 			}
 		}
 	}
@@ -246,7 +247,7 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 			try {
 				deps.clock.seeGate(seen.rule, { digest: seen.digest, at: seen.at });
 			} catch (err: any) {
-				deps.log(`rule ${seen.rule}: its gate's seen reading was not written: ${err?.message ?? err}`);
+				deps.log(`rule ${seen.rule}: its gate's seen reading was not written: ${errorText(err)}`);
 			}
 		}
 
@@ -301,7 +302,7 @@ function writeRecord(deps: CheckDeps, input: CheckInput, done: { lane: string; c
 		});
 		return written ?? found;
 	} catch (err: any) {
-		deps.log(`trigger ${input.trigger.traceId.slice(0, 8)}: its run record was not written: ${err?.message ?? err}`);
+		deps.log(`trigger ${input.trigger.traceId.slice(0, 8)}: its run record was not written: ${errorText(err)}`);
 		return undefined;
 	}
 }

@@ -22,6 +22,7 @@ import { formatLocal, stamp } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import { readUiPrefs } from "./ui-prefs.ts";
 import { realpathish } from "./paths.ts";
+import { errorText } from "./error-text.ts";
 
 export const HOST_LOG = "host.log";
 
@@ -197,7 +198,7 @@ export function spawnHost(opts: SpawnHostOptions): number {
 	// A spawn failure surfaces on the next tick; without a listener it would crash the quitting pi.
 	child.once("error", (err) => {
 		try {
-			fs.appendFileSync(path.join(opts.dir, HOST_LOG), `${stamp()} ${logText(`could not start the host: ${err?.message ?? err}`)}\n`);
+			fs.appendFileSync(path.join(opts.dir, HOST_LOG), `${stamp()} ${logText(`could not start the host: ${errorText(err)}`)}\n`);
 		} catch {
 			/* nothing left to tell */
 		}
@@ -902,7 +903,7 @@ async function startHost(opts: EnsureHostOptions, action: EnsureAction): Promise
 	try {
 		pid = spawnHost(opts);
 	} catch (err: any) {
-		const error = err?.message ?? String(err);
+		const error = errorText(err);
 		recordSpawn(opts.dir, { kind: "outcome", by: process.pid, outcome: "no-node", error });
 		return { action, error };
 	}

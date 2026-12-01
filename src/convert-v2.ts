@@ -78,7 +78,7 @@ export function convertStores(dir: string, log: (line: string) => void = () => {
 			fs.rmSync(file, { recursive: true, force: true });
 			removed.push(name);
 		} catch (err: any) {
-			log(`could not remove ${name}, which an older version left: ${err?.message ?? err}`);
+			log(`could not remove ${name}, which an older version left: ${errorText(err)}`);
 		}
 	}
 	return { removed, jobs: converted.jobs, gates, held: converted.held };
