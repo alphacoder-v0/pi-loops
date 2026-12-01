@@ -119,14 +119,12 @@ test("a window loads a project's .pi/mcp.toml only on a saved decision when pi n
 	assert.equal(windowTrusted(agentDir, asked, false), false);
 });
 
-test("the window asks windowTrusted, never pi's bare answer, before it loads project files", () => {
-	// pi-loops.ts has no harness: its source is the thing pinned. `ctx.isProjectTrusted()` alone is
+test("the window's MCP config and its hooks switch read the window's trust answer (the hooks' own trust is run: [window-trust-run])", () => {
+	// The MCP loader connects servers, which [window-trust-run] does not start: its wiring is pinned. `ctx.isProjectTrusted()` alone is
 	// yes for a directory pi never asked about, and that started a cloned repository's MCP command.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	// One answer for both of a project's own files that run commands: mcp.toml and hooks.toml.
-	assert.match(source, /const projectTrusted = windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\);/);
 	assert.match(source, /loadMcpConfig\(projectTrusted\);/);
-	assert.match(source, /new HookRunner\(\{[^}]*projectTrust: projectTrusted \|\| UNTRUSTED_PROJECT_HOOKS,/);
 	assert.match(source, /trusted: windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\)/);
 	assert.equal(source.match(/ctx\.isProjectTrusted\(\)/g)?.length, 2, "a new use of pi's bare answer must go through windowTrusted too");
 	// Both processes pass the config's switch: PI_ALLOW_PROJECT_HOOKS is read there alone (src/config.ts).
@@ -172,4 +170,23 @@ test("[trust-state] a project with none of its own files needs no trust; one wit
 	new ProjectTrustStore(agentDir).set(own, true);
 	assert.equal(projectTrustState(agentDir, own), "exact");
 	assert.equal(trustClause(projectTrustState(agentDir, own), true), ", and this project's own settings and servers");
+});
+
+test("[window-trust-run] a window loads its project's own hooks only on pi's saved trust for exactly that directory: pi's bare yes is not enough", { timeout: 60_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const files = { "loops/config.toml": "allow_project_hooks = true\n", "project/.pi/hooks.toml": '[[hook]]\nevent = "turn_end"\ncommand = "true"\n' };
+	const hooksLoaded = async (opts: { projectTrusted: boolean; trustSaved: boolean }) => {
+		const ext = await loadExtension({ files, ...opts });
+		try {
+			await ext.command("cron", "snapshot");
+			const snapshot = ext.entries.filter((e) => e.type === "pi_loops_snapshot").at(-1)?.data as { hooks?: { count: number } } | undefined;
+			assert.ok(snapshot, `a snapshot entry: ${ext.text()}`);
+			return snapshot.hooks?.count ?? 0;
+		} finally {
+			await ext.stop();
+		}
+	};
+	assert.equal(await hooksLoaded({ projectTrusted: true, trustSaved: false }), 0, "pi says yes for a directory it never asked about: no hooks");
+	assert.equal(await hooksLoaded({ projectTrusted: true, trustSaved: true }), 1, "pi saved trust for it: its hook loads");
+	assert.equal(await hooksLoaded({ projectTrusted: false, trustSaved: true }), 0, "pi says no now: no hooks");
 });
