@@ -413,3 +413,13 @@ test("[inspect-gates] pi-loops inspect shows each loop's and rule's gate, whole 
 	assert.deepEqual(info.jobs.map((j) => [j.prompt, j.gate]), [["look", "gh pr list [2J --json number"], ["bare", undefined]]);
 	assert.deepEqual(info.rules.map((r) => r.gate), ["git log -1"]);
 });
+
+test("[session-import-args] /session-import reads one archive against the window's directory, the activate mode in both forms, --cwd and --resume; anything else is its usage", async () => {
+	const { parseSessionImportArgs, SESSION_IMPORT_USAGE } = await import("../src/archive.ts");
+	assert.deepEqual(parseSessionImportArgs("backup.pisession", "/w"), { archivePath: "/w/backup.pisession", mode: "ask", resume: false, targetCwd: "/w" });
+	assert.deepEqual(parseSessionImportArgs("--activate-triggers=on a.pisession --cwd ../other --resume", "/w/p"), { archivePath: "/w/p/a.pisession", mode: "on", resume: true, targetCwd: "/w/other" });
+	assert.equal((parseSessionImportArgs("a.pisession --activate-triggers off", "/w") as any).mode, "off");
+	assert.deepEqual(parseSessionImportArgs("", "/w"), { usage: SESSION_IMPORT_USAGE });
+	assert.deepEqual(parseSessionImportArgs("a b", "/w"), { usage: SESSION_IMPORT_USAGE });
+	assert.throws(() => parseSessionImportArgs("a --activate-triggers=maybe", "/w"), /off, ask or on/);
+});
