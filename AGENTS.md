@@ -239,12 +239,11 @@ change:
   changed, `node --import ./src/register-pi.mjs --test test/<file>.test.ts`.
 - **Before each commit**: `npm test`.
 - **Before a push**: `npm run ci`, which is what CI runs.
-- **The journeys** (`npm run journey -- all`) run when a change touches one of these paths, and
-  before a release:
-  `src/pi-loops.ts`, `src/web/`, `src/web.mjs`, `src/page-*.ts`, `src/conversation-rows.ts`,
-  `src/window-*.ts`, `src/turn-render.ts`, `src/settle-offer.ts`, `src/engine.ts`,
-  `src/requests.ts`, `test/journey/` and `docs/web-ui-parity.md`. A change that adds a file the page or the request engine reads adds
-  it to this list. The journeys are the only check that opens the page in a real browser, and no
+- **The journeys** (`npm run journey -- all`) run when a change touches one of the paths in
+  `test/journey/paths.mjs` (what the page and the request engine read, the journeys and
+  `docs/web-ui-parity.md`), and before a release. `npm run journey -- --changed main` runs them
+  when the change since `main` does, and says so when it does not. A change that adds a file the
+  page or the request engine reads adds it to that list. The journeys are the only check that opens the page in a real browser, and no
   CI job runs them. They run four at a time, each lane a `run.mjs` process (`--lanes <n>` sets
   another count, and `--receipt` runs them in one). A journey waits on a condition and asserts what
   a person reads or types: the page, `/cron`, `pi-loops status`, `pi-loops inbox list --json`. What

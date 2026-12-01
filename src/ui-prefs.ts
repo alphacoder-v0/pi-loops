@@ -16,7 +16,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { writeFileAtomic } from "./lock.ts";
+import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 
 export interface UiPrefs {
 	/** Whether `/cron`'s panel shows above the editor. Absent means nobody has turned it off. */
@@ -84,19 +84,21 @@ export function panelEnabled(prefs: UiPrefs): boolean {
 	return prefs.panel !== false;
 }
 
+/** `ui.json`'s lock: every writer of it reads, changes one key and writes under it. */
+export const UI_LOCK = "ui.lock";
+
 /**
- * Remember one preference, keeping every other key in the file.
- *
- * There is no lock around the read and the write. The writer outside TypeScript cannot take one, so
- * a lock here would serialise this module against itself and promise a mutual exclusion it does not
- * have; what it would buy is a window of a few microseconds between two writes a person makes by
- * hand, minutes apart. The atomic write is the part that matters — a reader never sees half a file.
+ * Remember one preference, keeping every other key in the file. The read and the write are under
+ * `ui.lock`: the page writes `lastPage` on every load, and `pi-loops stop` writes `host` from
+ * another process, so a write without it could put back the other's old value.
  */
 export function writeUiPref<K extends keyof UiPrefs>(dir: string, key: K, value: NonNullable<UiPrefs[K]>): void {
-	const doc = readRaw(dir);
-	if (doc[key] === value) return;
-	doc[key] = value;
-	save(dir, doc);
+	underLock(dir, () => {
+		const doc = readRaw(dir);
+		if (doc[key] === value) return;
+		doc[key] = value;
+		save(dir, doc);
+	});
 }
 
 /**
@@ -105,10 +107,21 @@ export function writeUiPref<K extends keyof UiPrefs>(dir: string, key: K, value:
  * asking for — and removing the key is what "nobody has answered" is spelled as here.
  */
 export function clearUiPref(dir: string, key: keyof UiPrefs): void {
-	const doc = readRaw(dir);
-	if (!(key in doc)) return;
-	delete doc[key];
-	save(dir, doc);
+	underLock(dir, () => {
+		const doc = readRaw(dir);
+		if (!(key in doc)) return;
+		delete doc[key];
+		save(dir, doc);
+	});
+}
+
+/** `fn` under `ui.lock`. A lock that cannot be taken costs the preference, as a failed write does, never the command. */
+function underLock(dir: string, fn: () => void): void {
+	try {
+		withFileLockSync(path.join(dir, UI_LOCK), fn);
+	} catch {
+		// A preference is not worth failing the command that set it (see save).
+	}
 }
 
 function save(dir: string, doc: Record<string, unknown>): void {
