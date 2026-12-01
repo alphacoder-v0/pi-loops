@@ -46,7 +46,7 @@ import { openStores } from "./stores.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { canonicalDir } from "./paths.ts";
-import { plainLine } from "./redact.ts";
+import { plainLine, screenText } from "./redact.ts";
 import { errorText } from "./error-text.ts";
 
 /**
@@ -109,6 +109,15 @@ export function splitLaunchArgs(argv: string[]): { ours: string[]; pi: string[];
 
 /** A command typed wrong: the entry point prints the message and that command's usage, and exits 2. */
 export class UsageError extends Error {}
+
+/**
+ * An error as the terminal is shown it: its message, which may hold what a person typed or pasted (an
+ * id, a subcommand), with every control character a screen would act on taken out (C0, C1, a bidi
+ * override; screenText). Its line breaks stay.
+ */
+export function shownError(err: unknown): string {
+	return screenText(errorText(err));
+}
 
 const CLI_USAGE = [
 	"pi-loops [--web | --tui] [--no-open] [--loops-dir <dir>] [<pi flags>] [-- <pi flags>]",
@@ -479,7 +488,7 @@ const SERVICE_VERBS = new Set(["start", "stop", "restart", "status", "abort", "p
  */
 async function inboxCommand(positional: string[], opts: { all: boolean; json: boolean; reason?: string | true }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const fail = (why: string): number => {
-		out(opts.json ? JSON.stringify({ error: why }) : why);
+		out(opts.json ? JSON.stringify({ error: why }) : shownError(why));
 		return 1;
 	};
 	try {
