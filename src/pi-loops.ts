@@ -63,7 +63,7 @@ import { openStores, removeJob, switchJob } from "./stores.ts";
 import { Ticker, WINDOW_RIDERS, type Riders } from "./ticker.ts";
 import { TURN_TYPE } from "./mark.ts";
 import { renderTurn } from "./turn-render.ts";
-import { MAX_PROMPT_BYTES, type LoopJob, type RunRecord, resolveJobRef } from "./store.ts";
+import { MAX_PROMPT_BYTES, type LoopJob, type RunRecord } from "./store.ts";
 import { newId } from "./id.ts";
 import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
@@ -78,7 +78,7 @@ import { type TriggerOutcome, deliveryOf, eventsInRows, injectPush, pushTrigger,
 import { checkRow } from "./check-tick.ts";
 import { scheduleAudit } from "./job-tune.ts";
 import { type Trigger, auditArgs, newTraceId, TriggerStore, resolveRuleRef } from "./triggers.ts";
-import { type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, resolveJobRefScoped, toolsDropped } from "./tools.ts";
+import { type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, toolsDropped, resolveCronRef, removedLine } from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
 import { clearUiPref, panelEnabled, readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { copyVersion, olderWindowLine } from "./handover.ts";
@@ -1285,8 +1285,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			const jobs = () => stores.jobs.load();
 			// Numbers refer to the project-scoped list (/loop); ids and names resolve machine-wide.
 			const pick = (ref: string): LoopJob | undefined => {
-				const all = jobs();
-				const job = /^\d+$/.test(ref.trim()) ? resolveJobRef(all.filter((j) => sameProject(j.cwd, session.cwd)), ref, { ordinals: true }) : resolveJobRef(all, ref);
+				const job = resolveCronRef(jobs(), ref, session.cwd, "any");
 				if (!job) ctx.ui.notify(ref ? `no cron job with id '${ref}'` : `usage: /cron ${sub} <id>`, "warning");
 				return job;
 			};
@@ -1472,19 +1471,16 @@ export default function piLoops(pi: ExtensionAPI) {
 						// follows — a name resolves in this project, another project's job needs its
 						// exact id — so the two faces of the same deletion agree.
 						const ref = rest.replace(/(^|\s)--purge(\s|$)/, " ").trim();
-						const all = jobs();
-						const job = /^\d+$/.test(ref) ? resolveJobRef(all.filter((j) => sameProject(j.cwd, session.cwd)), ref, { ordinals: true }) : resolveJobRefScoped(all, ref, session.cwd);
+						const job = resolveCronRef(jobs(), ref, session.cwd, "remove");
 						if (!job) {
 							ctx.ui.notify(ref ? `no cron job with id '${ref}' in ${homeRel(session.cwd)} (another project's job needs its exact id)` : "usage: /cron remove <id> [--purge]", "warning");
 							return;
 						}
 						const { aborted } = await removeJob(stores, undefined, job.id, { purge });
 						cronControlAudit("remove", "slash", job, undefined);
-						const kept = job.stateful && !purge ? `; its loop state is kept (${homeRel(stores.jobs.statePath(job.id))}) — /cron gc --purge clears orphaned state` : purge && job.stateful ? " and its loop state" : "";
 						// An exact id may still name another project's job. Say which, so a removal that
 						// reached outside this checkout is never a line that looks like any other.
-						const elsewhere = sameProject(job.cwd, session.cwd) ? "" : ` in ${homeRel(job.cwd)}`;
-						ctx.ui.notify(`removed cron job ${job.name ? `"${job.name}"` : job.id}${elsewhere}${kept}${aborted > 0 ? "; aborted its running run" : ""}`, "info");
+						ctx.ui.notify(removedLine(job, { purge, aborted, statePath: homeRel(stores.jobs.statePath(job.id)), elsewhere: sameProject(job.cwd, session.cwd) ? undefined : homeRel(job.cwd) }), "info");
 						return;
 					}
 					case "host": {
