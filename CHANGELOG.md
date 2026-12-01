@@ -5,6 +5,21 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.8] - 2026-12-01
+
+### Upgrade notes
+
+- **From 0.24.7 you do not need to restart.** For an npm install, pi-loops in the background
+  restarts as 0.24.8 by itself after `pi update --extensions` or `pi-loops upgrade`, when its runs
+  in flight end, 30 minutes at the latest. For a git install, run `pi-loops restart`.
+- **Reload a page tab that 0.24.7 served** once the background is 0.24.8. A browser with the
+  device cookie alone no longer gets the Background view or a new conversation; the page of 0.24.8
+  trades the cookie and the device secret the browser keeps for the token first. A browser that
+  kept the cookie but lost its site storage says "This browser is not signed in any more": open the
+  address `pi-loops status --url` prints.
+- **A window of 0.24.7 still open appends to `triggers-audit.jsonl` without the new lock.** Restart
+  it to close that window of loss.
+
 ### Security
 
 - The Background view (`/background`, and `GET /` when it shows the view) no longer shows
