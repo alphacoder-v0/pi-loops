@@ -60,6 +60,12 @@ main{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min
 #rail button:hover,#rail a:hover{background:var(--hover);color:var(--fg)}
 #rail .on,#rail button[aria-expanded=true]{background:var(--brand-soft);color:var(--brand)}
 svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+/* Something in this project's inbox is for you: a dot, never a count (PRODUCT.md principle 6). */
+.nd{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--nav);pointer-events:none}
+.nd[hidden]{display:none}
+#railList,#tabInbox{position:relative}
+#railList .nd{top:8px;right:8px}
+#tabInbox .nd{top:calc(50% + 6px);left:calc(50% - 1.3em - 12px)}
 
 #list{grid-column:2;grid-row:1;background:var(--panel);display:flex;flex-direction:column;min-width:0;min-height:0}
 .lhead{padding:12px 12px 10px;display:grid;gap:10px}
@@ -97,6 +103,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .vf,.icard .when{color:var(--dim);font-size:var(--fs-xs);flex:none}
 .icard .chip{flex:none;font-size:var(--fs-xs);color:var(--dim);background:var(--hover);border-radius:999px;padding:1px 8px}
 .icard .ib{margin:0;color:var(--fg)}
+.icard .ib.clamp{cursor:pointer}
+.icard .ib.clamp:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .icard dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px}
 .icard dt{color:var(--dim);font-size:var(--fs-xs)}
 .icard dd{margin:0;min-width:0}
@@ -114,11 +122,18 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard input{flex:1 1 12rem;min-width:0;min-height:32px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--fg);font:inherit}
 .icard .cstat{color:var(--fg);font-size:var(--fs-sm)}
 .icard .cstat:empty{display:none}
+/* A settled card under a closed Handled: the UA rule for [hidden] loses to .icard's display. */
+.icard[hidden]{display:none}
 /* The away card: one sentence that wraps between its parts, never inside one, above the cards. */
 .away .sent{display:flex;flex-wrap:wrap;column-gap:.3em;min-width:0}
 .away .sent>span{white-space:nowrap}
 #startersSlot{padding:6px 0;display:grid;gap:6px;min-width:0}
-.grp{font-size:var(--fs-md);color:var(--ink);font-weight:650;padding:10px 4px 2px}
+.grp{margin:0;font-size:var(--fs-md);color:var(--ink);font-weight:650;padding:10px 4px 2px}
+.grp .grpt{border:0;border-radius:6px;padding:2px 4px;margin:-2px -4px;background:none;font:inherit;color:inherit;min-height:0}
+.grp .grpt::after{content:" \25B8";content:" \25B8" / "";color:var(--dim)}
+.grp .grpt[aria-expanded=true]::after{content:" \25BE";content:" \25BE" / ""}
+.grp .grpt:hover{background:var(--hover)}
+@media (pointer:coarse){.grp .grpt{min-height:40px}}
 .grp.sub{font-size:var(--fs-xs);color:var(--dim);font-weight:600;padding:6px 4px 0}
 .conv{display:grid;gap:2px;padding:8px 10px;border-radius:9px;color:var(--fg);text-decoration:none;min-width:0}
 .conv:hover{background:var(--hover)}
