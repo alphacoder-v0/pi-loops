@@ -57,7 +57,7 @@
     "journey": "node test/journey/lanes.mjs",
     "test": "PI_LOOPS_HOST=off node scripts/test.mjs test/*.test.ts",
     "test:slow": "PI_LOOPS_HOST=off node scripts/test.mjs test/slow/*.test.ts",
-    "check:scripts": "node --check src/web.mjs && node --check src/web/page.js && node --check src/cli-entry.mjs && node --check src/host-entry.mjs && node --check src/ts-entry.mjs && node --check src/pi-resolver.mjs && node --check src/register-pi.mjs && node --check examples/mcp-notify-server.mjs && node --check test/journey/terminal.mjs && node --check test/fake-mcp-server.mjs && node --check test/downstream/fake-model.mjs && node --check scripts/pi-types.mjs && for f in test/journey/boot.mjs test/journey/run.mjs test/journey/lanes.mjs test/journey/journeys/*.mjs; do node --check \"$f\" || exit 1; done && node scripts/mutate.mjs --check"
+    "check:scripts": "node --check src/web.mjs && node --check src/web/page.js && node --check src/cli-entry.mjs && node --check src/host-entry.mjs && node --check src/ts-entry.mjs && node --check src/pi-resolver.mjs && node --check src/register-pi.mjs && node --check examples/mcp-notify-server.mjs && node --check test/journey/terminal.mjs && node --check test/journey/paths.mjs && node --check test/fake-mcp-server.mjs && node --check test/downstream/fake-model.mjs && node --check scripts/pi-types.mjs && for f in test/journey/boot.mjs test/journey/run.mjs test/journey/lanes.mjs test/journey/journeys/*.mjs; do node --check \"$f\" || exit 1; done && node scripts/mutate.mjs --check"
   },
   "peerDependencies": {
     "@earendil-works/pi-ai": "*",

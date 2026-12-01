@@ -77,3 +77,20 @@ test("a key this project has never heard of survives a write", () => {
 	const doc = JSON.parse(fs.readFileSync(path.join(dir, "ui.json"), "utf8"));
 	assert.deepEqual(doc, { model: "openai/gpt-5", someLaterPreference: { kept: true }, panel: false });
 });
+
+test("[ui-lock] a preference is written under ui.lock: a write waits while another process holds it, and keeps the key that process wrote", async () => {
+	const { UI_LOCK } = await import("../src/ui-prefs.ts");
+	const { spawn } = await import("node:child_process");
+	const dir = tmp("pi-loops-ui-lock-");
+	const lock = path.join(dir, UI_LOCK);
+	fs.mkdirSync(lock);
+	// Another process holds the lock, writes `host: stopped` the way pi-loops stop does, then lets it go.
+	const file = path.join(dir, "ui.json");
+	const other = spawn("sh", ["-c", `sleep 0.4; printf '{"host":"stopped"}' > "${file}"; rm -rf "${lock}"`], { stdio: "ignore" });
+	const started = Date.now();
+	writeUiPref(dir, "lastPage", "s1");
+	const waited = Date.now() - started;
+	await new Promise((resolve) => other.on("exit", resolve));
+	assert.ok(waited >= 300, `the write waited for the lock (${waited} ms)`);
+	assert.deepEqual({ host: readUiPrefs(dir).host, lastPage: readUiPrefs(dir).lastPage }, { host: "stopped", lastPage: "s1" }, "the other process's key is kept");
+});
