@@ -430,7 +430,7 @@ pi-loops import <file> [--cwd <dir>] [--activate-triggers=off|ask|on]
 pi-loops start [--foreground] | stop | restart | status [--url] | abort <run-id|trace-id|session-id>
 pi-loops recipe list | show <name|path> | add <name|path> [--cwd <dir>] [--level report|propose|act] [--overwrite]
 pi-loops inbox list [--all] [--cwd <dir>] | claim <id> | dismiss <id> [--reason <text>] | cancel <id>   [--json]
-pi-loops events replay <id>
+pi-loops events list [--limit <n>] | replay <id>
 ```
 
 `-h` or `--help` anywhere in a subcommand's arguments before a `--` prints that subcommand's usage
@@ -745,13 +745,17 @@ was to, the root of its thread ([loops.md](loops.md#the-inbox)).
 ## events
 
 ```sh
+pi-loops events list                          # the stored events, newest first
+pi-loops events list --limit 50               # show more
 pi-loops events replay evt-3f2a…              # run one stored push or gate reading again
 ```
 
 Everything that arrives from outside is in `events.jsonl` in the loops directory before anything
 acts on it: an MCP server's push (source `mcp:<server>`) and a gate's reading (source
-`gate:<rule or job id>`). `replay` takes the full id of one event from that file and makes its rows
-again, each with an id of its own, so they run again even when the first ones ran:
+`gate:<rule or job id>`). `list` shows each event's id, local receipt time, source and optional
+project; it lists 20 by default. `replay` takes the full id from `pi-loops events list` or a prefix
+that matches only one event, then makes its rows again, each with an id of its own, so they run again
+even when the first ones ran:
 
 - A push: one row in the check lane of each project with an enabled rule. The five-minute identity
   window does not apply.
@@ -765,6 +769,7 @@ rows wait. Each of these is refused in one line, with exit code 1: an id that is
 (`no event <id> in events.jsonl`), an event that is neither a push nor a gate reading, a push that no
 project's enabled rule checks, a push that was put in a chat (a window stored it, or `mcp.toml` marks its
 server `inject_summary` or `inject_and_run`), a gate reading whose rule or job is gone, and the gate
-reading of a loop that is proposed or disabled (`<loop> is disabled — /cron enable <loop> first`;
-a proposal gets the words of `/cron run`). A replay costs what the
+reading of a loop that is proposed or disabled (`<loop> is disabled — /cron enable <loop> first`; a
+proposal gets the words of `/cron run`), and an ambiguous id prefix (`<id> is a prefix of <n> events;
+give more of the id:`). A replay costs what the
 first run cost: a check or a loop run is a model call.

@@ -10,6 +10,9 @@ All notable changes to pi-loops are documented here. The format follows
 - A loop's card on the page has **Pause** and **Resume**: the page can turn a loop off and on again,
   as `/cron disable` and `/cron enable` do. A loop paused from the page's suggestion could not be
   resumed there.
+- `pi-loops events list [--limit <n>]` names stored pushes and gate readings, newest first.
+  `pi-loops events replay` takes a prefix that matches one event. Replay used to require reading
+  `events.jsonl` by hand.
 
 ### Fixed
 
