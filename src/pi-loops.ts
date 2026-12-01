@@ -55,7 +55,7 @@ import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, unattendedTurn, windowGuard } from "./window-executor.ts";
-import { PAUSED_WHY, RunList } from "./run-list.ts";
+import { PAUSED_WHY, RunList, machineRunsOf, type MachineRun } from "./run-list.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, installScope, RECIPE_TIERS, type Recipe, type UpdateResult, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, MAX_SETUP_SHOWN, TRACKER_FILE, loadRecipe, neverSection, packagedRecipesDir, parseAddWords, planInstall, playbookFiles, preflightChecks, purgeInstall, readRecord, renderPreflight, requireRecipeName, resolveRecipeRef, runPreflight, updateFiles } from "./recipe.ts";
 import { budgetState, costLines, costWindow, jobCounts, jobRuns, type ListedJob, listedJobs, switchTargets, budgetHeldLine } from "./job-status.ts";
 import { decideRunNow, proposedWaits, runClockTick } from "./clock.ts";
@@ -832,17 +832,11 @@ export default function piLoops(pi: ExtensionAPI) {
 	 * Runs and checks in flight for this machine: pi-loops in the background runs them, and its snapshot
 	 * says which. Every view of "what is running" reads this, or it showed only the window and missed every loop.
 	 */
-	function machineRuns(): Array<{ id: string; source: string; event: string; label: string; startedAt: string; promptPreview: string; sessionFile?: string; check: boolean; inHost: boolean }> {
-		return [
-			...(hostSnapshot?.runs ?? []).map((r) => ({ id: r.runId, source: "Cron", event: r.jobId, label: r.label, startedAt: r.startedAt, promptPreview: r.promptPreview, sessionFile: r.sessionFile, check: false, inHost: true })),
-			// A run the background process started since this window last asked it: its marker is in
-			// jobs.json at once (see watchStore), the snapshot only on the next tick.
-			...storeRunning().filter((r) => !(hostSnapshot?.runs ?? []).some((x) => x.runId === r.id)),
-			...(hostSnapshot?.checks ?? []).map((c) => ({ id: c.traceId, source: c.sourceLabel, event: c.eventLabel, label: c.sourceLabel === "local:dynamic" ? "trigger-check" : c.sourceLabel, startedAt: c.startedAt, promptPreview: `${c.sourceLabel}/${c.eventLabel} in ${c.cwd}`, check: c.sourceLabel === "local:dynamic", inHost: true })),
-		];
+	function machineRuns(): MachineRun[] {
+		return machineRunsOf(hostSnapshot, storeRunning());
 	}
 	/** Runs the store has a `running` marker for (src/store.ts RunningMarker), and the held turns that have a claim, in machineRuns' shape. */
-	function storeRunning(): Array<{ id: string; source: string; event: string; label: string; startedAt: string; promptPreview: string; check: boolean; inHost: boolean }> {
+	function storeRunning(): MachineRun[] {
 		try {
 			// A marker whose process is gone is not a run. A loop's run is the live claim on its row (`listedJob`).
 			const jobs = listedNow();
