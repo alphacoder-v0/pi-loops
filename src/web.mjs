@@ -98,6 +98,11 @@ ${css}</style>
   </header>
   <div id="findbar" hidden><input id="findq" placeholder="search this conversation…" ><span id="findn" class="notice"></span></div>
   <button id="stale" hidden></button>
+  <section id="firstRun" hidden aria-labelledby="firstRunH">
+    <h2 id="firstRunH">Loops work while you are away</h2>
+    <p>A loop runs on a schedule in the background, keeps notes between runs, and puts what it finds in your inbox. Start with one of these, or describe your own.</p>
+    <button type="button" id="firstRunWatch">Describe your own…</button>
+  </section>
   <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
   <div id="activitySlot"></div>
   <div id="queued" hidden aria-label="Queued for this session"></div>
