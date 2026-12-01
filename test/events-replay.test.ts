@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
-import { runCli } from "../src/cli.ts";
+import { UsageError, runCli } from "../src/cli.ts";
 import { CHECK_SOURCE } from "../src/check-tick.ts";
 import { EventLog } from "../src/events.ts";
 import { checkLane, loopLane } from "../src/lane.ts";
@@ -22,15 +22,13 @@ function shell() {
 	const root = tmp("pi-loops-replay-");
 	const dir = path.join(root, "loops");
 	fs.mkdirSync(dir);
-	const replay = async (id: string): Promise<{ code: number; lines: string[] }> => {
+	const run = async (argv: string[]): Promise<{ code: number; lines: string[] }> => {
 		const lines: string[] = [];
 		const saved = { dir: process.env.PI_LOOPS_DIR, agent: process.env.PI_CODING_AGENT_DIR };
 		process.env.PI_LOOPS_DIR = dir;
 		process.env.PI_CODING_AGENT_DIR = path.join(root, "agent");
 		try {
-			const code = await runCli(["events", "replay", id], (l) => lines.push(l));
-			// Two replays in one millisecond would derive one id.
-			await new Promise((resolve) => setTimeout(resolve, 2));
+			const code = await runCli(argv, (l) => lines.push(l));
 			return { code, lines };
 		} finally {
 			for (const [k, v] of [["PI_LOOPS_DIR", saved.dir], ["PI_CODING_AGENT_DIR", saved.agent]] as const) {
@@ -39,7 +37,13 @@ function shell() {
 			}
 		}
 	};
-	return { root, dir, replay, events: new EventLog(dir, "background"), requests: new RequestStore(dir), rules: new TriggerStore(dir), jobs: new JobStore(dir) };
+	const replay = async (id: string) => {
+		const result = await run(["events", "replay", id]);
+		// Two replays in one millisecond would derive one id.
+		await new Promise((resolve) => setTimeout(resolve, 2));
+		return result;
+	};
+	return { root, dir, run, replay, events: new EventLog(dir, "background"), requests: new RequestStore(dir), rules: new TriggerStore(dir), jobs: new JobStore(dir) };
 }
 
 test("[events-replay] a push is replayed as a row in each project with an enabled rule, naming the event, though its first row is there; a second replay writes a second row", async () => {
@@ -147,4 +151,106 @@ test("[events-replay] a project's own server's push is replayed in that project 
 	assert.equal(new RequestStore(s.dir).list(checkLane(a)!).length, 1);
 	assert.deepEqual(new RequestStore(s.dir).list(checkLane(b)!), [], "the other project's rules never see it");
 	assert.deepEqual(await s.replay(fed.id), { code: 1, lines: [`event ${fed.id} is a push from repo that injects into a chat: a replay writes no row for it`] });
+});
+
+test("[events-list] an empty log is named and exits successfully", async () => {
+	const s = shell();
+	assert.deepEqual(await s.run(["events", "list"]), { code: 0, lines: ["no events in events.jsonl"] });
+});
+
+test("[events-list] lists newest first, screens source text and shows only stored projects", async () => {
+	const s = shell();
+	const one = s.events.append("mcp:build", "x", { project: "/project/one" });
+	const two = s.events.append("gate:rule", "x");
+	const three = s.events.append("mcp:\u001b[31mx", "x", { project: "/project/two" });
+	const result = await s.run(["events", "list"]);
+	assert.equal(result.code, 0);
+	assert.equal(result.lines.length, 3);
+	assert.ok(result.lines[0].startsWith(`${three.id}  `));
+	assert.match(result.lines[0], /mcp: \[31mx  \/project\/two$/);
+	assert.ok(result.lines[1].startsWith(`${two.id}  `));
+	assert.match(result.lines[1], /gate:rule$/);
+	assert.ok(result.lines[2].startsWith(`${one.id}  `));
+	assert.match(result.lines[2], /mcp:build  \/project\/one$/);
+	assert.ok(!result.lines.join("\n").includes("\u001b"));
+});
+
+test("[events-list] limit counts, invalid limits and replay limits are handled", async () => {
+	const s = shell();
+	s.events.append("gate:first", "x");
+	s.events.append("gate:second", "x");
+	s.events.append("gate:third", "x");
+	const limited = await s.run(["events", "list", "--limit", "2"]);
+	assert.equal(limited.lines.length, 3);
+	assert.equal(limited.lines[2], "… 1 more (--limit 3 lists them all)");
+	for (const limit of ["0", "x"]) {
+		await assert.rejects(s.run(["events", "list", "--limit", limit]), (err: unknown) => err instanceof Error && err.message === `--limit takes a whole number of events ≥ 1; got ${JSON.stringify(limit)}`);
+	}
+	await assert.rejects(s.run(["events", "replay", "evt-missing", "--limit", "2"]), (err: unknown) => err instanceof Error && err.message === "events replay does not take --limit");
+});
+
+test("[events-replay] a unique id prefix replays the same event", async () => {
+	const s = shell();
+	const project = tmp("replay-prefix-");
+	await s.rules.add({ condition: "c", action: "x", cwd: project });
+	const event = s.events.append("mcp:ci", note("prefix"));
+	const full = await s.replay(event.id);
+	const prefix = await s.replay(event.id.slice(0, -2));
+	assert.equal(full.code, 0);
+	assert.equal(prefix.code, 0);
+	assert.match(prefix.lines[0], new RegExp(`^replayed ${event.id}: 1 row\\(s\\)`));
+	assert.equal(s.requests.list(checkLane(project)!).length, 2);
+});
+
+test("[events-replay] an ambiguous id prefix names each match and writes no row", async () => {
+	const s = shell();
+	const record = (id: string, seq: number) => ({ id, received_at: stamp(Date.now()), seq, source: "mcp:ci", receiver: { pid: 1, kind: "background" }, raw: note(id) });
+	fs.writeFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify(record("evt-shared-a", 1))}\n${JSON.stringify(record("evt-shared-b", 2))}\n`);
+	const result = await s.run(["events", "replay", "evt-shared"]);
+	assert.deepEqual(result, { code: 1, lines: ["evt-shared is a prefix of 2 events; give more of the id:", "  evt-shared-b", "  evt-shared-a"] });
+	assert.equal(fs.existsSync(path.join(s.dir, "requests")), false);
+});
+
+test("[events-replay] an exact id wins over a prefix it shares; blank is a usage mistake; matches and refusals are screened", async () => {
+	const s = shell();
+	const record = (id: string, seq: number) => ({ id, received_at: stamp(Date.now()), seq, source: "mcp:ci", receiver: { pid: 1, kind: "background" }, raw: note(id) });
+	fs.writeFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify(record("evt-a", 1))}\n`);
+	// One event: a blank ref would match it as a prefix of everything, and replay it (a model call).
+	await assert.rejects(s.run(["events", "replay", " "]), (err: unknown) => err instanceof UsageError && err.message === "events replay needs an event id");
+	fs.appendFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify(record("evt-ab", 2))}\n${JSON.stringify(record("evt-ac\u001b]0;pwn\u0007", 3))}\n`);
+	const exact = await s.run(["events", "replay", "evt-a"]);
+	assert.ok(!exact.lines.some((l) => /is a prefix of/.test(l)), `evt-a is the event evt-a, not a prefix of three: ${JSON.stringify(exact.lines)}`);
+	const many = await s.run(["events", "replay", "evt-"]);
+	assert.equal(many.code, 1);
+	assert.ok(many.lines.length === 4 && many.lines.every((l) => !/[\u0000-\u001f\u007f-\u009f]/.test(l)), JSON.stringify(many.lines));
+	const none = await s.run(["events", "replay", "evt-zz\u001b[2J"]);
+	assert.deepEqual([none.code, /[\u0000-\u001f]/.test(none.lines.join(""))], [1, false], JSON.stringify(none.lines));
+});
+
+test("[events-list] an event whose receipt time does not parse is shown as ? and sorted as the oldest", async () => {
+	const s = shell();
+	const record = (id: string, received_at: string) => ({ id, received_at, seq: 0, source: "mcp:ci", receiver: { pid: 1, kind: "background" }, raw: "{}" });
+	fs.writeFileSync(path.join(s.dir, "events.jsonl"), [record("evt-bad", "bogus"), record("evt-old", "2020-01-01T00:00:00.000Z"), record("evt-new", "2021-01-01T00:00:00.000Z")].map((r) => JSON.stringify(r)).join("\n") + "\n");
+	const listed = await s.run(["events", "list"]);
+	assert.deepEqual(listed.lines.map((l) => l.split("  ")[0]), ["evt-new", "evt-old", "evt-bad"]);
+	assert.equal(listed.lines[2].split("  ")[1], "?");
+});
+
+test("[event-log] newest sorts by sequence then receipt time and counts a rotated copy once", () => {
+	const dir = tmp("pi-loops-events-newest-");
+	const keep = new Set<string>();
+	const log = new EventLog(dir, "background", { maxBytes: 700, keep: () => keep });
+	const first = log.append("gate:first", "a".repeat(200));
+	keep.add(first.id);
+	log.append("gate:second", "b".repeat(200));
+	log.append("gate:third", "c".repeat(200));
+	assert.ok(fs.existsSync(path.join(dir, "events.1.jsonl")));
+	const duplicate = { ...first, seq: 0, received_at: "2020-01-01T00:00:00.000Z" };
+	const sameSeqOld = { ...first, id: "evt-same-old", seq: 9, received_at: "2020-01-01T00:00:00.000Z" };
+	const sameSeqNew = { ...first, id: "evt-same-new", seq: 9, received_at: "2021-01-01T00:00:00.000Z" };
+	fs.appendFileSync(path.join(dir, "events.jsonl"), `${JSON.stringify(duplicate)}\n${JSON.stringify(sameSeqOld)}\n${JSON.stringify(sameSeqNew)}\n`);
+	const newest = log.newest();
+	assert.equal(newest.filter((event) => event.id === first.id).length, 1);
+	assert.ok(newest.findIndex((event) => event.id === "evt-same-new") < newest.findIndex((event) => event.id === "evt-same-old"));
+	assert.ok(newest.findIndex((event) => event.seq === 3) < newest.findIndex((event) => event.seq === 2));
 });

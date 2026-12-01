@@ -121,6 +121,13 @@ export class EventLog {
 		return this.all().find((e) => e.id === id);
 	}
 
+	/** Every event stored here, newest first: both generations, each id once (`all`), by `seq` and then by received time. */
+	newest(): RawEvent[] {
+		// A time that does not parse (a hand-edited line) sorts as the oldest, not as NaN, which leaves the order to the engine.
+		const at = (e: RawEvent) => Date.parse(e.received_at) || 0;
+		return this.all().sort((a, b) => b.seq - a.seq || at(b) - at(a));
+	}
+
 	/** Both generations, each id once where it was first appended: a rotation carries a copy of an event a queued row names. */
 	private all(): RawEvent[] {
 		const seen = new Set<string>();

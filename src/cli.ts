@@ -153,8 +153,8 @@ const CLI_USAGE = [
 	"pi-loops inbox list [--all] [--cwd <dir>] | claim <id> | dismiss <id> [--reason <text>] | cancel <id>   [--json]",
 	"    List, claim or dismiss findings with no pi open.",
 	"",
-	"pi-loops events replay <id>",
-	"    Make the rows of one stored push or gate reading again, so pi-loops in the background runs them once more.",
+	"pi-loops events list [--limit <n>] | replay <id>",
+	"    List the stored pushes and gate readings, or make the rows of one again, so pi-loops in the background runs them once more.",
 ].join("\n");
 
 interface ListedSession {
@@ -329,7 +329,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	if (command === "uninstall-launcher") return uninstallLauncher(launcherDirFlag(flags), out);
 	if (command === "recipe") return recipeCommand(positional, { level: str("level"), overwrite: flags.has("overwrite") }, cwd, loopsDir, out);
 	if (command === "inbox") return inboxCommand(positional, { all: flags.has("all"), json: flags.has("json"), reason: flags.get("reason") }, cwd, loopsDir, out);
-	if (command === "events") return eventsCommand(positional, loopsDir, out);
+	if (command === "events") return eventsCommand(positional, { limit: flags.get("limit") }, loopsDir, out);
 
 	if (command === "sessions") {
 		// A count, so anything that is not a whole number ≥ 1 would reach `slice` as NaN, a
@@ -589,23 +589,51 @@ function findingJson(e: InboxEntry): Record<string, unknown> {
 }
 
 /**
- * `pi-loops events replay <id>`: the rows of one event in `events.jsonl` made again, with ids of
- * their own, so they run although the first ones ran. A push gets a check row in each project it is
- * checked in, a rule's gate reading a check of that rule, a loop's gate reading a run of that loop
- * (`cron-run:`, a run and not a slot). The id is looked up in the log, never used as a path. It
- * writes rows only: pi-loops in the background hears the lane file and runs them.
+ * `pi-loops events list|replay`: list stored events, or make the rows of one event in
+ * `events.jsonl` again, with ids of their own, so they run although the first ones ran. A push gets
+ * a check row in each project it is checked in, a rule's gate reading a check of that rule, a loop's
+ * gate reading a run of that loop (`cron-run:`, a run and not a slot). The id is looked up in the log,
+ * never used as a path. Replay writes rows only: pi-loops in the background hears the lane file.
  */
-async function eventsCommand(positional: string[], loopsDir: string, out: (line: string) => void): Promise<number> {
-	const [verb, id] = positional;
-	if (verb !== "replay") throw new UsageError(verb === undefined ? "events needs a subcommand: replay <id>" : `events: unknown subcommand ${JSON.stringify(verb)}`);
-	if (!id) throw new UsageError("events replay needs an event id");
+async function eventsCommand(positional: string[], opts: { limit: string | true | undefined }, loopsDir: string, out: (line: string) => void): Promise<number> {
+	const [verb, ref] = positional;
+	if (verb !== "list" && verb !== "replay") throw new UsageError(verb === undefined ? "events needs a subcommand: list | replay <id>" : `events: unknown subcommand ${JSON.stringify(verb)}`);
+	if (opts.limit !== undefined && verb === "replay") throw new UsageError("events replay does not take --limit");
+	const events = new EventLog(loopsDir, "background");
+	if (verb === "list") {
+		if (positional[1] !== undefined) throw new UsageError(`events: unexpected argument ${JSON.stringify(positional[1])}`);
+		if (opts.limit !== undefined && (typeof opts.limit !== "string" || !/^\d+$/.test(opts.limit) || Number(opts.limit) < 1))
+			throw new UsageError(`--limit takes a whole number of events ≥ 1; got ${opts.limit === true ? "nothing" : JSON.stringify(opts.limit)}`);
+		const limit = opts.limit === undefined ? 20 : Number(opts.limit);
+		const newest = events.newest();
+		if (!newest.length) {
+			out("no events in events.jsonl");
+			return 0;
+		}
+		for (const event of newest.slice(0, limit)) out(plainLine(`${event.id}  ${Number.isFinite(Date.parse(event.received_at)) ? formatLocal(Date.parse(event.received_at)) : "?"}  ${event.source}${event.project === undefined ? "" : `  ${event.project}`}`));
+		if (newest.length > limit) out(`… ${newest.length - limit} more (--limit ${newest.length} lists them all)`);
+		return 0;
+	}
+	if (!ref?.trim()) throw new UsageError("events replay needs an event id");
+	const lookup = ref.trim();
+	const newest = events.newest();
+	let event = newest.find((candidate) => candidate.id === lookup);
 	const refuse = (why: string): number => {
 		out(why);
 		return 1;
 	};
+	if (!event) {
+		const matches = newest.filter((candidate) => candidate.id.startsWith(lookup));
+		if (matches.length > 1) {
+			out(`${plainLine(lookup)} is a prefix of ${matches.length} events; give more of the id:`);
+			for (const match of matches) out(`  ${plainLine(match.id)}`);
+			return 1;
+		}
+		event = matches[0];
+	}
+	if (!event) return refuse(`no event ${plainLine(ref)} in events.jsonl`);
+	const id = event.id;
 	const shown = plainLine(id);
-	const event = new EventLog(loopsDir, "background").get(id);
-	if (!event) return refuse(`no event ${shown} in events.jsonl`);
 	// Loaded here: the push and check modules take a third of a second, and only this verb needs them.
 	const [{ pushTrigger, replayPush }, { checkRow }] = await Promise.all([import("./push.ts"), import("./check-tick.ts")]);
 	const stores = openStores(loopsDir);
@@ -1041,7 +1069,7 @@ const GLOBAL_FLAGS = new Set(["cwd", "help"]);
 const VERB_FLAGS: Record<string, readonly string[]> = {
 	upgrade: ["check"], "install-launcher": ["dir"], "uninstall-launcher": ["dir"], import: ["activate-triggers"], export: ["session", "output", "exclude-triggers"],
 	sessions: ["limit", "all"], recipe: ["level", "overwrite"], inbox: ["all", "json", "reason"], start: ["foreground"], status: ["url"],
-	inspect: [], stop: [], restart: [], abort: [], pair: [], open: ["loops-dir"], events: [], resume: [],
+	inspect: [], stop: [], restart: [], abort: [], pair: [], open: ["loops-dir"], events: ["limit"], resume: [],
 };
 
 /** How many words each subcommand reads after its name. */
