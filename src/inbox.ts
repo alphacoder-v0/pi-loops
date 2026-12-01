@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { type AnswerWrite, type AskFields, keptByRotation, readAskFields, screenAskFields, screenWords } from "./ask.ts";
 import type { LaneId } from "./lane.ts";
-import { type LockOptions, withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { type LockOptions, withFileLock, withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import { INBOX_TEXT_MAX_CHARS, type FindingKind, capChars } from "./protocol.ts";
 import { redact, screenText } from "./redact.ts";
 import { isId, newId } from "./id.ts";
@@ -273,7 +273,7 @@ export class Inbox {
 				if (there) return screenFinding(there);
 				const stored = this.build(entry, id);
 				const raw = JSON.stringify(stored);
-				fs.appendFileSync(this.file, `${raw}\n`, "utf8");
+				appendLines(this.file, `${raw}\n`);
 				lines.push({ raw, stored });
 				rotated();
 				return screenFinding(stored);
@@ -310,7 +310,7 @@ export class Inbox {
 
 	/** Caller holds the lock. */
 	private write(full: InboxEntry): void {
-		fs.appendFileSync(this.file, `${JSON.stringify(full)}\n`, "utf8");
+		appendLines(this.file, `${JSON.stringify(full)}\n`);
 		this.rotate(() => this.lines());
 	}
 

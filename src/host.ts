@@ -136,10 +136,11 @@ let parentModel: Model<any> | undefined;
 
 let mcpLoaded = loadMcpConfigFiles({ dir, projectTrusted: false });
 for (const d of mcpLoaded.diagnostics) log(`mcp: ${d}`);
-/** mcp.toml's modification time when it was last read; "" when there is none. */
+/** mcp.toml's size and modification time when it was last read, as every other stamp here; "" when there is none. */
 const mcpConfigStamp = (): string => {
 	try {
-		return String(fs.statSync(path.join(dir, "mcp.toml")).mtimeMs);
+		const stat = fs.statSync(path.join(dir, "mcp.toml"));
+		return `${stat.size}:${stat.mtimeMs}`;
 	} catch {
 		return ""; // no mcp.toml: no servers of the user's own
 	}

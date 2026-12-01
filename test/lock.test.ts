@@ -30,3 +30,37 @@ test("a lock is held for the duration of the critical section and released after
 	assert.deepEqual(order, ["first in", "first out", "second in"]);
 	assert.equal(fs.existsSync(lockPath), false, "and the lock directory is gone afterwards");
 });
+
+test("[append-lines] an append after a torn last line starts on a new line: the torn line stays one line readers skip, the new record is whole", async () => {
+	const { appendLines } = await import("../src/lock.ts");
+	const dir = tmp("pi-loops-append-");
+	const file = path.join(dir, "x.jsonl");
+	appendLines(file, `${JSON.stringify({ a: 1 })}\n`);
+	fs.appendFileSync(file, '{"torn":');
+	appendLines(file, `${JSON.stringify({ b: 2 })}\n`);
+	assert.deepEqual(fs.readFileSync(file, "utf8").split("\n"), ['{"a":1}', '{"torn":', '{"b":2}', ""]);
+	appendLines(file, `${JSON.stringify({ c: 3 })}\n`);
+	assert.ok(fs.readFileSync(file, "utf8").endsWith('{"b":2}\n{"c":3}\n'), "after a whole line, no blank line");
+});
+
+test("[append-lines] every JSONL store keeps the record it appends after a crash tore the last line: runs, inbox, the rule audit", async () => {
+	const { JobStore } = await import("../src/store.ts");
+	const { Inbox } = await import("../src/inbox.ts");
+	const { TriggerStore } = await import("../src/triggers.ts");
+	const dir = tmp("pi-loops-append-stores-");
+	const jobs = new JobStore(dir);
+	jobs.appendRun({ runId: "r1", jobId: "j", startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:00:01.000Z", ok: true } as never);
+	fs.appendFileSync(jobs.runsFile, '{"runId":"torn');
+	jobs.appendRun({ runId: "r2", jobId: "j", startedAt: "2026-01-01T00:00:02.000Z", finishedAt: "2026-01-01T00:00:03.000Z", ok: true } as never);
+	assert.deepEqual(jobs.listRuns().map((r) => r.runId), ["r1", "r2"]);
+
+	const inbox = new Inbox(dir);
+	fs.writeFileSync(inbox.file, '{"id":"inb-torn');
+	await inbox.append({ source: "cron:j", run_id: "r2", cwd: dir, text: "after the tear" } as never);
+	assert.deepEqual(inbox.list().map((e) => e.text), ["after the tear"]);
+
+	const rules = new TriggerStore(dir);
+	fs.writeFileSync(path.join(dir, "triggers-audit.jsonl"), '{"ts":"torn');
+	rules.appendAudit({ state: "fired", condition: "c" } as never);
+	assert.equal(rules.listAudit(10).length, 1);
+});
