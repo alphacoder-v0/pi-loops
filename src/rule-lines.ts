@@ -10,6 +10,7 @@ import { shortSessionId } from "./session-head.ts";
 import type { AuditRecord, DynamicTriggerRule } from "./triggers.ts";
 import { timeWords } from "./job-lines.ts";
 import { plural } from "./plural.ts";
+import type { TriggerOutcome } from "./push.ts";
 
 export interface RuleLinesOptions {
 	/** `/triggers rules` numbers this project's rules; `--all` lists every project's with a dash. */
@@ -113,15 +114,49 @@ export function triggerStatusLines(i: TriggerStatusInput): string[] {
 }
 
 /**
+ * A summary as a card in a window shows it: redacted, at most 600 characters and eight lines, each
+ * line screened for what would repaint a terminal (`plainLine`). A pushed summary is a server's words
+ * and a check's a model's; the last check's summary arrives as one line already (`lastChecks`).
+ */
+export function summaryLines(summary: string | undefined): string[] {
+	return summary ? capRedacted(summary, 600).split("\n").slice(0, 8).map(plainLine) : [];
+}
+
+/**
  * The card a window shows for its project's last rule check, when that check is news: one that failed.
- * A check that found no match or matched is not; its title, the summary's first eight lines (redacted,
- * each screened) and the trace to look up otherwise.
+ * A check that found no match or matched is not; its title, its summary (`summaryLines`) and the trace
+ * to look up otherwise.
  */
 export function checkFailureCard(poll: { sourceLabel: string; outcome: string; summary?: string; traceId: string }): { title: string; lines: string[] } | undefined {
 	if (poll.outcome === "no match" || /^matched/.test(poll.outcome)) return undefined;
 	return {
 		title: `trigger ${poll.sourceLabel} FAILED (${poll.outcome})`,
-		// Redacted with its lines kept, then each line screened: previewRedacted made one line of it, so "eight lines" was the whole summary on one.
-		lines: [...(poll.summary ? capRedacted(poll.summary, 600).split("\n").slice(0, 8).map(plainLine) : []), `trace ${poll.traceId.slice(0, 8)} · /triggers audit`],
+		lines: [...summaryLines(poll.summary), `trace ${poll.traceId.slice(0, 8)} · /triggers audit`],
 	};
+}
+
+/**
+ * The card a window shows for a push it delivered into its conversation (`injectPush`): its source and
+ * event, how long it took and what it cost, the rules it matched and whether it went to the chat, and
+ * the summary. The event label is the MCP method a server sent, so every field is screened.
+ */
+export function pushCard(outcome: TriggerOutcome): { title: string; lines: string[]; level: "info" | "warning" } {
+	const secs = Math.round(outcome.durationMs / 1000);
+	const cost = outcome.cost ? ` · $${outcome.cost.toFixed(3)}` : "";
+	const source = plainLine(outcome.trigger.sourceLabel);
+	const title = outcome.ok
+		? `trigger ${source} · ${plainLine(outcome.trigger.eventLabel)} · ${secs}s${cost}${outcome.matchedRules.length ? ` · matched ${outcome.matchedRules.length}` : ""}${outcome.promoted ? " · promoted to chat" : ""}`
+		: `trigger ${source} FAILED · ${secs}s`;
+	const lines: string[] = [];
+	if (!outcome.ok) lines.push(`! ${outcome.error ? plainLine(capRedacted(outcome.error, 600)) : "unknown error"}`);
+	// A rule may be a model's (new_trigger): its words are screened too.
+	for (const r of outcome.matchedRules) lines.push(`• ${plainLine(r.id.slice(0, 12))} when ${plainLine(previewRedacted(r.condition, 60))} -> ${plainLine(previewRedacted(r.action, 60))}${r.fireOnce ? " (fired once, now disabled)" : ""}`);
+	lines.push(...summaryLines(outcome.summary));
+	lines.push(`trace ${outcome.trigger.traceId.slice(0, 8)} · /triggers audit`);
+	return { title, lines, level: outcome.ok ? "info" : "warning" };
+}
+
+/** What a window says when a push it was delivering failed: the error, redacted and screened, since it can carry a server's words. */
+export function pushFailedLine(error: string): string {
+	return `[triggers] ${plainLine(capRedacted(error, 600))}`;
 }

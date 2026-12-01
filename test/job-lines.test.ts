@@ -442,4 +442,5 @@ test("[control-plane-entry] the cron_control_plane entry: the job, its schedule 
 	assert.deepEqual(added, { audit_entry_id: "audit-1", op: "add", actor: "slash", job_id: "cron-a", schedule: "every 1h", action_preview: "look at the PRs", before_enabled: undefined, after_enabled: true, next_run: stamp(Date.parse("2026-03-04T12:30:00.000Z")), removed: false }, "an enabled job's next run: an hour after it was made");
 	assert.deepEqual([controlPlaneEntry({ id: "audit-2", op: "remove", actor: "tool", before: job, now }).removed, controlPlaneEntry({ id: "audit-2", op: "remove", actor: "tool", before: job, now }).next_run], [true, undefined], "a removal says so, with no next run");
 	assert.equal(controlPlaneEntry({ id: "a", op: "disable", actor: "slash", before: job, after: { ...(job as object), enabled: false } as never, now }).next_run, undefined, "a disabled job has no next run");
+	assert.equal(controlPlaneEntry({ id: "a", op: "enable", actor: "slash", after: job, fired: "2026-03-04T11:59:00.000Z", now }).next_run, stamp(Date.parse("2026-03-04T12:59:00.000Z")), "a job that fired counts its next run from that fire");
 });

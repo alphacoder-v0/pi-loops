@@ -131,3 +131,33 @@ test("[check-card] a window's card for its project's last rule check: only a fai
 	assert.deepEqual(checkFailureCard({ ...base, outcome: "failed", summary }), { title: "trigger local:dynamic FAILED (failed)", lines: [...Array.from({ length: 8 }, (_, i) => `line ${i + 1}`), "trace 01234567 · /triggers audit"] });
 	assert.deepEqual(checkFailureCard({ ...base, outcome: "timed out" })?.lines, ["trace 01234567 · /triggers audit"]);
 });
+
+test("[summary-lines] a check's summary on a card is redacted and screened line by line: no escape sequence reaches the terminal, no secret is shown", async () => {
+	const { summaryLines, checkFailureCard } = await import("../src/rule-lines.ts");
+	const secret = `sk-ant-api03-${"a".repeat(40)}`;
+	const lines = summaryLines(`first \u001b[2J\u001b]0;pwn\u0007 line\nkey ${secret}`);
+	assert.equal(lines.length, 2);
+	assert.ok(!lines.some((line) => /[\u001b\u0007]/.test(line)), JSON.stringify(lines));
+	assert.ok(!lines.join("\n").includes(secret), "redacted");
+	assert.deepEqual(checkFailureCard({ sourceLabel: "s", outcome: "failed", summary: "a\u001b[31m", traceId: "0123456789" })?.lines[0].includes("\u001b"), false, "the failure card uses them");
+	assert.deepEqual(summaryLines(undefined), []);
+});
+
+test("[push-card] the card for a push a window delivered: its title and lines as before, and an event name a server sent screened, so it cannot repaint the terminal", async () => {
+	const { pushCard } = await import("../src/rule-lines.ts");
+	const outcome = { trigger: { sourceLabel: "mcp:srv", eventLabel: "build/failed", traceId: "0123456789abcdef" }, delivery: "inject_summary", ok: true, matchedRules: [], summary: "the build failed on main", durationMs: 1200, cost: 0, promoted: true } as never;
+	assert.deepEqual(pushCard(outcome), { title: "trigger mcp:srv · build/failed · 1s · promoted to chat", lines: ["the build failed on main", "trace 01234567 · /triggers audit"], level: "info" });
+	const hostile = pushCard({ ...(outcome as object), trigger: { sourceLabel: "mcp:srv", eventLabel: "evt\u001b]0;pwned\u0007\u001b[2J", traceId: "0123456789abcdef" } } as never);
+	assert.ok(!/[\u001b\u0007]/.test(hostile.title), JSON.stringify(hostile.title));
+	const failed = pushCard({ ...(outcome as object), ok: false, error: `token sk-ant-api03-${"a".repeat(40)}\u001b[2J` } as never);
+	assert.equal(failed.level, "warning");
+	assert.ok(failed.lines[0].startsWith("! token ") && !failed.lines[0].includes("sk-ant-api03-a") && !failed.lines[0].includes("\u001b"), failed.lines[0]);
+});
+
+test("[push-failed-line] a failed delivery is said redacted and screened; a matched rule's words on a push card are screened", async () => {
+	const { pushFailedLine, pushCard } = await import("../src/rule-lines.ts");
+	const line = pushFailedLine(`bad\u001b[2J token ghp_${"A".repeat(36)}`);
+	assert.ok(line.startsWith("[triggers] bad") && !line.includes("\u001b") && !line.includes(`ghp_${"A".repeat(36)}`), line);
+	const card = pushCard({ trigger: { sourceLabel: "mcp:s", eventLabel: "e", traceId: "0123456789" }, delivery: "inject_summary", ok: true, matchedRules: [{ id: "dyn-\u001b[2Jx", condition: "c\u001b]0;t\u0007", action: "a\u202e", fireOnce: false }], summary: "", durationMs: 0, cost: 0, promoted: false } as never);
+	assert.ok(!card.lines.some((l) => /[\u001b\u0007\u202e]/.test(l)), JSON.stringify(card.lines));
+});
