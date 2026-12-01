@@ -15,7 +15,7 @@ import { type ResolvedCap, isAnswerRow, resolveCap } from "./ask.ts";
 import { type EngineSinks, type Executor, type ExecutorView, type FileMark, type Proof, type QuietMark, DEAD_AFTER_ATTEMPTS, bury, changesSomething, claimAlive, closeRun, conversationHas, decideDrain, drain, jobQueued, laneClaimLive, loopRunRow, plainRunId, proofOf, quietMark, sessionFileEntries, stillQuiet, jobOf } from "./engine.ts";
 import { proposedWaits } from "./clock.ts";
 import { type ConversationId, parseLane } from "./lane.ts";
-import { DELIVERY_JOB_ID, type LeaseHolder, type LeaseStore, closedConversation, liveHolderPid } from "./lease.ts";
+import { DELIVERY_JOB_ID, type LeaseHolder, type LeaseStore, liveHolderPid, hostMayHold } from "./lease.ts";
 import { markDetails, markFor } from "./mark.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import type { ClaimedRow, RequestStore, Row, UnclaimedRow } from "./requests.ts";
@@ -151,7 +151,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			return undefined; // not there: a mark of its own, so its appearance is a change
 		}
 	};
-	const canHold = (sessionId: string): boolean => !deps.pageHolds?.(sessionId) && closedConversation(leases, sessionId);
+	const canHold = (sessionId: string): boolean => hostMayHold(leases, sessionId, deps.pageHolds);
 	/** No window and no page holds it, whether or not its file is there. */
 	const closed = (sessionId: ConversationId): boolean => !deps.pageHolds?.(sessionId) && liveHolderPid(leases, sessionId) === undefined;
 

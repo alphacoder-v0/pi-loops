@@ -2463,7 +2463,7 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		const original = loopJob(dir);
 		// pi-loops in the background holds the busy loop's run: its pid is the service record's.
 		fs.writeFileSync(path.join(page.loops, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString() }));
-		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [original, loopJob(dir, { id: "cron-cccccccc", name: "busy" }), loopJob(dir, { id: "cron-dddddddd", name: "window", stateful: false }), loopJob(dir, { id: "cron-eeeeeeee", name: "held", stateful: false, sessionId: "held-here" }), loopJob(dir, { id: "cron-ffffffff", name: "left", stateful: false, sessionId: "held-there" })] }));
+		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [original, loopJob(dir, { id: "cron-cccccccc", name: "busy" }), loopJob(dir, { id: "cron-dddddddd", name: "window", stateful: false }), loopJob(dir, { id: "cron-eeeeeeee", name: "held", stateful: false, sessionId: "held-here" }), loopJob(dir, { id: "cron-ffffffff", name: "left", stateful: false, sessionId: "held-there" }), loopJob(dir, { id: "cron-99999999", name: "gone", stateful: false, sessionId: "held-gone" })] }));
 		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
 		// A plain job's turn in a closed conversation has no marker: it is the claim on the job's row. One is the background's, one a process's that is not.
 		const queue = new RequestStore(page.loops);
@@ -2471,7 +2471,8 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		// A loop's run is the claim on the row of its lane, here pi-loops' in the background.
 		queue.append({ v: 3, id: RUN, lane: "@cron-cccccccc", kind: "input", source: "cron:cron-cccccccc", mode: "unattended", wake: "turn", payload: { text: `[Trigger ${RUN}] go`, cwd: dir }, collapse_key: "cron:cron-cccccccc", created_at: running.startedAt, created_by: { pid: 1, instance: "t", version: "0" }, attempts: 0 } as any);
 		assert.equal(queue.claim("@cron-cccccccc", RUN, { id: RUN, pid: process.pid, started_at: running.startedAt } as any), true);
-		for (const [session, job, pid] of [["held-here", "cron-eeeeeeee", process.pid], ["held-there", "cron-ffffffff", 999_999_999]] as const) {
+		// One by this process, one by another that lives (this test's parent), one by a process that is gone.
+		for (const [session, job, pid] of [["held-here", "cron-eeeeeeee", process.pid], ["held-there", "cron-ffffffff", process.ppid], ["held-gone", "cron-99999999", 999_999_999]] as const) {
 			queue.append({ v: 3, id: `run-${job}`, lane: session, kind: "input", source: `cron:${job}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger run-${job}] go`, cwd: dir }, collapse_key: `cron:${job}`, created_at: claimedAt, created_by: { pid: 1, instance: "host", version: "0" }, attempts: 0 });
 			assert.equal(queue.claim(session, `run-${job}`, { id: `run-${job}`, pid, started_at: claimedAt } as any), true);
 		}
@@ -2490,7 +2491,9 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		const held = rows.find((j: any) => j.id === "cron-eeeeeeee");
 		assert.deepEqual([held.running, held.run], [true, { runId: "run-cron-eeeeeeee", since: claimedAt }], "a held turn of pi-loops in the background: the claim is the run Stop this run names");
 		const left = rows.find((j: any) => j.id === "cron-ffffffff");
-		assert.deepEqual([left.running, left.run], [true, undefined], "a claim another process made is running, and is not this process's to stop");
+		assert.deepEqual([left.running, left.run], [true, undefined], "a claim another live process made is running, and is not this process's to stop");
+		const gone = rows.find((j: any) => j.id === "cron-99999999");
+		assert.deepEqual([gone.running, gone.run], [false, undefined], "a claim whose process is gone is no run, as /cron says (claimAlive)");
 		assert.deepEqual(quiet.lastEnd, { runId: `run-${hex(111)}` }, "the latest record, which did not stop by a person");
 
 		assert.deepEqual(await page.post("loops/tune", { jobId: "cron-aaaaaaaa", key: "slower:cron-aaaaaaaa:every 10m", choice: "apply" }), { status: 409, body: { error: "the suggestion changed" } });

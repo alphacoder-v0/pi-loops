@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- The page no longer shows a plain job as running when the process that claimed its turn is gone,
+  as `/cron` already did not.
 - pi-loops in the background reads `mcp.toml` again when its size changes, not only its modification
   time, as it does for its other files.
 - A loop's gate line on the page says when its output last changed in the page's own format: a

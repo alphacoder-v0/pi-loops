@@ -16,11 +16,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
-import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint } from "./engine.ts";
+import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint, claimAlive } from "./engine.ts";
 import { type HostServiceRecord, liveHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
-import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain } from "./lease.ts";
+import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain, hostMayHold } from "./lease.ts";
 import { ACTIVITY_WINDOW_MS, activityFrom, attentionFrom, machineWide } from "./activity.ts";
 import { formatSchedule, nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
 import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
@@ -1192,7 +1192,9 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				}
 				queues.set(j.sessionId, rows);
 			}
-			return jobClaim(j.id, rows)?.run;
+			// A claim whose process is gone is no run, as /cron says (engine.ts claimAlive).
+			const claim = jobClaim(j.id, rows);
+			return claim && claimAlive(claim) ? claim.run : undefined;
 		};
 		const jobs = allJobs.filter(inThisProject).map((j: any) => cleanRow({
 			id: j.id,
@@ -3153,10 +3155,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				const h = holder(id);
 				return h && holderKind(h);
 			},
-			hostRuns: (id) => {
-				const file = parseLane(id)?.kind === "conversation" ? leaseOf(id)?.sessionFile : undefined;
-				return !!file && fs.existsSync(file);
-			},
+			hostRuns: (id) => parseLane(id)?.kind === "conversation" && hostMayHold(leases, id, (sessionId) => pool.get(sessionId) !== undefined),
 			...(paused ? { hostPaused: paused } : {}),
 		};
 	}

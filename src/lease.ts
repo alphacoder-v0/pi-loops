@@ -463,6 +463,16 @@ export function closedConversation(store: LeaseStore, sessionId: string | undefi
 	return !(lease.holder && holderAlive(lease.holder, probe));
 }
 
+/**
+ * Whether pi-loops in the background may take `sessionId` for a turn, and so fires its plain jobs:
+ * closed (`closedConversation`), and not open in the page (`pageHolds`, which only the process that
+ * runs the page can answer; a window passes none). The background's executor and runtime, a window's
+ * list and the page's list all ask this.
+ */
+export function hostMayHold(store: LeaseStore, sessionId: string | undefined, pageHolds?: (sessionId: string) => boolean, probe: ProcessProbe = systemProbe): boolean {
+	return !(sessionId !== undefined && pageHolds?.(sessionId)) && closedConversation(store, sessionId, probe);
+}
+
 /** The pid of the live holder of `sessionId`'s lease, or undefined when nobody holds it. */
 export function liveHolderPid(store: LeaseStore, sessionId: string, probe: ProcessProbe = systemProbe): number | undefined {
 	let lease: SessionLease | undefined;
