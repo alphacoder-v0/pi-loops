@@ -12,7 +12,7 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { ProjectTrustStore, SessionManager } from "@earendil-works/pi-coding-agent";
 import { tmp } from "./tmp.ts";
 
 type Handler = (event: any, ctx: any) => unknown;
@@ -57,6 +57,8 @@ export interface HarnessOptions {
 	/** Answers to `ctx.ui.confirm` and `ctx.ui.select`, in order. Default: no and the first option. */
 	readonly confirms?: boolean[];
 	readonly selects?: (string | undefined)[];
+	/** Whether pi saved trust for exactly the project before the session starts. Default no. */
+	readonly trustSaved?: boolean;
 	/** Run on the session before session_start: entries a resumed session already has. */
 	readonly beforeStart?: (sessionManager: SessionManager) => void;
 }
@@ -78,6 +80,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		fs.writeFileSync(file, content);
 	}
 
+	if (options.trustSaved) new ProjectTrustStore(agentDir).set(cwd, true);
 	const env = { PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` };
 	const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
 	Object.assign(process.env, env);
