@@ -26,7 +26,6 @@ import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
 import type { SubagentSlot, SubagentSlots } from "./slots.ts";
 import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
-import { FAILING_AFTER } from "./backoff.ts";
 import { loopLane, type LaneId } from "./lane.ts";
 import { type CheckDeps, type GateLet, envelopeOf, runCheck } from "./check-run.ts";
 import type { EventLog } from "./events.ts";
@@ -73,8 +72,8 @@ export interface BackgroundDeps {
 	appended: (row: UnclaimedRow, into: Held) => void;
 	/** A delivery threw: the conversation is not rung again before the next tick. */
 	deliveryFailed: (sessionId: string) => void;
-	/** A job reached `FAILING_AFTER` failures in a row at the end of a turn here. */
-	failing?: (message: string, job: LoopJob) => void;
+	/** A plain job's held turn failed: the background says it once a streak reaches FAILING_AFTER (host-runtime.ts sayFailing). */
+	failing?: (job: LoopJob) => void;
 	/** The `ans-` rows of a closed conversation, met before its other rows and before a conversation that is gone is buried (src/answer-lanes.ts). */
 	answers?: (sessionId: ConversationId) => Promise<unknown>;
 	log: (message: string, level?: "info" | "warning") => void;
@@ -365,7 +364,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			if (handedBack) log(`cron ${name}: ${preempted ? `a window opened session ${shortSessionId(held.sessionId)} during its turn; that window runs it` : `turn stopped (${record.error}); ${fate.do === "leave" ? "a fresh prompt is queued for it" : "its slot is owed"}`}`);
 			if (stopped) log(`cron ${name}: turn stopped; it is done`, "info");
 			const streak = closed.job ? deps.sinks().counts(closed.job.id).streak : 0;
-			if (closed.job && closed.end.how === "failed" && streak >= FAILING_AFTER) deps.failing?.(`${closed.job.name ?? closed.job.id} has failed ${streak} times in a row; backing off (last: ${record.error ?? "unknown"})`, closed.job);
+			if (closed.job && closed.end.how === "failed") deps.failing?.(closed.job);
 			// The one-shot rule, asked at once; the tick asks it again after a crash.
 			if (closed.job && oneShotDoneV3(closed.job, { queued: jobQueued(closed.job.id, requests.list(held.sessionId)) || undefined, runs: deps.runsOf(closed.job.id), ...(streak ? { error: { streak } } : {}) })) await deps.jobs.remove(closed.job.id);
 		} catch (err: any) {

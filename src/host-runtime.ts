@@ -129,7 +129,18 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	const kept: Notice[] = [];
 	let noticeSeq = 0;
 	let budgetSaid: string | undefined;
+	/** The failure each job's "has failed N times in a row" was said for: one failure is said once, whichever path closes it. */
 	const failingSaid = new Map<string, string>();
+	/** Say, once for each failure, that a job has failed FAILING_AFTER or more times in a row: in the log and in its project's windows. A loop's and a plain job's. */
+	const sayFailing = (job: Pick<LoopJob, "id" | "name" | "cwd">): void => {
+		const history = stores.history().get(job.id);
+		const failed = history?.failed;
+		if (!failed || history.streak < FAILING_AFTER || failingSaid.get(job.id) === failed.at) return;
+		failingSaid.set(job.id, failed.at);
+		const message = `${job.name ?? job.id} has failed ${history.streak} times in a row; backing off (last: ${failed.error ?? "unknown"})`;
+		log(message);
+		notice(message, job.cwd);
+	};
 	const notice = (text: string, cwd?: string) => {
 		noticeSeq = keepNotice(kept, noticeSeq, text, cwd, Date.now());
 	};
@@ -241,10 +252,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		},
 		deliveryFailed: (sessionId) => void quietUntilTick.add(sessionId),
 		// A plain job failing night after night: said in its project's windows, as a loop's is.
-		failing: (message, job) => {
-			log(message);
-			notice(message, job.cwd);
-		},
+		failing: (job) => sayFailing(job),
 		// A closed conversation's answers: met where its queue is delivered, before a conversation that is gone is buried.
 		answers: (sessionId) => answerLanes.drain(parseLane(sessionId)!, Date.now()),
 		log,
@@ -265,7 +273,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		if (hooks) void hooks.fire(runEndEvent({ id: record.jobId, name: record.jobName, cwd: record.cwd } as LoopJob, record)).then(() => runHooks.delete(record.runId), () => runHooks.delete(record.runId));
 		if (!record.ok) {
 			const job = stores.book().jobs.find((candidate) => candidate.id === record.jobId);
-			if (job && !job.stateful && (stores.history().get(job.id)?.streak ?? 0) >= FAILING_AFTER) notice(`${job.name ?? job.id} has failed ${stores.history().get(job.id)?.streak} times in a row; backing off (last: ${record.error ?? "unknown"})`, job.cwd);
+			if (job && !job.stateful) sayFailing(job);
 		}
 	};
 	/**
@@ -692,12 +700,9 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			}
 			for (const job of stores.book().jobs) {
 				if (!job.stateful) continue;
-				const history = stores.history().get(job.id);
-				const failed = history?.failed;
-				if (!failed || Date.parse(failed.at) <= facts.startedAt || failingSaid.get(job.id) === failed.at || history.streak < FAILING_AFTER) continue;
-				failingSaid.set(job.id, failed.at);
-				const message = `${job.name ?? job.id} has failed ${history.streak} times in a row; backing off (last: ${failed.error})`;
-				log(message); notice(message, job.cwd);
+				const failed = stores.history().get(job.id)?.failed;
+				// A failure before this process started was said by the one that saw it.
+				if (failed && Date.parse(failed.at) > facts.startedAt) sayFailing(job);
 			}
 		},
 	};

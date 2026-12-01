@@ -702,23 +702,22 @@ test("a held turn runs as its job and its conversation's directory are set: the 
 	assert.deepEqual([b.calls.length, b.calls[1]?.trusted, asked], [2, false, [b.dir]], "not asked, and not trusted");
 });
 
-test("a plain job that fails for the third time in a row in the background is said to be failing, with its last error; the second time is not, and a turn that is handed back says nothing", async () => {
-	const said: Array<[string, string]> = [];
+test("a plain job's held turn that fails is reported to the runtime, which says it once its streak reaches three (sayFailing); a turn that is handed back is no failure and is not reported", async () => {
+	const said: string[] = [];
 	let call = 0;
-	const b = bare({ runner: (async (req: any) => (++call <= 2 ? fails("boom", { written: true }) : fails(BUDGET, { written: false }))(req)) as any, failing: (message, failing) => void said.push([message, failing.id]) });
+	const b = bare({ runner: (async (req: any) => (++call <= 2 ? fails("boom", { written: true }) : fails(BUDGET, { written: false }))(req)) as any, failing: (failing) => void said.push(failing.id) });
 	const held = await addJob(b, job(b), notDue());
 	failedBefore(b.jobs, 1);
 	b.requests.append(leftRow(b as any, "run-left"));
 	await b.background.fire(held, undefined, b.permit, async () => "fired" as const, Date.now());
-	assert.deepEqual([listed(b, "cron-held").status.streak, said], [2, []]);
+	assert.deepEqual([listed(b, "cron-held").status.streak, said], [2, ["cron-held"]]);
 	b.requests.append(leftRow(b as any, "run-left-2"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
-	const third = [["cron-held has failed 3 times in a row; backing off (last: boom)", "cron-held"]];
-	assert.deepEqual([listed(b, "cron-held").status.streak, said], [3, third]);
-	// A turn that pi-loops stops itself is no failure: the count stands at three, and nothing is said again.
+	assert.deepEqual([listed(b, "cron-held").status.streak, said], [3, ["cron-held", "cron-held"]]);
+	// A turn that pi-loops stops itself is no failure: the count stands at three, and nothing is reported.
 	b.requests.append(leftRow(b as any, "run-left-3"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
-	assert.deepEqual([call, listed(b, "cron-held").status.streak, said], [3, 3, third]);
+	assert.deepEqual([call, listed(b, "cron-held").status.streak, said], [3, 3, ["cron-held", "cron-held"]]);
 });
 
 test("a slot waits behind a row of its job that is at its last attempt and has no dead letter yet: the clock is not asked, no lease is taken, and no turn starts", async () => {
