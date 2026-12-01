@@ -927,10 +927,12 @@ weaker, and worth converting whenever one of them breaks.
 - [x] **The Background view.** What pi-loops in the background is doing, in the page's words: every
       conversation with where it is open (a terminal, this page, the background), its loops, rules
       and what waits for it, and what waits in `pi-loops status`'s words, with no pid, every time in
-      the page's own format, at `/background`, behind the page's token or a paired browser's device
-      cookie. `/background.json` keeps every field. `test/page-server.test.ts`: *GET / with no
-      conversation to open is the Background view; /background and /background.json answer to the
-      token or a paired browser*, *the Background view shows what waits in the words pi-loops status
+      the page's own format, at `/background`, behind the page's token or a one-load key minted with
+      it; a paired browser with its device cookie alone gets a page that trades the cookie and its
+      secret for the token and a key, then opens the view. `/background.json` keeps every field, behind
+      the token. `test/page-server.test.ts`: *GET / with no conversation to open is the Background
+      view; /background and /background.json answer to the token or a one-load key, and a paired
+      browser with its cookie alone gets the page that trades for one*, *the Background view shows what waits in the words pi-loops status
       uses, where it is open left to the table*, *the Background view uses the page's words and the
       page's times*, *the Background view's times are written by the page's own clock, from the
       page*. The status bar's "pi-loops running in the background" is the one link to it, and a phone
@@ -1089,7 +1091,7 @@ weaker, and worth converting whenever one of them breaks.
       refused POST writes nothing under the loops directory*.
 - [x] The token never rides in a cookie, which every port on this machine is sent. A reload gets
       it by trading the device cookie and the secret the page keeps for this origin; the event
-      stream, a file and a preview open with a key minted for that address.
+      stream, a file, a preview and the Background view open with a key minted for that address.
       `test/page-server.test.ts`: *a sniffed device cookie: a server on another port receives it,
       and nothing it does with it reaches /state, /prompt or the token*, *the event stream, a file
       and a preview open with a key minted for them, and not with the cookie or ?token=*.

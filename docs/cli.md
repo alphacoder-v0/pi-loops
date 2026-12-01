@@ -627,7 +627,10 @@ The view lists every conversation that is open somewhere or has a plain job, a r
 waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`), then what is running, what waits in the words `pi-loops status` uses, the budget, failing
 loops (three failures in a row, as `/cron` marks them), recent runs and MCP servers, every time in the browser's own format and no pid. It refreshes
 every 15 seconds. `/background.json` is the same as JSON, every field as before.
-It is behind the page's token, like every other address of the page.
+It is behind the page's token, like every other address of the page. A browser that paired before
+and reaches it with its device cookie alone first trades the cookie and the secret it keeps for the
+token, then opens the view; the cookie alone shows nothing of it. The same holds for `GET /`: a
+cookie alone starts no conversation, and the page it gets starts one with the token.
 
 `pi-loops status` has a `page:` line for it: `  page: http://127.0.0.1:4173/ · 2 open conversations`,
 or why there is none (`  page: waiting for 127.0.0.1:4173 (an older pi-loops page holds it)`). A

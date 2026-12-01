@@ -304,7 +304,7 @@ test("the Background view's times are written by the page's own clock, from the 
 	}
 });
 
-test("GET / with no conversation to open is the Background view; /background and /background.json answer to the token or a paired browser", { timeout: 20_000 }, async () => {
+test("GET / with no conversation to open is the Background view; /background and /background.json answer to the token or a one-load key, and a paired browser with its cookie alone gets the page that trades for one", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { background: status } });
 	try {
@@ -318,15 +318,24 @@ test("GET / with no conversation to open is the Background view; /background and
 		const nonce = /script-src 'nonce-([^']+)'/.exec(root.headers.get("content-security-policy") ?? "")?.[1];
 		assert.ok(nonce && first.includes(`<script nonce="${nonce}">`), "under a nonce the view's policy names");
 		const cookie = (root.headers.get("set-cookie") ?? "").split(";")[0];
-		const html = await fetch(`${page.url}background`, { headers: { cookie } });
+		const shell = await (await fetch(`${page.url}background`, { headers: { cookie } })).text();
+		assert.doesNotMatch(shell, /pi-loops 5 · started/, "a cookie alone sees nothing of the view");
+		assert.ok(shell.includes('fetch("/token"') && shell.includes('"/background?key="'), "it gets the page that trades for the token and a key");
+		assert.doesNotMatch(await (await fetch(page.url, { headers: { cookie } })).text(), /pi-loops 5 · started/, "nor at /");
+		const key = (await page.post("key", { for: "background" })).body.key;
+		assert.match(key, /^[0-9a-f]{32}$/);
+		assert.equal((await page.post("key", { for: "events" })).status, 400, "the root mints a background key only");
+		const html = await fetch(`${page.url}background?key=${key}`);
 		assert.equal(html.status, 200);
 		const later = await html.text();
 		assert.match(later, /<p>pi-loops 5 · started <time datetime="now">now<\/time><\/p>/);
 		assert.equal(later.includes("DEVICE_SECRET"), false, "and a later look carries no secret");
 		assert.equal(later.split("<script").length, 2, "its one script is the theme's");
 		assert.ok(later.indexOf('localStorage.getItem("theme")') < later.indexOf("<style>"), "applied before the first paint");
+		assert.equal((await fetch(`${page.url}background?key=${key}`)).status, 401, "a key opens one load");
 		assert.deepEqual((await page.get("background.json")).body, status());
 		assert.equal((await fetch(`${page.url}background.json`)).status, 401, "not without the token");
+		assert.equal((await fetch(`${page.url}background.json`, { headers: { cookie } })).status, 401, "nor with the cookie alone");
 		assert.deepEqual(page.pool.list(), [], "and looking started no pi");
 	} finally {
 		await page.stop();
@@ -1155,6 +1164,31 @@ test("GET / after the last conversation was an empty one pi never saved opens a 
 	}
 });
 
+test("GET / with a paired browser's cookie alone starts no conversation: its page trades for the token, then a post with no cwd starts one where / would", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-server-");
+	const root = path.join(dir, "sessions");
+	const project = path.join(dir, "proj");
+	fs.mkdirSync(project);
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "new1" }), { server: { sessionsRoot: root, background: status, lastPage: () => "empty1" } });
+	try {
+		fs.mkdirSync(path.join(page.loops, "leases"), { recursive: true });
+		fs.writeFileSync(path.join(page.loops, "leases", "empty1.json"), JSON.stringify({ v: 1, sessionId: "empty1", sessionFile: path.join(root, "--proj--", "never-written.jsonl"), cwd: project, epoch: 2, holder: null, updatedAt: "now" }));
+		const { cookie, secret } = await firstVisit(page, "s1");
+		assert.equal(page.pool.list().length, 0, "the first visit was a conversation that is not there");
+		const shell = await (await fetch(page.url, { headers: { cookie } })).text();
+		assert.deepEqual(page.pool.list(), [], "a cookie alone started no pi");
+		assert.ok(shell.includes('fetch("/token"') && shell.includes('post("/conversations/new", {})'), "its page trades for the token and posts");
+		const traded = await (await fetch(`${page.url}token`, { method: "POST", headers: { cookie, "x-pi-web-device-secret": secret } })).json();
+		assert.equal(traded.token, TEST_TOKEN, "the root trades as a conversation's /token does");
+		const r = await page.post("conversations/new", {});
+		assert.equal(r.status, 200, JSON.stringify(r.body));
+		assert.equal(r.body.url, "/c/new1/");
+		assert.equal(fs.realpathSync(page.pool.get("new1")!.cwd), fs.realpathSync(project), "in the project / would start one in");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("GET / after an empty last conversation whose project was removed is the Background view, and starts no pi", { timeout: 20_000 }, async () => {
 	// As the test above, but the project directory went away after the conversation was left: a new
 	// conversation has nowhere to start, so the bare address is the status view, as for an unknown one.
@@ -1206,7 +1240,8 @@ test("POST /conversations/new starts one pi in a project the page lists, with th
 		assert.equal((await send(json, { cwd: project })).status, 401, "no token");
 		assert.equal((await send({ ...ok, origin: "https://evil.example" }, { cwd: project })).status, 403, "another origin");
 		assert.equal((await send({ "content-type": "text/plain", "x-pi-web-token": TEST_TOKEN }, { cwd: project })).status, 415, "not JSON");
-		for (const b of [{ cwd: path.join(dir, "elsewhere") }, { cwd: dir }, { cwd: 5 }, {}, { cwd: project, piArgs: ["--evil"] }]) {
+		assert.equal((await page.post("conversations/new", {})).status, 409, "no cwd, and no project for / to start one in");
+		for (const b of [{ cwd: path.join(dir, "elsewhere") }, { cwd: dir }, { cwd: 5 }, { cwd: project, piArgs: ["--evil"] }]) {
 			const r = await page.post("conversations/new", b);
 			assert.equal(r.status, 400, JSON.stringify(b));
 		}

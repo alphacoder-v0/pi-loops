@@ -5,6 +5,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- The Background view (`/background`, and `GET /` when it shows the view) no longer shows
+  conversation titles to a browser with the device cookie alone: it needs the page's token or a
+  one-load key minted with it. A paired browser still opens it from a bookmark: its page trades the
+  cookie and the secret it keeps for the token first.
+- `GET /` with the device cookie alone no longer starts a conversation. The page it gets trades for
+  the token and starts one with `POST /conversations/new`, which with no `cwd` starts it in the
+  project `/` would have, as pi-loops chose it.
+
 ### Fixed
 
 - `pi-loops export` names the pi it ran beside in the archive (`pi_version`); it said `unknown`.

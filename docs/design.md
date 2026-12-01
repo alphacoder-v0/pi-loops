@@ -358,7 +358,10 @@ machine. Everything here follows from that, and each one has a price.
     token, so a new token starts with no devices), and hands the page a device secret once, which
     the page keeps in `localStorage`. A later load with a known device cookie gets the page without
     the token or the secret in it, and the page trades the cookie and the secret, in the
-    `x-pi-web-device-secret` header, for the token at `POST /c/<session>/token`. A wrong secret is
+    `x-pi-web-device-secret` header, for the token at `POST /c/<session>/token` (or `POST /token`,
+    which names no conversation). A known device cookie alone neither starts a new conversation at
+    `/` nor shows the Background view: those answer with a page that trades for the token first,
+    then starts the conversation with a post or opens the view with a one-load key. A wrong secret is
     403, and twenty of them forget the device. `localStorage` belongs to this origin, port included,
     so a server on another port that receives the cookie fetches what has no token in it (the page and the
     Background view) and nothing else. A browser paired before 0.24.0 pairs once more. 0.24.0 keeps

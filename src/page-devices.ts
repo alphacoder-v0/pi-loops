@@ -156,27 +156,29 @@ export class DeviceStore {
 
 /* ------------------------------------------------------------------ keys for one address */
 
-export type KeyKind = "events" | "file" | "preview";
+export type KeyKind = "events" | "file" | "preview" | "background";
+/** What a conversation's `/key` mints. A `background` key is minted at the unprefixed `/key`: the Background view is no conversation's. */
 export const KEY_KINDS: readonly KeyKind[] = ["events", "file", "preview"];
 
 export interface UrlKey {
 	sessionId: string;
 	kind: KeyKind;
-	/** The exact `path` a `file` key opens, or the id a `preview` key opens. */
+	/** The exact `path` a `file` key opens, or the id a `preview` key opens. Neither an events nor a background key has one. */
 	path?: string;
 	expires: number;
 }
 
 /**
  * An EventSource reconnects on its own with the address it was given, so an `events` key is good
- * for every reconnect within ten minutes. A file and a preview are one load each.
+ * for every reconnect within ten minutes. A file, a preview and a load of the Background view are one load each.
  */
-export const KEY_TTL_MS: Readonly<Record<KeyKind, number>> = { events: 10 * 60_000, file: 60_000, preview: 60_000 };
+export const KEY_TTL_MS: Readonly<Record<KeyKind, number>> = { events: 10 * 60_000, file: 60_000, preview: 60_000, background: 60_000 };
 export const KEYS_CAP = 256;
 
-/** Whether `key` opens what is asked. A preview is not under a conversation, so only its id binds it. */
+/** Whether `key` opens what is asked. A preview and the Background view are not under a conversation: a preview's id binds it, and a background key opens the view. */
 export function keyOpens(key: UrlKey | undefined, ask: { kind: KeyKind; sessionId?: string; path?: string }, now: number): boolean {
 	if (!key || key.kind !== ask.kind || key.expires <= now) return false;
+	if (ask.kind === "background") return true;
 	if (ask.kind !== "preview" && key.sessionId !== ask.sessionId) return false;
 	return ask.kind === "events" || key.path === ask.path;
 }
