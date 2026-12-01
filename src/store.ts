@@ -13,7 +13,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { JobClock } from "./clock.ts";
-import { withFileLock, withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { withFileLock, withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import { parseLane } from "./lane.ts";
 import { headerId } from "./session-head.ts";
 import { OVERFLOW_FILE, notesDirOf, walkNoLinks } from "./notes.ts";
@@ -603,7 +603,7 @@ export class JobStore {
 	appendRun(record: RunRecord): void {
 		fs.mkdirSync(this.dir, { recursive: true });
 		withFileLockSync(this.runsLockPath, () => {
-			fs.appendFileSync(this.runsFile, `${JSON.stringify(record)}\n`, "utf8");
+			appendLines(this.runsFile, `${JSON.stringify(record)}\n`);
 			this.rotateRuns();
 		});
 	}
@@ -613,7 +613,7 @@ export class JobStore {
 		return withFileLockSync(this.runsLockPath, () => {
 			const record = make(runRecordsOf(this.runsText()));
 			if (!record) return undefined;
-			fs.appendFileSync(this.runsFile, `${JSON.stringify(record)}\n`, "utf8");
+			appendLines(this.runsFile, `${JSON.stringify(record)}\n`);
 			this.rotateRuns();
 			return record;
 		});

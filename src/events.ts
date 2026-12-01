@@ -12,7 +12,7 @@
 import { newId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import { stamp } from "./schedule.ts";
 
 export const EVENTS_ROTATE_BYTES = 2_000_000;
@@ -89,9 +89,7 @@ export class EventLog {
 					size = Buffer.byteLength(text, "utf8");
 				}
 			}
-			// A crash during an append leaves a line with no newline. Start on a new line, so the torn
-			// one stays one line that readers skip instead of swallowing this event.
-			fs.appendFileSync(this.file, size > 0 && !endsWithNewline(this.file, size) ? `\n${line}` : line, "utf8");
+			appendLines(this.file, line);
 			return event;
 		});
 	}
@@ -130,16 +128,6 @@ export class EventLog {
 	}
 }
 
-function endsWithNewline(file: string, size: number): boolean {
-	const fd = fs.openSync(file, "r");
-	try {
-		const last = Buffer.alloc(1);
-		fs.readSync(fd, last, 0, 1, size - 1);
-		return last[0] === 0x0a;
-	} finally {
-		fs.closeSync(fd);
-	}
-}
 
 function readEvents(file: string): RawEvent[] {
 	let text: string;

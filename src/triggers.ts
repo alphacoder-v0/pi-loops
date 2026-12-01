@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { newId } from "./id.ts";
 import { stamp } from "./schedule.ts";
-import { withFileLock, writeFileAtomic } from "./lock.ts";
+import { withFileLock, writeFileAtomic, appendLines, withFileLockSync } from "./lock.ts";
 import { capRedacted, previewRedacted } from "./redact.ts";
 import { type CommandGate, type PathGate, type Precheck, pathOnlyCondition, precheckOf } from "./gate.ts";
 import { errorText } from "./error-text.ts";
@@ -19,6 +19,8 @@ import { errorText } from "./error-text.ts";
 /** The rules, and the lock every writer of them holds (the conversion of 0.24.2's rules too). */
 export const RULES_FILE = "triggers.json";
 export const RULES_LOCK = "triggers.lock";
+/** The audit log's own lock: every append and the rotation that rewrites it take it, a window's and the background's. */
+export const AUDIT_LOCK = "triggers-audit.lock";
 export const SUMMARY_CAP_CHARS = 4096;
 /** Past this the audit is halved (docs/configuration.md). */
 export const AUDIT_ROTATE_BYTES = 2_000_000;
@@ -415,7 +417,7 @@ export class TriggerStore {
 		const full: AuditRecord = { ts: stamp(), ...record, summary: record.summary ? capRedacted(record.summary, SUMMARY_CAP_CHARS) : undefined };
 		try {
 			fs.mkdirSync(this.dir, { recursive: true });
-			fs.appendFileSync(this.auditFile, `${JSON.stringify(full)}\n`, "utf8");
+			withFileLockSync(path.join(this.dir, AUDIT_LOCK), () => appendLines(this.auditFile, `${JSON.stringify(full)}\n`));
 		} catch (err: any) {
 			const message = `trigger audit write failed: ${errorText(err)}`;
 			this.lastPersistenceError = message;
@@ -427,10 +429,12 @@ export class TriggerStore {
 			/* the session sink is best effort too */
 		}
 		try {
-			if (fs.statSync(this.auditFile).size > AUDIT_ROTATE_BYTES) {
+			// Under the lock: a line another process appends between the read and the rename is kept.
+			withFileLockSync(path.join(this.dir, AUDIT_LOCK), () => {
+				if (fs.statSync(this.auditFile).size <= AUDIT_ROTATE_BYTES) return;
 				const lines = fs.readFileSync(this.auditFile, "utf8").split("\n").filter(Boolean);
 				writeFileAtomic(this.auditFile, `${lines.slice(-Math.floor(lines.length / 2)).join("\n")}\n`);
-			}
+			});
 		} catch {
 			/* best effort */
 		}

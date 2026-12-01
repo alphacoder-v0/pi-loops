@@ -133,6 +133,33 @@ export async function withFileLock<T>(lockPath: string, fn: () => Promise<T> | T
 }
 
 /**
+ * Append `text` (whole lines, each ending in `\n`) to the JSONL file `file`. A crash during an
+ * earlier append can leave the file ending in the middle of a line: then the text starts on a new
+ * line, so the torn one stays one line that readers skip, and does not swallow the first new record.
+ * The one append of every JSONL store here.
+ */
+export function appendLines(file: string, text: string): void {
+	fs.appendFileSync(file, endsTorn(file) ? `\n${text}` : text, "utf8");
+}
+
+/** Whether `file` ends in the middle of a line. A file that is not there, or is empty, does not. */
+function endsTorn(file: string): boolean {
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(file, "r");
+		const size = fs.fstatSync(fd).size;
+		if (size === 0) return false;
+		const last = Buffer.alloc(1);
+		fs.readSync(fd, last, 0, 1, size - 1);
+		return last[0] !== 0x0a;
+	} catch {
+		return false; // no file yet
+	} finally {
+		if (fd !== undefined) fs.closeSync(fd);
+	}
+}
+
+/**
  * Write via temp file + rename so readers never see a torn file. `mode` sets the permissions the temporary file is created with, for a file that carries a secret
  * (`host-service.json` holds the status page's token): a chmod after the rename would leave it
  * readable under the umask for that moment.

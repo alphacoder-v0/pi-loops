@@ -13,7 +13,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import type { RestoredRow } from "./ask.ts";
 import { type ConversationId, type Lane, type LaneId, laneFileName, parseLane } from "./lane.ts";
-import { type LockOptions, withFileLockSync, writeFileAtomic } from "./lock.ts";
+import { type LockOptions, withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import type { PushDecision } from "./push.ts";
 import { errorText } from "./error-text.ts";
 
@@ -223,23 +223,6 @@ function rowLine(row: Row, version: 2 | 3 = ROW_VERSION): string {
 	return JSON.stringify({ v: 2, session_id: lane, ...rest });
 }
 
-/** Whether `file` ends in the middle of a line. */
-function endsTorn(file: string): boolean {
-	let fd: number | undefined;
-	try {
-		fd = fs.openSync(file, "r");
-		const size = fs.fstatSync(fd).size;
-		if (size === 0) return false;
-		const last = Buffer.alloc(1);
-		fs.readSync(fd, last, 0, 1, size - 1);
-		return last[0] !== 0x0a;
-	} catch {
-		return false; // no file yet
-	} finally {
-		if (fd !== undefined) fs.closeSync(fd);
-	}
-}
-
 export class RequestStore {
 	readonly dir: string;
 
@@ -441,7 +424,7 @@ export class RequestStore {
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		// A write cut short by a crash leaves a last line with no newline; appended to, it would take
 		// this row down with it.
-		fs.appendFileSync(file, `${endsTorn(file) ? "\n" : ""}${rowLine(row)}\n`, "utf8");
+		appendLines(file, `${rowLine(row)}\n`);
 	}
 
 	/** The rows of `lane` this version acts on, in file order. A read finds nothing for an id that is no lane; a write throws. */
