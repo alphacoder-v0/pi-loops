@@ -3227,7 +3227,8 @@ function drawInbox() {
     };
     slot.append(more);
   }
-  if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
+  // What the server did not send, once the list is open: under a closed list's Show N more it stacked a second "more".
+  if (num(a.more) && (newsOpen || news.length <= NEWS_SHOWN)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
   if (handled.length || doneHere.length) group("Handled");
