@@ -2716,6 +2716,51 @@ test("[wake-me] a loop row carries what the loop set for itself; POST /loops/wak
 	}
 });
 
+test("[page-pause] POST /loops/state {jobId, enabled} pauses and resumes a loop as /cron disable and /cron enable do, behind the token", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-state-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		fs.mkdirSync(page.loops, { recursive: true });
+		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(dir)] }));
+		convertedAndOn(page.loops);
+		const clock = clockStore(page.loops);
+		clock.setFollowup("cron-aaaaaaaa", { at: stamp(Date.now() + 3_600_000), note: "wait", set_by: "run-a" }, true, Date.now());
+		const send = (headers: Record<string, string>, b: unknown) => fetch(`${page.url}loops/state`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(b) });
+		assert.equal((await send({}, { jobId: "cron-aaaaaaaa", enabled: false })).status, 401, "no token");
+		assert.deepEqual(await page.post("loops/state", { jobId: "../jobs", enabled: false }), { status: 400, body: { error: "bad job id" } });
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa" }), { status: 400, body: { error: "enabled is true or false" } });
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: "no" }), { status: 400, body: { error: "enabled is true or false" } });
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: false, extra: true }), { status: 400, body: { error: 'unknown field "extra"' } });
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-bbbbbbbb", enabled: false }), { status: 404, body: { error: "no such loop" } });
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: false }), { status: 200, body: { ok: true, enabled: false, line: "paused" } });
+		let jobs = JSON.parse(fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8")).jobs;
+		assert.equal(jobs[0].enabled, false);
+		assert.equal(jobs[0].disabled.code, "person");
+		let rows = audits(page.loops).filter((row: any) => row.type === "cron_control_plane");
+		assert.deepEqual(rows.map((row: any) => [row.state, row.sourceLabel]), [["disable", "page"]]);
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: false }), { status: 200, body: { ok: true, enabled: false, line: "already paused" } });
+		assert.equal(audits(page.loops).filter((row: any) => row.type === "cron_control_plane").length, 1, "already paused writes no audit row");
+		const before = clock.read().jobs["cron-aaaaaaaa"];
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: true }), { status: 200, body: { ok: true, enabled: true, line: "resumed" } });
+		jobs = JSON.parse(fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8")).jobs;
+		assert.equal(jobs[0].enabled, true);
+		assert.equal(jobs[0].disabled, undefined);
+		const after = clock.read().jobs["cron-aaaaaaaa"];
+		assert.notEqual(after.cleared, before.cleared, "resume clears the clock cursor");
+		assert.equal(after.note, undefined);
+		rows = audits(page.loops).filter((row: any) => row.type === "cron_control_plane");
+		assert.deepEqual(rows.map((row: any) => row.state), ["disable", "enable"]);
+		assert.match(rows[1].summary, /: resumed$/);
+		jobs[0].proposed = { id: "proposal" };
+		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 3, jobs }));
+		const proposedBefore = fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8");
+		assert.deepEqual(await page.post("loops/state", { jobId: "cron-aaaaaaaa", enabled: false }), { status: 409, body: { error: "the loop is proposed: answer the proposal" } });
+		assert.equal(fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8"), proposedBefore, "proposal is unchanged");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("[next-run] a quiet loop's next run is the first slot the tick runs after the quiet, and the page's row and /cron say that one time", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-next-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));

@@ -94,13 +94,13 @@ export function applyTune(job: LoopJob, clock: JobClock | undefined, suggestion:
 
 /**
  * The `cron_control_plane` audit row for a loop changed in place, from the page's suggestion or the
- * terminal's `/cron set`: `set` when its schedule changed, `disable` when it was turned off, and
- * nothing for any other edit (a model, a name, a prompt), which the log already records.
+ * terminal's `/cron set` or the page's state buttons: `set` when its schedule changed, `disable` when
+ * it was turned off, `enable` when resumed, and nothing for any other edit (a model, a name, a prompt).
  */
 export function scheduleAudit(before: LoopJob, after: LoopJob, by: { sourceLabel: "page" | "slash"; suggestion?: string }): Omit<AuditRecord, "ts" | "traceId"> | undefined {
 	const was = formatSchedule(before.schedule);
 	const now = formatSchedule(after.schedule);
-	const state = was !== now ? "set" : before.enabled && !after.enabled ? "disable" : undefined;
+	const state = was !== now ? "set" : before.enabled && !after.enabled ? "disable" : !before.enabled && after.enabled ? "enable" : undefined;
 	if (!state) return undefined;
 	return {
 		cwd: before.cwd,
@@ -108,7 +108,7 @@ export function scheduleAudit(before: LoopJob, after: LoopJob, by: { sourceLabel
 		state,
 		sourceLabel: by.sourceLabel,
 		eventLabel: before.id,
-		summary: `${before.name ?? before.id}: ${state === "set" ? `${was} → ${now}` : "paused"}`,
+		summary: `${before.name ?? before.id}: ${state === "set" ? `${was} → ${now}` : state === "enable" ? "resumed" : "paused"}`,
 		details: { before_schedule: was, after_schedule: now, before_enabled: before.enabled, after_enabled: after.enabled, ...(by.suggestion ? { suggestion: by.suggestion } : {}) },
 	};
 }

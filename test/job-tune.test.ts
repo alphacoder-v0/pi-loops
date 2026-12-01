@@ -69,4 +69,6 @@ test("scheduleAudit: a schedule change is a set row with both schedules, a pause
 	assert.equal(scheduleAudit(before, { ...before, model: "x/y", prompt: "q" }, { sourceLabel: "slash" }), undefined, "a --model or --prompt edit writes no set row");
 	const pause = scheduleAudit(before, { ...before, enabled: false }, { sourceLabel: "page", suggestion: "pause:k" });
 	assert.deepEqual([pause?.state, pause?.details?.suggestion, pause?.summary], ["disable", "pause:k", "cron-aaaaaaaa: paused"]);
+	const resume = scheduleAudit({ ...before, enabled: false }, before, { sourceLabel: "page" });
+	assert.deepEqual([resume?.state, resume?.summary], ["enable", "cron-aaaaaaaa: resumed"]);
 });
