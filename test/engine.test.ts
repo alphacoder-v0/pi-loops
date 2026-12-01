@@ -80,6 +80,7 @@ import { LeaseStore, procStart } from "../src/lease.ts";
 import { stamp } from "../src/schedule.ts";
 import { PAUSED_WHY } from "../src/run-list.ts";
 import { TURN_TYPE, markDetails, markFor, withMark } from "../src/mark.ts";
+import { setTimeout as delay } from "node:timers/promises";
 
 const row = (id: string, over: Partial<UnclaimedRow> = {}): UnclaimedRow => ({ v: 3, id, lane: "s", kind: "input", source: "rule:local:dynamic", mode: "none", wake: "append", payload: { text: `[Trigger ${id}] hello`, cwd: "/" }, created_at: "2026-01-01T00:00:00Z", created_by: { pid: 1, instance: "w", version: "0" }, attempts: 0, ...over });
 
@@ -1031,7 +1032,7 @@ function seeded(seed: number): () => number {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => delay(ms);
 
 /**
  * Five conversations, two producers, a bell that loses or repeats rings, an executor that is pi: a

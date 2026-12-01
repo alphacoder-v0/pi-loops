@@ -195,7 +195,7 @@ scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs, test.mjs, m
 ## Checks before you call something done
 
 ```bash
-npm run ci           # what .github/workflows/ci.yml runs: typecheck, lint, both checks, tests, slow tests, the downstream checks
+npm run ci           # what .github/workflows/ci.yml runs, the eight below: typecheck, lint, check:scripts, check:docs, test, test:slow, check:downstream, check:contract
 ```
 
 or one at a time:

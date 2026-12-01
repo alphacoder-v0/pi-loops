@@ -23,6 +23,7 @@ import { API_KEY_REFUSAL, type HostChannelHandlers, type PageOpenRequest, serveH
 import { CRASH_SAID_MS, decideEnsure, HOST_SERVICE_FILE, hostCommand, leavesWithWindows, nodeOnPath, openWindows, type HostServiceRecord, recentCrashReason, recordCrash, recordSpawn, RESTART_WAIT_LINE, WINDOWS_GRACE_MS } from "../src/host-control.ts";
 import { PI_LOOPS_VERSION } from "../src/version.ts";
 import { HOLD_ENDED, HOLD_FIRST, holdLine, holdUpgrade, upgradeHeld } from "../src/upgrade-hold.ts";
+import { setTimeout as delay } from "node:timers/promises";
 
 test("the CLI parses every flag form", () => {
 	const a = parseCliArgs(["export", "--session", "abc", "--output=out.pisession", "--exclude-triggers"]);
@@ -2004,7 +2005,7 @@ test("pi-loops pair prints a code and the addresses another device can open", { 
 test("a launch says opened only when a browser spent the key, and does not wait on a slow opener to say so", async () => {
 	const dir = tmp("pi-loops-outcome-");
 	const file = () => { const f = path.join(dir, `${Math.random()}.html`); fs.writeFileSync(f, "x"); return f; };
-	const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+	const sleep = (ms: number) => delay(ms);
 	const a = file();
 	const t0 = Date.now();
 	assert.equal(await openOutcome("t", a, async () => { setTimeout(() => fs.rmSync(a), 50); await sleep(3000); return true; }, 2000), "opened", "the key is spent while the opener still runs");
