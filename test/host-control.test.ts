@@ -470,3 +470,20 @@ test("[host-pause-reason] why nothing runs: a stop by hand, then PI_LOOPS_HOST=o
 	assert.equal(problemIsNews(undefined, hostProblemLine(failed), failed), false, "a failed start is said by the pause line, once");
 	assert.equal(problemIsNews(hostProblemLine(broken), hostProblemLine(broken), broken), false, "the same line is not said twice");
 });
+
+test("[host-work] what waits on pi-loops in the background, counted once: enabled loops and rules, push work, plain jobs and mailboxes of closed conversations, open answers; any of them is work", async () => {
+	const { hostWorkOf, hasHostWork } = await import("../src/host-control.ts");
+	const closed = (id: string | undefined) => id === "closed-1";
+	const jobs = [
+		{ enabled: true, stateful: true },
+		{ enabled: false, stateful: true },
+		{ enabled: true, stateful: false, sessionId: "closed-1" },
+		{ enabled: true, stateful: false, sessionId: "open-1" },
+	];
+	const work = hostWorkOf({ jobs, enabledRules: 2, pushServers: 1, closed, mailboxes: ["closed-1", "open-1"], openAnswers: 3 });
+	assert.deepEqual(work, { loops: 1, rules: 2, pushServers: 1, closedSessionJobs: 1, closedMailboxes: 1, openAnswers: 3 });
+	const none = { loops: 0, rules: 0, pushServers: 0, closedSessionJobs: 0, closedMailboxes: 0, openAnswers: 0 };
+	assert.equal(hasHostWork(none), false);
+	for (const key of Object.keys(none) as (keyof typeof none)[]) assert.equal(hasHostWork({ ...none, [key]: 1 }), true, `${key} alone is work`);
+	assert.equal(hasHostWork({ loops: 0, rules: 0, pushServers: 0 }), false, "the counts an older caller leaves out are none");
+});

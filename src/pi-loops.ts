@@ -70,7 +70,7 @@ import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { SubagentSlots } from "./slots.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
-import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE } from "./host-control.ts";
+import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE, hasHostWork, hostWorkOf, type HostWork } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
 import { type PromoteTarget, promotionToInbox, checkSessionDir } from "./check-run.ts";
 import { EventLog, type RawEvent } from "./events.ts";
@@ -816,10 +816,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	/** Why pi-loops is not running, where a line says it is not: why it is paused, else why it could not start or does not answer. */
 	const notRunningWhy = (): string | undefined => hostPauseReason() ?? hostProblemText();
 	/** Whether anything waits on the host: a pause with nothing to run is not news. */
-	const hostHasWork = (): boolean => {
-		const work = automationCounts();
-		return !!(work.loops || work.rules || work.pushServers || work.closedSessionJobs || work.closedMailboxes || work.openAnswers);
-	};
+	const hostHasWork = (): boolean => hasHostWork(automationCounts());
 	let hostChannelBroken: string | undefined;
 	/** The pause reason last said to the person, so a pause is announced once. */
 	let shownPause: string | undefined;
@@ -904,20 +901,18 @@ export default function piLoops(pi: ExtensionAPI) {
 	let shownHostPid: number | undefined;
 
 	/** What there is for the host to run, as `ensureHost` counts it. */
-	function automationCounts(): { loops: number; rules: number; pushServers: number; closedSessionJobs: number; closedMailboxes: number; openAnswers: number } {
+	function automationCounts(): Required<HostWork> {
 		// Each store on its own: a damaged rules file stopped the loops too, because nothing then started
 		// the background process.
 		const rules = loadOrNone(() => stores.rules.load()).filter((r) => r.enabled).length;
-		const jobs = loadOrNone(() => stores.jobs.load()).filter((j) => j.enabled);
-		return {
-			loops: jobs.filter((j) => j.stateful).length,
-			rules,
+		return hostWorkOf({
+			jobs: loadOrNone(() => stores.jobs.load()),
+			enabledRules: rules,
 			pushServers: hostPushWork(loadMcpConfigFiles({ dir, projectTrusted: false }).servers, rules),
-			closedSessionJobs: jobs.filter((j) => !j.stateful && closedHere(j.sessionId)).length,
-			closedMailboxes: requests.sessions().filter((id) => closedHere(id)).length,
-			// A yes that waits to run, or runs: only pi-loops in the background runs it.
+			closed: closedHere,
+			mailboxes: requests.sessions(),
 			openAnswers: loadOrNone(() => stores.inbox.list()).filter(answerOpen).length,
-		};
+		});
 	}
 
 	/**
