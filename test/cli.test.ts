@@ -12,7 +12,7 @@ import { Inbox } from "../src/inbox.ts";
 import { reportedFor } from "../src/notes.ts";
 import { readUiPrefs, writeUiPref } from "../src/ui-prefs.ts";
 import { cliRoute } from "../src/cli-route.ts";
-import { UsageError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
+import { UsageError, shownError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, type Executor, type ExecutorView, drain, plainJobRow } from "../src/engine.ts";
@@ -254,12 +254,15 @@ test("a usage mistake is a UsageError, so the entry point knows to show the usag
 	await withEnv({ PI_LOOPS_DIR: path.join(root, "loops"), PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
 		for (const argv of [["import"], ["inspect"], ["recipe", "show"], ["recipe", "frob"], ["sessions", "--limit", "0"], ["abort"], ["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss"], ["inbox", "cancel"], ["inbox", "dismiss", "inb-1", "--reason"]])
 			await assert.rejects(runCli([...argv, "--cwd", root], () => undefined), (err: unknown) => err instanceof UsageError, argv.join(" "));
-		// An id is the person's typing: a control sequence in it is shown encoded, never sent to the terminal.
+		// An id is the person's typing: a control character in it (C0, C1 such as the 8-bit CSI, a bidi
+		// override) is never sent to the terminal.
 		for (const sub of ["claim", "dismiss", "cancel"]) {
 			const lines: string[] = [];
-			assert.equal(await runCli(["inbox", sub, "\u001b]0;pwn\u0007x", "--cwd", root], (l) => lines.push(l)), 1, sub);
-			assert.ok(lines.length && lines.every((l) => !/[\u0000-\u001f]/.test(l)), `${sub}: ${JSON.stringify(lines)}`);
+			assert.equal(await runCli(["inbox", sub, "\u001b]0;pwn\u0007x\u009b31m\u202e", "--cwd", root], (l) => lines.push(l)), 1, sub);
+			assert.ok(lines.length && lines.every((l) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l)), `${sub}: ${JSON.stringify(lines)}`);
 		}
+		// What the entry point prints for an error: the same screen, and the lines it has kept.
+		assert.equal(shownError(new Error("abort: \"x\u009b31m\u202e\" is not a run id\nsee the log")), 'abort: "x31m" is not a run id\nsee the log');
 		// With --json a program reads one object either way: the contract of docs/downstream.md, exit 1 and `error`.
 		for (const argv of [["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss", "inb-1", "--reason"]]) {
 			const lines: string[] = [];
