@@ -247,9 +247,12 @@ test("the side that asked waits longer than the page's turns may take, and repor
 		let quitMs = 0;
 		try {
 			out = await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 600, leaveNoticeMs: 100, onLeaveWait: () => told++ });
-			// A window that is quitting asks and goes: it has nothing to do with the answer.
+			// A window that is quitting asks and goes: it has nothing to do with the answer. Its leave
+			// wait is long (10 s) and the bound is far under it, so the test tells a wait for the old
+			// process from a loaded machine: the quit itself takes ~20 ms even with every core busy, and
+			// it is held only by the one socket round trip of the upgrade request (`askHost`, 2 s at most).
 			const t0 = Date.now();
-			quitting = await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 600, wait: false });
+			quitting = await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 10_000, wait: false });
 			quitMs = Date.now() - t0;
 		} finally {
 			if (off === undefined) delete process.env.PI_LOOPS_HOST;
@@ -259,7 +262,7 @@ test("the side that asked waits longer than the page's turns may take, and repor
 		assert.deepEqual(out, { action: { kind: "upgrade" } }, "no error while the old one is still leaving");
 		assert.equal(told, 1, "the wait is said once, after the old process did not leave at once");
 		assert.deepEqual(quitting, { action: { kind: "upgrade" } });
-		assert.ok(quitMs < 400, `a quitting window does not wait for the old process (${quitMs} ms)`);
+		assert.ok(quitMs < 2_500, `a quitting window does not wait for the old process (${quitMs} ms)`);
 		assert.equal(readSpawnLog(dir).attempts.length, 0, "and it started nothing beside it");
 	} finally {
 		old.kill();
