@@ -236,7 +236,7 @@ details.work>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padd
 /* The reply that follows a stretch of work shares its row: the label and the copy button sit in
    the summary, so "ASSISTANT" and "6 steps · thinking, bash" are one line rather than two. */
 details.work>summary>span.tag{flex:0 0 auto;color:var(--faint);font-size:var(--fs-xs);letter-spacing:.03em;text-transform:uppercase}
-details.work>summary>button{border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0;text-transform:none}
+details.work>summary>button{flex:none;border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0;text-transform:none}
 details.work:hover>summary>button,details.work:focus-within>summary>button{opacity:1}
 @media (pointer:coarse){details.work>summary>button{opacity:.7}}
 details.work>summary::-webkit-details-marker{display:none}
@@ -253,7 +253,7 @@ details.tool>summary::before{content:"▸";color:var(--faint);flex:0 0 auto}
 details.tool[open]>summary::before{content:"▾"}
 details.tool>summary>span.what{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 details.tool>summary>span.state{color:var(--faint);font-size:var(--fs-xs)}
-details.tool>summary>button{border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0}
+details.tool>summary>button{flex:none;border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0}
 details.tool:hover>summary>button,details.tool:focus-within>summary>button{opacity:1}
 @media (pointer:coarse){details.tool>summary>button{opacity:.7}}
 details.tool>summary:hover{color:var(--ink)}
