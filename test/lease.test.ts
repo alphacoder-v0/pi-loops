@@ -222,16 +222,6 @@ test("a window whose copy is behind the file stands aside: it keeps the lease, a
 	assert.equal(window.here().holds, true);
 });
 
-test("the window stands aside when its copy is behind the file, and then writes none of pi-loops' entries", () => {
-	// pi-loops.ts has no harness: its source is the thing pinned.
-	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	const start = source.indexOf("function noteUnseenEntries(");
-	const body = source.slice(start, source.indexOf("\n\t}\n", start));
-	assert.match(body, /getEntries\(\)\.length <= ctx\.sessionManager\.getEntries\(\)\.length\) return;[\s\S]*binding\.standAside\(\)/, "behind the file: stand aside");
-	assert.match(source, /const mayAppend = \(\): boolean => !!lastCtx && !leaving && binding\.viewerOf === undefined && !binding\.standingAside;/, "nor once it is leaving: the lease goes back during session_shutdown");
-	assert.match(source, /if \(ctx\.mode === "tui" && mayAppend\(\)\) pi\.appendEntry<ViewData>\(VIEW_ENTRY/, "a view is an entry only where this window may write");
-});
-
 test("the open pi windows are the live terminal holders of leases, not presence files: pi-loops itself and dead holders do not count", () => {
 	const dir = tmp("pi-loops-lease-");
 	fs.mkdirSync(path.join(dir, "leases"), { recursive: true });
@@ -510,6 +500,32 @@ test("[mark-turn-run] a terminal marks its lease while pi runs a turn or compact
 			await ext.fire(end);
 			assert.equal(lease().holder?.turnSince, undefined, `${end} clears it`);
 		}
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[stand-aside-run] a window whose copy of the conversation is behind the file stands aside: it says so, and writes none of pi-loops' entries into it", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+	const ext = await loadExtension({
+		mode: "tui",
+		beforeStart: (sm) => {
+			// This window read the conversation; another process wrote one more entry after it did.
+			sm.appendCustomEntry("note", { n: 1 });
+			sm.appendMessage({ role: "user", content: "hello", timestamp: Date.now() } as never);
+			const file = sm.getSessionFile()!;
+			SessionManager.open(file).appendCustomEntry("note", { n: 2 });
+		},
+	});
+	try {
+		// A terminal says it after the history has drawn (afterHistory: a second later).
+		await new Promise((resolve) => setTimeout(resolve, 1_200));
+		assert.match(ext.text(), /this window shows an older copy of this conversation/, ext.text());
+		const before = ext.entries.length;
+		await ext.command("cron", "list");
+		assert.equal(ext.entries.length, before, "a view a terminal would write as an entry is said instead: no entry goes into a conversation it stands aside from");
+		assert.match(ext.said.at(-1)?.text ?? "", /Loops: none/);
 	} finally {
 		await ext.stop();
 	}
