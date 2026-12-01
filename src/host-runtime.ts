@@ -28,7 +28,7 @@ import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { stamp } from "./schedule.ts";
-import { budgetState, jobCounts, budgetHeldLine } from "./job-status.ts";
+import { budgetState, jobCounts, budgetHeldLine, runCount } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
 import { SubagentSlots } from "./slots.ts";
 import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord } from "./store.ts";
@@ -36,10 +36,9 @@ import { newId } from "./id.ts";
 import { DEFAULT_TICK_MS, RUNTIME_RIDERS, type Rider, type Riders, type TickFacts } from "./ticker.ts";
 import { openStores, type Stores } from "./stores.ts";
 import { createLoopLanes, createCheckLanes, abortRemovedJobs, type CheckLanes, type LoopLanes } from "./background-executor.ts";
-import { gateSources, runClockTick, type TickScope } from "./clock.ts";
+import { gateSources, runClockTick, type TickScope, slotDue } from "./clock.ts";
 import { type GatePolicy, lookCommand } from "./gate.ts";
 import { FAILING_AFTER, failurePauseEnds } from "./backoff.ts";
-import { computeDue } from "./schedule.ts";
 import { type ToolHost, automationTools, controlTarget, createLoopJob } from "./tools.ts";
 import type { GuardSeats } from "./guard.ts";
 import { checkCap, checkSessionDir, promotionToInbox } from "./check-run.ts";
@@ -233,7 +232,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		requests,
 		leases,
 		jobs: stores.jobs,
-		runsOf: (id) => stores.clock.read().jobs[id]?.runs ?? 0,
+		runsOf: (id) => runCount(false, stores.clock.read().jobs[id], undefined),
 		runs,
 		runner: deps.runner,
 		sinks,
@@ -620,8 +619,9 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
 		for (const job of book.jobs) {
 			if (job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled) continue;
+			// The slot the clock would decide (clock.ts slotDue): asked before a conversation is taken for it.
 			let due: number | undefined;
-			try { due = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: book.clock.jobs[job.id]?.slot ? Date.parse(book.clock.jobs[job.id].slot!) : undefined, fired: book.clock.jobs[job.id]?.fired ? Date.parse(book.clock.jobs[job.id].fired!) : undefined }, now); }
+			try { due = slotDue(job, book.clock.jobs[job.id], stores.requests.list(job.sessionId), now); }
 			catch (error) { log(`cron ${job.name ?? job.id}: ${errorText(error)}`); continue; }
 			if (due === undefined && !background.owes(job, now)) continue;
 			if (due !== undefined && budget.over) continue;

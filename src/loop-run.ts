@@ -11,7 +11,7 @@ import { RunList, STOPPED_BY_PERSON } from "./run-list.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import { type RunnerResult, type SubagentRunner, failedRun } from "./runner.ts";
 import { formatLocalZoned, stamp } from "./schedule.ts";
-import { type JobHistory, firedBy, runHistory } from "./job-status.ts";
+import { type JobHistory, firedBy, runHistory, runCount } from "./job-status.ts";
 import { type LoopSettlement, INTERRUPTED, loopEnd, oneShotDoneV3, runEnd, settleLoop } from "./settle.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import type { Stores } from "./stores.ts";
@@ -382,7 +382,7 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 		if (current) {
 			const history = deps.stores.history().get(jobId) ?? { ordinal: 0, streak: 0, spent: new Set<string>() };
 			const queued = deps.stores.requests.list(row.lane).some((candidate) => jobOf(candidate.source) === jobId);
-			if (oneShotDoneV3(current, { running: undefined, queued: queued || undefined, runs: history.ordinal, ...(history.streak ? { error: { streak: history.streak } } : {}) })) {
+			if (oneShotDoneV3(current, { running: undefined, queued: queued || undefined, runs: runCount(true, deps.stores.clock.read().jobs[jobId], history), ...(history.streak ? { error: { streak: history.streak } } : {}) })) {
 				await deps.stores.jobs.remove(jobId);
 				deps.sinks.retired?.(current, history.streak >= 2 ? "one-shot failed twice" : "one-shot finished");
 				closedJob = undefined;
