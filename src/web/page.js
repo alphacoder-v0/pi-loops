@@ -747,6 +747,8 @@ function row(cls, role, text) {
   if (!shared) endToolGroup();
   feed.append(stamp(el));
   scroll();
+  // The first message ends the first run; an error or a notice of the page's own does not.
+  if (saidRow(el)) drawStarters();
   return b;
 }
 /** Calls with no result yet, so a result can be given to the call that made it. */
@@ -1503,11 +1505,11 @@ function renderSidebar(s) {
     if (none) {
       const add = document.createElement("button");
       add.type = "button";
-      add.className = "primary";
       add.id = "addLoop";
-      add.textContent = "+ Add a loop";
+      add.textContent = "+ Watch for…";
       add.onclick = () => openWatch();
       box.insertBefore(add, box.firstChild);
+      box.insertBefore(textEl("p", "notice", "No loops in this project yet."), add);
     }
     const slots = [...box.querySelectorAll("[data-loopx]")];
     for (const j of a.jobs) {
@@ -3505,17 +3507,40 @@ function terminalHolds() {
   return h.kind === "terminal" && h.mine !== true && h.delivers === true && h.piLoops !== false;
 }
 
-/** The starter cards, last in the list. Drawn again only when what they say changes. */
+/** A row of the feed that is a message: yours, the model's answer or thinking, its work, a tool's result or a proposal. */
+function saidRow(el) {
+  const [base, kind = ""] = String(el.className).trim().split(/\s+/);
+  return base === "row" && ["", "user", "tool", "work", "think", "proposal"].includes(kind);
+}
+/** Nothing said in this conversation yet: pi counts no message, and the feed holds no message row (errors and notices are the page's own). */
+function conversationEmpty() {
+  return !state.messageCount && ![...feed.children].some(saidRow);
+}
+/**
+ * The starters' one element has two homes, moved between them as the ⋯ sheet moves its buttons:
+ * the first-run section in the conversation's place while nothing is said in it, else the list's end.
+ */
+function placeStarters() {
+  const first = $("firstRun"), slot = $("startersSlot");
+  first.hidden = !(offeredStarters().length && conversationEmpty());
+  if (!first.hidden && slot.parentElement !== first) first.insertBefore(slot, $("firstRunWatch"));
+  else if (first.hidden && slot.parentElement === first) $("lscroll").append(slot);
+}
+
+/** The starter cards, in the first-run section or last in the list. Drawn again only when what they say changes. */
 function drawStarters() {
+  placeStarters();
   const slot = $("startersSlot");
   const list = offeredStarters();
   const held = terminalHolds();
-  const print = list.length ? JSON.stringify([list, held, [...starterBusy], [...starterLine], down]) : "";
+  const home = !$("firstRun").hidden;
+  const print = list.length ? JSON.stringify([list, held, [...starterBusy], [...starterLine], down, home]) : "";
   if (print === startersDrawn) return;
   startersDrawn = print;
   slot.innerHTML = "";
   if (!list.length) return;
-  slot.append(textEl("h3", "grp", "Start with a loop"));
+  // In the first-run section, its own heading says this.
+  if (!home) slot.append(textEl("h3", "grp", "Start with a loop"));
   for (const s of list) {
     const card = document.createElement("section");
     card.className = "icard starter";
@@ -3545,7 +3570,7 @@ function drawStarters() {
       acts.append(copy);
     } else {
       const busy = starterBusy.has(s.name);
-      const add = inboxButton(busy ? "Adding…" : "Add", "add", true);
+      const add = inboxButton(busy ? "Adding…" : "Add", "add");
       add.disabled = busy || down;
       add.onclick = () => void addStarter(s.name).catch(() => {});
       acts.append(add);
@@ -4266,6 +4291,7 @@ function watchRedrawn() {
   }
 }
 $("watchFor").onclick = () => openWatch();
+$("firstRunWatch").onclick = () => openWatch();
 $("watchRead").onclick = () => { readWatch().catch((e) => watchSay(String(e), true)); };
 $("watchClose").onclick = () => watchDialog().close();
 watchDialog().addEventListener("close", watchBoxClosed);
