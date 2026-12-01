@@ -378,8 +378,10 @@ To see a page edit without a restart, start pi-loops with `PI_LOOPS_PAGE_DEV=1` 
 
 ## Where a decision goes
 
-`src/pi-loops.ts` is the extension's default export: nothing imports it to call a function, and its
-wiring is tested only through `test/extension-harness.ts`, which loads it as pi does. Anything it *decides* — which stamp to anchor when a schedule changes, whether a name is
+`src/pi-loops.ts` is the extension's default export: nothing imports it to call a function. Its
+wiring is tested by running it through `test/extension-harness.ts`, which loads it as pi does, and
+pinned by its source where the harness does not reach yet (a model's evaluation, pi's message
+delivery, the page child's environment, an MCP server's start). Anything it *decides* — which stamp to anchor when a schedule changes, whether a name is
 usable, what a run's hook payload says — belongs in a module beside it, taking state and returning
 the change (`src/job-edit.ts` is the pattern: `applyJobEdit(job, edit, ctx)` returns a patch, the
 lines to log, and when the job runs next). What is left in the handler is reading arguments,
