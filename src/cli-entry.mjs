@@ -27,6 +27,6 @@ try {
 } catch (err) {
 	// Only a command typed wrong is answered with its usage; a missing file or a lock is not fixed by reading one.
 	const usage = err instanceof cli.UsageError;
-	process.stderr.write(`pi-loops: ${err?.message ?? err}\n${usage ? `\n${cli.usageFor(argv[0])}\n` : ""}`);
+	process.stderr.write(`pi-loops: ${cli.shownError(err)}\n${usage ? `\n${cli.usageFor(argv[0])}\n` : ""}`);
 	process.exitCode = usage ? 2 : 1;
 }

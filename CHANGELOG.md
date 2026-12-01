@@ -44,8 +44,10 @@ All notable changes to pi-loops are documented here. The format follows
   wrong>`, the command's usage, and exit 2. `pi-loops inbox` printed the line alone and exited 1, and
   `pi-loops recipe <unknown>` printed no usage. With `--json`, `pi-loops inbox` still exits 1 with
   `{"error": …}`, as docs/downstream.md says.
-- `pi-loops inbox claim`, `dismiss` and `cancel` show an id that matches no finding encoded
-  (`matching "<id>"`), so a control sequence typed or pasted into it no longer reaches the terminal.
+- `pi-loops inbox claim`, `dismiss` and `cancel` show an id that matches no finding JSON-encoded
+  (`matching "<id>"`; it was `matching '<id>'`), and every error `pi-loops` prints has its control
+  characters taken out (C0, C1 such as the 8-bit CSI, bidi overrides), so one typed or pasted into an
+  id or a subcommand no longer reaches the terminal. The line breaks of an error stay.
 
 ## [0.24.8] - 2026-12-01
 
