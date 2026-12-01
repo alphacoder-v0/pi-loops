@@ -1686,7 +1686,7 @@ function renderRuntime(rt, auto) {
   // The panel is redrawn every few seconds; without this the lists behind it accumulate for as long
   // as the tab is open.
   detailLists.clear();
-  if (!rt) { box.textContent = "no snapshot yet — /cron snapshot writes one"; return; }
+  if (!rt) { box.textContent = "no snapshot yet"; return; }
   const dot = (state) => '<span class="dot ' + (state === "connected" ? "up" : state === "disabled" || state === "idle" ? "idle" : "down") + '"></span>';
   let html = "";
   for (const m of rt.mcp || []) {
@@ -3732,7 +3732,7 @@ function drawStripInto(slot) {
     }
     list.append(li);
   }
-  if (num(a.more)) list.append(textEl("li", "act dim", "… " + num(a.more) + " more in the last day — /cron runs in a terminal"));
+  if (num(a.more)) list.append(textEl("li", "act dim", "… " + num(a.more) + " more in the last day"));
   slot.append(list);
 }
 
