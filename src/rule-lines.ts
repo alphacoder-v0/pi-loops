@@ -7,8 +7,9 @@ import { ruleFailureMark } from "./job-health.ts";
 import { plainLine, previewRedacted } from "./redact.ts";
 import { formatLocal } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
-import type { DynamicTriggerRule } from "./triggers.ts";
+import type { AuditRecord, DynamicTriggerRule } from "./triggers.ts";
 import { timeWords } from "./job-lines.ts";
+import { plural } from "./plural.ts";
 
 export interface RuleLinesOptions {
 	/** `/triggers rules` numbers this project's rules; `--all` lists every project's with a dash. */
@@ -39,6 +40,42 @@ export function ruleLines(rules: readonly DynamicTriggerRule[], opts: RuleLinesO
 		const ref = opts.numbered ? String(i + 1) : r.id;
 		return r.proposed ? [line, `    /triggers enable ${ref} asks again · /triggers remove ${ref} cancels it`] : [line];
 	}).map(plainLine);
+}
+
+/** `/triggers running`: its title and lines, for the runs going on this machine against the sub-agent limit. */
+export function runningLines(runs: readonly { traceId: string; sourceLabel: string; eventLabel: string; startedAt: string; promptPreview: string; sessionFile?: string }[], o: { now: number; slotLimit: number }): { title: string; lines: string[] } {
+	// The machine's runs, here and in the background, against the limit both use: a run
+	// started by another project's job holds a slot too, and is in this list.
+	return {
+		title: `${runs.length ? `Running triggers (${runs.length}):` : "(no running triggers)"}  ${runs.length} of ${plural(o.slotLimit, "sub-agent slot")} in use`,
+		lines: runs.flatMap((r) => {
+			const secs = Math.max(0, Math.round((o.now - Date.parse(r.startedAt)) / 1000));
+			const elapsed = secs < 90 ? `${secs}s` : `${Math.round(secs / 60)}m`;
+			return [
+				`  - ${r.traceId}  ${r.sourceLabel} / ${r.eventLabel}  running ${elapsed} (since ${formatLocal(Date.parse(r.startedAt))})`,
+				`      prompt: ${previewRedacted(r.promptPreview, 120)}`,
+				// The transcript is already on disk: "is it stuck or is it working" is answerable now rather than only after the run ends.
+				...(r.sessionFile ? [`      watch: pi --session ${r.sessionFile}`] : []),
+			];
+		}),
+	};
+}
+
+/** `/triggers audit`: its title and lines, for the audit rows it shows. */
+export function auditLines(rows: readonly AuditRecord[]): { title: string; lines: string[] } {
+	return {
+		title: rows.length ? `Recent trigger audit (${rows.length}):` : "(no trigger audit entries)",
+		lines: rows.flatMap((r) => {
+			const lines = [`  - ${r.ts}  ${r.type}/${r.state}  trace=${r.traceId.slice(0, 8)}  ${r.sourceLabel ?? "-"} / ${r.eventLabel ?? "-"}`];
+			if (r.summary) lines.push(`      ${previewRedacted(r.summary, 160)}`);
+			const details = r.details as any;
+			if (details?.evaluator_decision?.outcome) lines.push(`      decision: ${details.evaluator_decision.outcome}${details.evaluator_decision.permission ? `, permission: ${details.evaluator_decision.permission}` : ""}`);
+			if (details?.previous_trace_id) lines.push(`      previous_trace_id: ${String(details.previous_trace_id).slice(0, 8)}`);
+			if (Array.isArray(details?.matched_rule_ids) && details.matched_rule_ids.length) lines.push(`      matched: ${details.matched_rule_ids.join(", ")}`);
+			if (details?.session_file) lines.push(`      transcript: pi --session ${details.session_file}`);
+			return lines;
+		}),
+	};
 }
 
 export interface TriggerStatusInput {

@@ -94,7 +94,7 @@ const GOAL_STATUS_KEY = "pi-loops-goal";
 const GOAL_EVALUATOR_TIMEOUT_MS = 120_000;
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { shortSessionId } from "./session-head.ts";
-import { ruleLines as listRules, triggerStatusLines } from "./rule-lines.ts";
+import { auditLines, ruleLines as listRules, runningLines, triggerStatusLines } from "./rule-lines.ts";
 import { ConversationIndex, projectLabel } from "./conversation-rows.ts";
 import { errorText } from "./error-text.ts";
 
@@ -2298,23 +2298,8 @@ export default function piLoops(pi: ExtensionAPI) {
 						await refreshHostSnapshot();
 						const now = Date.now();
 						const running = machineRuns().map((r) => ({ traceId: r.id, sourceLabel: r.inHost ? `${r.source} (in the background)` : r.source, eventLabel: r.event, startedAt: r.startedAt, promptPreview: r.promptPreview, sessionFile: r.sessionFile }));
-						show(
-							ctx,
-							// The machine's runs, here and in the background, against the limit both use: a run
-							// started by another project's job holds a slot too, and is in this list.
-							`${running.length ? `Running triggers (${running.length}):` : "(no running triggers)"}  ${running.length} of ${plural(subagentSlots.limit, "sub-agent slot")} in use`,
-							running.flatMap((r) => {
-								const secs = Math.max(0, Math.round((now - Date.parse(r.startedAt)) / 1000));
-								const elapsed = secs < 90 ? `${secs}s` : `${Math.round(secs / 60)}m`;
-								return [
-									`  - ${r.traceId}  ${r.sourceLabel} / ${r.eventLabel}  running ${elapsed} (since ${formatLocal(Date.parse(r.startedAt))})`,
-									`      prompt: ${previewRedacted(r.promptPreview, 120)}`,
-									// The transcript is already on disk: "is it stuck or is it working" is
-									// answerable now rather than only after the run ends.
-									...(r.sessionFile ? [`      watch: pi --session ${r.sessionFile}`] : []),
-								];
-							}),
-						);
+						const { title, lines } = runningLines(running, { now, slotLimit: subagentSlots.limit });
+						show(ctx, title, lines);
 						return;
 					}
 					case "audit": {
@@ -2325,20 +2310,8 @@ export default function piLoops(pi: ExtensionAPI) {
 						}
 						// This project's rows by default (rows without a cwd predate 0.1.3 and are shown too).
 						const rows = store.listAudit(args.limit, args.all ? undefined : (r) => !r.cwd || sameProject(r.cwd, session.cwd));
-						show(
-							ctx,
-							rows.length ? `Recent trigger audit (${rows.length}):` : "(no trigger audit entries)",
-							rows.flatMap((r) => {
-								const lines = [`  - ${r.ts}  ${r.type}/${r.state}  trace=${r.traceId.slice(0, 8)}  ${r.sourceLabel ?? "-"} / ${r.eventLabel ?? "-"}`];
-								if (r.summary) lines.push(`      ${previewRedacted(r.summary, 160)}`);
-								const details = r.details as any;
-								if (details?.evaluator_decision?.outcome) lines.push(`      decision: ${details.evaluator_decision.outcome}${details.evaluator_decision.permission ? `, permission: ${details.evaluator_decision.permission}` : ""}`);
-								if (details?.previous_trace_id) lines.push(`      previous_trace_id: ${String(details.previous_trace_id).slice(0, 8)}`);
-								if (Array.isArray(details?.matched_rule_ids) && details.matched_rule_ids.length) lines.push(`      matched: ${details.matched_rule_ids.join(", ")}`);
-								if (details?.session_file) lines.push(`      transcript: pi --session ${details.session_file}`);
-								return lines;
-							}),
-						);
+						const { title, lines } = auditLines(rows);
+						show(ctx, title, lines);
 						return;
 					}
 					case "abort": {
