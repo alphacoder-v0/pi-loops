@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ruleLines, triggerStatusLines } from "../src/rule-lines.ts";
+import { auditLines, ruleLines, runningLines, triggerStatusLines } from "../src/rule-lines.ts";
 import { formatLocal } from "../src/schedule.ts";
-import type { DynamicTriggerRule } from "../src/triggers.ts";
+import type { AuditRecord, DynamicTriggerRule } from "../src/triggers.ts";
 import { checkLane } from "../src/lane.ts";
 import { runHistory } from "../src/job-status.ts";
 import type { RunRecord } from "../src/store.ts";
@@ -15,6 +15,44 @@ const rule = (over: Partial<DynamicTriggerRule> = {}): DynamicTriggerRule =>
 	({ id: "dyn-0123abcd", condition: "the file /tmp/ready exists", action: "tell me", cwd: HERE, enabled: true, fireOnce: true, promoteToChat: true, createdAt: "2026-09-15T08:00:00.000+08:00", createdBy: { sessionId: SESSION, cwd: HERE }, ...over }) as DynamicTriggerRule;
 
 const opts = { numbered: true, sessionId: SESSION, cwd: HERE, home: HOME, sameProject: (a: string, b: string) => a === b };
+
+test("/triggers running prints elapsed time, prompt, transcript and slot count", () => {
+	const startedAt = "2026-09-15T08:00:00.000Z";
+	const base = { traceId: "trace-12345678", sourceLabel: "source", eventLabel: "changed", startedAt, promptPreview: "check the file" };
+	const thirty = runningLines([{ ...base, sessionFile: "/sessions/one.jsonl" }], { now: Date.parse(startedAt) + 30_000, slotLimit: 3 });
+	assert.equal(thirty.title, "Running triggers (1):  1 of 3 sub-agent slots in use");
+	assert.deepEqual(thirty.lines, [
+		`  - trace-12345678  source / changed  running 30s (since ${formatLocal(Date.parse(startedAt))})`,
+		"      prompt: check the file",
+		"      watch: pi --session /sessions/one.jsonl",
+	]);
+	const twoHundred = runningLines([base], { now: Date.parse(startedAt) + 200_000, slotLimit: 3 });
+	assert.deepEqual(twoHundred.lines, [
+		`  - trace-12345678  source / changed  running 3m (since ${formatLocal(Date.parse(startedAt))})`,
+		"      prompt: check the file",
+	]);
+	assert.deepEqual(runningLines([], { now: 0, slotLimit: 3 }), { title: "(no running triggers)  0 of 3 sub-agent slots in use", lines: [] });
+});
+
+test("/triggers audit prints the summary and every supported detail", () => {
+	const row: AuditRecord = {
+		ts: "2026-09-15T08:00:00.000Z", type: "trigger_result", state: "matched", traceId: "trace-12345678-rest",
+		sourceLabel: "source", eventLabel: "changed", summary: "Two rules matched",
+		details: { evaluator_decision: { outcome: "allow", permission: "read" }, previous_trace_id: "previous-12345678-rest", matched_rule_ids: ["rule-a", "rule-b"], session_file: "/sessions/run.jsonl" },
+	};
+	assert.deepEqual(auditLines([row]), {
+		title: "Recent trigger audit (1):",
+		lines: [
+			"  - 2026-09-15T08:00:00.000Z  trigger_result/matched  trace=trace-12  source / changed",
+			"      Two rules matched",
+			"      decision: allow, permission: read",
+			"      previous_trace_id: previous",
+			"      matched: rule-a, rule-b",
+			"      transcript: pi --session /sessions/run.jsonl",
+		],
+	});
+	assert.deepEqual(auditLines([]), { title: "(no trigger audit entries)", lines: [] });
+});
 
 test("a rule row carries marks only where the rule differs from the Watch card's first answers: here, once", () => {
 	assert.deepEqual(ruleLines([rule()], opts), [" 1. dyn-0123abcd when the file /tmp/ready exists -> tell me"]);
