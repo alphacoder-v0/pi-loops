@@ -1071,9 +1071,34 @@ test("on an address only this machine can reach, it says so instead of showing a
 
 	await doc.getElementById("adddev").onclick();
 	assert.equal(doc.getElementById("pairQr").innerHTML, "", "a QR of 127.0.0.1 would be a lie");
-	assert.match(doc.getElementById("pairWhere").textContent, /tailscale serve --bg 4173/, "and it says what to do about it");
-	assert.match(doc.getElementById("pairWhere").textContent, /set \[page\] host = "0\.0\.0\.0" in config\.toml and run {2}pi-loops restart\./, "the address is set in config.toml now");
-	assert.doesNotMatch(doc.getElementById("pairWhere").textContent, /--host/, "pi-loops has no --host flag to start with");
+	const where = doc.getElementById("pairWhere");
+	const all = (el: any): any[] => [el, ...(el.children ?? []).flatMap(all)];
+	assert.deepEqual(all(where).filter((e) => e.className === "cmdline").map((e) => e.children[0].tag + " " + e.children[0]._text), ["code tailscale serve --bg 4173", "code pi-loops restart"], "each command whole, in a code element on a line of its own");
+	assert.deepEqual(all(where).filter((e) => e.tag === "code").map((e) => e._text), ["tailscale serve --bg 4173", '[page] host = "0.0.0.0"', "pi-loops restart"], "the setting is code too, inside its sentence");
+	const copies = all(where).filter((e) => e.tag === "button");
+	assert.deepEqual(copies.map((b) => [b._text, b._parent.children[0]._text]), [["Copy", "tailscale serve --bg 4173"], ["Copy", "pi-loops restart"]], "each with a Copy beside it");
+	// The sentence's own words are text nodes around the setting's code, so they are read too.
+	const words = (n: any): string => (typeof n === "string" ? n : `${n._text ?? ""} ${(n.children ?? []).map(words).join("")} `);
+	const said = words(where).replace(/\s+/g, " ");
+	assert.match(said, /This page answers only on this machine\. To reach it from a phone, run tailscale serve --bg 4173 Copy and reload, or set \[page\] host = "0\.0\.0\.0" in config\.toml and run pi-loops restart Copy/);
+	assert.doesNotMatch(said, /--host|curl/, "pi-loops has no --host flag to start with, and pairing is no curl command");
+	const g = globalThis as any;
+	const wrote: string[] = [];
+	const was = Object.getOwnPropertyDescriptor(g, "navigator");
+	Object.defineProperty(g, "navigator", { configurable: true, value: { clipboard: { writeText: async (t: string) => void wrote.push(t) } } });
+	g.isSecureContext = true;
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		await copies[0].onclick({ stopPropagation() {} });
+		assert.deepEqual([wrote, copies[0]._text], [["tailscale serve --bg 4173"], "copied"], "Copy copies the command");
+		mock.timers.tick(1400);
+		assert.equal(copies[0]._text, "Copy", "and then says its own label again, not another button's");
+	} finally {
+		mock.timers.reset();
+		if (was) Object.defineProperty(g, "navigator", was);
+		else delete g.navigator;
+		delete g.isSecureContext;
+	}
 	assert.equal(doc.getElementById("pairCode").textContent, "", "nor a code no device can use");
 	assert.equal(dom.calls.filter((c) => c.url.includes("/pair") && (c.body as any)?.cancel).length, 1, "and the code the server made is retired at once");
 	dom.dispose();
@@ -3618,6 +3643,8 @@ test("Yes posts the finding's id and this conversation, nothing else, and says i
 	assert.ok(!dom.calls.some((c) => c.url === "/conversations/new"), "a yes starts no conversation");
 	dom.dispose();
 });
+/** The reason box's field, wherever in the box it is drawn. */
+const fieldOf = (why: any): any => why.children.flatMap((c: any) => (c && typeof c === "object" ? [c, ...c.children] : [])).find((c: any) => c && c.tag === "input");
 /** A card's buttons, each its label and its act. */
 const actsOf = (card: any): string[][] => (card.children.find((k: any) => k && k.className === "acts")?.children ?? []).map((b: any) => [b._text, b.dataset.act]);
 
@@ -3659,11 +3686,12 @@ test("[undo] a reason chip, a typed reason and a dismiss without a reason wait t
 	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
 	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
 	const why = (card: any) => card.children.find((c: any) => c && c.className === "why");
-	const field = (card: any) => why(card).children.find((c: any) => c.tag === "input");
+	const field = (card: any) => fieldOf(why(card));
 	const posted = () => dom.calls.filter((c) => c.url === "/inbox/dismiss").map((c) => c.body);
 	mock.timers.enable({ apis: ["setTimeout"] });
 	try {
 		await click(news(), "Dismiss\u2026");
+		await click(news(), "In my own words\u2026");
 		field(news()).value = "generated file";
 		field(news())._on.input();
 		await click(news(), "Send");
@@ -3675,7 +3703,7 @@ test("[undo] a reason chip, a typed reason and a dismiss without a reason wait t
 		await click(news(), "Undo");
 		assert.equal(why(news()).hidden, false, "the box is open again");
 		assert.equal(field(news()).value, "generated file", "with what was typed");
-		await click(news(), "Dismiss without a reason");
+		await click(news(), "No reason");
 		assert.ok(texts(news()).includes("Dismissed in a moment."));
 		mock.timers.tick(UNDO_MS - 1);
 		await settled();
@@ -3870,6 +3898,31 @@ test("the Loops pane shows Goal only while a goal is set, and has no This conver
 	dom.dispose();
 });
 
+test("the reason box opens on the chips and three buttons; In my own words… shows the field and Send, across a redraw; No reason dismisses with none", { timeout: 20_000 }, async () => {
+	const { dom, cards, click, send } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	const g = globalThis as any;
+	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
+	const why = (card: any) => card.children.find((c: any) => c && c.className === "why");
+	const part = (card: any, cls: string) => why(card).children.find((c: any) => c && c.className === cls);
+	/** What a person sees in the open box: each control not hidden, nor inside a part that is. */
+	const shown = (card: any): string[] => why(card).children.flatMap((c: any) => (c.hidden ? [] : c.tag === "button" ? [c._text] : c.children.filter((k: any) => !k.hidden).map((k: any) => (k.tag === "input" ? "<field>" : k._text))));
+	await click(news(), "Dismiss\u2026");
+	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "In my own words\u2026", "No reason", "Cancel"], "five chips and three buttons, no field");
+	assert.deepEqual(part(news(), "choices").children.map((b: any) => b.dataset.act), ["own", "bare", "cancel"]);
+	await click(news(), "In my own words\u2026");
+	const field = fieldOf(why(news()));
+	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "<field>", "Send", "No reason", "Cancel"], "the field and Send, in place of In my own words\u2026");
+	assert.deepEqual([field.maxLength, field.placeholder, field._attrs["aria-label"]], [500, "Or say why (the loop's next run reads it)", "Why, in your words"]);
+	assert.equal(g.document.activeElement, field, "the focus goes to the field");
+	await g.document.getElementById("project").onchange();
+	await settled();
+	assert.notEqual(fieldOf(why(news())), field, "the list was drawn again");
+	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "<field>", "Send", "No reason", "Cancel"], "and the field is still shown");
+	await send(news(), "No reason");
+	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/dismiss").map((c) => c.body), [{ id: NEWS_CARD.id }], "a dismiss with no reason, after the five seconds");
+	dom.dispose();
+});
+
 test("No then Not a bug posts that reason and says it goes to the loop's next run", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, click, send } = await inboxPage({ "/inbox/dismiss": { ok: true, id: DECISION_CARD.id, told: { told: "loop", loop: "issue-triage" }, line: "Dismissed. Your reason goes to issue-triage's next run." } });
 	const decision = cards()[0];
@@ -3886,7 +3939,7 @@ test("No then Not a bug posts that reason and says it goes to the loop's next ru
 test("a typed reason is sent as typed, and the field holds at most 500 characters", { timeout: 20_000 }, async () => {
 	const { dom, cards, send } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
 	const news = cards()[1];
-	const field = news.children.find((c: any) => c.className === "why").children.find((c: any) => c.tag === "input");
+	const field = fieldOf(news.children.find((c: any) => c.className === "why"));
 	assert.equal(field.maxLength, 500);
 	field.value = "  generated file, ignore it ";
 	await send(news, "Send");
@@ -3930,6 +3983,7 @@ test("inbox card buttons are at least 32 px tall and the card wraps rather than 
 	assert.match(src, /\.icard\{[^}]*overflow-wrap:anywhere/);
 	assert.match(src, /\.icard \.acts,\.icard \.why\{display:flex;flex-wrap:wrap/);
 	assert.match(src, /\.icard \.why\[hidden\]\{display:none\}/, "the reasons stay hidden until No: a display rule would otherwise beat the hidden attribute");
+	assert.match(src, /\.icard \.why>\.typed\[hidden\]\{display:none\}/, "the field waits behind In my own words\u2026 for the same reason");
 });
 
 test("a yes's card follows the server: the line of its answer's state, as it moves; the counts are asked for again at once", { timeout: 20_000 }, async () => {
@@ -3987,8 +4041,9 @@ test("an open reason box keeps its text, selection and focus across the list's r
 	const g = globalThis as any;
 	const decision = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
 	const why = (card: any) => card.children.find((c: any) => c.className === "why");
-	const field = (card: any) => why(card).children.find((c: any) => c.tag === "input");
+	const field = (card: any) => fieldOf(why(card));
 	await click(decision(), "No\u2026");
+	await click(decision(), "In my own words\u2026");
 	const typed = field(decision());
 	typed.value = "the release is Friday";
 	typed._on?.input?.();
@@ -4907,7 +4962,23 @@ test("the strip stays one line on a phone and nothing in it scrolls sideways", (
 	assert.match(src, /#activitySlot li \.t\{overflow:hidden;text-overflow:ellipsis/);
 	assert.match(src, /#activitySlot ul\{[^}]*overflow-y:auto;overflow-x:hidden/);
 	assert.match(src, /@media \(max-width:760px\)\{[\s\S]*?#activitySlot ul\{max-height:50vh\}/, "open on a phone, a sheet that scrolls inside itself");
+	assert.match(src, /@media \(pointer:coarse\)\{#activitySlot \.strip-head\{height:44px;min-height:44px\}\}/, "closed, a thumb's 44 px, and no more (J4 measures it at 390 px)");
 	assert.match(src, /<title>pi-loops<\/title>/);
+});
+
+test("on a touch screen a message's copy button is 44 px each way, taken from its margins and not from the row", () => {
+	const src = PAGE;
+	const last = (re: RegExp) => [...src.matchAll(new RegExp(re.source, "g"))].at(-1)?.index ?? -1;
+	const role = /@media \(pointer:coarse\)\{\.role button\{min-width:44px;min-height:44px;margin:-6px 0\}\}/;
+	const work = /@media \(pointer:coarse\)\{details\.work>summary>button\{min-width:44px;min-height:44px;margin:-14px 0\}\}/;
+	assert.match(src, role, "a label row: 44 - 2 \u00d7 6 is the 32 px it had on a phone");
+	assert.match(src, /@media \(pointer:coarse\) and \(min-width:901px\)\{\.role button\{margin:-13px 0\}\}/, "and 44 - 2 \u00d7 13 the line of text it had wider than 900 px");
+	assert.match(src, work, "a work row's summary: 44 - 2 \u00d7 14 is the line of text it had");
+	assert.match(src, /@media \(pointer:coarse\)\{details\.work\{overflow-x:clip;overflow-y:visible\}\}/, "and the work row does not clip it back to its 35 px summary");
+	assert.ok(src.search(/details\.work\{overflow-x:clip/) > src.search(/details\.work\{[^}]*overflow:hidden/), "after the rule that clips the row");
+	// Same specificity as the rules that make them small, so they win by coming after them.
+	assert.ok(src.search(role) > last(/\.role button\{min-height:32px\}/), "after the phone's 32 px");
+	assert.ok(src.search(work) > last(/details\.work>summary>button\{[^}]*min-height:0/), "after the summary's own rule");
 });
 
 test("a rule result's card names its rule's condition on the origin line", { timeout: 20_000 }, async () => {
