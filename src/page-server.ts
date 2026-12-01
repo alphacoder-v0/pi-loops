@@ -2260,9 +2260,9 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 })();`,
 		});
 	}
-	/** The Background view, for a browser that has only its cookie: a one-load key, minted with the token, in the address. */
-	const BACKGROUND_SHELL = `const k = await post("/key", { for: "background" });
-  if (k.key) location.replace("/background?key=" + encodeURIComponent(k.key)); else said(k.error || "The Background view is not available.");`;
+	/** The Background view (`/background` or `/background.json`), for a browser that has only its cookie: a one-load key, minted with the token, in the address. */
+	const backgroundShell = (pathname: "/background" | "/background.json") => `const k = await post("/key", { for: "background" });
+  if (k.key) location.replace(${JSON.stringify(`${pathname}?key=`)} + encodeURIComponent(k.key)); else said(k.error || "The Background view is not available.");`;
 	/** A new conversation where `/` starts one, for a browser that has only its cookie: started by a post with the token. */
 	const START_SHELL = `const r = await post("/conversations/new", {});
   if (r.url) location.replace(r.url); else said(r.error || "Could not start a conversation.");`;
@@ -2399,7 +2399,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			} else sessionId = root?.sessionId;
 		}
 		if (sessionId === undefined) {
-			if (opts.background && !mayAct) return void tokenShell(res, BACKGROUND_SHELL);
+			if (opts.background && !mayAct) return void tokenShell(res, backgroundShell("/background"));
 			if (opts.background) return void background(res, opts.background, "html", secret);
 			return void plainPage(res, 404, "<p>No conversation is open in the page yet.</p>", { secret });
 		}
@@ -2546,14 +2546,9 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				const viewKeyed = view && !placeRefused(facts, CHECK) && urlKeys.spend(url.searchParams.get("key"), { kind: "background" });
 				const verdict = keyed || viewKeyed ? undefined : checkRequest(facts, CHECK);
 				if (verdict && !("ok" in verdict)) {
-					if (view && url.pathname === "/background" && !placeRefused(facts, CHECK) && devices.known(facts.device)) return void tokenShell(res, BACKGROUND_SHELL);
+					// A browser this server knows: on the view, or navigating to its JSON (the view's own link).
+					if (view && (url.pathname === "/background" || facts.secFetchDest === "document") && !placeRefused(facts, CHECK) && devices.known(facts.device)) return void tokenShell(res, backgroundShell(url.pathname as "/background" | "/background.json"));
 					return void json(res, { error: verdict.why }, verdict.status);
-				}
-				if (!prefixed && url.pathname === "/key" && req.method === "POST") {
-					// Behind the token: the one key that is no conversation's.
-					const b = await body(req);
-					if (b?.for !== "background") return void json(res, { error: "a key here is for the Background view" }, 400);
-					return void json(res, { key: urlKeys.mint("", "background") });
 				}
 				// Before any body is read: a form post from another site can only send a few content types,
 				// and this one is not among them.
@@ -2561,6 +2556,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				if (req.method === "POST" && route !== "/stop-turn" && !/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] ?? "")))
 					return void json(res, { error: "a post must be application/json" }, 415);
 
+				if (!prefixed && url.pathname === "/key" && req.method === "POST") {
+					// Behind the token: the one key that is no conversation's.
+					const b = await body(req);
+					if (b?.for !== "background") return void json(res, { error: "a key here is for the Background view" }, 400);
+					return void json(res, { key: urlKeys.mint("", "background") });
+				}
 				if (route === "/preview" && req.method === "POST") {
 					// HTML the model wrote into the conversation rather than into a file. Held in memory,
 					// briefly, and served under the same sandbox as anything else here.

@@ -1126,6 +1126,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		const message = errorText(err);
 		if (message === storeErrorShown) return; // say it once per distinct problem, not once per tick
 		storeErrorShown = message;
+		log.warn(`cannot read the automation store: ${message}`);
 		if (lastCtx?.hasUI) lastCtx.ui.notify(`[cron] cannot read the automation store: ${message}`, "warning");
 		else process.stderr.write(`[pi-loops] cannot read the automation store: ${message}\n`);
 	}
@@ -1910,6 +1911,7 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	/** `notify` is a no-op without a UI (`pi -p`, the rpc mode), where these lines still matter. */
 	function notifyOrLog(ctx: ExtensionContext, text: string, level: "info" | "warning"): void {
+		log.write(level === "warning" ? "warn" : "info", text);
 		if (ctx.hasUI) ctx.ui.notify(text, level);
 		else process.stderr.write(`${text}\n`);
 	}
@@ -3316,14 +3318,24 @@ export default function piLoops(pi: ExtensionAPI) {
 			const flagRaw = pi.getFlag("trigger-poll-secs");
 			if (flagRaw !== undefined && flagRaw !== "") config.errors.push(`triggers: --trigger-poll-secs is ignored: pi-loops checks rules every [triggers] poll_interval_secs in config.toml (now ${config.triggerPollIntervalSecs}s)`);
 			// Without a UI, hook failures go to stderr instead of vanishing.
-			const warnHook = (message: string) => (ctx.hasUI ? ctx.ui.notify(`[hooks] ${message}`, "warning") : process.stderr.write(`[pi-loops hooks] ${message}\n`));
+			const warnHook = (message: string) => {
+				log.warn(`hooks: ${message}`);
+				if (ctx.hasUI) ctx.ui.notify(`[hooks] ${message}`, "warning");
+				else process.stderr.write(`[pi-loops hooks] ${message}\n`);
+			};
 			// A project's own hooks.toml and mcp.toml both run commands as the person: one trust answer for both.
 			const projectTrusted = windowTrusted(getAgentDir(), ctx.cwd, ctx.isProjectTrusted(), APPROVED);
 			hookRunner = new HookRunner({ loopsDir: dir, projectCwd: ctx.cwd, allowProjectHooks: config.allowProjectHooks, projectTrust: projectTrusted || UNTRUSTED_PROJECT_HOOKS, getSession: () => session, warn: warnHook, log: (msg) => log.info(msg) });
 			hookRunner.load();
-			for (const e of [...config.errors, ...hookRunner.diagnostics]) if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${e}`, "warning");
+			for (const e of [...config.errors, ...hookRunner.diagnostics]) {
+				log.warn(e);
+				if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${e}`, "warning");
+			}
 			loadMcpConfig(projectTrusted);
-			for (const d of mcpDiagnostics) if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
+			for (const d of mcpDiagnostics) {
+				log.warn(`mcp: ${d}`);
+				if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
+			}
 			await startMcpSources(); // tools for every process; pushes are consumed by interactive processes only
 			// A launcher that cannot be written or kept is logged, and never stops the session starting.
 			void keepLauncher(ctx).catch((err: any) => log.info(`launcher: ${errorText(err)}`));

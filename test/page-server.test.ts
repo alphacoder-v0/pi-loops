@@ -336,6 +336,13 @@ test("GET / with no conversation to open is the Background view; /background and
 		assert.deepEqual((await page.get("background.json")).body, status());
 		assert.equal((await fetch(`${page.url}background.json`)).status, 401, "not without the token");
 		assert.equal((await fetch(`${page.url}background.json`, { headers: { cookie } })).status, 401, "nor with the cookie alone");
+		const jsonLink = await (await fetch(`${page.url}background.json`, { headers: { cookie, "sec-fetch-dest": "document", "sec-fetch-mode": "navigate", "sec-fetch-site": "same-origin" } })).text();
+		assert.ok(jsonLink.includes('"/background.json?key="'), "the view's own link to its JSON trades for a key too");
+		const jsonKey = (await page.post("key", { for: "background" })).body.key;
+		assert.deepEqual(await (await fetch(`${page.url}background.json?key=${jsonKey}`)).json(), status(), "and a key opens the JSON once");
+		const crossKey = (await page.post("key", { for: "background" })).body.key;
+		assert.equal((await fetch(`${page.url}background?key=${crossKey}`, { headers: { "sec-fetch-site": "cross-site" } })).status, 403, "another site's request with a key is refused");
+		assert.equal((await fetch(`${page.url}background?key=${crossKey}`)).status, 200, "and the key was not spent by it");
 		assert.deepEqual(page.pool.list(), [], "and looking started no pi");
 	} finally {
 		await page.stop();

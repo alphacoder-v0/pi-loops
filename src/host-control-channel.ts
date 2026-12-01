@@ -18,7 +18,7 @@ import { DEAD_AFTER_ATTEMPTS, formatWait, heldTurnFor, stopRow } from "./engine.
 import { snapshotLoopLabel } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import { type ConversationId, parseLane } from "./lane.ts";
-import { type LeaseStore, type ProcessProbe, holderAlive } from "./lease.ts";
+import { type LeaseStore, type ProcessProbe, holderAlive, holderKind } from "./lease.ts";
 import { conversationLabel, shortSessionId } from "./session-head.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import type { RequestStore, Row, UnclaimedRow } from "./requests.ts";
@@ -212,7 +212,7 @@ export function requestQueues(store: Pick<RequestStore, "sessions" | "list">, le
 					count: rows.length,
 					oldest: rows.map((r) => r.created_at).sort((a, b) => Date.parse(a) - Date.parse(b))[0],
 					dead: rows.filter((r) => r.attempts >= DEAD_AFTER_ATTEMPTS).length,
-					holder: !live ? { kind: "nobody" } : live.kind === "host" ? { kind: "host" } : { kind: "terminal", pid: live.pid },
+					holder: !live ? { kind: "nobody" } : holderKind(live) === "host" ? { kind: "host" } : { kind: "terminal", pid: live.pid },
 				},
 			];
 		});
