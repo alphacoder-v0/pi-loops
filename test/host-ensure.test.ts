@@ -344,8 +344,15 @@ test("[live-host-service] ensureHost takes a record naming the process that asks
 	const { ensureHost, hostServiceAlive, readHostService, readSpawnLog, HOST_SERVICE_FILE } = await import("../src/host-control.ts");
 	const dir = tmp("pi-loops-ensure-own-");
 	// The record's entry is a word of this process's own command line, so the process table alone reads it as live.
-	let entry = process.argv[1];
-	try { entry = fs.readFileSync("/proc/self/cmdline", "utf8").split("\0").filter(Boolean).at(-1) ?? entry; } catch { /* no /proc (macOS): ps reads the whole line, argv[1] is a word of it */ }
+	// Read the way commandHas reads it: /proc where there is one, else the line `ps` prints (on macOS it
+	// shows argv as the process was started, which need not be node's absolute process.argv[1]).
+	let entry: string;
+	try {
+		entry = fs.readFileSync("/proc/self/cmdline", "utf8").split("\0").filter(Boolean).at(-1)!;
+	} catch {
+		const { execFileSync } = await import("node:child_process");
+		entry = execFileSync("ps", ["-o", "command=", "-p", String(process.pid)], { encoding: "utf8" }).trim().split(/\s+/).at(-1)!;
+	}
 	fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString(), version: "1.0.0", entry, node: "node", dir, socket: "", token: "t", managed: "spawned" }));
 	assert.equal(hostServiceAlive(JSON.parse(fs.readFileSync(path.join(dir, HOST_SERVICE_FILE), "utf8"))), true, "the control: by the process table alone, the record is live");
 	await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 0, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0" });
