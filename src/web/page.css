@@ -539,6 +539,8 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   /* The title has the header: the pickers are in the ⋯ sheet, and steps shows its arrow alone. */
   header>#model,header>#thinking{display:none}
   #expand .lbl{display:none}
+  /* A thumb needs 44px: the arrow alone and ⋯ were 28 and 35 wide. */
+  header .grow button{min-width:44px;min-height:44px}
   body,body:has(#loops.hidden){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(52px + env(safe-area-inset-bottom))}
   #rail,#scrim{display:none}
   #scrim:not([hidden]){display:none}
