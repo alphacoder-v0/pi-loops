@@ -32,7 +32,7 @@ import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
-import { Inbox, type InboxEntry, inProject } from "./inbox.ts";
+import { Inbox, type InboxEntry, inProject, isListed } from "./inbox.ts";
 import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
@@ -1331,7 +1331,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	function needsYouBySession(jobs: readonly LoopJob[]): Map<string, number> {
 		const out = new Map<string, number>();
 		const add = (session: unknown) => { if (typeof session === "string" && session) out.set(session, (out.get(session) ?? 0) + 1); };
-		for (const e of signalSources().inbox) if (e.status === "new" && e.kind === "checkpoint" && e.text !== "") add(e.session_id);
+		for (const e of signalSources().inbox) if (isListed(e) && e.kind === "checkpoint") add(e.session_id);
 		for (const p of [...jobs, ...rulesHere()]) add(p.proposed?.session);
 		return out;
 	}
@@ -1862,7 +1862,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (cwdAsked && !knownProject(cwdAsked)) return { status: 404, body: { error: "no such project" } };
 		const here = sessionAsked ? idFrom(sessionAsked) : undefined;
 		const all = inbox.list();
-		const fresh = all.filter((e) => e.status === "new");
+		const fresh = all.filter(isListed);
 		const cwd = cwdAsked || (here ? (leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined) || undefined;
 		// Resolved on disk once per distinct cwd in this request, not once per finding: 2000 findings took
 		// about 24 ms a pass, for a handful of projects. `b` is always `cwd` here, so `a` is the key.

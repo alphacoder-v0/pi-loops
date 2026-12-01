@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
-import { Inbox, type InboxEntry } from "./inbox.ts";
+import { Inbox, type InboxEntry, isListed } from "./inbox.ts";
 import { stamp } from "./schedule.ts";
 import { JobStore, type RunRecord } from "./store.ts";
 import { realpathish, sameProject } from "./paths.ts";
@@ -184,7 +184,7 @@ export function awayFor(input: AwayInput): AwaySummary {
 	// A rule check files one finding per conversation it was for (src/check-run.ts): one result.
 	const groups = new Map<string, InboxEntry[]>();
 	for (const f of findings) {
-		if (f.status !== "new" || !findingHere(f) || !after(f.created_at)) continue;
+		if (!isListed(f) || !findingHere(f) || !after(f.created_at)) continue;
 		const key = typeof f.source === "string" && f.source.startsWith("trigger:") && f.run_id ? `rule:${f.run_id}` : `id:${f.id}`;
 		groups.set(key, [...(groups.get(key) ?? []), f]);
 	}

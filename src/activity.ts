@@ -12,6 +12,7 @@ import { runCardFor, runCardsHere } from "./run-card.ts";
 import type { ListedJob } from "./job-status.ts";
 import type { RunRecord } from "./store.ts";
 import type { AuditRecord } from "./triggers.ts";
+import { isListed } from "./inbox.ts";
 
 /** Items the strip is given at most; `more` counts the rest of the window. */
 export const ACTIVITY_LIMIT = 100;
@@ -181,7 +182,7 @@ export function attentionFrom(input: {
 	budget?: { spent: number; cap: number; over: boolean };
 	day: string;
 }): Attention {
-	const fresh = input.findings.filter((f) => f.status === "new");
+	const fresh = input.findings.filter(isListed);
 	const inHere = projectMatch(input.cwd, input.inProject);
 	// A finding with no cwd is in every project, as `/inbox` lists it (inbox.ts belongsToProject).
 	const here = fresh.filter((f) => !f.cwd || inHere(f.cwd));

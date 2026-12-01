@@ -935,8 +935,8 @@ export interface JobsView {
 	paused?(): string | undefined;
 }
 
-/** The job a row names: the clock's slot (`cron:`), `/cron run` (`cron-run:`), or a loop's follow-up (`wake:`). */
-const jobOf = (source: string): string | undefined => {
+/** The job a row names: the clock's slot (`cron:`), `/cron run` (`cron-run:`), or a loop's follow-up (`wake:`). The one reading of a row's source as a job. */
+export const jobOf = (source: string): string | undefined => {
 	for (const prefix of ["cron:", "cron-run:", "wake:"]) if (source.startsWith(prefix)) return source.slice(prefix.length);
 	return undefined;
 };

@@ -28,7 +28,7 @@ import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { stamp } from "./schedule.ts";
-import { budgetState, jobCounts } from "./job-status.ts";
+import { budgetState, jobCounts, budgetHeldLine } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
 import { SubagentSlots } from "./slots.ts";
 import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord } from "./store.ts";
@@ -687,7 +687,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			const day = stamp(now).slice(0, 10);
 			if (budget.over && budgetSaid !== day) {
 				budgetSaid = day;
-				const message = `today's automation has cost $${budget.spent.toFixed(2)} of the $${budget.cap.toFixed(2)} budget; dispatching is paused until tomorrow or a higher [limits] daily_budget_usd`;
+				const message = budgetHeldLine(budget);
 				log(message); notice(message);
 			}
 			for (const job of stores.book().jobs) {
