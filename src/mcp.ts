@@ -930,3 +930,21 @@ export function mcpToolDefinitions(source: McpSource, tools: McpToolDef[], taken
 	}
 	return out;
 }
+
+/**
+ * What a window does with an MCP push. A rule push is the background's, which evaluates rules on its
+ * own connection; it connects a project's own server only once pi saved trust for exactly that
+ * directory, so before that the push reaches no rule, and the window says so (`drop`). An injecting
+ * push is taken by the window that holds its conversation: a viewer ignores it (the holder takes it),
+ * and a window standing aside drops it, saying why.
+ */
+export type PushAdmission = { readonly do: "take" } | { readonly do: "ignore" } | { readonly do: "drop"; readonly why: string };
+
+export function windowPushAdmission(f: { delivery: "sub_agent" | string; projectServer: boolean; projectTrusted: boolean; viewer: boolean; standingAside: boolean }): PushAdmission {
+	if (f.delivery === "sub_agent") {
+		return f.projectServer && !f.projectTrusted ? { do: "drop", why: "rule pushes are checked in the background, which connects this project's servers only after /trust saves trust for it" } : { do: "ignore" };
+	}
+	if (f.viewer) return { do: "ignore" };
+	if (f.standingAside) return { do: "drop", why: "this window shows an older copy of its conversation; /resume it to take pushes again" };
+	return { do: "take" };
+}
