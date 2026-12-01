@@ -298,8 +298,8 @@ weaker, and worth converting whenever one of them breaks.
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
       gone. Loops and rules are counted and labelled apart, each line counted as its command counts
       it: one number covering both agrees with neither command. The project switcher above is the
-      way there; the terminal's `/cron all` and `/triggers rules --all` list them. The inbox counts
-      other projects' new findings the same way, with no command.
+      way there; the terminal's `/cron all` and `/triggers rules --all` list them. The inbox says
+      "New in other projects" when another project has new findings, with no count and no command.
       What counts as "this project" is what the extension says it is — symlinks resolved, `$HOME`
       too broad to be one — because a panel that disagrees with the command is worse than either.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
@@ -383,15 +383,30 @@ weaker, and worth converting whenever one of them breaks.
       model call until the file exists*. `test/web-page.test.ts`: *a rule that waits for a path says
       what it waits for and when it looks next*; `test/page-server.test.ts`: *a rule that waits for a
       path says so on its row, with the next look from the process that checks rules*.
-- [x] The inbox as cards around the conversations: decisions above them under **Needs you**, each with
-      **Waiting on** and **If you don't** when the loop said them, and news below them. A card names its loop
+- [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
+      **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
+      **Handled**; the conversations come after the inbox, and the starters last. A card names its loop
       only when the list holds more than one loop's findings. **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
       Every card carries its finding's whole id; no button names a position. `test/web-page.test.ts`:
       *the inbox shows decisions before news, each row only with a value, and the loop only when
       there is more than one*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
       fifty at most, a torn line left out, and starts no pi*; `test/web-page.test.ts`: *the list reads
-      what needs you, then the conversations, then news, and the starters last*.
+      the inbox as one block, what needs you, then news and what was handled, then the conversations,
+      and the starters last*.
+- [x] Every group label of the list is a heading: **Needs you**, **News**, **Handled**,
+      **Conversations** and **Start with a loop** are level 3, **Today** and **Earlier** level 4, so a
+      screen reader moves between them. They look as the labels did. `test/web-page.test.ts`: *every
+      group label of the list is a heading: Needs you, News, Handled and Start with a loop are h3,
+      with the same words*; *the list shows this project's conversations under a Conversations
+      heading, grouped Today and Earlier when both are there, with the open one marked, and each row
+      is its address*.
+- [x] A news card whose text is longer than 180 characters shows three lines of it until it is
+      clicked, or opened with Enter or Space (it is a button with `aria-expanded`); it stays open
+      across the list's redraw. A decision's rows and a question's command are never cut.
+      `test/web-page.test.ts`: *a long news text shows three lines until clicked, or opened with
+      Enter or Space, and stays open across a redraw; short text, a decision and a question are never
+      cut*.
 - [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2):
       the run that reported the finding picks it up in the background, and the card says "Running in
       the background, in the run that reported it." (or that the run's transcript is gone, so the
@@ -403,10 +418,19 @@ weaker, and worth converting whenever one of them breaks.
       background, in the run that reported it; a second yes from any surface is refused with the
       state it found*; *a yes on a finding with no lane is not run: its answer says why and a news
       finding says so, in the same rewrite, and no row is queued*.
-- [x] The Loops pane lists loops and rules and nothing else; the list's cards and the tab title
-      count the inbox. The desktop rail and the phone's tab bar call the list
-      **Inbox**. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
+- [x] The Loops pane lists loops and rules and nothing else; the list's cards say what is in the
+      inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
+      icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
+- [x] A dot, never a count (PRODUCT.md principle 6), on the rail's and the tab bar's **Inbox** while
+      this project's inbox has something for the person: a card under **Needs you** (a decision or a
+      failing loop), or the away card. The button's name is then "Inbox, something new", else
+      "Inbox". **Mark all seen** takes the dot away with the away card. The rail's **Inbox** shows
+      the list from its top, where the inbox is, and puts the keyboard on the conversation rows
+      without scrolling down to them. `test/web-page.test.ts`: *the
+      rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away
+      card shows, and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and
+      shows the list from its top, where the inbox is*.
 - [x] Every loop row is ▸, its name and schedule, and **run** on its first line; a long name moves
       the schedule under it, never ▸ or run onto a line of their own. In a pane of loops, the plain
       job is the one marked: its schedule ends `· in its conversation`.
@@ -485,6 +509,18 @@ weaker, and worth converting whenever one of them breaks.
       card button looks disabled, and a disabled button does not change on hover*.
       `test/page-server.test.ts`: *GET /inbox lists the project's answers with design 6.1's line,
       and Cancel only while one waits*.
+- [x] **Handled** is closed when the page loads: its heading is a button (`aria-expanded`), and a
+      settled card is out of sight until it is pressed. A card that is still live stays in sight: a
+      yes that can be cancelled, a card acted on in this page in the last minute, and a card whose
+      thread has an open card. Open stays open across the list's redraw, and the toggle keeps the
+      focus when it is pressed and when the list is drawn again. `test/web-page.test.ts`:
+      *Handled is closed on load: a settled card hides, a yes that can be cancelled stays, and the
+      toggle shows the rest across a redraw*; *under a closed Handled, a card acted on in this page
+      stays for a minute, then folds away*; *under a closed Handled, a card acted on here and not
+      drawn above stays for a minute, then folds away, or is gone when the server lists it nowhere*;
+      *under a closed Handled, a thread whose reply is still new stays in sight, and a settled thread
+      folds*; *the Handled toggle keeps the focus when it is pressed and when the list is drawn
+      again*.
 - [x] **Cancel** on a yes that waits to run takes it back, and the same card is open again with
       its Yes and No; one that started or ended is refused with why ("It has already started: stop
       it instead.", "It has already ended."). A running answer is stopped with Stop, as any run is.
@@ -541,14 +577,14 @@ weaker, and worth converting whenever one of them breaks.
       conversation read to its end stays at its end. `test/web-page.test.ts`: *the strip stays one
       line on a phone and nothing in it scrolls sideways*; *opening the strip keeps the end of the
       conversation in view*.
-- [x] The tab title counts this conversation's project: new decisions, then other new findings,
-      each part left out at zero: `(1⚑ 2) pi-loops`, `(2) pi-loops`, `pi-loops`. A finding with no
-      project counts in every project, as the inbox lists it; a conversation in no project known
-      counts nothing and gets no strip rows. An installed page shows the decisions as its badge too.
-      `test/web-page.test.ts`: *the tab title counts this project's new decisions, then its news,
-      each left out at zero*. `test/activity.test.ts`: *a finding with no cwd is counted in the title
-      of every project, as the inbox lists it*; *a conversation in no project known is told nothing
-      of any project*.
+- [x] The tab title has a dot while this conversation's project has a new decision or other new
+      finding, and no number: `• pi-loops`, else `pi-loops`. A finding with no project marks every
+      project, as the inbox lists it; a conversation in no project known is marked by nothing and gets
+      no strip rows. An installed page shows a badge with no number at the same time, and clears it
+      with the dot. `test/web-page.test.ts`: *the tab title has a dot while this project has a new
+      decision or news, and the app badge is a flag, never a count*. `test/activity.test.ts`: *a
+      finding with no cwd is counted in the title of every project, as the inbox lists it*; *a
+      conversation in no project known is told nothing of any project*.
 - [x] Notifications, off until switched on in the session menu, fire only while the tab is hidden:
       a new decision anywhere on the machine, a loop entering a streak of three failures, the daily
       budget reached. Never for a run, news, a rule result, a visible tab or what was there when the
@@ -822,7 +858,7 @@ weaker, and worth converting whenever one of them breaks.
       A row loads that conversation's own page, so Back, a new tab and a bookmark work as links do.
       Conversations from before 0.23, or from a pi without pi-loops, are listed and open too: pi's
       own session files are what is read. The list is headed **Conversations**, in the style of
-      **Needs you** and **News** around it, on a phone too. `test/web-page.test.ts`: *the list shows this project's
+      **Needs you** and **News** above it, on a phone too. `test/web-page.test.ts`: *the list shows this project's
       conversations under a Conversations heading, grouped Today and Earlier when both are there, with the open one marked, and
       each row is its address*, *a row says who holds it: terminal, open, pi-loops, or nothing at all*, *showing the
       list asks for no other conversation, and rides on the page's own poll at most every fifteen
@@ -830,7 +866,8 @@ weaker, and worth converting whenever one of them breaks.
       /conversations lists a project's conversations from pi's files, behind the token, and starts no
       pi*, *a conversation no lease names opens from pi's own session file, and a made-up id is still
       404*; `test/conversation-rows.test.ts`.
-- [x] A row says what needs you (`⚑ N`, a loop it made is waiting on a decision) and has a dot when
+- [x] A row says what needs you (`⚑` with no number, named "needs you": a loop it made is waiting
+      on a decision) and has a dot when
       it changed since this browser last looked; a terminal's conversation never has the dot. The
       conversation on the screen is read as of each poll, so the one you watched never gets it back.
       `test/web-page.test.ts`: *the list has no tabs: every row is shown, the dot marks what changed
@@ -855,7 +892,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *the keyboard moves through the list one row at a time, and Enter opens
       the row*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
-      the pane is in the address, so Back returns to the one before and a row opens on Chat.
+      the pane is in the address, so Back returns to the one before and a row opens on Chat. The
+      Inbox tab carries the rail's dot (above), the one sign of the inbox in the other panes.
       `test/web-page.test.ts`: *on a phone one pane shows at a time, picked by the Inbox, Chat and
       Loops tabs, and a row opens on Chat*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks
@@ -1011,8 +1049,8 @@ weaker, and worth converting whenever one of them breaks.
   says it and is the link to the Background view, on a phone under the Loops pane; a paused reason
   is said there too.
 - **The Loops pane's summary line ("inbox 3 new (1 decision) · 2 job(s) · 0 rule(s)") and its "last
-  run" line.** The inbox's cards and the tab title count the inbox; the pane lists the loops; the
-  activity strip lists every run.
+  run" line.** The inbox's cards say what is in the inbox, and a dot marks what is new; the pane
+  lists the loops; the activity strip lists every run.
 - **The away card's run count and its Show what needs me button.** The activity strip counts runs
   and their failures; the **Needs you** heading leads to the decisions.
 - **The Loops pane's This conversation section (its name, message count and model), and Goal's
@@ -1023,9 +1061,21 @@ weaker, and worth converting whenever one of them breaks.
   terminal").** The pane lists them; the row's `terminal` tag says it.
 - **The All, Needs you and Unread tabs above the list, and their counts.** They counted and filtered
   the conversation rows only, yet sat above the finding cards and shared their **Needs you**
-  heading. The cards are the view of what needs you, and each row keeps its `⚑ N` and its unread
+  heading. The cards are the view of what needs you, and each row keeps its `⚑` and its unread
   dot (*the list has no tabs: every row is shown, the dot marks what changed since this browser last
   looked*).
+- **The counts in the tab title (`(1⚑ 2) pi-loops`, `(2) pi-loops`) and the number on an installed
+  page's badge.** A number that grows while the person works is pressure, not information
+  (PRODUCT.md principle 6). The title has a dot (`• pi-loops`) and the badge no number while
+  something is new; the cards say what (*the tab title has a dot while this project has a new
+  decision or news, and the app badge is a flag, never a count*).
+- **The number in a row's `⚑ N`.** The same reason: the row's `⚑` says a decision waits on you, and
+  the cards under **Needs you** say which (*the list shows this project's conversations under a
+  Conversations heading, grouped Today and Earlier when both are there, with the open one marked,
+  and each row is its address*).
+- **The count in "N new in other projects".** The same reason: the line says "New in other
+  projects", and the project switcher is the way there (*what the machine has that this project
+  does not is counted, apart*).
 - **The Watch card's terminal line (`/new-trigger …`, `/cron add …`), its *Model: only once the path
   exists* row, and the `WATCH` tag over it in the transcript.** The rows are the plan; the
   terminal's question keeps the line. Which model runs, and when, is a cost detail the person does

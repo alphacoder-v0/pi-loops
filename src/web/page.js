@@ -2835,8 +2835,11 @@ function convRow(r) {
   a.append(top);
   const meta = spanOf("cm");
   if (num(r.needsYou)) {
-    const need = spanOf("need", "⚑ " + num(r.needsYou));
-    need.title = "decisions waiting on you";
+    // A flag, not a count (PRODUCT.md principle 6): the inbox's cards say what each one is.
+    const need = spanOf("need", "⚑");
+    need.title = "needs you";
+    need.setAttribute("role", "img");
+    need.setAttribute("aria-label", "needs you");
     meta.append(need);
   }
   if (num(r.queued)) meta.append(spanOf("", "queued " + num(r.queued)));
@@ -2872,16 +2875,16 @@ function drawList() {
   convRows.length = 0;
   const today = new Date().toDateString();
   const groupOf = (r) => (new Date(r.lastActivityAt).toDateString() === today ? "Today" : "Earlier");
-  // Named as Needs you and News are, so the list is found between them; Today and Earlier sit under
+  // Named as Needs you and News are, so the list is found under them; Today and Earlier sit under
   // it, and only when both are there: a label over the only group says nothing.
-  if (rows.length) box.append(Object.assign(document.createElement("div"), { className: "grp", textContent: "Conversations" }));
+  if (rows.length) box.append(Object.assign(document.createElement("h3"), { className: "grp", textContent: "Conversations" }));
   const grouped = new Set(rows.map(groupOf)).size > 1;
   let group;
   for (const r of rows) {
     const g = groupOf(r);
     if (grouped && g !== group) {
       group = g;
-      box.append(Object.assign(document.createElement("div"), { className: "grp sub", textContent: g }));
+      box.append(Object.assign(document.createElement("h4"), { className: "grp sub", textContent: g }));
     }
     const el = convRow(r);
     box.append(el);
@@ -2948,6 +2951,11 @@ let inboxAnswer;
 const inboxDone = new Map();
 let newsOpen = false;
 const NEWS_SHOWN = 5;
+/** Whether Handled shows its settled cards: closed on each load, kept across redraws. */
+let handledOpen = false;
+/** The news cards whose long text is shown whole, by finding id, so a redraw keeps them open. */
+const openBodies = new Set();
+const CLAMP_CHARS = 180;
 /**
  * The reason boxes opened on cards, by finding id: whether open, what is typed, the selection and
  * whether it had focus. Kept here and not in the DOM, so the list's redraw (every 15 s, and after any
@@ -3079,7 +3087,7 @@ function inboxCardEl(c, done, reopened) {
       dl.append(textEl("dd", "", value));
     }
     if (dl.children.length) card.append(dl);
-  } else if (c.body) card.append(textEl("p", "ib", c.body));
+  } else if (c.body) card.append(bodyEl(c));
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
@@ -3132,6 +3140,32 @@ function inboxCardEl(c, done, reopened) {
   return card;
 }
 
+/** A news card's text: past CLAMP_CHARS it shows three lines until clicked, or Enter or Space on it. */
+function bodyEl(c) {
+  const p = textEl("p", "ib", c.body);
+  if (str(c.body).length <= CLAMP_CHARS) return p;
+  const draw = () => {
+    const open = openBodies.has(c.id);
+    p.className = "ib clamp" + (open ? " open" : "");
+    p.setAttribute("aria-expanded", String(open));
+  };
+  const toggle = () => {
+    if (!openBodies.delete(c.id)) openBodies.add(c.id);
+    draw();
+  };
+  p.tabIndex = 0;
+  p.setAttribute("role", "button");
+  draw();
+  // A click that ends a drag to select text is copying, not asking to fold.
+  p.addEventListener("click", () => { if (!String(window.getSelection?.() || "")) toggle(); });
+  p.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault();
+    toggle();
+  });
+  return p;
+}
+
 /** A click anywhere on a card: which button, read off its data-act; the finding is the card's, never a position. */
 function onCardClick(c, b, parts) {
   if (!b || !b.dataset || b.disabled) return;
@@ -3157,18 +3191,21 @@ function onCardClick(c, b, parts) {
   }
 }
 
-/** What needs you goes above the conversations; news, what was handled and the counts go below them. */
+/** The inbox, above the conversations: what needs you, then news, then what was handled. */
 function drawInbox() {
   const needs = $("needsSlot");
   let slot = needs;
   const a = inboxAnswer;
   keepForms();
+  // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
+  const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   if (!a) return;
   const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
+  for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
   // A thread (src/inbox-card.ts threads): a card with `re` is drawn right under its root's card,
   // wherever the root is listed; one whose root is not listed, or is itself a reply, stands alone.
   const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string");
@@ -3186,17 +3223,18 @@ function drawInbox() {
   const news = cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined);
   const shown = new Set();
   const group = (label) => {
-    const g = textEl("div", "grp", label);
+    const g = textEl("h3", "grp", label);
     slot.append(g);
     return g;
   };
-  const addReplies = (root) => {
+  const addReplies = (root, hidden) => {
     for (const r of replies.get(root.id) || []) {
       if (shown.has(r.id)) continue;
       shown.add(r.id);
       const d = inboxDone.get(r.id);
       const el = inboxCardEl(r, (d && d.line) || r.line, !!(d && d.open));
       el.className += " reply";
+      el.hidden = !!hidden;
       slot.append(el);
     }
   };
@@ -3231,19 +3269,59 @@ function drawInbox() {
   if (num(a.more) && (newsOpen || news.length <= NEWS_SHOWN)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
-  if (handled.length || doneHere.length) group("Handled");
+  if (handled.length || doneHere.length) {
+    const h = document.createElement("h3");
+    h.className = "grp";
+    const t = textEl("button", "grpt", "Handled");
+    t.type = "button";
+    t.setAttribute("aria-expanded", String(handledOpen));
+    t.onclick = () => {
+      handledOpen = !handledOpen;
+      drawInbox();
+    };
+    h.append(t);
+    slot.append(h);
+    if (toggleFocused) t.focus();
+  }
+  // Closed, Handled keeps what is still live: a yes that can be cancelled, a card acted on here in
+  // the last minute, and a thread with a card still open.
+  const fresh = (id) => {
+    const d = inboxDone.get(id);
+    return !!d && Date.now() - d.at <= 60000;
+  };
+  const live = (c) => !!c.cancel || fresh(c.id) || (replies.get(c.id) || []).some((r) => r.status === "new" || !!r.cancel || fresh(r.id));
   // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
   // cancel made here is on a new card, so a card answered elsewhere since says the server's line;
   // other lines (a dismiss, handled elsewhere) stay as said.
   for (const c of handled) {
     shown.add(c.id);
     const d = inboxDone.get(c.id);
-    slot.append(inboxCardEl(c, d && !d.claim && !d.open ? d.line : c.line || (d && d.line)));
-    addReplies(c);
+    const hidden = !handledOpen && !live(c);
+    const el = inboxCardEl(c, d && !d.claim && !d.open ? d.line : c.line || (d && d.line));
+    el.hidden = hidden;
+    slot.append(el);
+    addReplies(c, hidden);
   }
-  for (const [, d] of doneHere) slot.append(inboxCardEl(d.card, d.line));
-  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", num(a.elsewhere) + " new in other projects"));
+  for (const [id, d] of doneHere) {
+    const el = inboxCardEl(d.card, d.line);
+    el.hidden = !handledOpen && !fresh(id) && !d.card.cancel;
+    slot.append(el);
+  }
+  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   restoreForms();
+  drawInboxDot();
+}
+
+/**
+ * The dot on the rail's and the tab bar's Inbox: shown while this project's inbox has something for
+ * the person, a card under Needs you or the away card. A dot and not a count (PRODUCT.md principle 6).
+ */
+function drawInboxDot() {
+  const on = $("needsSlot").children.length > 0 || $("awaySlot").children.length > 0;
+  for (const [id, dot] of [["railList", "railDot"], ["tabInbox", "tabDot"]]) {
+    $(dot).hidden = !on;
+    $(id).setAttribute("aria-label", on ? "Inbox, something new" : "Inbox");
+  }
 }
 
 /** A run's transcript, read-only: the lines the server folded and redacted, as text. */
@@ -3355,7 +3433,7 @@ function drawAway() {
   if (print === awayDrawn) return;
   awayDrawn = print;
   slot.innerHTML = "";
-  if (!show) return;
+  if (!show) return void drawInboxDot();
   const card = document.createElement("section");
   card.className = "icard away";
   card.setAttribute("aria-label", "While you were away");
@@ -3387,6 +3465,7 @@ function drawAway() {
     awayScrolled = true;
     card.scrollIntoView({ block: "nearest" });
   }
+  drawInboxDot();
 }
 
 /**
@@ -3436,7 +3515,7 @@ function drawStarters() {
   startersDrawn = print;
   slot.innerHTML = "";
   if (!list.length) return;
-  slot.append(textEl("div", "grp", "Start with a loop"));
+  slot.append(textEl("h3", "grp", "Start with a loop"));
   for (const s of list) {
     const card = document.createElement("section");
     card.className = "icard starter";
@@ -3496,11 +3575,11 @@ async function addStarter(name) {
   refreshList().catch(() => {});
 }
 
-function moveFocus(i) {
+function moveFocus(i, how) {
   if (!convRows.length) return;
   focusAt = Math.max(0, Math.min(convRows.length - 1, i));
   convRows.forEach((el, j) => (el.tabIndex = j === focusAt ? 0 : -1));
-  convRows[focusAt].focus();
+  convRows[focusAt].focus(how);
 }
 $("convs").addEventListener("keydown", (e) => {
   const at = convRows.indexOf(e.target);
@@ -3539,7 +3618,14 @@ $("newConv").onclick = () => {
     .then((r) => (r.url ? location.assign(r.url) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
     .catch(() => {});
 };
-$("railList").onclick = () => moveFocus(focusAt);
+/**
+ * The rail's Inbox: the keyboard goes to the rows, and the list shows its top, where the inbox is.
+ * A row's focus would scroll the list past the cards its dot is about.
+ */
+$("railList").onclick = () => {
+  moveFocus(focusAt, { preventScroll: true });
+  $("lscroll").scrollTop = 0;
+};
 
 /**
  * The conversation's name in the header: what it was called, else what the list called it while
@@ -3738,20 +3824,17 @@ function drawStripInto(slot) {
 }
 
 /**
- * The tab title: new decisions, then new news, in this conversation's project, each part left out at
- * zero: "(1⚑ 2) pi-loops". An installed page also wears the decisions as its badge.
+ * The tab title: "• pi-loops" while this conversation's project has a new decision or news, else
+ * "pi-loops". A dot, never a count (PRODUCT.md principle 6); an installed page wears a plain badge.
  */
 function tabTitle(att) {
-  const d = num(att && att.decisions);
-  const n = num(att && att.news);
-  const parts = [d ? d + "⚑" : "", n ? String(n) : ""].filter(Boolean);
-  return (parts.length ? "(" + parts.join(" ") + ") " : "") + "pi-loops";
+  return num(att && att.decisions) || num(att && att.news) ? "• pi-loops" : "pi-loops";
 }
 function drawTabTitle(att) {
-  document.title = tabTitle(att);
-  const d = num(att && att.decisions);
+  const title = tabTitle(att);
+  document.title = title;
   try {
-    const set = d ? navigator.setAppBadge && navigator.setAppBadge(d) : navigator.clearAppBadge && navigator.clearAppBadge();
+    const set = title !== "pi-loops" ? navigator.setAppBadge && navigator.setAppBadge() : navigator.clearAppBadge && navigator.clearAppBadge();
     if (set && set.catch) set.catch(() => {});
   } catch (_) {
     // A browser without the badge, or one that refuses it here: the title says the same.

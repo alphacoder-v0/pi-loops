@@ -159,9 +159,12 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			requestSubmit() {
 				return e.onsubmit?.({ preventDefault() {} });
 			},
-			removeEventListener() {}, click() {}, setAttribute() {},
+			removeEventListener() {}, click() {},
+			// Kept, so a test reads the state a screen reader is told (aria-expanded, aria-label).
+			setAttribute(k: string, v: unknown) { (e._attrs ??= {})[k] = String(v); },
 			// Where focus is, as a browser keeps it: the inbox puts it back after a redraw.
-			focus() { (globalThis as any).document.activeElement = e; },
+			// The options too: a focus that must not scroll says so with preventScroll.
+			focus(o?: unknown) { (globalThis as any).document.activeElement = e; e._focusedWith = o; },
 			// A browser sets `open` on both; the page reads it back to decide whether a click landed
 			// on a dialog that is actually on the screen.
 			showModal() { e.open = true; },
@@ -2281,7 +2284,8 @@ test("what the machine has that this project does not is counted, apart", { time
 	assert.doesNotMatch(shown, /\/cron all|\/triggers rules/, "the project switcher above is the way there, not a terminal command");
 	dom.dispose();
 	const inbox = await inboxPage({ "/inbox?": { ...INBOX, elsewhere: 3 } });
-	assert.match(inbox.dom.rendered(), /3 new in other projects/);
+	assert.match(inbox.dom.rendered(), /^New in other projects$/m, "said, not counted");
+	assert.doesNotMatch(inbox.dom.rendered(), /\d+ new in other projects/);
 	assert.doesNotMatch(inbox.dom.rendered(), /\/inbox --all/);
 	inbox.dom.dispose();
 });
@@ -3100,16 +3104,17 @@ test("the list shows this project's conversations under a Conversations heading,
 	assert.deepEqual(rows.map((r) => r.href), [`/c/${SESSION_UNDER_TEST}/`, "/c/held-one/", "/c/loop-one/"], "a row loads that conversation's own page");
 	assert.match(rows[0].className, /\bon\b/, "the open conversation is marked");
 	assert.doesNotMatch(rows[1].className, /\bon\b/);
-	const headings = () => ((globalThis as any).document.getElementById("convs").children as any[]).filter((c) => /^grp\b/.test(c.className)).map((c) => [c.className, c._text]);
-	assert.deepEqual(headings(), [["grp", "Conversations"], ["grp sub", "Today"], ["grp sub", "Earlier"]], "headed as Needs you and News are, with the days under it");
-	assert.match(textOf(rows[2]), /⚑ 2/, "what needs you is counted on its row");
+	const headings = () => ((globalThis as any).document.getElementById("convs").children as any[]).filter((c) => /^grp\b/.test(c.className)).map((c) => [c.tag, c.className, c._text]);
+	assert.deepEqual(headings(), [["h3", "grp", "Conversations"], ["h4", "grp sub", "Today"], ["h4", "grp sub", "Earlier"]], "headed as Needs you and News are, with the days under it");
+	const need = rows[2].children[1].children.find((c: any) => c.className === "need");
+	assert.deepEqual([need?._text, need?.title, need?._attrs?.["aria-label"]], ["⚑", "needs you", "needs you"], "what needs you is flagged on its row, not counted");
 	assert.match(textOf(rows[2]), /queued 1/, "and what is queued for it");
 	assert.equal((globalThis as any).document.getElementById("project").value, "/work/api", "the switcher is on this project");
 	assert.equal((globalThis as any).document.getElementById("title")._text, "fix the cache", "the header says which conversation this is");
 	dom.dispose();
 	const today = await startPage(STATE, { "/conversations": listAnswer(ROWS.slice(0, 2)) });
 	assert.equal(rowsOf().length, 2);
-	assert.deepEqual(headings(), [["grp", "Conversations"]], "one day has no label of its own");
+	assert.deepEqual(headings(), [["h3", "grp", "Conversations"]], "one day has no label of its own");
 	today.dispose();
 });
 
@@ -3170,7 +3175,8 @@ test("the list has no tabs: every row is shown, the dot marks what changed since
 	assert.equal(rowsOf().length, 5, "a choice remembered from before 0.24 filters nothing");
 	assert.deepEqual(dots(), ["new-since"], "only what changed since this browser last looked");
 	const old = rowsOf().find((r) => r.dataset.conv === "old");
-	assert.match(textOf(old), /⚑ 1/, "the row says what needs you");
+	assert.match(textOf(old), /⚑/, "the row says what needs you");
+	assert.doesNotMatch(textOf(old), /⚑\s*\d/, "with a flag, not a count");
 	const src = PAGE;
 	assert.doesNotMatch(src, /role="tablist"|pi-loops-segment/, "no tab bar above the cards");
 	dom.dispose();
@@ -3202,6 +3208,19 @@ test("the keyboard moves through the list one row at a time, and Enter opens the
 	assert.equal(prevented, 5);
 	key("a", rows[0]);
 	assert.equal(prevented, 5, "any other key is the browser's");
+	dom.dispose();
+});
+
+test("the rail's Inbox puts the keyboard on the rows and shows the list from its top, where the inbox is", { timeout: 20_000 }, async () => {
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS) });
+	const g = globalThis as any;
+	const scroller = g.document.getElementById("lscroll");
+	scroller.scrollTop = 480;
+	g.document.getElementById("railList").onclick();
+	const rows = rowsOf();
+	assert.equal(g.document.activeElement, rows[0], "the keyboard is on the list's rows");
+	assert.deepEqual(rows[0]._focusedWith, { preventScroll: true }, "without scrolling down to the row, past the cards above it");
+	assert.equal(scroller.scrollTop, 0, "the list shows its top: Needs you, News and Handled");
 	dom.dispose();
 });
 
@@ -4499,19 +4518,33 @@ test("the strip draws 96 items open within 200 ms", { timeout: 20_000 }, async (
 	}
 });
 
-test("the tab title counts this project's new decisions, then its news, each left out at zero", { timeout: 20_000 }, async () => {
+test("the tab title has a dot while this project has a new decision or news, and the app badge is a flag, never a count", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
+	const g = globalThis as any;
+	const badges: unknown[][] = [];
+	const cleared: number[] = [];
+	const was = Object.getOwnPropertyDescriptor(g, "navigator");
+	Object.defineProperty(g, "navigator", { configurable: true, value: { setAppBadge: (...a: unknown[]) => void badges.push(a), clearAppBadge: () => void cleared.push(1) } });
 	const { dom, doc, done } = await activityPage(answer);
 	try {
-		assert.equal(doc.title, "(1⚑ 2) pi-loops");
+		assert.equal(doc.title, "• pi-loops");
+		assert.ok(badges.length > 0 && badges.every((a) => a.length === 0), `the badge is set with no number: ${JSON.stringify(badges)}`);
 		answer.attention = { ...answer.attention, decisions: 0 };
 		await dom.poll();
-		assert.equal(doc.title, "(2) pi-loops");
-		answer.attention = { ...answer.attention, news: 0 };
+		assert.equal(doc.title, "• pi-loops", "news alone keeps the dot");
+		answer.attention = { ...answer.attention, decisions: 4, news: 0 };
+		await dom.poll();
+		assert.equal(doc.title, "• pi-loops", "a decision alone keeps the dot, and no number");
+		assert.equal(cleared.length, 0);
+		answer.attention = { ...answer.attention, decisions: 0 };
 		await dom.poll();
 		assert.equal(doc.title, "pi-loops");
+		assert.equal(cleared.length, 1, "nothing new clears the badge");
+		assert.ok(badges.every((a) => a.length === 0), JSON.stringify(badges));
 	} finally {
 		done();
+		if (was) Object.defineProperty(g, "navigator", was);
+		else delete g.navigator;
 	}
 });
 
@@ -5159,18 +5192,206 @@ test("a proposal read back from the transcript fetches nothing: only one that la
 
 /* ------------------------------------------------------------------ layout and typing */
 
-test("the list reads what needs you, then the conversations, then news, and the starters last", { timeout: 20_000 }, async () => {
+test("the list reads the inbox as one block, what needs you, then news and what was handled, then the conversations, and the starters last", { timeout: 20_000 }, async () => {
 	const { dom, cards } = await inboxPage();
 	const doc = (globalThis as any).document;
 	const [decision, news] = cards();
-	assert.ok(doc.getElementById("needsSlot").children.includes(decision), "a decision is above the conversations");
-	assert.ok(doc.getElementById("cardsSlot").children.includes(news), "news is below them");
+	assert.ok(doc.getElementById("needsSlot").children.includes(decision), "a decision is under Needs you");
+	assert.ok(doc.getElementById("cardsSlot").children.includes(news), "news is under it");
 	assert.ok(!doc.getElementById("needsSlot").children.includes(news));
 	dom.dispose();
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["awaySlot", "needsSlot", "convs", "cardsSlot", "startersSlot"]);
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["awaySlot", "needsSlot", "cardsSlot", "convs", "startersSlot"]);
+});
+
+/** Every element under el, el first. */
+const allOf = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? allOf(c) : []))];
+/** The Handled heading's toggle in the cards' slot. */
+const handledToggle = () => allOf((globalThis as any).document.getElementById("cardsSlot")).find((e: any) => e.tag === "button" && e.className === "grpt");
+
+test("every group label of the list is a heading: Needs you, News, Handled and Start with a loop are h3, with the same words", { timeout: 20_000 }, async () => {
+	const SETTLED = { ...DECISION_CARD, id: "inb-" + "5".repeat(32), status: "claimed", line: "Done · Closed #412." };
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, handled: [SETTLED] } });
+	const heads = (slot: string) => allOf((globalThis as any).document.getElementById(slot)).filter((e: any) => /^grp\b/.test(e.className)).map((e: any) => [e.tag, e.className, textOf(e).trim()]);
+	assert.deepEqual(heads("needsSlot"), [["h3", "grp", "Needs you"]]);
+	assert.deepEqual(heads("cardsSlot"), [["h3", "grp", "News"], ["h3", "grp", "Handled"]]);
+	assert.equal(handledToggle()?.type, "button", "Handled's words are a button inside its heading");
+	dom.dispose();
+	const starters = await startersPage();
+	assert.deepEqual(heads("startersSlot"), [["h3", "grp", "Start with a loop"]]);
+	starters.dom.dispose();
+	assert.match(PAGE, /\.grp\{margin:0;/, "a heading keeps the label's look: no margin of its own");
+});
+
+test("Handled is closed on load: a settled card hides, a yes that can be cancelled stays, and the toggle shows the rest across a redraw", { timeout: 20_000 }, async () => {
+	const SETTLED = { ...DECISION_CARD, id: "inb-" + "5".repeat(32), status: "claimed", line: "Done · Closed #412." };
+	const WAITING = { ...DECISION_CARD, id: "inb-" + "6".repeat(32), status: "claimed", line: "Waiting to run", cancel: true };
+	const { dom, cards } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [SETTLED, WAITING] } });
+	const g = globalThis as any;
+	const hidden = (id: string) => cards().filter((c: any) => c.dataset.inb === id).at(-1)?.hidden;
+	assert.equal(hidden(SETTLED.id), true, "a settled card is out of sight");
+	assert.equal(hidden(WAITING.id), false, "a yes the person can still cancel is not");
+	assert.equal(hidden(NEWS_CARD.id), false, "news is never folded");
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false");
+	handledToggle().onclick();
+	assert.equal(hidden(SETTLED.id), false, "the toggle shows what was handled");
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "true");
+	await g.document.getElementById("project").onchange();
+	await settled();
+	assert.equal(hidden(SETTLED.id), false, "open stays open across the list's redraw");
+	handledToggle().onclick();
+	assert.equal(hidden(SETTLED.id), true, "and closes again");
+	assert.match(PAGE, /\.icard\[hidden\]\{display:none\}/, "a hidden card is not drawn, whatever .icard's display");
+	dom.dispose();
+});
+
+test("under a closed Handled, a card acted on in this page stays for a minute, then folds away", { timeout: 20_000 }, async () => {
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
+	const g = globalThis as any;
+	const card = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
+	answers["/inbox?"] = { ...INBOX, cards: [], handled: [{ ...NEWS_CARD, status: "claimed", line: "Running" }] };
+	await click(card(), "Look into it");
+	await settled();
+	assert.equal(card().hidden, false, "what you just did stays in sight");
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false", "with Handled closed");
+	const realNow = Date.now;
+	Date.now = () => realNow() + 61_000;
+	try {
+		await g.document.getElementById("project").onchange();
+		await settled();
+		assert.equal(card().hidden, true, "a minute later it is settled, and folds");
+	} finally {
+		Date.now = realNow;
+	}
+	dom.dispose();
+});
+
+test("the Handled toggle keeps the focus when it is pressed and when the list is drawn again", { timeout: 20_000 }, async () => {
+	const SETTLED = { ...DECISION_CARD, id: "inb-" + "5".repeat(32), status: "claimed", line: "Done · Closed #412." };
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [SETTLED] } });
+	const g = globalThis as any;
+	handledToggle().focus();
+	handledToggle().onclick();
+	assert.equal(g.document.activeElement, handledToggle(), "the new toggle has the focus, so its state is read out and a second press closes it");
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "true");
+	await g.document.getElementById("project").onchange();
+	await settled();
+	assert.equal(g.document.activeElement, handledToggle(), "and keeps it across the list's redraw");
+	dom.dispose();
+});
+
+test("under a closed Handled, a thread whose reply is still new stays in sight, and a settled thread folds", { timeout: 20_000 }, async () => {
+	const ROOT = { ...DECISION_CARD, id: "inb-" + "c".repeat(32), status: "claimed", line: "Done · Closed #412." };
+	const REPLY = { ...NEWS_CARD, id: "inb-" + "d".repeat(32), headline: "The run that closed #412 left a note.", re: ROOT.id };
+	const { dom, cards, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [REPLY], handled: [ROOT] } });
+	const g = globalThis as any;
+	const hidden = (id: string) => cards().filter((c: any) => c.dataset.inb === id).at(-1)?.hidden;
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false", "with Handled closed");
+	assert.equal(hidden(ROOT.id), false, "a handled card whose reply is new stays");
+	assert.equal(hidden(REPLY.id), false, "and so does the reply under it");
+	answers["/inbox?"] = { ...INBOX, cards: [], handled: [ROOT, { ...REPLY, status: "dismissed", line: "Dismissed" }] };
+	await g.document.getElementById("project").onchange();
+	await settled();
+	assert.equal(hidden(ROOT.id), true, "once the reply is settled too, the thread folds");
+	assert.equal(hidden(REPLY.id), true);
+	dom.dispose();
+});
+
+test("under a closed Handled, a card acted on here and not drawn above stays for a minute, then folds away, or is gone when the server lists it nowhere", { timeout: 20_000 }, async () => {
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
+	const g = globalThis as any;
+	const slot = g.document.getElementById("cardsSlot");
+	const drawn = () => allOf(slot).filter((c: any) => c.tag === "article" && c.dataset?.inb === NEWS_CARD.id);
+	// Still listed as news, but past Show N more: the page draws it with what it did, under Handled.
+	const others = [1, 2, 3, 4, 5].map((n) => ({ ...NEWS_CARD, id: "inb-" + String(n).repeat(32) }));
+	answers["/inbox?"] = { ...INBOX, cards: [...others, NEWS_CARD] };
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
+	await settled();
+	assert.equal(drawn().length, 1, "drawn once, under Handled");
+	assert.equal(drawn()[0].hidden, false, "what you just did stays in sight");
+	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false", "with Handled closed");
+	const realNow = Date.now;
+	Date.now = () => realNow() + 61_000;
+	try {
+		await g.document.getElementById("project").onchange();
+		await settled();
+		assert.equal(drawn()[0].hidden, true, "a minute later it folds");
+		handledToggle().onclick();
+		assert.equal(drawn()[0].hidden, false, "and the toggle shows it");
+		handledToggle().onclick();
+		answers["/inbox?"] = { ...INBOX, cards: [], handled: [] };
+		await g.document.getElementById("project").onchange();
+		await settled();
+		assert.equal(drawn().length, 0, "listed nowhere and a minute old, it is gone");
+	} finally {
+		Date.now = realNow;
+	}
+	dom.dispose();
+});
+
+test("a long news text shows three lines until clicked, or opened with Enter or Space, and stays open across a redraw; short text, a decision and a question are never cut", { timeout: 20_000 }, async () => {
+	const text = "The nightly build failed on the integration step because the cache server refused the connection. ".repeat(3);
+	const LONG = { ...NEWS_CARD, id: "inb-" + "7".repeat(32), body: text };
+	const LONG_DECISION = { ...DECISION_CARD, id: "inb-" + "8".repeat(32), body: text, waits: text };
+	const QUESTION = { ...DECISION_CARD, id: "inb-" + "9".repeat(32), headline: "nightly asks to run a command", question: { tool: "bash", command: text, reason: "a long command" } };
+	const { dom, cards } = await inboxPage({ "/inbox?": { ...INBOX, cards: [LONG_DECISION, QUESTION, LONG, NEWS_CARD] } });
+	const g = globalThis as any;
+	const body = (id: string) => allOf(cards().filter((c: any) => c.dataset.inb === id).at(-1)).find((e: any) => e.tag === "p");
+	assert.ok(text.length > 180);
+	let p = body(LONG.id);
+	assert.equal(p._text, text, "the whole text is there, only drawn short");
+	assert.deepEqual([p.className, p.tabIndex, p._attrs?.role, p._attrs?.["aria-expanded"]], ["ib clamp", 0, "button", "false"]);
+	p._on.click();
+	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "a click shows it whole");
+	await g.document.getElementById("project").onchange();
+	await settled();
+	p = body(LONG.id);
+	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "the redraw keeps it open");
+	let prevented = 0;
+	p._on.keydown({ key: "Enter", preventDefault: () => prevented++ });
+	assert.equal(p.className, "ib clamp", "Enter closes it");
+	p._on.keydown({ key: " ", preventDefault: () => prevented++ });
+	assert.equal(p.className, "ib clamp open", "Space opens it");
+	p._on.keydown({ key: "a", preventDefault: () => prevented++ });
+	assert.equal(p.className, "ib clamp open", "another key does nothing");
+	assert.equal(prevented, 2, "Space does not scroll the list");
+	assert.equal(body(NEWS_CARD.id).className, "ib", "short text is not a button");
+	for (const id of [LONG_DECISION.id, QUESTION.id]) assert.ok(!allOf(cards().filter((c: any) => c.dataset.inb === id).at(-1)).some((e: any) => /\bclamp\b/.test(e.className)), `${id}: a decision and a question's command are drawn whole`);
+	assert.match(PAGE, /\.icard \.ib\.clamp:not\(\.open\)\{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden\}/);
+	assert.match(PAGE, /\.icard\{[^}]*overflow-wrap:anywhere/);
+	dom.dispose();
+});
+
+test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away card shows, and say so to a screen reader", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
+	const on = [false, false, "Inbox, something new", "Inbox, something new"];
+	const off = [true, true, "Inbox", "Inbox"];
+	let page = await inboxPage();
+	assert.deepEqual(shown(), on, "a decision under Needs you");
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] } });
+	assert.deepEqual(shown(), off, "news alone is no dot: the away card says what came");
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } });
+	assert.deepEqual(shown(), on, "a failing loop under Needs you");
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: AWAY }, "/inbox/seen": { ok: true } });
+	assert.deepEqual(shown(), on, "the away card");
+	const mark = allOf(g.document.getElementById("awaySlot")).find((e: any) => e.tag === "button" && e._text === "Mark all seen");
+	mark.onclick();
+	await settled();
+	assert.deepEqual(shown(), off, "Mark all seen takes the dot away with the card");
+	page.dom.dispose();
+	const html = PAGE;
+	const rail = /<button type="button" id="railList"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
+	assert.match(rail, /<path d="M3 13h5l2 3h4l2-3h5"\/><path d="M5 5h14l2 8v6H3v-6z"\/>/, "the rail draws the tab bar's Inbox tray, not Chat's bubble");
+	assert.match(rail, /<span class="nd" id="railDot" hidden aria-hidden="true"><\/span>$/);
+	assert.match(html, /<a href="#inbox" id="tabInbox">[^]*?<span class="nd" id="tabDot" hidden aria-hidden="true"><\/span><span>Inbox<\/span><\/a>/, "on the tab bar, before the label");
+	assert.match(html, /\.nd\{[^}]*width:8px;height:8px;border-radius:50%;background:var\(--bad\)/);
+	assert.match(html, /\.nd\[hidden\]\{display:none\}/);
 });
 
 test("/new starts with an empty, focused composer; the draft stays with the conversation it was typed in", { timeout: 20_000 }, async () => {
