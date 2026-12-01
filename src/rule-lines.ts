@@ -4,7 +4,7 @@
  */
 import { projectLabel } from "./conversation-rows.ts";
 import { ruleFailureMark } from "./job-health.ts";
-import { plainLine, previewRedacted } from "./redact.ts";
+import { plainLine, previewRedacted, capRedacted } from "./redact.ts";
 import { formatLocal } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import type { AuditRecord, DynamicTriggerRule } from "./triggers.ts";
@@ -110,4 +110,18 @@ export function triggerStatusLines(i: TriggerStatusInput): string[] {
 		`Files: ${projectLabel(i.rulesFile, i.home)}, ${projectLabel(i.auditFile, i.home)} (/triggers audit [N])`,
 		...(i.persistenceError ? [`  ! ${i.persistenceError}`] : []),
 	];
+}
+
+/**
+ * The card a window shows for its project's last rule check, when that check is news: one that failed.
+ * A check that found no match or matched is not; its title, the summary's first eight lines (redacted,
+ * each screened) and the trace to look up otherwise.
+ */
+export function checkFailureCard(poll: { sourceLabel: string; outcome: string; summary?: string; traceId: string }): { title: string; lines: string[] } | undefined {
+	if (poll.outcome === "no match" || /^matched/.test(poll.outcome)) return undefined;
+	return {
+		title: `trigger ${poll.sourceLabel} FAILED (${poll.outcome})`,
+		// Redacted with its lines kept, then each line screened: previewRedacted made one line of it, so "eight lines" was the whole summary on one.
+		lines: [...(poll.summary ? capRedacted(poll.summary, 600).split("\n").slice(0, 8).map(plainLine) : []), `trace ${poll.traceId.slice(0, 8)} · /triggers audit`],
+	};
 }
