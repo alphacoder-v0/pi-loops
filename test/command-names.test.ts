@@ -1,9 +1,9 @@
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { piPackage } from "../src/pi-resolver.mjs";
-import { loadExtension } from "./extension-harness.ts";
+import { type ExtensionHarness, loadExtension } from "./extension-harness.ts";
 
 /**
  * pi drops an extension command that shares a name with one of its own built-ins ("conflicts with
@@ -52,33 +52,34 @@ function dispatcherCases(command: string): string[] {
 	return cases;
 }
 
-/** The value of a one-line `const <name> = "…";`, quotes stripped. */
-function constantString(name: string): string {
-	const head = `const ${name} = `;
-	const at = EXTENSION.indexOf(head);
-	assert.ok(at > 0, `no ${name} in src/pi-loops.ts — this test's parser has gone stale`);
-	return EXTENSION.slice(at + head.length, EXTENSION.indexOf("\n", at))
-		.replace(/;$/, "")
-		.replace(/^["'`]|["'`]$/g, "");
+/** The extension, loaded once for these tests: what it prints and offers is read from it running. */
+let ext: ExtensionHarness;
+before(async () => {
+	ext = await loadExtension();
+});
+after(async () => {
+	await ext.stop();
+});
+
+/** What `/<command> <args>` says, run in the loaded extension. */
+async function said(command: string, args: string): Promise<string> {
+	const from = ext.said.length;
+	await ext.command(command, args);
+	return ext.said.slice(from).map((s) => s.text).join("\n");
 }
 
-/** The source of a `const <name> = [ … ];` array — enough to ask whether it spells something out. */
-function constantBlock(name: string): string {
-	const at = EXTENSION.indexOf(`const ${name} = [`);
-	assert.ok(at > 0, `no ${name} in src/pi-loops.ts — this test's parser has gone stale`);
-	const end = EXTENSION.indexOf("\n\t];", at);
-	assert.ok(end > at, `${name} does not end where this test expects — its parser has gone stale`);
-	return EXTENSION.slice(at, end);
+/** The menu a mistyped word prints: `unknown /<command> …` with its usage line. */
+async function usageOf(command: string): Promise<string> {
+	const text = await said(command, "zz-no-such-word");
+	const line = text.split("\n").find((l) => l.includes("usage:") || l.includes(`/${command} [`));
+	assert.ok(line, `/${command} zz-no-such-word printed no usage: ${text}`);
+	return line.slice(line.indexOf(`/${command} [`));
 }
 
-/** The strings of the `const subs = [ … ]` a command's `getArgumentCompletions` offers. */
-function completionNames(anchor: string): string[] {
-	const at = EXTENSION.indexOf(anchor);
-	assert.ok(at > 0, `no ${anchor} in src/pi-loops.ts — this test's parser has gone stale`);
-	const from = EXTENSION.indexOf("const subs = [", at);
-	const slice = EXTENSION.slice(from, EXTENSION.indexOf("]", from));
-	assert.ok(from > at && slice.length < 400, `the completion list after ${anchor} is not where this test expects it`);
-	return [...slice.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+/** The completions `/<command> ` offers with nothing typed yet. */
+function completionsOf(command: string): string[] {
+	const items = (ext.commands.get(command)?.getArgumentCompletions?.("") ?? []) as { value: string }[];
+	return items.map((i) => i.value);
 }
 
 /** The names a `[a|b <id>|c]` menu offers: the first word of each alternative. */
@@ -110,6 +111,8 @@ const COMMANDS = [
 		// `host` is 0.22.8's spelling of /pi-loops status|start|stop: it still works, and a person never meets the word.
 		// `status` stays because README.zh-CN.md tells people it is another name for the bare `/cron`.
 		aliases: ["", "status", "host"],
+		// The dispatcher's `case schedulerCommand:`, a name pi-loops.ts assembles from pieces, so no quoted label shows it.
+		computedCases: ["scheduler"],
 		// In the menu and the completions, but not written `/cron <sub>` in the help text — and why.
 		helpSpellsDifferently: { list: "the first line of the help shows it as the bare `/cron`", help: "it is the text being read" },
 		alsoCompleted: [],
@@ -145,15 +148,15 @@ const COMMANDS = [
 ];
 
 for (const c of COMMANDS) {
-	test(`every /${c.command} subcommand the dispatcher accepts is named in the menu, the help text and the completions`, () => {
-		const cases = dispatcherCases(c.command);
+	test(`every /${c.command} subcommand the dispatcher accepts is named in the menu, the help text and the completions`, { timeout: 30_000 }, async () => {
+		const cases = [...dispatcherCases(c.command), ...(("computedCases" in c ? c.computedCases : []) as string[])];
 		const stale = c.aliases.filter((a) => !cases.includes(a));
 		assert.deepEqual(stale, [], `these are declared aliases of /${c.command} but no longer case labels: ${stale.join(", ")}`);
 		const subs = cases.filter((sub) => !c.aliases.includes(sub)).sort();
 
-		assert.deepEqual(menuNames(constantString(c.usage)).sort(), subs, `${c.usage} and the /${c.command} dispatcher disagree about which subcommands exist`);
+		assert.deepEqual(menuNames(await usageOf(c.command)).sort(), subs, `${c.usage} and the /${c.command} dispatcher disagree about which subcommands exist`);
 
-		const help = constantBlock(c.help);
+		const help = await said(c.command, "help");
 		const excused = Object.keys(c.helpSpellsDifferently) as string[];
 		const strayExcuse = excused.filter((sub) => !subs.includes(sub));
 		assert.deepEqual(strayExcuse, [], `${c.help} excuses subcommands that do not exist: ${strayExcuse.join(", ")}`);
@@ -162,14 +165,14 @@ for (const c of COMMANDS) {
 			assert.ok(help.includes(`/${c.command} ${sub}`), `${c.help} never mentions /${c.command} ${sub} — say what it does, or excuse it above with a reason`);
 		}
 
-		assert.deepEqual(completionNames(c.completionsAfter).sort(), [...subs, ...c.alsoCompleted].sort(), `the /${c.command} completions and the dispatcher disagree`);
+		assert.deepEqual(completionsOf(c.command).sort(), [...subs, ...c.alsoCompleted].sort(), `the /${c.command} completions and the dispatcher disagree`);
 	});
 }
 
-test("the /cron and /triggers menus fit a notification, and say where the arguments went", () => {
+test("the /cron and /triggers menus fit a notification, and say where the arguments went", { timeout: 30_000 }, async () => {
 	for (const name of ["CRON_USAGE", "TRIGGERS_USAGE"]) {
-		const usage = constantString(name);
 		const command = name === "CRON_USAGE" ? "cron" : "triggers";
+		const usage = await usageOf(command);
 		// Printed inside `unknown /cron command: sdf. usage: /cron …`, in one notification line: naming
 		// all nineteen *and* spelling their arguments is more than that line can carry, so the names
 		// are here and the arguments are one `help` away. That trade is what this asserts.
