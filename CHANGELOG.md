@@ -15,6 +15,12 @@ All notable changes to pi-loops are documented here. The format follows
   the token and starts one with `POST /conversations/new`, which with no `cwd` starts it in the
   project `/` would have, as pi-loops chose it.
 
+### Changed
+
+- What a window says about its own setup (a `config.toml`, `hooks.toml` or `mcp.toml` it cannot
+  use, a hook's warning, the automation store it cannot read, a `/goal` notice) is also written to
+  `logs/pi-<pid>.log`, so a `pi -p` run that shows no notice leaves it there.
+
 ### Fixed
 
 - `pi-loops export` names the pi it ran beside in the archive (`pi_version`); it said `unknown`.
