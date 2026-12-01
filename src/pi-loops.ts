@@ -44,7 +44,7 @@ import { execFile } from "node:child_process";
 import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
 import { applyJobEdit, editLines } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
-import { jobLines as cronJobLines, controlPlaneEntry } from "./job-lines.ts";
+import { jobLines as cronJobLines, controlPlaneEntry, loopLabel } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, openWindowPids, procStart, hostMayHold } from "./lease.ts";
@@ -299,7 +299,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) },
 			rowWritten: (row, job) => {
 				executor.produced(row);
-				const line = waitingLine(row.source, row.id, job.name ?? job.id);
+				const line = waitingLine(row.source, row.id, loopLabel(job));
 				if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
 				refreshBadge();
 			},
@@ -1365,7 +1365,7 @@ export default function piLoops(pi: ExtensionAPI) {
 							else if (!stores.requests.appendIfAbsent(decision.row)) ran = "is already running";
 							else {
 								executor.produced(decision.row);
-								const line = waitingLine(decision.row.source, decision.row.id, job.name ?? job.id);
+								const line = waitingLine(decision.row.source, decision.row.id, loopLabel(job));
 								if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
 								stores.clock.advance(decision.move, () => binding.heldEpoch(decision.session) === decision.epoch);
 								ran = true;
