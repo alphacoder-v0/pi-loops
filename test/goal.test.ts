@@ -466,7 +466,6 @@ test("the extension wires the waiting goal in: a person's input resumes it, the 
 	assert.equal(goalWaitingLine("waiting on you: the deploy key"), "[goal] waiting on you: the deploy key. Answer here and the goal goes on.");
 	assert.match(source, /`goal: \$\{next\.status\}`/, "the status line reads goal: waiting");
 	assert.match(source, /heldOutcome\(pursued, outcome, branchMovedSince\(/, "a wait the session moved on from is held");
-	assert.match(source, /const command = goalCommand\(goal, args\);[\s\S]*?if \(command\.drop\) dropQueuedContinuations\(\);\s*persistGoal\(ctx, command\.next\);/, "/goal applies what goalCommand decides");
 });
 
 test("[goal-command] /goal decides by arity: a bare word is a subcommand, anything longer a condition; pause, resume and clear change the goal through goal.ts, and clear and a new goal drop queued continuations", async () => {
@@ -501,6 +500,27 @@ test("[goal-wiring] a goal waiting on the person: their input resumes it and say
 		assert.match(ext.text(), /\[goal\] your answer resumed the goal/);
 		await ext.command("goal", "");
 		assert.match(ext.text(), /Goal: pursuing/, "and the goal is pursued again");
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[goal-command-run] /goal sets, pauses and clears the goal the session keeps: each write is a goal_state entry, and what it says is goalCommand's", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const ext = await loadExtension();
+	try {
+		const goals = () => ext.entries.filter((e) => e.type === GOAL_ENTRY).map((e) => (e.data as { status: string; condition: string }));
+		await ext.command("goal", "the tests pass");
+		assert.deepEqual(goals().at(-1)?.condition, "the tests pass");
+		assert.match(ext.text(), /goal set: the tests pass — send a prompt to begin/);
+		await ext.command("goal", "pause");
+		assert.equal(goals().at(-1)?.status, "paused");
+		await ext.command("goal", "clear");
+		assert.equal(goals().at(-1)?.status, "cleared");
+		assert.match(ext.said.at(-1)?.text ?? "", /^goal cleared$/);
+		const before = goals().length;
+		await ext.command("goal", "pause");
+		assert.equal(goals().length, before, "no goal: a refusal writes nothing");
 	} finally {
 		await ext.stop();
 	}
