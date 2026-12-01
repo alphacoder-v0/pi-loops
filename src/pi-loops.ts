@@ -680,7 +680,8 @@ export default function piLoops(pi: ExtensionAPI) {
 		// pi read the turn's entries as it opened the conversation, so the counts below agree: say it
 		// anyway. What the stopped turn writes after this is its tail, and this window's next entry
 		// takes the conversation's last place back, so there is no reason to stand aside for it.
-		if (interruptedHost) return sayInfo("[cron] pi-loops was answering a scheduled job in this conversation when you opened it, and stopped; /tree shows what it wrote");
+		// A warning, not an info line: the next turn's notice would replace an info line (#298).
+		if (interruptedHost) return sayWarning("[cron] pi-loops was answering a scheduled job in this conversation when you opened it, and stopped; /tree shows what it wrote");
 		try {
 			// `getEntries().length`, not `getEntryCount()`: the latter is newer than the pi floor.
 			if (SessionManager.open(file).getEntries().length <= ctx.sessionManager.getEntries().length) return;
@@ -3137,6 +3138,17 @@ export default function piLoops(pi: ExtensionAPI) {
 	function sayInfo(line: string): void {
 		if (startLines) startLines.push(line);
 		else if (lastCtx?.hasUI) lastCtx.ui.notify(line, "info");
+	}
+	/**
+	 * A line a person must not miss. pi replaces an info notice with the next one while it is the last
+	 * line of the chat; a warning gets a line of its own. At a session start it is said once the
+	 * history is drawn, as the start's own warning is, not gathered into the start's info notice.
+	 */
+	function sayWarning(line: string): void {
+		const ctx = lastCtx;
+		if (!ctx?.hasUI) return;
+		if (startLines) afterHistory(ctx, () => ctx.ui.notify(line, "warning"));
+		else ctx.ui.notify(line, "warning");
 	}
 	function flushStartLines(ctx: ExtensionContext): void {
 		const lines = startLines ?? [];
