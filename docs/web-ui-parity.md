@@ -163,10 +163,11 @@ weaker, and worth converting whenever one of them breaks.
       reload button, the stale-page banner and a phone that discards a backgrounded tab all come
       back to the same text, and a second tab of the same address keeps its own. A draft belongs to
       its conversation too: a row of the list loads another one in the same tab, and the box there
-      starts empty; + New starts with an empty box, and the draft waits in the conversation it was
-      typed in. `test/web-page.test.ts`: *a reload keeps what is in the composer, in that tab
-      only*, *a draft typed in another conversation of this tab stays with that conversation*, *+ New
-      starts with an empty, focused composer; the draft stays with the conversation it was typed in*.
+      starts empty; `/new` starts with an empty box, and the draft waits in the conversation it was
+      typed in (+ New goes to another conversation, where the box is that conversation's own).
+      `test/web-page.test.ts`: *a reload keeps what is in the composer, in that tab only*, *a draft
+      typed in another conversation of this tab stays with that conversation*, */new starts with an
+      empty, focused composer; the draft stays with the conversation it was typed in*.
 - [x] The composer grows with what is typed into it, up to the ceiling the stylesheet declares, and
       comes back down when the text goes or is sent — a multi-line prompt is written and read at its
       own height rather than through a one-line slot. `test/web-page.test.ts`: *the composer grows
@@ -839,17 +840,16 @@ weaker, and worth converting whenever one of them breaks.
       and those with only a loop or a lease, each by its folder's name with the whole path as its
       title. It is the one place the page names the project. `test/web-page.test.ts`: *choosing
       another project asks for that project's list by its cwd*.
-- [x] + New starts the conversation in the project the list shows. In the open conversation's
-      project it is a new session of this page's pi, as before; in another project the server starts
-      a pi there (`POST /conversations/new`, a project the list offers and nothing else) and the
-      page goes to it, or says why not. `test/web-page.test.ts`: *+ New starts the conversation in
-      the project the list shows: a new session here for the open one's, POST /conversations/new and
-      its address for another*; `test/page-server.test.ts`: *POST /conversations/new starts one pi in
-      a project the page lists, with that project's arguments, and refuses any other cwd without
-      starting one*. A project with no arguments of its own still gets pi-loops when the launch
-      loaded it with `-e`, and nothing else of another project's: *a new conversation in a project
-      with no arguments of its own loads pi-loops with the -e another page's pi was given, and
-      nothing else of it*.
+- [x] + New always starts a conversation with its own pi in the project the list shows, including
+      the open conversation's project, through `POST /conversations/new`, then goes to it or says
+      why not. Other tabs stay on their conversations. `/clear` and `/new` typed start a new session
+      in place. `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
+      the list shows, the open one's too, and goes to it; other tabs stay*; `test/page-server.test.ts`:
+      *POST /conversations/new starts one pi in a project the page lists, with that project's
+      arguments, and refuses any other cwd without starting one*. A project with no arguments of its
+      own still gets pi-loops when the launch loaded it with `-e`, and nothing else of another
+      project's: *a new conversation in a project with no arguments of its own loads pi-loops with
+      the -e another page's pi was given, and nothing else of it*.
 - [x] The list, the composer and send are reachable by keyboard: one row is in the Tab order, the
       arrow keys, Home and End move between rows, Enter opens one, and focus is shown.
       `test/web-page.test.ts`: *the keyboard moves through the list one row at a time, and Enter opens
@@ -864,11 +864,10 @@ weaker, and worth converting whenever one of them breaks.
       snapshot the session last wrote, and the Loops pane does not repeat it*, *the status bar says
       whether pi-loops runs*.
 - [x] **Starting over does not mean going back to a terminal.** The context is finished with far
-      more often than the window is: a new session and going back to an earlier one are both here,
-      by button (the list's + New in this project) and by `/clear`, `/new` and `/resume` typed
-      in the composer — the habit comes from a
-      terminal and the muscle memory arrives with it. Neither deletes anything: the session being
-      left is a file that `resume` lists, labelled by what was said in it rather than by a filename.
+      more often than the window is: + New starts a conversation with its own pi in the listed
+      project and goes to it. `/clear` and `/new` typed in the composer start a new session in place.
+      `/resume` typed opens an earlier session. Neither action deletes anything: the session being
+      left is a file that `/resume` lists, labelled by what was said in it rather than by a filename.
       `test/web.test.ts`: *a new session is a path pi has not written yet, and going back is one it
       has*. `test/web-page.test.ts`: *the session you are in is not offered as one to go back to*.
 - [x] Going back to a conversation that is already open in the page, in another tab, goes to it:

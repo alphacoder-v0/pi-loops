@@ -95,10 +95,11 @@ export async function run(ctx) {
 	if (!sessionLines().some((l) => l.includes('"toolName":"new_trigger"') && l.includes(`proposed dynamic trigger ${made[0].id}`))) throw new Error("the tool's proposed result is not in the session file");
 	if (sessionLines().some((l) => l.includes('"pi-loops:watch"'))) throw new Error("a pi-loops:watch note is in the session file");
 
-	// 3b. A new conversation in the same pi (pi runs the extension again in the same process): it
+	// 3b. /new starts a new session in the same pi (pi runs the extension again in the same process): it
 	// is still the page's, on its lease and in what the tools do.
 	const first = sessionId();
-	ctx.browser("click", "#newConv");
+	ctx.browser("fill", "#input", "/new");
+	ctx.browser("press", "Enter");
 	const second = await ctx.waitFor("a new conversation in the page", () => { const sid = sessionId(); return { ok: !!sid && sid !== first && fs.existsSync(path.join(loops, "leases", `${sid}.json`)), last: sid, value: sid }; }, 30000);
 	await ctx.waitFor("the new conversation's lease marked as the page's", () => { const h = lease(second).holder || {}; return { ok: h.page === true, last: h }; }, 10000);
 	ctx.browser("click", "#watchFor");

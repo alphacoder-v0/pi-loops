@@ -2103,7 +2103,8 @@ test("the reload after clearing says what was asked for, not that something rest
 	await new Function(pageScript())();
 	await dom.started();
 
-	g.document.getElementById("newConv").onclick();
+	g.document.getElementById("input").value = "/new";
+	await g.document.getElementById("composer").onsubmit({ preventDefault() {} });
 	await settled();
 	await dom.poll();
 
@@ -2143,7 +2144,8 @@ test("a swap reloads once, for its reason, under the new id: the new session's e
 	await dom.started();
 	read.length = 0;
 
-	g.document.getElementById("newConv").onclick();
+	g.document.getElementById("input").value = "/new";
+	await g.document.getElementById("composer").onsubmit({ preventDefault() {} });
 	await settled();
 	await dom.poll();
 
@@ -2178,7 +2180,8 @@ test("the new session announcing itself does not beat the page to the reason", {
 	await new Function(pageScript())();
 	await dom.started();
 
-	g.document.getElementById("newConv").onclick();
+	g.document.getElementById("input").value = "/new";
+	await g.document.getElementById("composer").onsubmit({ preventDefault() {} });
 	await settled();
 
 	const shown = dom.rendered();
@@ -3232,37 +3235,39 @@ test("choosing another project asks for that project's list by its cwd", { timeo
 	dom.dispose();
 });
 
-test("+ New starts the conversation in the project the list shows: a new session here for the open one's, POST /conversations/new and its address for another", { timeout: 20_000 }, async () => {
-	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-web/" } };
+test("+ New starts a conversation with its own pi in the project the list shows, the open one's too, and goes to it; other tabs stay", { timeout: 20_000 }, async () => {
+	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-api/" } };
 	const dom = await startPage(STATE, answers);
 	const g = globalThis as any;
 	const assigned: string[] = [];
 	g.location.assign = (u: string) => void assigned.push(u);
-	// The open conversation's project: today's new session in this page's pi.
+	// The open conversation's project starts another pi and leaves this one in place.
 	g.document.getElementById("newConv").onclick();
 	await settled();
-	assert.ok(dom.calls.some((c) => c.url.endsWith("/session/new")), "the open project's + New swaps this page's pi");
-	assert.ok(!dom.calls.some((c) => c.url === "/conversations/new"), "and starts no other pi");
+	const openProjectPost = dom.calls.find((c) => c.url === "/conversations/new");
+	assert.deepEqual(openProjectPost?.body, { cwd: "/work/api" });
+	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "+ New does not swap this page's pi");
+	assert.deepEqual(assigned, ["/c/new-api/"]);
 	// Another project picked: the server starts one there, and the page goes to it.
 	answers["/conversations?"] = listAnswer([{ sessionId: "w1", title: "web", cwd: "/work/web" }], { cwd: "/work/web" });
 	const picker = g.document.getElementById("project");
 	picker.value = "/work/web";
 	await picker.onchange();
 	await settled();
-	const swaps = dom.calls.filter((c) => c.url.endsWith("/session/new")).length;
+	answers["/conversations/new"] = { url: "/c/new-web/" };
 	g.document.getElementById("newConv").onclick();
 	await settled();
-	const post = dom.calls.find((c) => c.url === "/conversations/new");
-	assert.deepEqual(post?.body, { cwd: "/work/web" });
-	assert.equal(post?.headers?.["x-pi-web-token"], "test-token");
-	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, swaps, "this page's pi is left as it is");
-	assert.deepEqual(assigned, ["/c/new-web/"]);
+	const posts = dom.calls.filter((c) => c.url === "/conversations/new");
+	assert.deepEqual(posts[1]?.body, { cwd: "/work/web" });
+	assert.equal(posts[1]?.headers?.["x-pi-web-token"], "test-token");
+	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "the current pi is left as it is");
+	assert.deepEqual(assigned, ["/c/new-api/", "/c/new-web/"]);
 	// Refused (the page is full): the reason, and the page stays.
 	answers["/conversations/new"] = { __status: 503, __body: { error: "6 conversations are open in the page and none of them is idle; close one to open another" } };
 	g.document.getElementById("newConv").onclick();
 	await settled();
 	assert.match(dom.rendered(), /No new conversation in web: 6 conversations are open in the page/);
-	assert.deepEqual(assigned, ["/c/new-web/"]);
+	assert.deepEqual(assigned, ["/c/new-api/", "/c/new-web/"]);
 	dom.dispose();
 });
 
@@ -5134,20 +5139,20 @@ test("the list reads what needs you, then the conversations, then news, and the 
 	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["awaySlot", "needsSlot", "convs", "cardsSlot", "startersSlot"]);
 });
 
-test("+ New starts with an empty, focused composer; the draft stays with the conversation it was typed in", { timeout: 20_000 }, async () => {
+test("/new starts with an empty, focused composer; the draft stays with the conversation it was typed in", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const tab = new Map<string, string>();
 	const state: any = { ...STATE, epoch: "e1", seq: 0 };
 	const history: any = { messages: [], epoch: "e1", seq: 0 };
 	const dom = stubDom(state, history, tab, { "/session/new": { success: true, data: { cancelled: false }, sessionId: "new-id" } });
-	await new Function(pageScript())();
+	await new Function(pageScript() + "\n; globalThis.__pageCommand = pageCommand;")();
 	await dom.started();
 	const input = g.document.getElementById("input");
 	assert.equal(g.document.activeElement, input, "the composer has the focus on load");
 	input.value = "half a thought";
 	input.oninput();
 	g.document.activeElement = undefined;
-	g.document.getElementById("newConv").onclick();
+	g.__pageCommand("/new");
 	await settled();
 	assert.equal(input.value, "", "the new conversation's box is empty: Enter cannot send the old draft into it");
 	assert.equal(g.document.activeElement, input, "and has the focus");
