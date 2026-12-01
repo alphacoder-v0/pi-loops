@@ -329,7 +329,7 @@ pi-loops stays stopped until `pi-loops start`, or until `pi-loops` opens the bro
 | `/cron`, `/cron all` | This project's jobs, or every project on this machine |
 | `/cron enable\|disable\|remove <ref>` | Pause, resume or delete one job — and write an audit entry into the session, as `add` does. `remove` takes a name of this project or the exact id of a job anywhere, so a name never reaches a checkout you are not in |
 | `/cron disable --all` | Pause every job in this project (`--all-projects` for the machine); `/cron enable --all` resumes |
-| `/cron run <ref>` | Ask pi-loops to run a loop now; plain jobs run now only in the window holding their conversation |
+| `/cron run <ref>` | Ask pi-loops to run a loop now; a plain job runs in its conversation: in the window holding it, or in the background when it is closed |
 | `/cron state <ref>` | The loop's notes — the Markdown it carries from one run to the next |
 | `/cron runs [ref]` | The run log: when it fired, what it cost, what it found |
 | `/cron trace <job> [k] [checker]` | The k-th latest run's full sub-agent transcript, maker or checker |

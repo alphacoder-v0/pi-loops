@@ -623,7 +623,11 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const book = stores.book();
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
 		for (const job of book.jobs) {
+			// In the background a disabled job runs nothing, its `/cron run` row included: a person turned it
+			// off after asking. The row waits; a window that opens the conversation runs it as the person's
+			// own turn (src/engine.ts lets a `cron-run:` row of a disabled job through, as before #272).
 			if (job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled) continue;
+			const manual = background.manualOwed(job, now);
 			// The slot the clock would decide (clock.ts slotDue, over the rows that have not landed, as runClockTick reads them): asked before a conversation is taken for it.
 			let due: number | undefined;
 			try {
@@ -634,7 +638,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			if (due === undefined && !background.owes(job, now)) continue;
 			if (due !== undefined && budget.over) continue;
 			const pauseEnds = failurePauseEnds(stores.history().get(job.id));
-			if (pauseEnds !== undefined && now < pauseEnds) continue;
+			if (!manual && pauseEnds !== undefined && now < pauseEnds) continue;
 			const permit = slots.acquire();
 			if (!permit) continue;
 			const dueAt = due === undefined ? undefined : stamp(due);

@@ -716,10 +716,12 @@ audit like any other.
 an `every <dur>` job's interval restarts from now, and a `cron` job's next run is unchanged — the
 expression says when it runs, not the last run. A disabled plain job is refused rather than run: its
 prompt would land in whichever chat is open now rather than the one it was written for, and a job the
-dead-session sweep turned off has to keep the reason `/cron gc` collects it by. A plain job's `/cron run`
-is your own turn: it runs uncapped and goes before anything the clock queued. Left queued when you
-quit, it waits for a window, and the job's
-schedule goes on in the background as if it were not there.
+dead-session sweep turned off has to keep the reason `/cron gc` collects it by. A plain job's
+`/cron run` in its open conversation is your own turn: it runs uncapped and goes before anything
+the clock queued. If its conversation is closed, the row is written for pi-loops in the background,
+which runs it there as it runs the job's scheduled turns, with the job's tool cap and the guard of
+every unattended turn, while the job is on. Left queued when you quit, it runs the same way, and a
+due slot collapses onto the row.
 
 A project is matched by realpath and containment, so a pi opened in a subdirectory, a worktree or
 through a symlink sees and runs that project's automation.

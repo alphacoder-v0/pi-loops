@@ -1348,7 +1348,8 @@ export default function piLoops(pi: ExtensionAPI) {
 							ctx.ui.notify(`${job.name ?? job.id} ${proposedWaits(job.name ?? job.id)}`, "warning");
 							return;
 						}
-						// A loop runs in the host; a plain job only in the window holding its conversation.
+						// A loop runs in the host; a plain job in the window holding its conversation, or, when it is
+						// closed, in the background (src/clock.ts decideRunNow).
 						let ran: true | string;
 						if (job.stateful) {
 							if (!liveHostRecord()) await hostTick(false);
@@ -1361,7 +1362,15 @@ export default function piLoops(pi: ExtensionAPI) {
 							const now = Date.now();
 							const book = stores.book();
 							const decision = decideRunNow(book.jobs.find((item) => item.id === job.id), book.clock.jobs[job.id], stores.requests.list(sessionId), { kind: "window", self: createdBy(), view: ownerView(), epoch: binding.heldEpoch(sessionId) }, now);
+							// A closed conversation's run is the background's (epoch undefined): asked of a background that is not
+							// running, it would only wait, so it is refused as a loop's run is.
+							let backgroundDown = false;
+							if (!("refused" in decision) && decision.epoch === undefined && !liveHostRecord()) {
+								await hostTick(false);
+								backgroundDown = !liveHostRecord();
+							}
 							if ("refused" in decision) ran = decision.refused;
+							else if (backgroundDown) ran = `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; its conversation is closed, so it runs in the background`;
 							else if (!stores.requests.appendIfAbsent(decision.row)) ran = "is already running";
 							else {
 								executor.produced(decision.row);

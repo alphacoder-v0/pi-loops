@@ -332,7 +332,7 @@ test("[non-loop-id-note] A stateful job id that cannot name a loop lane is passe
 	assert.deepEqual(decideTick(input([invalid]))[0], { do: "pass", job: invalid.id, why: "not-a-loop-id" });
 });
 
-test("decideRunNow refuses queued or foreign jobs and builds a plain run row with fired but no slot.", () => {
+test("decideRunNow queues a plain run for its closed conversation and refuses queued or running rows.", () => {
 	const plain = job({ stateful: false, sessionId: "s" });
 	const scope = { kind: "window" as const, self, view: { sessionId: "s", holdsOwn: true }, epoch: 4 };
 	const decision = decideRunNow(plain, { runs: 0 }, [], scope, now);
@@ -343,6 +343,18 @@ test("decideRunNow refuses queued or foreign jobs and builds a plain run row wit
 	assert.equal(decision.move.fired, stamp(now));
 	assert.equal(decideRunNow(plain, undefined, [row("queued", "s")], scope, now).refused, "already has its prompt queued in this conversation");
 	assert.equal(decideRunNow(plain, undefined, [], { ...scope, epoch: undefined }, now).refused, "has no chat to run in (pi-loops in the background has no session)");
+
+	const host = { ...scope, view: { sessionId: "other", holdsOwn: false, hostRuns: () => true }, epoch: undefined };
+	const fromHost = decideRunNow(plain, { runs: 0 }, [], host, now);
+	assert.equal("row" in fromHost, true);
+	if (!("row" in fromHost)) return;
+	assert.deepEqual([fromHost.row.source, fromHost.row.lane, fromHost.session, fromHost.epoch], [`cron-run:${plain.id}`, "s", "s", undefined]);
+	assert.equal(decideRunNow(plain, undefined, [row("queued", "s")], host, now).refused, "already has its prompt queued in this conversation");
+	const running = { ...row("running", "s"), run: { id: "running", pid: 1, started_at: stamp(now) } } as Row;
+	assert.equal(decideRunNow(plain, undefined, [running], host, now).refused, "is already running");
+	// While pi-loops is paused nothing runs the closed conversation's turn: the refusal names the pause.
+	const paused = decideRunNow(plain, undefined, [], { ...host, view: { ...host.view, hostPaused: "pi-loops is stopped — /pi-loops start" } }, now);
+	assert.equal("refused" in paused && paused.refused, "is paused: pi-loops is stopped — /pi-loops start");
 });
 
 test("[proposed] A proposal is passed over by the tick, named by no `wanted`, and refused by /cron run.", () => {

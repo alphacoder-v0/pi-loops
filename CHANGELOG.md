@@ -16,6 +16,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- `/cron run` of a plain job whose conversation is closed runs it: pi-loops in the background runs
+  the turn in that conversation, as it runs the job's scheduled turns, under the same tool cap and
+  guard. It was refused until the conversation was resumed.
 - **+ New** on the page starts a conversation with a pi of its own in the project the list shows,
   the open conversation's project too, and goes to it. Another tab on the conversation you left
   stays there; it followed you before. `/clear` and `/new` typed are still a new session in the

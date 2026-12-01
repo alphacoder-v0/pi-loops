@@ -23,10 +23,10 @@ import { JobStore } from "../src/store.ts";
 import { TriggerStore } from "../src/triggers.ts";
 import { RUNTIME_RIDERS } from "../src/ticker.ts";
 
-/** `n` failed turns of the job in the run log, an hour ago: the streak a job brings. */
-function failedBefore(jobs: JobStore, n: number, id = "cron-held"): void {
+/** `n` failed turns of the job in the run log, an hour ago unless another age is given: the streak a job brings. */
+function failedBefore(jobs: JobStore, n: number, id = "cron-held", ageMs = 3_600_000): void {
 	for (let i = 0; i < n; i++) {
-		const at = new Date(Date.now() - 3_600_000 + i * 1_000).toISOString();
+		const at = new Date(Date.now() - ageMs + i * 1_000).toISOString();
 		jobs.appendRun({ runId: `run-before-${i}`, jobId: id, stateful: false, cwd: "/", pid: 1, startedAt: at, finishedAt: at, ok: false, error: "boom", findings: 0, droppedFindings: 0, stateUpdated: false });
 	}
 }
@@ -392,17 +392,59 @@ test("a due slot is spent onto the row a window left, not run after it: one turn
 	}
 });
 
-test("a /cron run row left queued in a closed conversation waits for a window and does not stop the job's schedule in the background", async () => {
+test("a /cron run row left in a closed conversation runs in the background despite the failure pause", async () => {
+	const s = scene(ok);
+	try {
+		await addJob(s.host.stores, job(s), notDue());
+		failedBefore(s.host.stores.jobs, 3, "cron-held", 30_000);
+		s.requests.append(plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }));
+		await s.tick();
+		assert.deepEqual([s.calls.length, s.calls[0].runId, s.rows(), s.prompts()], [1, "run-asked", [], 1]);
+		assert.deepEqual([s.runs().filter((r) => r.runId === "run-asked").length, s.job()?.status.runs], [1, 1]);
+		// An attended row admitted here is still an unattended turn: the guard and the job's cap go with it.
+		assert.ok(s.calls[0].guard?.cap, "the /cron run turn runs under the guard and the job's cap");
+	} finally {
+		await s.host.stop();
+	}
+});
+
+test("a disabled job's /cron run row does not run in the background: it waits, as the job does", async () => {
+	const s = scene(ok);
+	try {
+		await addJob(s.host.stores, job(s, { enabled: false }), notDue());
+		s.requests.append(plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }));
+		await s.tick();
+		await s.tick();
+		assert.deepEqual([s.calls.length, s.rows().map((r) => r.id)], [0, ["run-asked"]], "a person turned the job off after asking");
+	} finally {
+		await s.host.stop();
+	}
+});
+
+test("a drain the /cron run row opens admits that row only: another attended row in the lane waits for a window", async () => {
+	const s = scene(ok);
+	try {
+		await addJob(s.host.stores, job(s), notDue());
+		// An attended append that is no job's turn (none of pi-loops' own sources writes one): it is a window's.
+		const other = { ...plainJobRow(job(s), "wk-1", "cli", "", { pid: 1, instance: "w1", version: "0" }), wake: "append" as const, mode: "attended" as const };
+		s.requests.append(other);
+		s.requests.append(plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }));
+		await s.tick();
+		assert.deepEqual([s.calls.length, s.calls[0]?.runId], [1, "run-asked"]);
+		assert.deepEqual(s.rows().map((r) => [r.id, r.run]), [["wk-1", undefined]], "the attended row is left for a window");
+	} finally {
+		await s.host.stop();
+	}
+});
+
+test("a due slot collapses onto a /cron run row of the same job", async () => {
 	const s = scene(ok);
 	try {
 		await addJob(s.host.stores, job(s));
-		const asked = { ...plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }) };
-		s.requests.append(asked);
+		s.requests.append(plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }));
 		await s.tick();
-		assert.equal(s.calls.length, 1, "the clock's slot runs");
-		assert.notEqual(s.calls[0].runId, "run-asked");
-		assert.deepEqual(s.rows().map((r) => [r.id, r.mode, r.run]), [["run-asked", "attended", undefined]], "the person's row is a window's to run");
-		assert.deepEqual([s.job()?.status.runs, s.job()?.status.collapsed], [1, 0]);
+		assert.deepEqual([s.calls.length, s.calls[0].runId, s.rows(), s.prompts()], [1, "run-asked", [], 1]);
+		assert.deepEqual([s.job()?.status.runs, s.job()?.status.collapsed, !!s.job()?.status.fired], [0, 1, true]);
 	} finally {
 		await s.host.stop();
 	}
