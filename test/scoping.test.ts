@@ -667,6 +667,28 @@ test("[queued-label] /cron run while pi is busy says the loop's label, not its w
 	}
 });
 
+test("[closed-run-down] /cron run of a plain job whose conversation is closed says so when pi-loops is not running, and writes no row", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const { sessionFileName } = await import("../src/lease.ts");
+	const ext = await loadExtension({ mode: "tui" });
+	try {
+		const id = "cron-0123456789abcdef0123456789abcdef";
+		// The job's conversation is closed, and its lease is the background's, as it leaves one; but no pi-loops runs (PI_LOOPS_HOST=off).
+		const other = "0190aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee";
+		const since = new Date(Date.now() - 60_000).toISOString();
+		fs.mkdirSync(path.join(ext.dir, "leases"), { recursive: true });
+		fs.writeFileSync(path.join(ext.dir, "leases", `${sessionFileName(other)}.json`), JSON.stringify({ v: 1, sessionId: other, epoch: 2, holder: { kind: "host", pid: process.pid, instance: "bg", acquiredAt: since, pushServers: [] }, sessionFile: path.join(ext.dir, "nowhere.jsonl"), updatedAt: since }));
+		const job = { id, name: "nightly", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd: ext.cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z", sessionId: other };
+		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job] }));
+		await ext.command("cron", `run ${id}`);
+		assert.match(ext.text(), /nightly did not start: pi-loops is not running.*its conversation is closed, so it runs in the background/, ext.text());
+		const lane = path.join(ext.dir, "requests", `${other}.jsonl`);
+		assert.equal(fs.existsSync(lane) ? fs.readFileSync(lane, "utf8").trim() : "", "", "no row left to wait for a background that is not there");
+	} finally {
+		await ext.stop();
+	}
+});
+
 test("/cron remove, run: a name reaches this project's job only, another project's job of that name stays, and one reached by its id says where it was", { timeout: 30_000 }, async () => {
 	const { loadExtension } = await import("./extension-harness.ts");
 	const job = (id: string, cwd: string) => ({ id, name: "ci", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" });

@@ -94,6 +94,8 @@ export interface BackgroundExecutor {
 	fire(job: LoopJob, due: string | undefined, permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<void>;
 	/** Whether a row of `job` is queued that `fire` would start now. The tick asks it for a job with nothing due. */
 	owes(job: Pick<LoopJob, "id" | "sessionId" | "stateful">, now: number): boolean;
+	/** Whether the owed row is a manual `/cron run`, which bypasses the scheduled failure pause. */
+	manualOwed(job: Pick<LoopJob, "id" | "sessionId" | "stateful">, now: number): boolean;
 	/**
 	 * What is queued for one conversation nobody has open: delivered by this process, not left waiting
 	 * for a resume. It starts no turn: it has no slot. A conversation whose file is gone can never take
@@ -131,12 +133,14 @@ export function heldCap(job: Pick<LoopJob, "tools" | "builtinTools" | "timeoutMs
 	return resolveCap({ cwd, tools: job?.tools, builtinTools: job?.builtinTools, timeoutMs: job?.timeoutMs }, defaultTimeoutMs);
 }
 
-/** The job whose clock slot a plain job's row is (`cron:` only): a `/cron run` row and a follow-up wait for a window. */
+/** The job whose scheduled clock slot a row is (`cron:` only). */
 const slotJobOf = (row: Row): string | undefined => (row.source.startsWith("cron:") ? row.source.slice("cron:".length) : undefined);
+/** The job whose scheduled or manual turn a row is; follow-ups and other sources wait for a window. */
+const turnJobOf = (row: Row): string | undefined => slotJobOf(row) ?? (row.source.startsWith("cron-run:") ? row.source.slice("cron-run:".length) : undefined);
 
 /** The job's row that `fire` would start now: unclaimed, not dead, its backoff over. */
 function turnOwed(rows: readonly Row[], jobId: string, now: number): UnclaimedRow | undefined {
-	return rows.find((r): r is UnclaimedRow => r.kind === "input" && r.wake === "turn" && slotJobOf(r) === jobId && !r.run && r.attempts < DEAD_AFTER_ATTEMPTS && !(r.not_before !== undefined && Date.parse(r.not_before) > now));
+	return rows.find((r): r is UnclaimedRow => r.kind === "input" && r.wake === "turn" && turnJobOf(r) === jobId && !r.run && r.attempts < DEAD_AFTER_ATTEMPTS && !(r.not_before !== undefined && Date.parse(r.not_before) > now));
 }
 
 export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecutor {
@@ -207,18 +211,20 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 	 * The view of a conversation's lane. `job` is the job whose turn this drain may start; a drain
 	 * with none (a delivery: it has no sub-agent slot) starts no turn.
 	 */
-	function viewOf(sessionId: string, job: LoopJob | undefined): ExecutorView {
+	function viewOf(sessionId: string, job: LoopJob | undefined, manualRun?: UnclaimedRow): ExecutorView {
 		const turn = runs.turnIn(sessionId);
 		return {
-			kind: "held",
+			// `/cron run` rows are attended: admit this row through the window ceiling, and block other attended rows below.
+			kind: manualRun ? "window" : "held",
 			// While a turn of this process runs in the conversation its runner is writing the file, so
 			// nothing is appended beside it: only a stop or a cancel acts, and the inputs wait.
 			blocked: (row) => {
 				if (runs.turnIn(sessionId)) return "a turn of pi-loops is writing this conversation";
+				if (manualRun && row.mode === "attended" && row.id !== manualRun.id) return "turn rows wait for a window";
 				if (row.wake !== "turn") return undefined;
 				// A rule's push that asks for a turn waits for a window, as it always has.
-				if (slotJobOf(row) === undefined) return "turn rows wait for a window";
-				return job !== undefined && slotJobOf(row) === job.id ? undefined : "its turn starts at its job's next tick";
+				if (turnJobOf(row) === undefined) return "turn rows wait for a window";
+				return job !== undefined && turnJobOf(row) === job.id ? undefined : "its turn starts at its job's next tick";
 			},
 			// The rule of a lease's holder. A claim of this process whose run is not in the list (its
 			// closing threw) is closed by `deliverSession`, at every tick, before this is asked.
@@ -233,9 +239,9 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 
 	/**
 	 * The engine's executor for one drain, under one lease. An `append` row is written into the file
-	 * at once. No attended row runs here (`CEILING.held`). `turn` claims a row and starts its run.
+	 * at once. Only an owed `/cron run` row is admitted through the window ceiling. `turn` claims a row and starts its run.
 	 */
-	function executorFor(held: Held, job: LoopJob | undefined): Executor & { started(): Promise<void> | undefined; wrote(): boolean } {
+	function executorFor(held: Held, job: LoopJob | undefined, manualRun?: UnclaimedRow): Executor & { started(): Promise<void> | undefined; wrote(): boolean } {
 		let sm: SessionManager | undefined;
 		let started: Promise<void> | undefined;
 		let wrote = false;
@@ -243,7 +249,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		return {
 			holds: (sessionId) => leases.holds(sessionId, deps.holder(), held.epoch),
 			proof: () => proof,
-			view: () => viewOf(held.sessionId, job),
+			view: () => viewOf(held.sessionId, job, manualRun),
 			append: (row) => {
 				wrote = true;
 				sm ??= SessionManager.open(held.sessionFile);
@@ -274,7 +280,8 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			},
 			// Never asked: nothing is in flight here (the view's set is empty), a row is in the file or not.
 			abortWhenStarted: () => undefined,
-			// Never asked either: a person row is attended, above this executor's ceiling.
+			// Never asked either: a person row is attended and no job's turn, so `blocked` holds it for a window,
+			// in a /cron run drain too, where the ceiling is the window's.
 			refused: () => undefined,
 			started: () => started,
 			wrote: () => wrote,
@@ -383,13 +390,14 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			const owed = turnOwed(rows, job.id, now);
 			// A row of this job that cannot start yet (it backs off, or it is at its last attempt and
 			// waits for its dead letter): the slot waits behind it, as it waits behind a turn that is going.
-			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && slotJobOf(r) === job.id && !r.run))) return;
+			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && turnJobOf(r) === job.id && !r.run))) return;
+			const manualRun = owed?.source === `cron-run:${job.id}` ? owed : undefined;
 			const held = take(lane.id, { runId: owed?.id ?? plainRunId(job.id, due ?? ""), jobId: job.id, since: stamp(now) });
 			if (!held) return; // busy, open, or written a moment ago: the slot stays owed
 			let executor: ReturnType<typeof executorFor> | undefined;
 			try {
 				if (due !== undefined && (await clock()) === "lost") return;
-				executor = executorFor(held, job);
+				executor = executorFor(held, job, manualRun);
 				await drain(lane.id, requests, executor, now, deps.sinks());
 				// The run and its closing: the lease is this function's until then.
 				await executor.started();
@@ -492,6 +500,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 	return {
 		fire,
 		owes: (job, now) => !job.stateful && job.sessionId !== undefined && turnOwed(requests.list(job.sessionId), job.id, now) !== undefined,
+		manualOwed: (job, now) => !job.stateful && job.sessionId !== undefined && turnOwed(requests.list(job.sessionId), job.id, now)?.source === `cron-run:${job.id}`,
 		deliverSession,
 		deliverQueued,
 		conversations: {
