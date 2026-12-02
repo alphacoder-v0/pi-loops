@@ -562,8 +562,9 @@ than one loop's findings. Under the buttons, a card from a loop that still exist
 yes ("issue-triage does it in the background."; on news, "issue-triage looks into it in the
 background. About $0.04 a run.", the median cost of the loop's last ten runs that cost something).
 A yes or a dismiss clicked on the page is sent five seconds later; until then the card has **Undo**,
-which sends nothing. The wait is the page's own: a page closed or left for another conversation in
-those seconds sent nothing.
+which sends nothing. The wait is the page's own: a page closed, reloaded, or left through the list
+or **+ New** in those seconds sent nothing. Resume opens another conversation in the same page, and
+the answer still goes out.
 
 Claim and dismiss each succeed once, and only on a finding that is still new: two windows, a
 window and a shell, or two pages that both listed it get one success between them, and the other
