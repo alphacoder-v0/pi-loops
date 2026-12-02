@@ -932,7 +932,9 @@ weaker, and worth converting whenever one of them breaks.
       all. When the per-model list is unknown, the picker offers the whole menu pi accepts rather
       than a list of its own.
       `test/web-page.test.ts`: *the thinking-level picker offers every level pi knows, not a list of its own*.
-- [x] Attaching an image is refused, with the reason, by a model that cannot see one.
+- [x] Attaching an image is refused, with the reason, by a model that cannot see one. On a screen
+      900px wide or less the disabled attach button is not drawn, so send takes the row; a pasted
+      image is still refused with the reason.
       `test/web-page.test.ts`: *a model that cannot see images has attach disabled and a pasted image
       refused*.
 - [x] Cost and token counts, once something real is spent: 1000 tokens, or $0.0005. Under 1000
