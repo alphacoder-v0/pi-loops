@@ -1255,8 +1255,8 @@ function safeText(v) { return esc(plain(str(v))); }
 // every eight seconds, so the open flag has nowhere to live but here: read before the draw, restore
 // after it, and a card toggled between draws updates this at once through its own toggle event.
 const openCards = new Set();
-/** The Loops panel's today line while the panel has one; drawToday writes it. */
-let todayLine;
+/** Whether this project has a loop or a rule: the Loops pane then keeps a today line, even before anything ran. */
+let hasLoopsHere = false;
 
 /**
  * A loop row's Stop this run, kept across the 8-second redraw the way openCards is: the confirm a
@@ -1428,7 +1428,7 @@ function drawLoopRow(slot, j) {
   }
 }
 
-/** A loop's running and next run, each only when there is one; nothing at all when neither is. The activity strip counts runs. */
+/** A loop's running and next run, each only when there is one; nothing at all when neither is. The Loops pane's today line counts runs. */
 function runsLine(j) {
   const said = [j.running && !j.run ? "running" : "", j.next ? "next " + safeText(clock(j.next)) : ""].filter(Boolean).join(" · ");
   return said ? '<span class="m">' + said + "</span>" : "";
@@ -1505,12 +1505,9 @@ function renderSidebar(s) {
     // A project with no loop and no rule: the one thing to do here is make one, not read counters.
     const none = !a.jobs.length && !a.rules.length;
     $("runtimeBox").hidden = none;
-    // The strip's answer has loop runs and rule results only: a job that runs in its conversation is not in it.
-    todayLine = a.jobs.some((j) => j.stateful) || a.rules.length ? textEl("p", "today", "") : undefined;
-    if (todayLine) {
-      box.insertBefore(todayLine, box.firstChild);
-      drawToday();
-    }
+    // The activity answer counts loop runs and rule results, not conversation jobs.
+    hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
+    drawStrip();
     if (none) {
       const add = document.createElement("button");
       add.type = "button";
@@ -2082,7 +2079,7 @@ async function swap(call, body, why) {
   // turn it is about is already visible.
   // A conversation already open in the page has one pi, in another tab or child: the refusal says
   // where, and going there is the switch that was asked for.
-  if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url); return; }
+  if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url + (phone() ? "#chat" : "")); return; }
   if (!r.success) { swapWhy = ""; note.textContent = plain(r.error || "could not switch conversation"); return; }
   if (r.data?.cancelled) { swapWhy = ""; note.textContent = "an extension stopped the switch"; return; }
   // The feed is not cleared here. The epoch changed under the page, and the reload that follows is
@@ -2707,7 +2704,7 @@ function moveTo(id) {
   carryComposer = null;
   if (carry) forgetDraft();
   SESSION = id;
-  history.replaceState(null, "", "/c/" + SESSION + "/");
+  history.replaceState(null, "", "/c/" + SESSION + "/" + (location.hash || ""));
   openTitle = "";
   firstSaid = "";
   drawTitle();
@@ -3564,7 +3561,7 @@ function clock(iso) {
 /** A Mark all seen on its way, its refusal, the asOf it cleared, and the card's last fingerprint: module state, so a redraw keeps them. */
 let awayMarking = false, awayError = "", awayCleared, awayDrawn, awayScrolled = false;
 
-/** The sentence, part by part: each part stays whole on a narrow screen. Runs are the activity strip's to count, decisions the cards', spend the Loops pane's. */
+/** The sentence, part by part: each part stays whole on a narrow screen. Runs are the Loops pane's today line to count, decisions the cards', spend the Loops pane's. */
 function awayParts(s) {
   const n = (k) => num(s[k]);
   const since = typeof s.since === "string" && Number.isFinite(Date.parse(s.since)) ? "Since " + sinceWords(Date.parse(s.since), Date.parse(s.asOf)) : "In the last day";
@@ -3792,7 +3789,7 @@ $("newConv").onclick = () => {
   const project = listedProject() || cwd || undefined;
   const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
   startConversationIn(project)
-    .then((r) => (r.url ? location.assign(r.url) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
+    .then((r) => (r.url ? location.assign(r.url + (phone() ? "#chat" : "")) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
     .catch(() => {});
 };
 /**
@@ -3884,10 +3881,10 @@ async function resumeFromPage(button) {
   refresh();
 }
 
-/* ---------------- loop activity, the tab title and notifications (GET /activity, docs/loops.md) ---------------- */
+/* ---------------- activity records, the tab title and notifications (GET /activity, docs/loops.md) ---------------- */
 /**
- * The runs and rule results of this conversation's project over the last day, as a strip above the
- * composer: one line closed, a list open. A run that carded is in the conversation as well; every
+ * The runs and rule results of this conversation's project over the last day, in the Loops pane:
+ * one line closed, a list open. A run that carded is in the conversation as well; every
  * other one is only here. The same answer counts the tab title and decides the hidden tab's
  * notifications. It rides the eight-second poll, visible or not: a browser slows a hidden tab's
  * timers to about once a minute, and that is the delay a notification can have. All text goes in
@@ -3919,7 +3916,7 @@ const sameDay = (iso) => {
 };
 
 
-/** The day's runs, failures, rule results and what they cost: what the strip says closed, and the Loops panel's today line. */
+/** The day's runs, failures, rule results and what they cost: what the Loops pane's today line says. */
 function stripSummary(items) {
   const today = items.filter((i) => sameDay(i.finishedAt));
   const runs = today.filter((i) => i.kind === "run").length;
@@ -3943,24 +3940,18 @@ function failedNames(failures) {
   return named.slice(0, 3).join(", ") + (named.length > 3 ? " +" + (named.length - 3) + " more" : "");
 }
 
-/** The Loops panel's first line, from the strip's numbers; nothing until the first answer. */
-function drawToday() {
-  if (!todayLine) return;
-  const a = activityAnswer;
-  const sum = a ? stripSummary(a.items) : undefined;
-  todayLine.hidden = !sum;
-  todayLine.textContent = !sum ? "" : "Nothing ran today yet.";
-  if (!sum || (!sum.runs && !sum.failed && !sum.results)) return;
+/** The Loops pane's today line, without its failure part. */
+function todayWords(a) {
+  const sum = stripSummary(a.items);
+  if (!sum.runs && !sum.failed && !sum.results) return ["Nothing ran today yet."];
   // The answer keeps the newest items only: when it cut some of today's, each number is a floor.
   const cut = num(a.more) > 0 && sameDay(a.items[a.items.length - 1].finishedAt);
   const count = (n, one) => (cut ? n + "+ " + one + "s" : plural(n, one));
   const parts = [];
-  // The same words as the strip head: runs even at none, unless the day had only rule results.
   if (sum.runs || !sum.results) parts.push(count(sum.runs, "run"));
   if (sum.results) parts.push(count(sum.results, "rule result"));
   parts.push("$" + sum.costUsd.toFixed(2) + (cut ? "+" : ""));
-  if (sum.failed) parts.push(sum.failed + (cut ? "+" : "") + " failed: " + failedNames(sum.failures));
-  todayLine.textContent = "Today: " + parts.join(" · ");
+  return parts;
 }
 
 /** One row of the open strip, in words. */
@@ -3983,27 +3974,33 @@ function activityLine(i) {
   return { mark: i.stopped ? "■" : i.ok === false ? "✗" : "✓", text: name + " · " + bits.join(" · ") };
 }
 
-/** The strip, drawn again; a feed that was at its end stays there, though the open strip takes room from it. */
+/** The Loops pane's today line, drawn again. */
 function drawStrip() {
   drawStripInto($("activitySlot"));
-  drawToday();
-  if (atBottom) feed.scrollTop = feed.scrollHeight;
 }
 
 function drawStripInto(slot) {
   slot.innerHTML = "";
   const a = activityAnswer;
-  if (!a || !a.items.length) return;
+  if (!a || (!hasLoopsHere && !a.items.length)) return;
   const sum = stripSummary(a.items);
+  const words = todayWords(a);
   const head = document.createElement("button");
   head.type = "button";
   head.className = "strip-head";
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
-  // Runs are counted even at none, unless the day had only rule results: "0 runs" would be the news then.
-  head.append(textEl("span", "", "loop activity" + (sum.runs || !sum.results ? " · " + plural(sum.runs, "run") + " today" : "")));
-  if (sum.failed) head.append(textEl("span", "bad", "· " + sum.failed + " failed"));
-  if (sum.results) head.append(textEl("span", "", "· " + plural(sum.results, "rule result")));
-  head.append(textEl("span", "chev", stripOpen ? "▾" : "▸"));
+  const today = words.length === 1 && words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words.join(" · ");
+  const cut = num(a.more) > 0 && a.items.length > 0 && sameDay(a.items[a.items.length - 1].finishedAt);
+  head.append(textEl("span", "", today));
+  if (sum.failed) head.append(textEl("span", "bad", " · " + sum.failed + (cut ? "+" : "") + " failed: " + failedNames(sum.failures)));
+  // With nothing in the last day there is no list to open: the line is only the line.
+  if (!a.items.length) {
+    head.disabled = true;
+    head.removeAttribute("aria-expanded");
+    slot.append(head);
+    return;
+  }
+  head.append(textEl("span", "chev", " " + (stripOpen ? "▾" : "▸")));
   head.addEventListener("click", () => {
     stripOpen = !stripOpen;
     remember(STRIP_KEY, stripOpen ? "open" : "closed");
@@ -4132,10 +4129,10 @@ $("notifyMe").addEventListener("click", async () => {
 });
 drawNotifyToggle();
 
-/** On a phone, which pane shows: the address says, Chat when it says nothing. */
+/** On a phone, which pane shows: the address says, Inbox when it says nothing. */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
 function showPane(pane) {
-  const p = PANES[pane] ? pane : "chat";
+  const p = PANES[pane] ? pane : "inbox";
   document.body.dataset.pane = p;
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
 }

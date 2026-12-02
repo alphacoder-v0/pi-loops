@@ -105,7 +105,6 @@ ${css}</style>
     <button type="button" id="firstRunWatch">Describe your own…</button>
   </section>
   <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
-  <div id="activitySlot"></div>
   <div id="queued" hidden aria-label="Queued for this conversation"></div>
   <div id="held" class="held" hidden role="status"></div>
   <form id="composer">
@@ -122,7 +121,7 @@ ${css}</style>
   </form>
 </main>
 <aside id="loops" aria-label="Loops">
-  <div><h2>Loops</h2><div id="auto"></div></div>
+  <div><h2>Loops</h2><div id="activitySlot"></div><div id="auto"></div></div>
   <details id="goalBox" hidden><summary>Goal</summary><div id="goal" class="notice"></div></details>
   <details id="runtimeBox"><summary>pi-loops</summary><div id="runtime" class="notice">—</div></details>
 </aside>

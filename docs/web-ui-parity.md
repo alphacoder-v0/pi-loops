@@ -442,8 +442,9 @@ weaker, and worth converting whenever one of them breaks.
       line, and its rail button says Inbox for the list*.
 - [x] A dot, never a count (PRODUCT.md principle 6), on the rail's and the tab bar's **Inbox** while
       this project's inbox has something for the person: a card under **Needs you** (a decision or a
-      failing loop), or the away card. The button's name is then "Inbox, something new", else
-      "Inbox". **Mark all seen** takes the dot away with the away card. The rail's **Inbox** shows
+      failing loop), or the away card. Its dot is drawn in amber, the colour of what you can act on;
+      red stays a fault's. The button's name is then "Inbox, something new", else "Inbox".
+      **Mark all seen** takes the dot away with the away card. The rail's **Inbox** shows
       the list from its top, where the inbox is, and puts the keyboard on the conversation rows
       without scrolling down to them. `test/web-page.test.ts`: *the
       rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away
@@ -477,7 +478,7 @@ weaker, and worth converting whenever one of them breaks.
       conversation" only when that is not every finding (`test/web-page.test.ts`: *the away card
       names the findings from this conversation only when they are not all of them, as src/seen.ts
       does*). Runs are the
-      activity strip's to count, so a card shows only when something was found. The card says no
+      counted in the Loops pane's today line, so a card shows only when something was found. The card says no
       cost: the Loops pane's "Today: … · $0.25" is the page's one spend figure (`test/web-page.test.ts`:
       *the away card names the findings from this conversation only when they are not all of them,
       as src/seen.ts does*; `test/seen.test.ts`: *the sentence and the terminal line have the
@@ -485,7 +486,7 @@ weaker, and worth converting whenever one of them breaks.
       server's clock. The first card after a load is scrolled into view, ahead of the open
       conversation's row (measured at 390 px by J6, test/journey/journeys/j06-away.mjs, step *the
       away card on a phone*). `test/web-page.test.ts`: *the away card says what was found since the cursor,
-      leaves runs to the strip and spend to the Loops pane, and has Mark all seen*; *the page's
+      leaves runs to the Loops pane's today line, and has Mark all seen*; *the page's
       since words are src/seen.ts's, across midnight, in two time zones*; *the away card wraps
       between its parts and keeps the inbox card's buttons*. `test/away-agree.test.ts`: *the
       terminal's helper and the page's GET /inbox give the same away summary from the same files*.
@@ -605,26 +606,29 @@ weaker, and worth converting whenever one of them breaks.
       question's card from its ask: the command whole in its own field, and the headline names who
       asks*; `test/inbox-card.test.ts`: *a question's card is drawn from its ask: the command whole in
       its own field and on its own line, and the headline names who asks*.
-- [x] **Loop activity** between the conversation and the composer: closed, one line ("loop
-      activity · 5 runs today · 1 failed · 1 rule result"); open, a row for each loop run and each
-      matched or failed rule check of this project over the last day, newest first, at most 100. A
-      run that carded in the conversation on the screen says `in chat`, and no other row does; a run that fell back from its pinned model says `! pinned model … is unavailable …`; a removed loop says `(removed)`; a rule result names its
-      condition and points at its card. Only a loop's first three runs and its failures write into
-      the conversation (docs/loops.md "Run cards"), so the strip is where every other run is seen.
-      The rule rows come from the last 256 KB of the trigger audit, which can hold less than a day
-      when checks write long summaries. All text is drawn as text. `test/web-page.test.ts`: *the
-      activity strip is one line until opened, then lists every run and rule result as text*; *the
-      strip draws 96 items open within 200 ms*; *the strip says in chat only for a carded run of the
-      conversation on the screen*; *[run-warning-visible] a strip row says the run fell back from
-      its pinned model*. `test/page-server.test.ts`: *GET /activity: one
-      project's runs and rule results*. `test/activity.test.ts`: *five runs of a loop are five items*.
-- [x] On a phone the strip stays one line closed and opens as a sheet that scrolls inside itself;
-      nothing in it scrolls sideways. On a touch screen its closed head is 44 px tall, a thumb's
-      size. The open strip takes its own room below the conversation, and a conversation read to its
-      end stays at its end. `test/web-page.test.ts`: *the strip stays one line on a phone and nothing
-      in it scrolls sideways* (the 44 px of a touch screen, read from the stylesheet); *opening the
-      strip keeps the end of the conversation in view*. J4 measures the closed head at 390 px with a
-      mouse's pointer, and holds it to 44 px at most.
+- [x] The activity strip lives in the Loops pane. Its closed head is the pane's only today line:
+      "Today: 5 runs · 1 rule result · $0.00 · 1 failed: issue-triage"; when nothing ran, it says
+      "Nothing ran today yet." Failures are named newest first, as text, up to three names, then
+      "+1 more". Counts and spend are floors when the answer omitted some of today's items. The line
+      appears when the project has a stateful loop or rule; activity from a removed loop still shows
+      its line. Open it for each loop run and matched or failed rule check from the last day, newest
+      first, at most 100. A run carded in this conversation says `in chat`; a removed loop says
+      `(removed)`; rule rows name their condition and point to their card; pinned-model fallbacks are
+      shown in the row. The rule rows come from the last 256 KB of the trigger audit, which can hold
+      less than a day when checks write long summaries. All text is drawn as text.
+      `test/web-page.test.ts`: *the Loops pane's today line opens to list every run and rule result
+      as text*; *the Loops pane's today line says what ran today and what it cost*; *the Loops pane's
+      today line names what failed, newest first, as text*; *removed-loop activity still has a today
+      line with no current loop or rule*; *a project with no loop, rule or activity has no today line*;
+      *the strip draws 96 items open within 200 ms*; *the strip says in chat only for a carded run of
+      the conversation on the screen*; *[run-warning-visible] a strip row says the run fell back from
+      its pinned model*. `test/page-server.test.ts`: *GET /activity: one project's runs and rule
+      results*. `test/activity.test.ts`: *five runs of a loop are five items*.
+- [x] On a phone the today line wraps as needed and the open rows scroll vertically without
+      sideways scrolling. On a touch screen its head is at least 44 px and grows when its words wrap;
+      the Loops pane scrolls as one page. `test/web-page.test.ts`: *the Loops pane's today line wraps
+      and its rows do not scroll sideways on a phone*. J4 checks at least 44 px on a coarse pointer;
+      on a fine pointer it checks that the head is visible and the page does not scroll sideways.
 - [x] The tab title has a dot while this conversation's project has a new decision or other new
       finding, and no number: `• pi-loops`, else `pi-loops`. A finding with no project marks every
       project, as the inbox lists it; a conversation in no project known is marked by nothing and gets
@@ -660,20 +664,6 @@ weaker, and worth converting whenever one of them breaks.
       same box, which it opens. Whether pi-loops is running is
       the status bar's. `test/web-page.test.ts`: *a project with no loop shows one way to add one in
       the Loops pane, and no runtime counters*.
-- [x] The Loops pane's first line, while the project has a loop or a rule, says what ran today and
-      what it cost: "Today: 3 runs · $0.12", "· 2 rule results" when a rule matched, "· 1 failed:
-      issue-triage" when something failed (a failed check too, though no run ran, named "rule
-      <label>"), or "Nothing ran today yet.". The failed part names what failed, newest first, as
-      text: a loop that failed more than once today as "issue-triage ×2", three names at most, then
-      "+1 more". The
-      runs and rule results since local midnight, their failures and the sum of their costs come from
-      the answer the loop activity strip reads, counted by the one function that counts the strip's
-      head, so the two never disagree. When that answer cut some of today's items, each number is a
-      floor and says so: "5+ runs · $0.40+". A project with neither has no such line, and nor does one
-      whose only jobs run in their conversation, whose runs the strip never counts.
-      `test/web-page.test.ts`: *the Loops panel's first line says what ran today and what it cost, in
-      the strip's numbers*; *the Loops panel's today line names what failed, newest first, as
-      text*; *a project with no loop and no rule has no today line*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
       `test/web-page.test.ts`: *a count in the panel leads to the list behind it*.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
@@ -822,8 +812,9 @@ weaker, and worth converting whenever one of them breaks.
       background is not white. The colours are Inspire's, in both schemes: three paper levels
       instead of borders (light `#f2f2f7`, `#ffffff`, `#efeff4`; dark `#000000`, `#1c1c1e`,
       `#2c2c2e`), one amber for what you can act on (`#9a5500` light, `#ffb340` dark), and colour
-      for state only, so a hue other than amber is a fault. No colour is written outside the token
-      block, except the QR code's black on white, which a scanner needs. The Background view is
+      for state only: amber marks what can be acted on, and red stays for a fault. No colour is
+      written outside the token block, except the QR code's black on white, which a scanner needs.
+      The Background view is
       drawn from the same block. `test/web-page.test.ts`: *the stylesheet carries Inspire's paper
       and amber in both schemes, and no colour outside its tokens*; `test/page-server.test.ts`: *the
       Background view is drawn in the page's palette, both schemes, and links back to the page*.
@@ -1001,8 +992,9 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *the keyboard moves through the list one row at a time, and Enter opens
       the row*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
-      the pane is in the address, so Back returns to the one before and a row opens on Chat. The
-      Inbox tab carries the rail's dot (above), the one sign of the inbox in the other panes.
+      the pane is in the address, so Back returns to the one before, and an address with no pane
+      defaults to Inbox. A row, + New and redirects open on Chat. Moving conversations preserves the
+      pane hash. The Inbox tab carries the rail's dot (above), the one sign of the inbox in the other panes.
       `test/web-page.test.ts`: *on a phone one pane shows at a time, picked by the Inbox, Chat and
       Loops tabs, and a row opens on Chat*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks
@@ -1136,6 +1128,8 @@ weaker, and worth converting whenever one of them breaks.
 
 ### Held, with the reason
 
+- **The activity strip between the conversation and composer.** The list no longer shares the
+  conversation's column (one home for loop status).
 - **A watch card posts only the plan's id, the verdict and the two choices to `POST /c/<sid>/watch`.**
   The route, the desk that kept the plan and the `/pi-loops watch` line pi read from its stdin are
   gone: the card posts one option of a fixed vocabulary to `POST /watch/answer`, and the server
@@ -1190,15 +1184,15 @@ weaker, and worth converting whenever one of them breaks.
   link "What pi-loops is doing in the background", and the rail's Background icon.** The status bar
   says it and is the link to the Background view, on a phone under the Loops pane; a paused reason
   is said there too.
-- **The Loops pane's summary line ("inbox 3 new (1 decision) · 2 job(s) · 0 rule(s)") and its "last
+- **The Loops pane's old summary line ("inbox 3 new (1 decision) · 2 job(s) · 0 rule(s)") and its "last
   run" line.** The inbox's cards say what is in the inbox, and a dot marks what is new; the pane
-  lists the loops; the activity strip lists every run.
-- **The away card's run count and its Show what needs me button.** The activity strip counts runs
-  and their failures; the **Needs you** heading leads to the decisions.
+  lists the loops and its today line gives the run, result, spend and failure summary.
+- **The away card's run count and its Show what needs me button.** The Loops pane's today line counts
+  runs and their failures; the **Needs you** heading leads to the decisions.
 - **The Loops pane's This conversation section (its name, message count and model), and Goal's
   `none`.** The conversation is on screen; the model is in the header. Goal shows only while a goal
   is set.
-- **A loop row's `runs N`.** The activity strip counts runs.
+- **A loop row's `runs N`.** The Loops pane's today line counts runs.
 - **The status bar's loop count ("2 loops") and its terminal count ("1 conversation open in a
   terminal").** The pane lists them; the row's `terminal` tag says it.
 - **The All, Needs you and Unread tabs above the list, and their counts.** They counted and filtered

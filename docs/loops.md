@@ -401,7 +401,8 @@ A run writes into the conversation that created its loop only when there is some
   pi-loops views that terminal wrote into it (`/cron`, `/inbox`), redacted and cut at 4000 characters;
 - every other run writes nothing into the conversation. A terminal lists the latest three loop runs of
   the project in the panel above the editor (`Runs`), the page lists the project's runs and rule results
-  of the last day in its loop activity strip above the composer, and `/cron runs` has them all.
+  of the last day in the Loops pane, and `/cron runs` has them all. Its today line gives the day's
+  run and rule-result counts, spend and failures; open it to read each result.
 
 A card is one line: `todo · 5s · $0.003 · 1 finding`, or `todo FAILED · 4s · <error>`; a loop made without `--name` is named from the first words of its prompt (`check-new-issues`); an older loop that has no name is labelled by the first 13 characters of its id (`cron-15c11c9f`), as every surface but `/cron`, `cron_list` and `inbox --json` labels it. It
 is saved in the conversation, so a resumed conversation still shows how its loop started, and
@@ -507,7 +508,7 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
 `/inbox --all` clears it for every project. The page's away card counts the same way, from the
-same function (it says the findings, and leaves the runs to the activity strip and the spend to the Loops pane), and its **Mark all seen** clears the terminal's line too: the next session start
+same function (it says the findings, and leaves runs and spend to the Loops pane's today line), and its **Mark all seen** clears the terminal's line too: the next session start
 says nothing until something new happens. Marking moves only the cursor; the findings stay new.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
 while it listed counts as seen; the page sends the time of the answer its card shows, so what
@@ -612,8 +613,8 @@ a server pushing many distinct events cannot open one sub-agent per event.
 Jobs run with the model and thinking level recorded
 on them (`/cron set <id> --model … --thinking … --timeout …`; `-` clears one: a loop then uses pi's
 default, a plain job its conversation's). When a loop's model is not available (no auth, or the
-model no longer exists), the run uses the model it would use with no pin, and says so: its card and its activity strip
-row add `! pinned model <model> is unavailable (<reason>); using <model>`, and `/cron runs` adds
+model no longer exists), the run uses the model it would use with no pin, and says so: its card and its Loops pane row
+add `! pinned model <model> is unavailable (<reason>); using <model>`, and `/cron runs` adds
 the same words, cut at 80 characters.
 `/cron scheduler` shows this window (its pid, and whether its conversation's plain jobs run here),
 pi-loops (pid, version, start time), the store and the log. `/cron` marks another conversation's plain
