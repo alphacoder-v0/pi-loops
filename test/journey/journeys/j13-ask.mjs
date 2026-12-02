@@ -120,6 +120,7 @@ export async function run(ctx) {
 	// 5. No… to the second question: the card says what a no does.
 	press(`[data-inb="${again.id}"] [data-act="no"]`);
 	press(`[data-inb="${again.id}"] [data-act="reason"][data-reason="Not now"]`);
+	press(`[data-inb="${again.id}"] [data-act="submit"]`);
 	await ctx.waitFor("the no says the run is told and the command is refused", () => {
 		const now = card(again.id);
 		return { ok: !!now && now.text.includes(NO_LINE), last: now };

@@ -11,8 +11,6 @@ const FIRST_PROMPT = "triage the issues";
 const FIRST_ANSWER = "issue #14 has a reproduction and a brief";
 const YES_LINE = "Running in the background, in the run that reported it.";
 const CANCELLED = "Cancelled. The question is open again";
-/** What the card says in the five seconds before a yes is sent, while Undo can take it back. */
-const HELD_LINE = "Your yes goes in a moment.";
 
 export const id = "J3", title = "Act on a decision from the page: a yes runs in the background, in the run that reported it", expect = "head", active = true, milestone = "M5a", page = "new", tui = false, needs = ["agent-browser"];
 export function seed(dirs) {
@@ -94,11 +92,11 @@ export async function run(ctx) {
 	}, 10000);
 
 	// A yes while the loop is off waits to run, and Take back my yes takes it back: the same card, open again.
-	// The yes is sent five seconds after the click; the wait below covers them.
 	watchLines();
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
+	if (card(CLAIMED).acts.includes("undo")) throw new Error("the yes offered Undo after the press");
 	const said = await ctx.waitFor("the card says the yes runs in the background, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED), value: linesOf(CLAIMED) }), 15000);
-	if (said.indexOf(HELD_LINE) === -1 || said.indexOf(HELD_LINE) > said.indexOf(YES_LINE)) throw new Error(`the card did not say the yes waits before it was sent: ${JSON.stringify(said)}`);
+	if (said[0] !== YES_LINE || said.some((l) => /in a\s+moment/.test(l))) throw new Error(`the yes was not sent at the press: ${JSON.stringify(said)}`);
 	const queued = await ctx.waitFor("the queued yes says it waits, with Take back my yes", () => {
 		const now = card(CLAIMED);
 		return { ok: !!now && now.line.startsWith("Waiting to run") && now.acts.includes("withdraw"), last: now, value: now };
@@ -113,12 +111,21 @@ export async function run(ctx) {
 	if (cards().filter((c) => c.id !== CLAIMED && c.text.includes("#14 brief posted")).length) throw new Error(`the cancel filed another card: ${JSON.stringify(cards())}`);
 	shot("cancelled.png");
 
-	// No… with a reason: the card says where the reason goes.
+	// No… opens the reason form; its option and comment go together at Submit.
 	const reasons = () => page(`getComputedStyle(document.querySelector('[data-inb="${DISMISSED}"] .why')).display`);
-	if (reasons() !== "none") throw new Error("the reason chips show before No… is pressed");
+	if (reasons() !== "none") throw new Error("the reason form shows before No… is pressed");
 	press(`[data-inb="${DISMISSED}"] [data-act="no"]`);
-	if (reasons() === "none") throw new Error("No… did not show the reason chips");
+	const opened = page(`(() => { const c = document.querySelector('[data-inb="${DISMISSED}"]'); const why = c.querySelector('.why'); return { reasons: [...why.querySelectorAll('[data-act="reason"]')].filter((b) => b.offsetParent).length, field: !!why.querySelector('input')?.offsetParent, submit: !!why.querySelector('[data-act="submit"]')?.offsetParent, cancel: !!why.querySelector('[data-act="cancel"]')?.offsetParent, focus: document.activeElement.dataset.reason, expanded: c.querySelector('[data-act="no"]').getAttribute('aria-expanded') }; })()`);
+	if (opened.reasons !== 4 || !opened.field || !opened.submit || !opened.cancel || opened.focus !== "Wrong call" || opened.expanded !== "true") throw new Error(`No… did not open the full form: ${JSON.stringify(opened)}`);
+	ctx.browser("press", "Escape");
+	const closed = page(`({ display: getComputedStyle(document.querySelector('[data-inb="${DISMISSED}"] .why')).display, act: document.activeElement.dataset.act })`);
+	if (closed.display !== "none" || closed.act !== "no") throw new Error(`Esc did not close the form and return focus: ${JSON.stringify(closed)}`);
+	press(`[data-inb="${DISMISSED}"] [data-act="no"]`);
 	press(`[data-inb="${DISMISSED}"] [data-act="reason"][data-reason="Wrong call"]`);
+	const selected = page(`({ pressed: document.querySelector('[data-inb="${DISMISSED}"] [data-reason="Wrong call"]').getAttribute('aria-pressed'), acts: [...document.querySelector('[data-inb="${DISMISSED}"] .acts').querySelectorAll('button')].map((b) => b.dataset.act) })`);
+	if (selected.pressed !== "true" || !selected.acts.includes("claim")) throw new Error(`the reason was sent before Submit: ${JSON.stringify(selected)}`);
+	ctx.browser("fill", `[data-inb="${DISMISSED}"] .why input`, "the parser test is flaky");
+	ctx.browser("press", "Enter");
 	await ctx.waitFor("the dismiss says where the reason goes", () => {
 		const now = card(DISMISSED);
 		return { ok: !!now && now.text.includes("goes to issue-triage's next run"), last: now };
@@ -154,7 +161,7 @@ export async function run(ctx) {
 	if (done.acts.length) throw new Error(`a done answer still has buttons: ${JSON.stringify(done)}`);
 	await ctx.waitFor("the loop's next run is told the reason in [reported]", () => {
 		const told = requests().map((r) => JSON.stringify(r.messages ?? [])).filter((t) => t.includes("[reported]"));
-		return { ok: told.some((t) => t.includes("Wrong call") && t.includes("#15 looks like a crash")), last: told.length };
+		return { ok: told.some((t) => t.includes("Wrong call: the parser test is flaky") && t.includes("#15 looks like a crash")), last: told.length };
 	}, 120000);
 	shot("claim.png");
 
@@ -175,5 +182,8 @@ export async function run(ctx) {
 	}, 30000);
 	if (phone.short.length) throw new Error(`inbox buttons under 32 px on a phone: ${phone.short.join(", ")}`);
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
-	shot("phone-cards.png");
+	press(`[data-inb="${NEWS}"] [data-act="no"]`);
+	const phoneForm = page(`(() => { const c = document.querySelector('[data-inb="${NEWS}"]'); const why = c.querySelector('.why'); const controls = [...why.querySelectorAll('button,input')].filter((x) => x.offsetParent); return { short: controls.filter((x) => x.offsetHeight < 32).map((x) => [x.tagName, x.offsetHeight]), font: getComputedStyle(why.querySelector('input')).fontSize, wide: document.documentElement.scrollWidth, width: innerWidth }; })()`);
+	if (phoneForm.short.length || phoneForm.font !== "18px" || phoneForm.wide > phoneForm.width) throw new Error(`the phone form does not fit: ${JSON.stringify(phoneForm)}`);
+	shot("phone-form.png");
 }

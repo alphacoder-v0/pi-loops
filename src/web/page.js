@@ -2571,8 +2571,12 @@ let promptDraft = "";
  */
 let composing = false;
 let composedAt = 0;
-$("input").addEventListener("compositionstart", () => { composing = true; });
-$("input").addEventListener("compositionend", () => { composing = false; composedAt = Date.now(); });
+/** Feeds midWord from one more field: whichever field composes, the state is the page's one IME. */
+function trackComposition(el) {
+  el.addEventListener("compositionstart", () => { composing = true; });
+  el.addEventListener("compositionend", () => { composing = false; composedAt = Date.now(); });
+}
+trackComposition($("input"));
 const midWord = (e) => composing || e.isComposing || e.keyCode === 229 || Date.now() - composedAt < 50;
 
 $("input").onkeydown = (e) => {
@@ -2975,8 +2979,8 @@ async function refreshList() {
  * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
  * Every button sends the finding's whole id and nothing that becomes a prompt: Yes and Look into it
  * are a person's yes, which runs in the background in the run that reported the finding; No and
- * Dismiss take a reason that goes to the loop's next run; Take back my yes takes back a yes that
- * waits. All text goes in with textContent.
+ * Dismiss open a form whose answer goes to the loop's next run; Take back my yes takes back a yes
+ * that waits. All text goes in with textContent.
  */
 let inboxAnswer;
 /**
@@ -2985,19 +2989,8 @@ let inboxAnswer;
  * a yes or dismiss that could not be sent); its line goes after a minute.
  */
 const inboxDone = new Map();
-/** How long a yes or a dismiss clicked here waits before it is sent, with Undo on its card. */
-const UNDO_MS = 5000;
-/**
- * The yeses and dismisses clicked here and not sent yet, by finding id: `act`, `reason`, `from` (the
- * conversation shown at the click), `pressed` (the `data-act` and `data-reason` of the button
- * clicked), the timer that sends it, `sending` once it has gone out, and `parts`, the controls of its
- * card as last drawn. Kept here and not in the DOM, so the list's redraw draws the card as waiting;
- * kept nowhere else, so a page closed or reloaded in the wait sent nothing (Resume swaps in place
- * and keeps it).
- */
-const pendingActs = new Map();
-/** The controls of each card that can be answered, as last drawn, by finding id: Undo gives the focus back to the button pressed. */
-const answerParts = new Map();
+/** The controls of each card drawn now, by finding id: what a redraw reads back and where the focus goes. */
+const cardParts = new Map();
 let newsOpen = false;
 const NEWS_SHOWN = 5;
 /** Whether Handled shows its settled cards: closed on each load, kept across redraws. */
@@ -3006,42 +2999,57 @@ let handledOpen = false;
 const openBodies = new Set();
 const CLAMP_CHARS = 180;
 /**
- * The reason boxes opened on cards, by finding id: whether open, whether In my own words… showed the
- * field, what is typed, the selection and whether it had focus. Kept here and not in the DOM, so the
- * list's redraw (every 15 s, and after any action) loses none of it, and closing a box keeps its text
- * for when it is opened again. A successful dismiss forgets it; so does the finding leaving the
- * answer.
+ * The forms opened on cards, by finding id: open or not, the option chosen, what is typed and its
+ * selection. Kept here and not in the DOM, so the list's redraw loses none of it, and closing a form
+ * keeps them for when it is opened again. A successful answer forgets it; so does the finding leaving
+ * the answer.
  */
 const openForms = new Map();
-/** The field each form is drawn in now, read back before the next redraw. */
-const formFields = new Map();
+/** The most a reason may hold: the server's cap (INBOX_TEXT_MAX_CHARS, src/protocol.ts). */
+const REASON_MAX = 500;
+/** The one reason a form sends: the option, the comment, both as "<option>: <comment>", or none. */
+const reasonOf = (choice, comment) => (choice && comment ? choice + ": " + comment : choice || comment);
+/** The findings whose answer is being posted now: their cards stay drawn with every control off until the server answers. */
+const sending = new Set();
 const formOf = (id) => {
-  if (!openForms.has(id)) openForms.set(id, { open: false, own: false, text: "", selStart: null, selEnd: null, focused: false });
+  if (!openForms.has(id)) openForms.set(id, { open: false, choice: undefined, text: "", selStart: null, selEnd: null });
   return openForms.get(id);
 };
+/** Reads each form's text and selection off the screen before a redraw; returns the card control that has the focus. */
 function keepForms() {
   const active = document.activeElement;
-  for (const [id, field] of formFields) {
+  let focus;
+  for (const [id, parts] of cardParts) {
     const f = openForms.get(id);
-    if (!f) continue;
-    f.text = str(field.value);
-    f.selStart = field.selectionStart;
-    f.selEnd = field.selectionEnd;
-    f.focused = active === field;
+    if (f && parts.field) {
+      f.text = str(parts.field.value);
+      f.selStart = parts.field.selectionStart;
+      f.selEnd = parts.field.selectionEnd;
+    }
+    if (parts.buttons.includes(active)) focus = { id, act: active.dataset.act, reason: active.dataset.reason };
+    else if (active === parts.stat) focus = { id, act: "line" };
   }
-  formFields.clear();
+  return focus;
 }
-/** After a redraw, on the screen: the focus and the selection go back where they were. */
-function restoreForms() {
-  for (const [id, field] of formFields) {
-    const f = openForms.get(id);
-    if (!f || !f.open || !f.focused) continue;
-    field.focus();
-    if (typeof f.selStart === "number" && typeof f.selEnd === "number") {
-      if (typeof field.setSelectionRange === "function") field.setSelectionRange(f.selStart, f.selEnd);
+/** After a redraw, restores the focused card control and a comment's selection. */
+function restoreForms(focus) {
+  if (!focus) return;
+  const parts = cardParts.get(focus.id);
+  if (!parts) return;
+  if (focus.act === "line") {
+    parts.stat.tabIndex = -1;
+    return void parts.stat.focus();
+  }
+  const control = parts.buttons.find((b) => b.dataset.act === focus.act && (focus.act !== "reason" || b.dataset.reason === focus.reason));
+  if (!control) return;
+  control.focus();
+  if (focus.act === "comment") {
+    const f = openForms.get(focus.id);
+    if (typeof f?.selStart === "number" && typeof f?.selEnd === "number") {
+      if (typeof parts.field.setSelectionRange === "function") parts.field.setSelectionRange(f.selStart, f.selEnd);
       else {
-        field.selectionStart = f.selStart;
-        field.selectionEnd = f.selEnd;
+        parts.field.selectionStart = f.selStart;
+        parts.field.selectionEnd = f.selEnd;
       }
     }
   }
@@ -3139,83 +3147,66 @@ function inboxCardEl(c, done, reopened) {
     if (dl.children.length) card.append(dl);
   } else if (c.body) card.append(bodyEl(c));
   const answerable = (!done || reopened) && c.status === "new";
-  const whoSays = answerable && !pendingActs.has(c.id) && !!(c.loop && c.loop.name) && !q;
+  const whoSays = answerable && !!(c.loop && c.loop.name) && !q;
   if (manyOrigins() && !whoSays) card.append(textEl("div", "im", originLabel(c)));
-  const held = answerable ? pendingActs.get(c.id) : undefined;
-  // The yes button's label and the line it is held under are chosen together, so they say the same thing.
+  // The yes button's label and the line under it are chosen together, so they say the same thing.
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
-  const yesHeld = decision ? "Your yes goes in a moment." : "Looking into it in a moment.";
-  const stat = textEl("div", "cstat", held ? (held.act === "claim" ? yesHeld : "Dismissed in a moment.") : done || c.line || "");
+  const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { stat, buttons: [], why: undefined, field: undefined };
-  if (held) {
-    // Clicked here and not sent yet: Undo is the one thing to do, until it goes out.
-    const acts = document.createElement("div");
-    acts.className = "acts";
-    const undo = inboxButton("Undo", "undo");
-    if (held.sending) undo.disabled = true;
-    // Enter held down on Yes repeats on Undo, which has the focus: a repeat is not a second press.
-    undo.addEventListener("keydown", (e) => { if (e && e.repeat) e.preventDefault(); });
-    acts.append(undo);
-    card.append(acts);
-    parts.buttons = [undo];
-    held.parts = parts;
-    // Undo is drawn where the yes was: the second click of a double-click on Yes is not an Undo.
-    card.addEventListener("click", (e) => { if (!(e && e.detail > 1)) onCardClick(c, e && e.target, parts); });
-  } else if (answerable) {
+  const parts = { stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
+  if (answerable) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
     const acts = document.createElement("div");
     acts.className = "acts";
-    acts.append(inboxButton(yes, "claim", decision));
-    acts.append(inboxButton(decision ? "No…" : "Dismiss…", "no"));
+    const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
+    const kept = openForms.get(c.id);
+    no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
+    acts.append(inboxButton(yes, "claim", decision), no);
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
     card.append(acts);
     // Only a loop that is still there: a yes on a removed loop's card runs nothing.
     if (whoSays) card.append(textEl("p", "whoacts", whoActs(c, decision)));
-    const why = document.createElement("div");
-    why.className = "why";
-    why.hidden = true;
     // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
     // question about a call keeps the finding's chips.
     const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
-    for (const chip of Array.isArray(offered) ? offered : []) {
-      const b = inboxButton(plain(str(chip)), "reason");
-      b.dataset.reason = str(chip);
-      why.append(b);
-    }
-    // The chips and three buttons first; the field and Send wait behind In my own words…, so the
-    // box does not open on ten controls at once.
+    const reasons = (Array.isArray(offered) ? offered : []).map((r) => str(r));
+    const why = document.createElement("fieldset");
+    why.className = "why";
+    why.hidden = !(kept && kept.open);
+    why.append(textEl("legend", "", decision ? "Why not? (optional)" : "Why dismiss it? (optional)"));
+    const opts = document.createElement("div");
+    opts.className = "opts";
+    const options = reasons.map((r) => {
+      const b = inboxButton(plain(r), "reason");
+      b.dataset.reason = r;
+      b.setAttribute("aria-pressed", String(!!kept && kept.choice === r));
+      return b;
+    });
+    opts.append(...options);
     const field = document.createElement("input");
-    field.maxLength = 500;
-    field.placeholder = "Or say why (the loop's next run reads it)";
-    field.setAttribute("aria-label", "Why, in your words");
-    const typed = document.createElement("div");
-    typed.className = "typed";
-    typed.hidden = true;
-    const send = inboxButton("Send", "typed");
-    typed.append(field, send);
-    const own = inboxButton("In my own words\u2026", "own");
+    field.type = "text";
+    field.dataset.act = "comment";
+    // Room for the longest option, ": " and the comment inside the server's cap.
+    field.maxLength = REASON_MAX - Math.max(0, ...reasons.map((r) => r.length + 2));
+    if (kept) field.value = kept.text;
+    field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
+    trackComposition(field);
+    const cmt = document.createElement("label");
+    cmt.className = "cmt";
+    cmt.append(textEl("span", "", "Comment"), field);
+    const submit = inboxButton("Submit", "submit", true);
     const choices = document.createElement("div");
     choices.className = "choices";
-    choices.append(own, inboxButton("No reason", "bare"), inboxButton("Cancel", "cancel"));
-    const chips = [...why.children];
-    why.append(typed, choices);
+    choices.append(submit, inboxButton("Cancel", "cancel"));
+    why.append(opts, cmt, choices);
+    why.addEventListener("keydown", (e) => onFormKey(c, e, parts));
     card.append(why);
-    const kept = openForms.get(c.id);
-    if (kept) {
-      why.hidden = !kept.open;
-      typed.hidden = !kept.own;
-      own.hidden = kept.own;
-      field.value = kept.text;
-    }
-    formFields.set(c.id, field);
-    field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
     parts.why = why;
     parts.field = field;
-    parts.typed = typed;
+    parts.options = options;
+    parts.submit = submit;
     // Every control of the card, the field too: nothing is sent twice while a post is out.
-    parts.buttons = [...acts.children, ...chips, field, send, ...choices.children];
-    answerParts.set(c.id, parts);
+    parts.buttons = [...acts.children, ...options, field, ...choices.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
     // A yes that waits to run can be taken back, while the card says the server's line and not what
@@ -3227,7 +3218,9 @@ function inboxCardEl(c, done, reopened) {
     parts.buttons = [...acts.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   }
+  if (sending.has(c.id)) for (const b of parts.buttons) b.disabled = true;
   card.append(stat);
+  cardParts.set(c.id, parts);
   return card;
 }
 
@@ -3270,64 +3263,48 @@ function bodyEl(c) {
   return p;
 }
 
-/** A click anywhere on a card: which button, read off its data-act; the finding is the card's, never a position. */
+/** A press on a card, read off the button's data-act; the finding is the card's, never a position. */
 function onCardClick(c, b, parts) {
   if (!b || !b.dataset || b.disabled) return;
   const act = b.dataset.act;
   if (act === "run") return void showRun(c.id).catch(() => {});
-  if (act === "no") {
-    parts.why.hidden = !parts.why.hidden;
-    formOf(c.id).open = !parts.why.hidden;
+  if (act === "no") return parts.why.hidden ? openForm(c, parts) : closeForm(c, parts, false);
+  if (act === "cancel") return closeForm(c, parts, true);
+  if (act === "reason") {
+    const f = formOf(c.id);
+    f.choice = f.choice === b.dataset.reason ? undefined : b.dataset.reason;
+    for (const o of parts.options) o.setAttribute("aria-pressed", String(o.dataset.reason === f.choice));
     return;
   }
-  if (act === "cancel") {
-    parts.why.hidden = true;
-    formOf(c.id).open = false;
-    return;
-  }
-  if (act === "own") {
-    formOf(c.id).own = true;
-    parts.typed.hidden = false;
-    b.hidden = true;
-    parts.field.focus();
-    return;
-  }
-  if (act === "claim") return holdAct(c, b, "claim");
-  if (act === "withdraw") return void inboxAct(c, parts, "withdraw").catch(() => {});
-  if (act === "reason") return holdAct(c, b, "dismiss", b.dataset.reason);
-  if (act === "bare") return holdAct(c, b, "dismiss");
-  if (act === "typed") {
-    const text = str(parts.field.value).trim();
-    if (text) return holdAct(c, b, "dismiss", text);
-  }
-  if (act === "undo") return undoAct(c.id);
+  if (act === "submit") return submitForm(c, parts);
+  if (act === "claim" || act === "withdraw") return void inboxAct(c, parts, act).catch(() => {});
 }
-
-/** A yes or a dismiss waits UNDO_MS on its card, then is sent as it was clicked (inboxAct). `b` is the button pressed. */
-function holdAct(c, b, act, reason) {
-  const focused = document.activeElement === b;
-  const held = { act, reason, from: SESSION, pressed: { act: b.dataset.act, reason: b.dataset.reason }, sending: false, parts: undefined, timer: undefined };
-  held.timer = setTimeout(() => {
-    held.sending = true;
-    inboxAct(c, held.parts || { buttons: [] }, act, reason, held.from).catch(() => {});
-  }, UNDO_MS);
-  pendingActs.set(c.id, held);
-  drawInbox();
-  // The button pressed is gone with the redraw: a focus that was on it goes to Undo, which has five seconds.
-  if (focused && held.parts) held.parts.buttons[0].focus();
+const noButton = (parts) => parts.buttons.find((x) => x.dataset.act === "no");
+function openForm(c, parts) {
+  parts.why.hidden = false;
+  formOf(c.id).open = true;
+  const no = noButton(parts);
+  if (no) no.setAttribute("aria-expanded", "true");
+  (parts.options[0] || parts.field).focus();
 }
-
-/** Undo: nothing was sent, and the card is drawn as it was, its reason box with what was typed; a focus on Undo goes back to the button pressed. */
-function undoAct(id) {
-  const held = pendingActs.get(id);
-  if (!held || held.sending) return;
-  const focused = !!held.parts && document.activeElement === held.parts.buttons[0];
-  clearTimeout(held.timer);
-  pendingActs.delete(id);
-  drawInbox();
-  const parts = answerParts.get(id);
-  const back = focused && parts && parts.buttons.find((b) => b.dataset.act === held.pressed.act && b.dataset.reason === held.pressed.reason);
-  if (back) back.focus();
+/** Closes a card's form and sends nothing; what was chosen and typed waits for the next time it opens. `back` gives the focus to Dismiss… or No…. */
+function closeForm(c, parts, back) {
+  parts.why.hidden = true;
+  formOf(c.id).open = false;
+  const no = noButton(parts);
+  if (no) no.setAttribute("aria-expanded", "false");
+  if (back && no) no.focus();
+}
+function onFormKey(c, e, parts) {
+  if (!e || midWord(e)) return;
+  if (e.key === "Escape") { e.preventDefault(); closeForm(c, parts, true); return; }
+  if (e.key === "Enter" && e.target === parts.field) {
+    e.preventDefault();
+    if (!parts.submit.disabled) submitForm(c, parts);
+  }
+}
+function submitForm(c, parts) {
+  inboxAct(c, parts, "dismiss", reasonOf(formOf(c.id).choice, str(parts.field.value).trim())).catch(() => {});
 }
 
 /** The inbox, above the conversations: what needs you, then news, then what was handled. */
@@ -3335,12 +3312,10 @@ function drawInbox() {
   const needs = $("needsSlot");
   let slot = needs;
   const a = inboxAnswer;
-  keepForms();
+  const focus = keepForms();
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
-  // So does a card's Undo, for the five seconds it waits.
-  const undoFocused = [...pendingActs.keys()].find((id) => { const h = pendingActs.get(id); return !!h.parts && document.activeElement === h.parts.buttons[0]; });
-  answerParts.clear();
+  cardParts.clear();
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   if (!a) return;
@@ -3450,9 +3425,7 @@ function drawInbox() {
     slot.append(el);
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
-  restoreForms();
-  const held = undoFocused === undefined ? undefined : pendingActs.get(undoFocused);
-  if (held && held.parts) held.parts.buttons[0].focus();
+  restoreForms(focus);
   drawInboxDot();
 }
 
@@ -3486,30 +3459,38 @@ async function showRun(id) {
   $("detail").showModal();
 }
 
-/** Posts a card's act; `from` is the conversation the page showed when it was clicked. */
-async function inboxAct(c, parts, act, reason, from = SESSION) {
+/** Posts a card's act at the press; the card then says what the server answered. */
+async function inboxAct(c, parts, act, reason) {
   const id = c.id;
+  const active = document.activeElement;
+  const had = parts.buttons.includes(active) ? { id, act: active.dataset.act, reason: active.dataset.reason } : undefined;
+  sending.add(id);
   for (const b of parts.buttons) b.disabled = true;
-  const r = act === "claim" ? await inboxPost("/inbox/claim", { id, from }) : act === "withdraw" ? await inboxPost("/inbox/cancel", { id }) : await inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
+  let r;
+  try {
+    r = act === "claim" ? await inboxPost("/inbox/claim", { id, from: SESSION }) : act === "withdraw" ? await inboxPost("/inbox/cancel", { id }) : await inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
+  } finally {
+    sending.delete(id);
+  }
   // A cancel that came too late says why in the server's words: it started, or it ended.
   const late = act === "withdraw" && r.status === 409 && r.body && typeof r.body.error === "string" ? plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + "." : undefined;
   const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
-  const held = pendingActs.delete(id);
   if (settled !== undefined) {
     inboxDone.set(id, { line: settled, at: Date.now(), card: c, claim: act === "claim" && r.status === 200, open: act === "withdraw" && r.status === 200 });
     openForms.delete(id);
     drawInbox();
-    // The cards, the list's counts (Needs you, a conversation's flag) and the panel's inbox count, on
-    // one refresh: the card moving and its counts dropping are the same event.
+    // The keyboard keeps its place: the focus goes to the card's line.
+    if (had) restoreForms({ id, act: "line" });
     refreshList().catch(() => {});
     refresh().catch(() => {});
     return;
   }
   const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
-  if (held) {
-    // Its card shows Undo: drawn again with its buttons, and the line, as a yes taken back is.
+  if (act !== "withdraw") {
+    // The card is answerable again with the line, across redraws, for a minute; its form as it was.
     inboxDone.set(id, { line: notSent, at: Date.now(), card: c, claim: false, open: true });
     drawInbox();
+    restoreForms(had);
     return;
   }
   for (const b of parts.buttons) b.disabled = false;

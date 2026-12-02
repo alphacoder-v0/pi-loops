@@ -115,16 +115,19 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .im{color:var(--dim);font-size:var(--fs-xs)}
 .icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-xs)}
 .icard .acts>.im{flex-basis:100%}
-.icard .acts,.icard .why{display:flex;flex-wrap:wrap;gap:6px}
+.icard .acts,.icard .why>.opts,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px}
+.icard .why{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .icard .why[hidden]{display:none}
-.icard .why>.typed,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
-.icard .why>.typed[hidden]{display:none}
+.icard .why>legend{padding:0;margin:0 0 2px;font-weight:600;color:var(--fg)}
+.icard .why>.cmt{display:grid;gap:4px}
+.icard .why>.cmt>span{color:var(--dim);font-size:var(--fs-xs)}
+.icard .why button[aria-pressed=true],.icard .why button[aria-pressed=true]:hover{background:var(--brand-soft);border-color:var(--brand);color:var(--fg);font-weight:600}
 .icard button{min-height:32px;padding:4px 10px;font-size:var(--fs-sm);border-radius:8px;max-width:100%}
 .icard button:disabled{opacity:.45;cursor:default}
 #send:disabled,#attach:disabled,#auto button:disabled{opacity:.45;cursor:default}
 .icard button:disabled:not(.primary):hover{background:transparent;color:var(--btn-ink)}
 .icard button.primary:disabled:hover{background:var(--brand);color:var(--brand-ink);filter:none}
-.icard input{flex:1 1 12rem;min-width:0;min-height:32px;border:1px solid var(--field-line);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--fg);font:inherit}
+.icard input{width:100%;box-sizing:border-box;min-width:0;min-height:32px;border:1px solid var(--field-line);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--fg);font:inherit}
 .icard .cstat{color:var(--fg);font-size:var(--fs-sm)}
 .icard .cstat:empty{display:none}
 /* A settled card under a closed Handled: the UA rule for [hidden] loses to .icard's display. */
@@ -555,6 +558,7 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   /* Anything under 16px makes iOS Safari zoom the whole page the moment you focus it, and it does
      not zoom back out. Touch targets get a finger's worth of height at the same time. */
   textarea,input,select{font-size:var(--fs-lg)}
+  .icard input{font-size:var(--fs-lg)}
   textarea{min-height:44px}
   /* Three buttons beside the box left it about 150 characters wide, with its own scrollbar. The
      box gets the width; the buttons get a row of their own and split it. */
@@ -608,7 +612,7 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 /* A loop row's buttons too: their own rules set a smaller height and outrank `button`, so they
    are named. */
 @media (pointer:coarse){.card button,.loopx .acts button,.loopx .runline button,.loopx .confirm>button{min-height:40px}}
-@media (pointer:coarse){button,select,.icard button{min-height:40px}}
+@media (pointer:coarse){button,select,.icard button,.icard input{min-height:40px}}
 /* A thumb needs 44px. The copy buttons get it in their margins, so a row stays as tall as it was:
    a label row is 32px up to 900px (the rule above) and one line of text wider; the strip's head is
    at least 44px and can grow when its words wrap. */

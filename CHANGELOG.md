@@ -5,6 +5,17 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- **A yes, a no or a dismiss on the page is sent when you press it.** The five-second wait and
+  **Undo** of 0.24.10 are gone. **Take back my yes** still takes back a yes that waits to run. A
+  dismissal is final.
+
+### Changed
+
+- Dismiss… and No… open a short form: the reasons, a comment box and **Submit**, both optional; an
+  option and a comment reach the loop as `<option>: <comment>`.
+
 ## [0.24.10] - 2026-12-02
 
 ### Upgrade notes

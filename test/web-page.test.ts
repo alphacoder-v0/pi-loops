@@ -240,7 +240,8 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		calls.push({ url: String(url), body: opts?.body === undefined ? undefined : JSON.parse(opts.body), headers: opts?.headers });
 		const answered = Object.keys(answers).find((p) => String(url).includes(p));
 		// An answer may carry its own status: `{ __status: 409, __body: {...} }`.
-		const given = answered !== undefined ? (answers[answered] as any) : undefined;
+		const raw = answered !== undefined ? (answers[answered] as any) : undefined;
+		const given = raw && typeof raw.then === "function" ? await raw : raw;
 		const withStatus = given && typeof given === "object" && "__status" in given;
 		return {
 			status: withStatus ? given.__status : 200,
@@ -1256,11 +1257,11 @@ test("a secondary button's label reads at 7:1 on a card and on the paper in both
 	}
 });
 
-test("the header's Undo, Compact and Resume each say what they do, and Undo is named apart from a card's Undo", () => {
+test("the header's Undo, Compact and Resume each say what they do", () => {
 	const actions = /<span id="actions">([\s\S]*?)<\/span>/.exec(PAGE)?.[1] ?? "";
 	const attr = (id: string, name: string) => new RegExp(`<button id="${id}"[^>]*\\b${name}="([^"]*)"`).exec(actions)?.[1];
 	assert.match(attr("undo", "title") ?? "", /last message.*composer/, "Undo says it takes back the last message into the composer");
-	assert.equal(attr("undo", "aria-label"), "Undo the last message", "not the same name as a card's Undo");
+	assert.equal(attr("undo", "aria-label"), "Undo the last message", "a screen reader hears what it undoes");
 	assert.match(attr("compact", "title") ?? "", /Summarize this conversation/);
 	assert.match(attr("resume", "title") ?? "", /earlier conversation/);
 	assert.match(PAGE, /<h3 id="sessTitle">Earlier conversations<\/h3>/, "the list Resume opens calls them conversations, as the rail does");
@@ -3629,24 +3630,12 @@ async function inboxPage(answers: Record<string, unknown> = {}) {
 	const click = async (card: any, label: string) => {
 		const b = button(card, label);
 		assert.ok(b, `a "${label}" button on the card`);
+		b.focus();
 		card._on.click({ target: b });
 		await settled();
 	};
-	/** A click whose post waits on its card (UNDO_MS in src/web/page.js): the five seconds go by, and it is sent. */
-	const send = async (card: any, label: string) => {
-		mock.timers.enable({ apis: ["setTimeout"] });
-		try {
-			await click(card, label);
-			mock.timers.tick(UNDO_MS);
-		} finally {
-			mock.timers.reset();
-		}
-		await settled();
-	};
-	return { dom, cards, texts, button, click, send, answers: all };
+	return { dom, cards, texts, button, click, answers: all };
 }
-/** How long a yes or a dismiss clicked on a card waits before it is sent. */
-const UNDO_MS = 5000;
 
 test("the inbox shows decisions before news, each row only with a value, and a card names where it came from once: under its buttons when its loop acts on a yes, else in its origin line when there is more than one loop", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, button } = await inboxPage();
@@ -3745,8 +3734,8 @@ test("a finding's HTML is shown as text and creates no element", { timeout: 20_0
 });
 
 test("Yes posts the finding's id and this conversation, nothing else, and says it runs in the background", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, send } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", lane: "@cron-1", line: "Running in the background, in the run that reported it." } });
-	await send(cards()[0], "Yes, do it");
+	const { dom, cards, texts, click } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", lane: "@cron-1", line: "Running in the background, in the run that reported it." } });
+	await click(cards()[0], "Yes, do it");
 	const post = dom.calls.find((c) => c.url === "/inbox/claim");
 	assert.deepEqual(post?.body, { id: DECISION_CARD.id, from: SESSION_UNDER_TEST });
 	assert.equal(post?.headers?.["x-pi-web-token"], "test-token");
@@ -3756,218 +3745,178 @@ test("Yes posts the finding's id and this conversation, nothing else, and says i
 });
 /** The reason box's field, wherever in the box it is drawn. */
 const fieldOf = (why: any): any => why.children.flatMap((c: any) => (c && typeof c === "object" ? [c, ...c.children] : [])).find((c: any) => c && c.tag === "input");
-/** A card's buttons, each its label and its act. */
-const actsOf = (card: any): string[][] => (card.children.find((k: any) => k && k.className === "acts")?.children ?? []).map((b: any) => [b._text, b.dataset.act]);
+const walk = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? walk(c) : []))];
+const actsOf = (card: any): string[][] => walk(card).filter((e: any) => e.tag === "button").map((b: any) => [b._text, b.dataset.act]);
+const whyOf = (card: any): any => card.children.find((c: any) => c && c.className === "why");
+const latest = (cards: any[], id: string) => cards.filter((c: any) => c.dataset.inb === id).at(-1);
+const lastPost = (dom: any, route: string) => dom.calls.filter((c: any) => c.url === route).map((c: any) => c.body);
 
-test("[undo] a yes waits five seconds on its card with only Undo, then posts what a yes posts; Undo inside them posts nothing and gives the buttons back", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, button, click } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", line: "Running in the background, in the run that reported it." } });
-	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	const posted = () => dom.calls.filter((c) => c.url === "/inbox/claim").map((c) => c.body);
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		button(card(), "Yes, do it").focus();
-		await click(card(), "Yes, do it");
-		assert.deepEqual(actsOf(card()), [["Undo", "undo"]], "one button, in the buttons' place");
-		assert.equal((globalThis as any).document.activeElement, button(card(), "Undo"), "with the focus that was on Yes");
-		assert.ok(texts(card()).includes("Your yes goes in a moment."));
-		mock.timers.tick(UNDO_MS - 1);
-		await settled();
-		assert.deepEqual(posted(), [], "nothing is sent in the five seconds");
-		await click(card(), "Undo");
-		mock.timers.tick(UNDO_MS);
-		await settled();
-		assert.deepEqual(posted(), [], "an Undo sends nothing, then or later");
-		assert.deepEqual(actsOf(card()), [["Yes, do it", "claim"], ["No\u2026", "no"], ["Open the run", "run"]], "the card is as it was");
-		assert.ok(!texts(card()).includes("Your yes goes in a moment."));
-		await click(card(), "Yes, do it");
-		// pi moves the page to another conversation in the wait: the yes is still the one clicked here.
-		dom.source().onmessage({ data: JSON.stringify({ type: "page_moved", sessionId: "01b0-moved", seq: 1, epoch: "e1" }) });
-		await settled();
-		mock.timers.tick(UNDO_MS);
-	} finally {
-		mock.timers.reset();
-	}
-	await settled();
-	assert.deepEqual(posted(), [{ id: DECISION_CARD.id, from: SESSION_UNDER_TEST }], "five seconds on, what a yes posts, once, from the conversation it was clicked in");
-	assert.ok(texts(card()).includes("Running in the background, in the run that reported it."));
-	dom.dispose();
-});
-
-test("[undo] the line a held card says follows the button pressed: Look into it on news is looked into in a moment, Yes, do it on a decision is a yes, across the list's redraw", { timeout: 20_000 }, async () => {
+test("[form] Dismiss… and No… open one form: the reasons, a comment box, Submit and Cancel, shown at once, with the focus on the first reason", { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD, DECISION_CARD] } });
 	const g = globalThis as any;
-	const { dom, cards, texts, click } = await inboxPage();
-	const card = (id: string) => () => cards().filter((c: any) => c.dataset.inb === id).at(-1);
-	const news = card(NEWS_CARD.id);
-	const decision = card(DECISION_CARD.id);
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		await click(news(), "Look into it");
-		assert.deepEqual(actsOf(news()), [["Undo", "undo"]]);
-		assert.ok(texts(news()).includes("Looking into it in a moment."), texts(news()).join("|"));
-		assert.ok(!texts(news()).includes("Your yes goes in a moment."), "no yes the person did not say");
-		await click(decision(), "Yes, do it");
-		assert.ok(texts(decision()).includes("Your yes goes in a moment."));
-		const first = news();
-		await g.document.getElementById("project").onchange();
-		await settled();
-		assert.notEqual(news(), first, "the list was drawn again");
-		assert.ok(texts(news()).includes("Looking into it in a moment."), "the news card still says what was pressed");
-		assert.ok(texts(decision()).includes("Your yes goes in a moment."), "and the decision too");
-		await click(news(), "Undo");
-		await click(decision(), "Undo");
-	} finally {
-		mock.timers.reset();
-	}
-	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/claim"), []);
+	const news = latest(cards(), NEWS_CARD.id);
+	const why = whyOf(news);
+	assert.equal(why.hidden, true);
+	assert.equal(button(news, "Dismiss…")._attrs["aria-expanded"], "false");
+	await clickOn(dom, news, button(news, "Dismiss…"));
+	const reasons = walk(whyOf(latest(cards(), NEWS_CARD.id))).filter((e: any) => e.dataset?.act === "reason");
+	const openNews = latest(cards(), NEWS_CARD.id);
+	const form = whyOf(openNews);
+	assert.equal(form.children[0]._text, "Why dismiss it? (optional)");
+	assert.deepEqual(reasons.map((b: any) => [b._text, b._attrs["aria-pressed"]]), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"].map((x) => [x, "false"]));
+	const field = fieldOf(form);
+	assert.equal(field.placeholder, undefined);
+	assert.ok(walk(form).some((e: any) => e.tag === "span" && e._text === "Comment"));
+	assert.deepEqual(walk(form).filter((e: any) => e.tag === "button").map((b: any) => b._text), [...INBOX.chips, "Submit", "Cancel"]);
+	assert.equal(button(openNews, "Dismiss…")._attrs["aria-expanded"], "true");
+	assert.equal(g.document.activeElement, reasons[0]);
+	const decision = latest(cards(), DECISION_CARD.id);
+	await clickOn(dom, decision, button(decision, "No…"));
+	assert.equal(whyOf(latest(cards(), DECISION_CARD.id)).children[0]._text, "Why not? (optional)");
+	assert.deepEqual(walk(whyOf(latest(cards(), DECISION_CARD.id))).filter((e: any) => e.dataset?.act === "reason").map((b: any) => b._text), INBOX.decisionChips);
+	const question = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), question: { command: "true" } };
+	const qpage = await inboxPage({ "/inbox?": { ...INBOX, cards: [question] } });
+	await qpage.click(qpage.cards()[0], "No…");
+	assert.equal(whyOf(qpage.cards()[0]).children[0]._text, "Why not? (optional)");
+	assert.deepEqual(walk(whyOf(qpage.cards()[0])).filter((e: any) => e.dataset?.act === "reason").map((b: any) => b._text), INBOX.chips);
+	dom.dispose(); qpage.dom.dispose();
+});
+
+async function clickOn(dom: any, card: any, button: any) { button.focus(); card._on.click({ target: button }); await settled(); }
+
+test("a decision's No… offers the decision's reasons, not a finding's; Wrong call is posted at Submit and says it goes to the loop's next run", { timeout: 20_000 }, async () => {
+	const { dom, cards, button, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] }, "/inbox/dismiss": { ok: true, line: "Dismissed. Your reason goes to issue-triage's next run." } });
+	let card = cards()[0]; await click(card, "No…"); card = latest(cards(), DECISION_CARD.id);
+	const wrong = walk(whyOf(card)).find((e: any) => e.dataset?.reason === "Wrong call");
+	await clickOn(dom, card, wrong);
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), []);
+	card = latest(cards(), DECISION_CARD.id); await click(card, "Submit");
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), [{ id: DECISION_CARD.id, reason: "Wrong call" }]);
+	assert.match(latest(cards(), DECISION_CARD.id).children.find((e: any) => e.className === "cstat")._text, /goes to issue-triage's next run/);
 	dom.dispose();
 });
 
-test("a held card keeps its origin line and hides who acts until the answer is sent", { timeout: 20_000 }, async () => {
-	const heldNews = { ...NEWS_CARD, loop: { id: "cron-news", name: "ci-watch", label: "ci-watch" } };
-	const { dom, cards, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [heldNews, DECISION_CARD] } });
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		await click(cards().find((c: any) => c.dataset.inb === heldNews.id), "Look into it");
-		const held = cards().filter((c: any) => c.dataset.inb === heldNews.id).at(-1);
-		assert.equal(held.children.find((k: any) => k.className === "im")?._text, "ci-watch");
-		assert.equal(held.children.find((k: any) => k.className === "whoacts"), undefined);
-	} finally {
-		mock.timers.reset();
-	}
+test("[form] Submit with nothing chosen and nothing typed dismisses with no reason, at the press",  { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed. A rule reported it and keeps no notes, so nobody is told." } });
+	const card = latest(cards(), NEWS_CARD.id);
+	await clickOn(dom, card, button(card, "Dismiss…"));
+	await clickOn(dom, latest(cards(), NEWS_CARD.id), button(latest(cards(), NEWS_CARD.id), "Submit"));
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), [{ id: NEWS_CARD.id }]);
+	const line = latest(cards(), NEWS_CARD.id).children.find((e: any) => e.className === "cstat");
+	assert.equal((globalThis as any).document.activeElement.className, "cstat");
+	assert.equal((globalThis as any).document.activeElement._text, line._text);
+	assert.match(line._text, /nobody is told/);
+	await (globalThis as any).document.getElementById("project").onchange(); await settled();
+	const drawn = latest(cards(), NEWS_CARD.id).children.find((e: any) => e.className === "cstat");
+	assert.notEqual(drawn, line, "the poll draws the card again");
+	assert.equal((globalThis as any).document.activeElement, drawn, "the line keeps the focus across the next redraw");
 	dom.dispose();
 });
 
-test("[undo] a reason chip, a typed reason and a dismiss without a reason wait the same five seconds; Undo opens the reason box again with what was typed", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
-	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
-	const why = (card: any) => card.children.find((c: any) => c && c.className === "why");
-	const field = (card: any) => fieldOf(why(card));
-	const posted = () => dom.calls.filter((c) => c.url === "/inbox/dismiss").map((c) => c.body);
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		await click(news(), "Dismiss\u2026");
-		await click(news(), "In my own words\u2026");
-		field(news()).value = "generated file";
-		field(news())._on.input();
-		await click(news(), "Send");
-		assert.ok(texts(news()).includes("Dismissed in a moment."));
-		assert.deepEqual([actsOf(news()), why(news())], [[["Undo", "undo"]], undefined], "Undo is all the card has: the reason box goes with the buttons");
-		mock.timers.tick(UNDO_MS - 1);
-		await settled();
-		assert.deepEqual(posted(), [], "a typed reason waits");
-		await click(news(), "Undo");
-		assert.equal(why(news()).hidden, false, "the box is open again");
-		assert.equal(field(news()).value, "generated file", "with what was typed");
-		await click(news(), "No reason");
-		assert.ok(texts(news()).includes("Dismissed in a moment."));
-		mock.timers.tick(UNDO_MS - 1);
-		await settled();
-		assert.deepEqual(posted(), [], "no reason waits too");
-		await click(news(), "Undo");
-		await click(news(), "Too noisy");
-		assert.ok(texts(news()).includes("Dismissed in a moment."));
-		mock.timers.tick(UNDO_MS - 1);
-		await settled();
-		assert.deepEqual(posted(), [], "a chip waits too");
-		mock.timers.tick(1);
-	} finally {
-		mock.timers.reset();
-	}
-	await settled();
-	assert.deepEqual(posted(), [{ id: NEWS_CARD.id, reason: "Too noisy" }], "then it is sent, once, with the chip");
-	assert.ok(texts(news()).includes("Dismissed."));
+test("[form] one reason at a time: pressing another moves the choice, pressing the chosen one clears it, and nothing is sent before Submit", { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	let card = latest(cards(), NEWS_CARD.id);
+	await clickOn(dom, card, button(card, "Dismiss…")); card = latest(cards(), NEWS_CARD.id);
+	const reason = (label: string) => walk(whyOf(card)).find((e: any) => e.dataset?.reason === label);
+	await clickOn(dom, card, reason("Duplicate"));
+	await clickOn(dom, card, reason("Too noisy"));
+	assert.deepEqual(walk(whyOf(card)).filter((e: any) => e.dataset?.act === "reason").filter((e: any) => e._attrs["aria-pressed"] === "true").map((e: any) => e.dataset.reason), ["Too noisy"]);
+	await clickOn(dom, card, reason("Too noisy"));
+	assert.equal(walk(whyOf(card)).filter((e: any) => e.dataset?.act === "reason").some((e: any) => e._attrs["aria-pressed"] === "true"), false);
+	await clickOn(dom, card, reason("Not a bug"));
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), []);
+	await clickOn(dom, card, button(card, "Submit"));
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), [{ id: NEWS_CARD.id, reason: "Not a bug" }]);
 	dom.dispose();
 });
 
-test("[undo] a card that waits to send is drawn waiting across the list's redraw, and its Undo is off while pi-loops does not answer", { timeout: 20_000 }, async () => {
+test("[form] a reason and a comment go as one reason, the reason, a colon and the comment; a comment alone goes as typed; the comment holds what fits beside the longest reason in 500 characters", { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	const news = latest(cards(), NEWS_CARD.id);
+	await clickOn(dom, news, button(news, "Dismiss…"));
+	let form = whyOf(latest(cards(), NEWS_CARD.id));
+	assert.equal(fieldOf(form).maxLength, 485);
+	const choice = walk(form).find((e: any) => e.dataset?.reason === "Already fixed");
+	await clickOn(dom, latest(cards(), NEWS_CARD.id), choice);
+	form = whyOf(latest(cards(), NEWS_CARD.id)); fieldOf(form).value = "  fixed in #12 "; fieldOf(form)._on.input();
+	await clickOn(dom, latest(cards(), NEWS_CARD.id), button(latest(cards(), NEWS_CARD.id), "Submit"));
+	assert.deepEqual(lastPost(dom, "/inbox/dismiss"), [{ id: NEWS_CARD.id, reason: "Already fixed: fixed in #12" }]);
+	dom.dispose();
+	const decisionPage = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] }, "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	const decision = decisionPage.cards()[0]; await decisionPage.click(decision, "No…");
+	assert.equal(fieldOf(whyOf(decisionPage.cards()[0])).maxLength, 481);
+	decisionPage.dom.dispose();
+	const alone = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	let c = latest(alone.cards(), NEWS_CARD.id); await alone.click(c, "Dismiss…"); c = latest(alone.cards(), NEWS_CARD.id);
+	fieldOf(whyOf(c)).value = "generated file"; fieldOf(whyOf(c))._on.input();
+	await alone.click(c, "Submit");
+	assert.deepEqual(lastPost(alone.dom, "/inbox/dismiss"), [{ id: NEWS_CARD.id, reason: "generated file" }]); alone.dom.dispose();
+});
+
+test("[form] Enter in the comment box submits, but not the Enter an input method is still using; Esc or Cancel closes the form, sends nothing, and gives the focus back to Dismiss… or No…", { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
 	const g = globalThis as any;
-	const { dom, cards, texts, button, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] } });
-	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	const held = g.document.getElementById("held");
-	mock.timers.enable({ apis: ["setTimeout"] });
 	try {
-		await click(card(), "Yes, do it");
-		const first = card();
-		await g.document.getElementById("project").onchange();
-		await settled();
-		assert.notEqual(card(), first, "the list was drawn again");
-		assert.ok(texts(card()).includes("Your yes goes in a moment."), "and the card still waits");
-		assert.equal(button(card(), "Undo").disabled, false);
-		dom.source().onmessage({ data: JSON.stringify({ type: "pi_exit", code: 143, signal: null, stderr: "", asked: true }) });
-		const answering = g.fetch;
-		g.fetch = async () => { throw new TypeError("Failed to fetch"); };
-		await dom.poll();
-		await until(() => held.hidden === false, "the line above the composer");
-		assert.equal(button(card(), "Undo").disabled, true, "Undo is off with every button that posts");
-		g.fetch = answering;
-		await dom.poll();
-		await until(() => held.hidden === true, "the line goes");
-		assert.equal(button(card(), "Undo").disabled, false, "and back on");
-		await click(card(), "Undo");
+		let card = latest(cards(), NEWS_CARD.id); await clickOn(dom, card, button(card, "Dismiss…")); card = latest(cards(), NEWS_CARD.id);
+		let why = whyOf(card), field = fieldOf(why), no = button(card, "Dismiss…");
+		why._on.keydown({ key: "Escape", target: field, preventDefault() {} });
+		assert.equal(why.hidden, true); assert.equal(g.document.activeElement.dataset.act, "no"); assert.equal(no._attrs["aria-expanded"], "false");
+		await clickOn(dom, card, no); card = latest(cards(), NEWS_CARD.id); await clickOn(dom, card, button(card, "Cancel"));
+		assert.equal(whyOf(latest(cards(), NEWS_CARD.id)).hidden, true);
+		card = latest(cards(), NEWS_CARD.id); await clickOn(dom, card, button(card, "Dismiss…")); card = latest(cards(), NEWS_CARD.id); why = whyOf(card); field = fieldOf(why);
+		for (const event of [{ key: "Enter", isComposing: true, target: field }, { key: "Enter", keyCode: 229, target: field }]) why._on.keydown({ ...event, preventDefault() {} });
+		field._on.compositionstart({}); why._on.keydown({ key: "Enter", target: field, preventDefault() {} });
+		field._on.compositionend({}); why._on.keydown({ key: "Enter", target: field, preventDefault() {} });
+		assert.deepEqual(lastPost(dom, "/inbox/dismiss"), []);
+		await new Promise((r) => setTimeout(r, 60));
+		why._on.keydown({ key: "Enter", target: field, preventDefault() {} }); await settled();
+		assert.deepEqual(lastPost(dom, "/inbox/dismiss"), [{ id: NEWS_CARD.id }]);
 	} finally {
-		mock.timers.reset();
+		dom.dispose();
 	}
-	assert.ok(button(card(), "Yes, do it"));
-	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/claim"), []);
+});
+
+test("[form] a Submit that fails keeps the form as it was, says Not sent on the card across a redraw, and gives the focus back to Submit", { timeout: 20_000 }, async () => {
+	const { dom, cards, button } = await inboxPage({ "/inbox/dismiss": { __status: 503, __body: { error: "pi-loops is restarting" } } });
+	let card = latest(cards(), NEWS_CARD.id); await clickOn(dom, card, button(card, "Dismiss…")); card = latest(cards(), NEWS_CARD.id);
+	await clickOn(dom, card, walk(whyOf(card)).find((e: any) => e.dataset?.reason === "Duplicate"));
+	card = latest(cards(), NEWS_CARD.id); fieldOf(whyOf(card)).value = "wait"; fieldOf(whyOf(card))._on.input();
+	await clickOn(dom, card, button(card, "Submit")); card = latest(cards(), NEWS_CARD.id);
+	assert.match(card.children.find((e: any) => e.className === "cstat")._text, /Not sent: pi-loops is restarting\. Try again\./);
+	assert.equal(whyOf(card).hidden, false); assert.equal(walk(whyOf(card)).find((e: any) => e.dataset?.reason === "Duplicate")._attrs["aria-pressed"], "true");
+	assert.equal(fieldOf(whyOf(card)).value, "wait"); assert.equal((globalThis as any).document.activeElement, button(card, "Submit"));
+	(globalThis as any).document.getElementById("project").onchange(); await settled(); card = latest(cards(), NEWS_CARD.id);
+	assert.match(card.children.find((e: any) => e.className === "cstat")._text, /Not sent: pi-loops is restarting\. Try again\./);
 	dom.dispose();
 });
 
-test("[undo] the focus stays on Undo across the list's redraw and goes back to the button pressed; Enter held down on Yes does not undo it", { timeout: 20_000 }, async () => {
+test("[no countdown] Yes, do it, Look into it and Yes, run it once post at the press, stay off while the post is out, and no card counts down or offers Undo", { timeout: 20_000 }, async () => {
+	const question = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), question: { command: "true" } };
+	const { dom, cards, button, texts } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, NEWS_CARD, question] }, "/inbox/claim": { ok: true, line: "Running in the background, in the run that reported it." } });
 	const g = globalThis as any;
-	const { dom, cards, button, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] } });
-	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		button(card(), "Yes, do it").focus();
-		await click(card(), "Yes, do it");
-		let prevented = false;
-		button(card(), "Undo")._on.keydown({ repeat: true, preventDefault: () => void (prevented = true) });
-		assert.equal(prevented, true, "a repeat of the Enter that said yes is not a press of Undo");
-		await g.document.getElementById("project").onchange();
-		await settled();
-		assert.equal(g.document.activeElement, button(card(), "Undo"), "the redraw's Undo has the focus");
-		await click(card(), "Undo");
-		assert.equal(g.document.activeElement, button(card(), "Yes, do it"), "Undo gives it back to Yes");
-		await click(card(), "No\u2026");
-		button(card(), "Not needed").focus();
-		await click(card(), "Not needed");
-		await click(card(), "Undo");
-		assert.equal(g.document.activeElement, button(card(), "Not needed"), "and to the chip pressed");
-	} finally {
-		mock.timers.reset();
+	const cases = [[DECISION_CARD.id, "Yes, do it"], [NEWS_CARD.id, "Look into it"], [question.id, "Yes, run it once"]] as const;
+	for (const [index, [id, label]] of cases.entries()) {
+		let c = latest(cards(), id);
+		const yes = button(c, label); yes.focus(); c._on.click({ target: yes });
+		assert.equal(lastPost(dom, "/inbox/claim").length, index + 1);
+		assert.ok(cards().every((x: any) => !texts(x).some((t: string) => /in a\s+moment/.test(t)) && !actsOf(x).some((a) => a[0] === "Undo" || a[1] === "undo")));
+		await settled(); c = latest(cards(), id);
+		assert.equal(g.document.activeElement.className, "cstat");
+		assert.equal(g.document.activeElement._text, c.children.find((e: any) => e.className === "cstat")._text);
+		assert.ok(cards().every((x: any) => !texts(x).some((t: string) => /in a\s+moment/.test(t)) && !actsOf(x).some((a) => a[0] === "Undo" || a[1] === "undo")));
 	}
-	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), []);
 	dom.dispose();
-});
-
-test("[undo] once the five seconds are up and the post is out, Undo is off across a redraw and takes nothing back", { timeout: 20_000 }, async () => {
-	const g = globalThis as any;
-	const { dom, cards, texts, button, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] }, "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", line: "Running in the background, in the run that reported it." } });
-	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	const answering = g.fetch;
-	let release = () => {};
-	// The claim's answer waits until the test lets it go; every other request is answered.
-	g.fetch = (url: unknown, opts?: unknown) => (String(url) === "/inbox/claim" ? new Promise((done) => void (release = () => done(answering(url, opts)))) : answering(url, opts));
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		await click(card(), "Yes, do it");
-		mock.timers.tick(UNDO_MS);
-		assert.equal(button(card(), "Undo").disabled, true, "the post is out");
-		await g.document.getElementById("project").onchange();
-		await settled();
-		assert.ok(texts(card()).includes("Your yes goes in a moment."), "drawn again while it is out");
-		assert.equal(button(card(), "Undo").disabled, true, "still off");
-		card()._on.click({ target: button(card(), "Undo") });
-		assert.equal(button(card(), "Yes, do it"), undefined, "Undo takes back nothing that was sent");
-	} finally {
-		mock.timers.reset();
-	}
-	release();
-	await settled();
-	assert.equal(dom.calls.filter((c) => c.url === "/inbox/claim").length, 1);
-	assert.ok(texts(card()).includes("Running in the background, in the run that reported it."));
-	g.fetch = answering;
-	dom.dispose();
+	let release: (v: unknown) => void = () => {};
+	const held = new Promise((r) => { release = r; });
+	const busy = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD] }, "/inbox/claim": held });
+	let c = busy.cards()[0]; const yes = busy.button(c, "Yes, do it"); yes.focus(); c._on.click({ target: yes });
+	assert.equal(lastPost(busy.dom, "/inbox/claim").length, 1);
+	g.document.getElementById("project").onchange(); await settled(); c = latest(busy.cards(), DECISION_CARD.id);
+	assert.ok(actsOf(c).every((a) => walk(c).find((e: any) => e.tag === "button" && e._text === a[0])?.disabled));
+	c._on.click({ target: busy.button(c, "Yes, do it") }); assert.equal(lastPost(busy.dom, "/inbox/claim").length, 1);
+	release({ ok: true, line: "Running in the background, in the run that reported it." }); await settled();
+	assert.match(latest(busy.cards(), DECISION_CARD.id).children.find((e: any) => e.className === "cstat")._text, /Running in the background/);
+	busy.dom.dispose();
 });
 
 test("[who] under its buttons a loop's decision says the loop does it in the background, and news that the loop looks into it, with what a run of it costs; a question, a card with no loop or a removed one, and a handled card say neither", { timeout: 20_000 }, async () => {
@@ -4056,75 +4005,18 @@ test("the Loops pane shows Goal only while a goal is set, and has no This conver
 	dom.dispose();
 });
 
-test("the reason box opens on the chips and three buttons; In my own words… shows the field and Send, across a redraw; No reason dismisses with none", { timeout: 20_000 }, async () => {
-	const { dom, cards, click, send } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
-	const g = globalThis as any;
-	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
-	const why = (card: any) => card.children.find((c: any) => c && c.className === "why");
-	const part = (card: any, cls: string) => why(card).children.find((c: any) => c && c.className === cls);
-	/** What a person sees in the open box: each control not hidden, nor inside a part that is. */
-	const shown = (card: any): string[] => why(card).children.flatMap((c: any) => (c.hidden ? [] : c.tag === "button" ? [c._text] : c.children.filter((k: any) => !k.hidden).map((k: any) => (k.tag === "input" ? "<field>" : k._text))));
-	await click(news(), "Dismiss\u2026");
-	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "In my own words\u2026", "No reason", "Cancel"], "five chips and three buttons, no field");
-	assert.deepEqual(part(news(), "choices").children.map((b: any) => b.dataset.act), ["own", "bare", "cancel"]);
-	await click(news(), "In my own words\u2026");
-	const field = fieldOf(why(news()));
-	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "<field>", "Send", "No reason", "Cancel"], "the field and Send, in place of In my own words\u2026");
-	assert.deepEqual([field.maxLength, field.placeholder, field._attrs["aria-label"]], [500, "Or say why (the loop's next run reads it)", "Why, in your words"]);
-	assert.equal(g.document.activeElement, field, "the focus goes to the field");
-	await g.document.getElementById("project").onchange();
-	await settled();
-	assert.notEqual(fieldOf(why(news())), field, "the list was drawn again");
-	assert.deepEqual(shown(news()), ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now", "<field>", "Send", "No reason", "Cancel"], "and the field is still shown");
-	await send(news(), "No reason");
-	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/dismiss").map((c) => c.body), [{ id: NEWS_CARD.id }], "a dismiss with no reason, after the five seconds");
-	dom.dispose();
-});
-
-test("a decision's No… offers the decision's reasons, not a finding's; Wrong call is posted five seconds later and says it goes to the loop's next run", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, id: DECISION_CARD.id, told: { told: "loop", loop: "issue-triage" }, line: "Dismissed. Your reason goes to issue-triage's next run." } });
-	const decision = cards()[0];
-	const why = decision.children.find((c: any) => c.className === "why");
-	assert.equal(why.hidden, true, "the reasons wait behind No\u2026");
-	await click(decision, "No\u2026");
-	assert.equal(why.hidden, false);
-	const chips = why.children.filter((c: any) => c && c.tag === "button").map((b: any) => b._text);
-	assert.deepEqual(chips, ["Wrong call", "Not now", "I'll do it myself", "Not needed"], "the four decision chips, and none of a finding's");
-	mock.timers.enable({ apis: ["setTimeout"] });
-	try {
-		await click(decision, "Wrong call");
-		assert.ok(!dom.calls.some((c) => c.url === "/inbox/dismiss"), "nothing is posted inside the five seconds");
-		mock.timers.tick(UNDO_MS);
-	} finally {
-		mock.timers.reset();
-	}
-	await settled();
-	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/dismiss")?.body, { id: DECISION_CARD.id, reason: "Wrong call" });
-	assert.ok(cards().some((c: any) => texts(c).some((t) => /goes to issue-triage's next run/.test(t))));
-	dom.dispose();
-});
-
-test("a typed reason is sent as typed, and the field holds at most 500 characters", { timeout: 20_000 }, async () => {
-	const { dom, cards, send } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
-	const news = cards()[1];
-	const field = fieldOf(news.children.find((c: any) => c.className === "why"));
-	assert.equal(field.maxLength, 500);
-	field.value = "  generated file, ignore it ";
-	await send(news, "Send");
-	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/dismiss")?.body, { id: NEWS_CARD.id, reason: "generated file, ignore it" });
-	dom.dispose();
-});
-
 test("a finding another page already handled says so; a failed post keeps the buttons", { timeout: 20_000 }, async () => {
 	const taken = await inboxPage({ "/inbox/claim": { __status: 409, __body: { error: "already claimed", status: "claimed" } } });
-	await taken.send(taken.cards()[0], "Yes, do it");
+	await taken.click(taken.cards()[0], "Yes, do it");
 	assert.ok(taken.cards().some((c: any) => taken.texts(c).includes("Already claimed.")), "not 'elsewhere': the claim that won may be this very conversation's");
 	taken.dom.dispose();
 	const down = await inboxPage({ "/inbox/claim": { __status: 503, __body: { error: "pi-loops is restarting" } } });
-	await down.send(down.cards()[0], "Yes, do it");
+	await down.click(down.cards()[0], "Yes, do it");
 	const card = down.cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
 	assert.ok(down.texts(card).includes("Not sent: pi-loops is restarting. Try again."));
 	assert.equal(down.button(card, "Yes, do it").disabled, false, "and Yes can be pressed again");
+	(globalThis as any).document.getElementById("project").onchange(); await settled();
+	assert.ok(down.texts(down.cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1)).includes("Not sent: pi-loops is restarting. Try again."));
 	down.dom.dispose();
 });
 
@@ -4144,22 +4036,28 @@ test("Open the run opens the run's lines read-only, as text", { timeout: 20_000 
 	dom.dispose();
 });
 
-test("inbox card buttons are at least 32 px tall and the card wraps rather than scroll sideways", () => {
+test("inbox card buttons, reasons and the comment box are at least 32 px tall (40 on a touch screen), and the card wraps rather than scroll sideways", () => {
 	const src = PAGE;
 	assert.match(src, /\.icard button\{min-height:32px/);
-	assert.match(src, /@media \(pointer:coarse\)\{button,select,\.icard button\{min-height:40px\}\}/, "a touch screen gets the 40 px every button there gets");
+	assert.match(src, /\.icard input\{width:100%;box-sizing:border-box;min-width:0;min-height:32px/);
+	assert.match(src, /@media \(pointer:coarse\)\{button,select,\.icard button,\.icard input\{min-height:40px\}\}/);
 	assert.match(src, /\.icard\{[^}]*overflow-wrap:anywhere/);
-	assert.match(src, /\.icard \.acts,\.icard \.why\{display:flex;flex-wrap:wrap/);
-	assert.match(src, /\.icard \.why\[hidden\]\{display:none\}/, "the reasons stay hidden until No: a display rule would otherwise beat the hidden attribute");
-	assert.match(src, /\.icard \.why>\.typed\[hidden\]\{display:none\}/, "the field waits behind In my own words\u2026 for the same reason");
+	assert.match(src, /\.icard \.acts,\.icard \.why>\.opts,\.icard \.why>\.choices\{display:flex;flex-wrap:wrap/);
+	assert.match(src, /\.icard \.why\[hidden\]\{display:none\}/);
+	assert.match(src, /\.icard \.why>\.cmt>span\{color:var\(--dim\);font-size:var\(--fs-xs\)\}/);
+	assert.doesNotMatch(src, /\.icard \.why>\.cmt\{[^}]*font-size:/);
+	assert.match(src, /\.icard \.why button\[aria-pressed=true\]/);
+	const phone = src.slice(src.indexOf("@media (max-width:900px){"), src.indexOf("@media (max-width:760px){"));
+	assert.match(phone, /\.icard input\{font-size:var\(--fs-lg\)\}/);
+	assert.doesNotMatch(src, /\.why>\.typed/);
 });
 
 test("a yes's card follows the server: the line of its answer's state, as it moves; the counts are asked for again at once", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, send, answers } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", line: "Running in the background, in the run that reported it." } });
+	const { dom, cards, texts, click, answers } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", line: "Running in the background, in the run that reported it." } });
 	const before = dom.calls.length;
 	// The server now lists it as handled, with the line of its answer's state.
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], handled: [{ ...DECISION_CARD, status: "claimed", line: "Waiting to run", cancel: true }] };
-	await send(cards()[0], "Yes, do it");
+	await click(cards()[0], "Yes, do it");
 	await settled();
 	const after = dom.calls.slice(before).map((c) => c.url);
 	assert.ok(after.some((u) => u.startsWith("/conversations?")), `the list's counts are asked for again with the cards; got ${after.join(", ")}`);
@@ -4204,44 +4102,40 @@ test("Take back my yes on a yes that waits posts the finding's id; the same card
 	assert.ok(late.texts(lateCard()).includes("It has already started: stop it instead."), late.texts(lateCard()).filter(Boolean).join(" | "));
 	late.dom.dispose();
 });
-test("an open reason box keeps its text, selection and focus across the list's redraw and a button's", { timeout: 20_000 }, async () => {
-	const { dom, cards, click, send, answers } = await inboxPage({ "/inbox/claim": { ok: true, id: NEWS_CARD.id, delivery: "page", conversation: "01a0", line: "Running in its conversation." } });
+test("an open form keeps its reason, comment and selection across redraws; focus follows the card's answer",  { timeout: 20_000 }, async () => {
+	const { dom, cards, click, button, answers } = await inboxPage({ "/inbox/claim": { ok: true, id: NEWS_CARD.id, delivery: "page", conversation: "01a0", line: "Running in its conversation." } });
 	const g = globalThis as any;
-	const decision = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	const why = (card: any) => card.children.find((c: any) => c.className === "why");
+	const decision = () => latest(cards(), DECISION_CARD.id);
+	const why = (card: any) => whyOf(card);
 	const field = (card: any) => fieldOf(why(card));
-	await click(decision(), "No\u2026");
-	await click(decision(), "In my own words\u2026");
-	const typed = field(decision());
-	typed.value = "the release is Friday";
-	typed._on?.input?.();
-	typed.focus();
-	typed.selectionStart = 4;
-	typed.selectionEnd = 11;
-	const kept = (how: string) => {
+	await click(decision(), "No…");
+	let reason = walk(why(decision())).find((e: any) => e.dataset?.reason === "Not needed");
+	await clickOn(dom, decision(), reason);
+	const original = field(decision());
+	original.value = "the release is Friday"; original._on.input?.(); original.focus(); original.selectionStart = 4; original.selectionEnd = 11;
+	const kept = (how: string, act: string, focus = true) => {
 		const card = decision();
-		assert.notEqual(field(card), typed, `${how}: the card was drawn again`);
-		assert.equal(why(card).hidden, false, `${how}: the box is still open`);
+		assert.notEqual(field(card), original, `${how}: the card was drawn again`);
+		assert.equal(why(card).hidden, false, `${how}: the form is still open`);
+		assert.equal(walk(why(card)).find((e: any) => e.dataset?.reason === "Not needed")._attrs["aria-pressed"], "true", `${how}: reason stays selected`);
 		assert.equal(field(card).value, "the release is Friday", `${how}: with what was typed`);
-		assert.deepEqual([field(card).selectionStart, field(card).selectionEnd], [4, 11], `${how}: and the selection`);
-		assert.equal(g.document.activeElement, field(card), `${how}: and the focus`);
+		if (act === "comment") assert.deepEqual([field(card).selectionStart, field(card).selectionEnd], [4, 11], `${how}: and the selection`);
+		if (focus) assert.equal(g.document.activeElement, act === "comment" ? field(card) : button(card, act), `${how}: and the focus`);
 	};
-	// The list's poll draws the cards again.
-	await g.document.getElementById("project").onchange();
-	await settled();
-	kept("the poll");
-	// So does an action on another card.
+	await g.document.getElementById("project").onchange(); await settled(); kept("the poll", "comment");
+	button(decision(), "Submit").focus();
+	await g.document.getElementById("project").onchange(); await settled(); kept("Submit", "Submit");
 	answers["/inbox?"] = { ...INBOX, cards: [DECISION_CARD], handled: [] };
-	await send(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
-	kept("a button");
-	// Closing the box loses nothing either: No\u2026 opens it again with the text.
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
+	kept("a button", "Submit", false);
+	assert.equal(g.document.activeElement.className, "cstat", "the answer's line takes the focus");
 	await click(decision(), "Cancel");
 	assert.equal(why(decision()).hidden, true);
-	await g.document.getElementById("project").onchange();
-	await settled();
-	assert.equal(why(decision()).hidden, true, "a closed box stays closed across a redraw");
-	await click(decision(), "No\u2026");
+	await g.document.getElementById("project").onchange(); await settled();
+	assert.equal(why(decision()).hidden, true, "a closed form stays closed across a redraw");
+	await click(decision(), "No…");
 	assert.equal(field(decision()).value, "the release is Friday");
+	assert.equal(walk(why(decision())).find((e: any) => e.dataset?.reason === "Not needed")._attrs["aria-pressed"], "true");
 	dom.dispose();
 });
 
@@ -5896,11 +5790,11 @@ test("Handled is closed on load: a settled card hides, a yes that can be cancell
 });
 
 test("under a closed Handled, a card acted on in this page stays for a minute, then folds away", { timeout: 20_000 }, async () => {
-	const { dom, cards, send, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
 	const g = globalThis as any;
 	const card = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
 	answers["/inbox?"] = { ...INBOX, cards: [], handled: [{ ...NEWS_CARD, status: "claimed", line: "Running" }] };
-	await send(card(), "Look into it");
+	await click(card(), "Look into it");
 	await settled();
 	assert.equal(card().hidden, false, "what you just did stays in sight");
 	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false", "with Handled closed");
@@ -5948,14 +5842,14 @@ test("under a closed Handled, a thread whose reply is still new stays in sight, 
 });
 
 test("under a closed Handled, a card acted on here and not drawn above stays for a minute, then folds away, or is gone when the server lists it nowhere", { timeout: 20_000 }, async () => {
-	const { dom, cards, send, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] }, "/inbox/claim": { ok: true, id: NEWS_CARD.id, line: "Running in the background, in the run that reported it." } });
 	const g = globalThis as any;
 	const slot = g.document.getElementById("cardsSlot");
 	const drawn = () => allOf(slot).filter((c: any) => c.tag === "article" && c.dataset?.inb === NEWS_CARD.id);
 	// Still listed as news, but past Show N more: the page draws it with what it did, under Handled.
 	const others = [1, 2, 3, 4, 5].map((n) => ({ ...NEWS_CARD, id: "inb-" + String(n).repeat(32) }));
 	answers["/inbox?"] = { ...INBOX, cards: [...others, NEWS_CARD] };
-	await send(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
 	await settled();
 	assert.equal(drawn().length, 1, "drawn once, under Handled");
 	assert.equal(drawn()[0].hidden, false, "what you just did stays in sight");
