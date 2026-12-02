@@ -88,7 +88,8 @@ conversation.
    changed rather than everything.
 6. Calm, not anxious. The person should be able to stay in flow. Something new is marked with a
    dot, not an unread count; a number that grows while the person works is pressure, not
-   information.
+   information. Nothing on the page counts down: an answer goes at the press, and the press is the
+   confirmation.
 
 ## Accessibility & Inclusion
 
