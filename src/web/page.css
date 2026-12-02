@@ -79,7 +79,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #project option{background:Canvas;color:CanvasText}
 #newConv{white-space:nowrap}
 .lscroll{overflow-y:auto;min-height:0;flex:1;padding:0 10px 16px;display:flex;flex-direction:column;gap:2px}
-#awaySlot:empty,#needsSlot:empty,#startersSlot:empty,#cardsSlot:empty,#activitySlot:empty{display:none}
+#needsSlot:empty,#startersSlot:empty,#cardsSlot:empty,#activitySlot:empty{display:none}
 /* The strip head is the Loops pane's today line; failures keep the error colour. */
 #activitySlot{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;min-width:0}
 #activitySlot .strip-head{display:flex;gap:.3em;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
@@ -113,7 +113,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .icmd{font-family:var(--font-mono);font-size:var(--fs-xs);white-space:pre-wrap;overflow-wrap:anywhere}
 .icard .dim{color:var(--dim)}
 .icard .im{color:var(--dim);font-size:var(--fs-xs)}
-.icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-xs)}
+.icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-sm)}
 .icard .acts>.im{flex-basis:100%}
 .icard .acts,.icard .why>.opts,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px}
 .icard .why{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
@@ -132,9 +132,15 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .cstat:empty{display:none}
 /* A settled card under a closed Handled: the UA rule for [hidden] loses to .icard's display. */
 .icard[hidden]{display:none}
-/* The away card: one sentence that wraps between its parts, never inside one, above the cards. */
-.away .sent{display:flex;flex-wrap:wrap;column-gap:.3em;min-width:0}
-.away .sent>span{white-space:nowrap}
+/* The new line: above the first card that came since anyone looked, in the dot's amber; Mark seen at its end. */
+.seenline{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0}
+.seenline .seenlabel{margin:0;font-size:var(--fs-xs);font-weight:600;color:var(--brand);white-space:nowrap}
+.seenline .seenrule{flex:1 1 16px;min-width:16px;border-top:1px solid var(--brand)}
+.seenline button{flex:none;min-height:24px;padding:0 9px;border-radius:999px;font-size:var(--fs-xs);color:var(--btn-ink)}
+.seenline button[aria-disabled=true]{opacity:.45;cursor:default}
+.seenline .seenstat{flex-basis:100%;color:var(--fg);font-size:var(--fs-sm)}
+.seenline .seenstat:empty{display:none}
+@media (pointer:coarse){.seenline button{min-height:40px}}
 #startersSlot{padding:6px 0;display:grid;gap:6px;min-width:0}
 .grp{margin:0;font-size:var(--fs-md);color:var(--ink);font-weight:650;padding:10px 4px 2px}
 .grp .grpt{border:0;border-radius:6px;padding:2px 4px;margin:-2px -4px;background:none;font:inherit;color:inherit;min-height:0}
@@ -415,7 +421,7 @@ details.card>summary>.loopx:empty{display:none}
 .loopx button{margin-left:0}
 .loopx .confirm{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-radius:9px;background:var(--panel);color:var(--fg);overflow-wrap:anywhere;cursor:default}
 .loopx .acts{display:flex;flex-wrap:wrap;gap:6px}
-.loopx .signal{display:block;overflow-wrap:anywhere}
+.loopx .signal{display:block;overflow-wrap:anywhere;font-size:var(--fs-sm)}
 .loopx .note{border-top:1px solid var(--line);padding-top:4px}
 details.card>summary>.looks{display:block;overflow-wrap:anywhere}
 @media (max-width:420px){.loopx .acts button,.loopx .runline button,.loopx .confirm>button{flex:1 1 100%;min-height:36px}}

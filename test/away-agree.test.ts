@@ -4,10 +4,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { fakePi, startTestPage } from "./page-harness.ts";
-import { awayIn, awayLine, awaySentence } from "../src/seen.ts";
+import { awayIn, awayLine } from "../src/seen.ts";
 
 /**
- * The terminal's session-start line and the page's away card count the same things (docs/loops.md):
+ * The terminal's session-start line and the page's New since you last looked line share a window (docs/loops.md):
  * one set of files, read by the extension's helper and by the page's `GET /inbox`, gives one summary.
  * The extension itself cannot be imported, so this holds the two entry points to each other here.
  */
@@ -50,8 +50,7 @@ test("the terminal's helper and the page's GET /inbox give the same away summary
 		const mine = awayIn(loops, project, "A");
 		assert.deepEqual([mine.runs, mine.failedRuns, mine.findings, mine.decisions, mine.fromThisConversation, mine.costUsd], [3, 1, 4, 1, 3, 0.3]);
 		assert.match(awayLine(mine) ?? "", /: 3 loop runs \(1 failed\), 4 new findings \(3 from this conversation\) — \/inbox$/);
-		assert.match(awaySentence(mine) ?? "", / · 4 findings, 3 from this conversation · 1 needs you$/, "the $0.30 is the Loops pane's to say");
-		// Mark all seen in the page: the terminal's next line has nothing to say.
+		// Mark seen in the page: the terminal's next line has nothing to say.
 		const seen = await page.post("inbox/seen", { cwd: project, at: served(await page.get(`inbox?cwd=${encodeURIComponent(project)}&session=A`)) });
 		assert.equal(seen.status, 200);
 		assert.equal(awayLine(awayIn(loops, project, "A")), undefined);

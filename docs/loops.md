@@ -491,7 +491,7 @@ project and is listed in all of them.
 A loop's finding names the conversation that created the loop and the transcript of the run that
 filed it. What happened while nobody looked is counted per project: when a conversation starts,
 one line counts the project's loop runs and new findings since `/inbox` was last listed in any
-conversation of the project, or the page's **Mark all seen** was pressed for it:
+conversation of the project, or the page's **Mark seen** was pressed for it:
 `[inbox] since you last looked (yesterday 23:10): 41 loop runs (3 failed), 3 new findings (1 from
 this conversation) — /inbox`. Every loop of the project counts, a recipe's included, whichever
 conversation created it; `from this conversation` counts the findings whose loop or rule was made
@@ -507,12 +507,10 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 23:10`, a weekday within the week, a date before that.
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
-`/inbox --all` clears it for every project. The page's away card counts the same way, from the
-same function (it says the findings, and leaves runs and spend to the Loops pane's today line), and its **Mark all seen** clears the terminal's line too: the next session start
-says nothing until something new happens. Marking moves only the cursor; the findings stay new.
+`/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the run of new cards at the end of Needs you and of News, and its **Mark seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
-while it listed counts as seen; the page sends the time of the answer its card shows, so what
-arrived after that is still counted.
+while it listed counts as seen; the page sends the time of the answer its line was drawn from, so
+what arrived after that is still counted.
 The cursors are in `seen.json`, one per project. When nobody has looked yet (a new project, or the
 first start after an upgrade from 0.22.x, which kept no cursor), the line counts the last day
 (`(in the last day)`), never the whole run log. A cursor from an older 0.24 build, kept per

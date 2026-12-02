@@ -13,6 +13,14 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- The page's away card is gone. A thin **New since you last looked** line now stands above the new
+  cards of Needs you and of News, with **Mark seen** at the end of the first one. It marks the new
+  cards themselves and never counts them. Mark seen moves the same cursor as `/inbox`, so the
+  terminal's session-start line clears too. The terminal does not change. Failing loops are now
+  listed above the decisions under Needs you.
+- A card's "… looks into it in the background. About $0.04 a run." line, a loop's
+  "2 findings in 30 days · 1 dismissed" line and the loop's one-time notes under it are 13 px, like
+  the card's other sentences.
 - The conversation header is one row on a desk. ⋯ opens a small menu under it with only what the
   header leaves out: Theme, Notifications and Add a device always, and on a narrow conversation the
   cost, Reload, Save and Share. On a phone it is a sheet from the bottom. The menu no longer ends

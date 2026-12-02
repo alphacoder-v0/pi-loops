@@ -7,7 +7,7 @@ const A = "cron-journey-away-a";
 const B = "cron-journey-away-b";
 const hex = (n) => n.toString(16).padStart(32, "0");
 
-export const id = "J6", title = "Leave and come back; the away card counts per project", expect = "head", active = true, milestone = "M5", page = "attach", tui = true, needs = ["agent-browser"];
+export const id = "J6", title = "Leave and come back; the new line marks what came, per project", expect = "head", active = true, milestone = "M5", page = "attach", tui = true, needs = ["agent-browser"];
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
@@ -16,7 +16,7 @@ export async function run(ctx) {
 	if (!mine) throw new Error("the terminal's conversation has no id");
 	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const card = () => page(`(() => { const c = document.querySelector("#awaySlot .away"); return c ? { text: c.querySelector(".sent").textContent, bad: [...c.querySelectorAll(".bad")].map((b) => ({ text: b.textContent, color: getComputedStyle(b).color })), fault: getComputedStyle(document.documentElement).getPropertyValue("--bad").trim(), buttons: [...c.querySelectorAll("button")].map((b) => b.textContent) } : null; })()`);
+	const lines = () => page(`[...document.querySelectorAll(".seenline")].map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, prevFailing: !!l.parentElement.querySelector(".bad") && [...l.parentElement.children].indexOf(l.parentElement.querySelector(".bad").closest("article")) < [...l.parentElement.children].indexOf(l), buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
 	const shot = (name) => {
 		const file = path.join(ctx.dir, name);
 		ctx.browser("screenshot", file);
@@ -39,8 +39,8 @@ export async function run(ctx) {
 	};
 
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
-	await ctx.waitFor("the page", () => page(`!!document.getElementById("awaySlot")`), 30000);
-	// "Yesterday 23:10" in the browser's own time zone: the card speaks it.
+	await ctx.waitFor("the page", () => page(`!!document.getElementById("cardsSlot")`), 30000);
+	// The cursor is yesterday in the browser's own time zone.
 	const cursor = page(`(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1, 23, 10).toISOString(); })()`);
 	const after = (m) => new Date(Date.now() - m * 60_000).toISOString();
 
@@ -70,14 +70,15 @@ export async function run(ctx) {
 	}, 120000);
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
-	// The page: per project, the recipe's finding counted, this conversation's marked; runs are the strip's.
-	const want = /^Since yesterday 23:10 · 3 findings, 2 from this conversation( · \$\d+\.\d\d)?$/;
-	const shown = await ctx.waitFor("the away card", () => {
-		const now = card();
-		return { ok: !!now && want.test(now.text), last: now, value: now };
+	// The page marks new cards in each group; only its first line carries Mark seen.
+	const shown = await ctx.waitFor("the new lines", () => {
+		const now = lines();
+		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb1)}` && l.buttons.length === 0), last: now, value: now };
 	}, 45000);
-	if (shown.buttons.join("|") !== "Mark all seen") throw new Error(`the card's buttons: ${shown.buttons.join("|")}`);
-	shot("away.png");
+	if (shown.some((l) => /\d/.test(l.text))) throw new Error(`a line shows a count: ${JSON.stringify(shown)}`);
+	const failingRow = page(`!!document.querySelector("#needsSlot .bad")`);
+	if (failingRow && !shown.some((l) => l.slot === "needsSlot" && l.prevFailing)) throw new Error("a failing row is not before the line");
+	shot("new-line.png");
 
 	// The terminal's session-start line: the same counts.
 	await restartTerminal();
@@ -91,18 +92,16 @@ export async function run(ctx) {
 	fs.writeFileSync(path.join(ctx.dir, "terminal-line.txt"), `${line}\n`);
 	ctx.addEvidence(path.join(ctx.dir, "terminal-line.txt"));
 
-	// Mark all seen: the card goes, and stays gone after a reload; seen.json has the project's new cursor.
-	// The mark is the asOf of the page's latest answer, so the page must first have asked after the real
-	// run ended: a mark from an answer older than that run leaves the run unseen, and the terminal says so.
+	// Mark seen uses the latest answer, so wait until the page asked after the real run ended.
 	await ctx.waitFor("the page's answer newer than the real run", () => {
 		const asOf = page(`typeof inboxAnswer === "object" && inboxAnswer && inboxAnswer.away ? inboxAnswer.away.asOf : null`);
 		return { ok: !!asOf && Date.parse(asOf) > Date.parse(real.finishedAt), last: asOf };
 	}, 60000);
-	ctx.browser("click", `#awaySlot .away [data-act="seen"]`);
-	await ctx.waitFor("the card gone", () => ({ ok: card() === null, last: card() }), 30000);
+	ctx.browser("click", `.seenline [data-act="seen"]`);
+	await ctx.waitFor("the lines gone", () => ({ ok: lines().length === 0, last: lines() }), 30000);
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
 	await ctx.waitFor("the page again", () => page(`!!document.getElementById("cardsSlot") && document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]").length >= 3`), 30000);
-	if (card() !== null) throw new Error(`the card is back after a reload: ${JSON.stringify(card())}`);
+	if (lines().length !== 0) throw new Error(`the lines returned after a reload: ${JSON.stringify(lines())}`);
 	const stored = JSON.parse(fs.readFileSync(path.join(loops, "seen.json"), "utf8")).projects[fs.realpathSync(project)];
 	if (!(Date.parse(stored) > Date.parse(cursor))) throw new Error(`seen.json was not moved: ${stored}`);
 
@@ -117,22 +116,23 @@ export async function run(ctx) {
 	// A finding after the mark: one finding, and no run counted again.
 	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${finding(4, { created_at: new Date().toISOString(), session_id: "conversation-b", source: "cron:pr-watch", job_id: B, text: "PR #8 has a conflict" })}\n`);
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
-	const fresh = await ctx.waitFor("the card with the one new finding", () => {
-		const now = card();
-		return { ok: !!now && /^Since (yesterday )?\d\d:\d\d · 1 finding$/.test(now.text), last: now, value: now };
+	const fresh = await ctx.waitFor("the one new line", () => {
+		const now = lines();
+		return { ok: now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
 	}, 45000);
-	if (/run/.test(fresh.text)) throw new Error(`runs counted again: ${fresh.text}`);
-	shot("away-after.png");
+	if (fresh[0].buttons.join("|") !== "Mark seen") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
+	const afterLine = page(`(() => { const l = document.querySelector(".seenline"); return l?.previousElementSibling?.dataset.inb; })()`);
+	if (afterLine !== `inb-${hex(0xb2)}`) throw new Error(`the older card is not before the line: ${afterLine}`);
+	shot("new-line-after.png");
 
-	// A phone: the card wraps above the cards, in the inbox pane, and nothing scrolls sideways.
+	// The new line stays in view on a phone, with the first new card after it.
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
-	const phone = await ctx.waitFor("the away card on a phone", () => {
-		const now = page(`(() => { const c = document.querySelector("#awaySlot .away"); const first = document.querySelector(":is(#needsSlot,#cardsSlot) [data-inb]"); return { card: !!c && !!c.offsetParent, above: !!c && !!first && c.getBoundingClientRect().bottom <= first.getBoundingClientRect().top, wide: document.documentElement.scrollWidth, width: window.innerWidth, pane: document.body.dataset.pane, visible: !!c && c.getBoundingClientRect().top >= 0 && c.getBoundingClientRect().top < window.innerHeight }; })()`);
-		return { ok: now.card && now.pane === "inbox" && now.visible, last: now, value: now };
+	const phone = await ctx.waitFor("the new line on a phone", () => {
+		const now = page(`(() => { const l = document.querySelector(".seenline"); const next = l?.nextElementSibling; return { line: !!l && !!l.offsetParent, visible: !!l && l.getBoundingClientRect().top >= 0 && l.getBoundingClientRect().top < window.innerHeight, next: !!next && next.getBoundingClientRect().top < window.innerHeight, wide: document.documentElement.scrollWidth, width: window.innerWidth, pane: document.body.dataset.pane }; })()`);
+		return { ok: now.line && now.visible && now.next && now.pane === "inbox", last: now, value: now };
 	}, 30000);
-	if (!phone.above) throw new Error("the away card is not above the cards on a phone");
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
-	shot("phone-away.png");
+	shot("phone-new-line.png");
 	ctx.term.stop();
 }

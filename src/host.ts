@@ -806,7 +806,7 @@ function hostStatus(): HostStatus {
 	const findings = host.stores.inbox.list();
 	const cwdOf = new Map(leaseList.flatMap((l) => (l.cwd ? [[l.sessionId, l.cwd] as const] : [])));
 	const now = Date.now();
-	// Each conversation's project, counted as its away card and session-start line count it.
+	// Each conversation's project, counted as the page's New since you last looked line and the session-start line count it.
 	const zero = { runs: 0, failed: 0, findings: 0, mine: 0 };
 	// Every loop of every project, with its newest run as the Recent runs list says it.
 	const lastRun = new Map(runs.map((r) => [r.jobId, r] as const));
