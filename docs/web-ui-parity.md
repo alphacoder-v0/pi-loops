@@ -811,6 +811,12 @@ weaker, and worth converting whenever one of them breaks.
       amber edge, so it is never mistaken for the row under the pointer. `test/web-page.test.ts`: *a
       paused loop and the slash row the keys are on read at 4.5:1 or more in both themes, and the
       selected row is not the hover row*.
+- [x] On a touch screen, the copy buttons that are always there (a message's label row, a stretch
+      of work, a tool call, a loop card) are set in the dim colour at full opacity, so they read at
+      4.5:1 or more, not faded with opacity. A loop row's buttons (run, Pause and the rest) are
+      40 px tall, as every other button there is, and a loop card's copy button is 44 px each way
+      without making the card taller. `test/web-page.test.ts`: *on a touch screen the copy buttons
+      are drawn in full and a loop row's buttons are thumb-sized*.
 - [x] The stored theme is applied before the first paint. Applied later, a dark page renders light
       and then blinks. `test/web-page.test.ts`: *the stored theme is applied before the first
       paint*.
