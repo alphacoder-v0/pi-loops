@@ -78,7 +78,7 @@ export async function run(ctx) {
 	ctx.browser("open", `${ctx.boot.url}c/${ctx.boot.sessionId}/?token=${ctx.boot.token}`);
 	await ctx.waitFor("the strip says five runs", () => {
 		const text = page(`document.getElementById("activitySlot").textContent`);
-		return { ok: /5 runs today/.test(text), last: text };
+		return { ok: /Today: 5 runs?/.test(text), last: text };
 	}, 30000);
 	shot("strip-closed.png");
 	ctx.browser("click", "#activitySlot .strip-head");
@@ -90,12 +90,11 @@ export async function run(ctx) {
 	shot("strip-open.png");
 	ctx.browser("click", "#activitySlot .strip-head");
 	ctx.browser("set", "viewport", "390", "844");
-	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#chat`);
+	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#loops`);
 	const phone = await ctx.waitFor("the strip on a phone", () => {
-		const now = page(`{ h: document.querySelector("#activitySlot .strip-head")?.offsetHeight ?? 0, wide: document.documentElement.scrollWidth, width: window.innerWidth }`);
-		return { ok: now.h > 0, last: now, value: now };
+		const now = page(`{ h: document.querySelector("#activitySlot .strip-head")?.offsetHeight ?? 0, wide: document.documentElement.scrollWidth, width: window.innerWidth, coarse: matchMedia("(pointer: coarse)").matches }`);
+		return { ok: now.h > 0 && now.wide === now.width, last: now, value: now };
 	}, 30000);
-	if (phone.h > 44) throw new Error(`the closed strip is ${phone.h} px tall at 390 px: more than one line`);
-	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
+	if (phone.coarse && phone.h < 44) throw new Error(`the closed strip is ${phone.h} px tall at 390 px: less than 44 px`);
 	shot("phone-strip.png");
 }

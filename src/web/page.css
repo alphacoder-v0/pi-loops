@@ -62,7 +62,7 @@ main{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min
 #rail .on,#rail button[aria-expanded=true]{background:var(--brand-soft);color:var(--brand)}
 svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 /* Something in this project's inbox is for you: a dot, never a count (PRODUCT.md principle 6). */
-.nd{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--bad);box-shadow:0 0 0 2px var(--nav);pointer-events:none}
+.nd{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 2px var(--nav);pointer-events:none}
 .nd[hidden]{display:none}
 #railList,#tabInbox{position:relative}
 #railList .nd{top:8px;right:8px}
@@ -79,12 +79,11 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #newConv{white-space:nowrap}
 .lscroll{overflow-y:auto;min-height:0;flex:1;padding:0 10px 16px;display:flex;flex-direction:column;gap:2px}
 #awaySlot:empty,#needsSlot:empty,#startersSlot:empty,#cardsSlot:empty,#activitySlot:empty{display:none}
-/* Loop activity: one line between the conversation and the composer, a list under it when opened.
-   Colour for state only: a failure is the error token, the rest is dim. Nothing scrolls sideways. */
-#activitySlot{flex:none;background:var(--panel2);font-size:var(--fs-sm);color:var(--dim);min-width:0;max-width:100%}
-#activitySlot .strip-head{display:flex;gap:6px;align-items:center;width:100%;min-height:32px;padding:4px 12px;border:0;border-radius:0;background:transparent;color:var(--dim);text-align:left;white-space:nowrap;overflow:hidden;min-width:0}
-#activitySlot .strip-head span{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:none}
-#activitySlot .strip-head span:first-child{flex:0 1 auto}
+/* The strip head is the Loops pane's today line; failures keep the error colour. */
+#activitySlot{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;min-width:0}
+#activitySlot .strip-head{display:flex;gap:6px;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
+#activitySlot .strip-head span{overflow-wrap:anywhere}
+#activitySlot .strip-head:disabled{cursor:default}
 #activitySlot .chev{margin-left:auto}
 #activitySlot .bad{color:var(--bad)}
 #activitySlot ul{list-style:none;margin:0;padding:0 12px 8px;max-height:40vh;overflow-y:auto;overflow-x:hidden;display:grid;gap:2px}
@@ -363,7 +362,6 @@ img.shot{max-width:100%;max-height:26em;height:auto;border:1px solid var(--line)
 #loops>details{padding:8px 12px}
 #addLoop{width:100%;min-height:36px}
 #auto>p.notice{margin:0 0 9px}
-#auto>p.today{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
 #loops h2,#loops>details>summary{font-size:var(--fs-md);font-weight:650;color:var(--ink);margin:0 0 9px;letter-spacing:0;text-transform:none}
 #loops>details>summary{cursor:pointer;margin:0;padding:4px 0}
 #loops>details[open]>summary{margin-bottom:6px}
@@ -601,7 +599,6 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   .tabs{display:flex;grid-column:1;grid-row:2;background:var(--nav);padding-bottom:env(safe-area-inset-bottom)}
   .tabs a{flex:1;display:grid;justify-items:center;align-content:center;gap:2px;color:var(--dim);text-decoration:none;font-size:var(--fs-xs)}
   .tabs a.on{color:var(--brand)}
-  #activitySlot ul{max-height:50vh}
 }
 /* A loop row's buttons too: their own rules set a smaller height and outrank `button`, so they
    are named. */
@@ -609,7 +606,7 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 @media (pointer:coarse){button,select,.icard button{min-height:40px}}
 /* A thumb needs 44px. The copy buttons get it in their margins, so a row stays as tall as it was:
    a label row is 32px up to 900px (the rule above) and one line of text wider; the strip's head is
-   44px exactly, its height closed. */
+   at least 44px and can grow when its words wrap. */
 @media (pointer:coarse){.role button{min-width:44px;min-height:44px;margin:-6px 0}}
 @media (pointer:coarse) and (min-width:901px){.role button{margin:-13px 0}}
 @media (pointer:coarse){details.work>summary>button{min-width:44px;min-height:44px;margin:-14px 0}}
@@ -619,4 +616,4 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 /* The work row clips only sideways there: clipped up and down, its copy button would be the 35px of
    the summary again. */
 @media (pointer:coarse){details.work{overflow-x:clip;overflow-y:visible}}
-@media (pointer:coarse){#activitySlot .strip-head{height:44px;min-height:44px}}
+@media (pointer:coarse){#activitySlot .strip-head{height:auto;min-height:44px}}

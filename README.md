@@ -66,7 +66,7 @@ back two things: the notes for tomorrow, and any finding worth your attention. T
 Markdown file and the findings go to the inbox. (The run says which is which in tags that a program
 reads rather than you — [docs/loops.md](docs/loops.md) has them.) Your conversation gets one line
 for each of the loop's first three runs, so you see that it works, and one for any run that fails;
-every other run is a line in the panel above the editor and in the page's loop activity strip. Here
+every other run is listed in the panel above the editor and in the page's Loops pane. Here
 are two runs of that loop, half an hour apart, as the panel lists them:
 
 ```text
