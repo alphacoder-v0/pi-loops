@@ -270,9 +270,6 @@ weaker, and worth converting whenever one of them breaks.
       conversation offers no undo, compact or resume: there is nothing to act on yet.
       `test/web-page.test.ts`: *an empty conversation is a blank feed, and the first message is its
       first row*.
-- [x] The conversation's whole id is the last line of the ⋯ sheet, one click to select and copy;
-      ⋯ is there at every width. `test/web-page.test.ts`: *the ⋯ sheet ends with the conversation's
-      whole id, to copy*.
 
 ## Automation, which is the reason this project exists
 
@@ -692,26 +689,23 @@ weaker, and worth converting whenever one of them breaks.
       button; shut, it takes no Tab stop and casts no shadow; on a phone (760 px and less) it is the
       Loops tab. `test/web-page.test.ts`: *between 761 and 1100 px a shut drawer takes no Tab stop and
       casts no shadow*.
-- [x] Twelve controls do not fit across a narrow conversation. Below 1000 px of conversation,
-      whatever is beside it, the ones you reach for mid-conversation (undo, find, compact and resume)
-      stay in the header on one row with ⋯, and the header stays two rows at a 1280 or 1440 px
-      window and at any window from 761 to 1100 px, so ⋯ is always on the screen; reload, save, share, add device, theme and notifications go behind ⋯. The
-      sheet lists all of them, moved — not copied — into it, in two labelled groups: **Conversation**
-      (Reload, Find, Undo, Save, Share, Compact, Resume) and **Settings** (Theme, Notifications, Add a
-      device), each label in sentence case. On a phone (760 px and less) every one is
-      behind ⋯, and the header is one row: the title, steps (its arrow alone) and ⋯; the model and
-      thinking pickers lead the sheet's Conversation group, and go back to the header when it closes. There the cost is
-      in the ⋯ sheet, and while a turn runs the stop button in send's place stands for the status
-      chip. The ⋯ sheet carries the cost at every width. The header has the
-      page's paper, so the feed scrolls out under its edge. `test/web-page.test.ts`: *the header is
-      opaque, and on a phone it is one row*.
+- [x] The header stays on one row. The title gives way with an ellipsis, then the model picker; it
+      wraps only when neither can give up more width. ⋯ holds exactly what the header leaves out, moved
+      and not copied. On a desk, **Settings** (Theme, Notifications, Add a device) is behind ⋯ at
+      every width; below 1000 px of conversation the cost and **Conversation**'s Reload, Save and
+      Share join it, and Find, Undo, Compact and Resume stay in the header. ⋯ opens a dropdown under
+      it. Esc or a click outside closes it and returns focus to ⋯. On a phone (760 px and less), ⋯
+      opens a sheet from the bottom with the pickers, the cost and every action. The title's tooltip has the whole title and the id. The
+      header has the page's paper, so the feed scrolls out under its edge.
+      `test/web-page.test.ts`: *[header] one row: the title gives way first, the header wraps only
+      when it cannot*; *[header] on a desk ⋯ holds only what the header leaves out, and gives it back
+      in order*; *[header] on a phone ⋯ is a sheet with the pickers, the cost and every action*;
+      *[header] on a desk the dropdown hangs under ⋯, right-aligned to it*; *[header] the menu is a popover: Esc and a click outside close it, and no id line or close button is left*;
+      *[header] the title's tooltip is the whole title and the id; untitled, the id alone*;
+      *the header is opaque, and on a phone it is one row*.
       A page that is still loading shows no title, no status word, no empty pickers and no stop,
       undo, compact or resume: they come with the conversation's state. `test/web-page.test.ts`: *a page still
       loading shows no title, no pickers and no turn buttons; the state brings the pickers*.
-      `test/web-page.test.ts`: *the header's secondary actions move into a sheet and back*, *below
-      1000 px of conversation, undo, find, compact and resume stay in the header and the rest go
-      behind ⋯*; *from 761 px up, a conversation narrower than 1000 px gets the two-row header,
-      however narrow it is*.
       Undo, Compact and Resume each have a title that says what they do: Undo takes back your last
       message and puts it in the composer, Compact summarizes the conversation to free context, and
       Resume goes back to an earlier conversation of this project. A screen reader hears the header's
@@ -1140,6 +1134,8 @@ weaker, and worth converting whenever one of them breaks.
 
 ### Held, with the reason
 
+- **The conversation's whole id as the last line of the ⋯ menu.** The project owner dropped it: the
+  id is in the address bar and the title's tooltip, and a raw id in the menu was noise.
 - **The five-second wait before an inbox answer is sent, its Undo, and the lines "Your yes goes in a moment.", "Looking into it in a moment." and "Dismissed in a moment."** Owner decision, 2026-12-02: no countdown on the page (PRODUCT.md principle 6). The press is the confirmation; a yes that waits is taken back with **Take back my yes**, and a dismissal is final.
 - **A reason chip that sent on its press, No reason, In my own words…, Send, and the placeholder "The loop's next run reads it".** The form asks why the way an unsubscribe page does: the reasons and the comment box are shown at once, both optional, and one **Submit** sends them. The placeholder was not true for a rule's finding, a removed loop's or a conversation's question; the card's line after Submit says who hears the reason.
 - **The activity strip between the conversation and composer.** The list no longer shares the
