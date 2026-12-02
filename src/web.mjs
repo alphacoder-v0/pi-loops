@@ -94,7 +94,7 @@ ${css}</style>
         <button id="adddev" aria-label="Add a device">Add a device</button>
       </span>
       <span class="badge" id="status"></span>
-      <button id="more" title="Conversation actions" aria-label="Conversation actions">⋯</button>
+      <button id="more" popovertarget="menu" title="Conversation actions" aria-label="Conversation actions">⋯</button>
     </span>
   </header>
   <div id="findbar" hidden><input id="findq" placeholder="search this conversation…" ><span id="findn" class="notice"></span></div>
@@ -132,10 +132,7 @@ ${css}</style>
   <a href="#loops" id="tabLoops"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg><span>Loops</span></a>
 </nav>
 <div id="scrim" hidden></div>
-<dialog id="menu" aria-label="Conversation actions" role="dialog">
-  <div id="menuBody"></div><div id="sid" class="sid"></div>
-  <menu><button id="menuClose" value="close">close</button></menu>
-</dialog>
+<div id="menu" popover role="dialog" aria-label="Conversation actions"><div id="menuBody"></div></div>
 <dialog id="pairdlg" aria-labelledby="pairTitle" role="dialog">
   <h3 id="pairTitle">Add a device</h3>
   <select id="pairPick" aria-label="Which address to point that device at" hidden></select>

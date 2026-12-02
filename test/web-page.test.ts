@@ -83,7 +83,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	};
 	const el = (tag = "div"): any => {
 		const e: any = {
-			tag, children: [], _text: "", className: "", style: {}, dataset: {}, hidden: false, options: [], value: "", _details: [],
+			tag, tagName: tag.toUpperCase(), children: [], _text: "", className: "", style: {}, dataset: {}, hidden: false, options: [], value: "", _details: [],
 			// Adding a node that already has a parent moves it, in a browser and here: without that,
 			// the actions sheet test would pass with the buttons in two places at once.
 			append: (...cs: any[]) => {
@@ -151,7 +151,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			get innerHTML() { return e._html ?? ""; },
 			querySelector: () => el(),
-			querySelectorAll: (sel: string) => (sel === "[data-state]" ? (e._stateButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
+			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
 			removeAttribute() {},
 			// What a browser does with Enter in a form, and the page's only way to send a line
@@ -168,6 +168,16 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			// A browser sets `open` on both; the page reads it back to decide whether a click landed
 			// on a dialog that is actually on the screen.
 			showModal() { e.open = true; },
+			showPopover() {
+				e._on?.beforetoggle?.({ newState: "open" });
+				e.open = true;
+				e._on?.toggle?.({ newState: "open" });
+			},
+			hidePopover() {
+				if (!e.open) return;
+				e.open = false;
+				e._on?.toggle?.({ newState: "closed" });
+			},
 			// The page scrolls a card to the top of the box once it is drawn; the stub keeps the ask.
 			scrollIntoView(o: unknown) { e._scrolledTo = o; },
 			// A browser fires "close" when an open dialog is closed by script, as it does for a click.
@@ -177,6 +187,8 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 				if (was) e._on?.close?.();
 			},
 			getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }),
+			// The stub has no stylesheet: a test says which elements its rules hide by setting `_display`.
+			getClientRects: () => (e._display === "none" ? [] : [{}]),
 			remove() {
 				const kids = e._parent?.children;
 				const at = kids?.indexOf(e) ?? -1;
@@ -190,7 +202,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	};
 	const byId = new Map<string, any>();
 	// The page looks these up by tag as a group; create them first so the group is not empty.
-	for (const id of ["ask", "detail", "pairdlg", "menu", "sessdlg", "watch"]) {
+	for (const id of ["ask", "detail", "pairdlg", "sessdlg", "watch"]) {
 		const d = el("dialog");
 		d.id = id;
 		byId.set(id, d);
@@ -210,7 +222,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		body: el("body"),
 		// The page reaches for groups of elements too — every dialog, the composer's buttons — and
 		// gets back something it iterates. An empty list is a fine answer; not being a function is not.
-		querySelectorAll: (sel: string) => (sel === "dialog" ? [byId.get("ask"), byId.get("detail"), byId.get("pairdlg"), byId.get("menu"), byId.get("sessdlg"), byId.get("watch")].filter(Boolean) : []),
+		querySelectorAll: (sel: string) => (sel === "dialog" ? [byId.get("ask"), byId.get("detail"), byId.get("pairdlg"), byId.get("sessdlg"), byId.get("watch")].filter(Boolean) : []),
 		// The side panel is reached by tag, not by id; it is a drawer on a narrow screen.
 		querySelector: (sel: string) => {
 			if (!byId.has(sel)) byId.set(sel, el(sel));
@@ -218,6 +230,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		},
 	};
 	g.window = globalThis;
+	g.innerWidth ??= 1440;
 	// A browser that blocks site data throws on the accessor itself; the page has to survive that,
 	// so the stub gives it storage that works and a matchMedia that says "wide screen".
 	const store = new Map<string, string>();
@@ -1131,13 +1144,14 @@ test("an empty conversation is a blank feed, and the first message is its first 
 	await dom.started();
 	const feed = (globalThis as any).document.getElementById("feed");
 	assert.equal(feed.children.length, 0, "nothing in the feed: the composer below is what to use");
+	assert.doesNotMatch(PAGE, /Enter send · Shift\+Enter newline/, "the composer has no hint row: its placeholder says it");
 	dom.source().onmessage({ data: JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "hi" }] } }) });
 	assert.equal(feed.children.length, 1);
 	assert.match(dom.rendered(), /hi/);
 	dom.dispose();
 });
 
-test("on a phone the ⋯ sheet carries the model and thinking pickers, and gives them back to the header", { timeout: 20_000 }, async () => {
+test("[header] on a phone ⋯ is a sheet with the pickers, the cost and every action", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
@@ -1146,11 +1160,24 @@ test("on a phone the ⋯ sheet carries the model and thinking pickers, and gives
 	await new Function(pageScript())();
 	await dom.started();
 	const byId = (id: string) => g.document.getElementById(id);
-	byId("more").onclick();
-	const first = byId("menuBody").children[1];
-	assert.equal(first.children[0]._text, "Conversation");
-	assert.ok(first.children[1] === byId("model") && first.children[2] === byId("thinking"), "the pickers lead the conversation's group");
-	byId("menuClose").onclick();
+	// On a phone the stylesheet hides the pickers, the cost and every action from the header.
+	for (const id of ["model", "thinking", "cost", "reload", "find", "undo", "save", "share", "compact", "resume", "theme", "notifyMe", "adddev"]) byId(id)._display = "none";
+	byId("menu").showPopover();
+	assert.equal(byId("menuBody").children[0], byId("cost"));
+	const [conversation, settings] = byId("menuBody").children.slice(1);
+	assert.equal(byId("menuBody").children.length, 3);
+	assert.equal(conversation.children[0]._text, "Conversation");
+	assert.ok(conversation.children[1] === byId("model") && conversation.children[2] === byId("thinking"), "the pickers lead the conversation's group");
+	const conversationItems = ["reload", "find", "undo", "save", "share", "compact", "resume"].map(byId);
+	assert.equal(conversation.children.length, conversationItems.length + 3);
+	assert.ok(conversation.children.slice(3).every((node: any, i: number) => node === conversationItems[i]));
+	assert.equal(settings.children[0]._text, "Settings");
+	const settingsItems = ["theme", "notifyMe", "adddev"].map(byId);
+	assert.equal(settings.children.length, settingsItems.length + 1);
+	assert.ok(settings.children.slice(1).every((node: any, i: number) => node === settingsItems[i]));
+	assert.equal(byId("menu").style.top, "");
+	assert.equal(byId("menu").style.right, "");
+	byId("menu").hidePopover();
 	const grow = g.document.querySelector("header .grow");
 	const header = grow.parentElement.children;
 	assert.ok(header.indexOf(byId("model")) >= 0 && header.indexOf(byId("model")) + 1 === header.indexOf(byId("thinking")), "back in the header, in order");
@@ -1174,27 +1201,38 @@ test("a page still loading shows no title, no pickers and no turn buttons; the s
 	dom.dispose();
 });
 
-test("the header's secondary actions move into a sheet and back, once each", { timeout: 20_000 }, async () => {
-	// Moved rather than duplicated: two copies would mean two of every id and one of them going
-	// stale the next time somebody edits the other.
+test("[header] on a desk ⋯ holds only what the header leaves out, and gives it back in order", { timeout: 20_000 }, async () => {
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
 	const doc = (globalThis as any).document;
-
 	const byId = (id: string) => doc.getElementById(id);
-	doc.getElementById("more").onclick();
-	// The cost goes with them: on a phone the header has no room for it.
-	const [cost, ...groups] = doc.getElementById("menuBody").children;
+	byId("actions").append(...["reload", "find", "undo", "save", "share", "compact", "resume", "theme", "notifyMe", "adddev"].map(byId));
+	// Wider than 1000 px of conversation, the stylesheet hides only the browser's settings: ⋯ holds them and nothing else.
+	for (const id of ["theme", "notifyMe", "adddev"]) byId(id)._display = "none";
+	byId("menu").showPopover();
+	assert.deepEqual(byId("menuBody").children.map((g: any) => g.children[0]._text), ["Settings"], "wide: only the settings, and no cost");
+	byId("menu").hidePopover();
+	// Narrower, it hides the cost and the conversation's rarer actions too; find, undo, compact and resume stay.
+	for (const id of ["cost", "reload", "save", "share"]) byId(id)._display = "none";
+	byId("menu").showPopover();
+	const [cost, conversation, settings] = byId("menuBody").children;
+	assert.equal(byId("menuBody").children.length, 3);
 	assert.equal(cost, byId("cost"));
-	const conversation = ["reload", "find", "undo", "save", "share", "compact", "resume"];
-	const settings = ["theme", "notifyMe", "adddev"];
-	assert.deepEqual(groups.map((g: any) => g.children[0]._text), ["Conversation", "Settings"], "two labelled groups");
-	assert.deepEqual(groups.map((g: any) => g.children.slice(1)), [conversation.map(byId), settings.map(byId)], "the same elements, not copies, each in its group");
-	assert.equal(byId("theme")._text, "Theme: system", "in sentence case");
-	doc.getElementById("menuClose").onclick();
-	assert.equal(doc.getElementById("menuBody").children.length, 0, "and came back out");
-	assert.deepEqual(byId("actions").children, [...conversation, ...settings].map(byId), "into the header, in the sheet's order");
+	assert.equal(conversation.children[0]._text, "Conversation");
+	const conversationItems = ["reload", "save", "share"].map(byId);
+	assert.equal(conversation.children.length, conversationItems.length + 1);
+	assert.ok(conversation.children.slice(1).every((node: any, i: number) => node === conversationItems[i]));
+	assert.equal(settings.children[0]._text, "Settings");
+	const settingsItems = ["theme", "notifyMe", "adddev"].map(byId);
+	assert.equal(settings.children.length, settingsItems.length + 1);
+	assert.ok(settings.children.slice(1).every((node: any, i: number) => node === settingsItems[i]));
+	for (const id of ["find", "undo", "compact", "resume"]) assert.equal(byId(id)._parent, byId("actions"));
+	byId("menu").hidePopover();
+	assert.equal(byId("menuBody").children.length, 0);
+	const actionIds = ["reload", "find", "undo", "save", "share", "compact", "resume", "theme", "notifyMe", "adddev"];
+	assert.equal(byId("actions").children.length, actionIds.length);
+	assert.ok(byId("actions").children.every((node: any, i: number) => node === byId(actionIds[i])));
 	dom.dispose();
 });
 
@@ -1203,7 +1241,6 @@ test("below 1000 px of conversation, undo, find, compact and resume stay in the 
 	// px, and hiding all of them there turned the actions people use mid-conversation into two clicks.
 	const { css } = pageStyle();
 	const narrow = /@container \(max-width:1000px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-	assert.match(narrow, /#more\{display:inline-block\}/, "⋯ shows below 1000 px");
 	const hidden = /\.grow>#actions>:not\(([^)]*)\)\{display:none\}/.exec(narrow)?.[1];
 	assert.ok(hidden, "below 1000 px some actions are hidden, not all of them");
 	assert.deepEqual(hidden.split(",").map((s) => s.trim()).sort(), ["#compact", "#find", "#resume", "#undo"], "these four stay inline");
@@ -1215,11 +1252,63 @@ test("below 1000 px of conversation, undo, find, compact and resume stay in the 
 	for (const id of ["undo", "find", "compact", "resume", "reload", "save", "share", "adddev", "theme"]) assert.match(actions, new RegExp(`id="${id}"`), `${id} is one of the header's actions, so the sheet lists it`);
 });
 
-test("from 761 px up, a conversation narrower than 1000 px gets the two-row header, however narrow it is", () => {
-	// A 900 px window leaves the conversation 544 px: with a 600 px lower bound, one row ran ⋯ off the screen.
+test("[header] one row: the title gives way first, the header wraps only when it cannot", () => {
 	const { css } = pageStyle();
-	assert.match(css, /@media \(min-width:761px\)\{@container \(max-width:1000px\)\{\s*header\{display:grid/);
-	assert.doesNotMatch(css, /@container \(min-width:600px\)/, "no width between 761 px and a 600 px conversation is left out");
+	assert.doesNotMatch(css, /header\{display:grid/);
+	assert.match(css, /header>b\{[^}]*flex:1 1 4.5em[^}]*text-overflow:ellipsis/);
+	assert.match(css, /header>#model\{[^}]*flex:1 1 6rem/, "the picker gives way in the header, and only there");
+	assert.doesNotMatch(css, /#more\{display:none\}/, "⋯ is there at every width: the settings are always behind it");
+	assert.match(css, /\.grow>#actions>:is\(#theme,#notifyMe,#adddev\)\{display:none\}/, "on a desk the browser's settings are behind ⋯");
+	const narrow = /@container \(max-width:1000px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	assert.match(narrow, /\.grow>#cost\{display:none\}/);
+	assert.match(narrow, /#expand \.lbl\{display:none\}/);
+	assert.match(narrow, /main:has\(#stop:not\(\[hidden\]\)\) #status\{display:none\}/);
+	const tablet = /@media \(max-width:900px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	assert.doesNotMatch(tablet, /flex-wrap:nowrap/);
+});
+
+test("[header] on a desk the dropdown hangs under ⋯, right-aligned to it", { timeout: 20_000 }, async () => {
+	const dom = stubDom(STATE, { messages: [] });
+	const g = globalThis as any;
+	g.innerWidth = 1440;
+	await new Function(pageScript())();
+	await dom.started();
+	const menu = g.document.getElementById("menu");
+	g.document.getElementById("more").getBoundingClientRect = () => ({ left: 900, right: 931, top: 10, bottom: 41, width: 31, height: 31 });
+	menu.showPopover();
+	assert.equal(menu.style.top, "45px");
+	assert.equal(menu.style.right, "509px");
+	dom.dispose();
+});
+
+test("[header] the menu is a popover: Esc and a click outside close it, and no id line or close button is left", { timeout: 20_000 }, async () => {
+	assert.match(PAGE, /<div id="menu" popover/);
+	assert.match(PAGE, /<button id="more"[^>]*popovertarget="menu"/);
+	assert.doesNotMatch(PAGE, /id="sid"|id="menuClose"/);
+	assert.doesNotMatch(pageStyle().css, /\.sid\{/);
+	const dom = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	const reload = doc.getElementById("reload");
+	reload.tagName = "BUTTON";
+	reload._display = "none";
+	doc.getElementById("menu").showPopover();
+	assert.ok(doc.activeElement === reload, "the first moved control gets focus");
+	dom.dispose();
+});
+
+test("[header] the title's tooltip is the whole title and the id; untitled, the id alone", { timeout: 20_000 }, async () => {
+	const named = stubDom({ ...STATE, sessionName: "A long conversation title" }, { messages: [] });
+	await new Function(pageScript())();
+	await named.started();
+	assert.equal((globalThis as any).document.getElementById("title").title, `A long conversation title\n${SESSION_UNDER_TEST}`);
+	named.dispose();
+	const unnamed = stubDom({ ...STATE, sessionName: undefined }, { messages: [] });
+	await new Function(pageScript())();
+	await unnamed.started();
+	assert.equal((globalThis as any).document.getElementById("title").title, SESSION_UNDER_TEST);
+	unnamed.dispose();
 });
 
 test("between 761 and 1100 px a shut drawer takes no Tab stop and casts no shadow", () => {
@@ -3519,7 +3608,7 @@ test("a terminal that answers nothing is not said to answer, and that is the one
 
 test("the status bar is the one way to the Background view, and a phone shows it under the Loops pane", () => {
 	const src = PAGE;
-	const html = src.slice(src.indexOf('<nav id="rail"'), src.indexOf('<dialog id="menu"'));
+	const html = src.slice(src.indexOf('<nav id="rail"'), src.indexOf('<div id="menu"'));
 	assert.deepEqual([...html.matchAll(/<a [^>]*href="\/background"[^>]*>/g)].map((m) => m[0]), ['<a id="sbHost" href="/background">'], "one link, the status bar's");
 	assert.doesNotMatch(src, /What pi-loops is doing in the background/);
 	const { css } = pageStyle();
@@ -3598,17 +3687,6 @@ test("an untitled conversation is named by its id's first 13 characters, in the 
 	dom.dispose();
 });
 
-test("the ⋯ sheet ends with the conversation's whole id, to copy", { timeout: 20_000 }, async () => {
-	const dom = await startPage({ ...STATE, sessionId: "01a1a1ee-5090-730c-8474-cfd9d591868b" }, { "/conversations": listAnswer(ROWS) });
-	const doc = (globalThis as any).document;
-	assert.equal(doc.getElementById("sid")._text, "01a1a1ee-5090-730c-8474-cfd9d591868b");
-	const src = PAGE;
-	assert.match(src, /<div id="menuBody"><\/div><div id="sid" class="sid"><\/div>/, "the last line of the sheet");
-	assert.match(src, /\.sid\{[^}]*user-select:all/, "one click selects all of it");
-	assert.doesNotMatch(src, /^#more\{display:none\}/m, "⋯ is there at every width, so the id is too");
-	assert.doesNotMatch(src, /Enter send · Shift\+Enter newline/, "the composer has no hint row: its placeholder says it");
-	dom.dispose();
-});
 
 /* ------------------------------------------------------------------ the inbox as cards */
 
@@ -3970,7 +4048,7 @@ test("more new findings than the cards show is a count, with no terminal command
 
 test("a control has a title only when it says what its label does not", { timeout: 20_000 }, async () => {
 	const src = PAGE;
-	const html = src.slice(src.indexOf('<nav id="rail"'), src.indexOf('<dialog id="menu"'));
+	const html = src.slice(src.indexOf('<nav id="rail"'), src.indexOf('<div id="menu"'));
 	const tag = (id: string) => new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>`).exec(html)?.[0] ?? `#${id} missing`;
 	for (const id of ["watchFor", "newConv", "model", "expand", "reload", "find", "share", "adddev", "theme", "notifyMe"]) {
 		assert.doesNotMatch(tag(id), /\btitle=/, `${id} repeats its label in a title`);
@@ -6004,7 +6082,7 @@ test("an empty conversation offers no undo, compact or resume, and stop takes se
 test("the header is opaque, and on a phone it is one row", () => {
 	const { css } = pageStyle();
 	assert.match(/(?:^|\n)header\{([^}]*)\}/.exec(css)?.[1] ?? "", /background:var\(--bg\)/, "the feed's top edge is the header's edge");
-	const phone = /@media \(max-width:900px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(phone, /header\{[^}]*flex-wrap:nowrap/, "title, pickers and buttons share one row");
 	const narrow = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(narrow, /header>#model,header>#thinking\{display:none\}/, "on a phone the title has the row: the pickers are in the sheet");

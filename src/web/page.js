@@ -1745,7 +1745,6 @@ async function refresh() {
   checkStream?.(state);
   checkAge(state);
   cwd = state.cwd || "";
-  $("sid").textContent = state.sessionId || "";
   drawModels(state.modelCatalog || [], state.model?.label);
   if (state.model) $("model").value = state.model.label;
   drawThinking(state.thinkingLevels, state.thinkingLevel);
@@ -2295,41 +2294,59 @@ const MENU_GROUPS = [
   ["Conversation", ["reload", "find", "undo", "save", "share", "compact", "resume"]],
   ["Settings", ["theme", "notifyMe", "adddev"]],
 ];
-/** On a phone the title has the header to itself: the pickers are at the top of the sheet's first group. */
+/** On a phone the title has the header to itself: the pickers are at the top of the menu's first group. */
 const PICKERS = ["model", "thinking"];
 /**
- * The same buttons, moved rather than duplicated: a second copy means two of every id, two
- * handlers, and one of them going stale the next time somebody edits the other. On a wide screen
- * they live in the header; on a narrow one they are behind ⋯, and this carries them there and back.
+ * Whether the header does not show a control now, hidden itself or inside a hidden row. The
+ * stylesheet decides, by the width of the conversation and of the window, so ⋯ holds exactly what
+ * the header leaves out and nothing else.
  */
-$("more").onclick = () => {
+const offHeader = (el) => !el.getClientRects().length;
+/**
+ * The same buttons, moved rather than duplicated: a second copy means two of every id, two
+ * handlers, and one of them going stale the next time somebody edits the other. Opening ⋯ carries
+ * what the header leaves out into the menu; closing it, by any means the browser offers, carries
+ * them back.
+ */
+$("menu").addEventListener("beforetoggle", (e) => {
+  if (e.newState !== "open") return;
   const body = $("menuBody");
-  body.append($("cost"));
+  if (offHeader($("cost"))) body.append($("cost"));
   for (const [label, ids] of MENU_GROUPS) {
+    const kept = [...(label === "Conversation" ? PICKERS : []), ...ids].map($).filter(offHeader);
+    if (!kept.some((el) => !el.hidden)) continue;
     const group = document.createElement("section");
     group.className = "mgrp";
-    group.append(textEl("h4", "", label), ...(label === "Conversation" && phone() ? PICKERS : []).map($), ...ids.map($));
+    group.append(textEl("h4", "", label), ...kept);
     body.append(group);
   }
-  $("menu").showModal();
-};
-function closeMenu() {
+  if (phone()) {
+    $("menu").style.top = "";
+    $("menu").style.right = "";
+  } else {
+    const r = $("more").getBoundingClientRect();
+    $("menu").style.top = (r.bottom + 4) + "px";
+    $("menu").style.right = (innerWidth - r.right) + "px";
+  }
+});
+$("menu").addEventListener("toggle", (e) => {
+  if (e.newState === "open") {
+    [...$("menuBody").querySelectorAll(".mgrp > *")].find((control) => (control.tagName === "BUTTON" || control.tagName === "SELECT") && !control.hidden)?.focus();
+    return;
+  }
+  if (e.newState !== "closed") return;
   const grow = document.querySelector("header .grow");
   for (const id of PICKERS) grow.parentElement.insertBefore($(id), grow);
   grow.insertBefore($("cost"), $("expand"));
-  // Back into the header in its own order, which is the sheet's order too.
+  // Back into the header in its own order, which is the menu's order too.
   for (const [, ids] of MENU_GROUPS) $("actions").append(...ids.map($));
   $("menuBody").innerHTML = "";
-  $("menu").close();
-}
-$("menuClose").onclick = closeMenu;
-$("menu").addEventListener("close", () => { if ($("menuBody").children.length) closeMenu(); });
+});
 /**
- * The sheet gets out of the way *before* the button does its job, not after. A modal dialog makes
- * the rest of the document inert, so an action that ends by focusing something — find, for one —
- * had its focus call ignored and then no keyboard came up. Capture phase, so this runs first.
+ * The menu gets out of the way *before* the button does its job, not after. Capture phase, so this
+ * runs first and an action that moves focus can do so after the menu closes.
  */
-$("menuBody").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") closeMenu(); }, true);
+$("menuBody").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") $("menu").hidePopover(); }, true);
 
 /**
  * This page against the one the server would send now. They differ when something was installed
@@ -3799,7 +3816,7 @@ function saidFirst(text) {
 function drawTitle() {
   const title = plain(str(state.sessionName || openTitle || firstSaid)).trim();
   $("title").textContent = title || (state.messageCount ? SESSION.slice(0, 13) : "New conversation");
-  $("title").title = SESSION;
+  $("title").title = title ? title + "\n" + SESSION : SESSION;
 }
 
 /**
