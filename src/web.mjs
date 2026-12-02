@@ -45,6 +45,7 @@ export function readPage() {
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script>
   // Before the first paint, which is the whole reason it is up here in a tag of its own rather
   // than with the rest of the script: applied any later, the page renders light and then blinks.
