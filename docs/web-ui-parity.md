@@ -1078,6 +1078,23 @@ weaker, and worth converting whenever one of them breaks.
       view's jobs column counts a conversation's scheduled jobs, and a loop is not one of them*;
       `test/web-page.test.ts`: *the status bar is the one way to the Background view, and a phone
       shows it under the Loops pane*.
+- [x] **The Background view lists the loops.** Before the conversations, a Loops table has one
+      row for each loop of every project, ordered by project, then name: its name (the whole id
+      under the pointer), its project by the directory's name (the whole path under the pointer),
+      its schedule in the Loops pane's words, `on`, `paused` or `proposed` (a watch that waits for
+      the person's yes), its next run (`—` when it is not on),
+      and its last run in the words of Recent runs (`ok`, `stopped`, `FAIL — <error>`; `—` when it
+      never ran). With no loop it says "No loops yet.". `/background.json` has the same rows as
+      `loops`. `test/page-server.test.ts`: *the Background view lists every project's loops before
+      the conversations: name, project, schedule, state, next run and last run*, *the Background
+      view's loop text is escaped*, *the background lists each loop of every project, and no plain
+      job, in the Background view's loops*.
+- [x] **The Background view fits a phone.** At 760px wide or less, each table row is a block and
+      each cell a line that starts with its column's name, so no column is off-screen and the view
+      does not scroll sideways. On a phone or a touch screen, the links "back to the page" and
+      "background.json" are 44px tall. `test/page-server.test.ts`: *every cell of the Background
+      view's tables carries its column's header as data-label*, *on a phone the Background view
+      stacks each table row with its column names, and its two links are 44px tall*.
 - [x] **The Background view says a hand-over that waits or failed.** When a newer pi-loops is
       installed and has not taken over yet, the line `pi-loops status` prints after its version line
       is under the view's header: it waits for what is in flight, or, after a `!`, it did not start,
