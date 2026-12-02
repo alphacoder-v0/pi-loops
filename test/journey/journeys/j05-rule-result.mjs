@@ -62,7 +62,7 @@ export async function run(ctx) {
 	}, 30000);
 	await ctx.waitFor("the strip lists the rule result", () => {
 		const text = page(`document.getElementById("activitySlot").textContent`);
-		return { ok: /rule result/.test(text), last: text };
+		return { ok: /Today: .*rule result/.test(text), last: text };
 	}, 30000);
 	ctx.browser("click", "#activitySlot .strip-head");
 	const row = await ctx.waitFor("the rule's row in the open strip", () => {
