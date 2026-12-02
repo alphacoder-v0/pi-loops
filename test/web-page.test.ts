@@ -3141,7 +3141,9 @@ test("the list shows this project's conversations under a Conversations heading,
 	assert.deepEqual(rows.map((r) => r.href), [`/c/${SESSION_UNDER_TEST}/`, "/c/held-one/", "/c/loop-one/"], "a row loads that conversation's own page");
 	assert.match(rows[0].className, /\bon\b/, "the open conversation is marked");
 	assert.doesNotMatch(rows[1].className, /\bon\b/);
-	const headings = () => ((globalThis as any).document.getElementById("convs").children as any[]).filter((c) => /^grp\b/.test(c.className)).map((c) => [c.tag, c.className, c._text]);
+	const name = (row: any) => row.children[0].children.find((c: any) => c.tag === "b");
+	assert.deepEqual(rows.map((r) => name(r)?.title), ["fix the cache", "release notes", "issue triage"], "a title the row cuts with an ellipsis is whole on hover");
+	const headings =() => ((globalThis as any).document.getElementById("convs").children as any[]).filter((c) => /^grp\b/.test(c.className)).map((c) => [c.tag, c.className, c._text]);
 	assert.deepEqual(headings(), [["h3", "grp", "Conversations"], ["h4", "grp sub", "Today"], ["h4", "grp sub", "Earlier"]], "headed as Needs you and News are, with the days under it");
 	const need = rows[2].children[1].children.find((c: any) => c.className === "need");
 	assert.deepEqual([need?._text, need?.title, need?._attrs?.["aria-label"]], ["⚑", "needs you", "needs you"], "what needs you is flagged on its row, not counted");
