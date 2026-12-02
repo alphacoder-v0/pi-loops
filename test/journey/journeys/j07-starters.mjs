@@ -26,7 +26,7 @@ export async function run(ctx) {
 	const order = offered.map((s) => s.name).join(",");
 	if (order !== "daily-digest,pr-watch,changelog-draft") throw new Error(`the starters are not in the design's order: ${order}`);
 	for (const s of offered) if (!s.text.startsWith(s.name) || s.text.includes("reads only") || !s.add || s.add.text !== "Add") throw new Error(`a starter that is not its name, one line and Add: ${JSON.stringify(s)}`);
-	if (page(`document.getElementById("awaySlot").children.length`) !== 0) throw new Error("an away card in a project where nothing ran");
+	if (page(`document.querySelectorAll(".seenline").length`) !== 0) throw new Error("a New since you last looked line in a project where nothing ran");
 	shot("starters.png");
 
 	// 2. Add changelog-draft: the wizard's one question, the install confirmation, as this page's dialog.
@@ -60,7 +60,7 @@ export async function run(ctx) {
 	// A new page conversation pi has not saved (Add is a command, not a message): the loop is the project's.
 	if (job.createdBy !== undefined) throw new Error(`the loop names a conversation that was never saved: ${JSON.stringify(job.createdBy)}`);
 	await ctx.waitFor("the loops rail lists it and the starters are gone", () => {
-		const now = page(`{ starters: document.querySelectorAll("#startersSlot [data-starter]").length, away: document.getElementById("awaySlot").children.length, rail: document.getElementById("loops").textContent.includes("changelog-draft") }`);
+		const now = page(`{ starters: document.querySelectorAll("#startersSlot [data-starter]").length, away: document.querySelectorAll(".seenline").length, rail: document.getElementById("loops").textContent.includes("changelog-draft") }`);
 		return { ok: now.starters === 0 && now.away === 0 && now.rail, last: now };
 	}, 45000);
 	shot("starter-add.png");

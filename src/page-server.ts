@@ -1978,7 +1978,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	/**
-	 * `POST /inbox/seen`: Mark all seen. Moves the project's cursor in `seen.json` to `at` (the away
+	 * `POST /inbox/seen`: Mark seen. Moves the project's cursor in `seen.json` to `at` (the away
 	 * summary's asOf), forward only, and writes nothing else: no finding changes, no turn, no row.
 	 * The terminal's next session-start line reads the same cursor.
 	 */

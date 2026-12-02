@@ -126,11 +126,11 @@ export default function piLoops(pi: ExtensionAPI) {
 	const pageChild = claimPageChild();
 	// A page child and a terminal say on the lease when a turn runs (markTurn): `turns` tells a reader to expect it.
 	const binding = new LeaseBinding(new LeaseStore(dir), instance, () => ({ kind: "terminal", pid: process.pid, procStart: ownStart, mode: leaseMode, pushServers: [], ...(pageChild ? { page: true as const } : {}), ...(pageChild || leaseMode === "tui" ? { turns: true as const } : {}) }));
-	/** What happened in this project since anyone looked, in a terminal or the page (src/seen.ts): the page's away card says the same. */
+	/** What happened in this project since anyone looked, in a terminal or the page (src/seen.ts): the page's New since you last looked line says the same. */
 	function awayHere() {
 		return awayIn(dir, session.cwd, session.sessionId);
 	}
-	/** Listing `/inbox` is the terminal's Mark all seen: for this project, or every project with `--all`. */
+	/** Listing `/inbox` is the terminal's Mark seen: for this project, or every project with `--all`. */
 	function markSeenIfShown(everywhere: boolean): void {
 		markProjectSeen(dir, everywhere ? ALL_PROJECTS : session.cwd, stamp());
 	}

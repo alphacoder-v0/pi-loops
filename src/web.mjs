@@ -63,7 +63,6 @@ ${css}</style>
     <div class="lrow"><select id="project" title="Project" aria-label="Project"></select><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
   </div>
   <div class="lscroll" id="lscroll">
-    <div id="awaySlot"></div>
     <div id="needsSlot"></div>
     <div id="cardsSlot"></div>
     <div id="convs"></div>

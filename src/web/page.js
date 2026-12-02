@@ -2796,7 +2796,7 @@ const spanOf = (cls, text) => {
 
 /**
  * Unread is this browser's own mark, "pi-loops-read:<id>": nothing on the server records that a
- * person has read a conversation; the away card's cursor is per project, not per conversation.
+ * person has read a conversation; the New since you last looked line's cursor is per project, not per conversation.
  * The first load on a device counts everything before it as read; a conversation a terminal holds
  * is never unread, because the person is at that terminal; storage that refuses leaves nothing unread.
  */
@@ -2958,8 +2958,8 @@ function drawList() {
   // whatever scroll you chose.
   if (!shownOpen && !focused && at >= 0 && convRows[at].dataset.conv === SESSION) {
     shownOpen = true;
-    // Unless the away card was put in view first: it is what you came back to read (drawAway).
-    if (convRows[at].scrollIntoView && !awayScrolled) convRows[at].scrollIntoView({ block: "nearest" });
+    // Unless a New since you last looked line was put in view first (drawInbox).
+    if (convRows[at].scrollIntoView && !newLineScrolled) convRows[at].scrollIntoView({ block: "nearest" });
   }
   const mine = rows.find((r) => r.sessionId === SESSION);
   if (mine && mine.title) openTitle = mine.title;
@@ -3087,7 +3087,6 @@ async function refreshInbox() {
   const listed = new Set([...body.cards, ...(Array.isArray(body.handled) ? body.handled : [])].map((c) => c && c.id));
   for (const [id, d] of inboxDone) if ((!listed.has(id) || d.open) && Date.now() - d.at > 60000) inboxDone.delete(id);
   drawInbox();
-  drawAway();
   drawStarters();
   // The panel's inbox count is these cards' (renderSidebar).
   if (state && state.automation) renderSidebar(state);
@@ -3330,11 +3329,13 @@ function drawInbox() {
   let slot = needs;
   const a = inboxAnswer;
   const focus = keepForms();
+  const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
   cardParts.clear();
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
+  seenLines = 0;
   if (!a) return;
   const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
@@ -3353,6 +3354,22 @@ function drawInbox() {
     const root = rootOf(c);
     if (root !== undefined && !(replies.get(root) || []).some((r) => r.id === c.id)) replies.set(root, [...(replies.get(root) || []), c]);
   }
+  const w = newWindow(a);
+  const listedIds = new Set(cards.map((c) => c.id));
+  const threadNew = (c) => !!w && (isNew(c, w) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, w)));
+  /** Where the run of new threads at the end of `list` starts; -1 when its last thread is old. */
+  const newFrom = (list) => {
+    let i = list.length;
+    while (i > 0 && threadNew(list[i - 1])) i--;
+    return i < list.length ? i : -1;
+  };
+  let firstLine, seenButton;
+  const line = () => {
+    const [el, mark] = seenLineEl(seenLines === 0);
+    if (!firstLine) [firstLine, seenButton] = [el, mark];
+    seenLines++;
+    slot.append(el);
+  };
   const decisions = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
   const news = cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined);
   const shown = new Set();
@@ -3380,7 +3397,6 @@ function drawInbox() {
   };
   const failing = (Array.isArray(a.failing) ? a.failing : []).filter((f) => f && typeof f === "object");
   if (decisions.length || failing.length) group("Needs you");
-  decisions.forEach(add);
   for (const f of failing) {
     const card = textEl("article", "icard", "");
     const head = textEl("div", "ih", "");
@@ -3388,10 +3404,16 @@ function drawInbox() {
     card.append(head);
     slot.append(card);
   }
+  const d0 = newFrom(decisions);
+  decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
   slot = $("cardsSlot");
   if (news.length) group("News");
-  (newsOpen ? news : news.slice(0, NEWS_SHOWN)).forEach(add);
+  const shownNews = newsOpen ? news : news.slice(0, NEWS_SHOWN);
+  const n0 = newFrom(news);
+  shownNews.forEach((c, i) => { if (i === n0) line(); add(c); });
+  let pendingLine = n0 >= 0 && n0 >= shownNews.length;
   if (!newsOpen && news.length > NEWS_SHOWN) {
+    if (pendingLine) { line(); pendingLine = false; }
     const more = inboxButton("Show " + (news.length - NEWS_SHOWN) + " more", "more");
     more.onclick = () => {
       newsOpen = true;
@@ -3400,7 +3422,10 @@ function drawInbox() {
     slot.append(more);
   }
   // What the server did not send, once the list is open: under a closed list's Show N more it stacked a second "more".
-  if (num(a.more) && (newsOpen || news.length <= NEWS_SHOWN)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
+  if (num(a.more) && (newsOpen || news.length <= NEWS_SHOWN)) {
+    if (pendingLine) line();
+    slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
+  }
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
   if (handled.length || doneHere.length) {
@@ -3443,15 +3468,27 @@ function drawInbox() {
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   restoreForms(focus);
+  if (!newLineChecked) {
+    newLineChecked = true;
+    const box = $("lscroll").getBoundingClientRect();
+    const r = firstLine && firstLine.getBoundingClientRect();
+    // A line drawn now keeps the open conversation's row from scrolling it away (drawList), whether
+    // or not it had to be scrolled into view.
+    newLineScrolled = !!firstLine;
+    if (r && firstLine.scrollIntoView && (r.top < box.top || r.bottom > box.bottom)) firstLine.scrollIntoView({ block: "start" });
+  }
+  if (seenFocused) {
+    if (seenButton) seenButton.focus();
+    else { $("lscroll").tabIndex = -1; $("lscroll").focus(); }
+  }
   drawInboxDot();
 }
 
 /**
- * The dot on the rail's and the tab bar's Inbox: shown while this project's inbox has something for
- * the person, a card under Needs you or the away card. A dot and not a count (PRODUCT.md principle 6).
+ * The dot on the rail's and the tab bar's Inbox: a card under Needs you or a New since you last looked line. A dot and not a count (PRODUCT.md principle 6).
  */
 function drawInboxDot() {
-  const on = $("needsSlot").children.length > 0 || $("awaySlot").children.length > 0;
+  const on = $("needsSlot").children.length > 0 || seenLines > 0;
   for (const [id, dot] of [["railList", "railDot"], ["tabInbox", "tabDot"]]) {
     $(dot).hidden = !on;
     $(id).setAttribute("aria-label", on ? "Inbox, something new" : "Inbox");
@@ -3514,7 +3551,7 @@ async function inboxAct(c, parts, act, reason) {
   parts.stat.textContent = notSent;
 }
 
-/* ---------------- the away card: what happened in this project while nobody looked (GET /inbox's away, docs/loops.md) ---------------- */
+/* ---------------- the new line: what came since anyone looked at this project (GET /inbox's away, docs/loops.md) ---------------- */
 /* clock: */
 /** The calendar's words and the day arithmetic that sinceWords and clock share. */
 const MONTH_WORDS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -3557,84 +3594,66 @@ function clock(iso) {
   return MONTH_WORDS[a.getMonth()] + " " + a.getDate() + (a.getFullYear() === b.getFullYear() ? "" : " " + a.getFullYear()) + " " + time;
 }
 /* :clock */
-/** A Mark all seen on its way, its refusal, the asOf it cleared, and the card's last fingerprint: module state, so a redraw keeps them. */
-let awayMarking = false, awayError = "", awayCleared, awayDrawn, awayScrolled = false;
-
-/** The sentence, part by part: each part stays whole on a narrow screen. Runs are shown in the Loops pane's opened list, decisions in the cards, and spend in the today line. */
-function awayParts(s) {
-  const n = (k) => num(s[k]);
-  const since = typeof s.since === "string" && Number.isFinite(Date.parse(s.since)) ? "Since " + sinceWords(Date.parse(s.since), Date.parse(s.asOf)) : "In the last day";
-  const parts = [[{ text: since }]];
-  // Said only when it is not every finding: "4 findings, 4 from this conversation" says nothing.
-  const here = n("fromThisConversation") !== n("findings") ? n("fromThisConversation") : 0;
-  if (n("findings")) parts.push([{ text: plural(n("findings"), "finding") + (here ? ", " + here + " from this conversation" : "") }]);
-  return parts;
-}
-
-/** The card above the inbox's cards. Drawn again only when what it says changes, so a focused button survives the poll. */
-function drawAway() {
-  const slot = $("awaySlot");
-  const a = inboxAnswer && inboxAnswer.away;
-  const s = a && typeof a === "object" && typeof a.asOf === "string" && typeof a.cwd === "string" ? a : undefined;
-  const show = !!s && num(s.findings) > 0 && awayCleared !== s.asOf;
-  // What the card says, not the answer: asOf is the server's now and moves on every poll, and a card
-  // drawn again for it would take the focus off its buttons.
-  const print = show ? JSON.stringify([s.cwd, awayParts(s), awayMarking, awayError]) : "";
-  if (print === awayDrawn) return;
-  awayDrawn = print;
-  slot.innerHTML = "";
-  if (!show) return void drawInboxDot();
-  const card = document.createElement("section");
-  card.className = "icard away";
-  card.setAttribute("aria-label", "While you were away");
-  const line = document.createElement("div");
-  line.className = "sent";
-  // The separator ends the part before it, so a wrapped line starts with a part, never with "·".
-  const parts = awayParts(s);
-  parts.forEach((part, i) => {
-    const span = document.createElement("span");
-    for (const p of part) span.append(textEl("span", p.cls || "", p.text));
-    if (i < parts.length - 1) span.append(textEl("span", "sep", " · "));
-    line.append(span);
-  });
-  card.append(line);
-  const acts = document.createElement("div");
-  acts.className = "acts";
-  const mark = inboxButton(awayMarking ? "Marking…" : "Mark all seen", "seen");
-  mark.disabled = awayMarking;
-  mark.onclick = () => void markAllSeen().catch(() => {});
-  acts.append(mark);
-  card.append(acts);
-  const stat = textEl("div", "cstat", awayError);
-  stat.setAttribute("role", "status");
-  card.append(stat);
-  slot.append(card);
-  // The list scrolls the open conversation's row into view, which can leave the card above the fold;
-  // the first card after a load is what you came back to read. Later ones leave the scroll alone.
-  if (!awayScrolled && card.scrollIntoView) {
-    awayScrolled = true;
-    card.scrollIntoView({ block: "nearest" });
-  }
-  drawInboxDot();
-}
-
+/** With no cursor, what the server counts (src/seen.ts FIRST_WINDOW_MS): the last day. */
+const FIRST_WINDOW_MS = 24 * 60 * 60 * 1000;
 /**
- * Mark all seen: the project's cursor moves to what the card counts, for the terminal too: the asOf
- * of the latest answer, which the card on the screen says (it is drawn again only when its words
- * change). The findings stay new.
+ * The window (from, to] a card is new in, from the answer's away summary alone; undefined without
+ * one (the whole machine, or a run log that could not be read). The cards are listed entries
+ * (GET /inbox sends `fresh`, src/page-server.ts), so a card in the window is one the server counts.
+ * A Mark seen that succeeded here moves `from` at once, before the next answer.
  */
-async function markAllSeen() {
-  const a = inboxAnswer && inboxAnswer.away;
-  const s = a && typeof a === "object" && typeof a.asOf === "string" && typeof a.cwd === "string" ? a : undefined;
-  if (awayMarking || !s) return;
-  awayMarking = true;
-  awayError = "";
-  drawAway();
-  const r = await inboxPost("/inbox/seen", { cwd: s.cwd, at: s.asOf });
-  awayMarking = false;
-  if (r.status === 200) awayCleared = s.asOf;
-  else awayError = "Not marked: " + plain(str(r.body && r.body.error)) + ". Try again.";
-  drawAway();
+function newWindow(a) {
+  const s = a && a.away;
+  if (!s || typeof s !== "object" || typeof s.asOf !== "string" || typeof s.cwd !== "string") return undefined;
+  const to = Date.parse(s.asOf);
+  if (!Number.isFinite(to)) return undefined;
+  const since = typeof s.since === "string" ? Date.parse(s.since) : NaN;
+  let from = Number.isFinite(since) ? since : to - FIRST_WINDOW_MS;
+  if (seenMarked && seenMarked.cwd === s.cwd) from = Math.max(from, Date.parse(seenMarked.at));
+  return { cwd: s.cwd, asOf: s.asOf, from, to, findings: num(s.findings) };
+}
+/** A card filed in the window: the server's own test (src/seen.ts awayFor). */
+const isNew = (c, w) => {
+  const at = Date.parse(c.createdAt);
+  return at > w.from && at <= w.to;
+};
+/**
+ * The line above the first new card of a group: what it says, a hairline, and on the page's first
+ * line Mark seen and the line that says why a mark was refused. Returns the line and its button.
+ */
+function seenLineEl(withMark) {
+  const el = document.createElement("div");
+  el.className = "seenline";
+  el.append(textEl("h4", "seenlabel", "New since you last looked"));
+  const rule = textEl("span", "seenrule", "");
+  rule.setAttribute("aria-hidden", "true");
+  el.append(rule);
+  if (!withMark) return [el, undefined];
+  const mark = inboxButton(seenMarking ? "Marking…" : "Mark seen", "seen");
+  if (seenMarking) mark.setAttribute("aria-disabled", "true");
+  mark.onclick = () => void markSeen().catch(() => {});
+  const stat = textEl("div", "seenstat", seenError);
+  stat.setAttribute("role", "status");
+  el.append(mark, stat);
+  return [el, mark];
+}
+/** A Mark seen in flight, its refusal and its local cursor; module state keeps them across redraws. */
+let seenMarking = false, seenError = "", seenMarked, newLineChecked = false, newLineScrolled = false, seenLines = 0;
+/**
+ * Mark seen moves the project cursor to the latest answer's time, for the terminal too. The findings
+ * stay open (not handled) and the cards stay; only the lines go.
+ */
+async function markSeen() {
+  const w = newWindow(inboxAnswer);
+  if (seenMarking || !w) return;
+  seenMarking = true;
+  seenError = "";
+  drawInbox();
+  const r = await inboxPost("/inbox/seen", { cwd: w.cwd, at: w.asOf });
+  seenMarking = false;
+  if (r.status === 200) seenMarked = { cwd: w.cwd, at: w.asOf };
+  else seenError = "Not marked: " + plain(str(r.body && r.body.error)) + ". Try again.";
+  drawInbox();
   if (r.status === 200) refreshInbox().catch(() => {});
 }
 

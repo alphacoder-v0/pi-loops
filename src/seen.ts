@@ -112,14 +112,14 @@ export function cursorFor(seen: SeenFile, cwd: string, ctx: { inProject: (entryC
 }
 
 /**
- * What happened in one project while nobody looked: the page's away card and the terminal's
- * session-start line both say this (docs/loops.md).
+ * What happened in one project while nobody looked: the page's New since you last looked line and
+ * the terminal's session-start line use this summary (docs/loops.md).
  */
 export interface AwaySummary {
 	cwd: string;
 	/** The cursor as an ISO time; null for the first window ("In the last day"). */
 	since: string | null;
-	/** When this was counted, the end of its window: what Mark all seen sends back. */
+	/** When this was counted, the end of its window: what Mark seen sends back. */
 	asOf: string;
 	runs: number;
 	failedRuns: number;
@@ -151,7 +151,7 @@ function matcher(cwd: string, inProject: (entryCwd: string, cwd: string) => bool
 	};
 }
 
-/** The one function behind the away card and the session-start line. Pure: the caller reads the files. */
+/** The one summary behind the page's New since you last looked line and the session-start line. Pure: the caller reads the files. */
 export function awayFor(input: AwayInput): AwaySummary {
 	const here = matcher(input.cwd, input.inProject);
 	// A finding with no cwd is in every project, as `/inbox` lists it (inbox.ts belongsToProject).
@@ -166,7 +166,7 @@ export function awayFor(input: AwayInput): AwaySummary {
 		for (const f of findings) if (typeof f.session_id === "string" && f.cwd && here(f.cwd)) sessionsHere.add(f.session_id);
 	}
 	const cursor = cursorFor(input.seen, input.cwd, { inProject: input.inProject, sessionsHere, now: input.now });
-	// The window is (cursor, now]: Mark all seen sends `now` back as asOf, and the page refuses a time
+	// The window is (cursor, now]: Mark seen sends `now` back as asOf, and the page refuses a time
 	// ahead of its clock, so a record stamped a little ahead is counted once its time has come.
 	const after = (at: unknown) => {
 		const ms = typeof at === "string" ? Date.parse(at) : NaN;
@@ -240,20 +240,6 @@ const fromHere = (s: AwaySummary): number => (s.fromThisConversation !== s.findi
 
 /** Nothing to say: no run and no finding since the cursor. */
 export const awayEmpty = (s: AwaySummary): boolean => s.runs === 0 && s.findings === 0;
-
-/**
- * The away card's sentence (the page draws it from its own copy, part by part, and
- * test/web-page.test.ts holds the two to one sentence); runs are the
- * activity strip's to count, so a card is about findings, and spend is the Loops pane's to say:
- * "Since yesterday 23:10 · 3 findings, 1 from this conversation · 1 needs you".
- */
-export function awaySentence(s: AwaySummary): string | undefined {
-	if (!s.findings) return undefined;
-	const parts = [s.since === null ? "In the last day" : `Since ${sinceWords(Date.parse(s.since), Date.parse(s.asOf))}`];
-	if (s.findings) parts.push(`${plural(s.findings, "finding")}${fromHere(s) ? `, ${fromHere(s)} from this conversation` : ""}`);
-	if (s.decisions) parts.push(`${s.decisions} need${s.decisions === 1 ? "s" : ""} you`);
-	return parts.join(" · ");
-}
 
 /**
  * The terminal's session-start line, from the same summary:

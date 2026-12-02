@@ -989,7 +989,7 @@ test("the panel shows the project's last rule check; a loop's runs are in the Lo
 	dom.dispose();
 });
 
-test("every time on the page is in one format, the away card's 24-hour words, ahead as well as behind", { timeout: 20_000 }, async () => {
+test("every time on the page is in one format, the terminal's 24-hour words, ahead as well as behind", { timeout: 20_000 }, async () => {
 	const at = new Date();
 	at.setHours(15, 5, 0, 0);
 	const day = 86_400_000;
@@ -4019,7 +4019,7 @@ test("[who] under its buttons a loop's decision says the loop does it in the bac
 	const origin = (id: string) => cards().find((c: any) => c.dataset.inb === id)?.children.find((k: any) => k.className === "im")?._text;
 	assert.equal(origin(QUESTION.id), "issue-triage", "a question keeps its origin");
 	assert.equal(origin(REMOVED.id), "cron-9", "a removed loop keeps its origin");
-	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-xs\)\}/, "a dim line of small text");
+	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-sm\)\}/, "a dim sentence");
 	dom.dispose();
 });
 
@@ -4217,99 +4217,176 @@ test("an open form keeps its reason, comment and selection across redraws; focus
 	dom.dispose();
 });
 
-/* ---------------- the away card ---------------- */
+/* ---------------- the new line ---------------- */
 
 const AWAY_AS_OF = new Date().toISOString();
 const AWAY = { cwd: "/work/api", since: new Date(Date.parse(AWAY_AS_OF) - 9 * 3_600_000).toISOString(), asOf: AWAY_AS_OF, runs: 41, failedRuns: 3, findings: 3, decisions: 1, fromThisConversation: 1, costUsd: 0.41 };
-const awayText = (el: any): string => [el._text, ...el.children.map((c: any) => (c && typeof c === "object" ? awayText(c) : ""))].join("");
+const allText = (el: any): string => [el._text, ...(el.children ?? []).map((c: any) => (c && typeof c === "object" ? allText(c) : ""))].join("");
+const slotLines = (id: string) => allOf((globalThis as any).document.getElementById(id)).filter((e: any) => e.className === "seenline");
+const lineAt = (seconds: number) => new Date(Date.parse(AWAY_AS_OF) + seconds * 1000).toISOString();
 
-test("the away card says what was found since the cursor, leaves runs to the Loops pane's today line, and has Mark all seen", { timeout: 20_000 }, async () => {
-	const { sinceWords } = await import("../src/seen.ts");
-	let release: (v: unknown) => void = () => {};
-	const marked = new Promise((r) => (release = r));
-	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, away: AWAY }, "/inbox/seen": marked });
-	const g = globalThis as any;
-	const slot = g.document.getElementById("awaySlot");
-	const card = slot.children[0];
-	assert.ok(card, "a card in the away slot");
-	assert.deepEqual(card._scrolledTo, { block: "nearest" }, "the first card after a load is scrolled into view");
-	const words = sinceWords(Date.parse(AWAY.since), Date.parse(AWAY.asOf));
-	assert.equal(awayText(card.children[0]), `Since ${words} · 3 findings, 1 from this conversation`, "what needs you is the cards' to say, under their own heading, and spend the Loops pane's");
-	// Each part is one unbreakable piece, and a separator stays with the part before it: a wrapped
-	// line starts with a part, never with "·".
-	const pieces = card.children[0].children.map(awayText);
-	assert.deepEqual(pieces, [`Since ${words} · `, "3 findings, 1 from this conversation"]);
-	assert.ok(pieces.every((t: string) => !t.trimStart().startsWith("·")), "no piece starts with the separator");
-	const buttons = () => g.document.getElementById("awaySlot").children[0].children[1].children;
-	assert.deepEqual(buttons().map((b: any) => b._text), ["Mark all seen"], "the Needs you heading leads to the decisions");
-	// Mark all seen posts what the card counted, and says so while it is out, across a redraw.
-	buttons()[0].onclick();
+test("[new line] a card filed after the cursor and not after the answer's asOf is new; with no cursor the last day is; the line sits above the new cards at the end of each group, and never in Handled", { timeout: 20_000 }, async () => {
+	const oldDecision = { ...DECISION_CARD, createdAt: AWAY.since };
+	const newDecision = { ...DECISION_CARD, id: "inb-" + "c".repeat(32), createdAt: lineAt(-1) };
+	const oldNews = { ...NEWS_CARD, createdAt: AWAY.since };
+	const newNews = { ...NEWS_CARD, id: "inb-" + "d".repeat(32), createdAt: lineAt(-2) };
+	const future = { ...NEWS_CARD, id: "inb-" + "e".repeat(32), createdAt: lineAt(1) };
+	const handled = { ...NEWS_CARD, id: "inb-" + "f".repeat(32), createdAt: lineAt(-3), status: "dismissed", line: "Dismissed" };
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [oldDecision, newDecision, oldNews, future, newNews], handled: [handled], failing: [{ id: "cron-x", label: "nightly", streak: 2 }], away: AWAY } });
+	const needs = (globalThis as any).document.getElementById("needsSlot").children;
+	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "icard", "icard decision", "seenline", "icard decision"]);
+	assert.equal(needs[1].children[0].children[1]._text, "failing ×2");
+	assert.deepEqual(needs[3].children.map((e: any) => e.tag), ["h4", "span", "button", "div"]);
+	assert.equal(needs[3].children[0]._text, "New since you last looked");
+	assert.equal(needs[3].children[1]._attrs["aria-hidden"], "true");
+	assert.equal(needs[3].children[3]._attrs.role, "status");
+	assert.deepEqual(needs[3].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark seen"]);
+	const cardsSlot = (globalThis as any).document.getElementById("cardsSlot").children;
+	const newsLine = cardsSlot.find((e: any) => e.className === "seenline");
+	assert.equal(cardsSlot[cardsSlot.indexOf(newsLine) + 1].dataset.inb, newNews.id);
+	assert.equal(allOf(newsLine).filter((e: any) => e.tag === "button").length, 0);
+	assert.equal(slotLines("cardsSlot").length, 1, "Handled has no line");
+	assert.doesNotMatch(allText(newsLine), /\d/);
+	dom.dispose();
+	const older = { ...NEWS_CARD, id: "inb-" + "9".repeat(32), createdAt: lineAt(-25 * 3600) };
+	const recent = { ...NEWS_CARD, id: "inb-" + "8".repeat(32), createdAt: lineAt(-23 * 3600) };
+	const { dom: noCursor } = await inboxPage({ "/inbox?": { ...INBOX, cards: [older, recent], away: { ...AWAY, since: null } } });
+	const firstWindowLine = slotLines("cardsSlot")[0];
+	assert.equal((globalThis as any).document.getElementById("cardsSlot").children[(globalThis as any).document.getElementById("cardsSlot").children.indexOf(firstWindowLine) + 1].dataset.inb, recent.id, "the last day includes 23 hours and excludes 25 hours");
+	noCursor.dispose();
+	const { dom: allNew } = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: AWAY } });
+	const allNewKids = (globalThis as any).document.getElementById("cardsSlot").children;
+	assert.equal(allNewKids[1].className, "seenline", "all-new line follows the heading");
+	allNew.dispose();
+	const { dom: allOld } = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: AWAY.since }], away: AWAY } });
+	assert.equal(slotLines("cardsSlot").length, 0, "all-old cards have no line"); allOld.dispose();
+	const { dom: noAway } = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: null } });
+	assert.equal(slotLines("cardsSlot").length, 0); noAway.dispose();
+	const outside = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: AWAY } });
+	const scroller = (globalThis as any).document.getElementById("lscroll");
+	scroller.getBoundingClientRect = () => ({ top: 0, bottom: 50 });
+	await new Function(pageScript())(); await outside.started();
+	assert.deepEqual(slotLines("cardsSlot")[0]._scrolledTo, { block: "start" }, "the first line is brought into view");
+	await (globalThis as any).document.getElementById("project").onchange(); await settled();
+	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "second draw does not scroll again");
+	outside.dispose();
+});
+
+test("[new line] a line drawn in view keeps the open conversation's row from scrolling it away; with no line the row scrolls", { timeout: 20_000 }, async () => {
+	const fresh = { ...NEWS_CARD, createdAt: lineAt(-1) };
+	const lined = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [fresh], away: AWAY } });
 	await settled();
-	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/seen")?.body, { cwd: "/work/api", at: AWAY_AS_OF });
-	assert.equal(buttons()[0]._text, "Marking\u2026");
-	await g.document.getElementById("project").onchange();
+	assert.equal(slotLines("cardsSlot").length, 1, "the line is drawn");
+	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "in view, so not scrolled");
+	assert.equal(rowsOf().find((r) => r.dataset.conv === SESSION_UNDER_TEST)._scrolledTo, undefined, "the row does not move the line away");
+	lined.dispose();
+	const plain = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [fresh], away: null } });
 	await settled();
-	assert.equal(buttons()[0]._text, "Marking\u2026", "a poll in between keeps it");
-	assert.equal(buttons()[0].disabled, true);
-	answers["/inbox?"] = { ...INBOX, away: { ...AWAY, since: AWAY_AS_OF, runs: 0, failedRuns: 0, findings: 0, decisions: 0, fromThisConversation: 0, costUsd: 0 } };
-	release({ since: AWAY_AS_OF });
-	await settled();
-	assert.equal(g.document.getElementById("awaySlot").children.length, 0, "the card is gone");
-	assert.ok(dom.made.some((m: any) => m.dataset?.inb === DECISION_CARD.id), "the cards stay: marking moves only the cursor");
+	assert.deepEqual(rowsOf().find((r) => r.dataset.conv === SESSION_UNDER_TEST)._scrolledTo, { block: "nearest" }, "with no line the open row is shown");
+	plain.dispose();
+});
+
+test("[new line] a listed reply filed since the cursor makes its thread new, and the line goes only above a run of new threads at the end", { timeout: 20_000 }, async () => {
+	const root = { ...DECISION_CARD, createdAt: AWAY.since };
+	const reply = { ...NEWS_CARD, id: "inb-" + "1".repeat(32), re: root.id, createdAt: lineAt(-1) };
+	let page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root, reply], away: AWAY } });
+	let children = (globalThis as any).document.getElementById("needsSlot").children;
+	assert.equal(children[1].className, "seenline", "line precedes the root thread"); page.dom.dispose();
+	const oldB = { ...root, id: "inb-" + "2".repeat(32), createdAt: lineAt(-10 * 3600) };
+	const newC = { ...root, id: "inb-" + "3".repeat(32), createdAt: lineAt(-2) };
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root, reply, oldB, newC], away: AWAY } });
+	children = (globalThis as any).document.getElementById("needsSlot").children;
+	assert.equal(children.filter((e: any) => e.className === "seenline").length, 1);
+	assert.equal(children[children.findIndex((e: any) => e.className === "seenline") + 1].dataset.inb, newC.id);
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root], handled: [{ ...reply, status: "claimed", line: "Done" }], away: AWAY } });
+	assert.equal(slotLines("needsSlot").length, 0, "handled reply does not count"); page.dom.dispose();
+});
+
+test("[new line] under a closed News the line stands above Show N more when the new cards are behind it, and moves to its place when News opens", { timeout: 20_000 }, async () => {
+	const news = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: i < 5 ? new Date(Date.parse(AWAY.since) - 1000).toISOString() : lineAt(i - 8) }));
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: news, away: AWAY } });
+	let children = (globalThis as any).document.getElementById("cardsSlot").children;
+	let line = children.find((e: any) => e.className === "seenline");
+	assert.equal(children[children.indexOf(line) + 1]._text, "Show 2 more");
+	children[children.indexOf(line) + 1].onclick();
+	children = (globalThis as any).document.getElementById("cardsSlot").children;
+	line = children.find((e: any) => e.className === "seenline");
+	assert.equal(children[children.indexOf(line) + 1].dataset.inb, news[5].id);
 	dom.dispose();
 });
 
-test("the away card is not drawn again when only the answer's asOf moves, and Mark all seen sends the latest asOf", { timeout: 20_000 }, async () => {
-	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, away: AWAY }, "/inbox/seen": { since: AWAY_AS_OF } });
+test("[new line] Mark seen posts the latest answer's asOf, says Marking… across a poll, and on success the lines go, the dot with them, and the focus stays in the list", { timeout: 20_000 }, async () => {
+	let release: (value: unknown) => void = () => {};
+	const pending = new Promise((resolve) => { release = resolve; });
+	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: AWAY }, "/inbox/seen": pending });
 	const g = globalThis as any;
-	const slot = g.document.getElementById("awaySlot");
-	const card = slot.children[0];
-	const mark = card.children[1].children[0];
-	assert.equal(mark._text, "Mark all seen");
-	mark.focus();
-	const later = (s: number) => new Date(Date.parse(AWAY_AS_OF) + s * 1000).toISOString();
-	for (const s of [15, 30]) {
-		answers["/inbox?"] = { ...INBOX, away: { ...AWAY, asOf: later(s) } };
-		await g.document.getElementById("project").onchange();
-		await settled();
-		assert.equal(slot.children[0], card, `poll at +${s}s: the same card`);
-		assert.equal(g.document.activeElement, mark, `poll at +${s}s: the focus stays on Mark all seen`);
-	}
-	mark.onclick();
-	await settled();
-	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/seen")?.body, { cwd: "/work/api", at: later(30) }, "what the latest answer counted");
-	dom.dispose();
+	const later = lineAt(10);
+	for (const seconds of [5, 10]) { answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], away: { ...AWAY, asOf: lineAt(seconds) } }; await g.document.getElementById("project").onchange(); await settled(); }
+	let mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen");
+	mark.focus(); mark.onclick();
+	assert.deepEqual(dom.calls.find((c: any) => c.url === "/inbox/seen")?.body, { cwd: AWAY.cwd, at: later });
+	mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen");
+	assert.equal(mark._text, "Marking…"); assert.equal(mark._attrs["aria-disabled"], "true"); mark.onclick();
+	assert.equal(dom.calls.filter((c: any) => c.url === "/inbox/seen").length, 1);
+	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], away: { ...AWAY, asOf: lineAt(20) } };
+	await g.document.getElementById("project").onchange(); await settled();
+	// Identity, not data-act: the stub keeps a detached button as activeElement after a redraw.
+	const keptFocus = g.document.activeElement === allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen");
+	release({ since: later }); await settled();
+	assert.equal(slotLines("cardsSlot").length, 0);
+	assert.equal(g.document.getElementById("railDot").hidden, true);
+	const focusInList = g.document.activeElement === g.document.getElementById("lscroll");
+	assert.equal(g.document.getElementById("lscroll").tabIndex, -1);
+	assert.ok(dom.made.some((e: any) => e.dataset?.inb === NEWS_CARD.id), "cards stay"); dom.dispose();
+	assert.equal(keptFocus, true, "the focused button survives a poll redraw");
+	assert.equal(focusInList, true, "after success the focus stays in the list");
+	const fresh = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: AWAY } });
+	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "default line is in view"); fresh.dom.dispose();
 });
 
-test("the away card names the findings from this conversation only when they are not all of them, as src/seen.ts does", { timeout: 20_000 }, async () => {
-	const { awaySentence } = await import("../src/seen.ts");
-	for (const fromThisConversation of [3, 1]) {
-		const away = { ...AWAY, fromThisConversation };
-		const { dom } = await inboxPage({ "/inbox?": { ...INBOX, away } });
-		const shown = awayText((globalThis as any).document.getElementById("awaySlot").children[0].children[0]);
-		// The terminal has no cards to list decisions, so its sentence counts them; the page leaves them to the cards.
-		assert.equal(shown, awaySentence({ ...away, decisions: 0 }), "the page and the terminal's helper say one sentence, less what needs you");
-		assert.ok(away.costUsd > 0 && !shown.includes("$"), `a spend of $${away.costUsd} is the Loops pane's to say: ${shown}`);
-		assert.equal(shown.includes("from this conversation"), fromThisConversation !== away.findings, shown);
-		dom.dispose();
-	}
+test("[new line] a refused Mark seen keeps the line and says why under it, once", { timeout: 20_000 }, async () => {
+	const decision = { ...DECISION_CARD, createdAt: lineAt(-1) }, news = { ...NEWS_CARD, createdAt: lineAt(-2) };
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [decision, news], away: AWAY }, "/inbox/seen": { __status: 404, __body: { error: "no such project" } } });
+	const g = globalThis as any, mark = allOf(g.document.getElementById("needsSlot")).find((e: any) => e.dataset?.act === "seen");
+	mark.focus(); mark.onclick(); await settled();
+	const lines = [...slotLines("needsSlot"), ...slotLines("cardsSlot")];
+	assert.equal(lines.length, 2);
+	const stats = [...allOf(g.document.getElementById("needsSlot")), ...allOf(g.document.getElementById("cardsSlot"))].filter((e: any) => e.className === "seenstat" && e._text);
+	assert.equal(stats.length, 1); assert.equal(stats[0]._text, "Not marked: no such project. Try again."); assert.equal(stats[0]._attrs.role, "status");
+	const action = allOf(lines[0]).find((e: any) => e.tag === "button"); assert.ok(action); assert.equal(action._attrs?.["aria-disabled"], undefined); dom.dispose();
 });
 
-test("the away card: the first window's words, nothing without a finding, and a refused mark keeps the card", { timeout: 20_000 }, async () => {
-	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, away: { ...AWAY, since: null, decisions: 0, failedRuns: 0, costUsd: 0, fromThisConversation: 0 } }, "/inbox/seen": { __status: 404, __body: { error: "no such project" } } });
+test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or a New since you last looked line shows, and say so to a screen reader", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	const card = g.document.getElementById("awaySlot").children[0];
-	assert.equal(awayText(card.children[0]), "In the last day · 3 findings");
-	assert.deepEqual(card.children[1].children.map((b: any) => b._text), ["Mark all seen"]);
-	card.children[1].children[0].onclick();
-	await settled();
-	const after = g.document.getElementById("awaySlot").children[0];
-	assert.ok(after, "the card stays");
-	assert.equal(awayText(after.children[2]), "Not marked: no such project. Try again.");
-	dom.dispose();
-	const quiet = await inboxPage({ "/inbox?": { ...INBOX, away: { ...AWAY, findings: 0, decisions: 0 } } });
-	assert.equal(g.document.getElementById("awaySlot").children.length, 0, "runs and no finding: the strip says it, no card");
-	quiet.dom.dispose();
+	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
+	const on = [false, false, "Inbox, something new", "Inbox, something new"], off = [true, true, "Inbox", "Inbox"];
+	let page = await inboxPage(); assert.deepEqual(shown(), on); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: null } }); assert.deepEqual(shown(), off, "News alone with no away gives no dot"); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } }); assert.deepEqual(shown(), on); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: AWAY }, "/inbox/seen": { ok: true } }); assert.deepEqual(shown(), on);
+	const mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen"); assert.ok(slotLines("cardsSlot").length); mark.focus(); mark.onclick(); await settled(); assert.deepEqual(shown(), off); page.dom.dispose();
+	const html = PAGE, rail = /<button type="button" id="railList"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
+	assert.match(rail, /<path d="M3 13h5l2 3h4l2-3h5"\/><path d="M5 5h14l2 8v6H3v-6z"\/>/);
+	assert.match(rail, /<span class="nd" id="railDot" hidden aria-hidden="true"><\/span>$/);
+	assert.match(html, /<a href="#inbox" id="tabInbox">[^]*?<span class="nd" id="tabDot" hidden aria-hidden="true"><\/span><span>Inbox<\/span><\/a>/);
+	assert.match(html, /\.nd\{[^}]*width:8px;height:8px;border-radius:50%;background:var\(--brand\)/); assert.match(html, /\.nd\[hidden\]\{display:none\}/);
+});
+
+test("[new line] the line's style: an amber label and hairline, a row that wraps, and a 40 px Mark seen on touch", () => {
+	assert.match(PAGE, /\.seenline\{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0\}/);
+	assert.match(PAGE, /\.seenline \.seenlabel\{[^}]*font-size:var\(--fs-xs\)[^}]*color:var\(--brand\)/);
+	assert.match(PAGE, /\.seenline \.seenrule\{[^}]*border-top:1px solid var\(--brand\)/);
+	assert.match(PAGE, /@media \(pointer:coarse\)\{\.seenline button\{min-height:40px\}\}/); assert.doesNotMatch(PAGE, new RegExp(["away", "Slot"].join("")));
+	assert.doesNotMatch(PAGE, new RegExp("\\.away\\{"));
+});
+
+test("sentences on a card and a loop row are 13 px, and marks stay 11 px", () => {
+	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-sm\)\}/);
+	assert.match(PAGE, /\.loopx \.signal\{display:block;overflow-wrap:anywhere;font-size:var\(--fs-sm\)\}/);
+	assert.doesNotMatch(PAGE, /\.loopx \.signal\.note\{[^}]*font-size/);
+	assert.match(PAGE, /\.icard \.vf,\.icard \.when\{[^}]*font-size:var\(--fs-xs\)/); assert.match(PAGE, /\.card \.m\{[^}]*var\(--fs-xs\)/); assert.match(PAGE, /\.sbar\{[^}]*font-size:var\(--fs-xs\)/);
+	assert.match(PAGE, /--fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;/);
 });
 
 test("the page's clock takes a stamp or a number, and says nothing for a time it cannot read", () => {
@@ -4346,12 +4423,6 @@ test("the page's since words are src/seen.ts's, across midnight, in two time zon
 	}
 });
 
-test("the away card wraps between its parts and keeps the inbox card's buttons", () => {
-	const src = PAGE;
-	assert.match(src, /\.away \.sent\{display:flex;flex-wrap:wrap/);
-	assert.match(src, /\.away \.sent>span\{white-space:nowrap/);
-});
-
 /* ---------------- the starters ---------------- */
 
 const STARTERS = [
@@ -4375,9 +4446,9 @@ test("an empty project shows three starters, each its name, one line and Add, an
 	const added = new Promise((r) => (release = r));
 	const { dom, cards, button, g } = await startersPage({ "/prompt": added });
 	assert.deepEqual(cards().map((c: any) => c.dataset.starter), ["daily-digest", "pr-watch", "changelog-draft"]);
-	for (const c of cards()) assert.doesNotMatch(awayText(c), /reads only|tracker|about \$/, "no meta line");
-	assert.match(awayText(cards()[0]), /^daily-digest≈ \$1\/dayEvery morning, one finding\.Add/, "the name with its cost, one line, and Add");
-	assert.match(awayText(cards()[1]), /≈ \$2\/day/);
+	for (const c of cards()) assert.doesNotMatch(allText(c), /reads only|tracker|about \$/, "no meta line");
+	assert.match(allText(cards()[0]), /^daily-digest≈ \$1\/dayEvery morning, one finding\.Add/, "the name with its cost, one line, and Add");
+	assert.match(allText(cards()[1]), /≈ \$2\/day/);
 	button(cards()[2], "Add").onclick();
 	await settled();
 	const posts = dom.calls.filter((c) => c.url === `/c/${SESSION_UNDER_TEST}/prompt`);
@@ -4397,7 +4468,7 @@ test("an empty project shows three starters, each its name, one line and Add, an
 test("a starter's line shows whole, never cut, and a starter that costs nothing shows no cost", { timeout: 20_000 }, async () => {
 	const long = "Watches the open pull requests for what stalls them — a red check, a conflict, a review nobody answered — and reports only what changed since last time.";
 	const { dom, cards } = await startersPage({ "/inbox?": { ...INBOX, cards: [], starters: [{ ...STARTERS[1], summary: "Not shown.", line: long, budgetHintUsd: 0 }] } });
-	assert.equal(awayText(cards()[0]), `pr-watch${long}Add`);
+	assert.equal(allText(cards()[0]), `pr-watch${long}Add`);
 	dom.dispose();
 });
 
@@ -4405,12 +4476,12 @@ test("a starter the pi refuses says why; a terminal-held conversation shows the 
 	const refused = await startersPage({ "/prompt": { success: false, error: "/recipe is not a command in this session (pi's terminal commands are not available over rpc)" } });
 	refused.button(refused.cards()[0], "Add").onclick();
 	await settled();
-	assert.match(awayText(refused.cards()[0]), /Not added: \/recipe is not a command in this session/);
+	assert.match(allText(refused.cards()[0]), /Not added: \/recipe is not a command in this session/);
 	refused.dom.dispose();
 	const held = await startersPage({}, { ...STATE, holder: { kind: "terminal", pid: 7, mine: false, delivers: true } });
 	const card = held.cards()[1];
 	assert.equal(held.button(card, "Add"), undefined, "no Add: the wizard's resume would wait on a turn the terminal runs");
-	assert.ok(awayText(card).includes("Add it from your terminal: /recipe add pr-watch --level report"), "the same command Add would send, at report");
+	assert.ok(allText(card).includes("Add it from your terminal: /recipe add pr-watch --level report"), "the same command Add would send, at report");
 	assert.ok(held.button(card, "Copy"), "with a copy button");
 	assert.ok(!held.dom.calls.some((c) => c.url.endsWith("/prompt")), "nothing is sent");
 	held.dom.dispose();
@@ -5823,7 +5894,7 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["awaySlot", "needsSlot", "cardsSlot", "convs", "startersSlot"]);
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["needsSlot", "cardsSlot", "convs", "startersSlot"]);
 });
 
 /** Every element under el, el first. */
@@ -5982,36 +6053,6 @@ test("a long news text shows three lines until clicked, or opened with Enter or 
 	assert.match(PAGE, /\.icard \.ib\.clamp:not\(\.open\)\{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden\}/);
 	assert.match(PAGE, /\.icard\{[^}]*overflow-wrap:anywhere/);
 	dom.dispose();
-});
-
-test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away card shows, and say so to a screen reader", { timeout: 20_000 }, async () => {
-	const g = globalThis as any;
-	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
-	const on = [false, false, "Inbox, something new", "Inbox, something new"];
-	const off = [true, true, "Inbox", "Inbox"];
-	let page = await inboxPage();
-	assert.deepEqual(shown(), on, "a decision under Needs you");
-	page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD] } });
-	assert.deepEqual(shown(), off, "news alone is no dot: the away card says what came");
-	page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } });
-	assert.deepEqual(shown(), on, "a failing loop under Needs you");
-	page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: AWAY }, "/inbox/seen": { ok: true } });
-	assert.deepEqual(shown(), on, "the away card");
-	const mark = allOf(g.document.getElementById("awaySlot")).find((e: any) => e.tag === "button" && e._text === "Mark all seen");
-	mark.onclick();
-	await settled();
-	assert.deepEqual(shown(), off, "Mark all seen takes the dot away with the card");
-	page.dom.dispose();
-	const html = PAGE;
-	const rail = /<button type="button" id="railList"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
-	assert.match(rail, /<path d="M3 13h5l2 3h4l2-3h5"\/><path d="M5 5h14l2 8v6H3v-6z"\/>/, "the rail draws the tab bar's Inbox tray, not Chat's bubble");
-	assert.match(rail, /<span class="nd" id="railDot" hidden aria-hidden="true"><\/span>$/);
-	assert.match(html, /<a href="#inbox" id="tabInbox">[^]*?<span class="nd" id="tabDot" hidden aria-hidden="true"><\/span><span>Inbox<\/span><\/a>/, "on the tab bar, before the label");
-	assert.match(html, /\.nd\{[^}]*width:8px;height:8px;border-radius:50%;background:var\(--brand\)/);
-	assert.match(html, /\.nd\[hidden\]\{display:none\}/);
 });
 
 test("/new starts with an empty, focused composer; the draft stays with the conversation it was typed in", { timeout: 20_000 }, async () => {
