@@ -33,7 +33,7 @@ import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
 import { Inbox, type InboxEntry, inProject, isListed } from "./inbox.ts";
-import { type AnswerReads, type InboxCard, CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, typicalRunCosts, yesPageLine } from "./inbox-card.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, newestCards, dismissOutcome, noQuestionLine, questionWindowOpen, typicalRunCosts, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
@@ -1892,8 +1892,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	/**
-	 * `GET /inbox`: one project's new findings as cards, decisions first, at most fifty (`more` counts
-	 * the rest); the answers of the project, each with the line its state reads as (`handled`); and
+	 * `GET /inbox`: one project's new findings as cards, decisions first, the newest fifty (`more`
+	 * counts the oldest, left out); the answers of the project, each with the line its state reads as (`handled`); and
 	 * how many are new in other projects. `cwd` is the project asked for; without it, the project of `session`, else the
 	 * whole machine. A file read: it starts no pi.
 	 */
@@ -1925,7 +1925,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const costs = typicalRunCosts(runs);
 		const ctx = { here, loopName: (id: string) => jobs.get(id)?.name, ruleCondition: (id: string) => (typeof rules.get(id) === "string" ? (rules.get(id) as string) : undefined), transcript, runCost: (id: string) => costs.get(id) };
 		const cards = cardsOf(scoped(fresh), ctx);
-		const shown: PageCard[] = cards.slice(0, INBOX_CARDS_MAX);
+		const shown: PageCard[] = newestCards(cards, INBOX_CARDS_MAX);
 		// The answers of the project: each open one, and each that ended within the activity strip's day.
 		const now = Date.now();
 		const answered = all.filter((e) => {
@@ -1934,9 +1934,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return a.state === "pending" || a.state === "started" || now - Date.parse(a.at) < ACTIVITY_WINDOW_MS;
 		});
 		const byId = new Map(answered.map((e) => [e.id, e]));
-		const handled: PageCard[] = cardsOf(scoped(answered), ctx)
-			.slice(0, INBOX_CARDS_MAX)
-			.map((c) => {
+		const handled: PageCard[] = newestCards(cardsOf(scoped(answered), ctx), INBOX_CARDS_MAX).map((c) => {
 				const e = byId.get(c.id)!;
 				const line = answerLineFrom(e, answerReads);
 				return { ...c, ...(line ? { line } : {}), ...(e.answer?.state === "pending" ? { cancel: true as const } : {}) };
