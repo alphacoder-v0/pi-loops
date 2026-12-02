@@ -630,7 +630,7 @@ The view lists every loop of every project first: its name, its project, its sch
 `paused` or `proposed` (it waits for your yes), its next run and how its last run ended. Then it lists every conversation that is open somewhere or has a plain job, a rule or something
 waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`), then what is running, what waits in the words `pi-loops status` uses, the budget, failing
 loops (three failures in a row, as `/cron` marks them), recent runs and MCP servers, every time in the browser's own format and no pid. It refreshes
-every 15 seconds. On a phone, each table row is a block of lines, each line with its column's
+every 15 seconds and keeps the place you had scrolled to. On a phone, each table row is a block of lines, each line with its column's
 name. `/background.json` is the same as JSON, every field as before, and the loops in `loops`.
 It is behind the page's token, like every other address of the page. A browser that paired before
 and reaches it with its device cookie alone first trades the cookie and the secret it keeps for the
