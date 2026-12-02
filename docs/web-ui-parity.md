@@ -828,9 +828,14 @@ weaker, and worth converting whenever one of them breaks.
       for state only: amber marks what can be acted on, and red stays for a fault. No colour is
       written outside the token block, except the QR code's black on white, which a scanner needs.
       The Background view is
-      drawn from the same block. `test/web-page.test.ts`: *the stylesheet carries Inspire's paper
-      and amber in both schemes, and no colour outside its tokens*; `test/page-server.test.ts`: *the
-      Background view is drawn in the page's palette, both schemes, and links back to the page*.
+      drawn from the same block: its colours, its four type sizes, its amber focus ring, and red for
+      a failed run. A run that spent nothing shows no cost there either, and when nothing runs, the
+      next run is on the same line, as `pi-loops status` writes it. `test/web-page.test.ts`: *the
+      stylesheet carries Inspire's paper and amber in both schemes, and no colour outside its
+      tokens*; `test/page-server.test.ts`: *the Background view is drawn in the page's palette, both
+      schemes, and links back to the page*; *the Background view is drawn in the page's four sizes,
+      with its amber focus ring and red for a failure*; *Recent runs shows a cost only when one was
+      spent, and Running says the next run on its line*.
 - [x] Focus is visible wherever the keyboard puts it: an amber ring on `:focus-visible`, and no
       rule hides it. `test/web-page.test.ts`: *the stylesheet carries Inspire's paper and amber in
       both schemes, and no colour outside its tokens*.
@@ -1123,9 +1128,11 @@ weaker, and worth converting whenever one of them breaks.
 - [x] **The Background view fits a phone.** At 760px wide or less, each table row is a block and
       each cell a line that starts with its column's name, so no column is off-screen and the view
       does not scroll sideways. On a phone or a touch screen, the links "back to the page" and
-      "background.json" are 44px tall. `test/page-server.test.ts`: *every cell of the Background
-      view's tables carries its column's header as data-label*, *on a phone the Background view
-      stacks each table row with its column names, and its two links are 44px tall*.
+      "background.json" are 44px tall. A refresh every 15 seconds keeps the place the person
+      scrolled to. `test/page-server.test.ts`: *every cell of the Background view's tables carries
+      its column's header as data-label*, *on a phone the Background view stacks each table row with
+      its column names, and its two links are 44px tall*; *the Background view's times are written
+      by the page's own clock, from the page*.
 - [x] **The Background view says a hand-over that waits or failed.** When a newer pi-loops is
       installed and has not taken over yet, the line `pi-loops status` prints after its version line
       is under the view's header: it waits for what is in flight, or, after a `!`, it did not start,

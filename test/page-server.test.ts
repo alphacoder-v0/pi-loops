@@ -272,7 +272,7 @@ test("the Background view lists every project's loops before the conversations: 
 	assert.match(page, /<th>loop<\/th><th>project<\/th><th>schedule<\/th><th>state<\/th><th>next run<\/th><th>last run<\/th>/);
 	assert.ok(page.includes('<td data-label="loop" title="cron-aaaaaaaa0000000000000000000000">dep-watch</td><td data-label="project" title="/home/u/api">api</td><td data-label="schedule">every hour</td><td data-label="state">on</td><td data-label="next run"><time datetime="2026-12-02T10:00:00+08:00">'), page);
 	assert.ok(page.includes('<td data-label="last run">ok <time datetime="2026-12-02T09:00:00+08:00">2026-12-02T09:00:00+08:00</time></td>'), "a run that ended well");
-	assert.ok(page.includes('<td data-label="last run">FAIL <time datetime="2026-12-02T09:00:30+08:00">2026-12-02T09:00:30+08:00</time> — model request timed out</td>'), "a failed run, in the words Recent runs uses");
+	assert.ok(page.includes('<td data-label="last run"><span class="bad">FAIL</span> <time datetime="2026-12-02T09:00:30+08:00">2026-12-02T09:00:30+08:00</time> — model request timed out</td>'), "a failed run, in the words Recent runs uses");
 	assert.ok(page.includes('<td data-label="state">paused</td><td data-label="next run">—</td><td data-label="last run">—</td>'), "a paused loop has no next run, and one that never ran no last run");
 	assert.ok(page.includes('<td data-label="loop" title="cron-dddddddd0000000000000000000000">watch-deps</td><td data-label="project" title="/home/u/web">web</td><td data-label="schedule">every day</td><td data-label="state">proposed</td><td data-label="next run">—</td>'), "a proposal waits for a yes: it is not paused");
 	assert.equal(renderHostPage(status()).includes("<p>No loops yet.</p>"), true, "no loop");
@@ -346,6 +346,23 @@ test("the Background view is drawn in the page's palette, both schemes, and link
 	assert.match(page, /<a href="\/">[^<]*back to the page<\/a>/);
 });
 
+test("the Background view is drawn in the page's four sizes, with its amber focus ring and red for a failure", () => {
+	const page = renderHostPage(status());
+	assert.ok(page.includes("--fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;"), "the page's four sizes come with its tokens");
+	const style = /<style>([\s\S]*?)<\/style>/.exec(page)?.[1] ?? "";
+	const rules = style.replace(/:root\{[^}]*\}/g, "").replace(/html[^{]*\{[^}]*\}/g, "");
+	assert.doesNotMatch(rules, /font(-size)?:(?!var\(--fs-)/, "every size is one of the page's four");
+	assert.match(style, /:focus-visible\{outline:2px solid var\(--brand\)/, "the page's amber focus ring");
+	assert.match(style, /\.bad\{color:var\(--bad\)\}/, "a failure in the page's red");
+});
+
+test("Recent runs shows a cost only when one was spent, and Running says the next run on its line", () => {
+	const page = renderHostPage({ ...status(), snapshot: { ...snap(), nextDue: "2026-11-10T08:00:00.000+00:00", runs: [], checks: [], recent: [{ ok: true, at: "2026-11-09T11:00:00Z", job: "free", cost: 0 }, { ok: true, at: "2026-11-09T10:00:00Z", job: "paid", cost: 0.046 }] } as any });
+	assert.ok(page.includes("</time> free</li>"), "a run that spent nothing shows no cost, as pi-loops status and the page show it");
+	assert.ok(page.includes("</time> paid · $0.046</li>"));
+	assert.ok(page.includes('<p>nothing running right now · next run <time datetime="2026-11-10T08:00:00.000+00:00">'), "one line, as pi-loops status writes it");
+});
+
 test("the Background view shows what waits in the words pi-loops status uses, where it is open left to the table", () => {
 	const s = status();
 	s.snapshot.requests = [{ sessionId: "424aba43-0000", count: 2, oldest: new Date(Date.now() - 5 * 60_000).toISOString(), dead: 1, holder: { kind: "terminal", pid: 939915 } }];
@@ -381,6 +398,7 @@ test("the Background view's times are written by the page's own clock, from the 
 		const clockSrc = /\/\* clock: \*\/([\s\S]*?)\/\* :clock \*\//.exec(fs.readFileSync(path.join(process.cwd(), "src", "web", "page.js"), "utf8"))?.[1];
 		assert.ok(clockSrc && html.includes(clockSrc.trim()), "the strip's clock, the same text");
 		assert.match(html, /querySelectorAll\("time\[datetime\]"\)/);
+		assert.ok(html.includes('addEventListener("pagehide"') && html.includes('"pi-loops-background-place"'), "the place the person scrolled to survives the 15-second refresh");
 	} finally {
 		await page.stop();
 	}
@@ -2738,7 +2756,7 @@ test("the Background view says a run a person stopped was stopped, not FAIL", ()
 	const page = renderHostPage({ ...status(), snapshot: { ...snap(), recent: [{ job: "pr-watch", at: "2026-11-05T10:00:00Z", ok: false, stopped: true, byPerson: true }, { job: "check-issues", at: "2026-11-05T09:30:00Z", ok: false, stopped: true }, { job: "nightly", at: "2026-11-05T09:00:00Z", ok: false, error: "provider 500" }] } });
 	assert.ok(page.includes('<li>stopped <time datetime="2026-11-05T10:00:00Z">2026-11-05T10:00:00Z</time> pr-watch — stopped by you</li>'), page);
 	assert.ok(page.includes('<li>stopped <time datetime="2026-11-05T09:30:00Z">2026-11-05T09:30:00Z</time> check-issues</li>'), "a quit or restart stopped it: no stopped by you");
-	assert.ok(page.includes('<li>FAIL <time datetime="2026-11-05T09:00:00Z">2026-11-05T09:00:00Z</time> nightly — provider 500</li>'));
+	assert.ok(page.includes('<li><span class="bad">FAIL</span> <time datetime="2026-11-05T09:00:00Z">2026-11-05T09:00:00Z</time> nightly — provider 500</li>'));
 });
 
 test("the waiting page's Stop it goes through the same stop as a loop row's, as the page's", { timeout: 20_000 }, async () => {
