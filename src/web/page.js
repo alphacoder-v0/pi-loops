@@ -4216,9 +4216,10 @@ function openWatch(prefill) {
   if (!dlg.open) dlg.showModal();
   $("watchText").focus();
 }
-/** With a plan in the box, its first option is the one button to press, and the examples have done their job. */
+/** With a plan in the box, its first option is the one button to press, and the examples and the line above them have done their job. */
 function watchPlanShown(shown) {
   $("watchEx").hidden = shown;
+  $("watchHow").hidden = shown;
   $("watchRead").className = shown ? "" : "primary";
 }
 /** The "now" card: nothing is sent, and the box stays. */

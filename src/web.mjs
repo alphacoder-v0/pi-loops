@@ -160,7 +160,8 @@ ${css}</style>
 <dialog id="watch" aria-labelledby="watchTitle" role="dialog">
   <h3 id="watchTitle">Watch for…</h3>
   <div id="watchBody">
-  <textarea id="watchText" rows="3" aria-label="What to watch for, and what to do" placeholder="A time or a thing to wait for, and what to do then"></textarea>
+  <textarea id="watchText" rows="3" aria-label="What to watch for, and what to do" aria-describedby="watchHow" placeholder="A time or a thing to wait for, and what to do then"></textarea>
+  <div id="watchHow">pi reads this in this conversation and shows you the watch it would set up. Nothing runs until you say yes.</div>
   <div id="watchEx"></div>
   <div id="watchStatus" class="notice" hidden></div>
   <div id="watchCards"></div>

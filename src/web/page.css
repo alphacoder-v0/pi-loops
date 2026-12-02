@@ -447,6 +447,8 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 #watchCards .proposal>.acts{position:sticky;bottom:0;background:var(--panel2);padding-top:4px}
 #watch label{display:block;font-size:var(--fs-sm);color:var(--dim);margin:0 0 6px}
 #watch textarea{width:100%;box-sizing:border-box;min-height:4.5em;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit;background:var(--panel);color:var(--fg);resize:vertical}
+#watchHow{font-size:var(--fs-sm);color:var(--dim);margin:6px 0 0}
+#watchHow[hidden]{display:none}
 #watchEx{display:flex;flex-wrap:wrap;gap:5px;align-items:center;font-size:var(--fs-sm);margin:6px 0 0}
 #watchEx[hidden]{display:none}
 #watchEx button{border:0;background:var(--hover);border-radius:999px;padding:4px 10px;min-height:32px;font-size:var(--fs-sm);color:var(--fg);text-align:left;max-width:100%;overflow-wrap:anywhere;white-space:normal}

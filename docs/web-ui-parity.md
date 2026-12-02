@@ -714,6 +714,11 @@ weaker, and worth converting whenever one of them breaks.
       waiting for the person, which runs only after they set it up.
       `test/web-page.test.ts`: *the Watch for… box opens with three examples and no caption, and an
       example fills it*.
+- [x] Under the sentence field, before the examples, one dim line says where the sentence goes: "pi
+      reads this in this conversation and shows you the watch it would set up. Nothing runs until
+      you say yes." The field names it with `aria-describedby`. It hides with the examples while a
+      proposal's card shows in the box. `test/web-page.test.ts`: *the Watch for… box says the
+      sentence goes into this conversation and nothing runs before a yes*.
 - [x] A sentence with no time word and nothing to wait for gets the card "This reads like something
       to do now, not something to watch." from the page itself: nothing is sent and no model is
       called. `test/web-page.test.ts`: *a sentence with no time and nothing to wait for gets the now

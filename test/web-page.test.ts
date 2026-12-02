@@ -4436,12 +4436,24 @@ test("the Watch for… box opens with three examples and no caption, and an exam
 	const src = PAGE;
 	assert.match(src, /<h3 id="watchTitle">Watch for…<\/h3>/);
 	assert.doesNotMatch(src, /\$\("watchTitle"\)\.textContent =/, "the title is the button's words, whatever the project");
-	assert.match(src, /<textarea id="watchText" rows="3" aria-label="[^"]+" placeholder="A time or a thing to wait for, and what to do then"><\/textarea>/, "the box is named for a screen reader, with no label above it");
+	assert.match(src, /<textarea id="watchText" rows="3" aria-label="[^"]+" aria-describedby="watchHow" placeholder="A time or a thing to wait for, and what to do then"><\/textarea>/, "the box is named for a screen reader, with no label above it");
 	assert.doesNotMatch(src, /<label for="watchText">/);
 	const texts = ex.filter((e: any) => e.tag === "button").map((e: any) => e._text);
 	assert.ok(texts.includes(WATCH_EXAMPLE) && texts.includes("每 30 分钟看一下 CI，红了告诉我"), `English and Chinese: ${texts.join(" | ")}`);
 	ex.find((e: any) => e._text === WATCH_EXAMPLE).onclick();
 	assert.equal(doc.getElementById("watchText").value, WATCH_EXAMPLE, "the example is in the box");
+	dom.dispose();
+});
+
+test("the Watch for… box says the sentence goes into this conversation and nothing runs before a yes", { timeout: 20_000 }, async () => {
+	const { dom, doc } = await watchPage();
+	doc.getElementById("watchFor").onclick();
+	const how = doc.getElementById("watchHow");
+	assert.equal(how.hidden, false, "the line shows while the box is open");
+	assert.match(PAGE, /<div id="watchHow">pi reads this in this conversation and shows you the watch it would set up\. Nothing runs until you say yes\.<\/div>\s*<div id="watchEx">/, "one line under the box, before the examples");
+	assert.match(PAGE, /<textarea id="watchText"[^>]* aria-describedby="watchHow"/, "a screen reader reads it with the box");
+	assert.match(PAGE, /#watchHow\{[^}]*color:var\(--dim\)/, "dim, as the dialog's other secondary text");
+	assert.match(PAGE, /<button type="button" id="watchRead" class="primary">Read it<\/button>/, "the button keeps its words");
 	dom.dispose();
 });
 
@@ -4633,6 +4645,7 @@ test("a proposal the turn wrote is drawn in the box while it reads the sentence;
 	assert.deepEqual(cards("feed").map((c: any) => c.dataset.proposal), ["schedule:cron-99999999"], "one that was there before the sentence stays in the transcript");
 	assert.equal(doc.getElementById("watchStatus").hidden, true, "the reading line is gone");
 	assert.equal(doc.getElementById("watchEx").hidden, true, "and the examples give the plan their room");
+	assert.equal(doc.getElementById("watchHow").hidden, true, "with the line that says where the sentence goes");
 	const card = cardParts(cards("modal")[0]);
 	const primaries = [doc.getElementById("watchRead"), ...cards("modal")[0].children.flatMap((c: any) => c.children ?? [])].filter((b: any) => b.className === "primary");
 	assert.deepEqual(primaries.map((b: any) => b._text), ["Set it up · this conversation · once"], "the first option is the one primary button while a plan is shown");
@@ -4726,6 +4739,7 @@ test("closing the box moves a waiting card into the conversation, where it can s
 	doc.getElementById("watchFor").onclick();
 	assert.equal(doc.getElementById("watchCards").children.length, 0, "the box reopens empty: the card stays in the conversation");
 	assert.equal(doc.getElementById("watchEx").hidden, false, "with its examples");
+	assert.equal(doc.getElementById("watchHow").hidden, false, "and the line that says where the sentence goes");
 	assert.equal(doc.getElementById("watchRead").className, "primary", "and Read it as the button to press");
 	cardParts(waiting).button("Set it up · this conversation · once").onclick();
 	await settled();
