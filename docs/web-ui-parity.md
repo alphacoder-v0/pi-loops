@@ -869,10 +869,11 @@ weaker, and worth converting whenever one of them breaks.
       closes it*.
 - [x] A yes (**Yes, do it**, **Look into it**, **Yes, run it once**) and a dismiss (a reason chip,
       **Send**, **No reason**) on an inbox card are sent five seconds after the click.
-      Until then the card's buttons are one **Undo**, and its line says "Your yes goes in a moment."
-      or "Dismissed in a moment.". Undo takes the focus when the button pressed had it, keeps it
-      across the list's redraw, and gives it back to that button; Enter held down on the yes does not
-      undo it. Undo sends nothing and gives the card back as it was, the reason box with what was
+      Until then the card's buttons are one **Undo**, and its line says what was pressed: "Your yes
+      goes in a moment." after **Yes, do it** or **Yes, run it once**, "Looking into it in a moment."
+      after **Look into it**, and "Dismissed in a moment." after a dismiss. Undo takes the focus
+      when the button pressed had it, keeps it across the list's redraw, and gives it back to that
+      button; Enter held down on the yes does not undo it. Undo sends nothing and gives the card back as it was, the reason box with what was
       typed. After the five seconds the page posts the finding's id (a yes with the conversation the
       page showed at the click, a dismiss with its reason), and the card says what the server
       answered; a post that fails says "Not sent: … Try again." on the card, with its buttons, for a
@@ -886,7 +887,8 @@ weaker, and worth converting whenever one of them breaks.
       same five seconds; Undo opens the reason box again with what was typed*; *[undo] a card that
       waits to send is drawn waiting across the list's redraw, and its Undo is off while pi-loops does
       not answer*; *[undo] the focus stays on Undo across the list's redraw and goes back to the
-      button pressed; Enter held down on Yes does not undo it*; *[undo] once the five seconds are up
+      button pressed; Enter held down on Yes does not undo it*; *[undo] the line a held card says
+      follows the button pressed*; *[undo] once the five seconds are up
       and the post is out, Undo is off across a redraw and takes nothing back*; *a finding another
       page already handled says so; a failed post keeps the buttons*.
 

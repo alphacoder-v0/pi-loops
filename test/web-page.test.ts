@@ -3682,6 +3682,35 @@ test("[undo] a yes waits five seconds on its card with only Undo, then posts wha
 	dom.dispose();
 });
 
+test("[undo] the line a held card says follows the button pressed: Look into it on news is looked into in a moment, Yes, do it on a decision is a yes, across the list's redraw", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const { dom, cards, texts, click } = await inboxPage();
+	const card = (id: string) => () => cards().filter((c: any) => c.dataset.inb === id).at(-1);
+	const news = card(NEWS_CARD.id);
+	const decision = card(DECISION_CARD.id);
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		await click(news(), "Look into it");
+		assert.deepEqual(actsOf(news()), [["Undo", "undo"]]);
+		assert.ok(texts(news()).includes("Looking into it in a moment."), texts(news()).join("|"));
+		assert.ok(!texts(news()).includes("Your yes goes in a moment."), "no yes the person did not say");
+		await click(decision(), "Yes, do it");
+		assert.ok(texts(decision()).includes("Your yes goes in a moment."));
+		const first = news();
+		await g.document.getElementById("project").onchange();
+		await settled();
+		assert.notEqual(news(), first, "the list was drawn again");
+		assert.ok(texts(news()).includes("Looking into it in a moment."), "the news card still says what was pressed");
+		assert.ok(texts(decision()).includes("Your yes goes in a moment."), "and the decision too");
+		await click(news(), "Undo");
+		await click(decision(), "Undo");
+	} finally {
+		mock.timers.reset();
+	}
+	assert.deepEqual(dom.calls.filter((c) => c.url === "/inbox/claim"), []);
+	dom.dispose();
+});
+
 test("[undo] a reason chip, a typed reason and a dismiss without a reason wait the same five seconds; Undo opens the reason box again with what was typed", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
 	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
