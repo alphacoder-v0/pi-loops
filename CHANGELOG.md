@@ -28,6 +28,12 @@ All notable changes to pi-loops are documented here. The format follows
 - Dismiss… and No… open a short form: the reasons, a comment box and **Submit**, both optional; an
   option and a comment reach the loop as `<option>: <comment>`.
 
+### Fixed
+
+- The page's News no longer folds the newest findings. A closed News hides only older cards you
+  have seen, under **Show N earlier** at its top. Past fifty open findings, the page leaves out the
+  oldest, not the newest, and **+ N earlier** counts them.
+
 ## [0.24.10] - 2026-12-02
 
 ### Upgrade notes

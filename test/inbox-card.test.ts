@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, typicalRunCosts, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, newestCards, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, typicalRunCosts, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -456,4 +456,16 @@ test("[finding-transcript] a finding's run transcript: its own, else its run's w
 	assert.equal(findingTranscript({ source: "cron:x" }, runs), undefined);
 	assert.equal(findingTranscript({ source: "trigger:dyn-1", transcript: "/s/x.jsonl" }, runs), undefined, "a rule check keeps no transcript");
 	assert.equal(inboxCard(entry({ run_id: "run-a" }), { ...ctx, transcript: (e) => findingTranscript(e, runs) })?.hasTranscript, true, "the card offers the run a surface would open");
+});
+
+test("newestCards keeps decisions first and leaves out the oldest of each group", () => {
+	const d = (n: number) => ({ kind: "decision", n });
+	const news = (n: number) => ({ kind: "news", n });
+	const mixed = [d(0), d(1), d(2), news(0), news(1), news(2), news(3), news(4)];
+	assert.deepEqual(newestCards(mixed, 4), [d(0), d(1), d(2), news(4)]);
+	const decisions = [d(0), d(1), d(2), d(3), d(4), d(5), news(0), news(1)];
+	assert.deepEqual(newestCards(decisions, 4), [d(2), d(3), d(4), d(5)], "decisions past the cap leave no room for news");
+	assert.deepEqual(newestCards(mixed, 8), mixed);
+	assert.deepEqual(newestCards(mixed, 50), mixed);
+	assert.deepEqual(newestCards([d(0)], 4), [d(0)]);
 });

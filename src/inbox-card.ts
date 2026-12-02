@@ -233,6 +233,15 @@ export function cardsOf(entries: readonly InboxEntry[], ctx: CardContext): Inbox
 	return [...cards.filter((c) => c.kind === "decision"), ...cards.filter((c) => c.kind === "news")];
 }
 
+/** The newest `max` of `cards` (as `cardsOf` orders them), decisions first: each group keeps its order and loses its oldest. */
+export function newestCards<C extends { kind: string }>(cards: readonly C[], max: number): C[] {
+	const decisions = cards.filter((c) => c.kind === "decision");
+	const news = cards.filter((c) => c.kind !== "decision");
+	const keptDecisions = decisions.slice(Math.max(0, decisions.length - max));
+	const room = max - keptDecisions.length;
+	return [...keptDecisions, ...news.slice(Math.max(0, news.length - room))];
+}
+
 /** How far a card's continuation lines are indented under its first line. */
 const CLAUSE_INDENT = "       ";
 

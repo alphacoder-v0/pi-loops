@@ -3408,24 +3408,19 @@ function drawInbox() {
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
   slot = $("cardsSlot");
   if (news.length) group("News");
-  const shownNews = newsOpen ? news : news.slice(0, NEWS_SHOWN);
   const n0 = newFrom(news);
-  shownNews.forEach((c, i) => { if (i === n0) line(); add(c); });
-  let pendingLine = n0 >= 0 && n0 >= shownNews.length;
-  if (!newsOpen && news.length > NEWS_SHOWN) {
-    if (pendingLine) { line(); pendingLine = false; }
-    const more = inboxButton("Show " + (news.length - NEWS_SHOWN) + " more", "more");
-    more.onclick = () => {
+  // Closed, News folds only cards seen before, the oldest: a run of new ones at the end always shows.
+  const keep = Math.max(NEWS_SHOWN, n0 >= 0 ? news.length - n0 : 0);
+  const folded = newsOpen ? 0 : Math.max(0, news.length - keep);
+  if (folded) {
+    const earlier = inboxButton("Show " + folded + " earlier", "more");
+    earlier.onclick = () => {
       newsOpen = true;
       drawInbox();
     };
-    slot.append(more);
-  }
-  // What the server did not send, once the list is open: under a closed list's Show N more it stacked a second "more".
-  if (num(a.more) && (newsOpen || news.length <= NEWS_SHOWN)) {
-    if (pendingLine) line();
-    slot.append(textEl("div", "lnote", "+ " + num(a.more) + " more"));
-  }
+    slot.append(earlier);
+  } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " earlier"));
+  news.slice(folded).forEach((c, i) => { if (i + folded === n0) line(); add(c); });
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
   if (handled.length || doneHere.length) {

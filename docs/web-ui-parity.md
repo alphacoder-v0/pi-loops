@@ -387,7 +387,9 @@ weaker, and worth converting whenever one of them breaks.
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
       the first run, below). A card names where it came from once: a loop's card that can still be answered names its loop in the line under its buttons that says who acts on a yes (below); any other card has a line of where it came from (its loop or rule) when the list holds more than one loop's findings. **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
-      Every card carries its finding's whole id; no button names a position. `test/web-page.test.ts`:
+      Every card carries its finding's whole id; no button names a position. Past fifty, the oldest
+      cards are left out and **+ N earlier** says how many (`test/inbox-card.test.ts`: *newestCards
+      keeps decisions first and leaves out the oldest of each group*). `test/web-page.test.ts`:
       *the inbox shows decisions before news, each row only with a value, and a card names where it came from once:
       under its buttons when its loop acts on a yes, else in its origin line when there is more than one loop*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
       fifty at most, a torn line left out, and starts no pi*; `test/web-page.test.ts`: *the list reads
@@ -486,8 +488,8 @@ weaker, and worth converting whenever one of them breaks.
       terminal's session-start line: filed after the project's cursor and not after the answer's
       time, or in the last day with no cursor. A thread is new when its root or a listed reply is.
       Failing loops stand above the decisions, outside the line. Only the first line carries
-      **Mark seen**. Under a closed News, the line stands above **Show N more** when the new cards
-      are behind it. The first line after a load is scrolled into view when it is out of view
+      **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
+      earlier** at its top; the new ones always show. The first line after a load is scrolled into view when it is out of view
       (measured at 390 px by J6, step *the new line on a phone*). `test/web-page.test.ts`: *[new line]
       a card filed after the cursor*; *[new line] a listed reply filed since the cursor*; *[new
       line] under a closed News*; *[new line] the line's style*.

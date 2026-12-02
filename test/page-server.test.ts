@@ -1799,7 +1799,8 @@ test("GET /inbox: one project's cards, decisions first, fifty at most, a torn li
 		assert.equal(got.body.elsewhere, 1);
 		const first = got.body.cards[0];
 		assert.deepEqual([first.id, first.kind, first.headline, first.waits, first.ifNot], [`inb-${hex(1)}`, "decision", "ship it", "you", undefined]);
-		assert.deepEqual([got.body.cards[1].headline, got.body.cards[1].body], ["news 0.", "<b>bold</b>"], "text stays text; the page draws it as such");
+		assert.deepEqual([got.body.cards[1].headline, got.body.cards[1].body], ["news 6.", "<b>bold</b>"], "text stays text; the page draws it as such");
+		assert.equal(got.body.cards.at(-1).headline, "news 54.", "the newest are sent; the oldest are left out");
 		assert.ok(got.body.cards.every((c: any) => /^inb-[0-9a-f]{32}$/.test(c.id)), "no card without an id");
 		assert.deepEqual(got.body.chips, ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"]);
 		assert.deepEqual(got.body.decisionChips, ["Wrong call", "Not now", "I'll do it myself", "Not needed"], "a decision's No… offers its own reasons");
