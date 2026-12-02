@@ -472,16 +472,20 @@ weaker, and worth converting whenever one of them breaks.
       starts no pi*. `test/inbox-card.test.ts`: *a dismiss tells the loop's next run, nobody, or
       says nothing*.
 - [x] What was found while you were away, above the cards: "Since yesterday 23:10 · 3 findings, 1
-      from this conversation · $0.41", counted per project by the function the
+      from this conversation", counted per project by the function the
       terminal's session-start line uses, each part kept whole when the line wraps; "N from this
       conversation" only when that is not every finding (`test/web-page.test.ts`: *the away card
       names the findings from this conversation only when they are not all of them, as src/seen.ts
       does*). Runs are the
-      activity strip's to count, so a card shows only when something was found. The time is the browser's local time measured from the
+      activity strip's to count, so a card shows only when something was found. The card says no
+      cost: the Loops pane's "Today: … · $0.25" is the page's one spend figure (`test/web-page.test.ts`:
+      *the away card names the findings from this conversation only when they are not all of them,
+      as src/seen.ts does*; `test/seen.test.ts`: *the sentence and the terminal line have the
+      specified forms, and say nothing at zero*). The time is the browser's local time measured from the
       server's clock. The first card after a load is scrolled into view, ahead of the open
       conversation's row (measured at 390 px by J6, test/journey/journeys/j06-away.mjs, step *the
       away card on a phone*). `test/web-page.test.ts`: *the away card says what was found since the cursor,
-      leaves runs to the strip, and has Mark all seen*; *the page's
+      leaves runs to the strip and spend to the Loops pane, and has Mark all seen*; *the page's
       since words are src/seen.ts's, across midnight, in two time zones*; *the away card wraps
       between its parts and keeps the inbox card's buttons*. `test/away-agree.test.ts`: *the
       terminal's helper and the page's GET /inbox give the same away summary from the same files*.

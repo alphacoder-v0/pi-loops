@@ -4122,7 +4122,7 @@ const AWAY_AS_OF = new Date().toISOString();
 const AWAY = { cwd: "/work/api", since: new Date(Date.parse(AWAY_AS_OF) - 9 * 3_600_000).toISOString(), asOf: AWAY_AS_OF, runs: 41, failedRuns: 3, findings: 3, decisions: 1, fromThisConversation: 1, costUsd: 0.41 };
 const awayText = (el: any): string => [el._text, ...el.children.map((c: any) => (c && typeof c === "object" ? awayText(c) : ""))].join("");
 
-test("the away card says what was found since the cursor, leaves runs to the strip, and has Mark all seen", { timeout: 20_000 }, async () => {
+test("the away card says what was found since the cursor, leaves runs to the strip and spend to the Loops pane, and has Mark all seen", { timeout: 20_000 }, async () => {
 	const { sinceWords } = await import("../src/seen.ts");
 	let release: (v: unknown) => void = () => {};
 	const marked = new Promise((r) => (release = r));
@@ -4133,11 +4133,11 @@ test("the away card says what was found since the cursor, leaves runs to the str
 	assert.ok(card, "a card in the away slot");
 	assert.deepEqual(card._scrolledTo, { block: "nearest" }, "the first card after a load is scrolled into view");
 	const words = sinceWords(Date.parse(AWAY.since), Date.parse(AWAY.asOf));
-	assert.equal(awayText(card.children[0]), `Since ${words} · 3 findings, 1 from this conversation · $0.41`, "what needs you is the cards' to say, under their own heading");
+	assert.equal(awayText(card.children[0]), `Since ${words} · 3 findings, 1 from this conversation`, "what needs you is the cards' to say, under their own heading, and spend the Loops pane's");
 	// Each part is one unbreakable piece, and a separator stays with the part before it: a wrapped
 	// line starts with a part, never with "·".
 	const pieces = card.children[0].children.map(awayText);
-	assert.deepEqual(pieces, [`Since ${words} · `, "3 findings, 1 from this conversation · ", "$0.41"]);
+	assert.deepEqual(pieces, [`Since ${words} · `, "3 findings, 1 from this conversation"]);
 	assert.ok(pieces.every((t: string) => !t.trimStart().startsWith("·")), "no piece starts with the separator");
 	const buttons = () => g.document.getElementById("awaySlot").children[0].children[1].children;
 	assert.deepEqual(buttons().map((b: any) => b._text), ["Mark all seen"], "the Needs you heading leads to the decisions");
@@ -4188,6 +4188,7 @@ test("the away card names the findings from this conversation only when they are
 		const shown = awayText((globalThis as any).document.getElementById("awaySlot").children[0].children[0]);
 		// The terminal has no cards to list decisions, so its sentence counts them; the page leaves them to the cards.
 		assert.equal(shown, awaySentence({ ...away, decisions: 0 }), "the page and the terminal's helper say one sentence, less what needs you");
+		assert.ok(away.costUsd > 0 && !shown.includes("$"), `a spend of $${away.costUsd} is the Loops pane's to say: ${shown}`);
 		assert.equal(shown.includes("from this conversation"), fromThisConversation !== away.findings, shown);
 		dom.dispose();
 	}

@@ -3562,7 +3562,7 @@ function clock(iso) {
 /** A Mark all seen on its way, its refusal, the asOf it cleared, and the card's last fingerprint: module state, so a redraw keeps them. */
 let awayMarking = false, awayError = "", awayCleared, awayDrawn, awayScrolled = false;
 
-/** The sentence, part by part: each part stays whole on a narrow screen. Runs are the activity strip's to count, decisions the cards'. */
+/** The sentence, part by part: each part stays whole on a narrow screen. Runs are the activity strip's to count, decisions the cards', spend the Loops pane's. */
 function awayParts(s) {
   const n = (k) => num(s[k]);
   const since = typeof s.since === "string" && Number.isFinite(Date.parse(s.since)) ? "Since " + sinceWords(Date.parse(s.since), Date.parse(s.asOf)) : "In the last day";
@@ -3570,7 +3570,6 @@ function awayParts(s) {
   // Said only when it is not every finding: "4 findings, 4 from this conversation" says nothing.
   const here = n("fromThisConversation") !== n("findings") ? n("fromThisConversation") : 0;
   if (n("findings")) parts.push([{ text: plural(n("findings"), "finding") + (here ? ", " + here + " from this conversation" : "") }]);
-  if (n("costUsd") > 0) parts.push([{ text: "$" + n("costUsd").toFixed(2) }]);
   return parts;
 }
 
