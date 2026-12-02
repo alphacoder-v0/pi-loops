@@ -4981,6 +4981,25 @@ test("on a touch screen a message's copy button is 44 px each way, taken from it
 	assert.ok(src.search(work) > last(/details\.work>summary>button\{[^}]*min-height:0/), "after the summary's own rule");
 });
 
+test("on a touch screen the copy buttons are drawn in full and a loop row's buttons are thumb-sized", () => {
+	const src = PAGE;
+	const last = (re: RegExp) => [...src.matchAll(new RegExp(re.source, "g"))].at(-1)?.index ?? -1;
+	// Always there with no hover to wait for, so set in the dim colour that reads at 4.5:1, not faded.
+	for (const sel of [".role button", "details.work>summary>button", "details.tool>summary>button", "details.card button.copy"]) {
+		const esc = sel.replace(/[.>]/g, "\\$&");
+		assert.match(src, new RegExp(`@media \\(pointer:coarse\\)\\{${esc}\\{opacity:1\\}\\}`), `${sel}: opacity 1`);
+		assert.doesNotMatch(src, new RegExp(`@media \\(pointer:coarse\\)\\{${esc}\\{opacity:\\.`), `${sel}: not faded`);
+		assert.match(src, new RegExp(`(?:^|[\\n}])${esc}\\{[^}]*color:var\\(--faint\\)`), `${sel}: in the dim colour`);
+	}
+	const rows = /@media \(pointer:coarse\)\{\.card button,\.loopx \.acts button,\.loopx \.runline button,\.loopx \.confirm>button\{min-height:40px\}\}/;
+	assert.match(src, rows, "a loop row's Run, Pause and the rest get the 40 px every other button there gets");
+	assert.ok(src.search(rows) > last(/\.card button,\.role button\{min-height:32px\}/), "after the phone's 32 px");
+	assert.ok(src.search(rows) > last(/@media \(max-width:420px\)\{\.loopx \.acts button/), "after the narrow phone's 36 px");
+	const copy = /@media \(pointer:coarse\)\{details\.card button\.copy\{min-width:44px;min-height:44px;margin:-14px 0\}\}/;
+	assert.match(src, copy, "a loop card's copy button is 44 px each way");
+	assert.match(src, /details\.card button\.copy\{[^}]*position:absolute/, "placed absolutely, so the card is as tall as it was");
+});
+
 test("a rule result's card names its rule's condition on the origin line", { timeout: 20_000 }, async () => {
 	const RULE_CARD = { ...NEWS_CARD, id: "inb-" + "c".repeat(32), headline: "hello, world.", body: "test result: ok", origin: "rule", source: "trigger:local:dynamic", rule: { id: "dyn-1", condition: "when ~/build.done appears" } };
 	const { dom, cards, texts } = await inboxPage({ "/inbox?": { ...INBOX, cards: [RULE_CARD, DECISION_CARD] } });
