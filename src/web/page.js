@@ -3172,7 +3172,10 @@ function inboxCardEl(c, done, reopened) {
     const why = document.createElement("div");
     why.className = "why";
     why.hidden = true;
-    for (const chip of Array.isArray(inboxAnswer && inboxAnswer.chips) ? inboxAnswer.chips : []) {
+    // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
+    // question about a call keeps the finding's chips.
+    const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
+    for (const chip of Array.isArray(offered) ? offered : []) {
       const b = inboxButton(plain(str(chip)), "reason");
       b.dataset.reason = str(chip);
       why.append(b);

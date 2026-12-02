@@ -118,7 +118,7 @@ export async function run(ctx) {
 	if (reasons() !== "none") throw new Error("the reason chips show before No… is pressed");
 	press(`[data-inb="${DISMISSED}"] [data-act="no"]`);
 	if (reasons() === "none") throw new Error("No… did not show the reason chips");
-	press(`[data-inb="${DISMISSED}"] [data-act="reason"][data-reason="Not a bug"]`);
+	press(`[data-inb="${DISMISSED}"] [data-act="reason"][data-reason="Wrong call"]`);
 	await ctx.waitFor("the dismiss says where the reason goes", () => {
 		const now = card(DISMISSED);
 		return { ok: !!now && now.text.includes("goes to issue-triage's next run"), last: now };
@@ -154,7 +154,7 @@ export async function run(ctx) {
 	if (done.acts.length) throw new Error(`a done answer still has buttons: ${JSON.stringify(done)}`);
 	await ctx.waitFor("the loop's next run is told the reason in [reported]", () => {
 		const told = requests().map((r) => JSON.stringify(r.messages ?? [])).filter((t) => t.includes("[reported]"));
-		return { ok: told.some((t) => t.includes("Not a bug") && t.includes("#15 looks like a crash")), last: told.length };
+		return { ok: told.some((t) => t.includes("Wrong call") && t.includes("#15 looks like a crash")), last: told.length };
 	}, 120000);
 	shot("claim.png");
 
