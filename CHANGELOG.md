@@ -13,6 +13,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- The conversation header is one row on a desk. ⋯ opens a small menu under it with only what the
+  header leaves out: Theme, Notifications and Add a device always, and on a narrow conversation the
+  cost, Reload, Save and Share. On a phone it is a sheet from the bottom. The menu no longer ends
+  with the conversation's id; the title's tooltip has it.
 - Dismiss… and No… open a short form: the reasons, a comment box and **Submit**, both optional; an
   option and a comment reach the loop as `<option>: <comment>`.
 

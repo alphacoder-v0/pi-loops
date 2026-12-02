@@ -172,8 +172,10 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 header{display:flex;gap:10px;align-items:center;padding:9px 14px;flex-wrap:wrap;min-height:52px;background:var(--bg);border-bottom:1px solid var(--line)}
 header b{font-weight:650}
 /* The conversation's title: as much of it as leaves the pickers on the same row. */
-header>b{flex:0 1 auto;min-width:0;max-width:24rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header .grow{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+header>b{flex:1 1 4.5em;min-width:4.5em;max-width:24rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header>#model{flex:1 1 6rem;min-width:6rem;max-width:11rem}
+header .grow{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;justify-content:flex-end}
+header .grow>*{flex-shrink:0}
 select,button,textarea,input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 /* A select's dropdown is drawn by the platform, not by the page. With a transparent background the
    list is painted on system white while the options keep the page's text colour — light-on-white in
@@ -345,7 +347,6 @@ pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;max-height:22em;ov
 form#composer{display:flex;flex-direction:column;gap:7px;padding:4px var(--pad) calc(12px + env(safe-area-inset-bottom));position:relative}
 .composer-row{display:flex;gap:8px;align-items:flex-end}
 textarea{flex:1;resize:none;min-height:46px;max-height:40vh;background:var(--panel);border-color:var(--field-line);border-radius:12px;padding:10px 13px}
-.sid{margin-top:10px;font-family:var(--font-mono);font-size:var(--fs-xs);color:var(--muted);overflow-wrap:anywhere;user-select:all}
 #thumbs{display:flex;gap:6px;flex-wrap:wrap}
 #thumbs .thumb{position:relative;line-height:0}
 #thumbs img{height:46px;border:1px solid var(--line);border-radius:6px}
@@ -508,33 +509,32 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
    is also how you know the panel is on top of the conversation rather than beside it. */
 #scrim{display:none}
 #actions{display:contents}
-/* In the sheet they are a list, not a row, and each one is a full-width target. */
+/* Theme, Notifications and Add a device set up this browser, not this conversation: on a desk they
+   are behind ⋯ at every width, so the header is the conversation's. */
+.grow>#actions>:is(#theme,#notifyMe,#adddev){display:none}
+/* On a desk the menu hangs under ⋯ (the script places it); on a phone it is a sheet from the bottom. */
+#menu{position:fixed;inset:auto;margin:0;padding:8px;min-width:13rem;max-width:min(92vw,20rem);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px var(--shadow)}
+/* In the menu they are a list, not a row, and each one is a full-width target. */
 #menuBody{display:grid;gap:14px}
 #menuBody .mgrp{display:flex;flex-direction:column;gap:6px}
-#menuBody .mgrp h4{margin:0 0 2px;font-size:var(--fs-md);font-weight:650;color:var(--ink)}
-#menuBody .mgrp button,#menuBody .mgrp select{width:100%;max-width:none;text-align:left;min-height:44px}
+#menuBody .mgrp h4{margin:4px 0 2px;font-size:var(--fs-xs);font-weight:650;color:var(--muted)}
+#menuBody .mgrp button,#menuBody .mgrp select{width:100%;max-width:none;text-align:left;min-height:32px}
+/* A menu's items are rows, not a stack of boxes; the pointer and the focus ring still mark one. */
+#menuBody .mgrp button{border-color:transparent}
 #menuBody .mgrp button[hidden]{display:none}
-/* Thirteen controls do not fit across a narrow conversation. The ones you reach for mid-conversation
-   (undo, find, compact, resume) stay; the rest are one tap away behind ⋯, which lists all of them.
-   Asked of the conversation's own width, which the list and the loops rail beside it take from:
-   a laptop window leaves it 600 to 800 px. */
+/* Below 1000 px of conversation, four actions stay and the rest go behind ⋯. The cost goes there too.
+   Steps shows its arrow alone. While a turn runs, Stop stands for the status chip; the chip still says
+   “pi exited” and “still sending”. The header stays one row and wraps only when the title at its
+   smallest does not fit. */
 @container (max-width:1000px){
-  #more{display:inline-block}
   .grow>#actions>:not(#undo,#find,#compact,#resume){display:none}
-}
-/* Below 1000 px of conversation, and above a phone, the header is two rows: title, path and pickers
-   on the first, where the title and the path give up width; the actions with ⋯ on the second, where
-   the row is tightened and the cost badge, which carries its own title, is the one thing that gives
-   up width. A window of 761 to 900 px leaves the conversation less than 600 px, and one row there
-   ran ⋯ off the screen. A phone keeps its own. */
-@media (min-width:761px){@container (max-width:1000px){
-  header{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content) auto auto 1fr;padding-left:10px;padding-right:10px}
-  header .grow{grid-column:1/-1}
-  header .grow{flex-wrap:nowrap;gap:6px;min-width:0;max-width:100%}
-  header .grow *{flex-shrink:0}
+  .grow>#cost{display:none}
+  main:has(#stop:not([hidden])) #status{display:none}
+  #expand .lbl{display:none}
+  header{padding-left:10px;padding-right:10px}
+  header .grow{gap:6px}
   header .grow button{padding:5px 7px}
-  #cost{flex-shrink:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-}}
+}
 /* The loops rail is not dropped when the window narrows, it is put behind the rail's Loops button: it
    slides over the conversation rather than taking a third of it, the way a drawer does elsewhere. */
 @media (max-width:1100px){
@@ -567,25 +567,20 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   .composer-row button{flex:1 1 0}
   /* A touch screen has no hover to read why attach is off: send takes the row instead of half of it. */
   .composer-row #attach:disabled{display:none}
-  /* The path is in the switcher. Here it was costing a whole header row, on a screen where the
-     header was already taking an eighth of the height. */
-  /* One row: the title takes what the pickers and buttons leave, and the pickers give up width
-     before the buttons do. */
-  header{min-height:0;flex-wrap:nowrap}
-  header>b{flex:1 1 auto;max-width:none;min-width:4.5em}
-  #model{flex:0 1 auto;min-width:4.5rem;max-width:7rem}
-  #thinking{flex:none}
-  header .grow{flex:none;flex-wrap:nowrap;gap:6px}
-  header .grow button{padding:8px 9px}
-  /* No room beside the title: the cost is in the ⋯ sheet, with the actions, and while a turn runs
-     the stop button in send's place says what the status chip would. */
-  .grow>#cost,main:has(#stop:not([hidden])) #status{display:none}
   button{padding:8px 12px;min-height:40px}
   .card button,.role button{min-height:32px}
 }
 /* A phone: one pane at a time, Inbox (the list), Chat and Loops, picked by the tabs at the bottom and
    kept in the address (#inbox, #chat, #loops), so Back goes to the pane before and a reload keeps it. */
 @media (max-width:760px){
+  header{min-height:0;flex-wrap:nowrap}
+  header>b{flex:1 1 auto;max-width:none}
+  header .grow{flex:none;gap:6px}
+  .grow>#cost,main:has(#stop:not([hidden])) #status{display:none}
+  #menu{inset:auto 0 0 0;width:100%;max-width:none;max-height:85vh;overflow:auto;border-radius:14px 14px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))}
+  #menu::backdrop{background:rgba(0,0,0,.4)}
+  #menuBody .mgrp button,#menuBody .mgrp select{min-height:44px}
+  #menuBody .mgrp h4{font-size:var(--fs-md);color:var(--ink)}
   .grow>#actions{display:none}
   /* The title has the header: the pickers are in the ⋯ sheet, and steps shows its arrow alone. */
   header>#model,header>#thinking{display:none}
