@@ -42,9 +42,19 @@ export default [
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
-		id: "08", title: "closed News keeps its pending line", file: "src/web/page.js",
-		find: "let pendingLine = n0 >= 0 && n0 >= shownNews.length;", replace: "let pendingLine = false;",
+		id: "08", title: "closed News folds no new card", file: "src/web/page.js",
+		find: "const keep = Math.max(NEWS_SHOWN, n0 >= 0 ? news.length - n0 : 0);", replace: "const keep = NEWS_SHOWN;",
 		commands: [named("^\\[new line\\] under a closed News")],
+	},
+	{
+		id: "08b", title: "the server's cap leaves out the oldest news", file: "src/inbox-card.ts",
+		find: "const room = max - keptDecisions.length;", replace: "const room = max;",
+		commands: [{ argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=^newestCards keeps decisions first", "test/inbox-card.test.ts"], files: ["test/inbox-card.test.ts"] }],
+	},
+	{
+		id: "08c", title: "closed News folds the oldest", file: "src/web/page.js",
+		find: "news.slice(folded).forEach((c, i) => { if (i + folded === n0) line(); add(c); });", replace: "news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });",
+		commands: [named("^past the news shown")],
 	},
 	{
 		id: "10", title: "a News line lights the Inbox dot", file: "src/web/page.js",
