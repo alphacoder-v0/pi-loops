@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { ModelRuntime, SettingsManager, VERSION as PI_VERSION, getAgentDir, readStoredCredential, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
 import { loadConfig, pageLocalUrl, pageOnLoopback, defaultLoopsDir, pagePortOf } from "./config.ts";
-import { stamp } from "./schedule.ts";
+import { nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
 import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
 import { ChildPool, piCommand } from "./page-children.ts";
@@ -808,9 +808,17 @@ function hostStatus(): HostStatus {
 	const now = Date.now();
 	// Each conversation's project, counted as its away card and session-start line count it.
 	const zero = { runs: 0, failed: 0, findings: 0, mine: 0 };
+	// Every loop of every project, with its newest run as the Recent runs list says it.
+	const lastRun = new Map(runs.map((r) => [r.jobId, r] as const));
+	const loops = listedJobs(host.stores).filter((j) => j.stateful).map((j) => {
+		const next = j.enabled ? nextRunStamp({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now) : undefined;
+		const last = lastRun.get(j.id);
+		return { id: j.id, label: loopLabel(j), cwd: j.cwd, schedule: scheduleWords(j.schedule), enabled: j.enabled, proposed: !!j.proposed, ...(next ? { next } : {}), ...(last ? { last: recentRun(last) } : {}) };
+	}).sort((a, b) => a.cwd.localeCompare(b.cwd) || a.label.localeCompare(b.label));
 	return {
 		snapshot: snapshot(),
 		managed,
+		loops,
 		sessions: sessionRows({
 			leases: leaseList,
 			plainJobSessions: jobs.map((j) => j.sessionId!),
