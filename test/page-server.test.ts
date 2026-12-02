@@ -1679,7 +1679,7 @@ test("a dismiss from the page stores the reason for the loop's next run and says
 	try {
 		fs.mkdirSync(page.loops, { recursive: true });
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [{ id: "cron-1", name: "issue-triage" }] }));
-		writeInbox(page.loops, [finding({}), finding({ id: `inb-${hex(2)}`, job_id: "cron-gone" }), finding({ id: `inb-${hex(3)}` }), finding({ id: `inb-${hex(4)}`, status: "claimed" })]);
+		writeInbox(page.loops, [finding({}), finding({ id: `inb-${hex(2)}`, job_id: "cron-gone" }), finding({ id: `inb-${hex(3)}` }), finding({ id: `inb-${hex(4)}`, status: "claimed" }), finding({ id: `inb-${hex(5)}`, kind: "checkpoint", text: "ship it · waits: you" }), finding({ id: `inb-${hex(6)}` })]);
 		const long = await page.post("inbox/dismiss", { id: `inb-${hex(1)}`, reason: "x".repeat(501) });
 		assert.deepEqual([long.status, long.body], [400, { error: "reason is longer than 500 characters" }]);
 		assert.equal((await page.post("inbox/dismiss", { id: `inb-${hex(1)}`, reason: 5 })).status, 400);
@@ -1693,8 +1693,10 @@ test("a dismiss from the page stores the reason for the loop's next run and says
 		assert.deepEqual([bare.body.told, bare.body.line], [{ told: "silent" }, "Dismissed."]);
 		const claimed = await page.post("inbox/dismiss", { id: `inb-${hex(4)}`, reason: "x" });
 		assert.deepEqual([claimed.status, claimed.body], [409, { error: "already claimed", status: "claimed" }]);
+		assert.equal((await page.post("inbox/dismiss", { id: `inb-${hex(5)}`, reason: "Wrong call" })).status, 200);
+		assert.equal((await page.post("inbox/dismiss", { id: `inb-${hex(6)}`, reason: "Wrong call, it is generated" })).status, 200);
 		const audit = audits(page.loops).filter((a) => a.state === "dismissed");
-		assert.deepEqual(audit.map((a) => [a.type, a.traceId, a.details.reason, a.details.chip]), [["request", `inb-${hex(1)}`, "Not a bug", true], ["request", `inb-${hex(2)}`, "Too noisy", true], ["request", `inb-${hex(3)}`, null, false]]);
+		assert.deepEqual(audit.map((a) => [a.type, a.traceId, a.details.reason, a.details.chip]), [["request", `inb-${hex(1)}`, "Not a bug", true], ["request", `inb-${hex(2)}`, "Too noisy", true], ["request", `inb-${hex(3)}`, null, false], ["request", `inb-${hex(5)}`, "Wrong call", true], ["request", `inb-${hex(6)}`, "Wrong call, it is generated", false]], "a decision's chip is a chip too; a typed reason is not");
 	} finally {
 		await page.stop();
 	}
@@ -1725,6 +1727,7 @@ test("GET /inbox: one project's cards, decisions first, fifty at most, a torn li
 		assert.deepEqual([got.body.cards[1].headline, got.body.cards[1].body], ["news 0.", "<b>bold</b>"], "text stays text; the page draws it as such");
 		assert.ok(got.body.cards.every((c: any) => /^inb-[0-9a-f]{32}$/.test(c.id)), "no card without an id");
 		assert.deepEqual(got.body.chips, ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"]);
+		assert.deepEqual(got.body.decisionChips, ["Wrong call", "Not now", "I'll do it myself", "Not needed"], "a decision's No… offers its own reasons");
 		assert.equal(opens, 0, "listing started no pi");
 	} finally {
 		await page.stop();

@@ -33,7 +33,7 @@ import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
 import { Inbox, type InboxEntry, inProject, isListed } from "./inbox.ts";
-import { type AnswerReads, type InboxCard, CANCELLED_LINE, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, typicalRunCosts, yesPageLine } from "./inbox-card.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, dismissOutcome, noQuestionLine, questionWindowOpen, typicalRunCosts, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
@@ -1914,7 +1914,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// The loops of this project that count as failing: listed with the decisions, under Needs you.
 		const failing = failingJobs(listed(loopsHere()).filter((j) => !cwd || sameAsked(String(j.cwd ?? ""), cwd))).map((j) => ({ id: j.id, label: loopLabel({ id: j.id, name: typeof j.name === "string" ? j.name : undefined }), streak: j.status.streak }));
 		const offer = cwd && here ? startersFor(cwd, leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined;
-		return { status: 200, body: { cwd: cwd ?? null, cards: shown, more: cards.length - shown.length, handled, elsewhere: fresh.length - scoped(fresh).length, chips: DISMISS_CHIPS, away, failing, ...(offer ? { starters: offer } : {}) } };
+		return { status: 200, body: { cwd: cwd ?? null, cards: shown, more: cards.length - shown.length, handled, elsewhere: fresh.length - scoped(fresh).length, chips: DISMISS_CHIPS, decisionChips: DECISION_CHIPS, away, failing, ...(offer ? { starters: offer } : {}) } };
 	}
 
 	/** The packaged starters, read once: they are files this package ships. */
@@ -2150,7 +2150,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (said.said !== "N1") return { status: 500, body: { error: `a no from the page came to ${said.said}` } };
 		const entry = said.finding;
 		const told = dismissOutcome(entry, entry.job_id ? jobNames().get(entry.job_id) : undefined, reason);
-		audit.appendAudit({ cwd: entry.cwd, type: "request", traceId: entry.id, state: "dismissed", sourceLabel: entry.source, eventLabel: entry.session_id, details: { finding: entry.id, from: "page", reason: reason ? redact(reason) : null, chip: (DISMISS_CHIPS as readonly string[]).includes(reason) } });
+		audit.appendAudit({ cwd: entry.cwd, type: "request", traceId: entry.id, state: "dismissed", sourceLabel: entry.source, eventLabel: entry.session_id, details: { finding: entry.id, from: "page", reason: reason ? redact(reason) : null, chip: ([...DISMISS_CHIPS, ...DECISION_CHIPS] as readonly string[]).includes(reason) } });
 		const line = entry.ask ? noQuestionLine("page", whoOf(entry, entry.ask.lane), entry.ask.lane) : dismissLine(told);
 		return { status: 200, body: { ok: true, id: entry.id, told, line } };
 	}

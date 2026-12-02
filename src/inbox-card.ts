@@ -384,6 +384,9 @@ export function cardLine(card: InboxCard, head: string, meta: string): string {
 /** The reasons a page offers for a dismiss, beside a typed one. Each goes to the loop as said. */
 export const DISMISS_CHIPS = ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"] as const;
 
+/** The reasons a page offers for a no to a decision, beside a typed one. Each goes to the loop as said. */
+export const DECISION_CHIPS = ["Wrong call", "Not now", "I'll do it myself", "Not needed"] as const;
+
 /** Whom a dismiss tells: the loop's next run, nobody (and why), or nobody because no reason was given. */
 export type DismissOutcome = { told: "loop"; loop: string } | { told: "nobody"; why: "loop-gone" | "rule" } | { told: "silent" };
 
