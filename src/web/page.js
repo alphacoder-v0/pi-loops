@@ -3921,9 +3921,24 @@ const sameDay = (iso) => {
 function stripSummary(items) {
   const today = items.filter((i) => sameDay(i.finishedAt));
   const runs = today.filter((i) => i.kind === "run").length;
-  const failed = today.filter((i) => i.ok === false && !i.stopped).length;
+  // What failed, newest first, as the strip's rows name it: the count is this list's length.
+  const failures = today.filter((i) => i.ok === false && !i.stopped).map((i) => (i.kind === "rule" ? "rule " : "") + sourceName(i));
   const results = today.filter((i) => i.kind === "rule" && i.ok !== false).length;
-  return { runs, failed, results, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
+  return { runs, failed: failures.length, failures, results, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
+}
+
+/** A run's or a rule's name as the strip's row draws it: text, never markup. */
+function sourceName(i) {
+  const src = i.source || {};
+  return plain(str(src.label || src.name || src.id)) + (src.gone ? " (removed)" : "");
+}
+
+/** "a ×2, b, c +1 more": the distinct names of what failed, in the order given, three at most. */
+function failedNames(failures) {
+  const times = new Map();
+  for (const name of failures) times.set(name, (times.get(name) || 0) + 1);
+  const named = [...times].map(([name, n]) => (n > 1 ? name + " ×" + n : name));
+  return named.slice(0, 3).join(", ") + (named.length > 3 ? " +" + (named.length - 3) + " more" : "");
 }
 
 /** The Loops panel's first line, from the strip's numbers; nothing until the first answer. */
@@ -3942,14 +3957,13 @@ function drawToday() {
   if (sum.runs || !sum.results) parts.push(count(sum.runs, "run"));
   if (sum.results) parts.push(count(sum.results, "rule result"));
   parts.push("$" + sum.costUsd.toFixed(2) + (cut ? "+" : ""));
-  if (sum.failed) parts.push(sum.failed + (cut ? "+" : "") + " failed");
+  if (sum.failed) parts.push(sum.failed + (cut ? "+" : "") + " failed: " + failedNames(sum.failures));
   todayLine.textContent = "Today: " + parts.join(" · ");
 }
 
 /** One row of the open strip, in words. */
 function activityLine(i) {
-  const src = i.source || {};
-  const name = plain(str(src.label || src.name || src.id)) + (src.gone ? " (removed)" : "");
+  const name = sourceName(i);
   const bits = [];
   if (i.kind === "rule") {
     bits.push(i.ok === false ? "check failed: " + plain(str(i.error)) : "matched" + (num(i.findings) ? " · in inbox" : "") + (i.inChat ? " · in chat" : ""));

@@ -661,15 +661,19 @@ weaker, and worth converting whenever one of them breaks.
       the status bar's. `test/web-page.test.ts`: *a project with no loop shows one way to add one in
       the Loops pane, and no runtime counters*.
 - [x] The Loops pane's first line, while the project has a loop or a rule, says what ran today and
-      what it cost: "Today: 3 runs · $0.12", "· 2 rule results" when a rule matched, "· 1 failed"
-      when something failed (a failed check too, though no run ran), or "Nothing ran today yet.". The
+      what it cost: "Today: 3 runs · $0.12", "· 2 rule results" when a rule matched, "· 1 failed:
+      issue-triage" when something failed (a failed check too, though no run ran, named "rule
+      <label>"), or "Nothing ran today yet.". The failed part names what failed, newest first, as
+      text: a loop that failed more than once today as "issue-triage ×2", three names at most, then
+      "+1 more". The
       runs and rule results since local midnight, their failures and the sum of their costs come from
       the answer the loop activity strip reads, counted by the one function that counts the strip's
       head, so the two never disagree. When that answer cut some of today's items, each number is a
       floor and says so: "5+ runs · $0.40+". A project with neither has no such line, and nor does one
       whose only jobs run in their conversation, whose runs the strip never counts.
       `test/web-page.test.ts`: *the Loops panel's first line says what ran today and what it cost, in
-      the strip's numbers*; *a project with no loop and no rule has no today line*.
+      the strip's numbers*; *the Loops panel's today line names what failed, newest first, as
+      text*; *a project with no loop and no rule has no today line*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
       `test/web-page.test.ts`: *a count in the panel leads to the list behind it*.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.

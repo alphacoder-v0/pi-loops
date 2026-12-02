@@ -4834,8 +4834,8 @@ test("the Loops panel's first line says what ran today and what it cost, in the 
 		[{ ...activityAnswer(), items: [] }, "Nothing ran today yet."],
 		[quiet, "Today: 1 rule result · $0.00"],
 		[priced, "Today: 5 runs · 1 rule result · $0.04"],
-		[failing, "Today: 6 runs · 1 rule result · $0.00 · 1 failed"],
-		[checkFailed, "Today: 0 runs · $0.00 · 1 failed"],
+		[failing, "Today: 6 runs · 1 rule result · $0.00 · 1 failed: issue-triage"],
+		[checkFailed, "Today: 0 runs · $0.00 · 1 failed: rule ~/build.done appears"],
 		[cut, "Today: 5+ runs · 1+ rule results · $0.00+"],
 		[cutYesterday, "Today: 5 runs · 1 rule result · $0.04"],
 	] as const) {
@@ -4850,6 +4850,34 @@ test("the Loops panel's first line says what ran today and what it cost, in the 
 			for (const [inHead, inLine] of [[/(\d+) runs? today/, /(\d+)\+? runs?/], [/· (\d+) failed/, /(\d+)\+? failed/], [/(\d+) rule results?/, /(\d+)\+? rule results?/]]) {
 				assert.equal(inLine.exec(want)?.[1], inHead.exec(head)?.[1], `the same numbers as the strip head: ${head}`);
 			}
+		} finally {
+			done();
+		}
+	}
+});
+
+test("the Loops panel's today line names what failed, newest first, as text", { timeout: 20_000 }, async () => {
+	const fail = (id: string, name: string, min: number, kind = "run") => ({ id, kind, source: { id: "src-" + name, name, gone: false }, finishedAt: todayMinAgo(min), ok: false, stopped: false, error: "boom", findings: 0, inboxIds: [] });
+	const withFailures = (...failures: any[]) => {
+		const answer = activityAnswer();
+		answer.items = [...failures, ...answer.items].sort((x: any, y: any) => Date.parse(y.finishedAt) - Date.parse(x.finishedAt));
+		return answer;
+	};
+	for (const [answer, want] of [
+		[activityAnswer(), "Today: 5 runs · 1 rule result · $0.00"],
+		[withFailures(fail("f1", "dep-watch", 1)), "Today: 6 runs · 1 rule result · $0.00 · 1 failed: dep-watch"],
+		[withFailures(fail("f1", "b", 1), fail("f2", "a", 2), fail("f3", "b", 3)), "Today: 8 runs · 1 rule result · $0.00 · 3 failed: b ×2, a"],
+		[withFailures(fail("f1", "~/x appears", 1, "rule")), "Today: 5 runs · 1 rule result · $0.00 · 1 failed: rule ~/x appears"],
+		[withFailures(fail("f1", "d", 1), fail("f2", "c", 2), fail("f3", "b", 3), fail("f4", "a", 4)), "Today: 9 runs · 1 rule result · $0.00 · 4 failed: d, c, b +1 more"],
+		[withFailures(fail("f1", "<b>x</b>", 1)), "Today: 6 runs · 1 rule result · $0.00 · 1 failed: <b>x</b>"],
+	] as const) {
+		const { dom, doc, slot, texts, done } = await activityPage(answer);
+		try {
+			const line = doc.getElementById("auto").children[0];
+			assert.equal(line.textContent, want);
+			assert.ok(!dom.made.some((m: any) => m.tag === "b"), "a name is drawn as text and creates no element");
+			const head = texts(slot().children[0]).join(" ");
+			assert.equal(/(\d+)\+? failed/.exec(want)?.[1], /· (\d+) failed/.exec(head)?.[1], `the same count as the strip head: ${head}`);
 		} finally {
 			done();
 		}
