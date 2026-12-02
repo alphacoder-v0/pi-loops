@@ -411,7 +411,7 @@ weaker, and worth converting whenever one of them breaks.
       Enter or Space, and stays open across a redraw; short text, a decision and a question are never
       cut*.
 - [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2),
-      sent five seconds after the click, with **Undo** until then (see Confirmations):
+      sent at the press (see Confirmations):
       the run that reported the finding picks it up in the background, and the card says "Running in
       the background, in the run that reported it." (or that the run's transcript is gone, so the
       loop starts from the finding's text). A yes on a finding with no lane says why nothing runs:
@@ -457,23 +457,30 @@ weaker, and worth converting whenever one of them breaks.
       job is the one marked: its schedule ends `· in its conversation`.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.
-- [x] **No…** and **Dismiss…** take a reason chip, a typed reason of at most 500 characters, or
-      none. A decision's **No…** offers `Wrong call`, `Not now`, `I'll do it myself` and `Not
-      needed`; a finding's **Dismiss…** and a question's **No…** offer `Not a bug`, `Already fixed`,
-      `Duplicate`, `Too noisy` and `Not now`. The answer is sent five seconds
-      later, with **Undo** until then (see Confirmations), and the card then says
-      whether the loop's next run hears it. The box opens on the chips and three buttons, **In my
-      own words…**, **No reason** and **Cancel**, and no field: **In my own words…** puts the field
-      and **Send** in its place and the focus in the field, and the box stays that way across the
-      list's redraw. `test/web-page.test.ts`: *the reason box opens on the chips and three buttons;
-      In my own words… shows the field and Send, across a redraw; No reason dismisses with none*;
-      *a decision's No… offers the decision's reasons, not a finding's; Wrong call is posted five
-      seconds later and says it goes to the loop's next run*; *a typed reason is sent as typed, and
-      the field holds at most 500 characters*. `test/page-server.test.ts`: *a dismiss from the page
-      stores the reason for the loop's next run and says so; past 500 characters it is refused*;
-      *GET /inbox: one project's cards, decisions first, fifty at most, a torn line left out, and
-      starts no pi*. `test/inbox-card.test.ts`: *a dismiss tells the loop's next run, nobody, or
-      says nothing*.
+- [x] **No…** and **Dismiss…** open a form on the card: the reasons as buttons, of which one or
+       none is pressed (a decision's **No…** offers `Wrong call`, `Not now`, `I'll do it myself`,
+       `Not needed`; a finding's **Dismiss…** and a question's **No…** offer `Not a bug`,
+       `Already fixed`, `Duplicate`, `Too noisy`, `Not now`), a **Comment** box shown from the start,
+       **Submit** and **Cancel**. Both are optional: Submit with neither is a silent dismiss. An
+       option and a comment go as one reason, `<option>: <comment>`, and the comment holds what fits
+       beside the longest option in 500 characters. The button that opens the form says whether it
+       is open (`aria-expanded`). The focus goes to the first reason; Enter in the comment submits
+       (not while an input method is composing, by the composer's rule); Esc or **Cancel** closes the
+       form, sends nothing and gives the focus back to the button that opened it. The answer is sent
+       at Submit, and the card then says who hears it. `test/web-page.test.ts`: *[form] Dismiss… and
+       No… open one form: the reasons, a comment box, Submit and Cancel, shown at once, with the
+       focus on the first reason*; *[form] Submit with nothing chosen and nothing typed dismisses with
+       no reason, at the press*; *[form] one reason at a time: pressing another moves the choice,
+       pressing the chosen one clears it, and nothing is sent before Submit*; *[form] a reason and a
+       comment go as one reason, the reason, a colon and the comment; a comment alone goes as typed;
+       the comment holds what fits beside the longest reason in 500 characters*; *[form] Enter in the
+       comment box submits, but not the Enter an input method is still using; Esc or Cancel closes the
+       form, sends nothing, and gives the focus back to Dismiss… or No…*; *a decision's No… offers the
+       decision's reasons, not a finding's; Wrong call is posted at Submit and says it goes to the
+       loop's next run*. `test/page-server.test.ts`: *a dismiss from the page stores the reason for
+       the loop's next run and says so; past 500 characters it is refused*; *GET /inbox: one project's
+       cards, decisions first, fifty at most, a torn line left out, and starts no pi*.
+       `test/inbox-card.test.ts`: *a dismiss tells the loop's next run, nobody, or says nothing*.
 - [x] What was found while you were away, above the cards: "Since yesterday 23:10 · 3 findings, 1
       from this conversation", counted per project by the function the
       terminal's session-start line uses, each part kept whole when the line wraps; "N from this
@@ -527,10 +534,9 @@ weaker, and worth converting whenever one of them breaks.
       your own…, in the conversation's place*; *[first run] the first message, a conversation with
       messages or no starter hides the first run, and the starters go back to the end of the list;
       an error row does not*.
-- [x] An open reason box keeps its text, its selection and its focus when the list is drawn again
-      (the 15-second poll, or an action on another card), and closing it with **Cancel** or **No…**
-      keeps the text for when it is opened again. `test/web-page.test.ts`: *an open reason box
-      keeps its text, selection and focus across the list's redraw and a button's*.
+- [x] An open form keeps its chosen reason, its comment, the comment's selection and the focus when
+       the list is drawn again (the poll, or an action on another card), and closing it with **Cancel**,
+       Esc or **No…** keeps them for when it is opened again. `test/web-page.test.ts`: *an open form keeps its reason, comment and selection across redraws; focus follows the card's answer*.
 - [x] A finding another page or a terminal handled first says so, and a post that failed keeps its
       buttons. `test/web-page.test.ts`: *a finding another page already handled says so; a failed
       post keeps the buttons*.
@@ -541,15 +547,14 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *Open the run opens the run's lines read-only, as text*.
       `test/page-server.test.ts`: *See the run reads a run's transcript under sessions/ and nothing
       else*.
-- [x] On a phone, inbox buttons are at least 32 px tall (40 px on a touch screen) and a card wraps
-      rather than scroll sideways. Measured in a real browser at 390 px by the J3 journey, in its
-      step *the inbox pane on a phone* (test/journey/journeys/j03-decide.mjs: every visible card
-      button's `offsetHeight`, and `scrollWidth` against `innerWidth`); the rules themselves are
-      pinned by `test/web-page.test.ts`: *inbox card buttons are at least 32 px tall and the card
-      wraps rather than scroll sideways*. On a touch screen the Loops pane's summaries, ⋯, the watch
-      examples, a today row that opens a card and the status bar's link are at least 44 px (40 for
-      the row). `test/web-page.test.ts`: *on a touch screen the summaries, ⋯, the watch examples, a
-      today row that opens a card and the status link are thumb-sized*.
+- [x] On a phone, inbox buttons, a form's reasons and its comment box are at least 32 px tall (40 px
+       on a touch screen), and a card wraps rather than scroll sideways. J3 measures the open form in
+       the inbox pane on a phone and checks the comment font is 18 px; `test/web-page.test.ts` pins
+       the rules: *inbox card buttons, reasons and the comment box are at least 32 px tall (40 on a
+       touch screen), and the card wraps rather than scroll sideways*. On a touch screen the Loops
+       pane's summaries, ⋯, the watch examples, a today row that opens a card and the status bar's link
+       are at least 44 px (40 for the row). `test/web-page.test.ts`: *on a touch screen the summaries,
+       ⋯, the watch examples, a today row that opens a card and the status link are thumb-sized*.
 - [x] A yes's card follows the server under **Handled**: the line of its answer's state (design
       6.1: "Waiting to run", with why when its lane is blocked; "Running"; "Done · <the run's
       summary>"; "Started and did not finish (<why>)."; "Not run (<why>)"; "Cancelled. The question
@@ -575,7 +580,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] **Take back my yes** on a yes that waits to run takes it back, and the same card is open
       again with its Yes and No; one that started or ended is refused with why ("It has already
       started: stop it instead.", "It has already ended."). A running answer is stopped with Stop, as
-      any run is. **Cancel** is only the reason box's, which closes the box and sends nothing.
+      any run is. **Cancel** is only the form's, which closes the form and sends nothing.
       `test/web-page.test.ts`: *Take back my yes on a yes that waits posts the finding's id; the
       same card is open again with its buttons; one too late says why*. `test/page-server.test.ts`: *a cancel from the
       page opens the question again; one that started or ended is refused in design 6.2's words*.
@@ -710,9 +715,8 @@ weaker, and worth converting whenever one of them breaks.
       Undo, Compact and Resume each have a title that says what they do: Undo takes back your last
       message and puts it in the composer, Compact summarizes the conversation to free context, and
       Resume goes back to an earlier conversation of this project. A screen reader hears the header's
-      Undo as "Undo the last message", so it is not the same name as a card's Undo.
-      `test/web-page.test.ts`: *the header's Undo, Compact and Resume each say what they do, and Undo
-      is named apart from a card's Undo*.
+      Undo as "Undo the last message".
+      `test/web-page.test.ts`: *the header's Undo, Compact and Resume each say what they do*.
 
 - [x] **A watch from one sentence.** `+ Watch for…` beside `+ New` opens the box *Watch for…*: one
       sentence field, named for a screen reader, and three example sentences (English and Chinese);
@@ -895,31 +899,17 @@ weaker, and worth converting whenever one of them breaks.
       the browser waits up to fifteen minutes for a `/…` prompt, sixty seconds for anything else.
 - [x] Clicking away from any dialog closes it. `test/web-page.test.ts`: *clicking outside a dialog
       closes it*.
-- [x] A yes (**Yes, do it**, **Look into it**, **Yes, run it once**) and a dismiss (a reason chip,
-      **Send**, **No reason**) on an inbox card are sent five seconds after the click.
-      Until then the card's buttons are one **Undo**, and its line says what was pressed: "Your yes
-      goes in a moment." after **Yes, do it** or **Yes, run it once**, "Looking into it in a moment."
-      after **Look into it**, and "Dismissed in a moment." after a dismiss. Undo takes the focus
-      when the button pressed had it, keeps it across the list's redraw, and gives it back to that
-      button; Enter held down on the yes does not undo it. Undo sends nothing and gives the card back as it was, the reason box with what was
-      typed. After the five seconds the page posts the finding's id (a yes with the conversation the
-      page showed at the click, a dismiss with its reason), and the card says what the server
-      answered; a post that fails says "Not sent: … Try again." on the card, with its buttons, for a
-      minute. Once the post is out, Undo is off and takes nothing back. The wait is the page's own:
-      a page closed inside it, or left for another conversation (a row of the list or **+ New**
-      loads another page), sent nothing, and the finding stays new. Resume opens another
-      conversation in the same page and does not drop it. A card that waits is drawn
-      waiting across the list's redraw, and Undo is off while pi-loops does not answer, as every
-      button that posts is. `test/web-page.test.ts`: *[undo] a yes waits five seconds on its card
-      with only Undo, then posts what a yes posts; Undo inside them posts nothing and gives the
-      buttons back*; *[undo] a reason chip, a typed reason and a dismiss without a reason wait the
-      same five seconds; Undo opens the reason box again with what was typed*; *[undo] a card that
-      waits to send is drawn waiting across the list's redraw, and its Undo is off while pi-loops does
-      not answer*; *[undo] the focus stays on Undo across the list's redraw and goes back to the
-      button pressed; Enter held down on Yes does not undo it*; *[undo] the line a held card says
-      follows the button pressed*; *[undo] once the five seconds are up
-      and the post is out, Undo is off across a redraw and takes nothing back*; *a finding another
-      page already handled says so; a failed post keeps the buttons*.
+- [x] An inbox card sends what is pressed when it is pressed: nothing on the page counts down and no
+       card has Undo (owner decision, 2026-12-02). The press is the confirmation. While the post is
+       out, the card's controls are off, across the list's redraw. Once the server answers, the card
+       says so and the focus is on that line. A yes that waits to run is taken back with **Take back
+       my yes**; a dismissal is final. A post that fails says "Not sent: … Try again." on the card for
+       a minute, with its buttons and its form as they were, and the focus goes back to what was
+       pressed. `test/web-page.test.ts`: *[no countdown] Yes, do it, Look into it and Yes, run it once
+       post at the press, stay off while the post is out, and no card counts down or offers Undo*;
+       *[form] a Submit that fails keeps the form as it was, says Not sent on the card across a redraw,
+       and gives the focus back to Submit*; *a finding another page already handled says so; a failed
+       post keeps the buttons*.
 
 ## Session
 
@@ -1150,6 +1140,8 @@ weaker, and worth converting whenever one of them breaks.
 
 ### Held, with the reason
 
+- **The five-second wait before an inbox answer is sent, its Undo, and the lines "Your yes goes in a moment.", "Looking into it in a moment." and "Dismissed in a moment."** Owner decision, 2026-12-02: no countdown on the page (PRODUCT.md principle 6). The press is the confirmation; a yes that waits is taken back with **Take back my yes**, and a dismissal is final.
+- **A reason chip that sent on its press, No reason, In my own words…, Send, and the placeholder "The loop's next run reads it".** The form asks why the way an unsubscribe page does: the reasons and the comment box are shown at once, both optional, and one **Submit** sends them. The placeholder was not true for a rule's finding, a removed loop's or a conversation's question; the card's line after Submit says who hears the reason.
 - **The activity strip between the conversation and composer.** The list no longer shares the
   conversation's column (one home for loop status).
 - **A watch card posts only the plan's id, the verdict and the two choices to `POST /c/<sid>/watch`.**
