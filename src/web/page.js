@@ -3142,7 +3142,10 @@ function inboxCardEl(c, done, reopened) {
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const answerable = (!done || reopened) && c.status === "new";
   const held = answerable ? pendingActs.get(c.id) : undefined;
-  const stat = textEl("div", "cstat", held ? (held.act === "claim" ? "Your yes goes in a moment." : "Dismissed in a moment.") : done || c.line || "");
+  // The yes button's label and the line it is held under are chosen together, so they say the same thing.
+  const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
+  const yesHeld = decision ? "Your yes goes in a moment." : "Looking into it in a moment.";
+  const stat = textEl("div", "cstat", held ? (held.act === "claim" ? yesHeld : "Dismissed in a moment.") : done || c.line || "");
   stat.setAttribute("role", "status");
   const parts = { stat, buttons: [], why: undefined, field: undefined };
   if (held) {
@@ -3163,7 +3166,7 @@ function inboxCardEl(c, done, reopened) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
     const acts = document.createElement("div");
     acts.className = "acts";
-    acts.append(inboxButton(q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it", "claim", decision));
+    acts.append(inboxButton(yes, "claim", decision));
     acts.append(inboxButton(decision ? "No…" : "Dismiss…", "no"));
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
     card.append(acts);
