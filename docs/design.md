@@ -680,8 +680,8 @@ machine. Everything here follows from that, and each one has a price.
     resolves the path again.
 
 27. **What happened while you were away is counted per project.** One cursor per project in
-    `seen.json`, moved by `/inbox` in any of its conversations and by the page's **Mark all seen**;
-    the terminal's session-start line and the page's away card are one function over the same files
+    `seen.json`, moved by `/inbox` in any of its conversations and by the page's **Mark seen**;
+    the terminal's session-start line and the page's New since you last looked line use one function over the same files
     (`src/seen.ts` `awayFor`). Every loop of the project counts, a recipe's included, and a finding
     from this conversation is marked as such. The cost: a look in one conversation clears the
     count for all of them, and the page's mark clears the terminal's next line. A cursor per

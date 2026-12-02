@@ -427,6 +427,9 @@ weaker, and worth converting whenever one of them breaks.
       handled card do not say it. `test/web-page.test.ts`: *[who] under its buttons a loop's decision
       says the loop does it in the background, and news that the loop looks into it, with what a run
       of it costs; a question, a card with no loop or a removed one, and a handled card say neither*.
+      A card's who-acts line, a loop row's 30-day line and the loop's one-time notes under it are
+      sentences, 13 px. Times, tags and labels stay 11 px. `test/web-page.test.ts`: *sentences on a
+      card and a loop row are 13 px, and marks stay 11 px*.
       `test/page-server.test.ts`: *GET /inbox gives a loop's card what a run of it typically costs:
       the median of its last ten runs that cost something; none for a loop with no such run, a
       removed loop or a rule*. `test/inbox-card.test.ts`: *a loop's typical run cost is the median of its last ten
@@ -437,13 +440,12 @@ weaker, and worth converting whenever one of them breaks.
       line, and its rail button says Inbox for the list*.
 - [x] A dot, never a count (PRODUCT.md principle 6), on the rail's and the tab bar's **Inbox** while
       this project's inbox has something for the person: a card under **Needs you** (a decision or a
-      failing loop), or the away card. Its dot is drawn in amber, the colour of what you can act on;
-      red stays a fault's. The button's name is then "Inbox, something new", else "Inbox".
-      **Mark all seen** takes the dot away with the away card. The rail's **Inbox** shows
+      failing loop), or a **New since you last looked** line. Its dot is drawn in amber, the colour
+      of what you can act on; red stays a fault's. The button's name is then "Inbox, something new",
+      else "Inbox". **Mark seen** takes the dot away with the line. The rail's **Inbox** shows
       the list from its top, where the inbox is, and puts the keyboard on the conversation rows
       without scrolling down to them. `test/web-page.test.ts`: *the
-      rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away
-      card shows, and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and
+      rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or a New since you last looked line shows, and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and
       shows the list from its top, where the inbox is*.
 - [x] A secondary button's label is its own ink (`--btn-ink`), 7:1 or more on a card and on the
       paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
@@ -478,31 +480,27 @@ weaker, and worth converting whenever one of them breaks.
        the loop's next run and says so; past 500 characters it is refused*; *GET /inbox: one project's
        cards, decisions first, fifty at most, a torn line left out, and starts no pi*.
        `test/inbox-card.test.ts`: *a dismiss tells the loop's next run, nobody, or says nothing*.
-- [x] What was found while you were away, above the cards: "Since yesterday 23:10 · 3 findings, 1
-      from this conversation", counted per project by the function the
-      terminal's session-start line uses, each part kept whole when the line wraps; "N from this
-      conversation" only when that is not every finding (`test/web-page.test.ts`: *the away card
-      names the findings from this conversation only when they are not all of them, as src/seen.ts
-      does*). Runs are the
-      counted in the Loops pane's today line, so a card shows only when something was found. The card says no
-      cost: the Loops pane's "Today: $0.25 · all ok" is the page's one spend figure (`test/web-page.test.ts`:
-      *the away card names the findings from this conversation only when they are not all of them,
-      as src/seen.ts does*; `test/seen.test.ts`: *the sentence and the terminal line have the
-      specified forms, and say nothing at zero*). The time is the browser's local time measured from the
-      server's clock. The first card after a load is scrolled into view, ahead of the open
-      conversation's row (measured at 390 px by J6, test/journey/journeys/j06-away.mjs, step *the
-      away card on a phone*). `test/web-page.test.ts`: *the away card says what was found since the cursor,
-      leaves runs to the Loops pane's today line, and has Mark all seen*; *the page's
-      since words are src/seen.ts's, across midnight, in two time zones*; *the away card wraps
-      between its parts and keeps the inbox card's buttons*. `test/away-agree.test.ts`: *the
-      terminal's helper and the page's GET /inbox give the same away summary from the same files*.
-      `test/page-server.test.ts`: *GET /inbox carries the project's away summary, counted as the
-      terminal counts it*.
-- [x] **Mark all seen** moves the project's cursor to what the card counted and clears the
-      terminal's next session-start line too; the findings stay new and the cards stay. A refused
-      mark keeps the card and says why. `test/web-page.test.ts`: *the away card: the first window's
-      words, nothing without a finding, and a refused mark keeps the card*. `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a
-      512-byte body, a known project and a time not in the future, and writes only seen.json*.
+- [x] What came since anyone looked at this project, in the terminal or here, is marked where you
+      meet it: a thin **New since you last looked** line above the run of new cards at the end of
+      Needs you and of News, never in Handled, and no count. New uses the same window as the
+      terminal's session-start line: filed after the project's cursor and not after the answer's
+      time, or in the last day with no cursor. A thread is new when its root or a listed reply is.
+      Failing loops stand above the decisions, outside the line. Only the first line carries
+      **Mark seen**. Under a closed News, the line stands above **Show N more** when the new cards
+      are behind it. The first line after a load is scrolled into view when it is out of view
+      (measured at 390 px by J6, step *the new line on a phone*). `test/web-page.test.ts`: *[new line]
+      a card filed after the cursor*; *[new line] a listed reply filed since the cursor*; *[new
+      line] under a closed News*; *[new line] the line's style*.
+      `test/away-agree.test.ts`: *the terminal's helper and the page's GET /inbox give the same away
+      summary from the same files*. `test/page-server.test.ts`: *GET /inbox carries the project's
+      away summary, counted as the terminal counts it*.
+- [x] **Mark seen** at the first line's end moves the project's cursor to the answer's time and
+      clears the terminal's next session-start line too. The findings stay open (not handled) and
+      the cards stay. It says Marking… while it is out, and a refused mark keeps the line and says
+      why under it. The focus stays on Mark seen while it is out, and stays in the list after.
+      `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new line] a refused Mark seen*.
+      `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a 512-byte
+      body, a known project and a time not in the future, and writes only seen.json*.
 - [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
       changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its recipe's `line`
       (one sentence of at most twelve words; its summary when it has none), whole, and **Add**, a
@@ -666,10 +664,11 @@ weaker, and worth converting whenever one of them breaks.
 - [x] While nothing runs loops, a loop's card promises no next run and says `paused: <why>`, and
       the status bar names the reason. `test/web.test.ts`: *with nothing running loops, the panel
       promises no next run, says paused, and still shows the last check*.
-- [x] Every time on the page is in one format, the away card's 24-hour words ("15:05", "yesterday
+- [x] Every time on the page is in one format, the terminal's 24-hour words ("15:05", "yesterday
       15:05", "tomorrow 09:00", "Apr 3 2027 09:00"), the same as the terminal's.
-      `test/web-page.test.ts`: *every time on the page is in one format, the away card's 24-hour
-      words, ahead as well as behind*.
+      `test/web-page.test.ts`: *every time on the page is in one format, the terminal's 24-hour
+      words, ahead as well as behind*; *the page's since words are src/seen.ts's, across midnight,
+      in two time zones*.
 - [x] Runtime: MCP servers and their state, hook count and events, tool count, last poll, snapshot
       age and version, while the project has a loop or a rule. A project with neither shows *No loops
       in this project yet.* and a secondary **+ Watch for…** there instead, the list's words for the
@@ -1197,8 +1196,11 @@ weaker, and worth converting whenever one of them breaks.
 - **The Loops pane's old summary line ("inbox 3 new (1 decision) · 2 job(s) · 0 rule(s)") and its "last
   run" line.** The inbox's cards say what is in the inbox, and a dot marks what is new; the pane
   lists the loops and its today line gives the run, result, spend and failure summary.
-- **The away card's run count and its Show what needs me button.** The Loops pane's today line counts
-  runs and their failures; the **Needs you** heading leads to the decisions.
+- **The away card ("Since yesterday 23:10 · 3 findings, 1 from this conversation"), its run count,
+  its Show what needs me button and its Mark all seen.** A count is not how the page marks what is
+  new (PRODUCT.md principle 6). The New since you last looked line marks the new cards themselves,
+  and its Mark seen moves the same cursor. The Loops pane's today line counts runs and their failures,
+  and the **Needs you** heading leads to the decisions.
 - **The Loops pane's This conversation section (its name, message count and model), and Goal's
   `none`.** The conversation is on screen; the model is in the header. Goal shows only while a goal
   is set.
