@@ -3927,7 +3927,9 @@ function stripSummary(items) {
     if (!latest.has(name) || Date.parse(i.finishedAt) > Date.parse(latest.get(name).finishedAt)) latest.set(name, i);
   }
   const failures = [...latest].filter(([, i]) => i.ok === false).sort((a, b) => Date.parse(b[1].finishedAt) - Date.parse(a[1].finishedAt)).map(([name]) => name);
-  return { failures, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
+  // A loop that failed today and ran fine since: the line says "now", and its red row stays in the list.
+  const recovered = today.some((i) => !i.stopped && i.ok === false && !failures.includes((i.kind === "rule" ? "rule " : "") + sourceName(i)));
+  return { failures, recovered, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
 }
 
 /** A run's or a rule's name as the strip's row draws it: text, never markup. */
@@ -3988,7 +3990,7 @@ function drawStripInto(slot) {
   head.append(textEl("span", "", today));
   if (today !== "Nothing ran today yet.") {
     if (sum.failures.length) head.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
-    else head.append(textEl("span", "", " · all ok"));
+    else head.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
   }
   // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
