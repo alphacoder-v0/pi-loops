@@ -244,15 +244,14 @@ export const awayEmpty = (s: AwaySummary): boolean => s.runs === 0 && s.findings
 /**
  * The away card's sentence (the page draws it from its own copy, part by part, and
  * test/web-page.test.ts holds the two to one sentence); runs are the
- * activity strip's to count, so a card is about findings:
- * "Since yesterday 23:10 · 3 findings, 1 from this conversation · 1 needs you · $0.41".
+ * activity strip's to count, so a card is about findings, and spend is the Loops pane's to say:
+ * "Since yesterday 23:10 · 3 findings, 1 from this conversation · 1 needs you".
  */
 export function awaySentence(s: AwaySummary): string | undefined {
 	if (!s.findings) return undefined;
 	const parts = [s.since === null ? "In the last day" : `Since ${sinceWords(Date.parse(s.since), Date.parse(s.asOf))}`];
 	if (s.findings) parts.push(`${plural(s.findings, "finding")}${fromHere(s) ? `, ${fromHere(s)} from this conversation` : ""}`);
 	if (s.decisions) parts.push(`${s.decisions} need${s.decisions === 1 ? "s" : ""} you`);
-	if (s.costUsd > 0) parts.push(`$${s.costUsd.toFixed(2)}`);
 	return parts.join(" · ");
 }
 

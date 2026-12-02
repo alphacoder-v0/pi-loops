@@ -507,7 +507,7 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
 `/inbox --all` clears it for every project. The page's away card counts the same way, from the
-same function (it says the findings and leaves the runs to the activity strip), and its **Mark all seen** clears the terminal's line too: the next session start
+same function (it says the findings, and leaves the runs to the activity strip and the spend to the Loops pane), and its **Mark all seen** clears the terminal's line too: the next session start
 says nothing until something new happens. Marking moves only the cursor; the findings stay new.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
 while it listed counts as seen; the page sends the time of the answer its card shows, so what
