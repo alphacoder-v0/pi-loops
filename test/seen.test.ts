@@ -170,7 +170,7 @@ test("the sentence and the terminal line have the specified forms, and say nothi
 	const s: AwaySummary = { cwd: "/p", since: "2026-03-09T23:10:00", asOf: "2026-03-10T08:00:00", runs: 41, failedRuns: 3, findings: 3, decisions: 1, fromThisConversation: 1, costUsd: 0.41 };
 	const local = (iso: string) => new Date(iso).toISOString();
 	const t = { ...s, since: local(s.since as string), asOf: local(s.asOf) };
-	assert.equal(awaySentence(t), "Since yesterday 23:10 · 3 findings, 1 from this conversation · 1 needs you · $0.41");
+	assert.equal(awaySentence(t), "Since yesterday 23:10 · 3 findings, 1 from this conversation · 1 needs you", "a spend of $0.41 is the Loops pane's to say");
 	assert.equal(awayLine(t), "[inbox] since you last looked (yesterday 23:10): 41 loop runs (3 failed), 3 new findings (1 from this conversation) — /inbox");
 	const one = { ...t, runs: 1, failedRuns: 0, findings: 1, decisions: 0, fromThisConversation: 0, costUsd: 0 };
 	assert.equal(awaySentence(one), "Since yesterday 23:10 · 1 finding");
@@ -179,7 +179,7 @@ test("the sentence and the terminal line have the specified forms, and say nothi
 	assert.equal(awayLine({ ...one, runs: 0 }), "[inbox] since you last looked (yesterday 23:10): 1 new finding — /inbox");
 	assert.equal(awayLine({ ...one, since: null }), "[inbox] since you last looked (in the last day): 1 loop run, 1 new finding — /inbox");
 	const allHere = { ...t, fromThisConversation: 3 };
-	assert.equal(awaySentence(allHere), "Since yesterday 23:10 · 3 findings · 1 needs you · $0.41", "every finding from here: the part says nothing");
+	assert.equal(awaySentence(allHere), "Since yesterday 23:10 · 3 findings · 1 needs you", "every finding from here: the part says nothing");
 	assert.equal(awayLine(allHere), "[inbox] since you last looked (yesterday 23:10): 41 loop runs (3 failed), 3 new findings — /inbox");
 	const zero = { ...t, runs: 0, failedRuns: 0, findings: 0, decisions: 0, fromThisConversation: 0, costUsd: 0 };
 	assert.equal(awaySentence(zero), undefined);
