@@ -1428,7 +1428,7 @@ function drawLoopRow(slot, j) {
   }
 }
 
-/** A loop's running and next run, each only when there is one; nothing at all when neither is. The Loops pane's today line counts runs. */
+/** A loop's running and next run, each only when there is one; nothing at all when neither is. The Loops pane's today line gives the state and spend for the day. */
 function runsLine(j) {
   const said = [j.running && !j.run ? "running" : "", j.next ? "next " + safeText(clock(j.next)) : ""].filter(Boolean).join(" · ");
   return said ? '<span class="m">' + said + "</span>" : "";
@@ -3138,8 +3138,9 @@ function inboxCardEl(c, done, reopened) {
     }
     if (dl.children.length) card.append(dl);
   } else if (c.body) card.append(bodyEl(c));
-  if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const answerable = (!done || reopened) && c.status === "new";
+  const whoSays = answerable && !pendingActs.has(c.id) && !!(c.loop && c.loop.name) && !q;
+  if (manyOrigins() && !whoSays) card.append(textEl("div", "im", originLabel(c)));
   const held = answerable ? pendingActs.get(c.id) : undefined;
   // The yes button's label and the line it is held under are chosen together, so they say the same thing.
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
@@ -3170,7 +3171,7 @@ function inboxCardEl(c, done, reopened) {
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
     card.append(acts);
     // Only a loop that is still there: a yes on a removed loop's card runs nothing.
-    if (c.loop && c.loop.name && !q) card.append(textEl("p", "whoacts", whoActs(c, decision)));
+    if (whoSays) card.append(textEl("p", "whoacts", whoActs(c, decision)));
     const why = document.createElement("div");
     why.className = "why";
     why.hidden = true;
@@ -3561,7 +3562,7 @@ function clock(iso) {
 /** A Mark all seen on its way, its refusal, the asOf it cleared, and the card's last fingerprint: module state, so a redraw keeps them. */
 let awayMarking = false, awayError = "", awayCleared, awayDrawn, awayScrolled = false;
 
-/** The sentence, part by part: each part stays whole on a narrow screen. Runs are the Loops pane's today line to count, decisions the cards', spend the Loops pane's. */
+/** The sentence, part by part: each part stays whole on a narrow screen. Runs are shown in the Loops pane's opened list, decisions in the cards, and spend in the today line. */
 function awayParts(s) {
   const n = (k) => num(s[k]);
   const since = typeof s.since === "string" && Number.isFinite(Date.parse(s.since)) ? "Since " + sinceWords(Date.parse(s.since), Date.parse(s.asOf)) : "In the last day";
@@ -3916,14 +3917,17 @@ const sameDay = (iso) => {
 };
 
 
-/** The day's runs, failures, rule results and what they cost: what the Loops pane's today line says. */
+/** The state and spend of today, not counts. */
 function stripSummary(items) {
   const today = items.filter((i) => sameDay(i.finishedAt));
-  const runs = today.filter((i) => i.kind === "run").length;
-  // What failed, newest first, as the strip's rows name it: the count is this list's length.
-  const failures = today.filter((i) => i.ok === false && !i.stopped).map((i) => (i.kind === "rule" ? "rule " : "") + sourceName(i));
-  const results = today.filter((i) => i.kind === "rule" && i.ok !== false).length;
-  return { runs, failed: failures.length, failures, results, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
+  const latest = new Map();
+  for (const i of today) {
+    if (i.stopped) continue;
+    const name = (i.kind === "rule" ? "rule " : "") + sourceName(i);
+    if (!latest.has(name) || Date.parse(i.finishedAt) > Date.parse(latest.get(name).finishedAt)) latest.set(name, i);
+  }
+  const failures = [...latest].filter(([, i]) => i.ok === false).sort((a, b) => Date.parse(b[1].finishedAt) - Date.parse(a[1].finishedAt)).map(([name]) => name);
+  return { failures, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
 }
 
 /** A run's or a rule's name as the strip's row draws it: text, never markup. */
@@ -3932,26 +3936,17 @@ function sourceName(i) {
   return plain(str(src.label || src.name || src.id)) + (src.gone ? " (removed)" : "");
 }
 
-/** "a ×2, b, c +1 more": the distinct names of what failed, in the order given, three at most. */
+/** Distinct names of what failed, in the order given, three at most. */
 function failedNames(failures) {
-  const times = new Map();
-  for (const name of failures) times.set(name, (times.get(name) || 0) + 1);
-  const named = [...times].map(([name, n]) => (n > 1 ? name + " ×" + n : name));
-  return named.slice(0, 3).join(", ") + (named.length > 3 ? " +" + (named.length - 3) + " more" : "");
+  return failures.slice(0, 3).join(", ") + (failures.length > 3 ? " +" + (failures.length - 3) + " more" : "");
 }
 
-/** The Loops pane's today line, without its failure part. */
+/** The state and spend of today, not counts. */
 function todayWords(a) {
   const sum = stripSummary(a.items);
-  if (!sum.runs && !sum.failed && !sum.results) return ["Nothing ran today yet."];
-  // The answer keeps the newest items only: when it cut some of today's, each number is a floor.
+  if (!a.items.some((i) => sameDay(i.finishedAt))) return ["Nothing ran today yet."];
   const cut = num(a.more) > 0 && sameDay(a.items[a.items.length - 1].finishedAt);
-  const count = (n, one) => (cut ? n + "+ " + one + "s" : plural(n, one));
-  const parts = [];
-  if (sum.runs || !sum.results) parts.push(count(sum.runs, "run"));
-  if (sum.results) parts.push(count(sum.results, "rule result"));
-  parts.push("$" + sum.costUsd.toFixed(2) + (cut ? "+" : ""));
-  return parts;
+  return ["$" + sum.costUsd.toFixed(2) + (cut ? "+" : "")];
 }
 
 /** One row of the open strip, in words. */
@@ -3989,10 +3984,12 @@ function drawStripInto(slot) {
   head.type = "button";
   head.className = "strip-head";
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
-  const today = words.length === 1 && words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words.join(" · ");
-  const cut = num(a.more) > 0 && a.items.length > 0 && sameDay(a.items[a.items.length - 1].finishedAt);
+  const today = words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words[0];
   head.append(textEl("span", "", today));
-  if (sum.failed) head.append(textEl("span", "bad", " · " + sum.failed + (cut ? "+" : "") + " failed: " + failedNames(sum.failures)));
+  if (today !== "Nothing ran today yet.") {
+    if (sum.failures.length) head.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
+    else head.append(textEl("span", "", " · all ok"));
+  }
   // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
     head.disabled = true;
@@ -4020,11 +4017,15 @@ function drawStripInto(slot) {
     if (ids.length) {
       // A rule's result is a card in the inbox: the row takes you there (the Inbox pane on a phone).
       li.dataset.inb = str(ids[0]);
-      li.addEventListener("click", () => {
+      li.tabIndex = 0;
+      li.setAttribute("role", "link");
+      const go = () => {
         showPane("inbox");
         const card = document.querySelector('[data-inb="' + str(ids[0]).replace(/[^A-Za-z0-9-]/g, "") + '"]');
         if (card && card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
-      });
+      };
+      li.addEventListener("click", go);
+      li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
     list.append(li);
   }
@@ -4135,6 +4136,11 @@ function showPane(pane) {
   const p = PANES[pane] ? pane : "inbox";
   document.body.dataset.pane = p;
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
+  // A pane that was display:none measured nothing: the composer's height and the feed's bottom are taken again once Chat shows.
+  if (p === "chat") {
+    autoGrow();
+    if (atBottom) feed.scrollTop = feed.scrollHeight;
+  }
 }
 for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {

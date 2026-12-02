@@ -76,9 +76,9 @@ export async function run(ctx) {
 	};
 	// The conversation that created the loop, where its three cards are: only there do they say "in chat".
 	ctx.browser("open", `${ctx.boot.url}c/${ctx.boot.sessionId}/?token=${ctx.boot.token}`);
-	await ctx.waitFor("the strip says five runs", () => {
+	await ctx.waitFor("the today line says all ok", () => {
 		const text = page(`document.getElementById("activitySlot").textContent`);
-		return { ok: /Today: 5 runs?/.test(text), last: text };
+		return { ok: /^Today: \$[\d.]+ · all ok/.test(text), last: text };
 	}, 30000);
 	shot("strip-closed.png");
 	ctx.browser("click", "#activitySlot .strip-head");

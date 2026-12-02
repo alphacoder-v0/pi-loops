@@ -309,7 +309,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
  * border-box has to add back or the text overflows by exactly the border. Both are the difference
  * between a box that fits what is in it and one that shows a scrollbar over it.
  */
-function modelComposerHeight(input: any, lineHeight = 20, border = 2) {
+function modelComposerHeight(input: any, lineHeight = 20, border = 2, visible = () => true) {
 	let height: number | "auto" = "auto";
 	const boxHeight = () => {
 		const content = lineHeight * String(input.value).split("\n").length;
@@ -319,9 +319,9 @@ function modelComposerHeight(input: any, lineHeight = 20, border = 2) {
 		get: () => (height === "auto" ? "" : height + "px"),
 		set: (v: string) => { height = v === "auto" ? "auto" : parseFloat(v); },
 	});
-	Object.defineProperty(input, "scrollHeight", { get: boxHeight });
-	Object.defineProperty(input, "clientHeight", { get: boxHeight });
-	Object.defineProperty(input, "offsetHeight", { get: () => boxHeight() + border });
+	Object.defineProperty(input, "scrollHeight", { get: () => visible() ? boxHeight() : 0 });
+	Object.defineProperty(input, "clientHeight", { get: () => visible() ? boxHeight() : 0 });
+	Object.defineProperty(input, "offsetHeight", { get: () => visible() ? boxHeight() + border : 0 });
 }
 
 const STATE = {
@@ -904,6 +904,7 @@ test("Enter in a confirmation dialog hits cancel, not approve", () => {
 	 */
 	const src = PAGE;
 	assert.match(src, /dlg\.querySelector\("menu button"\)\?\.focus\(\)/, "the dialog focuses the first menu button");
+	assert.doesNotMatch(PAGE, /id="newConv" class="primary"/, "+ New is secondary");
 
 	const at = src.indexOf('<dialog id="ask"');
 	assert.notEqual(at, -1, "found the ask dialog in the page");
@@ -3359,6 +3360,42 @@ test("on a phone one pane shows at a time, picked by the Inbox, Chat and Loops t
 	dom.dispose();
 });
 
+test("on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and follows the feed's bottom", { timeout: 20_000 }, async () => {
+	const tab = new Map<string, string>([[`pi-web-draft:${SESSION_UNDER_TEST}`, "one\ntwo\nthree"]]);
+	const setup = () => {
+		const dom = stubDom(STATE, { messages: [] }, tab);
+		const g = globalThis as any;
+		g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+		g.location.hash = "#loops";
+		const input = g.document.getElementById("input");
+		modelComposerHeight(input, 20, 2, () => g.document.body.dataset.pane === "chat");
+		const feed = g.document.getElementById("feed");
+		Object.defineProperty(feed, "scrollHeight", { get: () => g.document.body.dataset.pane === "chat" ? 2000 : 0 });
+		Object.defineProperty(feed, "clientHeight", { get: () => 600 });
+		return { dom, g, input, feed };
+	};
+	const expected = setup();
+	expected.g.location.hash = "#chat";
+	await new Function(pageScript())();
+	await expected.dom.started();
+	const chatHeight = expected.input.style.height;
+	expected.dom.dispose();
+
+	const { dom, g, input, feed } = setup();
+	await new Function(pageScript())();
+	await dom.started();
+	g.document.getElementById("tabChat").onclick({ preventDefault() {} });
+	assert.equal(input.style.height, chatHeight, "the visible composer gets the same measured height as a page opened on Chat");
+	assert.equal(feed.scrollTop, 2000, "the feed follows its bottom when Chat first shows");
+
+	feed.scrollTop = 100;
+	feed._on.scroll();
+	g.document.getElementById("tabLoops").onclick({ preventDefault() {} });
+	g.document.getElementById("tabChat").onclick({ preventDefault() {} });
+	assert.equal(feed.scrollTop, 100, "showing Chat again keeps a scroll-up choice");
+	dom.dispose();
+});
+
 test("a phone without a pane hash opens Inbox", { timeout: 20_000 }, async () => {
 	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS) });
 	const g = globalThis as any;
@@ -3569,15 +3606,17 @@ async function inboxPage(answers: Record<string, unknown> = {}) {
 /** How long a yes or a dismiss clicked on a card waits before it is sent. */
 const UNDO_MS = 5000;
 
-test("the inbox shows decisions before news, each row only with a value, and where a card came from only when there is more than one loop", { timeout: 20_000 }, async () => {
+test("the inbox shows decisions before news, each row only with a value, and a card names where it came from once: under its buttons when its loop acts on a yes, else in its origin line when there is more than one loop", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, button } = await inboxPage();
 	const [decision, news] = cards();
 	assert.deepEqual([decision.dataset.inb, news.dataset.inb], [DECISION_CARD.id, NEWS_CARD.id], "decisions first; each card carries its finding's id");
 	const shown = texts(decision).join("|");
 	assert.match(shown, /Needs you|Close #412 as fixed\?/);
-	for (const label of ["Waiting on", "the release branch", "issue-triage"]) assert.ok(shown.includes(label), `${label} in ${shown}`);
+	for (const label of ["Waiting on", "the release branch"]) assert.ok(shown.includes(label), `${label} in ${shown}`);
 	for (const label of ["If you don't", "not said", "from this conversation", "runs in"]) assert.ok(!shown.includes(label), `no ${label}: a row only with a value, and no conversation a yes runs in: ${shown}`);
-	assert.ok(texts(news).includes("ci-watch"), "another loop's finding says which loop");
+	assert.equal(decision.children.find((k: any) => k.className === "im"), undefined, "the decision names its loop under its buttons, once");
+	assert.equal(decision.children.find((k: any) => k.className === "whoacts")?._text, "issue-triage does it in the background.");
+	assert.equal(news.children.find((k: any) => k.className === "im")?._text, "ci-watch", "news with no loop keeps its origin line");
 	for (const label of ["Yes, do it", "No\u2026", "Open the run"]) assert.ok(button(decision, label), label);
 	for (const label of ["Look into it", "Dismiss\u2026"]) assert.ok(button(news, label), label);
 	assert.equal(button(news, "Open the run"), undefined, "no transcript, no Open the run");
@@ -3741,6 +3780,21 @@ test("[undo] the line a held card says follows the button pressed: Look into it 
 	dom.dispose();
 });
 
+test("a held card keeps its origin line and hides who acts until the answer is sent", { timeout: 20_000 }, async () => {
+	const heldNews = { ...NEWS_CARD, loop: { id: "cron-news", name: "ci-watch", label: "ci-watch" } };
+	const { dom, cards, click } = await inboxPage({ "/inbox?": { ...INBOX, cards: [heldNews, DECISION_CARD] } });
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		await click(cards().find((c: any) => c.dataset.inb === heldNews.id), "Look into it");
+		const held = cards().filter((c: any) => c.dataset.inb === heldNews.id).at(-1);
+		assert.equal(held.children.find((k: any) => k.className === "im")?._text, "ci-watch");
+		assert.equal(held.children.find((k: any) => k.className === "whoacts"), undefined);
+	} finally {
+		mock.timers.reset();
+	}
+	dom.dispose();
+});
+
 test("[undo] a reason chip, a typed reason and a dismiss without a reason wait the same five seconds; Undo opens the reason box again with what was typed", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed." } });
 	const news = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
@@ -3893,6 +3947,9 @@ test("[who] under its buttons a loop's decision says the loop does it in the bac
 	assert.deepEqual(who(CHEAP.id), ["acts", "p", "ci-watch looks into it in the background. About <$0.01 a run."], "under a cent");
 	assert.deepEqual(who(UNKNOWN.id), ["acts", "p", "ci-watch looks into it in the background."], "no cost the server knows, none said");
 	for (const [id, what] of [[QUESTION.id, "a question"], [NEWS_CARD.id, "a card with no loop"], [REMOVED.id, "a removed loop's card: a yes on it runs nothing"], [HANDLED.id, "a handled card"]]) assert.equal(who(id), undefined, what);
+	const origin = (id: string) => cards().find((c: any) => c.dataset.inb === id)?.children.find((k: any) => k.className === "im")?._text;
+	assert.equal(origin(QUESTION.id), "issue-triage", "a question keeps its origin");
+	assert.equal(origin(REMOVED.id), "cron-9", "a removed loop keeps its origin");
 	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-xs\)\}/, "a dim line of small text");
 	dom.dispose();
 });
@@ -4841,7 +4898,7 @@ test("the Loops pane's today line opens to list every run and rule result as tex
 		assert.equal(closed.children.length, 1, "closed, the strip is its one line");
 		const head = closed.children[0];
 		assert.match(PAGE, /<aside id="loops"[^>]*>\s*<div><h2>Loops<\/h2><div id="activitySlot"><\/div>/, "the today line lives in the Loops pane");
-		assert.match(texts(head).join(""), /^Today: 6 runs · 1 rule result · \$0\.00 · 1 failed: \[object Object\] \(removed\) ▸$/);
+		assert.match(texts(head).join(""), /^Today: \$0\.00 · \[object Object\] \(removed\) failed ▸$/);
 		head._on.click();
 		const list = slot().children[1];
 		assert.equal(list.children.length, 7, "open, a row for each item");
@@ -4858,7 +4915,7 @@ test("the Loops pane's today line opens to list every run and rule result as tex
 	}
 });
 
-test("the Loops pane's today line says what ran today and what it cost", { timeout: 20_000 }, async () => {
+test("the Loops pane's today line says what today cost and whether each loop's latest run is ok", { timeout: 20_000 }, async () => {
 	const midnight = new Date();
 	midnight.setHours(0, 0, 0, 0);
 	const yesterday = new Date(midnight.getTime() - 60_000).toISOString();
@@ -4866,7 +4923,7 @@ test("the Loops pane's today line says what ran today and what it cost", { timeo
 	for (const [n, cost] of [[0, 0.005], [1, 0.0123], [2, 0.02]] as const) priced.items[n].costUsd = cost;
 	priced.items.push({ ...priced.items[1], id: "old", finishedAt: yesterday, costUsd: 5 });
 	const failing = activityAnswer();
-	failing.items.push({ ...failing.items[1], id: "bad", ok: false, error: "model refused", finishedAt: todayMinAgo(7) });
+	failing.items.push({ ...failing.items[1], id: "bad", ok: false, error: "model refused", finishedAt: new Date(Date.now() + 1000).toISOString() });
 	const quiet = activityAnswer();
 	quiet.items = quiet.items.filter((i: any) => i.kind === "rule");
 	const checkFailed = activityAnswer();
@@ -4877,13 +4934,13 @@ test("the Loops pane's today line says what ran today and what it cost", { timeo
 	const cutYesterday = { ...priced, more: 40 };
 	for (const [answer, want] of [
 		[{ ...activityAnswer(), items: [] }, "Nothing ran today yet."],
-		[quiet, "Today: 1 rule result · $0.00"],
-		[priced, "Today: 5 runs · 1 rule result · $0.04"],
-		[failing, "Today: 6 runs · 1 rule result · $0.00 · 1 failed: issue-triage"],
-		[checkFailed, "Today: 0 runs · $0.00 · 1 failed: rule ~/build.done appears"],
-		[cut, "Today: 5+ runs · 1+ rule results · $0.00+"],
-		[{ ...failing, more: 40 }, "Today: 6+ runs · 1+ rule results · $0.00+ · 1+ failed: issue-triage"],
-		[cutYesterday, "Today: 5 runs · 1 rule result · $0.04"],
+		[quiet, "Today: $0.00 · all ok"],
+		[priced, "Today: $0.04 · all ok"],
+		[failing, "Today: $0.00 · issue-triage failed"],
+		[checkFailed, "Today: $0.00 · rule ~/build.done appears failed"],
+		[cut, "Today: $0.00+ · all ok"],
+		[{ ...failing, more: 40 }, "Today: $0.00+ · issue-triage failed"],
+		[cutYesterday, "Today: $0.04 · all ok"],
 	] as const) {
 		const { slot, texts, done } = await activityPage(answer);
 		try {
@@ -4900,30 +4957,44 @@ test("the Loops pane's today line says what ran today and what it cost", { timeo
 	}
 });
 
-test("the Loops pane's today line names what failed, newest first, as text", { timeout: 20_000 }, async () => {
+test("the Loops pane's today line names each loop whose latest run failed, newest first, and not one that ran fine since", { timeout: 20_000 }, async () => {
 	const fail = (id: string, name: string, min: number, kind = "run") => ({ id, kind, source: { id: "src-" + name, name, gone: false }, finishedAt: todayMinAgo(min), ok: false, stopped: false, error: "boom", findings: 0, inboxIds: [] });
 	const withFailures = (...failures: any[]) => {
 		const answer = activityAnswer();
-		answer.items = [...failures, ...answer.items].sort((x: any, y: any) => Date.parse(y.finishedAt) - Date.parse(x.finishedAt));
+		answer.items = [...failures, ...answer.items];
 		return answer;
 	};
 	for (const [answer, want] of [
-		[activityAnswer(), "Today: 5 runs · 1 rule result · $0.00"],
-		[withFailures(fail("f1", "dep-watch", 1)), "Today: 6 runs · 1 rule result · $0.00 · 1 failed: dep-watch"],
-		[withFailures(fail("f1", "b", 1), fail("f2", "a", 2), fail("f3", "b", 3)), "Today: 8 runs · 1 rule result · $0.00 · 3 failed: b ×2, a"],
-		[withFailures(fail("f1", "~/x appears", 1, "rule")), "Today: 5 runs · 1 rule result · $0.00 · 1 failed: rule ~/x appears"],
-		[withFailures(fail("f1", "d", 1), fail("f2", "c", 2), fail("f3", "b", 3), fail("f4", "a", 4)), "Today: 9 runs · 1 rule result · $0.00 · 4 failed: d, c, b +1 more"],
-		[withFailures(fail("f1", "<b>x</b>", 1)), "Today: 6 runs · 1 rule result · $0.00 · 1 failed: <b>x</b>"],
+		[activityAnswer(), "Today: $0.00 · all ok"],
+		[withFailures(fail("f1", "dep-watch", 1)), "Today: $0.00 · dep-watch failed"],
+		[withFailures(fail("f1", "b", 3), fail("f2", "a", 2), fail("f3", "b", 1)), "Today: $0.00 · b, a failed"],
+		[withFailures(fail("f1", "~/x appears", 1, "rule")), "Today: $0.00 · rule ~/x appears failed"],
+		[withFailures(fail("f1", "a", 4), fail("f2", "b", 3), fail("f3", "c", 2), fail("f4", "d", 1)), "Today: $0.00 · d, c, b +1 more failed"],
+		[withFailures(fail("f1", "<b>x</b>", 1)), "Today: $0.00 · <b>x</b> failed"],
 	] as const) {
 		const { dom, slot, texts, done } = await activityPage(answer);
 		try {
 			const head = slot().children[0];
 			assert.equal(texts(head).join(""), want + " ▸");
 			assert.ok(!dom.made.some((m: any) => m.tag === "b"), "a name is drawn as text and creates no element");
-			assert.equal(/(\d+)\+? failed/.exec(want)?.[1], /(\d+) failed/.exec(texts(head).join(" "))?.[1], `the failure count is in the today line: ${texts(head).join(" ")}`);
 		} finally {
 			done();
 		}
+	}
+
+	const answer = activityAnswer();
+	const t0 = Date.now() - 2 * 60_000;
+	const recovered = { ...answer.items.find((i: any) => i.kind === "run"), id: "recovered", finishedAt: new Date(t0 + 60_000).toISOString(), ok: true };
+	answer.items = [answer.items[0], { ...fail("f1", "issue-triage", 2), finishedAt: new Date(t0).toISOString() }, recovered];
+	const { slot, texts, done } = await activityPage(answer);
+	try {
+		const head = slot().children[0];
+		assert.equal(texts(head).join(""), "Today: $0.00 · all ok ▸");
+		head._on.click();
+		const failedRow = slot().children[1].children.find((li: any) => li.className.includes("bad") && texts(li).join(" ").includes("boom"));
+		assert.ok(failedRow, "the recovered failure remains as a red row in the opened list");
+	} finally {
+		done();
 	}
 });
 
@@ -4933,7 +5004,7 @@ test("removed-loop activity still has a today line with no current loop or rule"
 	const state = { ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } };
 	const dom = await startPage(state, { "/conversations": listAnswer(ROWS), "/activity": answer });
 	try {
-		assert.match((globalThis as any).document.getElementById("activitySlot").children[0].children.map((c: any) => c._text).join(""), /^Today: 1 run/);
+		assert.equal((globalThis as any).document.getElementById("activitySlot").children[0].children.map((c: any) => c._text).join(""), "Today: $0.00 · all ok ▸");
 	} finally {
 		dom.dispose();
 	}
@@ -5086,11 +5157,29 @@ test("on plain http the notification switch says it needs https or localhost and
 	}
 });
 
+test("a today row that leads to a card takes the focus and opens the Inbox on Enter", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answer = activityAnswer();
+	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/activity": answer });
+	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	g.location.hash = "#loops";
+	await new Function(pageScript())();
+	await dom.started();
+	const slot = g.document.getElementById("activitySlot");
+	slot.children[0]._on.click();
+	const row = slot.children[1].children.find((li: any) => li.dataset.inb);
+	assert.equal(row.tabIndex, 0);
+	row._on.keydown({ key: "Enter", preventDefault() {} });
+	assert.equal(g.document.body.dataset.pane, "inbox");
+	dom.dispose();
+});
+
 test("the Loops pane's today line wraps and its rows do not scroll sideways on a phone", () => {
 	const src = PAGE;
 	assert.match(src, /#activitySlot \.strip-head\{[^}]*min-height:32px[^}]*\}/);
 	assert.match(src, /#activitySlot \.strip-head span\{overflow-wrap:anywhere\}/);
-	assert.match(src, /#activitySlot li \.t\{overflow:hidden;text-overflow:ellipsis/);
+	assert.match(src, /#activitySlot li \.t\{[^}]*overflow-wrap:anywhere/);
+	assert.match(src, /#activitySlot li\[data-inb\]:focus-visible\{outline:2px solid var\(--brand\)/);
 	assert.match(src, /#activitySlot ul\{[^}]*overflow-y:auto;overflow-x:hidden/);
 	assert.doesNotMatch(src, /#activitySlot ul\{max-height:50vh\}/, "the Loops pane scrolls as one page");
 	assert.match(src, /@media \(pointer:coarse\)\{#activitySlot \.strip-head\{height:auto;min-height:44px\}\}/, "the head is at least 44 px and grows when its words wrap");
@@ -5228,7 +5317,7 @@ test("a day of rule results and no runs does not lead with 0 runs", { timeout: 2
 	answer.items = answer.items.filter((i: any) => i.kind === "rule");
 	const { slot, texts, done } = await activityPage(answer);
 	try {
-		assert.equal(texts(slot().children[0]).join(" ").replace(/\s+/g, " ").trim(), "Today: 1 rule result · $0.00 ▸");
+		assert.equal(texts(slot().children[0]).join(" ").replace(/\s+/g, " ").trim(), "Today: $0.00 · all ok ▸");
 	} finally {
 		done();
 	}
@@ -5456,7 +5545,7 @@ test("a loop row is its name, schedule and run on one line; the 30-day line only
 	}
 	const some = await startPage(loopState({ signal: { findings30d: 3, claimed30d: 1, dismissed30d: 0, quietStreak: 0 }, runs: 4 }), {});
 	try {
-		assert.doesNotMatch(String((globalThis as any).document.getElementById("auto").innerHTML), /runs 4/, "the activity strip counts runs, not the row");
+		assert.doesNotMatch(String((globalThis as any).document.getElementById("auto").innerHTML), /runs 4/, "the loop row does not repeat the day's run total");
 		assert.equal(allUnder(loopSlot()).find((e: any) => e.className === "signal")?._text, "3 findings in 30 days · 1 claimed");
 	} finally {
 		some.dispose();

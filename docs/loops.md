@@ -558,8 +558,7 @@ turn." While that yes waits, the card has **Take back my yes**, which is `/inbox
 **No…** (on news, **Dismiss…**) takes a reason
 chip or a typed reason of up to 500 characters, which goes to the loop's next run as the terminal's
 reason does; with none it is a silent dismiss. **Open the run**, on a finding that names its run,
-shows the run's transcript, read-only. A card says where it came from only when the list holds more
-than one loop's findings. Under the buttons, a card from a loop that still exists says who acts on a
+shows the run's transcript, read-only. A card names where it came from once. Under the buttons, a card from a loop that still exists says who acts on a
 yes ("issue-triage does it in the background."; on news, "issue-triage looks into it in the
 background. About $0.04 a run.", the median cost of the loop's last ten runs that cost something).
 A yes or a dismiss clicked on the page is sent five seconds later; until then the card has **Undo**,

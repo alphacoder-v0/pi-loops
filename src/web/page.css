@@ -81,19 +81,17 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #awaySlot:empty,#needsSlot:empty,#startersSlot:empty,#cardsSlot:empty,#activitySlot:empty{display:none}
 /* The strip head is the Loops pane's today line; failures keep the error colour. */
 #activitySlot{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;min-width:0}
-#activitySlot .strip-head{display:flex;gap:6px;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
+#activitySlot .strip-head{display:flex;gap:.3em;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
 #activitySlot .strip-head span{overflow-wrap:anywhere}
 #activitySlot .strip-head:disabled{cursor:default}
 #activitySlot .chev{margin-left:auto}
 #activitySlot .bad{color:var(--bad)}
-#activitySlot ul{list-style:none;margin:0;padding:0 12px 8px;max-height:40vh;overflow-y:auto;overflow-x:hidden;display:grid;gap:2px}
-#activitySlot li{display:flex;gap:6px;min-width:0;white-space:nowrap}
+#activitySlot ul{list-style:none;margin:0;padding:0 0 8px;max-height:40vh;overflow-y:auto;overflow-x:hidden;display:grid;gap:2px}
+#activitySlot li{display:flex;gap:6px;min-width:0;white-space:normal}
 #activitySlot li[data-inb]{cursor:pointer}
-#activitySlot li .t{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1;color:var(--fg)}
+#activitySlot li[data-inb]:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-radius:4px}
+#activitySlot li .t{min-width:0;flex:1;color:var(--fg);overflow-wrap:anywhere}
 #activitySlot li.bad .t,#activitySlot li.bad .mark{color:var(--bad)}
-/* A failure's reason is the line someone opened the strip to read: it wraps rather than ends in an ellipsis. */
-#activitySlot li.bad{white-space:normal}
-#activitySlot li.bad .t{overflow-wrap:anywhere}
 #activitySlot li .when{flex:none;font-variant-numeric:tabular-nums}
 #needsSlot,#cardsSlot{padding:6px 0;font-size:var(--fs-sm);color:var(--dim);display:grid;gap:6px;min-width:0}
 /* An inbox finding as a card: the second paper on the list's, no border; amber only on the flag and
