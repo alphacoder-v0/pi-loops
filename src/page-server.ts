@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
 import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint, claimAlive } from "./engine.ts";
 import { type HostServiceRecord, liveHostService } from "./host-control.ts";
-import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, requestLines, type StopAnswer } from "./host-control-channel.ts";
+import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, type RecentRun, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain, hostMayHold } from "./lease.ts";
 import { ACTIVITY_WINDOW_MS, activityFrom, attentionFrom, machineWide } from "./activity.ts";
@@ -847,10 +847,26 @@ export interface SessionRow {
 	sinceYouLooked: SinceYouLooked;
 }
 
+/** A loop as the Background view lists it: every project's, with its next and newest run. */
+export interface LoopRow {
+	id: string;
+	/** Its name, else the start of its id (src/job-lines.ts loopLabel). */
+	label: string;
+	cwd: string;
+	/** The words the Loops pane uses (src/schedule.ts scheduleWords). */
+	schedule: string;
+	enabled: boolean;
+	/** A watch that waits for the person's yes: not a paused loop (design 2.5). */
+	proposed: boolean;
+	next?: string;
+	last?: RecentRun;
+}
+
 export interface HostStatus {
 	snapshot: HostSnapshot;
 	managed: HostServiceRecord["managed"];
 	sessions: SessionRow[];
+	loops: LoopRow[];
 }
 
 export interface SessionRowsInput {
@@ -947,13 +963,21 @@ export function renderHostPage(s: HostStatus): string {
 	// A title and a path are what someone typed or named: drawn as text, as the page's list draws them.
 	// The cell names a conversation and a project; the whole id and path are a hover away.
 	const project = (cwd: string | undefined) => (cwd === undefined ? "<td>—</td>" : `<td title="${e(plainText(cwd))}">${e(plainText(path.basename(cwd) || cwd))}</td>`);
-	const rows = s.sessions.map((row) => `<tr><td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>${project(row.cwd)}<td>${e(openIn(row.holder))}</td><td>${e(row.plainJobs)}</td><td>${e(row.rules)}</td><td>${e(row.mailbox)}</td><td>${e(since(row))}</td></tr>`).join("");
-	const table = `<div class="scroll"><table><thead><tr><th>conversation</th><th>project</th><th>where</th><th>jobs</th><th>rules</th><th>waiting</th><th>since you looked</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+	// Each cell carries its column's name: a phone stacks the rows and writes the name before the value.
+	const grid = (heads: readonly string[], rows: readonly (readonly string[])[]) =>
+		`<div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, i) => cell.replace(/^<td/, `<td data-label="${heads[i]}"`)).join("")}</tr>`).join("")}</tbody></table></div>`;
+	const table = grid(["conversation", "project", "where", "jobs", "rules", "waiting", "since you looked"], s.sessions.map((row) => [`<td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>`, project(row.cwd), `<td>${e(openIn(row.holder))}</td>`, `<td>${e(row.plainJobs)}</td>`, `<td>${e(row.rules)}</td>`, `<td>${e(row.mailbox)}</td>`, `<td>${e(since(row))}</td>`]));
+	// How a run ended: the same words in the Loops table and in Recent runs.
+	const ended = (item: RecentRun) => `${e(item.ok ? "ok" : item.stopped ? "stopped" : "FAIL")} ${time(item.at)}`;
+	const endedWhy = (item: RecentRun) => (item.byPerson ? " — stopped by you" : item.error ? ` — ${e(item.error)}` : "");
+	const loops = s.loops.length
+		? grid(["loop", "project", "schedule", "state", "next run", "last run"], s.loops.map((loop) => [`<td title="${e(plainText(loop.id))}">${e(plainText(loop.label))}</td>`, project(loop.cwd), `<td>${e(loop.schedule)}</td>`, `<td>${loop.proposed ? "proposed" : loop.enabled ? "on" : "paused"}</td>`, `<td>${loop.enabled && loop.next ? time(loop.next) : "—"}</td>`, `<td>${loop.last ? `${ended(loop.last)}${endedWhy(loop.last)}` : "—"}</td>`]))
+		: `<p>No loops yet.</p>`;
 	const running = [...snap.runs.map((run) => `${e(run.label)} since ${time(run.startedAt)}: ${e(run.promptPreview)}`), ...snap.checks.map((check) => `check ${e(check.sourceLabel)}/${e(check.eventLabel)} since ${time(check.startedAt)}: ${e(check.cwd)}`)];
 	const runningHtml = running.length ? `<ul>${running.map((line) => `<li>${line}</li>`).join("")}</ul>` : `<p>nothing running right now</p>`;
 	const due = snap.nextDue ? `<p>next run ${time(snap.nextDue)}</p>` : "";
 	const failing = snap.failing?.length ? `<section><h2>Failing</h2><ul>${snap.failing.map((item) => `<li>${e(snapshotLoopLabel(item.job))}: ${e(item.error)}</li>`).join("")}</ul></section>` : "";
-	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${e(item.ok ? "ok" : item.stopped ? "stopped" : "FAIL")} ${time(item.at)} ${e(snapshotLoopLabel(item.job))}${item.cost === undefined ? "" : ` · $${e(Number(item.cost).toFixed(3))}`}${item.byPerson ? " — stopped by you" : item.error ? ` — ${e(item.error)}` : ""}</li>`).join("")}</ul></section>` : "";
+	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${ended(item)} ${e(snapshotLoopLabel(item.job))}${item.cost === undefined ? "" : ` · $${e(Number(item.cost).toFixed(3))}`}${endedWhy(item)}</li>`).join("")}</ul></section>` : "";
 	const mcp = snap.mcp.length ? `<section><h2>MCP</h2><ul>${snap.mcp.map((item) => `<li>${e(item.name)}: ${e(item.state)}${item.lastError ? ` — ${e(item.lastError)}` : ""}</li>`).join("")}</ul></section>` : "";
 	const budget = snap.budget ? `<section><h2>Budget</h2><p>$${e(Number(snap.budget.spent).toFixed(2))} of $${e(Number(snap.budget.cap).toFixed(2))} today</p></section>` : "";
 	// A newer copy that waits to take over, or that did not start: the line `pi-loops status` prints.
@@ -964,8 +988,11 @@ export function renderHostPage(s: HostStatus): string {
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15"><title>pi-loops in the background</title><style>
 ${TOKENS}
 body{font:15px/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding:1rem;background:var(--bg);color:var(--fg)}h1{font-size:1.35rem}h2{font-size:1.1rem}.muted{color:var(--dim)}a{color:var(--brand)}section{margin:1.5rem 0}.scroll{overflow-x:auto;background:var(--panel);border-radius:12px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top}th{white-space:nowrap;color:var(--dim);font-weight:500}tr:last-child td{border-bottom:0}ul{padding-left:1.4rem}li{margin:.35rem 0}footer{margin-top:2rem}
+@media (max-width:760px){thead{display:none}table,tbody,tr,td{display:block}tr{padding:.35rem 0;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:0}td{border-bottom:0;padding:.2rem .55rem}td::before{content:attr(data-label) ": ";color:var(--dim)}}
+@media (max-width:760px), (pointer:coarse){header a,footer a{display:inline-flex;align-items:center;min-height:44px}}
 </style></head><body>
 <header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p>${handover}</header>
+<section><h2>Loops</h2>${loops}</section>
 <section><h2>Conversations</h2>${table}</section>
 <section><h2>Running</h2>${runningHtml}${due}</section>
 ${waiting}${budget}${failing}${recent}${mcp}

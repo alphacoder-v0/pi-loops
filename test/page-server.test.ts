@@ -170,7 +170,7 @@ test("a session id that would leave the directory is refused", { timeout: 20_000
 
 const zero = { runs: 0, failed: 0, findings: 0, mine: 0 };
 const snap = () => ({ pid: 7, host: "machine", startedAt: "now", version: "5", runs: [], checks: [], jobs: { enabled: 1, total: 1 }, rules: { enabled: 2, total: 2 }, inboxNew: 0, mcp: [] });
-const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [] });
+const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [] });
 const lease = (sessionId: string, holder: SessionLease["holder"], extra: Partial<SessionLease> = {}): SessionLease => ({ v: 1, sessionId, holder, epoch: 1, updatedAt: "now", cwd: "/work", sessionFile: "/work/session.jsonl", ...extra });
 
 test("sessionRows unions ids, counts sources and orders holder groups", () => {
@@ -202,8 +202,8 @@ test("the Background view names a turn pi-loops holds by its job's name, else th
 		jobName: (id) => (id === "a".repeat(32) ? "nightly <triage>" : undefined),
 	});
 	const page = renderHostPage({ ...status(), sessions: rows });
-	assert.ok(page.includes("<td>the background, running nightly &lt;triage&gt;</td>"), page);
-	assert.ok(page.includes(`<td>the background, running ${runId.slice(0, 12)}</td>`), page);
+	assert.ok(page.includes('<td data-label="where">the background, running nightly &lt;triage&gt;</td>'), page);
+	assert.ok(page.includes(`<td data-label="where">the background, running ${runId.slice(0, 12)}</td>`), page);
 	assert.equal(page.includes("a".repeat(32)) || page.includes("b".repeat(32)), false, "and no job id");
 });
 
@@ -218,7 +218,7 @@ test("a terminal holder whose lease says page is the page's, listed after the te
 		plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined,
 	});
 	assert.deepEqual(rows.map((r) => r.holder), [{ kind: "terminal", pid: 6, mode: "tui", since: "at", pushServers: [] }, { kind: "page", pid: 5, since: "at" }]);
-	assert.ok(renderHostPage({ ...status(), sessions: rows }).includes("<td>this page</td>"));
+	assert.ok(renderHostPage({ ...status(), sessions: rows }).includes('<td data-label="where">this page</td>'));
 });
 
 test("the Background view tells conversations apart by their title or first message", () => {
@@ -231,16 +231,16 @@ test("the Background view tells conversations apart by their title or first mess
 	});
 	assert.deepEqual(rows.map((r) => [r.sessionId, r.title]), [[`01a19f65-9e05${tail}`, "fix <b>the</b> bug"], [`01a19f65-aaaa${tail}`, undefined], [`01a19f65-cccc${tail}`, undefined]]);
 	const page = renderHostPage({ ...status(), sessions: rows });
-	assert.ok(page.includes(`<td title="01a19f65-9e05${tail}">fix &lt;b&gt;the&lt;/b&gt; bug</td>`), "a title known: the title, and the whole id under the pointer");
-	assert.ok(page.includes(`<td title="01a19f65-aaaa${tail}">01a19f65-aaaa</td>`), "no title known: the id's short form, as before");
+	assert.ok(page.includes(`<td data-label="conversation" title="01a19f65-9e05${tail}">fix &lt;b&gt;the&lt;/b&gt; bug</td>`), "a title known: the title, and the whole id under the pointer");
+	assert.ok(page.includes(`<td data-label="conversation" title="01a19f65-aaaa${tail}">01a19f65-aaaa</td>`), "no title known: the id's short form, as before");
 });
 
 test("the Background view names a project by its directory, the whole path under the pointer", () => {
 	const row = (sessionId: string, cwd?: string) => ({ sessionId, ...(cwd === undefined ? {} : { cwd }), holder: { kind: "nobody" as const }, plainJobs: 0, rules: 1, mailbox: 0, sinceYouLooked: zero });
 	const page = renderHostPage({ ...status(), sessions: [row("a", "/tmp/pi-loops-x/work/api"), row("b", "/home/u/web/"), row("c")] });
-	assert.ok(page.includes('<td title="/tmp/pi-loops-x/work/api">api</td>'), page);
-	assert.ok(page.includes('<td title="/home/u/web/">web</td>'), "a trailing slash names the same directory");
-	assert.ok(page.includes('<td title="c">c</td><td>—</td>'), "no project known: a dash");
+	assert.ok(page.includes('<td data-label="project" title="/tmp/pi-loops-x/work/api">api</td>'), page);
+	assert.ok(page.includes('<td data-label="project" title="/home/u/web/">web</td>'), "a trailing slash names the same directory");
+	assert.ok(page.includes('<td data-label="conversation" title="c">c</td><td data-label="project">—</td>'), "no project known: a dash");
 	assert.equal(page.replace(/<[^>]*>/g, " ").includes("/tmp/"), false, "no path in the words");
 });
 
@@ -249,14 +249,71 @@ test("the Background view's jobs column counts a conversation's scheduled jobs, 
 	const page = renderHostPage({ ...status(), sessions: rows });
 	assert.match(page, /<th>where<\/th><th>jobs<\/th><th>rules<\/th>/);
 	assert.doesNotMatch(page, /<th>loops<\/th>/, "a loop is a stateful job; this column never counted one");
-	assert.ok(page.includes("<td>closed</td><td>2</td><td>0</td>"), page);
-	assert.ok(page.includes("<td>closed</td><td>0</td><td>1</td>"), page);
+	assert.ok(page.includes('<td data-label="where">closed</td><td data-label="jobs">2</td><td data-label="rules">0</td>'), page);
+	assert.ok(page.includes('<td data-label="where">closed</td><td data-label="jobs">0</td><td data-label="rules">1</td>'), page);
 	// The counts are the conversations' plain jobs: the background leaves a stateful job out before it
 	// counts. hostStatus is private to the background process, so its source is what is pinned: the
 	// job filter it counts from says no stateful job, however the rest of the line is written.
 	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
 	const built = host.slice(host.indexOf("function hostStatus("), host.indexOf("plainJobSessions:", host.indexOf("function hostStatus(")));
 	assert.match(built, /\.filter\(\(?(\w+)\)? => [^\n]*!\s*\1\.stateful\b/);
+});
+
+test("the Background view lists every project's loops before the conversations: name, project, schedule, state, next run and last run", () => {
+	const s = status();
+	s.loops = [
+		{ id: "cron-aaaaaaaa0000000000000000000000", label: "dep-watch", cwd: "/home/u/api", schedule: "every hour", enabled: true, proposed: false, next: "2026-12-02T10:00:00+08:00", last: { job: "dep-watch", at: "2026-12-02T09:00:00+08:00", ok: true } },
+		{ id: "cron-bbbbbbbb0000000000000000000000", label: "issue-triage", cwd: "/home/u/web", schedule: "every 2m", enabled: true, proposed: false, next: "2026-12-02T09:02:00+08:00", last: { job: "issue-triage", at: "2026-12-02T09:00:30+08:00", ok: false, error: "model request timed out" } },
+		{ id: "cron-cccccccc0000000000000000000000", label: "nightly", cwd: "/home/u/web", schedule: "daily 03:00", enabled: false, proposed: false, next: "2026-12-03T03:00:00+08:00" },
+		{ id: "cron-dddddddd0000000000000000000000", label: "watch-deps", cwd: "/home/u/web", schedule: "every day", enabled: false, proposed: true },
+	];
+	const page = renderHostPage(s);
+	assert.ok(page.indexOf("<h2>Loops</h2>") >= 0 && page.indexOf("<h2>Loops</h2>") < page.indexOf("<h2>Conversations</h2>"), "before the conversations");
+	assert.match(page, /<th>loop<\/th><th>project<\/th><th>schedule<\/th><th>state<\/th><th>next run<\/th><th>last run<\/th>/);
+	assert.ok(page.includes('<td data-label="loop" title="cron-aaaaaaaa0000000000000000000000">dep-watch</td><td data-label="project" title="/home/u/api">api</td><td data-label="schedule">every hour</td><td data-label="state">on</td><td data-label="next run"><time datetime="2026-12-02T10:00:00+08:00">'), page);
+	assert.ok(page.includes('<td data-label="last run">ok <time datetime="2026-12-02T09:00:00+08:00">2026-12-02T09:00:00+08:00</time></td>'), "a run that ended well");
+	assert.ok(page.includes('<td data-label="last run">FAIL <time datetime="2026-12-02T09:00:30+08:00">2026-12-02T09:00:30+08:00</time> — model request timed out</td>'), "a failed run, in the words Recent runs uses");
+	assert.ok(page.includes('<td data-label="state">paused</td><td data-label="next run">—</td><td data-label="last run">—</td>'), "a paused loop has no next run, and one that never ran no last run");
+	assert.ok(page.includes('<td data-label="loop" title="cron-dddddddd0000000000000000000000">watch-deps</td><td data-label="project" title="/home/u/web">web</td><td data-label="schedule">every day</td><td data-label="state">proposed</td><td data-label="next run">—</td>'), "a proposal waits for a yes: it is not paused");
+	assert.equal(renderHostPage(status()).includes("<p>No loops yet.</p>"), true, "no loop");
+	assert.equal(page.includes("No loops yet."), false);
+});
+
+test("the Background view's loop text is escaped", () => {
+	const s = status();
+	s.loops = [{ id: "cron-x", label: "<b>name</b>", cwd: "/w/<i>p</i>", schedule: "<s>", enabled: true, proposed: false, last: { job: "x", at: "t", ok: false, error: "<script>alert(1)</script>" } }];
+	const page = renderHostPage(s);
+	assert.ok(page.includes("&lt;b&gt;name&lt;/b&gt;") && page.includes("&lt;i&gt;p&lt;/i&gt;") && page.includes("<td data-label=\"schedule\">&lt;s&gt;</td>"), page);
+	assert.equal(page.includes("<script"), false);
+});
+
+test("every cell of the Background view's tables carries its column's header as data-label", () => {
+	const s = status();
+	s.sessions = sessionRows({ leases: [], plainJobSessions: ["c1"], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined });
+	s.loops = [{ id: "cron-y", label: "y", cwd: "/w", schedule: "every 5m", enabled: true, proposed: false }];
+	const page = renderHostPage(s);
+	const tables = [...page.matchAll(/<table>([\s\S]*?)<\/table>/g)].map((m) => m[1]);
+	assert.equal(tables.length, 2);
+	for (const table of tables) {
+		const heads = [...table.matchAll(/<th>([^<]*)<\/th>/g)].map((m) => m[1]);
+		const rows = [...table.matchAll(/<tr>(<td[\s\S]*?)<\/tr>/g)].map((m) => [...m[1].matchAll(/<td([^>]*)>/g)].map((c) => c[1]));
+		assert.ok(rows.length > 0);
+		for (const cells of rows) assert.deepEqual(cells.map((attrs) => /data-label="([^"]*)"/.exec(attrs)?.[1]), heads);
+	}
+});
+
+test("on a phone the Background view stacks each table row with its column names, and its two links are 44px tall", () => {
+	const page = renderHostPage(status());
+	assert.match(page, /@media \(max-width:760px\)\{[^\n]*table,tbody,tr,td\{display:block\}[^\n]*td::before\{content:attr\(data-label\)/);
+	assert.match(page, /@media \(max-width:760px\), \(pointer:coarse\)\{header a,footer a\{[^}]*min-height:44px/);
+});
+
+test("the background lists each loop of every project, and no plain job, in the Background view's loops", () => {
+	// hostStatus is private to the background process: its source is what is pinned, as above.
+	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
+	const body = host.slice(host.indexOf("function hostStatus("), host.indexOf("/** What src/host-control-channel.ts stopRunFrom needs"));
+	assert.match(body, /const loops = listedJobs\(host\.stores\)\.filter\(\(j\) => j\.stateful\)/);
+	assert.match(body, /\n\t\tloops,\n/);
 });
 
 test("[handover] the Background view says a hand-over that waits or failed under its header, in the words pi-loops status uses", () => {
@@ -309,11 +366,11 @@ test("the Background view uses the page's words and the page's times: no pid, sp
 	const words = page.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ");
 	for (const plumbing of [/\bpid\b/, /4242|6262/, /spawned/, /held by/, /mailbox/, /plain job/, /\bsession\b/i, /run-0123/]) assert.doesNotMatch(words, plumbing, String(plumbing));
 	assert.match(page, /<th>conversation<\/th><th>project<\/th><th>where<\/th><th>jobs<\/th><th>rules<\/th><th>waiting<\/th>/);
-	assert.ok(page.includes("<td>a terminal</td>"), page);
+	assert.ok(page.includes('<td data-label="where">a terminal</td>'), page);
 	for (const iso of ["2026-11-09T11:27:55.479+00:00", "2026-11-10T08:00:00.000+00:00", "2026-11-09T11:30:00.000+00:00", "2026-11-09T11:00:00.000+00:00"]) assert.ok(page.includes(`<time datetime="${iso}">`), `${iso} is a time the page's clock writes`);
 	const one = renderHostPage({ ...status(), snapshot: { ...snap(), recent: [{ ok: true, at: "now", job: "cron-15c11c9f364f92b42c49f6d15ea2bff6" }, { ok: true, at: "now", job: "pr-watch" }] } as any, sessions: sessionRows({ leases: [], plainJobSessions: [], ruleSessions: [], mailbox: new Map([["01a1c010-83af", 1]]), alive: () => true, since: () => ({ runs: 1, failed: 0, findings: 2, mine: 0 }), title: () => undefined, jobName: () => undefined }) });
 	assert.ok(one.includes("</time> cron-15c11c9f</li>") && one.includes("</time> pr-watch</li>"), "a loop by its label, as every page surface names it");
-	assert.ok(one.includes("<td>1 run, 2 findings</td>"), "one run, and no zero failures");
+	assert.ok(one.includes('<td data-label="since you looked">1 run, 2 findings</td>'), "one run, and no zero failures");
 });
 
 test("the Background view's times are written by the page's own clock, from the page", { timeout: 20_000 }, async () => {
@@ -1347,10 +1404,10 @@ test("the Background view draws a conversation's title as text: no escape sequen
 	const s = status();
 	s.sessions = [{ sessionId: "123456789", title: "evil \u001b[31mred\u001b[0m \u202ereversed", cwd: "/work/\u202eapi", holder: { kind: "nobody" }, plainJobs: 0, rules: 0, mailbox: 0, sinceYouLooked: zero }];
 	const page = renderHostPage(s);
-	assert.ok(page.includes('<td title="123456789">evil red reversed</td><td title="/work/api">api</td>'), page.slice(page.indexOf("<tbody>"), page.indexOf("</tbody>")));
+	assert.ok(page.includes('<td data-label="conversation" title="123456789">evil red reversed</td><td data-label="project" title="/work/api">api</td>'), page.slice(page.indexOf("<tbody>"), page.indexOf("</tbody>")));
 	assert.equal(/[\u001b\u202e]/.test(page), false);
 	s.sessions = [{ ...s.sessions[0], title: "\u202e\u001b[0m" }];
-	assert.ok(renderHostPage(s).includes('<td title="123456789">123456789</td>'), "a title with nothing left to draw: the id label");
+	assert.ok(renderHostPage(s).includes('<td data-label="conversation" title="123456789">123456789</td>'), "a title with nothing left to draw: the id label");
 });
 
 /* ------------------------------------------------------------------ the inbox as cards */
