@@ -1214,6 +1214,48 @@ test("below 1000 px of conversation, undo, find, compact and resume stay in the 
 	for (const id of ["undo", "find", "compact", "resume", "reload", "save", "share", "adddev", "theme"]) assert.match(actions, new RegExp(`id="${id}"`), `${id} is one of the header's actions, so the sheet lists it`);
 });
 
+test("from 761 px up, a conversation narrower than 1000 px gets the two-row header, however narrow it is", () => {
+	// A 900 px window leaves the conversation 544 px: with a 600 px lower bound, one row ran ⋯ off the screen.
+	const { css } = pageStyle();
+	assert.match(css, /@media \(min-width:761px\)\{@container \(max-width:1000px\)\{\s*header\{display:grid/);
+	assert.doesNotMatch(css, /@container \(min-width:600px\)/, "no width between 761 px and a 600 px conversation is left out");
+});
+
+test("between 761 and 1100 px a shut drawer takes no Tab stop and casts no shadow", () => {
+	const { css } = pageStyle();
+	assert.match(css, /@media \(min-width:761px\) and \(max-width:1100px\)\{#loops:not\(\.open\)\{visibility:hidden;box-shadow:none\}\}/);
+	assert.match(css, /#loops\{[^}]*transition:transform \.18s ease,visibility 0s linear \.18s/, "it hides after it slid out");
+	assert.match(css, /#loops\.open\{transform:none;transition:transform \.18s ease\}/, "and shows before it slides in");
+});
+
+test("on a touch screen the summaries, ⋯, the watch examples, a today row that opens a card and the status link are thumb-sized", () => {
+	const at = (rule: string) => PAGE.lastIndexOf(rule);
+	for (const rule of [
+		"@media (pointer:coarse){#loops>details>summary{padding:10px 0}}",
+		"@media (pointer:coarse){#more{min-width:44px;min-height:44px}}",
+		"@media (pointer:coarse){#watchEx button{min-height:44px}}",
+		"@media (pointer:coarse){#activitySlot li[data-inb]{min-height:40px;align-items:center}}",
+		"@media (pointer:coarse) and (min-width:761px){body{grid-template-rows:minmax(0,1fr) 44px}}",
+		"@media (pointer:coarse) and (max-width:760px){body[data-pane=loops]{grid-template-rows:minmax(0,1fr) 44px calc(52px + env(safe-area-inset-bottom))}}",
+		"@media (pointer:coarse){.sbar #sbHost{align-self:stretch;display:flex;align-items:center}}",
+	]) assert.ok(at(rule) >= 0, rule);
+	assert.ok(at("@media (pointer:coarse){#watchEx button{min-height:44px}}") > at("#watchEx button{border:0"), "after the rule that made it 32");
+	assert.ok(at("body[data-pane=loops]{grid-template-rows:minmax(0,1fr) 44px") > at("body[data-pane=loops]{grid-template-rows:minmax(0,1fr) 34px"), "after the phone's 34px bar");
+});
+
+test("a secondary button's label reads at 7:1 on a card and on the paper in both themes, darker than label text", () => {
+	const { tokens, rest } = pageStyle();
+	const scheme = (start: string) => Object.fromEntries([...tokens.slice(tokens.indexOf(start)).split("}")[0].matchAll(/--([a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+	const button = rest.split("}").map((r) => r.replace(/\/\*[\s\S]*?\*\//g, "").trim()).find((r) => r.startsWith("button{cursor:pointer"));
+	assert.match(button ?? "", /color:var\(--btn-ink\)/, "a button's label is its own ink, not the label grey");
+	const light = scheme(":root{");
+	const dark = { ...light, ...scheme("html[data-theme=dark]{") };
+	for (const [name, t] of [["light", light], ["dark", dark]] as const) {
+		for (const paper of ["panel2", "bg"]) assert.ok(contrast(t["btn-ink"], t[paper]) >= 7, `${name}: on --${paper}`);
+		assert.notEqual(t["btn-ink"], t.dim, `${name}: not the label grey`);
+	}
+});
+
 test("the header's Undo, Compact and Resume each say what they do, and Undo is named apart from a card's Undo", () => {
 	const actions = /<span id="actions">([\s\S]*?)<\/span>/.exec(PAGE)?.[1] ?? "";
 	const attr = (id: string, name: string) => new RegExp(`<button id="${id}"[^>]*\\b${name}="([^"]*)"`).exec(actions)?.[1];
@@ -4135,7 +4177,7 @@ test("a disabled card button looks disabled, and a disabled button does not chan
 	const src = PAGE;
 	assert.match(src, /\.icard button:disabled\{[^}]*opacity:\.45[^}]*cursor:default/);
 	assert.doesNotMatch(src, /\.icard button:disabled:hover\{background:transparent/, "a transparent hover outranks button.primary: a disabled Yes would lose its amber");
-	assert.match(src, /\.icard button:disabled:not\(\.primary\):hover\{background:transparent;color:var\(--muted\)\}/, "an ordinary one keeps its resting look");
+	assert.match(src, /\.icard button:disabled:not\(\.primary\):hover\{background:transparent;color:var\(--btn-ink\)\}/, "an ordinary one keeps its resting look");
 	assert.match(src, /\.icard button\.primary:disabled:hover\{background:var\(--brand\);color:var\(--brand-ink\);filter:none\}/, "and the amber one keeps its amber");
 });
 
@@ -4989,7 +5031,7 @@ test("the Loops pane's today line names each loop whose latest run failed, newes
 	const { slot, texts, done } = await activityPage(answer);
 	try {
 		const head = slot().children[0];
-		assert.equal(texts(head).join(""), "Today: $0.00 · all ok ▸");
+		assert.equal(texts(head).join(""), "Today: $0.00 · all ok now ▸", "a loop that failed today and ran fine since is ok now");
 		head._on.click();
 		const failedRow = slot().children[1].children.find((li: any) => li.className.includes("bad") && texts(li).join(" ").includes("boom"));
 		assert.ok(failedRow, "the recovered failure remains as a red row in the opened list");

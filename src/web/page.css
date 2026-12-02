@@ -6,7 +6,7 @@
 :root{
   color-scheme:light;
   --bg:#f2f2f7;--nav:#f2f2f7;--panel:#ffffff;--panel2:#efeff4;--hover:rgb(118 118 128 / .08);--line:#d1d1d6;--field-line:#86868b;
-  --fg:#111111;--dim:#636366;--brand:#9a5500;--brand-ink:#ffffff;--brand-soft:rgb(154 85 0 / .1);
+  --fg:#111111;--dim:#636366;--btn-ink:#3c3c43;--brand:#9a5500;--brand-ink:#ffffff;--brand-soft:rgb(154 85 0 / .1);
   --ok:#3c3c43;--quiet:#aeaeb2;--bad:#b3261e;--bad-soft:rgb(179 38 30 / .08);--code:#f2f2f7;--shadow:rgb(0 0 0 / .08);
   /* Two fonts, because there are two kinds of text here. Prose — what the model wrote, what you
      wrote — reads better proportional, Chinese especially. Anything that came from a terminal or
@@ -20,13 +20,13 @@
 @media (prefers-color-scheme:dark){html:not([data-theme=light]){
   color-scheme:dark;
   --bg:#000000;--nav:#000000;--panel:#1c1c1e;--panel2:#2c2c2e;--hover:rgb(118 118 128 / .24);--line:#38383a;--field-line:#757579;
-  --fg:#f2f2f7;--dim:#98989f;--brand:#ffb340;--brand-ink:#1c1200;--brand-soft:rgb(255 179 64 / .16);
+  --fg:#f2f2f7;--dim:#98989f;--btn-ink:#d1d1d6;--brand:#ffb340;--brand-ink:#1c1200;--brand-soft:rgb(255 179 64 / .16);
   --ok:#d1d1d6;--quiet:#636366;--bad:#ff8a80;--bad-soft:rgb(255 138 128 / .12);--code:#000000;--shadow:rgb(0 0 0 / .25);
 }}
 html[data-theme=dark]{
   color-scheme:dark;
   --bg:#000000;--nav:#000000;--panel:#1c1c1e;--panel2:#2c2c2e;--hover:rgb(118 118 128 / .24);--line:#38383a;--field-line:#757579;
-  --fg:#f2f2f7;--dim:#98989f;--brand:#ffb340;--brand-ink:#1c1200;--brand-soft:rgb(255 179 64 / .16);
+  --fg:#f2f2f7;--dim:#98989f;--btn-ink:#d1d1d6;--brand:#ffb340;--brand-ink:#1c1200;--brand-soft:rgb(255 179 64 / .16);
   --ok:#d1d1d6;--quiet:#636366;--bad:#ff8a80;--bad-soft:rgb(255 138 128 / .12);--code:#000000;--shadow:rgb(0 0 0 / .25);
 }
 /* The names the page's rules were written with, each one of the tokens above. On the root, beside
@@ -121,7 +121,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard button{min-height:32px;padding:4px 10px;font-size:var(--fs-sm);border-radius:8px;max-width:100%}
 .icard button:disabled{opacity:.45;cursor:default}
 #send:disabled,#attach:disabled,#auto button:disabled{opacity:.45;cursor:default}
-.icard button:disabled:not(.primary):hover{background:transparent;color:var(--muted)}
+.icard button:disabled:not(.primary):hover{background:transparent;color:var(--btn-ink)}
 .icard button.primary:disabled:hover{background:var(--brand);color:var(--brand-ink);filter:none}
 .icard input{flex:1 1 12rem;min-width:0;min-height:32px;border:1px solid var(--field-line);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--fg);font:inherit}
 .icard .cstat{color:var(--fg);font-size:var(--fs-sm)}
@@ -183,7 +183,8 @@ select,textarea,input{border-color:var(--field-line)}
 textarea:focus-visible,input:focus-visible{outline-offset:0}
 /* The browser's own placeholder grey is too faint on dark paper. */
 textarea::placeholder,input::placeholder{color:var(--dim);opacity:1}
-button{cursor:pointer;color:var(--muted)}
+/* A button's label is darker than label text (--dim), so a control does not read as a caption. */
+button{cursor:pointer;color:var(--btn-ink)}
 button:hover{color:var(--ink);background:var(--hover)}
 /* The one amber control: the thing to press. */
 button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
@@ -517,11 +518,12 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
   #more{display:inline-block}
   .grow>#actions>:not(#undo,#find,#compact,#resume){display:none}
 }
-/* At a laptop width the header stays two rows, as it was with the four hidden: title, path and pickers
+/* Below 1000 px of conversation, and above a phone, the header is two rows: title, path and pickers
    on the first, where the title and the path give up width; the actions with ⋯ on the second, where
    the row is tightened and the cost badge, which carries its own title, is the one thing that gives
-   up width. A phone keeps its own. */
-@media (min-width:761px){@container (min-width:600px) and (max-width:1000px){
+   up width. A window of 761 to 900 px leaves the conversation less than 600 px, and one row there
+   ran ⋯ off the screen. A phone keeps its own. */
+@media (min-width:761px){@container (max-width:1000px){
   header{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content) auto auto 1fr;padding-left:10px;padding-right:10px}
   header .grow{grid-column:1/-1}
   header .grow{flex-wrap:nowrap;gap:6px;min-width:0;max-width:100%}
@@ -534,12 +536,16 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 @media (max-width:1100px){
   body{grid-template-columns:56px 300px minmax(0,1fr)}
   #loops{position:fixed;top:0;right:0;bottom:0;width:min(88vw,23rem);z-index:40;
-        box-shadow:-14px 0 40px var(--shadow);transform:translateX(101%);transition:transform .18s ease;
+        box-shadow:-14px 0 40px var(--shadow);transform:translateX(101%);transition:transform .18s ease,visibility 0s linear .18s;
         padding-bottom:calc(10px + env(safe-area-inset-bottom))}
   #loops.hidden{display:block}
-  #loops.open{transform:none}
+  #loops.open{transform:none;transition:transform .18s ease}
   #scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.4)}
 }
+/* Shut, the drawer is off the screen: it takes no Tab stop and its shadow does not darken the
+   conversation's edge. It hides after it has slid out, and shows before it slides in. A phone's
+   Loops pane is not a drawer (the rules below). */
+@media (min-width:761px) and (max-width:1100px){#loops:not(.open){visibility:hidden;box-shadow:none}}
 @media (max-width:900px){
   :root{--pad:12px}
   header{padding:8px 12px;gap:7px;padding-top:calc(8px + env(safe-area-inset-top))}
@@ -615,3 +621,14 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
    the summary again. */
 @media (pointer:coarse){details.work{overflow-x:clip;overflow-y:visible}}
 @media (pointer:coarse){#activitySlot .strip-head{height:auto;min-height:44px}}
+/* The rest of what a thumb presses, 44px: the Loops pane's Goal and pi-loops summaries (4px of
+   padding made them 32), ⋯ above a phone, the watch examples (their own height outranks `button`),
+   a today row that opens a card, and the status bar's link to the Background view (an 18px line in a
+   30px bar). The bar grows to hold it. */
+@media (pointer:coarse){#loops>details>summary{padding:10px 0}}
+@media (pointer:coarse){#more{min-width:44px;min-height:44px}}
+@media (pointer:coarse){#watchEx button{min-height:44px}}
+@media (pointer:coarse){#activitySlot li[data-inb]{min-height:40px;align-items:center}}
+@media (pointer:coarse) and (min-width:761px){body{grid-template-rows:minmax(0,1fr) 44px}}
+@media (pointer:coarse) and (max-width:760px){body[data-pane=loops]{grid-template-rows:minmax(0,1fr) 44px calc(52px + env(safe-area-inset-bottom))}}
+@media (pointer:coarse){.sbar #sbHost{align-self:stretch;display:flex;align-items:center}}

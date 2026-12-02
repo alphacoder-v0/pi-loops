@@ -448,6 +448,10 @@ weaker, and worth converting whenever one of them breaks.
       rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or the away
       card shows, and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and
       shows the list from its top, where the inbox is*.
+- [x] A secondary button's label is its own ink (`--btn-ink`), 7:1 or more on a card and on the
+      paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
+      secondary button's label reads at 7:1 on a card and on the paper in both themes, darker than
+      label text*.
 - [x] Every loop row is ▸, its name and schedule, and **run** on its first line; a long name moves
       the schedule under it, never ▸ or run onto a line of their own. In a pane of loops, the plain
       job is the one marked: its schedule ends `· in its conversation`.
@@ -542,7 +546,10 @@ weaker, and worth converting whenever one of them breaks.
       step *the inbox pane on a phone* (test/journey/journeys/j03-decide.mjs: every visible card
       button's `offsetHeight`, and `scrollWidth` against `innerWidth`); the rules themselves are
       pinned by `test/web-page.test.ts`: *inbox card buttons are at least 32 px tall and the card
-      wraps rather than scroll sideways*.
+      wraps rather than scroll sideways*. On a touch screen the Loops pane's summaries, ⋯, the watch
+      examples, a today row that opens a card and the status bar's link are at least 44 px (40 for
+      the row). `test/web-page.test.ts`: *on a touch screen the summaries, ⋯, the watch examples, a
+      today row that opens a card and the status link are thumb-sized*.
 - [x] A yes's card follows the server under **Handled**: the line of its answer's state (design
       6.1: "Waiting to run", with why when its lane is blocked; "Running"; "Done · <the run's
       summary>"; "Started and did not finish (<why>)."; "Not run (<why>)"; "Cancelled. The question
@@ -606,8 +613,8 @@ weaker, and worth converting whenever one of them breaks.
       its own field and on its own line, and the headline names who asks*.
 - [x] The today line lives in the Loops pane. It says what today cost and whether each loop's and
       rule's latest run is ok: "Today: $0.35 · all ok", or "Today: $0.35 · issue-triage failed" in
-      red while issue-triage's latest run failed; a loop that ran fine since is not named, and its
-      failed run stays a red row of the opened list. The line counts nothing: the runs are rows of
+      red while issue-triage's latest run failed; a loop that ran fine since is not named: the line
+      says "all ok now", and its failed run stays a red row of the opened list. The line counts nothing: the runs are rows of
       the opened list. When the answer omits some of today's items, the spend carries a `+`. When
       nothing ran, it says "Nothing ran today yet." Failures are named newest first, as text, up to
       three names, then "+1 more". The line appears when the project has a stateful loop or rule;
@@ -677,11 +684,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The panel is the loops rail, and it never disappears: what a loop is doing is the reason to
       open this on a phone. Wide, it is a column beside the conversation, which the rail's Loops
       button gives back to the conversation, remembered; up to 1100 px it is a drawer from that
-      button; on a phone (760 px and less) it is the Loops tab.
+      button; shut, it takes no Tab stop and casts no shadow; on a phone (760 px and less) it is the
+      Loops tab. `test/web-page.test.ts`: *between 761 and 1100 px a shut drawer takes no Tab stop and
+      casts no shadow*.
 - [x] Twelve controls do not fit across a narrow conversation. Below 1000 px of conversation,
       whatever is beside it, the ones you reach for mid-conversation (undo, find, compact and resume)
       stay in the header on one row with ⋯, and the header stays two rows at a 1280 or 1440 px
-      window; reload, save, share, add device, theme and notifications go behind ⋯. The
+      window and at any window from 761 to 1100 px, so ⋯ is always on the screen; reload, save, share, add device, theme and notifications go behind ⋯. The
       sheet lists all of them, moved — not copied — into it, in two labelled groups: **Conversation**
       (Reload, Find, Undo, Save, Share, Compact, Resume) and **Settings** (Theme, Notifications, Add a
       device), each label in sentence case. On a phone (760 px and less) every one is
@@ -696,7 +705,8 @@ weaker, and worth converting whenever one of them breaks.
       loading shows no title, no pickers and no turn buttons; the state brings the pickers*.
       `test/web-page.test.ts`: *the header's secondary actions move into a sheet and back*, *below
       1000 px of conversation, undo, find, compact and resume stay in the header and the rest go
-      behind ⋯*.
+      behind ⋯*; *from 761 px up, a conversation narrower than 1000 px gets the two-row header,
+      however narrow it is*.
       Undo, Compact and Resume each have a title that says what they do: Undo takes back your last
       message and puts it in the composer, Compact summarizes the conversation to free context, and
       Resume goes back to an earlier conversation of this project. A screen reader hears the header's
