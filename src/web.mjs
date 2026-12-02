@@ -78,16 +78,16 @@ ${css}</style>
     </select>
     <span class="grow">
       <span class="badge" id="queue" hidden></span>
-      <span class="badge" id="cost" title="Session tokens and cost" hidden></span>
+      <span class="badge" id="cost" title="Conversation tokens and cost" hidden></span>
       <button id="expand" aria-label="Steps">▸<span class="lbl"> steps</span></button>
       <span id="actions">
         <button id="reload">Reload</button>
         <button id="find" aria-label="Search this conversation">Find</button>
-        <button id="undo" hidden>Undo</button>
+        <button id="undo" aria-label="Undo the last message" title="Take back your last message: pi forks the conversation before it and puts the message back in the composer" hidden>Undo</button>
         <button id="save" title="Export this conversation as HTML">Save</button>
         <button id="share">Share</button>
-        <button id="compact" hidden>Compact</button>
-        <button id="resume" hidden>Resume</button>
+        <button id="compact" title="Summarize this conversation to free context" hidden>Compact</button>
+        <button id="resume" title="Go back to an earlier conversation of this project" hidden>Resume</button>
         <button id="theme">Theme: system</button>
         <button id="notifyMe">Notifications</button>
         <button id="adddev" aria-label="Add a device">Add a device</button>
@@ -105,7 +105,7 @@ ${css}</style>
   </section>
   <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
   <div id="activitySlot"></div>
-  <div id="queued" hidden aria-label="Queued for this session"></div>
+  <div id="queued" hidden aria-label="Queued for this conversation"></div>
   <div id="held" class="held" hidden role="status"></div>
   <form id="composer">
     <button type="button" id="newer" hidden>↓ newer</button>
@@ -149,7 +149,7 @@ ${css}</style>
   <menu><button id="detailClose" value="close">close</button></menu>
 </dialog>
 <dialog id="sessdlg" aria-labelledby="sessTitle" role="dialog">
-  <h3 id="sessTitle">Earlier sessions</h3>
+  <h3 id="sessTitle">Earlier conversations</h3>
   <div id="sessBody"></div>
   <menu><button id="sessClose" value="close">close</button></menu>
 </dialog>

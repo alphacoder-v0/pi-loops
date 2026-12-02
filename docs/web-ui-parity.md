@@ -704,6 +704,12 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *the header's secondary actions move into a sheet and back*, *below
       1000 px of conversation, undo, find, compact and resume stay in the header and the rest go
       behind ⋯*.
+      Undo, Compact and Resume each have a title that says what they do: Undo takes back your last
+      message and puts it in the composer, Compact summarizes the conversation to free context, and
+      Resume goes back to an earlier conversation of this project. A screen reader hears the header's
+      Undo as "Undo the last message", so it is not the same name as a card's Undo.
+      `test/web-page.test.ts`: *the header's Undo, Compact and Resume each say what they do, and Undo
+      is named apart from a card's Undo*.
 
 - [x] **A watch from one sentence.** `+ Watch for…` beside `+ New` opens the box *Watch for…*: one
       sentence field, named for a screen reader, and three example sentences (English and Chinese);
@@ -979,8 +985,8 @@ weaker, and worth converting whenever one of them breaks.
       another project asks for that project's list by its cwd*.
 - [x] + New always starts a conversation with its own pi in the project the list shows, including
       the open conversation's project, through `POST /conversations/new`, then goes to it or says
-      why not. Other tabs stay on their conversations. `/clear` and `/new` typed start a new session
-      in place. `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
+      why not. Other tabs stay on their conversations. `/clear` and `/new` typed start a new
+      conversation in place. `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
       the list shows, the open one's too, and goes to it; other tabs stay*; `test/page-server.test.ts`:
       *POST /conversations/new starts one pi in a project the page lists, with that project's
       arguments, and refuses any other cwd without starting one*. A project with no arguments of its
@@ -1003,9 +1009,11 @@ weaker, and worth converting whenever one of them breaks.
       whether pi-loops runs*.
 - [x] **Starting over does not mean going back to a terminal.** The context is finished with far
       more often than the window is: + New starts a conversation with its own pi in the listed
-      project and goes to it. `/clear` and `/new` typed in the composer start a new session in place.
-      `/resume` typed opens an earlier session. Neither action deletes anything: the session being
-      left is a file that `/resume` lists, labelled by what was said in it rather than by a filename.
+      project and goes to it. `/clear` and `/new` typed in the composer start a new conversation in
+      place. `/resume` typed, or the header's Resume, opens **Earlier conversations**, the same word
+      the rail uses; the one you are in says "this conversation". Neither action deletes anything:
+      the conversation being left is a file that `/resume` lists, labelled by what was said in it
+      rather than by a filename.
       `test/web.test.ts`: *a new session is a path pi has not written yet, and going back is one it
       has*. `test/web-page.test.ts`: *the session you are in is not offered as one to go back to*.
 - [x] Going back to a conversation that is already open in the page, in another tab, goes to it:

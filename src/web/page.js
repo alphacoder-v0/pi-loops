@@ -2083,7 +2083,7 @@ async function swap(call, body, why) {
   // A conversation already open in the page has one pi, in another tab or child: the refusal says
   // where, and going there is the switch that was asked for.
   if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url); return; }
-  if (!r.success) { swapWhy = ""; note.textContent = plain(r.error || "could not switch session"); return; }
+  if (!r.success) { swapWhy = ""; note.textContent = plain(r.error || "could not switch conversation"); return; }
   if (r.data?.cancelled) { swapWhy = ""; note.textContent = "an extension stopped the switch"; return; }
   // The feed is not cleared here. The epoch changed under the page, and the reload that follows is
   // the same one a restarted server gets — one path, already tested, rather than two that drift.
@@ -2141,7 +2141,7 @@ async function openSessions() {
   if (!list.length) {
     const empty = document.createElement("div");
     empty.className = "notice";
-    empty.textContent = "no other sessions saved for this project yet";
+    empty.textContent = "no other conversations saved for this project yet";
     body.append(empty);
     return;
   }
@@ -2159,12 +2159,12 @@ async function openSessions() {
     // The count is what was read, and only part of a long session is read: say "20+" rather than
     // a number that is quietly wrong.
     const msgs = s.messages + (s.truncated ? "+" : "") + (s.messages === 1 && !s.truncated ? " message" : " messages");
-    meta.textContent = [when, msgs, s.current ? "this session" : ""].filter(Boolean).join(" · ");
+    meta.textContent = [when, msgs, s.current ? "this conversation" : ""].filter(Boolean).join(" · ");
     b.append(title, meta);
     if (!s.current) {
       b.onclick = () => {
         $("sessdlg").close();
-        swap("/session/switch", { file: s.file }, "back in: " + (s.name || s.first || "an earlier session"));
+        swap("/session/switch", { file: s.file }, "back in: " + (s.name || s.first || "an earlier conversation"));
       };
     }
     body.append(b);
@@ -2656,7 +2656,7 @@ const waiting = [];
 
 /** What to call this reload: what was asked for, if anything was, and once. */
 function reloadReason() {
-  const why = swapWhy || "the session restarted — the conversation above was reloaded";
+  const why = swapWhy || "this conversation started over or changed elsewhere — it was reloaded above";
   swapWhy = "";
   return why;
 }

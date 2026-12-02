@@ -1212,6 +1212,17 @@ test("below 1000 px of conversation, undo, find, compact and resume stay in the 
 	for (const id of ["undo", "find", "compact", "resume", "reload", "save", "share", "adddev", "theme"]) assert.match(actions, new RegExp(`id="${id}"`), `${id} is one of the header's actions, so the sheet lists it`);
 });
 
+test("the header's Undo, Compact and Resume each say what they do, and Undo is named apart from a card's Undo", () => {
+	const actions = /<span id="actions">([\s\S]*?)<\/span>/.exec(PAGE)?.[1] ?? "";
+	const attr = (id: string, name: string) => new RegExp(`<button id="${id}"[^>]*\\b${name}="([^"]*)"`).exec(actions)?.[1];
+	assert.match(attr("undo", "title") ?? "", /last message.*composer/, "Undo says it takes back the last message into the composer");
+	assert.equal(attr("undo", "aria-label"), "Undo the last message", "not the same name as a card's Undo");
+	assert.match(attr("compact", "title") ?? "", /Summarize this conversation/);
+	assert.match(attr("resume", "title") ?? "", /earlier conversation/);
+	assert.match(PAGE, /<h3 id="sessTitle">Earlier conversations<\/h3>/, "the list Resume opens calls them conversations, as the rail does");
+	assert.match(PAGE, /aria-label="Queued for this conversation"/);
+});
+
 test("the stored theme is applied before the first paint", () => {
 	// Applied with the rest of the script, a dark page renders light and then blinks. The test that
 	// matters is where the code is, not what it does: it has to be its own tag, above the style.
@@ -1796,7 +1807,7 @@ test("a page that stops receiving events notices by itself", { timeout: 20_000 }
 	state.epoch = "bbb";
 	state.seq = 2;
 	await dom.poll();
-	assert.match(feedText(), /session restarted/, "a restart needs no second opinion");
+	assert.match(feedText(), /started over or changed elsewhere/, "a new epoch needs no second opinion");
 	dom.dispose();
 });
 
@@ -2072,6 +2083,7 @@ test("the session you are in is not offered as one to go back to", { timeout: 20
 	assert.match(shown, /the one open now/);
 	assert.match(shown, /yesterday's refactor/, "a name set on a session wins over its first message");
 	assert.match(shown, /22\+ messages/, "and a count that was cut short says so");
+	assert.match(shown, /this conversation/, "the one you are in is called a conversation, as the rail calls it");
 
 	rows[1].onclick();
 	await settled();
@@ -2112,7 +2124,7 @@ test("resuming a conversation that is already open in the page goes to it", { ti
 
 test("the reload after clearing says what was asked for, not that something restarted", { timeout: 20_000 }, async () => {
 	// Swapping the session reuses the reload a restarted server gets, which is the right machinery
-	// and the wrong sentence: "the session restarted — the conversation above was reloaded" is said
+	// and the wrong sentence: "this conversation started over or changed elsewhere — it was reloaded above" is said
 	// over an empty feed to someone who just pressed clear and knows exactly what happened.
 	const g = globalThis as any;
 	const state: any = { ...STATE, epoch: "e1", seq: 0 };
@@ -2138,7 +2150,7 @@ test("the reload after clearing says what was asked for, not that something rest
 
 	const shown = dom.rendered();
 	assert.match(shown, /new conversation — the one you left is in the list/, `it says what happened; got:\n${shown.slice(-400)}`);
-	assert.doesNotMatch(shown, /the session restarted/, "and not the sentence for an epoch nobody asked to change");
+	assert.doesNotMatch(shown, /started over or changed elsewhere/, "and not the sentence for an epoch nobody asked to change");
 	g.fetch = realFetch;
 	dom.dispose();
 });
@@ -2181,7 +2193,7 @@ test("a swap reloads once, for its reason, under the new id: the new session's e
 	assert.ok(dom.replaced.includes("/c/new-id/"), "and the address moved first");
 	const shown = dom.rendered();
 	assert.match(shown, /new conversation — the one you left is in the list/);
-	assert.doesNotMatch(shown, /the session restarted/);
+	assert.doesNotMatch(shown, /started over or changed elsewhere/);
 	g.fetch = realFetch;
 	dom.dispose();
 });
@@ -2214,7 +2226,7 @@ test("the new session announcing itself does not beat the page to the reason", {
 
 	const shown = dom.rendered();
 	assert.match(shown, /new conversation — the one you left is in the list/, `it still says what happened; got:\n${shown.slice(-400)}`);
-	assert.doesNotMatch(shown, /the session restarted/);
+	assert.doesNotMatch(shown, /started over or changed elsewhere/);
 	g.fetch = realFetch;
 	dom.dispose();
 });
@@ -3894,10 +3906,10 @@ test("a control has a title only when it says what its label does not", { timeou
 	const src = PAGE;
 	const html = src.slice(src.indexOf('<nav id="rail"'), src.indexOf('<dialog id="menu"'));
 	const tag = (id: string) => new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>`).exec(html)?.[0] ?? `#${id} missing`;
-	for (const id of ["watchFor", "newConv", "model", "expand", "reload", "find", "undo", "share", "compact", "resume", "adddev", "theme", "notifyMe"]) {
+	for (const id of ["watchFor", "newConv", "model", "expand", "reload", "find", "share", "adddev", "theme", "notifyMe"]) {
 		assert.doesNotMatch(tag(id), /\btitle=/, `${id} repeats its label in a title`);
 	}
-	for (const id of ["railList", "project", "thinking", "cost", "save", "more"]) assert.match(tag(id), /\btitle="[^"]+"/, `${id} keeps its title`);
+	for (const id of ["railList", "project", "thinking", "cost", "save", "more", "undo", "compact", "resume"]) assert.match(tag(id), /\btitle="[^"]+"/, `${id} keeps its title`);
 	assert.match(tag("drawer"), /\btitle="Loops"/);
 	for (const [id, label] of [["find", "Search this conversation"], ["adddev", "Add a device"], ["model", "Model"]]) assert.match(tag(id), new RegExp(`aria-label="${label}"`), `${id} keeps its name for a screen reader`);
 	// An aria-label replaces the text as the accessible name, and the text is what says the theme.
@@ -5153,7 +5165,7 @@ test("the terminal's answer arrives as one numbered reread: one reload, with its
 		const text = feedText();
 		assert.equal(dom.calls.slice(before).filter((c) => c.url.includes("/history")).length, 1, "one reload, and the next event is no gap");
 		assert.match(text, /your terminal answered/);
-		assert.doesNotMatch(text, /reconnected|session restarted/, "the reason is the reread's, not a guess");
+		assert.doesNotMatch(text, /reconnected|started over or changed elsewhere/, "the reason is the reread's, not a guess");
 		assert.equal((text.match(/ANSWER/g) ?? []).length, 1);
 	} finally {
 		dom.dispose();
