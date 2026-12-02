@@ -454,18 +454,23 @@ weaker, and worth converting whenever one of them breaks.
       job is the one marked: its schedule ends `· in its conversation`.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.
-- [x] **No…** and **Dismiss…** take a reason chip (`Not a bug`, `Already fixed`, `Duplicate`, `Too
-      noisy`, `Not now`), a typed reason of at most 500 characters, or none; it is sent five seconds
+- [x] **No…** and **Dismiss…** take a reason chip, a typed reason of at most 500 characters, or
+      none. A decision's **No…** offers `Wrong call`, `Not now`, `I'll do it myself` and `Not
+      needed`; a finding's **Dismiss…** and a question's **No…** offer `Not a bug`, `Already fixed`,
+      `Duplicate`, `Too noisy` and `Not now`. The answer is sent five seconds
       later, with **Undo** until then (see Confirmations), and the card then says
       whether the loop's next run hears it. The box opens on the chips and three buttons, **In my
       own words…**, **No reason** and **Cancel**, and no field: **In my own words…** puts the field
       and **Send** in its place and the focus in the field, and the box stays that way across the
       list's redraw. `test/web-page.test.ts`: *the reason box opens on the chips and three buttons;
       In my own words… shows the field and Send, across a redraw; No reason dismisses with none*;
-      *No then Not a bug posts that
-      reason and says it goes to the loop's next run*; *a typed reason is sent as typed, and the
-      field holds at most 500 characters*. `test/page-server.test.ts`: *a dismiss from the page
-      stores the reason for the loop's next run and says so; past 500 characters it is refused*.
+      *a decision's No… offers the decision's reasons, not a finding's; Wrong call is posted five
+      seconds later and says it goes to the loop's next run*; *a typed reason is sent as typed, and
+      the field holds at most 500 characters*. `test/page-server.test.ts`: *a dismiss from the page
+      stores the reason for the loop's next run and says so; past 500 characters it is refused*;
+      *GET /inbox: one project's cards, decisions first, fifty at most, a torn line left out, and
+      starts no pi*. `test/inbox-card.test.ts`: *a dismiss tells the loop's next run, nobody, or
+      says nothing*.
 - [x] What was found while you were away, above the cards: "Since yesterday 23:10 · 3 findings, 1
       from this conversation · $0.41", counted per project by the function the
       terminal's session-start line uses, each part kept whole when the line wraps; "N from this

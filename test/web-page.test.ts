@@ -3504,7 +3504,7 @@ test("the ⋯ sheet ends with the conversation's whole id, to copy", { timeout: 
 
 const DECISION_CARD = { id: "inb-" + "a".repeat(32), kind: "decision", status: "new", headline: "Close #412 as fixed?", waits: "the release branch", verified: true, origin: "loop", loop: { id: "cron-1", name: "issue-triage" }, source: "cron:issue-triage", cwd: "/work/api", createdAt: new Date().toISOString(), runId: "run-1", sessionId: "01a0", hasTranscript: true, fromThisConversation: true };
 const NEWS_CARD = { id: "inb-" + "b".repeat(32), kind: "news", status: "new", headline: "<img src=x onerror=alert(1)>", body: "<b>bold</b> stays text", verified: false, origin: "loop", source: "cron:ci-watch", cwd: "/work/api", createdAt: new Date().toISOString(), runId: "run-2", hasTranscript: false, fromThisConversation: false };
-const INBOX = { cwd: "/work/api", cards: [DECISION_CARD, NEWS_CARD], more: 0, handled: [], elsewhere: 0, chips: ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"] };
+const INBOX = { cwd: "/work/api", cards: [DECISION_CARD, NEWS_CARD], more: 0, handled: [], elsewhere: 0, chips: ["Not a bug", "Already fixed", "Duplicate", "Too noisy", "Not now"], decisionChips: ["Wrong call", "Not now", "I'll do it myself", "Not needed"] };
 
 async function inboxPage(answers: Record<string, unknown> = {}) {
 	const all: Record<string, unknown> = { "/inbox?": INBOX, ...answers };
@@ -3774,10 +3774,10 @@ test("[undo] the focus stays on Undo across the list's redraw and goes back to t
 		await click(card(), "Undo");
 		assert.equal(g.document.activeElement, button(card(), "Yes, do it"), "Undo gives it back to Yes");
 		await click(card(), "No\u2026");
-		button(card(), "Too noisy").focus();
-		await click(card(), "Too noisy");
+		button(card(), "Not needed").focus();
+		await click(card(), "Not needed");
 		await click(card(), "Undo");
-		assert.equal(g.document.activeElement, button(card(), "Too noisy"), "and to the chip pressed");
+		assert.equal(g.document.activeElement, button(card(), "Not needed"), "and to the chip pressed");
 	} finally {
 		mock.timers.reset();
 	}
@@ -3923,15 +3923,25 @@ test("the reason box opens on the chips and three buttons; In my own words… sh
 	dom.dispose();
 });
 
-test("No then Not a bug posts that reason and says it goes to the loop's next run", { timeout: 20_000 }, async () => {
-	const { dom, cards, texts, click, send } = await inboxPage({ "/inbox/dismiss": { ok: true, id: DECISION_CARD.id, told: { told: "loop", loop: "issue-triage" }, line: "Dismissed. Your reason goes to issue-triage's next run." } });
+test("a decision's No… offers the decision's reasons, not a finding's; Wrong call is posted five seconds later and says it goes to the loop's next run", { timeout: 20_000 }, async () => {
+	const { dom, cards, texts, click } = await inboxPage({ "/inbox/dismiss": { ok: true, id: DECISION_CARD.id, told: { told: "loop", loop: "issue-triage" }, line: "Dismissed. Your reason goes to issue-triage's next run." } });
 	const decision = cards()[0];
 	const why = decision.children.find((c: any) => c.className === "why");
 	assert.equal(why.hidden, true, "the reasons wait behind No\u2026");
 	await click(decision, "No\u2026");
 	assert.equal(why.hidden, false);
-	await send(decision, "Not a bug");
-	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/dismiss")?.body, { id: DECISION_CARD.id, reason: "Not a bug" });
+	const chips = why.children.filter((c: any) => c && c.tag === "button").map((b: any) => b._text);
+	assert.deepEqual(chips, ["Wrong call", "Not now", "I'll do it myself", "Not needed"], "the four decision chips, and none of a finding's");
+	mock.timers.enable({ apis: ["setTimeout"] });
+	try {
+		await click(decision, "Wrong call");
+		assert.ok(!dom.calls.some((c) => c.url === "/inbox/dismiss"), "nothing is posted inside the five seconds");
+		mock.timers.tick(UNDO_MS);
+	} finally {
+		mock.timers.reset();
+	}
+	await settled();
+	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/dismiss")?.body, { id: DECISION_CARD.id, reason: "Wrong call" });
 	assert.ok(cards().some((c: any) => texts(c).some((t) => /goes to issue-triage's next run/.test(t))));
 	dom.dispose();
 });
