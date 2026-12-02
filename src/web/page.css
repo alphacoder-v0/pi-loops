@@ -2,7 +2,8 @@
 /* Inspire's palette. Three paper levels instead of borders (--bg, --panel, --panel2), one amber for
    what you can act on (--brand), and colour for state only: a hue other than amber is a fault. Every
    surface is stated, so the page looks the same on a machine whose default background is not white,
-   and dark is a design rather than an inversion of light. The Background view reads this block too. */
+   and dark is a design rather than an inversion of light. The Background view reads this block, its
+   colours and its four sizes, too. */
 :root{
   color-scheme:light;
   --bg:#f2f2f7;--nav:#f2f2f7;--panel:#ffffff;--panel2:#efeff4;--hover:rgb(118 118 128 / .08);--line:#d1d1d6;--field-line:#86868b;
@@ -16,6 +17,11 @@
      a CJK face whose Latin letters are an afterthought, so its UI faces are named before the CJK ones. */
   --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Ubuntu,Cantarell,"Noto Sans","DejaVu Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
   --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Sarasa Mono SC","Noto Sans Mono CJK SC","Source Han Mono SC",monospace;
+  /* Four sizes and no others: meta (times, tags, counts), small (cards, buttons, code), body, and
+     large (a reply's headings, a figure, and a phone's fields, which iOS zooms under 16px). A
+     section label is body size and heavy, the conversation title's style. Large is three steps
+     above body so a heading reads as one at a glance. The Background view reads them too. */
+  --fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;
 }
 @media (prefers-color-scheme:dark){html:not([data-theme=light]){
   color-scheme:dark;
@@ -38,11 +44,6 @@ html[data-theme=dark]{
   /* One column of text, centred, however wide the window is: a 2000px line is not readable. The
      composer uses the same figure so the two line up. */
   --pad:max(16px,calc((100% - 58rem) / 2));
-  /* Four sizes and no others: meta (times, tags, counts), small (cards, buttons, code), body, and
-     large (a reply's headings, a figure, and a phone's fields, which iOS zooms under 16px). A
-     section label is body size and heavy, the conversation title's style. Large is three steps
-     above body so a heading reads as one at a glance. */
-  --fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;
 }
 *{box-sizing:border-box}
 /* dvh, not vh: a phone's address bar slides away and 100vh keeps counting the space it used to

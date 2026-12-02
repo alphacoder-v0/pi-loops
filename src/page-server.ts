@@ -939,6 +939,16 @@ const CLOCK_SCRIPT = (() => {
 	return `${clock}\ndocument.addEventListener("DOMContentLoaded", () => { for (const t of document.querySelectorAll("time[datetime]")) t.textContent = clock(t.getAttribute("datetime")); });\n`;
 })();
 
+/**
+ * Where the person had scrolled, kept across the view's 15-second refresh. A view opened from the
+ * page's status bar has a one-load key in its address, so each refresh goes through the page that
+ * trades it for a new key: a new navigation, which a browser starts at the top.
+ */
+const PLACE_SCRIPT = `const PLACE = "pi-loops-background-place";
+addEventListener("pagehide", () => { try { sessionStorage.setItem(PLACE, JSON.stringify({ y: scrollY, at: Date.now() })); } catch (e) { /* no storage: the refresh starts at the top */ } });
+document.addEventListener("DOMContentLoaded", () => { try { const p = JSON.parse(sessionStorage.getItem(PLACE) || "null"); sessionStorage.removeItem(PLACE); if (p && Date.now() - p.at < 5000) scrollTo(0, p.y); } catch (e) { /* no storage, or a torn value: start at the top */ } });
+`;
+
 function escapeHtml(value: unknown): string {
 	return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
@@ -968,16 +978,17 @@ export function renderHostPage(s: HostStatus): string {
 		`<div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, i) => cell.replace(/^<td/, `<td data-label="${heads[i]}"`)).join("")}</tr>`).join("")}</tbody></table></div>`;
 	const table = grid(["conversation", "project", "where", "jobs", "rules", "waiting", "since you looked"], s.sessions.map((row) => [`<td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>`, project(row.cwd), `<td>${e(openIn(row.holder))}</td>`, `<td>${e(row.plainJobs)}</td>`, `<td>${e(row.rules)}</td>`, `<td>${e(row.mailbox)}</td>`, `<td>${e(since(row))}</td>`]));
 	// How a run ended: the same words in the Loops table and in Recent runs.
-	const ended = (item: RecentRun) => `${e(item.ok ? "ok" : item.stopped ? "stopped" : "FAIL")} ${time(item.at)}`;
+	const ended = (item: RecentRun) => `${item.ok ? "ok" : item.stopped ? "stopped" : `<span class="bad">FAIL</span>`} ${time(item.at)}`;
 	const endedWhy = (item: RecentRun) => (item.byPerson ? " — stopped by you" : item.error ? ` — ${e(item.error)}` : "");
 	const loops = s.loops.length
 		? grid(["loop", "project", "schedule", "state", "next run", "last run"], s.loops.map((loop) => [`<td title="${e(plainText(loop.id))}">${e(plainText(loop.label))}</td>`, project(loop.cwd), `<td>${e(loop.schedule)}</td>`, `<td>${loop.proposed ? "proposed" : loop.enabled ? "on" : "paused"}</td>`, `<td>${loop.enabled && loop.next ? time(loop.next) : "—"}</td>`, `<td>${loop.last ? `${ended(loop.last)}${endedWhy(loop.last)}` : "—"}</td>`]))
 		: `<p>No loops yet.</p>`;
 	const running = [...snap.runs.map((run) => `${e(run.label)} since ${time(run.startedAt)}: ${e(run.promptPreview)}`), ...snap.checks.map((check) => `check ${e(check.sourceLabel)}/${e(check.eventLabel)} since ${time(check.startedAt)}: ${e(check.cwd)}`)];
-	const runningHtml = running.length ? `<ul>${running.map((line) => `<li>${line}</li>`).join("")}</ul>` : `<p>nothing running right now</p>`;
-	const due = snap.nextDue ? `<p>next run ${time(snap.nextDue)}</p>` : "";
+	const due = snap.nextDue ? `next run ${time(snap.nextDue)}` : "";
+	// Nothing running is one line with the next run, as `pi-loops status` writes it.
+	const runningHtml = running.length ? `<ul>${running.map((line) => `<li>${line}</li>`).join("")}</ul>${due ? `<p>${due}</p>` : ""}` : `<p>nothing running right now${due ? ` · ${due}` : ""}</p>`;
 	const failing = snap.failing?.length ? `<section><h2>Failing</h2><ul>${snap.failing.map((item) => `<li>${e(snapshotLoopLabel(item.job))}: ${e(item.error)}</li>`).join("")}</ul></section>` : "";
-	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${ended(item)} ${e(snapshotLoopLabel(item.job))}${item.cost === undefined ? "" : ` · $${e(Number(item.cost).toFixed(3))}`}${endedWhy(item)}</li>`).join("")}</ul></section>` : "";
+	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${ended(item)} ${e(snapshotLoopLabel(item.job))}${item.cost ? ` · $${e(Number(item.cost).toFixed(3))}` : ""}${endedWhy(item)}</li>`).join("")}</ul></section>` : "";
 	const mcp = snap.mcp.length ? `<section><h2>MCP</h2><ul>${snap.mcp.map((item) => `<li>${e(item.name)}: ${e(item.state)}${item.lastError ? ` — ${e(item.lastError)}` : ""}</li>`).join("")}</ul></section>` : "";
 	const budget = snap.budget ? `<section><h2>Budget</h2><p>$${e(Number(snap.budget.spent).toFixed(2))} of $${e(Number(snap.budget.cap).toFixed(2))} today</p></section>` : "";
 	// A newer copy that waits to take over, or that did not start: the line `pi-loops status` prints.
@@ -987,14 +998,14 @@ export function renderHostPage(s: HostStatus): string {
 	return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="refresh" content="15"><title>pi-loops in the background</title><style>
 ${TOKENS}
-body{font:15px/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding:1rem;background:var(--bg);color:var(--fg)}h1{font-size:1.35rem}h2{font-size:1.1rem}.muted{color:var(--dim)}a{color:var(--brand)}section{margin:1.5rem 0}.scroll{overflow-x:auto;background:var(--panel);border-radius:12px}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top}th{white-space:nowrap;color:var(--dim);font-weight:500}tr:last-child td{border-bottom:0}ul{padding-left:1.4rem}li{margin:.35rem 0}footer{margin-top:2rem}
-@media (max-width:760px){thead{display:none}table,tbody,tr,td{display:block}tr{padding:.35rem 0;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:0}td{border-bottom:0;padding:.2rem .55rem}td::before{content:attr(data-label) ": ";color:var(--dim)}}
+body{font:var(--fs-md)/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding:1rem;background:var(--bg);color:var(--fg);-webkit-font-smoothing:antialiased}h1{font-size:var(--fs-lg);font-weight:650;line-height:1.3}h2{font-size:var(--fs-md);font-weight:650}a{color:var(--brand)}:focus-visible{outline:2px solid var(--brand);outline-offset:2px}.bad{color:var(--bad)}section{margin:1.5rem 0}section>p{font-size:var(--fs-sm)}.scroll{overflow-x:auto;background:var(--panel);border-radius:12px}table{border-collapse:collapse;width:100%;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}th,td{text-align:left;padding:.55rem;border-bottom:1px solid var(--line);vertical-align:top}th{white-space:nowrap;color:var(--dim);font-weight:500;font-size:var(--fs-xs)}tr:last-child td{border-bottom:0}ul{list-style:none;padding:0;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}li{margin:.35rem 0}footer{margin-top:2rem}
+@media (max-width:760px){thead{display:none}table,tbody,tr,td{display:block}tr{padding:.35rem 0;border-bottom:1px solid var(--line)}tr:last-child{border-bottom:0}td{border-bottom:0;padding:.2rem .55rem}td::before{content:attr(data-label) ": ";color:var(--dim);font-size:var(--fs-xs)}}
 @media (max-width:760px), (pointer:coarse){header a,footer a{display:inline-flex;align-items:center;min-height:44px}}
 </style></head><body>
 <header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p>${handover}</header>
 <section><h2>Loops</h2>${loops}</section>
 <section><h2>Conversations</h2>${table}</section>
-<section><h2>Running</h2>${runningHtml}${due}</section>
+<section><h2>Running</h2>${runningHtml}</section>
 ${waiting}${budget}${failing}${recent}${mcp}
 <footer><a href="/background.json">background.json</a></footer></body></html>`;
 }
@@ -2377,7 +2388,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			return void res.writeHead(500, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }).end("status unavailable\n");
 		}
 		// The theme this browser chose on the page, before the first paint, as the page applies it.
-		const script = as === "html" ? plainScript(secret, THEME_SCRIPT + CLOCK_SCRIPT) : undefined;
+		const script = as === "html" ? plainScript(secret, THEME_SCRIPT + CLOCK_SCRIPT + PLACE_SCRIPT) : undefined;
 		const headers: Record<string, string> = {
 			"cache-control": "no-store",
 			"x-content-type-options": "nosniff",
