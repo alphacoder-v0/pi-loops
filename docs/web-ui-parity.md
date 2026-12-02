@@ -898,7 +898,8 @@ weaker, and worth converting whenever one of them breaks.
       answered; a post that fails says "Not sent: … Try again." on the card, with its buttons, for a
       minute. Once the post is out, Undo is off and takes nothing back. The wait is the page's own:
       a page closed inside it, or left for another conversation (a row of the list or **+ New**
-      loads another page), sent nothing, and the finding stays new. A card that waits is drawn
+      loads another page), sent nothing, and the finding stays new. Resume opens another
+      conversation in the same page and does not drop it. A card that waits is drawn
       waiting across the list's redraw, and Undo is off while pi-loops does not answer, as every
       button that posts is. `test/web-page.test.ts`: *[undo] a yes waits five seconds on its card
       with only Undo, then posts what a yes posts; Undo inside them posts nothing and gives the

@@ -5,6 +5,108 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.10] - 2026-12-02
+
+### Upgrade notes
+
+- **From 0.24.9 you do not need to restart.** For an npm install, pi-loops in the background
+  restarts as 0.24.10 by itself after `pi update --extensions` or `pi-loops upgrade`, when its runs
+  in flight end, 30 minutes at the latest. For a git install, run `pi-loops restart`. Reload a page
+  tab that 0.24.9 served to get the new page.
+- **A yes, a no or a dismiss clicked on the page is sent five seconds after the click.** Until then
+  the card shows **Undo**. The wait is in the page: if you close or reload the page in those five
+  seconds, nothing is sent and the finding stays open. **Take back my yes** is sent at once. A yes
+  or a dismiss from a terminal or from `pi-loops inbox` is sent at once, as before.
+- **The page marks what waits with a dot, not a count.** The tab title is `• pi-loops` (it was
+  `(1⚑ 2) pi-loops`). An installed page's badge has no number, and it now shows for news too. A
+  conversation's row shows `⚑` with no number, and "N new in other projects" is now "New in other
+  projects".
+- **The page's away card no longer says a cost** (`… · 3 findings · 1 needs you`). The day's spend
+  is now in the Loops pane's first line (`Today: N runs · $X`).
+- **The Background view's `loops` column is now `jobs`.** It always counted a conversation's
+  scheduled jobs, not its loops. The loops are now in a section of their own above the
+  conversations.
+- **The page's header, dialogs and labels say "conversation" where they said "session"**: for
+  example, Resume opens "Earlier conversations". The replies to `/session` and `/sessions` typed in
+  the page keep pi's word.
+- **JSON a script reads has new fields; no field changed or went away:** `GET /inbox` adds
+  `decisionChips` beside `chips`, and a card's `loop` can carry `runCost`; `/background.json` adds
+  `loops` (each with `id`, `label`, `cwd`, `schedule`, `enabled`, `proposed`, and `next` and `last`
+  when known). `GET /inbox` keeps `away.costUsd`; the page no longer shows it. The control socket's
+  snapshot did not change.
+
+### Added
+
+- The Background view opens with a **Loops** section: every loop of every project, with its project,
+  schedule, state (`on`, `paused` or `proposed`), next run and how its last run ended, in the words
+  of Recent runs. `/background.json` carries the same list as `loops`. On a phone, each row of the
+  view's tables is a block of labelled lines, so no column is off the screen.
+- An inbox card from a loop says who acts on a yes: "issue-triage does it in the background." on a
+  decision, and "issue-triage looks into it in the background. About $0.04 a run." on news. The cost
+  is the median of the loop's last ten runs that cost something, the checker included ("<$0.01"
+  under a cent; left out when no run cost anything). A question, a rule's card and a removed loop's
+  card do not say it.
+- On the page, a decision's **No…** offers reasons that fit a decision: "Wrong call", "Not now",
+  "I'll do it myself", "Not needed". A finding's **Dismiss…** and a question's **No…** keep the
+  finding reasons. The reason goes to the loop's next run as before.
+- In an empty conversation of a project with no loop and no rule, the page shows "Loops work while
+  you are away", one sentence on what a loop does, the starters and "Describe your own…", which
+  opens the Watch for… box. The first message hides it, and the starters go back to the end of the
+  list.
+- When a project has a loop or a rule, the Loops pane opens with one line for today:
+  `Today: 3 runs · $0.12`, with `· 2 rule results` when a rule matched, and "Nothing ran today
+  yet." before anything ran. When runs failed, the line names their loops, newest first
+  (`1 failed: issue-triage`, `3 failed: b ×2, a`, a rule's check as `rule <label>`, at most three
+  names and then `+N more`). When the activity list cut some of today's items, each number is a
+  minimum: `5+ runs · $0.40+`.
+- On an address that only this machine can reach, the pairing dialog puts each command on its own
+  line with a Copy button.
+
+### Changed
+
+- The page's inbox reads as one block: Needs you, News, Handled, then the conversations. Handled is
+  closed on load. While it is closed, it shows only a yes you can still take back, a card answered
+  on this page in the last minute, and a thread with a reply still open. A news text longer than
+  180 characters shows three lines until you open it. The rail's Inbox uses the tray icon and shows
+  the list from its top. The rail's and the phone tab's Inbox show a dot while Needs you has a card
+  or the away card shows; a screen reader then hears "Inbox, something new".
+- Each group label of the list is a heading (Needs you, News, Handled, Conversations, Start with a
+  loop; Today and Earlier under Conversations), so a screen reader can move between them.
+- A yes, a no or a dismiss on the page waits five seconds behind **Undo**, then sends what it sent
+  before. Until then the card says what is about to happen: "Your yes goes in a moment." after
+  **Yes, do it** or **Yes, run it once**, "Looking into it in a moment." after **Look into it**,
+  and "Dismissed in a moment." after a no or a dismiss. The button that takes back a waiting yes
+  says **Take back my yes**, so **Cancel** only closes the reason box.
+- The reason box opens on the reason chips and three buttons: **In my own words…**, **No reason**
+  (it was **Dismiss without a reason**) and **Cancel**. The text field and **Send** show only after
+  **In my own words…**.
+- The page's away card says the findings and no cost. The Loops pane says the spend.
+- In the Loops pane of a project with no loop and no rule, the primary **+ Add a loop** is now "No
+  loops in this project yet." and a secondary **+ Watch for…**, the name the list header and the
+  box use. A starter's **Add** is no longer a primary button. The Watch for… dialog says, before you
+  send the sentence, that pi reads it in this conversation and that nothing runs until you say yes.
+- The Background view's per-conversation column is `jobs`, not `loops`. A conversation shows its
+  title and a project its directory name; the full id and path show under the pointer.
+- Resume opens "Earlier conversations" and marks the current one "this conversation". The queue,
+  the cost pill's title and a failed switch ("could not switch conversation") say "conversation"
+  too. After a reload the page says "this conversation started over or changed elsewhere — it was
+  reloaded above" (it said "the session restarted"). **Undo**, **Compact** and **Resume** in the
+  header have titles that say what each does, and the header's Undo is named "Undo the last
+  message".
+- The header's cost pill shows once something is spent: 1000 tokens, or $0.0005. Under 1000 tokens
+  it says `<1k`, not `0k`.
+
+### Fixed
+
+- The copy button of a step row keeps its width. A long command broke it into a column of letters
+  and made the row more than twice as tall.
+- A starter card puts its Copy button on a line of its own, whatever the length of its command.
+- On a phone, the header's steps and ⋯ buttons are 44px each way.
+- On a touch screen, the copy buttons that are always shown are drawn at full contrast; they were
+  faded below the page's own contrast rule. A message's copy button and the activity strip's head
+  are 44px. A loop row's Run and Pause are 40px tall, as every other button on a touch screen is,
+  and a loop card's copy button has a 44px hit area.
+
 ## [0.24.9] - 2026-12-01
 
 ### Upgrade notes

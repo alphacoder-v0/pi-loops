@@ -2994,7 +2994,8 @@ const UNDO_MS = 5000;
  * conversation shown at the click), `pressed` (the `data-act` and `data-reason` of the button
  * clicked), the timer that sends it, `sending` once it has gone out, and `parts`, the controls of its
  * card as last drawn. Kept here and not in the DOM, so the list's redraw draws the card as waiting;
- * kept nowhere else, so a page closed or left for another conversation in the wait sent nothing.
+ * kept nowhere else, so a page closed or reloaded in the wait sent nothing (Resume swaps in place
+ * and keeps it).
  */
 const pendingActs = new Map();
 /** The controls of each card that can be answered, as last drawn, by finding id: Undo gives the focus back to the button pressed. */
