@@ -403,7 +403,8 @@ A run writes into the conversation that created its loop only when there is some
 - every other run writes nothing into the conversation. A terminal lists the latest three loop runs of
   the project in the panel above the editor (`Runs`), the page lists the project's runs and rule results
   of the last day in the Loops pane, and `/cron runs` has them all. Its today line gives the day's
-  run and rule-result counts, spend and failures; open it to read each result.
+  spend and whether the latest run of each loop and rule is ok, and names the ones that failed; open
+  it to read each result.
 
 A card is one line: `todo · 5s · $0.003 · 1 finding`, or `todo FAILED · 4s · <error>`; a loop made without `--name` is named from the first words of its prompt (`check-new-issues`); an older loop that has no name is labelled by the first 13 characters of its id (`cron-15c11c9f`), as every surface but `/cron`, `cron_list` and `inbox --json` labels it. It
 is saved in the conversation, so a resumed conversation still shows how its loop started, and

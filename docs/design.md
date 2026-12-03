@@ -628,12 +628,12 @@ machine. Everything here follows from that, and each one has a price.
     run, when a conversation made the loop, and every failed run are one compact card each, saved in
     the conversation that created the loop, and every run a person asked for (`/cron run`, or a yes given in a conversation) is a
     card in the conversation it was asked from; every other run is a line in the terminal's panel
-    and the page's activity strip, read from `runs.jsonl` when asked, with no store of its own. Deciding needs to know which run of its loop a
+    and the page's Loops pane, read from `runs.jsonl` when asked, with no store of its own. Deciding needs to know which run of its loop a
     run was, and the run log is halved as it grows, so the record carries it (`ordinal`), and a
     stopped run carries `aborted`, which is neither a failure nor a card. A 15-minute loop writes
     one entry into its conversation, not 96 a day; one no conversation made writes into none. The cost: a loop that has worked for a week
     and then fails at night shows that failure, and nothing of the runs before it, in the
-    conversation; the strip and `/cron runs` have those. A run whose every finding repeats an open
+    conversation; the Loops pane and `/cron runs` have those. A run whose every finding repeats an open
     finding reads `0 findings` on its card, in `/cron runs` and in `/cron cost`: the record keeps
     `repeats`, and only the loop's quiet streak reads it. The card of a yes's run has the same shape
     as a scheduled run's and does not name the finding it answered, so two cards of one loop can

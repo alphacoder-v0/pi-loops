@@ -636,7 +636,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The tab title has a dot while this conversation's project has a new decision or other new
       finding, and no number: `• pi-loops`, else `pi-loops`. A finding with no project marks every
       project, as the inbox lists it; a conversation in no project known is marked by nothing and gets
-      no strip rows. An installed page shows a badge with no number at the same time, and clears it
+      no today rows. An installed page shows a badge with no number at the same time, and clears it
       with the dot. `test/web-page.test.ts`: *the tab title has a dot while this project has a new
       decision or news, and the app badge is a flag, never a count*. `test/activity.test.ts`: *a
       finding with no cwd is counted in the title of every project, as the inbox lists it*; *a
@@ -1193,16 +1193,16 @@ weaker, and worth converting whenever one of them breaks.
   is said there too.
 - **The Loops pane's old summary line ("inbox 3 new (1 decision) · 2 job(s) · 0 rule(s)") and its "last
   run" line.** The inbox's cards say what is in the inbox, and a dot marks what is new; the pane
-  lists the loops and its today line gives the run, result, spend and failure summary.
+  lists the loops and its today line gives the day's spend and names the loops that failed.
 - **The away card ("Since yesterday 23:10 · 3 findings, 1 from this conversation"), its run count,
   its Show what needs me button and its Mark all seen.** A count is not how the page marks what is
   new (PRODUCT.md principle 6). The New since you last looked line marks the new cards themselves,
-  and its Mark seen moves the same cursor. The Loops pane's today line counts runs and their failures,
+  and its Mark seen moves the same cursor. The Loops pane's today line names the loops that failed,
   and the **Needs you** heading leads to the decisions.
 - **The Loops pane's This conversation section (its name, message count and model), and Goal's
   `none`.** The conversation is on screen; the model is in the header. Goal shows only while a goal
   is set.
-- **A loop row's `runs N`.** The Loops pane's today line counts runs.
+- **A loop row's `runs N`.** The runs are rows under the Loops pane's today line.
 - **The status bar's loop count ("2 loops") and its terminal count ("1 conversation open in a
   terminal").** The pane lists them; the row's `terminal` tag says it.
 - **The All, Needs you and Unread tabs above the list, and their counts.** They counted and filtered

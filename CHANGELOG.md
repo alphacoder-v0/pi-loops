@@ -5,11 +5,15 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.11] - 2026-12-03
+
 ### Upgrade notes
 
-- **A yes, a no or a dismiss on the page is sent when you press it.** The five-second wait and
-  **Undo** of 0.24.10 are gone. **Cancel** still takes back a yes that waits to run. A
-  dismissal is final.
+- **A yes, a no or a dismiss on the page is sent when you press it** (a no and a dismiss at
+  **Submit** in their form). The five-second wait and **Undo** of 0.24.10 are gone. **Cancel**
+  (it was **Take back my yes**) takes back a yes that waits to run. A dismissal is final.
+- **The loop activity strip above the composer is gone.** Its runs are now the rows under the
+  today line of the Loops pane.
 
 ### Changed
 
@@ -24,28 +28,54 @@ All notable changes to pi-loops are documented here. The format follows
 - A page card no longer ends with who acts on a yes and what a run costs ("issue-triage looks into
   it in the background. About $0.04 a run."). A card names its loop only when the list holds more
   than one loop's findings. `GET /inbox` no longer sends `loop.runCost`.
-- A yes that waits to run is taken back on the page with **Cancel**, as `/inbox cancel` does.
-  It was **Take back my yes**, also after **Look into it**.
 - The page's away card is gone. A thin **New since you last looked** line now stands above the new
   cards of Needs you and of News, with **Mark seen** at the end of the first one. It marks the new
   cards themselves and never counts them. Mark seen moves the same cursor as `/inbox`, so the
   terminal's session-start line clears too. The terminal does not change. Failing loops are now
   listed above the decisions under Needs you.
-- A card's "… looks into it in the background. About $0.04 a run." line, a loop's
-  "2 findings in 30 days · 1 dismissed" line and the loop's one-time notes under it are 13 px, like
-  the card's other sentences.
+- A loop's "2 findings in 30 days · 1 dismissed" line and the loop's one-time notes under it are
+  13 px, like a card's sentences.
 - The conversation header is one row on a desk. ⋯ opens a small menu under it with only what the
   header leaves out: Theme, Notifications and Add a device always, and on a narrow conversation the
   cost, Reload, Save and Share. On a phone it is a sheet from the bottom. The menu no longer ends
   with the conversation's id; the title's tooltip has it.
 - Dismiss… and No… open a short form: the reasons, a comment box and **Submit**, both optional; an
   option and a comment reach the loop as `<option>: <comment>`.
+- The Loops pane's first line says what today cost and whether the latest run of each loop and
+  rule is ok: **Today: $0.35 · all ok**, or **Today: $0.35 · issue-triage failed**. It no longer
+  counts runs. A loop that failed today and ran fine since reads **all ok now**, and its red row
+  stays in the list. Click the line to open the day's runs. The rows wrap, and a row that leads
+  to a card opens it on Enter.
+- On a phone, a page address that names no pane opens on Inbox, as a mail app does. It opened on
+  Chat. A conversation row, **+ New** and a move to another conversation still open on Chat.
+- The dot that marks something new in the inbox is in the page's accent colour, not the error
+  red. **+ New** is a secondary button, so it no longer outranks a card's **Yes, do it**.
+- The Background view looks like the rest of the page. It uses the page's text sizes, writes
+  **FAIL** in red and shows the page's focus ring. It leaves out a zero cost, as
+  `pi-loops status` does, and says "nothing running right now" and the next run on one line.
+  Opened from the page's status bar, it keeps its scroll place when it refreshes every 15 s.
 
 ### Fixed
 
 - The page's News no longer folds the newest findings. A closed News hides only older cards you
   have seen. Past fifty open findings, the page leaves out the oldest, not the newest, and
   **+ N older** counts them.
+- The edges of the page's fields (model, thinking, the composer, the reason box, **Watch for…**)
+  have a contrast of 3:1 or more in the light and dark themes. Secondary buttons have their own
+  darker ink, so they no longer read as captions. The resume row of this conversation is no
+  longer faded.
+- On Linux, Latin text on the page no longer falls back to a CJK font: the page asks for Ubuntu,
+  Cantarell, Noto Sans and DejaVu Sans before the CJK fonts.
+- A disabled **attach** button looks disabled; on a touch screen it is hidden and **send** takes
+  the row. A long conversation title in the list shows in full on hover. The browser no longer
+  asks for `/favicon.ico` and logs a 401 on each load.
+- On a phone, a page that opened on Loops or Inbox and then showed Chat had a composer 0 px tall
+  and a conversation scrolled to its top. Chat measures both again when it shows, and keeps a
+  conversation you scrolled up where it was.
+- On a touch screen, the Loops pane's **Goal** and **pi-loops** summaries, the status bar's link,
+  ⋯ and the **Watch for…** examples are 44 px tall, and a today row that opens a card is 40 px.
+  In a window 761 to 1100 px wide, the closed Loops drawer no longer keeps its controls in the Tab
+  order and no longer shades the edge of the conversation.
 
 ## [0.24.10] - 2026-12-02
 
