@@ -13,6 +13,14 @@ All notable changes to pi-loops are documented here. The format follows
   finding since the latest look, its run count with its failures, and its new findings marked,
   not counted, as the page's inbox marks them. `/background.json` gains `sinceYouLooked` (one row
   per such project) and a `sessions` row no longer carries `sinceYouLooked`.
+- A loop run or a rule check whose reply the model ended at its output token limit is a failed run:
+  "the reply was cut at the model's output token limit". It was ok, and the cut reply's tags were
+  read as if it were whole. It counts toward the failure streak and its backoff, as a timeout does,
+  and a cut check disarms a fire-once rule it matched, as a timed-out one does. A cut reply that pi
+  took out to ask again, with no reply after it, said "the sub-agent produced no reply" or, after a
+  tool call, passed as ok; it now fails and says it was cut. A cut checker fails open: the findings
+  enter the inbox unverified. A plain job's turn in a closed conversation is not failed by a cut
+  reply, as in a window; it carries the line as a warning.
 
 ### Fixed
 

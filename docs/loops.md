@@ -803,7 +803,14 @@ back and runs again on the next tick, as before.
 
 A run that passes its timeout (`--timeout`, default 15m) is a failed run, `timed out after <n>s`:
 its slot is spent, it counts toward `runs` and the failure streak, and the loop runs again at its
-next scheduled time.
+next scheduled time. A run whose reply the model ended at its output token limit is a failed run in
+the same way, `the reply was cut at the model's output token limit`: its tags are cut too, so it
+files nothing and leaves the notes as they were. The reply that counts is the model's last one: when
+pi compacts and asks again and the reply comes back whole, the run is ok. A checker cut the same way
+is a failed checker: the findings enter the inbox unverified. A plain job's turn in a closed
+conversation is a turn of that conversation, as it is in a window: a cut reply that pi keeps ends
+it, and the run is ok with the line as a warning. One that pi took out, with no reply after it, is a
+failed turn that says so.
 
 A job that fails three times in a row is not retried at every due tick: it waits 1 minute after
 the third failure, then 5 minutes, 30 minutes, 2 hours, and 6 hours from the seventh failure on, and

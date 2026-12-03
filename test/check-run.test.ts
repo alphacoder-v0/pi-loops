@@ -14,6 +14,7 @@ import { clockStore } from "../src/clock.ts";
 import { type Trigger, TriggerStore, buildPeriodicCheckTrigger, extractDynamicRuleIds } from "../src/triggers.ts";
 import type { RunnerResult, SubagentRequest } from "../src/runner.ts";
 import { fakeRunner } from "./fake-runner.ts";
+import { LENGTH_STOP_MESSAGE } from "../src/sdk-runner.ts";
 import { resolveCap } from "../src/ask.ts";
 import { personAnswers } from "../src/answers.ts";
 import { RequestStore } from "../src/requests.ts";
@@ -53,6 +54,19 @@ test("trigger checks honour a per-rule timeout (and the configurable default) in
 	} finally {
 		delete process.env.FAKE_PI_SLEEP;
 	}
+});
+
+test("[length-check] a check whose reply was cut at the output limit is a failed check, as a timed-out one: the fire-once rule it matched is disarmed, nothing is filed, the audit says why", async () => {
+	const dir = fs.realpathSync(tmp("pi-loops-trt-"));
+	const inbox = new Inbox(dir);
+	const { store, check } = checks(dir, { inbox, runner: matchingRunner({ ok: false, exitCode: 1, timedOut: false, stopReason: "length", errorMessage: LENGTH_STOP_MESSAGE }) });
+	const r = await store.add({ condition: "c", action: "post the comment", cwd: dir });
+	const out = await check();
+	assert.equal(out.ok, false);
+	assert.equal(store.load().find((x) => x.id === r.id)?.enabled, false, "the action may have run: the rule does not run it again");
+	assert.deepEqual(inbox.list(), [], "a cut reply files nothing");
+	const row = store.listAudit(5).find((a) => a.type === "trigger_result" && a.state !== "running")!;
+	assert.deepEqual([row.state, row.summary], ["failed", LENGTH_STOP_MESSAGE]);
 });
 
 test("a check killed by the run timeout still disarms the fire-once rules whose action it already ran", async () => {

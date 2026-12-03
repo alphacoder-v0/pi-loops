@@ -83,7 +83,9 @@ event JSON and every enabled rule and is told to inspect the filesystem, command
 as needed, execute the actions of matching rules, and reply `matched dyn-…` or exactly
 `no dynamic trigger rule matched`. Matched fire-once rules are disabled with `fired_at`. A check
 whose reply is empty is audited as `(the check's reply was empty)`, and its last check reads
-`empty reply`, not `no match`.
+`empty reply`, not `no match`. A check whose reply the model cut at its output token limit fails as a
+timed-out one does: a fire-once rule it matched is disarmed, because its action may have run, and it
+files nothing; the audit says `the reply was cut at the model's output token limit`.
 
 A rule that waits for a path (its `gate`, above) is looked at first: after the poll is claimed,
 pi-loops `stat`s the path, which follows symlinks, and gives up after 2 seconds. At most two looks
