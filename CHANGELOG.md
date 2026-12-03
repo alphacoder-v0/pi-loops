@@ -13,6 +13,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- A loop's first run is the only scheduled run that writes a card into the conversation that made
+  the loop; it was the first three. A loop no conversation made (imported, or made from a shell)
+  writes no first-run card into any window. A failed run and a run a person asked for still card,
+  in a terminal and on the page alike.
 - The page's Needs you and News read the newest first, as a feed does. A new reply brings its
   thread up. The **New since you last looked** line stands above the new cards at the top of each
   group, and a closed News folds the older cards you have seen under **Show N older** at its end.

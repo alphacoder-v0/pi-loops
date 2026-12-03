@@ -2189,7 +2189,7 @@ test("GET /activity: one project's runs and rule results, the attention block, a
 		const got = await page.get(`activity?cwd=${encodeURIComponent(project)}&session=s1`);
 		assert.equal(got.status, 200);
 		assert.equal(got.body.cwd, project);
-		assert.deepEqual(got.body.items.map((i: any) => [i.id, i.kind, i.carded]), [["t-1", "rule", false], ["run-5", "run", false], ["run-4", "run", false], ["run-3", "run", true], ["run-2", "run", true], ["run-1", "run", true]], "five runs, the quiet check left out, another project's run left out, the torn lines skipped");
+		assert.deepEqual(got.body.items.map((i: any) => [i.id, i.kind, i.carded]), [["t-1", "rule", false], ["run-5", "run", false], ["run-4", "run", false], ["run-3", "run", false], ["run-2", "run", false], ["run-1", "run", false]], "five runs, the quiet check left out, another project's run left out, the torn lines skipped; a loop no conversation made cards no first run");
 		assert.deepEqual([got.body.items[0].source.name, got.body.items[0].inboxIds], ["~/build.done appears", [`inb-${hex(1)}`]]);
 		assert.equal(got.body.items[1].source.label, "issue-triage", "a loop's row carries its label, as every surface labels it");
 		assert.deepEqual([got.body.attention.decisions, got.body.attention.news], [0, 1], "the title counts this project");
