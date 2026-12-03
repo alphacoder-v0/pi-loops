@@ -1105,6 +1105,20 @@ weaker, and worth converting whenever one of them breaks.
       the conversations: name, project, schedule, state, next run and last run*, *the Background
       view's loop text is escaped*, *the background lists each loop of every project, and no plain
       job, in the Background view's loops*.
+- [x] **The Background view says what ran in each project while nobody looked.** After the
+      conversations, a Since you last looked section has one line per project that ran a loop or
+      filed a finding since the latest look — the same window the inbox's New since you last
+      looked line and the terminal's session-start line count: the project by its directory's name
+      (the whole path under the pointer), its loop run count with its failures, and its new
+      findings marked, not counted (PRODUCT.md principle 6). A project with no activity has no
+      line, and no activity anywhere has no section. `/background.json` has the same rows as
+      `sinceYouLooked`. `test/page-server.test.ts`: *the Background view says what ran in each
+      project while nobody looked, per project, with its failures and its findings marked, not
+      counted*, *the Background view has no Since you last looked section without activity, and
+      its project is escaped*, *the Background view counts each project's activity since the
+      latest look, from its sessions, jobs, rules, runs and findings*; `test/seen.test.ts`:
+      *projectsSince keeps each project with activity, per project, and nothing without*,
+      *projectsSince keeps a project with only a finding, and nothing outside the window*.
 - [x] **The Background view fits a phone.** At 760px wide or less, each table row is a block and
       each cell a line that starts with its column's name, so no column is off-screen and the view
       does not scroll sideways. On a phone or a touch screen, the links "back to the page" and
