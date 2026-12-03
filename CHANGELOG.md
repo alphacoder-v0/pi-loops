@@ -14,6 +14,20 @@ All notable changes to pi-loops are documented here. The format follows
   not counted, as the page's inbox marks them. `/background.json` gains `sinceYouLooked` (one row
   per such project) and a `sessions` row no longer carries `sinceYouLooked`.
 
+### Fixed
+
+- A loop run whose reply was empty, or had no complete `<loop-state>` block, is still ok and keeps
+  the notes, but now says so: `/cron runs` and the page show "the reply was empty; the notes are
+  unchanged" or "the reply had no complete <loop-state> block; the notes are unchanged". It looked
+  the same as a run that found nothing.
+- A rule check whose reply was empty is audited as "(the check's reply was empty)", and its last
+  check reads `empty reply`. It was audited as "no dynamic trigger rule matched".
+- An error that an edit adds to `config.toml` or `mcp.toml` while pi-loops runs in the background is
+  shown in the open windows, not only written to its log. A broken `hooks.toml` rule in a background
+  run is said once, to the windows it concerns, instead of logged on every run.
+- An MCP server that sets both `inject_summary` and `inject_and_run` gets a diagnostic that
+  `inject_and_run` wins. It got it with nothing said.
+
 ## [0.24.11] - 2026-12-03
 
 ### Upgrade notes
