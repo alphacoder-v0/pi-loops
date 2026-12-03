@@ -3045,6 +3045,7 @@ function keepForms() {
     }
     if (parts.buttons.includes(active)) focus = { id, act: active.dataset.act, reason: active.dataset.reason };
     else if (active === parts.stat) focus = { id, act: "line" };
+    else if (active === parts.card) focus = { id, act: "card" };
   }
   return focus;
 }
@@ -3056,6 +3057,10 @@ function restoreForms(focus) {
   if (focus.act === "line") {
     parts.stat.tabIndex = -1;
     return void parts.stat.focus();
+  }
+  if (focus.act === "card") {
+    parts.card.tabIndex = -1;
+    return void parts.card.focus();
   }
   const control = parts.buttons.find((b) => b.dataset.act === focus.act && (focus.act !== "reason" || b.dataset.reason === focus.reason));
   if (!control) return;
@@ -3167,13 +3172,14 @@ function inboxCardEl(c, done, reopened) {
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
+  const parts = { card, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
   if (answerable) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
     const acts = document.createElement("div");
     acts.className = "acts";
     const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
     const kept = openForms.get(c.id);
+    stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
     no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
     acts.append(inboxButton(yes, "claim", decision), no);
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
@@ -3282,6 +3288,7 @@ const noButton = (parts) => parts.buttons.find((x) => x.dataset.act === "no");
 function openForm(c, parts) {
   parts.why.hidden = false;
   formOf(c.id).open = true;
+  parts.stat.hidden = !!inboxDone.get(c.id)?.withdrawn;
   const no = noButton(parts);
   if (no) no.setAttribute("aria-expanded", "true");
   (parts.options[0] || parts.field).focus();
@@ -3292,6 +3299,7 @@ function closeForm(c, parts, back) {
   formOf(c.id).open = false;
   const no = noButton(parts);
   if (no) no.setAttribute("aria-expanded", "false");
+  parts.stat.hidden = false;
   if (back && no) no.focus();
 }
 function onFormKey(c, e, parts) {
@@ -3307,7 +3315,7 @@ function submitForm(c, parts) {
 }
 
 /** The inbox, above the conversations: what needs you, then news, then what was handled. */
-function drawInbox() {
+function drawInbox(nextFocus) {
   const needs = $("needsSlot");
   let slot = needs;
   const a = inboxAnswer;
@@ -3399,13 +3407,15 @@ function drawInbox() {
     const older = inboxButton("Show " + folded + " older", "more");
     older.onclick = () => {
       newsOpen = true;
-      drawInbox();
+      drawInbox({ id: news[news.length - folded].id, act: "card" });
     };
     slot.append(older);
   } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
-  const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
-  if (handled.length || doneHere.length) {
+  const handledIds = new Set(handled.map((c) => c.id));
+  const doneHere = [...inboxDone.values()].map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
+  const handledCards = newestFirst([...handled, ...doneHere]);
+  if (handledCards.length) {
     const h = document.createElement("h3");
     h.className = "grp";
     const t = textEl("button", "grpt", "Handled");
@@ -3429,22 +3439,23 @@ function drawInbox() {
   // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
   // cancel made here is on a new card, so a card answered elsewhere since says the server's line;
   // other lines (a dismiss, handled elsewhere) stay as said.
-  for (const c of handled) {
-    shown.add(c.id);
+  for (const c of handledCards) {
     const d = inboxDone.get(c.id);
+    if (!handledIds.has(c.id)) {
+      const el = inboxCardEl(c, d.line);
+      el.hidden = !handledOpen && !fresh(c.id) && !c.cancel;
+      slot.append(el);
+      continue;
+    }
+    shown.add(c.id);
     const hidden = !handledOpen && !live(c);
     const el = inboxCardEl(c, d && !d.claim && !d.open ? d.line : c.line || (d && d.line));
     el.hidden = hidden;
     slot.append(el);
     addReplies(c, hidden);
   }
-  for (const [id, d] of doneHere) {
-    const el = inboxCardEl(d.card, d.line);
-    el.hidden = !handledOpen && !fresh(id) && !d.card.cancel;
-    slot.append(el);
-  }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
-  restoreForms(focus);
+  restoreForms(nextFocus ?? focus);
   if (!newLineChecked) {
     newLineChecked = true;
     const box = $("lscroll").getBoundingClientRect();
@@ -3507,7 +3518,8 @@ async function inboxAct(c, parts, act, reason) {
   const late = act === "withdraw" && r.status === 409 && r.body && typeof r.body.error === "string" ? plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + "." : undefined;
   const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
   if (settled !== undefined) {
-    inboxDone.set(id, { line: settled, at: Date.now(), card: c, claim: act === "claim" && r.status === 200, open: act === "withdraw" && r.status === 200 });
+    const withdrawn = act === "withdraw" && r.status === 200;
+    inboxDone.set(id, { line: settled, at: Date.now(), card: c, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
     openForms.delete(id);
     drawInbox();
     // The keyboard keeps its place: the focus goes to the card's line.
