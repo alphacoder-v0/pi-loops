@@ -11,10 +11,10 @@ A rule is a natural-language **condition** and **action**:
 
 `/new-trigger` asks the agent to extract condition and action and call the `new_trigger` tool
 (the agent may also do this from ordinary chat). Rules **fire once** by default (`fire_once=false`
-for repeating). A matched rule's result is a finding in the inbox and a row in the page's loop
-activity strip, whatever `promote_to_chat` says; `promote_to_chat` also puts it in the conversation,
+for repeating). A matched rule's result is a finding in the inbox and a row under the today
+line of the page's Loops pane, whatever `promote_to_chat` says; `promote_to_chat` also puts it in the conversation,
 and it is still one finding. The finding is news whatever the result says: it comes from outside, so
-a `· waits:` in it does not make it a decision. Its card and its strip row lead with what the check
+a `· waits:` in it does not make it a decision. Its card and its Loops pane row lead with what the check
 said after the `matched <rule-id>` it starts with; the finding keeps the whole text. A check whose
 result says exactly what the latest new finding of the same rule and project says files nothing
 more. The check records on its result's audit row whether it filed the finding or skipped it as a
