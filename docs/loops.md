@@ -220,7 +220,9 @@ own wake started (see "A loop wakes itself" below). Then:
   not counted in the run's findings: the run log counts it as a repeat. The run that goes on after
   your yes to the loop's question files its findings by the same rule. When you claim or dismiss that
   finding, the same words are filed again the next time the loop reports them;
-- missing or malformed tags never fail a run: the state stays untouched, nothing enters the inbox;
+- missing or malformed tags never fail a run: the state stays untouched, nothing enters the inbox,
+  and the run carries a warning that `/cron runs` and the page show: `the reply had no complete
+  <loop-state> block; the notes are unchanged`, or `the reply was empty; the notes are unchanged`;
 - a run that is still going when the next tick arrives is skipped and counted (`skipped overlaps`).
 
 ### A loop's notes

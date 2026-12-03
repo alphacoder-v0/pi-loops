@@ -15,7 +15,7 @@ import { checkLane, parseLane } from "./lane.ts";
 import { stamp } from "./schedule.ts";
 import type { GateClocks } from "./clock.ts";
 import {
-	NO_MATCH_SENTINEL,
+	EMPTY_REPLY_OUTCOME,
 	SUMMARY_CAP_CHARS,
 	type DynamicTriggerRule,
 	type Trigger,
@@ -25,6 +25,9 @@ import {
 	renderDynamicTriggerPrompt,
 } from "./triggers.ts";
 import { errorText } from "./error-text.ts";
+
+/** What the audit and the last check say for a check that ended with an empty reply: it did not say "no match". */
+export const EMPTY_CHECK_REPLY = "(the check's reply was empty)";
 
 /** Where a promotion / injection went: the chat of this process, the queue of the conversation that created the rule (src/requests.ts), the inbox, or nowhere because an earlier one with its key is still queued. */
 export type PromoteTarget = "chat" | "queued" | "inbox" | "collapsed";
@@ -234,7 +237,7 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 		state,
 		sourceLabel: trigger.sourceLabel,
 		eventLabel: trigger.eventLabel,
-		summary: result.ok ? summary || NO_MATCH_SENTINEL : result.errorMessage,
+		summary: result.ok ? summary || EMPTY_CHECK_REPLY : result.errorMessage,
 		// `matched_rule_ids` are this project's rules the check named; `named_rule_ids` is every id it
 		// wrote, a made-up one or another project's included, which only `/triggers audit` shows.
 		details: { delivery: "sub_agent", matched_rule_ids: matchedRules.map((r) => r.id), named_rule_ids: matchedIds, quiet, cost_usd: result.usage.cost, exit_code: result.exitCode, session_file: result.sessionFile, ...(inboxDecision ? { inbox: inboxDecision } : {}), ...envelopeOf(trigger) },
@@ -321,7 +324,7 @@ export interface LastPoll {
 /**
  * The newest periodic check of each project, from the run log: the last record with cause `check` in
  * each check lane. The outcome is what the check came to: `aborted`, `failed`, `matched N` (the rule
- * ids its record's summary names) or `no match`.
+ * ids its record's summary names), `no match`, or `empty reply` for an ok check that said nothing.
  */
 export function lastChecks(records: readonly RunRecord[]): LastPoll[] {
 	const newest = new Map<string, RunRecord>();
@@ -332,7 +335,7 @@ export function lastChecks(records: readonly RunRecord[]): LastPoll[] {
 	}
 	return [...newest.values()].map((record) => {
 		const matched = extractDynamicRuleIds(record.summary ?? "").length;
-		const outcome = record.aborted ? "aborted" : !record.ok ? "failed" : matched ? `matched ${matched}` : "no match";
-		return { at: record.finishedAt, cwd: record.cwd, outcome, traceId: record.runId, sourceLabel: "local:dynamic", eventLabel: "dynamic periodic check", summary: previewRedacted(record.ok ? record.summary || NO_MATCH_SENTINEL : (record.error ?? ""), 160) };
+		const outcome = record.aborted ? "aborted" : !record.ok ? "failed" : matched ? `matched ${matched}` : record.summary ? "no match" : EMPTY_REPLY_OUTCOME;
+		return { at: record.finishedAt, cwd: record.cwd, outcome, traceId: record.runId, sourceLabel: "local:dynamic", eventLabel: "dynamic periodic check", summary: previewRedacted(record.ok ? record.summary || EMPTY_CHECK_REPLY : (record.error ?? ""), 160) };
 	});
 }

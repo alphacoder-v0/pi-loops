@@ -7,7 +7,7 @@ import { ruleFailureMark } from "./job-health.ts";
 import { plainLine, previewRedacted, capRedacted } from "./redact.ts";
 import { formatLocal } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
-import type { AuditRecord, DynamicTriggerRule } from "./triggers.ts";
+import { type AuditRecord, type DynamicTriggerRule, EMPTY_REPLY_OUTCOME } from "./triggers.ts";
 import { timeWords } from "./job-lines.ts";
 import { plural } from "./plural.ts";
 import type { TriggerOutcome } from "./push.ts";
@@ -124,11 +124,11 @@ export function summaryLines(summary: string | undefined): string[] {
 
 /**
  * The card a window shows for its project's last rule check, when that check is news: one that failed.
- * A check that found no match or matched is not; its title, its summary (`summaryLines`) and the trace
+ * A check that found no match, matched, or ended ok with an empty reply is not; its title, its summary (`summaryLines`) and the trace
  * to look up otherwise.
  */
 export function checkFailureCard(poll: { sourceLabel: string; outcome: string; summary?: string; traceId: string }): { title: string; lines: string[] } | undefined {
-	if (poll.outcome === "no match" || /^matched/.test(poll.outcome)) return undefined;
+	if (poll.outcome === "no match" || poll.outcome === EMPTY_REPLY_OUTCOME || /^matched/.test(poll.outcome)) return undefined;
 	return {
 		title: `trigger ${poll.sourceLabel} FAILED (${poll.outcome})`,
 		lines: [...summaryLines(poll.summary), `trace ${poll.traceId.slice(0, 8)} · /triggers audit`],

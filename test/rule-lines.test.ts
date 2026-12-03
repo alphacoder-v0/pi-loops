@@ -127,6 +127,7 @@ test("[check-card] a window's card for its project's last rule check: only a fai
 	const base = { sourceLabel: "local:dynamic", traceId: "0123456789abcdef", summary: undefined as string | undefined };
 	assert.equal(checkFailureCard({ ...base, outcome: "no match" }), undefined);
 	assert.equal(checkFailureCard({ ...base, outcome: "matched 2" }), undefined);
+	assert.equal(checkFailureCard({ ...base, outcome: "empty reply" }), undefined, "an ok check that said nothing is not a failure");
 	const summary = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join("\n");
 	assert.deepEqual(checkFailureCard({ ...base, outcome: "failed", summary }), { title: "trigger local:dynamic FAILED (failed)", lines: [...Array.from({ length: 8 }, (_, i) => `line ${i + 1}`), "trace 01234567 · /triggers audit"] });
 	assert.deepEqual(checkFailureCard({ ...base, outcome: "timed out" })?.lines, ["trace 01234567 · /triggers audit"]);

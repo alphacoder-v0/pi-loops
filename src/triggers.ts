@@ -25,6 +25,8 @@ export const SUMMARY_CAP_CHARS = 4096;
 /** Past this the audit is halved (docs/configuration.md). */
 export const AUDIT_ROTATE_BYTES = 2_000_000;
 export const NO_MATCH_SENTINEL = "no dynamic trigger rule matched";
+/** The outcome of a check that ended ok with an empty reply: shown where a last check is, never as a failure. */
+export const EMPTY_REPLY_OUTCOME = "empty reply";
 
 export interface DynamicTriggerRule {
 	id: string;

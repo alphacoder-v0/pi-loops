@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { JobStore } from "../src/store.ts";
 import { Inbox } from "../src/inbox.ts";
 import { attentionFrom } from "../src/activity.ts";
-import { type CheckDeps, type CheckInput, TRIGGER_SESSIONS_KEPT, checkCap, checkSessionDir, lastChecks, promotionSummaryBody, promotionToInbox, runCheck, triggerSessionKey } from "../src/check-run.ts";
+import { type CheckDeps, type CheckInput, EMPTY_CHECK_REPLY, TRIGGER_SESSIONS_KEPT, checkCap, checkSessionDir, lastChecks, promotionSummaryBody, promotionToInbox, runCheck, triggerSessionKey } from "../src/check-run.ts";
 import { DEFAULT_TRIGGER_RUN_TIMEOUT_SECS } from "../src/config.ts";
 import { checkLane } from "../src/lane.ts";
 import { runHistory } from "../src/job-status.ts";
@@ -468,5 +468,21 @@ test("[last-checks] lastChecks: each project's newest periodic check from the ru
 		delete process.env.FAKE_PI_REPLY;
 		delete process.env.FAKE_PI_FAIL;
 		delete process.env.FAKE_PI_SLEEP;
+	}
+});
+
+test("[empty-check-reply] a check whose reply is empty is audited and listed as an empty reply, not as no match", async () => {
+	const dir = fs.realpathSync(tmp("pi-loops-trt-empty-"));
+	const { store, jobs, check } = checks(dir);
+	await store.add({ condition: "c", action: "a", cwd: dir, fireOnce: false });
+	process.env.FAKE_PI_REPLY = "";
+	try {
+		const trigger = buildPeriodicCheckTrigger(dir, 1);
+		await check(trigger);
+		const result = store.listAudit(20, (r) => r.traceId === trigger.traceId && r.type === "trigger_result" && r.state !== "running");
+		assert.deepEqual(result.map((r) => [r.state, r.summary]), [["completed", EMPTY_CHECK_REPLY]]);
+		assert.deepEqual(lastChecks(jobs.allRuns()).map((p) => [p.outcome, p.summary]), [["empty reply", EMPTY_CHECK_REPLY]], "not `no match`: the model said nothing");
+	} finally {
+		delete process.env.FAKE_PI_REPLY;
 	}
 });
