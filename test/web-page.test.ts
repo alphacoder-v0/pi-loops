@@ -1261,7 +1261,9 @@ test("[header] one row: the title gives way first, the header wraps only when it
 	assert.match(css, /\.grow>#actions>:is\(#theme,#notifyMe,#adddev\)\{display:none\}/, "on a desk the browser's settings are behind ⋯");
 	const narrow = /@container \(max-width:1000px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(narrow, /\.grow>#cost\{display:none\}/);
-	assert.match(narrow, /#expand \.lbl\{display:none\}/);
+	assert.doesNotMatch(narrow, /#expand \.lbl\{display:none\}/, "Steps keeps its label in a narrow desktop conversation");
+	const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	assert.match(phone, /#expand \.lbl\{display:none\}/, "the phone has room for the arrow");
 	assert.match(narrow, /main:has\(#stop:not\(\[hidden\]\)\) #status\{display:none\}/);
 	const tablet = /@media \(max-width:900px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.doesNotMatch(tablet, /flex-wrap:nowrap/);
@@ -4134,7 +4136,11 @@ test("a disabled card button looks disabled, and a disabled button does not chan
 
 test("Cancel on a yes that waits posts the finding's id; the same card is open again with its buttons; one too late says why", { timeout: 20_000 }, async () => {
 	const waiting = { ...DECISION_CARD, status: "claimed", line: "Waiting to run", cancel: true };
-	const { dom, cards, texts, button, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [waiting] }, "/inbox/cancel": { ok: true, id: DECISION_CARD.id, line: "Cancelled. The question is open again" } });
+	const { dom, cards, texts, button, click, answers } = await inboxPage({
+		"/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [waiting] },
+		"/inbox/cancel": { ok: true, id: DECISION_CARD.id, line: "Cancelled. The question is open again" },
+		"/inbox/dismiss": { __status: 503, __body: { error: "pi-loops is restarting" } },
+	});
 	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
 	assert.ok(texts(card()).includes("Waiting to run"));
 	for (const label of ["Yes, do it", "No\u2026"]) assert.equal(button(card(), label), undefined, `a handled card has no ${label}`);
@@ -4147,6 +4153,23 @@ test("Cancel on a yes that waits posts the finding's id; the same card is open a
 	const withdraw = (el: any): boolean => (el.tag === "button" && el.dataset?.act === "withdraw") || el.children.some((c: any) => c && typeof c === "object" && withdraw(c));
 	assert.equal(withdraw(card()), false, "nothing to cancel twice");
 	for (const label of ["Yes, do it", "No\u2026"]) assert.ok(button(card(), label), `the card open again has ${label}`);
+	const receipt = () => card().children.find((e: { className: string }) => e.className === "cstat");
+	const redraw = async () => {
+		await (globalThis as any).document.getElementById("project").onchange();
+		await settled();
+	};
+	assert.equal(receipt().hidden, false, "the cancellation is shown while the form is closed");
+	await click(card(), "No…");
+	assert.equal(receipt().hidden, true, "the stale message is hidden in the new form");
+	await redraw();
+	assert.equal(receipt().hidden, true, "the message remains hidden on redraw");
+	await click(card(), "Cancel");
+	assert.equal(receipt().hidden, false, "the previous receipt returns after the form closes");
+	await click(card(), "No…");
+	await click(card(), "Submit");
+	assert.match(receipt()._text, /Not sent: pi-loops is restarting/);
+	assert.equal(receipt().hidden, false, "a fresh error is visible while the form is open");
+	assert.equal(whyOf(card()).hidden, false);
 	dom.dispose();
 	const late = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [waiting] }, "/inbox/cancel": { __status: 409, __body: { error: "it has already started: stop it instead" } } });
 	const lateCard = () => late.cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
@@ -4293,10 +4316,18 @@ test("[new line] under a closed News only cards seen before fold away, the oldes
 	assert.equal(children[heading + 1].className, "seenline", "the line stands right under the heading");
 	assert.deepEqual(children.filter((e: any) => e.dataset?.inb).map((e: any) => e.dataset.inb), [news[6], news[5], news[4], news[3], news[2]].map((c) => c.id), "the new ones first, then the newest of those seen before");
 	assert.equal(children.at(-1)._text, "Show 2 older");
+	children.at(-1).focus();
 	children.at(-1).onclick();
 	await settled();
 	children = g.document.getElementById("cardsSlot").children;
 	assert.equal(children.filter((e: any) => e.dataset?.inb).length, 7);
+	const firstRevealed = () => g.document.getElementById("cardsSlot").children.find((e: { dataset?: { inb?: string } }) => e.dataset?.inb === news[1].id);
+	assert.equal(g.document.activeElement, firstRevealed(), "focus moves to the first revealed card");
+	assert.equal(firstRevealed().tabIndex, -1, "the card is not a new Tab stop");
+	await g.document.getElementById("project").onchange();
+	await settled();
+	assert.equal(g.document.activeElement, firstRevealed(), "the replacement card retains focus");
+	children = g.document.getElementById("cardsSlot").children;
 	const line = children.find((e: any) => e.className === "seenline");
 	assert.equal(children[children.indexOf(line) + 1].dataset.inb, news[6].id);
 	page.dom.dispose();
@@ -5928,6 +5959,24 @@ test("Handled is closed on load: a settled card hides, a yes that can be cancell
 	handledToggle().onclick();
 	assert.equal(hidden(SETTLED.id), true, "and closes again");
 	assert.match(PAGE, /\.icard\[hidden\]\{display:none\}/, "a hidden card is not drawn, whatever .icard's display");
+	dom.dispose();
+});
+
+test("Handled shows the newest cards first and keeps replies with their root", { timeout: 20_000 }, async () => {
+	const older = { ...NEWS_CARD, id: "inb-" + "5".repeat(32), status: "claimed", createdAt: "2026-08-01T12:00:00Z", line: "Done" };
+	const newer = { ...older, id: "inb-" + "6".repeat(32), createdAt: "2026-08-01T13:00:00Z" };
+	const firstReply = { ...newer, id: "inb-" + "7".repeat(32), re: older.id, createdAt: "2026-08-01T14:00:00Z" };
+	const nextReply = { ...firstReply, id: "inb-" + "8".repeat(32), createdAt: "2026-08-01T15:00:00Z" };
+	const local = { ...NEWS_CARD, createdAt: "2026-08-01T12:30:00Z" };
+	const listed = { ...INBOX, cards: [local], handled: [older, newer, firstReply, nextReply] };
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox?": listed, "/inbox/dismiss": { ok: true, line: "Dismissed." } });
+	await click(latest(cards(), local.id), "Dismiss…");
+	answers["/inbox?"] = { ...listed, cards: [] };
+	await click(latest(cards(), local.id), "Submit");
+	handledToggle().onclick();
+	const slot = (globalThis as any).document.getElementById("cardsSlot");
+	const visible = slot.children.filter((c: { hidden: boolean; dataset?: { inb?: string } }) => c.dataset?.inb && !c.hidden);
+	assert.deepEqual(visible.map((c: { dataset: { inb: string } }) => c.dataset.inb), [newer.id, local.id, older.id, firstReply.id, nextReply.id]);
 	dom.dispose();
 });
 
