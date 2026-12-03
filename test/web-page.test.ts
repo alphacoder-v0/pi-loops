@@ -3732,27 +3732,26 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	assert.ok(dom.calls.some((c) => c.url.startsWith("/inbox?session=")), "asked of the global route, not this conversation's");
 	dom.dispose();
 	const one = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, { ...DECISION_CARD, id: "inb-" + "c".repeat(32), ifNot: "it stays open" }] } });
-	const said = one.cards().map((c: any) => one.texts(c).join("|"));
+	const said = [DECISION_CARD.id, "inb-" + "c".repeat(32)].map((id) => one.texts(one.cards().find((c: any) => c.dataset.inb === id)).join("|"));
 	const origins = one.cards().flatMap((c: any) => c.children.filter((k: any) => k && k.className === "im").map((k: any) => k._text));
 	assert.deepEqual(origins, [], `one loop: no card names where it came from: ${said.join(" / ")}`);
 	assert.ok(said[1].includes("If you don't") && said[1].includes("it stays open"), said[1]);
 	one.dom.dispose();
 });
 
-test("past the news shown, one Show N earlier above the cards; what the server did not send is said once the list is open", { timeout: 20_000 }, async () => {
+test("past the news shown, the newest first and one Show N older below the cards; what the server did not send is said once the list is open", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const many = Array.from({ length: 12 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i).padStart(32, "e"), headline: `news ${i}` }));
 	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: many, more: 4 } });
 	const slot = () => g.document.getElementById("cardsSlot").children;
 	const slotText = () => JSON.stringify(slot().map((c: any) => c._text));
-	assert.match(slotText(), /Show 7 earlier/);
-	assert.doesNotMatch(slotText(), /\+ 4 earlier/, `closed, one line, not two stacked: ${slotText()}`);
-	const heading = slot().findIndex((c: any) => c.tagName === "H3" && c._text === "News");
-	assert.equal(slot()[heading + 1]._text, "Show 7 earlier", "the fold sits at the top of News, above the cards");
-	assert.deepEqual(slot().filter((c: any) => c.dataset?.inb).map((c: any) => c.dataset.inb), many.slice(7).map((c) => c.id), "closed, the newest five show");
-	slot()[heading + 1].onclick();
+	assert.doesNotMatch(slotText(), /\+ 4 older/, `closed, one line, not two stacked: ${slotText()}`);
+	assert.equal(slot().at(-1)._text, "Show 7 older", "the fold sits at the end of News, below the cards");
+	assert.deepEqual(slot().filter((c: any) => c.dataset?.inb).map((c: any) => c.dataset.inb), many.slice(7).reverse().map((c) => c.id), "closed, the newest five show, the newest first");
+	slot().at(-1).onclick();
 	await settled();
-	assert.match(slotText(), /\+ 4 earlier/, "open: the ones not sent are said");
+	assert.deepEqual(slot().filter((c: any) => c.dataset?.inb).map((c: any) => c.dataset.inb), [...many].reverse().map((c) => c.id), "open, all of them, the newest first");
+	assert.equal(slot().at(-1)._text, "+ 4 older", "open: the ones not sent are said, at the end");
 	dom.dispose();
 });
 
@@ -3776,7 +3775,7 @@ test("a question's card shows its command whole, as written, in a field of its o
 test("[6.1] a question's card reads as design 6.1: who asks, the command under it with no label, Why it asks, and Yes, run it once, No… and Open the run", { timeout: 20_000 }, async () => {
 	const QUESTION_CARD = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), headline: "nightly asks to run a command", question: { tool: "bash", command: "git push --force origin fix/login", reason: "git push --force on main/master" }, waits: "nightly went on without it", ifNot: "it stays undone", verified: false };
 	const { dom, cards, texts, button } = await inboxPage({ "/inbox?": { ...INBOX, cards: [QUESTION_CARD, DECISION_CARD] } });
-	const [question, decision] = cards();
+	const [question, decision] = [QUESTION_CARD, DECISION_CARD].map((c) => cards().find((k: any) => k.dataset.inb === c.id));
 	const kids = question.children.filter((c: any) => c && typeof c === "object");
 	assert.deepEqual([kids.slice(0, 3).map((c: any) => c.tag), kids[0].className, kids[1].className], [["div", "div", "dl"], "ih", "iq"], "the headline, then the command, then the rows");
 	assert.equal(kids[1].children[0]._text, "git push --force origin fix/login");
@@ -4017,7 +4016,7 @@ test("more new findings than the cards show is a count, with no terminal command
 	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, more: 3 } });
 	await new Function(pageScript())();
 	await dom.started();
-	assert.match(dom.rendered(), /^\+ 3 earlier$/m);
+	assert.match(dom.rendered(), /^\+ 3 older$/m);
 	assert.doesNotMatch(dom.rendered(), /\/inbox lists/);
 	dom.dispose();
 });
@@ -4201,7 +4200,7 @@ const allText = (el: any): string => [el._text, ...(el.children ?? []).map((c: a
 const slotLines = (id: string) => allOf((globalThis as any).document.getElementById(id)).filter((e: any) => e.className === "seenline");
 const lineAt = (seconds: number) => new Date(Date.parse(AWAY_AS_OF) + seconds * 1000).toISOString();
 
-test("[new line] a card filed after the cursor and not after the answer's asOf is new; with no cursor the last day is; the line sits above the new cards at the end of each group, and never in Handled", { timeout: 20_000 }, async () => {
+test("[new line] a card filed after the cursor and not after the answer's asOf is new; with no cursor the last day is; the line sits above the new cards at the top of each group, the newest first, and never in Handled", { timeout: 20_000 }, async () => {
 	const oldDecision = { ...DECISION_CARD, createdAt: AWAY.since };
 	const newDecision = { ...DECISION_CARD, id: "inb-" + "c".repeat(32), createdAt: lineAt(-1) };
 	const oldNews = { ...NEWS_CARD, createdAt: AWAY.since };
@@ -4210,23 +4209,27 @@ test("[new line] a card filed after the cursor and not after the answer's asOf i
 	const handled = { ...NEWS_CARD, id: "inb-" + "f".repeat(32), createdAt: lineAt(-3), status: "dismissed", line: "Dismissed" };
 	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [oldDecision, newDecision, oldNews, future, newNews], handled: [handled], failing: [{ id: "cron-x", label: "nightly", streak: 2 }], away: AWAY } });
 	const needs = (globalThis as any).document.getElementById("needsSlot").children;
-	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "icard", "icard decision", "seenline", "icard decision"]);
+	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "icard", "seenline", "icard decision", "icard decision"]);
+	assert.deepEqual([needs[3].dataset.inb, needs[4].dataset.inb], [newDecision.id, oldDecision.id], "the newest first");
 	assert.equal(needs[1].children[0].children[1]._text, "failing ×2");
-	assert.deepEqual(needs[3].children.map((e: any) => e.tag), ["h4", "span", "button", "div"]);
-	assert.equal(needs[3].children[0]._text, "New since you last looked");
-	assert.equal(needs[3].children[1]._attrs["aria-hidden"], "true");
-	assert.equal(needs[3].children[3]._attrs.role, "status");
-	assert.deepEqual(needs[3].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark seen"]);
+	assert.deepEqual(needs[2].children.map((e: any) => e.tag), ["h4", "span", "button", "div"]);
+	assert.equal(needs[2].children[0]._text, "New since you last looked");
+	assert.equal(needs[2].children[1]._attrs["aria-hidden"], "true");
+	assert.equal(needs[2].children[3]._attrs.role, "status");
+	assert.deepEqual(needs[2].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark seen"]);
 	const cardsSlot = (globalThis as any).document.getElementById("cardsSlot").children;
 	const newsLine = cardsSlot.find((e: any) => e.className === "seenline");
 	assert.equal(cardsSlot[cardsSlot.indexOf(newsLine) + 1].dataset.inb, newNews.id);
+	assert.equal(cardsSlot[cardsSlot.indexOf(newsLine) + 2].dataset.inb, oldNews.id, "the old ones follow the new ones");
 	assert.equal(allOf(newsLine).filter((e: any) => e.tag === "button").length, 0);
 	assert.equal(slotLines("cardsSlot").length, 1, "Handled has no line");
 	assert.doesNotMatch(allText(newsLine), /\d/);
 	dom.dispose();
 	const older = { ...NEWS_CARD, id: "inb-" + "9".repeat(32), createdAt: lineAt(-25 * 3600) };
 	const recent = { ...NEWS_CARD, id: "inb-" + "8".repeat(32), createdAt: lineAt(-23 * 3600) };
-	const { dom: noCursor } = await inboxPage({ "/inbox?": { ...INBOX, cards: [older, recent], away: { ...AWAY, since: null } } });
+	const olders = [1, 2, 3, 4, 5].map((n) => ({ ...older, id: "inb-" + String(n).repeat(32), createdAt: lineAt(-(25 + n) * 3600) }));
+	const { dom: noCursor } = await inboxPage({ "/inbox?": { ...INBOX, cards: [...olders, older, recent], away: { ...AWAY, since: null } } });
+	assert.equal((globalThis as any).document.getElementById("cardsSlot").children.at(-1)._text, "Show 2 older", "past a day, cards are seen before and fold");
 	const firstWindowLine = slotLines("cardsSlot")[0];
 	assert.equal((globalThis as any).document.getElementById("cardsSlot").children[(globalThis as any).document.getElementById("cardsSlot").children.indexOf(firstWindowLine) + 1].dataset.inb, recent.id, "the last day includes 23 hours and excludes 25 hours");
 	noCursor.dispose();
@@ -4262,7 +4265,7 @@ test("[new line] a line drawn in view keeps the open conversation's row from scr
 	plain.dispose();
 });
 
-test("[new line] a listed reply filed since the cursor makes its thread new, and the line goes only above a run of new threads at the end", { timeout: 20_000 }, async () => {
+test("[new line] a listed reply filed since the cursor makes its thread new, and brings its thread up: the line goes above the new threads at the top", { timeout: 20_000 }, async () => {
 	const root = { ...DECISION_CARD, createdAt: AWAY.since };
 	const reply = { ...NEWS_CARD, id: "inb-" + "1".repeat(32), re: root.id, createdAt: lineAt(-1) };
 	let page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root, reply], away: AWAY } });
@@ -4273,37 +4276,36 @@ test("[new line] a listed reply filed since the cursor makes its thread new, and
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root, reply, oldB, newC], away: AWAY } });
 	children = (globalThis as any).document.getElementById("needsSlot").children;
 	assert.equal(children.filter((e: any) => e.className === "seenline").length, 1);
-	assert.equal(children[children.findIndex((e: any) => e.className === "seenline") + 1].dataset.inb, newC.id);
+	assert.deepEqual(children.filter((e: any) => e.dataset?.inb).map((e: any) => e.dataset.inb), [root.id, reply.id, newC.id, oldB.id], "a new reply brings its thread up, and stays under its root");
+	assert.equal(children[children.findIndex((e: any) => e.className === "seenline") + 1].dataset.inb, root.id);
 	page.dom.dispose();
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root], handled: [{ ...reply, status: "claimed", line: "Done" }], away: AWAY } });
 	assert.equal(slotLines("needsSlot").length, 0, "handled reply does not count"); page.dom.dispose();
 });
 
-test("[new line] under a closed News only cards seen before fold away, the oldest, and the line stands right above the first new card", { timeout: 20_000 }, async () => {
+test("[new line] under a closed News only cards seen before fold away, the oldest, under Show N older at the end, and the line stands above the new cards at the top", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const before = new Date(Date.parse(AWAY.since) - 1000).toISOString();
 	const news = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: i < 5 ? before : lineAt(i - 8) }));
 	let page = await inboxPage({ "/inbox?": { ...INBOX, cards: news, away: AWAY } });
 	let children = g.document.getElementById("cardsSlot").children;
 	const heading = children.findIndex((e: any) => e.tagName === "H3" && e._text === "News");
-	assert.equal(children[heading + 1]._text, "Show 2 earlier");
-	let line = children.find((e: any) => e.className === "seenline");
-	assert.equal(children[children.indexOf(line) + 1].dataset.inb, news[5].id);
-	assert.equal(children.at(-1).dataset.inb, news[6].id, "no button after the last card");
-	children[heading + 1].onclick();
+	assert.equal(children[heading + 1].className, "seenline", "the line stands right under the heading");
+	assert.deepEqual(children.filter((e: any) => e.dataset?.inb).map((e: any) => e.dataset.inb), [news[6], news[5], news[4], news[3], news[2]].map((c) => c.id), "the new ones first, then the newest of those seen before");
+	assert.equal(children.at(-1)._text, "Show 2 older");
+	children.at(-1).onclick();
 	await settled();
 	children = g.document.getElementById("cardsSlot").children;
 	assert.equal(children.filter((e: any) => e.dataset?.inb).length, 7);
-	line = children.find((e: any) => e.className === "seenline");
-	assert.equal(children[children.indexOf(line) + 1].dataset.inb, news[5].id);
+	const line = children.find((e: any) => e.className === "seenline");
+	assert.equal(children[children.indexOf(line) + 1].dataset.inb, news[6].id);
 	page.dom.dispose();
 	const allNew = news.map((c, i) => ({ ...c, createdAt: lineAt(i - 8) }));
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: allNew, away: AWAY } });
 	children = g.document.getElementById("cardsSlot").children;
-	assert.equal(children.filter((e: any) => /^Show \d+ earlier$/.test(e._text)).length, 0, "nothing new is folded");
+	assert.equal(children.filter((e: any) => /^Show \d+ older$/.test(e._text)).length, 0, "nothing new is folded");
 	assert.equal(children.filter((e: any) => e.dataset?.inb).length, 7);
-	line = children.find((e: any) => e.className === "seenline");
-	assert.equal(children[children.indexOf(line) + 1].dataset.inb, allNew[0].id);
+	assert.equal(children[children.findIndex((e: any) => e.className === "seenline") + 1].dataset.inb, allNew[6].id);
 	page.dom.dispose();
 });
 
@@ -5986,7 +5988,7 @@ test("under a closed Handled, a card acted on here and not drawn above stays for
 	const g = globalThis as any;
 	const slot = g.document.getElementById("cardsSlot");
 	const drawn = () => allOf(slot).filter((c: any) => c.tag === "article" && c.dataset?.inb === NEWS_CARD.id);
-	// Still listed as news, but the oldest and folded under Show N earlier: the page draws it with what it did, under Handled.
+	// Still listed as news, but the oldest and folded under Show N older: the page draws it with what it did, under Handled.
 	const others = [1, 2, 3, 4, 5].map((n) => ({ ...NEWS_CARD, id: "inb-" + String(n).repeat(32) }));
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD, ...others] };
 	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");

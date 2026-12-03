@@ -3340,12 +3340,11 @@ function drawInbox() {
   const w = newWindow(a);
   const listedIds = new Set(cards.map((c) => c.id));
   const threadNew = (c) => !!w && (isNew(c, w) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, w)));
-  /** Where the run of new threads at the end of `list` starts; -1 when its last thread is old. */
-  const newFrom = (list) => {
-    let i = list.length;
-    while (i > 0 && threadNew(list[i - 1])) i--;
-    return i < list.length ? i : -1;
-  };
+  // Newest first, as a feed reads: a thread by its latest listed card, so a new reply brings its
+  // thread up; the same time keeps the server's order reversed. The new threads are then one run.
+  const at = (c) => Date.parse(c.createdAt);
+  const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));
+  const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
   let firstLine, seenButton;
   const line = () => {
     const [el, mark] = seenLineEl(seenLines === 0);
@@ -3353,8 +3352,8 @@ function drawInbox() {
     seenLines++;
     slot.append(el);
   };
-  const decisions = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
-  const news = cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined);
+  const decisions = newestFirst(cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined));
+  const news = newestFirst(cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined));
   const shown = new Set();
   const group = (label) => {
     const g = textEl("h3", "grp", label);
@@ -3387,23 +3386,23 @@ function drawInbox() {
     card.append(head);
     slot.append(card);
   }
-  const d0 = newFrom(decisions);
+  const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
   slot = $("cardsSlot");
   if (news.length) group("News");
-  const n0 = newFrom(news);
-  // Closed, News folds only cards seen before, the oldest: a run of new ones at the end always shows.
-  const keep = Math.max(NEWS_SHOWN, n0 >= 0 ? news.length - n0 : 0);
-  const folded = newsOpen ? 0 : Math.max(0, news.length - keep);
+  const n0 = news.findIndex(threadNew);
+  // Closed, News folds only cards seen before, the oldest, at its end: every new one always shows.
+  const lastNew = news.reduce((last, c, i) => (threadNew(c) ? i : last), -1);
+  const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastNew + 1));
+  news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
   if (folded) {
-    const earlier = inboxButton("Show " + folded + " earlier", "more");
-    earlier.onclick = () => {
+    const older = inboxButton("Show " + folded + " older", "more");
+    older.onclick = () => {
       newsOpen = true;
       drawInbox();
     };
-    slot.append(earlier);
-  } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " earlier"));
-  news.slice(folded).forEach((c, i) => { if (i + folded === n0) line(); add(c); });
+    slot.append(older);
+  } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const doneHere = [...inboxDone.entries()].filter(([id]) => !shown.has(id) && !handled.some((c) => c.id === id));
   if (handled.length || doneHere.length) {
