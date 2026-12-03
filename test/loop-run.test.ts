@@ -9,7 +9,7 @@ import { GuardSeats } from "../src/guard.ts";
 import { personAnswers } from "../src/answers.ts";
 import { notesWrite } from "../src/notes.ts";
 import type { SubagentRequest } from "../src/runner.ts";
-import { createInProcessRunner } from "../src/sdk-runner.ts";
+import { LENGTH_STOP_MESSAGE, createInProcessRunner } from "../src/sdk-runner.ts";
 import { openStores } from "../src/stores.ts";
 import { DEFAULT_RUN_TIMEOUT_MS, EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
 import type { LoopRunDeps, ProcessStop } from "../src/loop-run.ts";
@@ -198,14 +198,14 @@ const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "d
 const PUSH = "git push --force origin main";
 
 /** The real runner with the guard's seats over `inbox`, against the stand-in model, which asks for `PUSH` on a prompt with PROMPT-ONE unless `script` says otherwise. */
-async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string } = {}) {
+async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string; finish?: string; maxTokens?: number } = {}) {
 	const portFile = path.join(dir, "port");
 	const modelLog = path.join(dir, "model.jsonl");
-	const fake = spawn(process.execPath, [FAKE_MODEL, portFile], { env: { ...process.env, FAKE_MODEL_REPLY: reply, FAKE_MODEL_LOG: modelLog, FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(opts.script ?? [{ match: "PROMPT-ONE", tool: "bash", args: { command: PUSH } }]) }, stdio: "ignore" });
+	const fake = spawn(process.execPath, [FAKE_MODEL, portFile], { env: { ...process.env, FAKE_MODEL_REPLY: reply, FAKE_MODEL_LOG: modelLog, FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(opts.script ?? [{ match: "PROMPT-ONE", tool: "bash", args: { command: PUSH } }]), ...(opts.finish ? { FAKE_MODEL_FINISH: opts.finish } : {}) }, stdio: "ignore" });
 	for (let i = 0; i < 200 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
 	const agentDir = path.join(dir, "agent");
 	fs.mkdirSync(agentDir, { recursive: true });
-	fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${fs.readFileSync(portFile, "utf8").trim()}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
+	fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${fs.readFileSync(portFile, "utf8").trim()}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model", ...(opts.maxTokens ? { maxTokens: opts.maxTokens } : {}) }] } } }));
 	const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json") });
 	const model = modelRuntime.getModel("fake", "fake-model");
 	assert.ok(model, "the stand-in model is registered");
@@ -584,3 +584,28 @@ test("[no-notes-warning] an ok run whose reply is empty or has no <loop-state> s
 	const failed = await oneRun(f, job, "run-00000000000000000000000000000006", () => ({ ok: false, text: "" }));
 	assert.equal(failed.record.warning, undefined, "a failed run says its error, not this");
 });
+
+for (const [scene, maxTokens, tool] of [["below its output limit, which pi takes out to ask again", undefined, false], ["at its output limit, which pi keeps", 5, false], ["after a tool call, below its output limit", undefined, true]] as const)
+	test(`[length-stop-fails] a loop run whose reply the model cut ${scene}, is a failed run: nothing filed, the notes as they were, and the record says why`, { timeout: 60_000 }, async () => {
+		const f = setup();
+		const cwd = path.join(f.dir, "proj");
+		fs.mkdirSync(cwd, { recursive: true });
+		// The stand-in says 5 output tokens: under a limit of 5 the cut is not one pi asks again about.
+		const { real, modelLog, fake } = await standIn(f.dir, "<inbox>main is behind</inbox><loop-state>seen PR", f.stores.inbox, { finish: "length", ...(maxTokens ? { maxTokens } : {}), script: tool ? [{ match: "PROMPT-TOOL", tool: "bash", args: { command: "true" } }] : [] });
+		try {
+			const job = await f.stores.jobs.add(makeJob({ cwd, name: "watch", prompt: "PROMPT-TOOL check changes" })) as LoopJob;
+			f.stores.jobs.writeState(job.id, "seen PR #1");
+			f.deps.session = () => ({ sessionId: "s1", cwd });
+			const row: UnclaimedRow = { v: 3, id: "run-00000000000000000000000000000001", lane: `@${job.id}`, kind: "input", source: `cron:${job.id}`, mode: "unattended", wake: "turn", payload: { text: "x", cwd }, created_at: stamp(now), created_by: f.createdBy, attempts: 0 };
+			f.stores.requests.append(row);
+			const claimed = f.deps.runs.claim(f.stores.requests, row, f.deps.holder(), { jobId: job.id, label: "watch", promptPreview: "x", ctrl: new AbortController() }, now)!;
+			await runLoop(claimed, job, { ...f.deps, runner: real });
+			const record = f.finished.at(-1)!;
+			assert.deepEqual([record.ok, record.error, record.findings], [false, LENGTH_STOP_MESSAGE, 0]);
+			assert.equal(f.stores.jobs.readState(job.id), "seen PR #1", "the notes are as they were");
+			assert.deepEqual(f.stores.inbox.list(), [], "nothing is filed from a cut reply");
+			if (tool) assert.equal(fs.readFileSync(modelLog, "utf8").trim().split("\n").length, 2, "the tool call, then the cut reply");
+		} finally {
+			fake.kill();
+		}
+	});

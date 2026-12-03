@@ -4,7 +4,7 @@ import { tmp, track } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { budgetStopReason, capTools, collect, createInFlightCosts, createInProcessRunner, disposeSubSession, resolveRunModel, subSessionResources, subSessionTools, keepBuiltins, unwrapModelRuntime, usageSince, loadedSubSessionResources, releaseLoadedResources, HELD_IDLE_MS, loopRunTools, withOwnTools } from "../src/sdk-runner.ts";
+import { LENGTH_STOP_MESSAGE, budgetStopReason, capTools, collect, cutAfter, createInFlightCosts, createInProcessRunner, disposeSubSession, resolveRunModel, subSessionResources, subSessionTools, keepBuiltins, unwrapModelRuntime, usageSince, loadedSubSessionResources, releaseLoadedResources, HELD_IDLE_MS, loopRunTools, withOwnTools } from "../src/sdk-runner.ts";
 import { isInsideDir } from "../src/paths.ts";
 import { GUARD_PATH, GuardSeats, subagentGuardExtension } from "../src/guard.ts";
 import { resolveCap } from "../src/ask.ts";
@@ -95,6 +95,18 @@ test("collect(): ok, timed out, aborted, model error, no reply, thrown", () => {
 	assert.deepEqual([a.ok, a.errorMessage], [false, "aborted"]);
 	const e = collect(mk([asst("error", "", { errorMessage: "rate limited" })]), req, false);
 	assert.deepEqual([e.ok, e.errorMessage, e.stopReason], [false, "rate limited", "error"]);
+	const cut = collect(mk([asst("length", "done <inbox>half a find")]), req, false);
+	assert.deepEqual([cut.ok, cut.errorMessage, cut.stopReason, cut.text], [false, LENGTH_STOP_MESSAGE, "length", "done <inbox>half a find"], "a reply cut at the output limit is a failed run, not an interruption, and keeps what it said");
+	const taken = collect(mk([{ role: "user" }]), req, false, undefined, { retries: 0, compactions: 0, cut: true });
+	assert.deepEqual([taken.ok, taken.errorMessage], [false, LENGTH_STOP_MESSAGE], "a cut reply pi took out to try again, with nothing after it, says why");
+	const again = collect(mk([asst("stop")]), req, false, undefined, { retries: 0, compactions: 1, cut: false });
+	assert.equal(again.ok, true, "a reply that came back whole after a cut one is a good run");
+	const afterTool = collect(mk([asst("toolUse", "")]), req, false, undefined, { retries: 0, compactions: 0, cut: true });
+	assert.deepEqual([afterTool.ok, afterTool.errorMessage], [false, LENGTH_STOP_MESSAGE], "a tool call before the cut reply pi took out is not the reply");
+	const held = collect(mk([asst("length", "half an answer")]), { ...req, kind: "held" }, false);
+	assert.deepEqual([held.ok, held.warning, held.text], [true, LENGTH_STOP_MESSAGE, "half an answer"], "a held turn is a turn of the conversation: a cut reply ends it, as in a window, and says so");
+	const heldTaken = collect(mk([{ role: "user" }]), { ...req, kind: "held" }, false, undefined, { retries: 0, compactions: 0, cut: true });
+	assert.deepEqual([heldTaken.ok, heldTaken.errorMessage], [false, LENGTH_STOP_MESSAGE], "with no reply left it fails, and says why");
 	const n = collect(mk([{ role: "user" }]), req, false);
 	assert.deepEqual([n.ok, n.errorMessage], [false, "the sub-agent produced no reply"]);
 	const th = collect(mk([asst("stop")]), req, false, "boom");
@@ -500,4 +512,14 @@ test("[agent-files-stamp] the background's own model runtime is rebuilt when mod
 test("[agent-files-stamp] the runner's own runtime is keyed by that stamp (createInProcessRunner has no harness for it: its source is pinned)", () => {
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "sdk-runner.ts"), "utf8");
 	assert.match(source, /const stamp = agentFilesStamp\(deps\.agentDir\);\n\t\tif \(own\?\.stamp !== stamp\) \{/);
+});
+
+test("[length-cut] cutAfter: each reply of the model sets it; a whole reply after a cut one clears it; other events leave it", () => {
+	const reply = (stopReason: string) => ({ type: "message_end", message: { role: "assistant", stopReason } });
+	const fold = (events: Array<{ type?: string; message?: { role?: string; stopReason?: string } }>) => events.reduce<boolean | undefined>(cutAfter, undefined);
+	assert.equal(fold([reply("length"), reply("stop")]), false, "pi asked again and the reply came back whole");
+	assert.equal(fold([reply("toolUse"), reply("length")]), true, "a tool call, then a cut reply");
+	assert.equal(fold([reply("length"), { type: "compaction_end" }, { type: "message_end", message: { role: "user" } }]), true, "a compaction or a user message is not a reply");
+	assert.equal(fold([reply("stop")]), false);
+	assert.equal(fold([]), undefined);
 });

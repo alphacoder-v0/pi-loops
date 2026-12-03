@@ -542,6 +542,16 @@ export interface RunTelemetry {
 	warning?: string;
 	retries: number;
 	compactions: number;
+	/**
+	 * The model's last reply ended at its output limit (`cutAfter`). pi takes such a reply out of the
+	 * conversation to compact and ask again, so when no reply comes back, this is the only trace of it.
+	 */
+	cut?: boolean;
+}
+
+/** `cut` after one event of the run: each reply of the model sets it, so a whole reply after a cut one clears it. */
+export function cutAfter(cut: boolean | undefined, e: { type?: string; message?: { role?: string; stopReason?: string } }): boolean | undefined {
+	return e.type === "message_end" && e.message?.role === "assistant" ? e.message.stopReason === "length" : cut;
 }
 
 type SessionStats = { tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }; cost: number; assistantMessages: number };
@@ -568,10 +578,17 @@ export function usageSince(stats: SessionStats, base?: SessionStats): RunnerResu
 	};
 }
 
+/**
+ * A reply the model ended at its output limit is cut, and so are the tags in it: the run failed, as
+ * pi's print mode exits 1 for it. So is a run whose cut reply pi took out to try again, when no
+ * reply came back (`RunTelemetry.cut`). A held turn's cut reply is not a failure: see `collect`.
+ */
+export const LENGTH_STOP_MESSAGE = "the reply was cut at the model's output token limit";
+
 /** A finished (or failed) sub-session, reduced to what the schedulers record. */
 export function collect(
 	session: { messages: unknown[]; sessionId: string; sessionFile: string | undefined; getSessionStats(): SessionStats; agent: { state: { errorMessage?: string } } },
-	req: Pick<SubagentRequest, "signal" | "timeoutMs">,
+	req: Pick<SubagentRequest, "signal" | "timeoutMs"> & Partial<Pick<SubagentRequest, "kind">>,
 	timedOut: boolean,
 	thrown?: string,
 	telemetry?: RunTelemetry,
@@ -585,10 +602,14 @@ export function collect(
 	const assistant = [...messages].reverse().find((message) => message?.role === "assistant");
 	const text = assistant ? (assistant.content as any[]).filter((b) => b?.type === "text").map((b) => b.text).join("\n") : "";
 	const stopReason: string | undefined = assistant?.stopReason;
+	// The last reply the model gave, kept or taken out by pi; a tool call before it is not a reply to it.
+	const cut = stopReason === "length" || telemetry?.cut === true;
+	// A held turn is a turn of the conversation, as it is in a window, where pi shows a cut reply and the turn ends.
+	const cutFails = cut && req.kind !== "held";
 	const stats = session.getSessionStats();
 	const aborted = req.signal?.aborted ?? false;
-	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? (assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : undefined);
-	const ok = !budgetStopMessage && !timedOut && !aborted && !thrown && stopReason !== "error" && stopReason !== "aborted" && !!assistant;
+	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? (assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
+	const ok = !budgetStopMessage && !timedOut && !aborted && !thrown && stopReason !== "error" && stopReason !== "aborted" && !cutFails && !!assistant;
 	return {
 		ok,
 		exitCode: ok ? 0 : 1,
@@ -602,7 +623,7 @@ export function collect(
 		// A timeout is the opposite: the job did fail, so it must not report the abort that the
 		// deadline used to stop it. The slot is spent and the failure is counted.
 		stopReason: budgetStopMessage ? "aborted" : timedOut ? "error" : stopReason,
-		warning: telemetry?.warning,
+		warning: [telemetry?.warning, cut && !cutFails ? LENGTH_STOP_MESSAGE : undefined].filter(Boolean).join("; ") || undefined,
 		model: assistant ? `${assistant.provider}/${assistant.model}` : undefined,
 		// A run that silently retried five times or compacted twice must not look like a clean one.
 		retries: telemetry?.retries,
@@ -863,6 +884,8 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 				if (e.type === "auto_retry_start") {
 					telemetry.retries++;
 					if (debug) deps.log?.(`debug ${label}: provider retry`);
+				} else if (e.type === "message_end") {
+					telemetry.cut = cutAfter(telemetry.cut, e);
 				} else if (e.type === "compaction_end" && !e.aborted) {
 					telemetry.compactions++;
 					if (debug) deps.log?.(`debug ${label}: context compacted`);
