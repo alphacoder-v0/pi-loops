@@ -131,6 +131,12 @@ session: pi re-resolves it every time the session inside the process is replaced
 the browser page re-applies the model the session it is going back to was last using, which is
 what a fresh `pi --resume` would have done.
 
+## When an error in a file is shown
+
+A window reads `config.toml`, `hooks.toml` and `mcp.toml` when it starts and shows each error as a
+warning. pi-loops in the background reads `config.toml` again every minute and `mcp.toml` again when
+it changes: an error that an edit adds is written to its log and shown in the open windows.
+
 ## `[page]`
 
 The browser page's address. pi-loops in the background serves it, so it is set here rather than on

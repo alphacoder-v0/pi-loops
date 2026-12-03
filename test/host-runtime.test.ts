@@ -1363,3 +1363,62 @@ test("[host-log-redact] every line the background's runtime logs is redacted at 
 		await host.stop();
 	}
 });
+
+test("[hook-diagnostic-notice] a broken rule in the user's hooks.toml is said once to every window and once in the log, however many runs load it", async () => {
+	const dir = tmp("pi-loops-hostrt-");
+	const proj = path.join(dir, "proj");
+	fs.mkdirSync(proj);
+	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "run_strat"\ncommand = "true"\n`);
+	const logs: string[] = [];
+	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "default/model" }), runner: fakeRunner(), mcpTools: () => [], log: (line) => void logs.push(line) });
+	try {
+		await addJob(host.stores, dueJob("cron-one", "one", proj));
+		await addJob(host.stores, dueJob("cron-two", "two", proj));
+		await tickHost(host);
+		await host.drain(10_000);
+		assert.equal(host.stores.jobs.allRuns().length, 2, "both loops ran and loaded the hooks");
+		const said = 'hooks: hooks user: hook #1 has unknown event "run_strat"';
+		assert.deepEqual(host.notices().filter((n) => n.text.startsWith("hooks:")).map((n) => [n.text, n.cwd]), [[said, undefined]]);
+		assert.equal(logs.filter((line) => line === said).length, 1);
+	} finally {
+		await host.stop();
+	}
+});
+
+test("[config-reread-notice] the background's minute re-read tells the windows a new config.toml or mcp.toml error, not only its log (host.ts has no harness: its source is what is pinned)", () => {
+	const source = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
+	assert.ok(source.includes("config = loadConfig(dir);\n\tlogConfigErrors((text) => host.notice(text));"), "the re-read passes the notice");
+	assert.ok(/function logConfigErrors\(say\?: \(text: string\) => void\): void \{[^}]*\}[^}]*say\?\.\(`config: \$\{e\}`\);/.test(source), "logConfigErrors says each new error through it");
+	assert.ok(source.includes("const saidMcpDiagnostics = new Set(mcpLoaded.diagnostics);"), "what the first read found is not said again");
+	assert.ok(/logConfigErrors\(\);\n/.test(source), "the first read logs only: a window shows what was there at its own start");
+	assert.ok(/if \(saidMcpDiagnostics\.has\(d\)\) continue;\n\t\tsaidMcpDiagnostics\.add\(d\);\n\t\thost\.notice\(`mcp: \$\{d\}`\);/.test(source), "an mcp.toml re-read notices only what is new");
+});
+
+test("[hook-diagnostic-scope] a broken project hooks.toml is said to each project that has one; a broken user hooks.toml is said once, to every window", async () => {
+	const dir = tmp("pi-loops-hostrt-");
+	const a = path.join(dir, "a");
+	const b = path.join(dir, "b");
+	for (const p of [a, b]) {
+		fs.mkdirSync(path.join(p, ".pi"), { recursive: true });
+		fs.writeFileSync(path.join(p, ".pi", "hooks.toml"), `[[hook]]\nevent = "run_strat"\ncommand = "true"\n`);
+	}
+	fs.writeFileSync(path.join(dir, "hooks.toml"), `allow_project_hooks = true\n[[hook]]\nevent = "turn_strat"\ncommand = "true"\n`);
+	const logs: string[] = [];
+	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "default/model" }), runner: fakeRunner(), mcpTools: () => [], log: (line) => void logs.push(line), isProjectTrusted: () => true });
+	try {
+		await addJob(host.stores, dueJob("cron-a", "a", a));
+		await addJob(host.stores, dueJob("cron-b", "b", b));
+		await tickHost(host);
+		await host.drain(10_000);
+		assert.equal(host.stores.jobs.allRuns().length, 2);
+		const project = 'hooks: hooks project: hook #1 has unknown event "run_strat"';
+		const user = 'hooks: hooks user: hook #1 has unknown event "turn_strat"';
+		const hookNotices = host.notices().filter((n) => n.text.startsWith("hooks:")).map((n) => [n.text, n.cwd]);
+		assert.deepEqual(hookNotices.filter(([text]) => text === project).map(([, cwd]) => cwd).sort(), [a, b].sort(), "each project hears about its own file");
+		assert.deepEqual(hookNotices.filter(([text]) => text === user), [[user, undefined]], "the user's file is every project's: one notice, no project");
+		assert.equal(logs.filter((line) => line === project).length, 2, "logged once per project");
+		assert.equal(logs.filter((line) => line === user).length, 1);
+	} finally {
+		await host.stop();
+	}
+});

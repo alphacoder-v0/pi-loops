@@ -188,6 +188,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	 * rules and the payload are about.
 	 */
 	const runHooks = new Map<string, HookRunner>();
+	const saidHookDiagnostics = new Set<string>();
 
 	function hookRunnerFor(job: LoopJob, runId: string, opts: { projectHooks: boolean } = { projectHooks: true }): HookRunner | undefined {
 		// A model can pick a job's cwd (`cron_create` takes one) and nobody is here to answer a trust
@@ -208,7 +209,17 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			log: (msg) => log(msg),
 		});
 		runner.load();
-		for (const d of runner.diagnostics) log(`hooks: ${d}`);
+		// Each run loads the hooks again: a broken rule is said once, in the log and to the windows it
+		// concerns. The user's hooks.toml is every project's (src/hooks.ts names its lines `hooks user:`);
+		// a project's own file is that project's, and two projects can have the same line.
+		for (const d of runner.diagnostics) {
+			const everyProject = d.startsWith("hooks user:");
+			const key = everyProject ? d : `${job.cwd}\n${d}`;
+			if (saidHookDiagnostics.has(key)) continue;
+			saidHookDiagnostics.add(key);
+			log(`hooks: ${d}`);
+			notice(`hooks: ${d}`, everyProject ? undefined : job.cwd);
+		}
 		if (!runner.hooks.length) return undefined;
 		runHooks.set(runId, runner);
 		return runner;

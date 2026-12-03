@@ -66,7 +66,10 @@ Authorization = "Bearer your-token"
   "async"` in `config.toml` queues them off the turn instead (then shutdown waits up to 3 seconds).
   A timeout or Ctrl-C kills the whole process tree. Failures warn (or are ignored per rule) and never
   fail a turn.
-- A malformed rule is skipped with a diagnostic; the rest of the file still loads. Project hooks
+- A malformed rule is skipped with a diagnostic; the rest of the file still loads. A window shows
+  the diagnostic when it starts; pi-loops in the background says it once in its log and once to the
+  windows it concerns, the first time a run loads the rule: every window for your own `hooks.toml`,
+  the project's windows for a project's. Project hooks
   (`<project>/.pi/hooks.toml`) load only when they are allowed (any of the three switches) and pi
   trusts the project, by the same rule as a project's `.pi/mcp.toml`. A cloned repository's file
   runs commands as you, so the switch alone is not enough. For a project whose only pi file is
