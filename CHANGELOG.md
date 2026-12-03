@@ -13,6 +13,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- The page's Needs you and News read the newest first, as a feed does. A new reply brings its
+  thread up. The **New since you last looked** line stands above the new cards at the top of each
+  group, and a closed News folds the older cards you have seen under **Show N older** at its end.
+  The terminal and `pi-loops inbox list` keep the oldest first.
 - A page card no longer ends with who acts on a yes and what a run costs ("issue-triage looks into
   it in the background. About $0.04 a run."). A card names its loop only when the list holds more
   than one loop's findings. `GET /inbox` no longer sends `loop.runCost`.
@@ -36,8 +40,8 @@ All notable changes to pi-loops are documented here. The format follows
 ### Fixed
 
 - The page's News no longer folds the newest findings. A closed News hides only older cards you
-  have seen, under **Show N earlier** at its top. Past fifty open findings, the page leaves out the
-  oldest, not the newest, and **+ N earlier** counts them.
+  have seen. Past fifty open findings, the page leaves out the oldest, not the newest, and
+  **+ N older** counts them.
 
 ## [0.24.10] - 2026-12-02
 

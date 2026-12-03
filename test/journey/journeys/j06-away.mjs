@@ -70,10 +70,11 @@ export async function run(ctx) {
 	}, 120000);
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
-	// The page marks new cards in each group; only its first line carries Mark seen.
+	// The page marks new cards in each group, the newest first (b1 and b2 were filed at the same time: the later
+	// in the file first); only its first line carries Mark seen.
 	const shown = await ctx.waitFor("the new lines", () => {
 		const now = lines();
-		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb1)}` && l.buttons.length === 0), last: now, value: now };
+		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
 	}, 45000);
 	if (shown.some((l) => /\d/.test(l.text))) throw new Error(`a line shows a count: ${JSON.stringify(shown)}`);
 	const failingRow = page(`!!document.querySelector("#needsSlot .bad")`);
@@ -121,8 +122,8 @@ export async function run(ctx) {
 		return { ok: now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
 	}, 45000);
 	if (fresh[0].buttons.join("|") !== "Mark seen") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
-	const afterLine = page(`(() => { const l = document.querySelector(".seenline"); return l?.previousElementSibling?.dataset.inb; })()`);
-	if (afterLine !== `inb-${hex(0xb2)}`) throw new Error(`the older card is not before the line: ${afterLine}`);
+	const afterNew = page(`(() => { const l = document.querySelector(".seenline"); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
+	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
 
 	// The new line stays in view on a phone, with the first new card after it.
