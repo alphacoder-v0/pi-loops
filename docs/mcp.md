@@ -53,7 +53,8 @@ method name plus bounded, redacted metadata (`notifications/resources/updated ur
 `_meta.pi_summary` capped at 200 chars) — never raw params.
 
 Delivery per server: `inject_summary` (promotion only), `inject_and_run` (a user message and one turn, queued as a request and run once the agent is idle),
-or the default: evaluation against the dynamic rules by a sub-agent. An `inject_and_run` turn is a
+or the default: evaluation against the dynamic rules by a sub-agent. A server that sets both
+`inject_summary` and `inject_and_run` gets `inject_and_run`, and a diagnostic says so. An `inject_and_run` turn is a
 scheduled turn, as a plain job's is: a command the dangerous-command policy names is not run.
 pi-loops asks you, in the conversation and in the inbox, and the turn goes on without it
 ([loops.md](loops.md), [configuration.md](configuration.md)).
