@@ -2996,8 +2996,8 @@ async function refreshList() {
  * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
  * Every button sends the finding's whole id and nothing that becomes a prompt: Yes and Look into it
  * are a person's yes, which runs in the background in the run that reported the finding; No and
- * Dismiss open a form whose answer goes to the loop's next run; Take back my yes takes back a yes
- * that waits. All text goes in with textContent.
+ * Dismiss open a form whose answer goes to the loop's next run; Cancel takes back a yes that
+ * waits. All text goes in with textContent.
  */
 let inboxAnswer;
 /**
@@ -3163,9 +3163,7 @@ function inboxCardEl(c, done, reopened) {
     if (dl.children.length) card.append(dl);
   } else if (c.body) card.append(bodyEl(c));
   const answerable = (!done || reopened) && c.status === "new";
-  const whoSays = answerable && !!(c.loop && c.loop.name) && !q;
-  if (manyOrigins() && !whoSays) card.append(textEl("div", "im", originLabel(c)));
-  // The yes button's label and the line under it are chosen together, so they say the same thing.
+  if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
@@ -3180,8 +3178,6 @@ function inboxCardEl(c, done, reopened) {
     acts.append(inboxButton(yes, "claim", decision), no);
     if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
     card.append(acts);
-    // Only a loop that is still there: a yes on a removed loop's card runs nothing.
-    if (whoSays) card.append(textEl("p", "whoacts", whoActs(c, decision)));
     // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
     // question about a call keeps the finding's chips.
     const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
@@ -3229,7 +3225,7 @@ function inboxCardEl(c, done, reopened) {
     // an action here answered; one that started is stopped with Stop.
     const acts = document.createElement("div");
     acts.className = "acts";
-    acts.append(inboxButton("Take back my yes", "withdraw"));
+    acts.append(inboxButton("Cancel", "withdraw"));
     card.append(acts);
     parts.buttons = [...acts.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
@@ -3239,19 +3235,6 @@ function inboxCardEl(c, done, reopened) {
   cardParts.set(c.id, parts);
   return card;
 }
-
-/**
- * Who acts on a yes, under a loop's card: its loop, in the background; on news, what a run of it
- * typically costs when the server knows (GET /inbox's `loop.runCost`).
- */
-function whoActs(c, decision) {
-  const name = originLabel(c);
-  if (decision) return name + " does it in the background.";
-  const cost = c.loop.runCost;
-  return name + " looks into it in the background." + (typeof cost === "number" && cost > 0 ? " About " + usd(cost) + " a run." : "");
-}
-/** A cost as a card says it: "$0.04", and "<$0.01" under a cent. */
-const usd = (n) => (n < 0.01 ? "<$0.01" : "$" + n.toFixed(2));
 
 /** A news card's text: past CLAMP_CHARS it shows three lines until clicked, or Enter or Space on it. */
 function bodyEl(c) {

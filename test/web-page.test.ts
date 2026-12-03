@@ -3715,7 +3715,7 @@ async function inboxPage(answers: Record<string, unknown> = {}) {
 	return { dom, cards, texts, button, click, answers: all };
 }
 
-test("the inbox shows decisions before news, each row only with a value, and a card names where it came from once: under its buttons when its loop acts on a yes, else in its origin line when there is more than one loop", { timeout: 20_000 }, async () => {
+test("the inbox shows decisions before news, each row only with a value, and a card names where it came from only when there is more than one loop, and no card says who acts on a yes", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, button } = await inboxPage();
 	const [decision, news] = cards();
 	assert.deepEqual([decision.dataset.inb, news.dataset.inb], [DECISION_CARD.id, NEWS_CARD.id], "decisions first; each card carries its finding's id");
@@ -3723,8 +3723,8 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	assert.match(shown, /Needs you|Close #412 as fixed\?/);
 	for (const label of ["Waiting on", "the release branch"]) assert.ok(shown.includes(label), `${label} in ${shown}`);
 	for (const label of ["If you don't", "not said", "from this conversation", "runs in"]) assert.ok(!shown.includes(label), `no ${label}: a row only with a value, and no conversation a yes runs in: ${shown}`);
-	assert.equal(decision.children.find((k: any) => k.className === "im"), undefined, "the decision names its loop under its buttons, once");
-	assert.equal(decision.children.find((k: any) => k.className === "whoacts")?._text, "issue-triage does it in the background.");
+	assert.equal(decision.children.find((k: any) => k.className === "im")?._text, "issue-triage", "two loops: the decision names its loop");
+	assert.ok(!texts(decision).join("|").includes("in the background"), "no line says who acts on a yes");
 	assert.equal(news.children.find((k: any) => k.className === "im")?._text, "ci-watch", "news with no loop keeps its origin line");
 	for (const label of ["Yes, do it", "No\u2026", "Open the run"]) assert.ok(button(decision, label), label);
 	for (const label of ["Look into it", "Dismiss\u2026"]) assert.ok(button(news, label), label);
@@ -3733,7 +3733,6 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	dom.dispose();
 	const one = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, { ...DECISION_CARD, id: "inb-" + "c".repeat(32), ifNot: "it stays open" }] } });
 	const said = one.cards().map((c: any) => one.texts(c).join("|"));
-	// Who acts on a yes is said under the buttons whatever the list holds; the origin line is what one loop leaves out.
 	const origins = one.cards().flatMap((c: any) => c.children.filter((k: any) => k && k.className === "im").map((k: any) => k._text));
 	assert.deepEqual(origins, [], `one loop: no card names where it came from: ${said.join(" / ")}`);
 	assert.ok(said[1].includes("If you don't") && said[1].includes("it stays open"), said[1]);
@@ -4000,32 +3999,6 @@ test("[no countdown] Yes, do it, Look into it and Yes, run it once post at the p
 	busy.dom.dispose();
 });
 
-test("[who] under its buttons a loop's decision says the loop does it in the background, and news that the loop looks into it, with what a run of it costs; a question, a card with no loop or a removed one, and a handled card say neither", { timeout: 20_000 }, async () => {
-	const loop = (runCost?: number) => ({ id: "cron-2", name: "ci-watch", label: "ci-watch", ...(runCost === undefined ? {} : { runCost }) });
-	const COSTLY = { ...NEWS_CARD, id: "inb-" + "1".repeat(32), loop: loop(0.0412) };
-	const CHEAP = { ...NEWS_CARD, id: "inb-" + "2".repeat(32), loop: loop(0.004) };
-	const UNKNOWN = { ...NEWS_CARD, id: "inb-" + "3".repeat(32), loop: loop() };
-	const REMOVED = { ...DECISION_CARD, id: "inb-" + "6".repeat(32), loop: { id: "cron-9", label: "cron-9" } };
-	const QUESTION = { ...DECISION_CARD, id: "inb-" + "4".repeat(32), headline: "nightly asks to run a command", question: { tool: "bash", command: "git push", reason: "a push" } };
-	const HANDLED = { ...DECISION_CARD, id: "inb-" + "5".repeat(32), status: "claimed", line: "Running" };
-	const { dom, cards } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, QUESTION, COSTLY, CHEAP, UNKNOWN, REMOVED, NEWS_CARD], handled: [HANDLED] } });
-	const who = (id: string) => {
-		const kids = cards().filter((c: any) => c.dataset.inb === id).at(-1).children.filter((k: any) => k && typeof k === "object");
-		const at = kids.findIndex((k: any) => k.className === "whoacts");
-		return at < 0 ? undefined : [kids[at - 1].className, kids[at].tag, kids[at]._text];
-	};
-	assert.deepEqual(who(DECISION_CARD.id), ["acts", "p", "issue-triage does it in the background."], "right under the buttons");
-	assert.deepEqual(who(COSTLY.id), ["acts", "p", "ci-watch looks into it in the background. About $0.04 a run."]);
-	assert.deepEqual(who(CHEAP.id), ["acts", "p", "ci-watch looks into it in the background. About <$0.01 a run."], "under a cent");
-	assert.deepEqual(who(UNKNOWN.id), ["acts", "p", "ci-watch looks into it in the background."], "no cost the server knows, none said");
-	for (const [id, what] of [[QUESTION.id, "a question"], [NEWS_CARD.id, "a card with no loop"], [REMOVED.id, "a removed loop's card: a yes on it runs nothing"], [HANDLED.id, "a handled card"]]) assert.equal(who(id), undefined, what);
-	const origin = (id: string) => cards().find((c: any) => c.dataset.inb === id)?.children.find((k: any) => k.className === "im")?._text;
-	assert.equal(origin(QUESTION.id), "issue-triage", "a question keeps its origin");
-	assert.equal(origin(REMOVED.id), "cron-9", "a removed loop keeps its origin");
-	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-sm\)\}/, "a dim sentence");
-	dom.dispose();
-});
-
 test("the Loops pane lists loops: no inbox count and no summary line, and its rail button says Inbox for the list", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const dom = stubDom({ ...STATE, automation: { ...STATE.automation, inboxNew: 9, inboxDecisions: 4 } }, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, more: 3 } });
@@ -4160,7 +4133,7 @@ test("a disabled card button looks disabled, and a disabled button does not chan
 	assert.match(src, /\.icard button\.primary:disabled:hover\{background:var\(--brand\);color:var\(--brand-ink\);filter:none\}/, "and the amber one keeps its amber");
 });
 
-test("Take back my yes on a yes that waits posts the finding's id; the same card is open again with its buttons; one too late says why", { timeout: 20_000 }, async () => {
+test("Cancel on a yes that waits posts the finding's id; the same card is open again with its buttons; one too late says why", { timeout: 20_000 }, async () => {
 	const waiting = { ...DECISION_CARD, status: "claimed", line: "Waiting to run", cancel: true };
 	const { dom, cards, texts, button, click, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [waiting] }, "/inbox/cancel": { ok: true, id: DECISION_CARD.id, line: "Cancelled. The question is open again" } });
 	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
@@ -4168,7 +4141,7 @@ test("Take back my yes on a yes that waits posts the finding's id; the same card
 	for (const label of ["Yes, do it", "No\u2026"]) assert.equal(button(card(), label), undefined, `a handled card has no ${label}`);
 	// The server now lists the same finding as new again.
 	answers["/inbox?"] = { ...INBOX, cards: [{ ...DECISION_CARD, status: "new" }, NEWS_CARD], handled: [] };
-	await click(card(), "Take back my yes");
+	await click(card(), "Cancel");
 	await settled();
 	assert.deepEqual(dom.calls.find((c) => c.url === "/inbox/cancel")?.body, { id: DECISION_CARD.id });
 	assert.ok(texts(card()).includes("Cancelled. The question is open again"), texts(card()).filter(Boolean).join(" | "));
@@ -4178,7 +4151,7 @@ test("Take back my yes on a yes that waits posts the finding's id; the same card
 	dom.dispose();
 	const late = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [waiting] }, "/inbox/cancel": { __status: 409, __body: { error: "it has already started: stop it instead" } } });
 	const lateCard = () => late.cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
-	await late.click(lateCard(), "Take back my yes");
+	await late.click(lateCard(), "Cancel");
 	await settled();
 	assert.ok(late.texts(lateCard()).includes("It has already started: stop it instead."), late.texts(lateCard()).filter(Boolean).join(" | "));
 	late.dom.dispose();
@@ -4400,7 +4373,7 @@ test("[new line] the line's style: an amber label and hairline, a row that wraps
 });
 
 test("sentences on a card and a loop row are 13 px, and marks stay 11 px", () => {
-	assert.match(PAGE, /\.icard \.whoacts\{margin:0;color:var\(--dim\);font-size:var\(--fs-sm\)\}/);
+	assert.doesNotMatch(PAGE, /whoacts/);
 	assert.match(PAGE, /\.loopx \.signal\{display:block;overflow-wrap:anywhere;font-size:var\(--fs-sm\)\}/);
 	assert.doesNotMatch(PAGE, /\.loopx \.signal\.note\{[^}]*font-size/);
 	assert.match(PAGE, /\.icard \.vf,\.icard \.when\{[^}]*font-size:var\(--fs-xs\)/); assert.match(PAGE, /\.card \.m\{[^}]*var\(--fs-xs\)/); assert.match(PAGE, /\.sbar\{[^}]*font-size:var\(--fs-xs\)/);

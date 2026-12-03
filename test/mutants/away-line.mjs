@@ -92,11 +92,6 @@ export default [
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
-		id: "17", title: "who-acts sentences use 13 px", file: "src/web/page.css",
-		find: ".icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-sm)}", replace: ".icard .whoacts{margin:0;color:var(--dim);font-size:var(--fs-xs)}",
-		commands: [named("^sentences on a card")],
-	},
-	{
 		id: "18", title: "loop signal sentences use 13 px", file: "src/web/page.css",
 		find: ".loopx .signal{display:block;overflow-wrap:anywhere;font-size:var(--fs-sm)}", replace: ".loopx .signal{display:block;overflow-wrap:anywhere}",
 		commands: [named("^sentences on a card")],

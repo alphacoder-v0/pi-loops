@@ -8,11 +8,16 @@ All notable changes to pi-loops are documented here. The format follows
 ### Upgrade notes
 
 - **A yes, a no or a dismiss on the page is sent when you press it.** The five-second wait and
-  **Undo** of 0.24.10 are gone. **Take back my yes** still takes back a yes that waits to run. A
+  **Undo** of 0.24.10 are gone. **Cancel** still takes back a yes that waits to run. A
   dismissal is final.
 
 ### Changed
 
+- A page card no longer ends with who acts on a yes and what a run costs ("issue-triage looks into
+  it in the background. About $0.04 a run."). A card names its loop only when the list holds more
+  than one loop's findings. `GET /inbox` no longer sends `loop.runCost`.
+- A yes that waits to run is taken back on the page with **Cancel**, as `/inbox cancel` does.
+  It was **Take back my yes**, also after **Look into it**.
 - The page's away card is gone. A thin **New since you last looked** line now stands above the new
   cards of Needs you and of News, with **Mark seen** at the end of the first one. It marks the new
   cards themselves and never counts them. Mark seen moves the same cursor as `/inbox`, so the

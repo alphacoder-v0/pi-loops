@@ -91,17 +91,19 @@ export async function run(ctx) {
 		return { ok: open === false, last: open };
 	}, 10000);
 
-	// A yes while the loop is off waits to run, and Take back my yes takes it back: the same card, open again.
+	// A yes while the loop is off waits to run, and Cancel takes it back: the same card, open again.
 	watchLines();
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
 	if (card(CLAIMED).acts.includes("undo")) throw new Error("the yes offered Undo after the press");
 	const said = await ctx.waitFor("the card says the yes runs in the background, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED), value: linesOf(CLAIMED) }), 15000);
 	if (said[0] !== YES_LINE || said.some((l) => /in a\s+moment/.test(l))) throw new Error(`the yes was not sent at the press: ${JSON.stringify(said)}`);
-	const queued = await ctx.waitFor("the queued yes says it waits, with Take back my yes", () => {
+	const queued = await ctx.waitFor("the queued yes says it waits, with Cancel", () => {
 		const now = card(CLAIMED);
 		return { ok: !!now && now.line.startsWith("Waiting to run") && now.acts.includes("withdraw"), last: now, value: now };
 	}, 15000);
 	if (queued.acts.includes("claim")) throw new Error(`a queued yes still offers Yes: ${JSON.stringify(queued)}`);
+	const withdraw = page(`document.querySelector('[data-inb="${CLAIMED}"] [data-act="withdraw"]').textContent`);
+	if (withdraw !== "Cancel") throw new Error(`a queued yes is taken back with Cancel, not ${JSON.stringify(withdraw)}`);
 	shot("queued.png");
 	press(`[data-inb="${CLAIMED}"] [data-act="withdraw"]`);
 	const reopened = await ctx.waitFor("the cancelled yes leaves the same card open again, with its Yes and No", () => {

@@ -385,13 +385,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
       **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
-      the first run, below). A card names where it came from once: a loop's card that can still be answered names its loop in the line under its buttons that says who acts on a yes (below); any other card has a line of where it came from (its loop or rule) when the list holds more than one loop's findings. **Open the run** is there only when the finding has a run this page can read
+      the first run, below). A card has a line of where it came from (its loop or rule) only when the list holds more than one loop's findings; no card says who acts on a yes. **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
       Every card carries its finding's whole id; no button names a position. Past fifty, the oldest
       cards are left out and **+ N earlier** says how many (`test/inbox-card.test.ts`: *newestCards
       keeps decisions first and leaves out the oldest of each group*). `test/web-page.test.ts`:
-      *the inbox shows decisions before news, each row only with a value, and a card names where it came from once:
-      under its buttons when its loop acts on a yes, else in its origin line when there is more than one loop*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
+      *the inbox shows decisions before news, each row only with a value, and a card names where it came
+      from only when there is more than one loop, and no card says who acts on a yes*. `test/page-server.test.ts`: *GET /inbox: one project's cards, decisions first,
       fifty at most, a torn line left out, and starts no pi*; `test/web-page.test.ts`: *the list reads
       the inbox as one block, what needs you, then news and what was handled, then the conversations,
       and the starters last*.
@@ -421,21 +421,9 @@ weaker, and worth converting whenever one of them breaks.
       background, in the run that reported it; a second yes from any surface is refused with the
       state it found*; *a yes on a finding with no lane is not run: its answer says why and a news
       finding says so, in the same rewrite, and no row is queued*.
-- [x] Under the buttons, a loop's card says who acts on a yes: "issue-triage does it in the
-      background." on a decision, and "issue-triage looks into it in the background. About $0.04 a
-      run." on news, where the cost is the median of what the loop's last ten runs that cost
-      something cost ("<$0.01" under a cent), and is left out when the run log has no such run. A
-      question, a card from no loop, a card from a removed loop (a yes on it runs nothing) and a
-      handled card do not say it. `test/web-page.test.ts`: *[who] under its buttons a loop's decision
-      says the loop does it in the background, and news that the loop looks into it, with what a run
-      of it costs; a question, a card with no loop or a removed one, and a handled card say neither*.
-      A card's who-acts line, a loop row's 30-day line and the loop's one-time notes under it are
-      sentences, 13 px. Times, tags and labels stay 11 px. `test/web-page.test.ts`: *sentences on a
-      card and a loop row are 13 px, and marks stay 11 px*.
-      `test/page-server.test.ts`: *GET /inbox gives a loop's card what a run of it typically costs:
-      the median of its last ten runs that cost something; none for a loop with no such run, a
-      removed loop or a rule*. `test/inbox-card.test.ts`: *a loop's typical run cost is the median of its last ten
-      runs that cost something, the checker's share in it*.
+- [x] A loop row's 30-day line and the loop's one-time notes under it are sentences, 13 px. Times,
+      tags and labels stay 11 px. `test/web-page.test.ts`: *sentences on a card and a loop row are
+      13 px, and marks stay 11 px*.
 - [x] The Loops pane lists loops and rules and nothing else; the list's cards say what is in the
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
@@ -574,11 +562,12 @@ weaker, and worth converting whenever one of them breaks.
       *under a closed Handled, a thread whose reply is still new stays in sight, and a settled thread
       folds*; *the Handled toggle keeps the focus when it is pressed and when the list is drawn
       again*.
-- [x] **Take back my yes** on a yes that waits to run takes it back, and the same card is open
+- [x] **Cancel** on a yes that waits to run takes it back, and the same card is open
       again with its Yes and No; one that started or ended is refused with why ("It has already
       started: stop it instead.", "It has already ended."). A running answer is stopped with Stop, as
-      any run is. **Cancel** is only the form's, which closes the form and sends nothing.
-      `test/web-page.test.ts`: *Take back my yes on a yes that waits posts the finding's id; the
+      any run is. The form's own **Cancel** closes the form and sends nothing; the two are never on one
+      card at once.
+      `test/web-page.test.ts`: *Cancel on a yes that waits posts the finding's id; the
       same card is open again with its buttons; one too late says why*. `test/page-server.test.ts`: *a cancel from the
       page opens the question again; one that started or ended is refused in design 6.2's words*.
 - [x] **No…** on a question says that the run is told and the command is refused for 14 days ("You
@@ -897,8 +886,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] An inbox card sends what is pressed when it is pressed: nothing on the page counts down and no
        card has Undo (owner decision, 2026-12-02). The press is the confirmation. While the post is
        out, the card's controls are off, across the list's redraw. Once the server answers, the card
-       says so and the focus is on that line. A yes that waits to run is taken back with **Take back
-       my yes**; a dismissal is final. A post that fails says "Not sent: … Try again." on the card for
+       says so and the focus is on that line. A yes that waits to run is taken back with **Cancel**; a dismissal is final. A post that fails says "Not sent: … Try again." on the card for
        a minute, with its buttons and its form as they were, and the focus goes back to what was
        pressed. `test/web-page.test.ts`: *[no countdown] Yes, do it, Look into it and Yes, run it once
        post at the press, stay off while the post is out, and no card counts down or offers Undo*;
@@ -1135,9 +1123,14 @@ weaker, and worth converting whenever one of them breaks.
 
 ### Held, with the reason
 
+- **The line under a card's buttons that said who acts on a yes and what a run costs**
+  ("issue-triage does it in the background.", "issue-triage looks into it in the background. About
+  $0.04 a run."), and the typical run cost `GET /inbox` sent for it (`loop.runCost`). Owner
+  decision, 2026-12-03: the same sentence on every card was a third of the list's words. The
+  day's spend is on the Loops pane's today line.
 - **The conversation's whole id as the last line of the ⋯ menu.** The project owner dropped it: the
   id is in the address bar and the title's tooltip, and a raw id in the menu was noise.
-- **The five-second wait before an inbox answer is sent, its Undo, and the lines "Your yes goes in a moment.", "Looking into it in a moment." and "Dismissed in a moment."** Owner decision, 2026-12-02: no countdown on the page (PRODUCT.md principle 6). The press is the confirmation; a yes that waits is taken back with **Take back my yes**, and a dismissal is final.
+- **The five-second wait before an inbox answer is sent, its Undo, and the lines "Your yes goes in a moment.", "Looking into it in a moment." and "Dismissed in a moment."** Owner decision, 2026-12-02: no countdown on the page (PRODUCT.md principle 6). The press is the confirmation; a yes that waits is taken back with **Cancel**, and a dismissal is final.
 - **A reason chip that sent on its press, No reason, In my own words…, Send, and the placeholder "The loop's next run reads it".** The form asks why the way an unsubscribe page does: the reasons and the comment box are shown at once, both optional, and one **Submit** sends them. The placeholder was not true for a rule's finding, a removed loop's or a conversation's question; the card's line after Submit says who hears the reason.
 - **The activity strip between the conversation and composer.** The list no longer shares the
   conversation's column (one home for loop status).
