@@ -11,7 +11,7 @@ import { notesWrite } from "../src/notes.ts";
 import type { SubagentRequest } from "../src/runner.ts";
 import { createInProcessRunner } from "../src/sdk-runner.ts";
 import { openStores } from "../src/stores.ts";
-import { DEFAULT_RUN_TIMEOUT_MS, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
+import { DEFAULT_RUN_TIMEOUT_MS, EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
 import type { LoopRunDeps, ProcessStop } from "../src/loop-run.ts";
 import { type EngineSinks } from "../src/engine.ts";
 import { RequestStore, type ClaimedRow, type UnclaimedRow } from "../src/requests.ts";
@@ -564,4 +564,23 @@ test("[gate-seen-on-success] a gated run that ends without a failure writes the 
 		if (how === "succeeded") assert.deepEqual(seen, { digest: commandDigest(0, "#12 fix login\n"), at: event.received_at });
 		else assert.equal(seen, undefined, `${how}: seen is left, so the same change wakes the loop again`);
 	}
+});
+
+test("[no-notes-warning] an ok run whose reply is empty or has no <loop-state> stays ok, keeps the notes and says why; a run that writes its notes says nothing", async () => {
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob({ name: "watch" })) as LoopJob;
+	const first = await oneRun(f, job, "run-00000000000000000000000000000001", "done <loop-state>seen PR #1</loop-state>");
+	assert.equal(first.record.warning, undefined, "notes written: no warning");
+	const empty = await oneRun(f, job, "run-00000000000000000000000000000002", "  \n");
+	assert.equal(empty.record.ok, true, "an empty reply does not fail the run");
+	assert.equal(empty.record.warning, EMPTY_REPLY_WARNING);
+	const untagged = await oneRun(f, job, "run-00000000000000000000000000000003", "I could not look this time.");
+	assert.equal(untagged.record.ok, true);
+	assert.equal(untagged.record.warning, NO_LOOP_STATE_WARNING);
+	const unclosed = await oneRun(f, job, "run-00000000000000000000000000000005", "done <loop-state>seen PR #2");
+	assert.equal(unclosed.record.warning, NO_LOOP_STATE_WARNING, "a block that is not closed is not a complete one");
+	assert.equal(f.stores.jobs.readState(job.id), "seen PR #1", "the notes are unchanged");
+	assert.deepEqual(f.stores.jobs.listRuns(job.id).map((r) => r.warning), [undefined, EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, NO_LOOP_STATE_WARNING], "the run log carries it");
+	const failed = await oneRun(f, job, "run-00000000000000000000000000000006", () => ({ ok: false, text: "" }));
+	assert.equal(failed.record.warning, undefined, "a failed run says its error, not this");
 });

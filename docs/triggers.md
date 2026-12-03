@@ -81,7 +81,9 @@ While at least one enabled rule exists, every `[triggers] poll_interval_secs` in
 (default 600; pi-loops re-reads it every minute) one check per project that has rules is run by pi-loops. The check receives the
 event JSON and every enabled rule and is told to inspect the filesystem, commands, clock or network
 as needed, execute the actions of matching rules, and reply `matched dyn-…` or exactly
-`no dynamic trigger rule matched`. Matched fire-once rules are disabled with `fired_at`.
+`no dynamic trigger rule matched`. Matched fire-once rules are disabled with `fired_at`. A check
+whose reply is empty is audited as `(the check's reply was empty)`, and its last check reads
+`empty reply`, not `no match`.
 
 A rule that waits for a path (its `gate`, above) is looked at first: after the poll is claimed,
 pi-loops `stat`s the path, which follows symlinks, and gives up after 2 seconds. At most two looks

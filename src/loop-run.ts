@@ -20,6 +20,9 @@ import { errorText } from "./error-text.ts";
 import type { RunClose } from "./clock.ts";
 
 export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
+/** The warning of an ok run whose reply had no closed `<loop-state>` block, and of one whose reply was empty. */
+export const NO_LOOP_STATE_WARNING = "the reply had no complete <loop-state> block; the notes are unchanged";
+export const EMPTY_REPLY_WARNING = "the reply was empty; the notes are unchanged";
 
 export interface LoopSinks {
 	started(job: LoopJob, row: ClaimedRow): void;
@@ -139,6 +142,8 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 				}
 			} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
 		}
+		// An ok reply that wrote no notes files nothing and looks like a quiet run, so it says why.
+		const noNotes = stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
 		let checker: RunRecord["checker"];
 		let reviewed: Array<{ text: string; verified?: boolean; reason?: string }> = parsed.findings.map((text) => ({ text }));
 		if (stillThere && result.ok && job.verify && parsed.findings.length && !abort?.aborted) {
@@ -175,7 +180,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 			findings: findings.length, droppedFindings: parsed.droppedFindings, stateUpdated,
 			...(repeats ? { repeats } : {}),
 			...(notesCut ? { notesCut } : {}),
-			model: result.model ?? model, usage: result.usage, warning: result.warning,
+			model: result.model ?? model, usage: result.usage, warning: [result.warning, noNotes].filter(Boolean).join("; ") || undefined,
 			retries: result.retries, compactions: result.compactions,
 			summary: previewRedacted(findings[0] ?? stripProtocolTags(result.text), 400) || undefined,
 			sessionId: result.sessionId, sessionFile: result.sessionFile, checker,
