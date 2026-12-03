@@ -15,10 +15,13 @@
 // With FAKE_MODEL_RULE_PATHS set, a rule check (a prompt with "Dynamic trigger rules:") is answered
 // as a model that looked would answer it: `matched <ids>` for the rules whose condition names a
 // ~/ or $HOME/ path that exists under $HOME, else the no-match sentence.
+// FAKE_MODEL_FINISH is the finish reason of a reply (default `stop`): `length` is a reply cut at the
+// output token limit.
 import * as fs from "node:fs";
 import * as http from "node:http";
 
 const reply = process.env.FAKE_MODEL_REPLY ?? "nothing to report";
+const finish = process.env.FAKE_MODEL_FINISH ?? "stop";
 const toolCommand = process.env.FAKE_MODEL_TOOL_COMMAND;
 const toolScript = process.env.FAKE_MODEL_TOOL_SCRIPT ? JSON.parse(process.env.FAKE_MODEL_TOOL_SCRIPT) : [];
 const portFile = process.argv[2];
@@ -86,7 +89,7 @@ const server = http.createServer((req, res) => {
 			sse(res, {}, "tool_calls");
 		} else {
 			sse(res, { role: "assistant", content: reply }, null);
-			sse(res, {}, "stop");
+			sse(res, {}, finish);
 		}
 		res.write("data: [DONE]\n\n");
 		res.end();
