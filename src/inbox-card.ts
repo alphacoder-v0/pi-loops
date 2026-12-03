@@ -48,10 +48,9 @@ export interface InboxCard {
 	origin: "loop" | "rule" | "undelivered";
 	/**
 	 * The loop that filed it, with its name when the loop still exists, and its label (src/job-lines.ts
-	 * loopLabel). `runCost`: what one of its runs typically costs, in USD (`typicalRunCosts`), when the
-	 * surface asked, the loop still exists and the run log has a costed run of it.
+	 * loopLabel).
 	 */
-	loop?: { id: string; name?: string; label: string; runCost?: number };
+	loop?: { id: string; name?: string; label: string };
 	/** A rule check's result: the first rule it matched, with its condition while the rule exists. */
 	rule?: { id: string; condition?: string };
 	source: string;
@@ -77,35 +76,6 @@ export interface CardContext {
 	ruleCondition?(ruleId: string): string | undefined;
 	/** The run transcript this surface would open for `entry` (`findingTranscript`, then what it may read); absent, the one the finding names itself. */
 	transcript?(entry: InboxEntry): string | undefined;
-	/** What a run of the loop typically costs (`typicalRunCosts`); absent, a card carries no cost. */
-	runCost?(jobId: string): number | undefined;
-}
-
-/** How many of a loop's latest costed runs `typicalRunCosts` takes the median of. */
-const TYPICAL_RUNS = 10;
-
-/**
- * What one run of each loop typically costs, in USD: the median of the cost of its last ten runs in
- * `runs` (oldest first, as the run log is) that cost something, the checker's share included as
- * the daily spend counts it. A run that cost nothing (it failed before the model answered) is left
- * out, so it does not pull the figure towards zero. A loop with no such run is not in the map.
- */
-export function typicalRunCosts(runs: readonly Pick<RunRecord, "jobId" | "usage" | "checker">[]): Map<string, number> {
-	const costs = new Map<string, number[]>();
-	for (let i = runs.length - 1; i >= 0; i--) {
-		const r = runs[i];
-		const cost = (r.usage?.cost ?? 0) + (r.checker?.cost ?? 0);
-		if (typeof r.jobId !== "string" || !Number.isFinite(cost) || cost <= 0) continue;
-		let own = costs.get(r.jobId);
-		if (!own) costs.set(r.jobId, (own = []));
-		if (own.length < TYPICAL_RUNS) own.push(cost);
-	}
-	const median = (xs: number[]) => {
-		const s = [...xs].sort((a, b) => a - b);
-		const mid = Math.floor(s.length / 2);
-		return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-	};
-	return new Map([...costs].map(([id, xs]) => [id, median(xs)]));
 }
 
 /**
@@ -200,8 +170,6 @@ export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | unde
 	const origin = entry.source.startsWith("trigger:") ? "rule" : deadLetterParts(entry) ? "undelivered" : "loop";
 	const loopId = origin === "loop" ? entry.job_id : undefined;
 	const loopName = loopId ? ctx.loopName(loopId) : undefined;
-	// A removed loop's card carries no cost: a yes on it runs nothing.
-	const runCost = loopId && loopName !== undefined ? ctx.runCost?.(loopId) : undefined;
 	// A rule check files its result with the first matched rule's id (src/check-run.ts); a push
 	// with no rule files its source label there, which names no rule.
 	const ruleId = origin === "rule" && entry.job_id?.startsWith("dyn-") ? entry.job_id : undefined;
@@ -214,7 +182,7 @@ export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | unde
 		verified: entry.verified === true,
 		...(entry.verified_reason ? { verifiedReason: redact(screenText(entry.verified_reason)) } : {}),
 		origin,
-		...(loopId ? { loop: { ...(loopName === undefined ? { id: loopId, label: loopLabel({ id: loopId }) } : { id: loopId, name: loopName, label: loopLabel({ id: loopId, name: loopName }) }), ...(runCost === undefined ? {} : { runCost }) } } : {}),
+		...(loopId ? { loop: { ...(loopName === undefined ? { id: loopId, label: loopLabel({ id: loopId }) } : { id: loopId, name: loopName, label: loopLabel({ id: loopId, name: loopName }) }) } } : {}),
 		...(ruleId ? { rule: condition ? { id: ruleId, condition: capChars(redact(screenText(condition)).replace(/\s+/g, " "), RULE_CONDITION_CHARS - 1) } : { id: ruleId } } : {}),
 		source: entry.source,
 		cwd: entry.cwd,
