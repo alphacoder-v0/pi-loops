@@ -552,13 +552,11 @@ The browser page shows this project's findings as cards above its conversations,
 "Running in the background, in the run that reported it." A question's card shows who asks, the
 command under it, **Why it asks**, **Waiting on** and **If you don't**. A yes to a question that a
 conversation's scheduled turn asked says "Approved. It runs in this conversation after the current
-turn." While that yes waits, the card has **Take back my yes**, which is `/inbox cancel`.
+turn." While that yes waits, the card has **Cancel**, which is `/inbox cancel`.
 **No…** (on news, **Dismiss…**) opens a form: pick one reason or none, add a comment or not, and
 **Submit**; the option and the comment go as one reason (`<option>: <comment>`, 500 characters at
 most) to the loop's next run as the terminal's reason does; with neither it is a silent dismiss. **Open the run**, on a finding that names its run,
-shows the run's transcript, read-only. A card names where it came from once. Under the buttons, a card from a loop that still exists says who acts on a
-yes ("issue-triage does it in the background."; on news, "issue-triage looks into it in the
-background. About $0.04 a run.", the median cost of the loop's last ten runs that cost something).
+shows the run's transcript, read-only. A card names its loop only when the list holds more than one loop's findings.
 The page sends a yes and a dismissal when you press them; nothing counts down.
 
 Claim and dismiss each succeed once, and only on a finding that is still new: two windows, a

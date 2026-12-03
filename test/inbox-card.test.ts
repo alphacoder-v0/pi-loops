@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, newestCards, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, typicalRunCosts, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, newestCards, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -59,20 +59,6 @@ test("a card carries the finding's marks, origin, loop and owner, redacted and c
 	const capped = inboxCard(entry({ kind: "checkpoint", text: `${"d".repeat(570)} · waits: you · if not: it waits` }), ctx)!;
 	assert.equal(capped.headline, `${"d".repeat(500)}…`, "a 600-character line written by hand is capped to 500 plus an ellipsis, and the clauses cut off are missing");
 	assert.equal(capped.waits, undefined);
-});
-
-test("a loop's typical run cost is the median of its last ten runs that cost something, the checker's share in it", () => {
-	const run = (jobId: string, cost?: number, checker?: number) => ({ jobId, ...(cost === undefined ? {} : { usage: { input: 1, output: 1, turns: 1, cost } }), ...(checker === undefined ? {} : { checker: { ok: true, kept: 0, dropped: [], unreviewed: 0, cost: checker } }) });
-	// Oldest first, as the run log is: the first two of cron-a's twelve costed runs are past the last ten.
-	const runs = [run("cron-a", 9), run("cron-a", 9), ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => run("cron-a", n / 100)), run("cron-a", 0), run("cron-a"), run("cron-b", 0.03), run("cron-b", 0.01, 0.04), run("cron-c", 0), run("cron-d")];
-	const costs = typicalRunCosts(runs);
-	assert.equal(costs.get("cron-a"), 0.055, "an even count: the mean of the middle two; a run that cost nothing is left out");
-	assert.equal(costs.get("cron-b"), 0.04, "the checker's cost is the run's too");
-	assert.deepEqual([costs.has("cron-c"), costs.has("cron-d")], [false, false], "no costed run, no cost");
-	assert.equal(typicalRunCosts([run("cron-e", 0.02), run("cron-e", 0.5), run("cron-e", 0.03)]).get("cron-e"), 0.03, "an odd count: the middle one");
-	assert.deepEqual(inboxCard(entry({}), { ...ctx, runCost: (id) => (id === "cron-0123" ? 0.04 : undefined) })?.loop, { id: "cron-0123", name: "issue-triage", label: "issue-triage", runCost: 0.04 }, "a card carries it on its loop");
-	assert.equal(inboxCard(entry({}), ctx)?.loop?.runCost, undefined, "only when the surface asks");
-	assert.deepEqual(inboxCard(entry({ job_id: "cron-gone" }), { ...ctx, runCost: () => 0.04 })?.loop, { id: "cron-gone", label: "cron-gone" }, "a removed loop's card has none: a yes on it runs nothing");
 });
 
 test("a line with no id or no text makes no card", () => {
