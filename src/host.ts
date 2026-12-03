@@ -104,11 +104,13 @@ let config = loadConfig(dir);
  * default, and the only record of why was in a file nobody re-read.
  */
 const saidConfigErrors = new Set<string>();
-function logConfigErrors(): void {
+/** `say` is given on a re-read: an error an edit made reaches the open windows too, which read config.toml only at their start. */
+function logConfigErrors(say?: (text: string) => void): void {
 	for (const e of config.errors) {
 		if (saidConfigErrors.has(e)) continue;
 		saidConfigErrors.add(e);
 		log(`config: ${e}`);
+		say?.(`config: ${e}`);
 	}
 }
 logConfigErrors();
@@ -135,6 +137,8 @@ let parentModel: Model<any> | undefined;
 /* ---------------------------------------------------------------- MCP */
 
 let mcpLoaded = loadMcpConfigFiles({ dir, projectTrusted: false });
+/** mcp.toml's diagnostics already said, so a re-read tells the windows only what an edit added. */
+const saidMcpDiagnostics = new Set(mcpLoaded.diagnostics);
 for (const d of mcpLoaded.diagnostics) log(`mcp: ${d}`);
 /** mcp.toml's size and modification time when it was last read, as every other stamp here; "" when there is none. */
 const mcpConfigStamp = (): string => {
@@ -273,7 +277,12 @@ function reloadMcpIfChanged(): void {
 	if (at === mcpReadAt) return;
 	mcpReadAt = at;
 	const next = loadMcpConfigFiles({ dir, projectTrusted: false });
-	for (const d of next.diagnostics) log(`mcp: ${d}`);
+	for (const d of next.diagnostics) {
+		log(`mcp: ${d}`);
+		if (saidMcpDiagnostics.has(d)) continue;
+		saidMcpDiagnostics.add(d);
+		host.notice(`mcp: ${d}`);
+	}
 	const same = (a: McpServerConfig, b: McpServerConfig) => JSON.stringify(a) === JSON.stringify(b);
 	let stopped = 0;
 	for (const source of [...mcpSources]) {
@@ -1053,7 +1062,7 @@ setInterval(() => {
 		log(`project push servers: ${errorText(err)}`);
 	}
 	config = loadConfig(dir);
-	logConfigErrors();
+	logConfigErrors((text) => host.notice(text));
 	try {
 		reloadMcpIfChanged();
 	} catch (err: any) {
