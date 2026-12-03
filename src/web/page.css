@@ -528,14 +528,13 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 #menuBody .mgrp button{border-color:transparent}
 #menuBody .mgrp button[hidden]{display:none}
 /* Below 1000 px of conversation, four actions stay and the rest go behind ⋯. The cost goes there too.
-   Steps shows its arrow alone. While a turn runs, Stop stands for the status chip; the chip still says
+   While a turn runs, Stop stands for the status chip; the chip still says
    “pi exited” and “still sending”. The header stays one row and wraps only when the title at its
    smallest does not fit. */
 @container (max-width:1000px){
   .grow>#actions>:not(#undo,#find,#compact,#resume){display:none}
   .grow>#cost{display:none}
   main:has(#stop:not([hidden])) #status{display:none}
-  #expand .lbl{display:none}
   header{padding-left:10px;padding-right:10px}
   header .grow{gap:6px}
   header .grow button{padding:5px 7px}

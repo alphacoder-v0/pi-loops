@@ -387,7 +387,7 @@ weaker, and worth converting whenever one of them breaks.
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
       the first run, below). Needs you and News read the newest first, as a feed does: a thread by its
       latest listed card, so a new reply brings its thread up, and a thread's replies stay under its
-      root, the oldest first. The terminal and `pi-loops inbox list` keep the oldest first, the newest
+      root, the oldest first. Handled also shows the newest cards first by the time they were filed. The terminal and `pi-loops inbox list` keep the oldest first, the newest
       next to the prompt. A card has a line of where it came from (its loop or rule) only when the list holds more than one loop's findings; no card says who acts on a yes. **Open the run** is there only when the finding has a run this page can read
       (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
       Every card carries its finding's whole id; no button names a position. Past fifty, the oldest
@@ -480,8 +480,10 @@ weaker, and worth converting whenever one of them breaks.
       time, or in the last day with no cursor. A thread is new when its root or a listed reply is.
       Failing loops stand above the decisions, outside the line. Only the first line carries
       **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
-      older** at its end; the new ones always show. The first line after a load is scrolled into view when it is out of view
-      (measured at 390 px by J6, step *the new line on a phone*). `test/web-page.test.ts`: *[new line]
+      older** at its end. The new cards always show. **Show N older** moves focus to the first
+      card it reveals and keeps focus there across redraws. After a load, the list scrolls to the
+      first new line if the line is out of view.
+      J6 checks this at 390 px in *the new line on a phone*. `test/web-page.test.ts`: *[new line]
       a card filed after the cursor*; *[new line] a listed reply filed since the cursor*; *[new
       line] under a closed News*; *[new line] the line's style*.
       `test/away-agree.test.ts`: *the terminal's helper and the page's GET /inbox give the same away
@@ -566,8 +568,9 @@ weaker, and worth converting whenever one of them breaks.
       folds*; *the Handled toggle keeps the focus when it is pressed and when the list is drawn
       again*.
 - [x] **Cancel** on a yes that waits to run takes it back, and the same card is open
-      again with its Yes and No; one that started or ended is refused with why ("It has already
-      started: stop it instead.", "It has already ended."). A running answer is stopped with Stop, as
+      again with its Yes and No. Opening **No…** hides the cancellation message while the form is
+      open. A new error from **Submit** still appears. The page gives a reason if the answer started
+      or ended ("It has already started: stop it instead.", "It has already ended."). A running answer is stopped with Stop, as
       any run is. The form's own **Cancel** closes the form and sends nothing; the two are never on one
       card at once.
       `test/web-page.test.ts`: *Cancel on a yes that waits posts the finding's id; the
@@ -688,8 +691,9 @@ weaker, and worth converting whenever one of them breaks.
       every width; below 1000 px of conversation the cost and **Conversation**'s Reload, Save and
       Share join it, and Find, Undo, Compact and Resume stay in the header. ⋯ opens a dropdown under
       it. Esc or a click outside closes it and returns focus to ⋯. On a phone (760 px and less), ⋯
-      opens a sheet from the bottom with the pickers, the cost and every action. The title's tooltip has the whole title and the id. The
-      header has the page's paper, so the feed scrolls out under its edge.
+      opens a sheet from the bottom with the pickers, the cost and every action. **Steps** keeps
+      its label on a desk and shows only its arrow on a phone. The title's tooltip has the whole
+      title and the id. The header has the page's paper, so the feed scrolls out under its edge.
       `test/web-page.test.ts`: *[header] one row: the title gives way first, the header wraps only
       when it cannot*; *[header] on a desk ⋯ holds only what the header leaves out, and gives it back
       in order*; *[header] on a phone ⋯ is a sheet with the pickers, the cost and every action*;
