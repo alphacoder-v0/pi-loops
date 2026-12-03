@@ -168,9 +168,8 @@ test("a session id that would leave the directory is refused", { timeout: 20_000
 
 /* ------------------------------------------------------------------ the Background view */
 
-const zero = { runs: 0, failed: 0, findings: 0, mine: 0 };
 const snap = () => ({ pid: 7, host: "machine", startedAt: "now", version: "5", runs: [], checks: [], jobs: { enabled: 1, total: 1 }, rules: { enabled: 2, total: 2 }, inboxNew: 0, mcp: [] });
-const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [] });
+const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [], sinceYouLooked: [] });
 const lease = (sessionId: string, holder: SessionLease["holder"], extra: Partial<SessionLease> = {}): SessionLease => ({ v: 1, sessionId, holder, epoch: 1, updatedAt: "now", cwd: "/work", sessionFile: "/work/session.jsonl", ...extra });
 
 test("sessionRows unions ids, counts sources and orders holder groups", () => {
@@ -181,7 +180,7 @@ test("sessionRows unions ids, counts sources and orders holder groups", () => {
 			lease("dead", { kind: "terminal", pid: 4, instance: "d", acquiredAt: "d", pushServers: [] }),
 		],
 		plainJobSessions: ["z-term", "z-term", "orphan"], ruleSessions: ["a-host", "orphan", "orphan"], mailbox: new Map([["mail", 2], ["orphan", 1]]),
-		alive: (h) => h.pid !== 4, since: () => zero, title: () => undefined, jobName: () => undefined,
+		alive: (h) => h.pid !== 4, title: () => undefined, jobName: () => undefined,
 	});
 	assert.deepEqual(rows.map((r) => [r.sessionId, r.holder.kind]), [["z-term", "terminal"], ["a-host", "host"], ["dead", "nobody"], ["mail", "nobody"], ["orphan", "nobody"]]);
 	assert.deepEqual(rows[0].holder, { kind: "terminal", pid: 2, mode: "rpc", since: "t", pushServers: ["mcp"] });
@@ -198,7 +197,7 @@ test("the Background view names a turn pi-loops holds by its job's name, else th
 			lease("named", { kind: "host", pid: 3, instance: "h", acquiredAt: "h", pushServers: [], busy: { runId, jobId: "a".repeat(32), since: "h" } }),
 			lease("unnamed", { kind: "host", pid: 3, instance: "h", acquiredAt: "h", pushServers: [], busy: { runId, jobId: "b".repeat(32), since: "h" } }),
 		],
-		plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined,
+		plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: () => true, title: () => undefined,
 		jobName: (id) => (id === "a".repeat(32) ? "nightly <triage>" : undefined),
 	});
 	const page = renderHostPage({ ...status(), sessions: rows });
@@ -208,14 +207,14 @@ test("the Background view names a turn pi-loops holds by its job's name, else th
 });
 
 test("a lease with a live holder is its holder's, and a lease whose holder is dead is nobody's", () => {
-	const rows = sessionRows({ leases: [lease("x", { kind: "host", pid: 2, instance: "h", acquiredAt: "at", pushServers: [] }), lease("y", { kind: "terminal", pid: 4, instance: "d", acquiredAt: "at", pushServers: [] })], plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: (h) => h.pid === 2, since: () => zero, title: () => undefined, jobName: () => undefined });
+	const rows = sessionRows({ leases: [lease("x", { kind: "host", pid: 2, instance: "h", acquiredAt: "at", pushServers: [] }), lease("y", { kind: "terminal", pid: 4, instance: "d", acquiredAt: "at", pushServers: [] })], plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: (h) => h.pid === 2, title: () => undefined, jobName: () => undefined });
 	assert.deepEqual(rows.map((r) => r.holder.kind), ["host", "nobody"]);
 });
 
 test("a terminal holder whose lease says page is the page's, listed after the terminals", () => {
 	const rows = sessionRows({
 		leases: [lease("p", { kind: "terminal", pid: 5, instance: "c", acquiredAt: "at", mode: "rpc", pushServers: [], page: true }), lease("t", { kind: "terminal", pid: 6, instance: "w", acquiredAt: "at", mode: "tui", pushServers: [] })],
-		plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined,
+		plainJobSessions: [], ruleSessions: [], mailbox: new Map(), alive: () => true, title: () => undefined, jobName: () => undefined,
 	});
 	assert.deepEqual(rows.map((r) => r.holder), [{ kind: "terminal", pid: 6, mode: "tui", since: "at", pushServers: [] }, { kind: "page", pid: 5, since: "at" }]);
 	assert.ok(renderHostPage({ ...status(), sessions: rows }).includes('<td data-label="where">this page</td>'));
@@ -226,7 +225,7 @@ test("the Background view tells conversations apart by their title or first mess
 	const holder = { kind: "terminal" as const, pid: 6, instance: "w", acquiredAt: "at", mode: "tui" as const, pushServers: [] };
 	const rows = sessionRows({
 		leases: [lease(`01a19f65-9e05${tail}`, holder, { sessionFile: "/work/a.jsonl" }), lease(`01a19f65-aaaa${tail}`, holder, { sessionFile: "/work/b.jsonl" })],
-		plainJobSessions: [`01a19f65-cccc${tail}`], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero,
+		plainJobSessions: [`01a19f65-cccc${tail}`], ruleSessions: [], mailbox: new Map(), alive: () => true,
 		title: (file) => (file === "/work/a.jsonl" ? "fix <b>the</b> bug" : undefined), jobName: () => undefined,
 	});
 	assert.deepEqual(rows.map((r) => [r.sessionId, r.title]), [[`01a19f65-9e05${tail}`, "fix <b>the</b> bug"], [`01a19f65-aaaa${tail}`, undefined], [`01a19f65-cccc${tail}`, undefined]]);
@@ -236,7 +235,7 @@ test("the Background view tells conversations apart by their title or first mess
 });
 
 test("the Background view names a project by its directory, the whole path under the pointer", () => {
-	const row = (sessionId: string, cwd?: string) => ({ sessionId, ...(cwd === undefined ? {} : { cwd }), holder: { kind: "nobody" as const }, plainJobs: 0, rules: 1, mailbox: 0, sinceYouLooked: zero });
+	const row = (sessionId: string, cwd?: string) => ({ sessionId, ...(cwd === undefined ? {} : { cwd }), holder: { kind: "nobody" as const }, plainJobs: 0, rules: 1, mailbox: 0 });
 	const page = renderHostPage({ ...status(), sessions: [row("a", "/tmp/pi-loops-x/work/api"), row("b", "/home/u/web/"), row("c")] });
 	assert.ok(page.includes('<td data-label="project" title="/tmp/pi-loops-x/work/api">api</td>'), page);
 	assert.ok(page.includes('<td data-label="project" title="/home/u/web/">web</td>'), "a trailing slash names the same directory");
@@ -245,7 +244,7 @@ test("the Background view names a project by its directory, the whole path under
 });
 
 test("the Background view's jobs column counts a conversation's scheduled jobs, and a loop is not one of them", () => {
-	const rows = sessionRows({ leases: [], plainJobSessions: ["with-jobs", "with-jobs"], ruleSessions: ["only-rules"], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined });
+	const rows = sessionRows({ leases: [], plainJobSessions: ["with-jobs", "with-jobs"], ruleSessions: ["only-rules"], mailbox: new Map(), alive: () => true, title: () => undefined, jobName: () => undefined });
 	const page = renderHostPage({ ...status(), sessions: rows });
 	assert.match(page, /<th>where<\/th><th>jobs<\/th><th>rules<\/th>/);
 	assert.doesNotMatch(page, /<th>loops<\/th>/, "a loop is a stateful job; this column never counted one");
@@ -289,7 +288,7 @@ test("the Background view's loop text is escaped", () => {
 
 test("every cell of the Background view's tables carries its column's header as data-label", () => {
 	const s = status();
-	s.sessions = sessionRows({ leases: [], plainJobSessions: ["c1"], ruleSessions: [], mailbox: new Map(), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined });
+	s.sessions = sessionRows({ leases: [], plainJobSessions: ["c1"], ruleSessions: [], mailbox: new Map(), alive: () => true, title: () => undefined, jobName: () => undefined });
 	s.loops = [{ id: "cron-y", label: "y", cwd: "/w", schedule: "every 5m", enabled: true, proposed: false }];
 	const page = renderHostPage(s);
 	const tables = [...page.matchAll(/<table>([\s\S]*?)<\/table>/g)].map((m) => m[1]);
@@ -300,6 +299,39 @@ test("every cell of the Background view's tables carries its column's header as 
 		assert.ok(rows.length > 0);
 		for (const cells of rows) assert.deepEqual(cells.map((attrs) => /data-label="([^"]*)"/.exec(attrs)?.[1]), heads);
 	}
+});
+
+test("the Background view says what ran in each project while nobody looked, per project, with its failures and its findings marked, not counted", () => {
+	const s = status();
+	s.sinceYouLooked = [
+		{ cwd: "/home/u/api", runs: 6, failed: 1, findings: 3 },
+		{ cwd: "/home/u/web", runs: 2, failed: 0, findings: 0 },
+		{ cwd: "/home/u/quiet", runs: 0, failed: 0, findings: 2 },
+	];
+	const page = renderHostPage(s);
+	assert.ok(page.indexOf("<h2>Since you last looked</h2>") >= 0, "the section shows with activity");
+	assert.ok(page.includes('<li title="/home/u/api">api: 6 runs (1 failed) · new findings</li>'), page);
+	assert.ok(page.includes('<li title="/home/u/web">web: 2 runs</li>'), "no failure clause, and no findings mark");
+	assert.ok(page.includes('<li title="/home/u/quiet">quiet: new findings</li>'), "a finding with no run: the mark alone");
+	assert.equal(page.includes("3 findings"), false, "the findings are marked, not counted");
+});
+
+test("the Background view has no Since you last looked section without activity, and its project is escaped", () => {
+	assert.equal(renderHostPage(status()).includes("Since you last looked"), false, "nothing since the look, no section");
+	const s = status();
+	s.sinceYouLooked = [{ cwd: "/home/u/api<script>", runs: 1, failed: 0, findings: 0 }];
+	const page = renderHostPage(s);
+	assert.ok(page.includes('<li title="/home/u/api&lt;script&gt;">api&lt;script&gt;: 1 run</li>'), page);
+	assert.equal(page.includes("<script"), false);
+});
+
+test("the Background view counts each project's activity since the latest look, from its sessions, jobs, rules, runs and findings", () => {
+	// hostStatus is private to the background process: its source is what is pinned, as above.
+	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
+	const body = host.slice(host.indexOf("function hostStatus("), host.indexOf("/** What src/host-control-channel.ts stopRunFrom needs"));
+	assert.match(body, /projectsSince\(\{/);
+	assert.match(body, /\.\.\.runs\.map\(\(r\) => \(typeof r\.cwd === "string" \? r\.cwd : ""\)\)/);
+	assert.match(body, /\.\.\.findings\.map\(\(f\) => \(typeof f\.cwd === "string" \? f\.cwd : ""\)\)/);
 });
 
 test("on a phone the Background view stacks each table row with its column names, and its two links are 44px tall", () => {
@@ -329,7 +361,7 @@ test("[handover] the Background view says a hand-over that waits or failed under
 
 test("HTML escapes status values, has no script, and names pi-loops in the background", () => {
 	const s = status();
-	s.sessions = [{ sessionId: "123456789", cwd: "<script>alert(1)</script>", holder: { kind: "nobody" }, plainJobs: 0, rules: 0, mailbox: 0, sinceYouLooked: zero }];
+	s.sessions = [{ sessionId: "123456789", cwd: "<script>alert(1)</script>", holder: { kind: "nobody" }, plainJobs: 0, rules: 0, mailbox: 0 }];
 	const page = renderHostPage(s);
 	assert.equal(page.includes("<script>alert(1)</script>"), false);
 	assert.ok(page.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
@@ -378,16 +410,16 @@ test("the Background view uses the page's words and the page's times: no pid, sp
 	const s = status();
 	s.snapshot = { ...snap(), pid: 4242, startedAt: "2026-11-09T11:27:55.479+00:00", nextDue: "2026-11-10T08:00:00.000+00:00", runs: [{ runId: "run-0123456789ab", label: "nightly", startedAt: "2026-11-09T11:30:00.000+00:00", promptPreview: "check the repo" }], recent: [{ ok: true, at: "2026-11-09T11:00:00.000+00:00", job: "nightly" }] } as any;
 	const terminal = { kind: "terminal" as const, pid: 6262, instance: "w", acquiredAt: "at", mode: "tui" as const, pushServers: [] };
-	s.sessions = sessionRows({ leases: [lease("01a1c010-83af", terminal)], plainJobSessions: ["01a1c010-83af"], ruleSessions: [], mailbox: new Map([["01a1c010-83af", 1]]), alive: () => true, since: () => zero, title: () => undefined, jobName: () => undefined });
+	s.sessions = sessionRows({ leases: [lease("01a1c010-83af", terminal)], plainJobSessions: ["01a1c010-83af"], ruleSessions: [], mailbox: new Map([["01a1c010-83af", 1]]), alive: () => true, title: () => undefined, jobName: () => undefined });
 	const page = renderHostPage(s);
 	const words = page.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ");
 	for (const plumbing of [/\bpid\b/, /4242|6262/, /spawned/, /held by/, /mailbox/, /plain job/, /\bsession\b/i, /run-0123/]) assert.doesNotMatch(words, plumbing, String(plumbing));
 	assert.match(page, /<th>conversation<\/th><th>project<\/th><th>where<\/th><th>jobs<\/th><th>rules<\/th><th>waiting<\/th>/);
 	assert.ok(page.includes('<td data-label="where">a terminal</td>'), page);
 	for (const iso of ["2026-11-09T11:27:55.479+00:00", "2026-11-10T08:00:00.000+00:00", "2026-11-09T11:30:00.000+00:00", "2026-11-09T11:00:00.000+00:00"]) assert.ok(page.includes(`<time datetime="${iso}">`), `${iso} is a time the page's clock writes`);
-	const one = renderHostPage({ ...status(), snapshot: { ...snap(), recent: [{ ok: true, at: "now", job: "cron-15c11c9f364f92b42c49f6d15ea2bff6" }, { ok: true, at: "now", job: "pr-watch" }] } as any, sessions: sessionRows({ leases: [], plainJobSessions: [], ruleSessions: [], mailbox: new Map([["01a1c010-83af", 1]]), alive: () => true, since: () => ({ runs: 1, failed: 0, findings: 2, mine: 0 }), title: () => undefined, jobName: () => undefined }) });
+	const one = renderHostPage({ ...status(), snapshot: { ...snap(), recent: [{ ok: true, at: "now", job: "cron-15c11c9f364f92b42c49f6d15ea2bff6" }, { ok: true, at: "now", job: "pr-watch" }] } as any, sessions: sessionRows({ leases: [], plainJobSessions: [], ruleSessions: [], mailbox: new Map([["01a1c010-83af", 1]]), alive: () => true, title: () => undefined, jobName: () => undefined }), sinceYouLooked: [{ cwd: "/work/api", runs: 1, failed: 0, findings: 2 }] });
 	assert.ok(one.includes("</time> cron-15c11c9f</li>") && one.includes("</time> pr-watch</li>"), "a loop by its label, as every page surface names it");
-	assert.ok(one.includes('<td data-label="since you looked">1 run, 2 findings</td>'), "one run, and no zero failures");
+	assert.ok(one.includes('<li title="/work/api">api: 1 run · new findings</li>'), "one run, and no zero failures");
 });
 
 test("the Background view's times are written by the page's own clock, from the page", { timeout: 20_000 }, async () => {
@@ -1420,7 +1452,7 @@ test("a new conversation in a project with no arguments of its own loads pi-loop
 
 test("the Background view draws a conversation's title as text: no escape sequence or bidi override", () => {
 	const s = status();
-	s.sessions = [{ sessionId: "123456789", title: "evil \u001b[31mred\u001b[0m \u202ereversed", cwd: "/work/\u202eapi", holder: { kind: "nobody" }, plainJobs: 0, rules: 0, mailbox: 0, sinceYouLooked: zero }];
+	s.sessions = [{ sessionId: "123456789", title: "evil \u001b[31mred\u001b[0m \u202ereversed", cwd: "/work/\u202eapi", holder: { kind: "nobody" }, plainJobs: 0, rules: 0, mailbox: 0 }];
 	const page = renderHostPage(s);
 	assert.ok(page.includes('<td data-label="conversation" title="123456789">evil red reversed</td><td data-label="project" title="/work/api">api</td>'), page.slice(page.indexOf("<tbody>"), page.indexOf("</tbody>")));
 	assert.equal(/[\u001b\u202e]/.test(page), false);

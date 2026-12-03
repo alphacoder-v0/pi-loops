@@ -4,7 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { sameProject } from "../src/paths.ts";
-import { ALL_PROJECTS, awayFor, awayLine, FIRST_WINDOW_MS, markProjectSeen, pruneSeen, readSeen, type AwaySummary, sinceWords } from "../src/seen.ts";
+import { ALL_PROJECTS, awayFor, awayLine, FIRST_WINDOW_MS, markProjectSeen, pruneSeen, projectsSince, readSeen, type AwaySummary, sinceWords } from "../src/seen.ts";
 
 const NOW = Date.parse("2026-03-10T12:00:00Z");
 const ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
@@ -209,4 +209,25 @@ test("since words across midnight, in local time, in two time zones", () => {
 		if (was === undefined) delete process.env.TZ;
 		else process.env.TZ = was;
 	}
+});
+
+test("projectsSince keeps each project with activity, per project, and nothing without", () => {
+	const { p, q, dir } = projects();
+	markProjectSeen(dir, p, ago(10), NOW);
+	markProjectSeen(dir, q, ago(10), NOW);
+	// A run in a subdirectory is the project's, as the project's counts count it.
+	const runs = [run({ cwd: p, ok: false }), run({ cwd: path.join(p, "sub") }), run({ cwd: q })];
+	const findings = [finding({ cwd: q })];
+	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs, findings, now: NOW, projects: [p, "/none", p] }), [{ cwd: p, runs: 2, failed: 1, findings: 0 }]);
+	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs, findings, now: NOW, projects: [q] }), [{ cwd: q, runs: 1, failed: 0, findings: 1 }]);
+	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs: [], findings: [], now: NOW, projects: [p] }), []);
+});
+
+test("projectsSince keeps a project with only a finding, and nothing outside the window", () => {
+	const { p, dir } = projects();
+	markProjectSeen(dir, p, ago(10), NOW);
+	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs: [], findings: [finding({ cwd: p })], now: NOW, projects: [p] }), [{ cwd: p, runs: 0, failed: 0, findings: 1 }]);
+	// The look came after: nothing is new.
+	markProjectSeen(dir, p, ago(0.1), NOW);
+	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs: [run({ cwd: p })], findings: [finding({ cwd: p })], now: NOW, projects: [p] }), []);
 });

@@ -5,6 +5,15 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The Background view's Conversations table no longer has a "since you looked" column: its counts
+  were a project's, repeated on every conversation row of that project. They are now a Since you
+  last looked section after the conversations: one line per project that ran a loop or filed a
+  finding since the latest look, its run count with its failures, and its new findings marked,
+  not counted, as the page's inbox marks them. `/background.json` gains `sinceYouLooked` (one row
+  per such project) and a `sessions` row no longer carries `sinceYouLooked`.
+
 ## [0.24.11] - 2026-12-03
 
 ### Upgrade notes

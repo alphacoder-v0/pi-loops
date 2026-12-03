@@ -24,7 +24,7 @@ import { ChildPool, piCommand } from "./page-children.ts";
 import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
 import { piPackage } from "./pi-resolver.mjs";
 import { RequestStore } from "./requests.ts";
-import { awayFor, pruneSeen, readSeen, sinceCounts } from "./seen.ts";
+import { pruneSeen, readSeen, projectsSince } from "./seen.ts";
 import { LeaseStore, holderAlive, openWindowPids, procStart } from "./lease.ts";
 import { waitingLanes } from "./ask.ts";
 import { sessionTitle, shortSessionId } from "./session-head.ts";
@@ -790,7 +790,8 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 function hostStatus(): HostStatus {
 	const allJobs = host.stores.jobs.load();
 	const jobs = allJobs.filter((j) => j.enabled && !j.stateful && j.sessionId);
-	const rules = rulesOrNone().filter((r) => r.enabled && r.createdBy?.sessionId);
+	const allRules = rulesOrNone();
+	const rules = allRules.filter((r) => r.enabled && r.createdBy?.sessionId);
 	// Only conversations someone holds or that have work: one lease per conversation ever opened
 	// would otherwise make the page a list of every closed chat, each reading "nobody".
 	const working = new Set([...jobs.map((j) => j.sessionId!), ...rules.map((r) => r.createdBy!.sessionId!), ...requests.sessions()]);
@@ -804,10 +805,23 @@ function hostStatus(): HostStatus {
 	const seen = readSeen(dir);
 	const runs = host.stores.jobs.allRuns();
 	const findings = host.stores.inbox.list();
-	const cwdOf = new Map(leaseList.flatMap((l) => (l.cwd ? [[l.sessionId, l.cwd] as const] : [])));
 	const now = Date.now();
-	// Each conversation's project, counted as the page's New since you last looked line and the session-start line count it.
-	const zero = { runs: 0, failed: 0, findings: 0, mine: 0 };
+	// Each project's activity since the latest look, counted per project: the Background view's
+	// Since you last looked line. A project is anything with a session, a job, a rule, a run or a
+	// finding here.
+	const since = projectsSince({
+		seen,
+		runs,
+		findings,
+		now,
+		projects: [
+			...leaseList.flatMap((l) => (l.cwd ? [l.cwd] : [])),
+			...allJobs.map((j) => j.cwd),
+			...allRules.map((r) => r.cwd),
+			...runs.map((r) => (typeof r.cwd === "string" ? r.cwd : "")),
+			...findings.map((f) => (typeof f.cwd === "string" ? f.cwd : "")),
+		].filter((cwd) => cwd),
+	});
 	// Every loop of every project, with its newest run as the Recent runs list says it.
 	const lastRun = new Map(runs.map((r) => [r.jobId, r] as const));
 	const loops = listedJobs(host.stores).filter((j) => j.stateful).map((j) => {
@@ -819,16 +833,13 @@ function hostStatus(): HostStatus {
 		snapshot: snapshot(),
 		managed,
 		loops,
+		sinceYouLooked: since,
 		sessions: sessionRows({
 			leases: leaseList,
 			plainJobSessions: jobs.map((j) => j.sessionId!),
 			ruleSessions: rules.map((r) => r.createdBy!.sessionId!),
 			mailbox: queued,
 			alive: (h) => holderAlive(h),
-			since: (id) => {
-				const cwd = cwdOf.get(id);
-				return cwd ? sinceCounts(awayFor({ seen, runs, findings, cwd, sessionId: id, now, inProject: sameProject })) : zero;
-			},
 			title: sessionTitle,
 			jobName: (id) => allJobs.find((j) => j.id === id)?.name,
 		}),

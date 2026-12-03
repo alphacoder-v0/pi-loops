@@ -66,7 +66,7 @@ import { removeOpenFile, sweepOpenFiles, writeOpenFile } from "./open-file.ts";
 import { DEVICE_COOKIE, DEVICE_STORAGE_KEY, DeviceStore, KEY_KINDS, type KeyKind, UrlKeys, sameSecret } from "./page-devices.ts";
 import { isInsideDir, realpathish, sameProject } from "./paths.ts";
 import { RequestStore, type Row } from "./requests.ts";
-import { awayIn, markProjectSeen, type SinceYouLooked } from "./seen.ts";
+import { awayIn, markProjectSeen, type ProjectSince } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
 import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
 import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
@@ -844,7 +844,6 @@ export interface SessionRow {
 	plainJobs: number;
 	rules: number;
 	mailbox: number;
-	sinceYouLooked: SinceYouLooked;
 }
 
 /** A loop as the Background view lists it: every project's, with its next and newest run. */
@@ -867,6 +866,7 @@ export interface HostStatus {
 	managed: HostServiceRecord["managed"];
 	sessions: SessionRow[];
 	loops: LoopRow[];
+	sinceYouLooked: ProjectSince[];
 }
 
 export interface SessionRowsInput {
@@ -875,7 +875,6 @@ export interface SessionRowsInput {
 	ruleSessions: readonly string[];
 	mailbox: ReadonlyMap<string, number>;
 	alive: (holder: LeaseHolder) => boolean;
-	since: (sessionId: string) => SinceYouLooked;
 	/** A session file's title (src/session-head.ts sessionTitle). */
 	title: (sessionFile: string) => string | undefined;
 	/** A job's name, when it has one. */
@@ -915,7 +914,6 @@ export function sessionRows(input: SessionRowsInput): SessionRow[] {
 			plainJobs: jobs.get(sessionId) ?? 0,
 			rules: rules.get(sessionId) ?? 0,
 			mailbox: input.mailbox.get(sessionId) ?? 0,
-			sinceYouLooked: input.since(sessionId),
 		};
 	}).sort((a, b) => rank[a.holder.kind] - rank[b.holder.kind] || a.sessionId.localeCompare(b.sessionId));
 }
@@ -969,14 +967,26 @@ export function renderHostPage(s: HostStatus): string {
 	const snap = s.snapshot;
 	/** A stamp as the page's clock writes it (CLOCK_SCRIPT); the stamp itself until then. */
 	const time = (iso: unknown) => `<time datetime="${e(iso)}">${e(iso)}</time>`;
-	const since = ({ sinceYouLooked: y }: SessionRow) => (y.runs === 0 && y.findings === 0 ? "—" : `${plural(y.runs, "run")}${y.failed ? `, ${y.failed} failed` : ""}, ${plural(y.findings, "finding")}${y.mine && y.mine !== y.findings ? `, ${y.mine} from this conversation` : ""}`);
+	// Per project, what ran while nobody looked, in the same window the inbox's New since you last
+	// looked line and the session-start line count: the run count with its failures, and the new
+	// findings marked, not counted (PRODUCT.md principle 6).
+	const sinceLine = (p: ProjectSince) => {
+		const parts: string[] = [];
+		if (p.runs) parts.push(`${plural(p.runs, "run")}${p.failed ? ` (${p.failed} failed)` : ""}`);
+		if (p.findings) parts.push("new findings");
+		return parts.join(" · ");
+	};
+	// No line for a project with no activity, no section when none.
+	const since = s.sinceYouLooked.length
+		? `<section><h2>Since you last looked</h2><ul>${s.sinceYouLooked.map((p) => `<li title="${e(plainText(p.cwd))}">${e(`${path.basename(p.cwd) || p.cwd}: ${sinceLine(p)}`)}</li>`).join("")}</ul></section>`
+		: "";
 	// A title and a path are what someone typed or named: drawn as text, as the page's list draws them.
 	// The cell names a conversation and a project; the whole id and path are a hover away.
 	const project = (cwd: string | undefined) => (cwd === undefined ? "<td>—</td>" : `<td title="${e(plainText(cwd))}">${e(plainText(path.basename(cwd) || cwd))}</td>`);
 	// Each cell carries its column's name: a phone stacks the rows and writes the name before the value.
 	const grid = (heads: readonly string[], rows: readonly (readonly string[])[]) =>
 		`<div class="scroll"><table><thead><tr>${heads.map((h) => `<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((cell, i) => cell.replace(/^<td/, `<td data-label="${heads[i]}"`)).join("")}</tr>`).join("")}</tbody></table></div>`;
-	const table = grid(["conversation", "project", "where", "jobs", "rules", "waiting", "since you looked"], s.sessions.map((row) => [`<td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>`, project(row.cwd), `<td>${e(openIn(row.holder))}</td>`, `<td>${e(row.plainJobs)}</td>`, `<td>${e(row.rules)}</td>`, `<td>${e(row.mailbox)}</td>`, `<td>${e(since(row))}</td>`]));
+	const table = grid(["conversation", "project", "where", "jobs", "rules", "waiting"], s.sessions.map((row) => [`<td title="${e(plainText(row.sessionId))}">${e(plainText(row.title ?? "") || plainText(conversationLabel(row.sessionId)))}</td>`, project(row.cwd), `<td>${e(openIn(row.holder))}</td>`, `<td>${e(row.plainJobs)}</td>`, `<td>${e(row.rules)}</td>`, `<td>${e(row.mailbox)}</td>`]));
 	// How a run ended: the same words in the Loops table and in Recent runs.
 	const ended = (item: RecentRun) => `${item.ok ? "ok" : item.stopped ? "stopped" : `<span class="bad">FAIL</span>`} ${time(item.at)}`;
 	const endedWhy = (item: RecentRun) => (item.byPerson ? " — stopped by you" : item.error ? ` — ${e(item.error)}` : "");
@@ -1005,6 +1015,7 @@ body{font:var(--fs-md)/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding
 <header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p>${handover}</header>
 <section><h2>Loops</h2>${loops}</section>
 <section><h2>Conversations</h2>${table}</section>
+${since}
 <section><h2>Running</h2>${runningHtml}</section>
 ${waiting}${budget}${failing}${recent}${mcp}
 <footer><a href="/background.json">background.json</a></footer></body></html>`;

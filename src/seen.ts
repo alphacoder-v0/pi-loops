@@ -254,11 +254,26 @@ export function awayLine(s: AwaySummary): string | undefined {
 	return `[inbox] since you last looked (${when}): ${parts.join(", ")} — /inbox`;
 }
 
-/** The Background view's column for one conversation: its project's counts. */
-export interface SinceYouLooked {
+/**
+ * One project's activity since the latest look: the Background view's Since you last looked line
+ * and `/background.json`. The page marks the new findings without counting them (PRODUCT.md
+ * principle 6); the run count says how much the machinery ran while nobody looked, with its
+ * failures, in the terminal's words.
+ */
+export interface ProjectSince {
+	cwd: string;
 	runs: number;
 	failed: number;
+	/** The JSON carries the count; the page's line marks it. */
 	findings: number;
-	mine: number;
 }
-export const sinceCounts = (s: AwaySummary): SinceYouLooked => ({ runs: s.runs, failed: s.failedRuns, findings: s.findings, mine: s.fromThisConversation });
+
+/** Each named project's summary, keeping the ones with activity. Pure: the caller reads the files. */
+export function projectsSince(input: { seen: SeenFile; runs: readonly RunRecord[]; findings: readonly InboxEntry[]; projects: readonly string[]; now: number }): ProjectSince[] {
+	const out: ProjectSince[] = [];
+	for (const cwd of [...new Set(input.projects)]) {
+		const s = awayFor({ seen: input.seen, runs: input.runs, findings: input.findings, cwd, now: input.now, inProject: sameProject });
+		if (s.runs || s.findings) out.push({ cwd, runs: s.runs, failed: s.failedRuns, findings: s.findings });
+	}
+	return out.sort((a, b) => a.cwd.localeCompare(b.cwd));
+}
