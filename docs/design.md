@@ -624,14 +624,14 @@ machine. Everything here follows from that, and each one has a price.
     proposal and no question when a turn settles, but the tool result still says that the person
     sees a card; the proposal waits until a person runs `/cron enable` or `/triggers enable`. Such a client is not a surface this project serves.
 
-25. **A run writes into the conversation only when there is something to see.** A loop's first three
-    runs and every failed run are one compact card each, saved in the conversation that created the
-    loop, and every run a person asked for (`/cron run`, or a yes given in a conversation) is a
+25. **A run writes into the conversation only when there is something to see.** A loop's first
+    run, when a conversation made the loop, and every failed run are one compact card each, saved in
+    the conversation that created the loop, and every run a person asked for (`/cron run`, or a yes given in a conversation) is a
     card in the conversation it was asked from; every other run is a line in the terminal's panel
     and the page's activity strip, read from `runs.jsonl` when asked, with no store of its own. Deciding needs to know which run of its loop a
     run was, and the run log is halved as it grows, so the record carries it (`ordinal`), and a
     stopped run carries `aborted`, which is neither a failure nor a card. A 15-minute loop writes
-    three entries into its conversation, not 96 a day. The cost: a loop that has worked for a week
+    one entry into its conversation, not 96 a day; one no conversation made writes into none. The cost: a loop that has worked for a week
     and then fails at night shows that failure, and nothing of the runs before it, in the
     conversation; the strip and `/cron runs` have those. A run whose every finding repeats an open
     finding reads `0 findings` on its card, in `/cron runs` and in `/cron cost`: the record keeps

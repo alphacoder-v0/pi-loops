@@ -65,7 +65,7 @@ Every morning a fresh sub-agent runs with the notes it wrote last time, does the
 back two things: the notes for tomorrow, and any finding worth your attention. The notes go to a
 Markdown file and the findings go to the inbox. (The run says which is which in tags that a program
 reads rather than you — [docs/loops.md](docs/loops.md) has them.) Your conversation gets one line
-for each of the loop's first three runs, so you see that it works, and one for any run that fails;
+for the loop's first run, so you see that it works, and one for any run that fails;
 every other run is listed in the panel above the editor and in the page's Loops pane. Here
 are two runs of that loop, half an hour apart, as the panel lists them:
 

@@ -28,10 +28,10 @@ const run = (over: Partial<RunRecord> = {}): RunRecord => ({
 const finding = (over: Partial<InboxEntry>): InboxEntry => ({ id: "inb-1", created_at: at(1), status: "new", kind: "news", source: "cron:todo", run_id: "run-1", cwd: "/api", text: "a finding", verified: null, dismiss_reason: null, ...over });
 const audit = (over: Partial<AuditRecord>): AuditRecord => ({ ts: at(5), type: "trigger_result", traceId: "t-1", cwd: "/api", state: "completed", sourceLabel: "local:dynamic", eventLabel: "periodic", ...over });
 
-test("five runs of a loop are five items, newest first; the first three are marked carded", () => {
-	const runs = [1, 2, 3, 4, 5].map((n) => run({ runId: `r${n}`, ordinal: n, finishedAt: at(10 - n) }));
+test("five runs of a loop are five items, newest first; the first is marked carded", () => {
+	const runs = [1, 2, 3, 4, 5].map((n) => run({ runId: `r${n}`, ordinal: n, finishedAt: at(10 - n), forSession: "conv-a" }));
 	const out = activityFrom({ runs, audit: [], findings: [], jobs: new Map([["cron-todo", { name: "todo" }]]), rules: new Map(), cwd: "/api", inProject: same, sinceMs: NOW - 86_400_000 });
-	assert.deepEqual(out.items.map((i) => [i.id, i.carded]), [["r5", false], ["r4", false], ["r3", true], ["r2", true], ["r1", true]]);
+	assert.deepEqual(out.items.map((i) => [i.id, i.carded]), [["r5", false], ["r4", false], ["r3", false], ["r2", false], ["r1", true]]);
 	assert.deepEqual([out.more, out.failed], [0, 0]);
 	assert.equal(out.items[4].seconds, 60);
 });

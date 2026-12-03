@@ -1,7 +1,7 @@
 /**
  * What a finished loop run writes into the conversation (docs/loops.md "Run cards"). A loop's first
- * three runs, every failed run and every run a person asked for get a compact card; every other run
- * is a line in the panel above the editor only. A run that was stopped is not a failure and gets no
+ * run, when a conversation made the loop, every failed run and every run a person asked for get a
+ * compact card; every other run is a line in the panel above the editor only. A run that was stopped is not a failure and gets no
  * card.
  */
 import { fitChars, screenText } from "./redact.ts";
@@ -12,8 +12,8 @@ import { plainLine, previewRedacted } from "./redact.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 import { formatLocal } from "./schedule.ts";
 
-/** The runs of a loop that card in the conversation: enough to see that it works and what it reports. */
-export const CARDED_FIRST_RUNS = 3;
+/** The runs of a loop that card in the conversation that made it: its answer, that it works and what it reports. */
+export const CARDED_FIRST_RUNS = 1;
 /** Cards shown for one look at the run log; the rest of a burst is one line. */
 export const CARDS_PER_TICK = 5;
 /** Run log records a window reads at each look: the cards of a burst are placed from these, not from the last 20. */
@@ -21,10 +21,11 @@ export const FRESH_RUNS_READ = 500;
 /** A run line's error, and a card's reply line, clipped so each stays one line. */
 const ERROR_CHARS = 120;
 
-export function runCardFor(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy">): "card" | "quiet" {
+export function runCardFor(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy" | "forSession">): "card" | "quiet" {
 	if (r.aborted) return "quiet";
 	if (!r.ok || r.requestedBy) return "card";
-	return r.ordinal !== undefined && r.ordinal <= CARDED_FIRST_RUNS ? "card" : "quiet";
+	// A loop nobody's conversation made (imported, made from a shell) has no conversation to answer.
+	return r.forSession && r.ordinal !== undefined && r.ordinal <= CARDED_FIRST_RUNS ? "card" : "quiet";
 }
 
 /**
@@ -87,7 +88,7 @@ export function placeRunCards(fresh: readonly RunRecord[], max = CARDS_PER_TICK)
  * by. The page draws a notice as a line of the conversation, so there a notice would be the card
  * twice. A window that does not hold the conversation, or has nowhere to save it, only says it.
  */
-export function runCardDelivery(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy">, where: { mode: string; mayAppend: boolean }): { save: boolean; notify?: "info" | "warning" } {
+export function runCardDelivery(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy" | "forSession">, where: { mode: string; mayAppend: boolean }): { save: boolean; notify?: "info" | "warning" } {
 	if (runCardFor(r) !== "card") return { save: false };
 	if (where.mayAppend && where.mode === "tui") return r.ok ? { save: true } : { save: true, notify: "warning" };
 	if (where.mayAppend && where.mode === "rpc") return { save: true };

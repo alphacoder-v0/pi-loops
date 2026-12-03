@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEFAULT_REPLY } from "../boot.mjs";
 
-export const id = "J4", title = "Five runs of a loop: the first three and every one asked for card in the conversation, with the reply; five in the strip and the panel", expect = "head", active = true, page = "new", tui = true, needs = ["agent-browser"];
+export const id = "J4", title = "Five runs of a loop: the first and every one asked for card in the conversation that made it, with the reply; five in the strip and the panel", expect = "head", active = true, page = "new", tui = true, needs = ["agent-browser"];
 const JOB = "cron-journey-run-card";
 export function seed(dirs) {
 	fs.writeFileSync(path.join(dirs.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [{ id: JOB, name: "journey-card", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt: "report the journey run", cwd: dirs.project, enabled: false, catchUp: true, createdAt: new Date(Date.now() + 120000).toISOString() }] }));
@@ -40,11 +40,11 @@ export async function run(ctx) {
 	const five = runs().slice(0, 5);
 	if (five.map((r) => r.ordinal).join(",") !== "1,2,3,4,5" || five.some((r) => !r.ok || r.forSession !== ctx.boot.sessionId)) throw new Error(`the five runs are not ordinals 1..5 of this conversation's loop: ${JSON.stringify(five.map((r) => [r.ordinal, r.ok, r.forSession]))}`);
 	// A run asked for with /cron run carries the conversation that asked, and cards there whatever its
-	// number; one the clock ran past the third is quiet.
+	// number; one the clock ran past the first is quiet.
 	const asked = five.filter((r) => r.requestedBy);
 	if (asked.some((r) => r.requestedBy.sessionId !== ctx.boot.sessionId)) throw new Error(`a run asked from this terminal names another conversation: ${JSON.stringify(asked.map((r) => r.requestedBy))}`);
-	if (!asked.some((r) => r.ordinal > 3)) throw new Error(`no run past the third was asked for, so nothing here shows that it cards: ${JSON.stringify(five.map((r) => [r.ordinal, r.requestedBy]))}`);
-	const carded = five.filter((r) => r.ordinal <= 3 || r.requestedBy).length;
+	if (!asked.some((r) => r.ordinal > 1)) throw new Error(`no run past the first was asked for, so nothing here shows that it cards: ${JSON.stringify(five.map((r) => [r.ordinal, r.requestedBy]))}`);
+	const carded = five.filter((r) => r.ordinal <= 1 || r.requestedBy).length;
 	const leaseFile = path.join(loops, "leases", `${ctx.boot.sessionId}.json`);
 	const cards = await ctx.waitFor(`${carded} cards in the conversation, and the panel's Runs`, () => {
 		const screen = ctx.term.screen();
@@ -74,7 +74,7 @@ export async function run(ctx) {
 		ctx.browser("screenshot", file);
 		ctx.addEvidence(file);
 	};
-	// The conversation that created the loop, where its three cards are: only there do they say "in chat".
+	// The conversation that created the loop, where its cards are: only there do they say "in chat".
 	ctx.browser("open", `${ctx.boot.url}c/${ctx.boot.sessionId}/?token=${ctx.boot.token}`);
 	await ctx.waitFor("the today line says all ok", () => {
 		const text = page(`document.getElementById("activitySlot").textContent`);

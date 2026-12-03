@@ -385,7 +385,8 @@ a run log with exit code, duration, cost and finding counts (`/cron runs`). Prom
 
 A run writes into the conversation that created its loop only when there is something to see:
 
-- a loop's first three runs each get one compact card, so you see that it works and what it reports;
+- a loop's first run gets one compact card in the conversation that made it, so you see that it
+  works and what it reports; a loop no conversation made (imported, or made from a shell) gets none;
 - every failed run gets a card, and a terminal also shows it as a warning;
 - a run a person asked for (`/cron run <loop>`, or the run button in the page) gets a card in the
   conversation that asked, whatever its place among the loop's runs and whichever conversation created
@@ -415,7 +416,7 @@ record written before 0.24.0, has none.
 
 A run's place among its loop's runs is in its run log record (`ordinal`). A stopped run does not
 count, so the run after it has the same place. A record written before 0.24 has no place and is not
-one of the first three.
+the first.
 
 ## The inbox
 
