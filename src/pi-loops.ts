@@ -1120,8 +1120,8 @@ export default function piLoops(pi: ExtensionAPI) {
 	}
 
 	/**
-	 * A finished run in this conversation (src/run-card.ts): a loop's first three runs and every failed
-	 * run are one compact card; every other run is a line in the panel only. A failure is also said as
+	 * A finished run in this conversation (src/run-card.ts): the first run of a loop this conversation
+	 * made and every failed run are one compact card; every other run is a line in the panel only. A failure is also said as
 	 * a warning, so it is seen when the card has scrolled by.
 	 */
 	function showRunCard(ctx: ExtensionContext, name: string | undefined, record: RunRecord): void {

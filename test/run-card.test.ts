@@ -20,9 +20,11 @@ const record = (over: Partial<RunRecord> = {}): RunRecord => ({
 	...over,
 });
 
-test("a loop's first three runs card and its fourth and fifth do not", () => {
-	assert.equal(CARDED_FIRST_RUNS, 3);
-	assert.deepEqual([1, 2, 3, 4, 5].map((ordinal) => runCardFor(record({ ordinal }))), ["card", "card", "card", "quiet", "quiet"]);
+test("a loop's first run cards in the conversation that made it and its second does not; a loop no conversation made cards neither", () => {
+	assert.equal(CARDED_FIRST_RUNS, 1);
+	assert.deepEqual([1, 2, 3].map((ordinal) => runCardFor(record({ ordinal, forSession: "conv-a" }))), ["card", "quiet", "quiet"]);
+	assert.deepEqual([1, 2].map((ordinal) => runCardFor(record({ ordinal }))), ["quiet", "quiet"], "imported, or made from a shell: no conversation to answer");
+	assert.equal(runCardFor(record({ ordinal: 1, ok: false })), "card", "its failure still cards");
 });
 
 test("a failed run cards whatever its place, and a stopped run never does", () => {
@@ -61,7 +63,7 @@ test("a burst of carded runs shows five cards, oldest first, and folds the rest 
 
 test("a carded run is saved in the conversation from a terminal and from the page's pi alike; a window that does not hold it only says it", () => {
 	const failed = record({ ordinal: 9, ok: false, error: "provider 500" });
-	const first = record({ ordinal: 1 });
+	const first = record({ ordinal: 1, forSession: "conv-a" });
 	assert.deepEqual(runCardDelivery(first, { mode: "tui", mayAppend: true }), { save: true });
 	assert.deepEqual(runCardDelivery(failed, { mode: "tui", mayAppend: true }), { save: true, notify: "warning" }, "a terminal's failure is said too, for when the card has scrolled by");
 	assert.deepEqual(runCardDelivery(first, { mode: "rpc", mayAppend: true }), { save: true }, "the page's pi saves it: the page draws the entry");
@@ -132,7 +134,7 @@ test("a run a person asked for cards whatever its run number; a scheduled one ke
 
 test("/cron run on run 4 cards in the conversation that asked, and a run asked from another conversation cards there", () => {
 	const inApi = (cwd: string) => cwd === "/work/api";
-	const scheduled = record({ runId: "scheduled", ordinal: 2, forSession: "conv-a" });
+	const scheduled = record({ runId: "scheduled", ordinal: 1, forSession: "conv-a" });
 	const askedHere = record({ runId: "asked-a", ordinal: 4, forSession: "conv-a", requestedBy: { sessionId: "conv-a" } });
 	const askedThere = record({ runId: "asked-b", ordinal: 5, forSession: "conv-a", requestedBy: { sessionId: "conv-b" } });
 	const fromAnotherProject = record({ runId: "asked-web", ordinal: 6, cwd: "/work/web", forSession: "conv-w", requestedBy: { sessionId: "conv-b" } });
@@ -141,8 +143,9 @@ test("/cron run on run 4 cards in the conversation that asked, and a run asked f
 	assert.deepEqual(ids("conv-a"), ["scheduled", "asked-a"], "the loop's own conversation: its scheduled run and the run it asked for");
 	assert.deepEqual(ids("conv-b"), ["asked-b", "asked-web"], "the asking conversation gets the runs it asked for, a loop of another project too");
 	assert.deepEqual(ids("conv-c"), [], "nobody else");
-	const unowned = record({ runId: "unowned", ordinal: 1 });
-	assert.deepEqual(runCardsHere([unowned], { sessionId: "conv-c", inProject: inApi }).map((r) => r.runId), ["unowned"], "a loop nobody's conversation made still cards in any window of its project");
+	const unowned = record({ runId: "unowned", ordinal: 4, ok: false, error: "provider 500" });
+	assert.deepEqual(placeRunCards(runCardsHere([unowned], { sessionId: "conv-c", inProject: inApi })).cards.map((r) => r.runId), ["unowned"], "a failure of a loop nobody's conversation made cards in any window of its project");
+	assert.deepEqual(placeRunCards(runCardsHere([record({ runId: "unowned-first", ordinal: 1 })], { sessionId: "conv-c", inProject: inApi })).cards, [], "its first run cards nowhere");
 });
 
 test("a card for a run someone asked for carries the first line of its reply, screened and clipped; a scheduled run's does not", () => {
