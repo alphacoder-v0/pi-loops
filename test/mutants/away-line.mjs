@@ -28,12 +28,12 @@ export default [
 	},
 	{
 		id: "05", title: "a reply makes its root thread new", file: "src/web/page.js",
-		find: "while (i > 0 && threadNew(list[i - 1])) i--;", replace: "while (i > 0 && isNew(list[i - 1], w)) i--;",
+		find: "const d0 = decisions.findIndex(threadNew);", replace: "const d0 = decisions.findIndex((c) => isNew(c, w));",
 		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
-		id: "06", title: "only the trailing run gets a line", file: "src/web/page.js",
-		find: "while (i > 0 && threadNew(list[i - 1])) i--;", replace: "i = list.findIndex(threadNew); if (i < 0) i = list.length;",
+		id: "06", title: "the line stands above the first new thread", file: "src/web/page.js",
+		find: "const d0 = decisions.findIndex(threadNew);", replace: "const d0 = decisions.length - 1 - [...decisions].reverse().findIndex(threadNew);",
 		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
@@ -43,7 +43,7 @@ export default [
 	},
 	{
 		id: "08", title: "closed News folds no new card", file: "src/web/page.js",
-		find: "const keep = Math.max(NEWS_SHOWN, n0 >= 0 ? news.length - n0 : 0);", replace: "const keep = NEWS_SHOWN;",
+		find: "const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastNew + 1));", replace: "const folded = newsOpen ? 0 : Math.max(0, news.length - NEWS_SHOWN);",
 		commands: [named("^\\[new line\\] under a closed News")],
 	},
 	{
@@ -53,8 +53,18 @@ export default [
 	},
 	{
 		id: "08c", title: "closed News folds the oldest", file: "src/web/page.js",
-		find: "news.slice(folded).forEach((c, i) => { if (i + folded === n0) line(); add(c); });", replace: "news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });",
+		find: "news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });", replace: "news.slice(folded).forEach((c, i) => { if (i + folded === n0) line(); add(c); });",
 		commands: [named("^past the news shown")],
+	},
+	{
+		id: "08d", title: "the inbox reads the newest first", file: "src/web/page.js",
+		find: ".sort((x, y) => (y[2] - x[2]) || (y[1] - x[1]))", replace: ".sort((x, y) => x[1] - y[1])",
+		commands: [named("^past the news shown")],
+	},
+	{
+		id: "08e", title: "a new reply brings its thread up", file: "src/web/page.js",
+		find: "const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));", replace: "const lastAt = (c) => at(c);",
+		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
 		id: "10", title: "a News line lights the Inbox dot", file: "src/web/page.js",
