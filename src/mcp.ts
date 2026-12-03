@@ -144,6 +144,8 @@ export function parseMcpConfig(doc: Record<string, unknown>, source: "user" | "p
 				out.servers[dup] = cfg;
 				out.diagnostics.push(`mcp server '${cfg.name}': duplicate name in the ${source} config; the later entry wins`);
 			} else out.servers.push(cfg);
+			// Both deliveries set: inject_and_run wins (push.ts deliveryOf); the server still connects.
+			if (cfg.injectSummary && cfg.injectAndRun) out.diagnostics.push(`mcp server '${cfg.name}': inject_summary and inject_and_run are both set; inject_and_run wins (the summary and one turn)`);
 		} catch (err: any) {
 			const name = typeof s?.name === "string" ? s.name : `#${i + 1}`;
 			out.diagnostics.push(`mcp server '${name}' failed: ${errorText(err)}`);

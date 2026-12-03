@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { McpSource, mapNotification, mergeMcpConfigs, parseMcpConfig } from "../src/mcp.ts";
 import { parseToml } from "../src/toml.ts";
+import { deliveryOf } from "../src/push.ts";
 import { tmp } from "./tmp.ts";
 
 test("parseMcpConfig: mcp.toml validation and defaults", () => {
@@ -36,6 +37,10 @@ test("parseMcpConfig: mcp.toml validation and defaults", () => {
 	assert.equal(dup.servers.length, 1);
 	assert.equal(dup.servers[0].command, "y", "the later entry wins");
 	assert.match(dup.diagnostics[0], /duplicate name .* later entry wins/);
+	const both = parseMcpConfig({ server: [{ name: "a", command: "x", inject_summary: true, inject_and_run: true }, { name: "b", command: "y", inject_summary: true }] }, "user");
+	assert.deepEqual(both.servers.map((x) => x.name), ["a", "b"], "a server with both deliveries still connects");
+	assert.deepEqual(both.diagnostics, ["mcp server 'a': inject_summary and inject_and_run are both set; inject_and_run wins (the summary and one turn)"]);
+	assert.equal(deliveryOf(both.servers[0]), "inject_and_run");
 	const merged = mergeMcpConfigs(parseMcpConfig({ server: [{ name: "a", command: "user" }, { name: "b", command: "b" }] }, "user").servers, parseMcpConfig({ server: [{ name: "a", command: "project" }] }, "project").servers);
 	assert.deepEqual(merged.map((s) => [s.name, s.command, s.source]), [["a", "project", "project"], ["b", "b", "user"]]);
 });
