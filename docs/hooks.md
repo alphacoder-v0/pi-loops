@@ -17,8 +17,6 @@ on_failure = "warn"                 # warn | ignore
 [[hook]]
 event = "turn_end"
 webhook = "https://example.com/hooks"
-[hook.headers]
-Authorization = "Bearer your-token"
 ```
 
 - Commands run through `sh -c` with `PI_*` variables (`HOOK_EVENT`, `HOOK_PAYLOAD`
@@ -115,3 +113,20 @@ Authorization = "Bearer your-token"
 - Project hooks in the background need the job's cwd to be a directory you trusted in pi
   (that exact directory, not an ancestor), as they need trust in a window: a job's cwd can be chosen by a model, and nobody is
   there to answer a trust prompt.
+
+## Send an authenticated webhook
+
+pi-loops sends the header values in `[hook.headers]` as written. A token in a header value is
+stored in plain text in `hooks.toml`.
+
+To keep a token out of the file, use a command hook. Export `PI_LOOPS_WEBHOOK_TOKEN` in the
+environment of the process that runs the hook. For `turn_end`, that is the pi process for the
+conversation. For `run_start` and `run_end`, use the environment of the pi-loops background
+process. The example requires `curl` and sends the payload file to the webhook. It skips the
+request if the token is empty or absent.
+
+```toml
+[[hook]]
+event = "turn_end"
+command = 'if [ -n "$PI_LOOPS_WEBHOOK_TOKEN" ]; then printf "Authorization: Bearer %s\n" "$PI_LOOPS_WEBHOOK_TOKEN" | curl --fail --silent --show-error --output /dev/null --header @- --header "Content-Type: application/json" --data-binary @"$PI_HOOK_PAYLOAD" https://example.com/hooks; fi'
+```
