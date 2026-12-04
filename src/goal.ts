@@ -54,18 +54,18 @@ export function newGoal(condition: string, now = new Date()): GoalState {
 	return { condition, status: "pursuing", iterations: 0, updatedAt: stamp(now.getTime()) };
 }
 
+export function readGoalEntry(entry: { customType?: unknown; data?: unknown } | null | undefined): GoalState | undefined {
+	if (entry?.customType !== GOAL_ENTRY) return undefined;
+	const data = entry.data as GoalState | undefined;
+	if (!data || typeof data.condition !== "string" || typeof data.status !== "string") return undefined;
+	return { ...data, iterations: Number.isInteger(data.iterations) && data.iterations >= 0 ? data.iterations : 0 };
+}
+
 /** The newest state in a session's entries, or undefined when the goal was cleared or never set. */
 export function latestGoal(entries: Array<{ type?: string; customType?: string; data?: unknown }>): GoalState | undefined {
 	for (let i = entries.length - 1; i >= 0; i--) {
-		const e = entries[i] as any;
-		if (e?.customType !== GOAL_ENTRY) continue;
-		const data = e.data as GoalState | undefined;
-		if (!data || typeof data.condition !== "string" || typeof data.status !== "string") continue;
-		if (data.status === "cleared") return undefined;
-		// `iterations` is the continuation budget. A session entry is only as trustworthy as what
-		// wrote it (an imported archive carries these verbatim), and a non-number would make
-		// `iterations + 1 >= MAX_CONTINUATIONS` false forever — an unbounded self-prompting loop.
-		return { ...data, iterations: Number.isInteger(data.iterations) && data.iterations >= 0 ? data.iterations : 0 };
+		const goal = readGoalEntry(entries[i]);
+		if (goal) return goal.status === "cleared" ? undefined : goal;
 	}
 	return undefined;
 }
