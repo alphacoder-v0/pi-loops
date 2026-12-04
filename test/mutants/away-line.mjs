@@ -67,8 +67,8 @@ export default [
 		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
-		id: "10", title: "a News line lights the Inbox dot", file: "src/web/page.js",
-		find: "const on = $(\"needsSlot\").children.length > 0 || seenLines > 0;", replace: "const on = $(\"needsSlot\").children.length > 0;",
+		id: "10", title: "News lines announce something new", file: "src/web/page.js",
+		find: "if (seenLines) return \"something new\";", replace: "return \"\";",
 		commands: [named("^the rail's and the tab bar's Inbox")],
 	},
 	{
@@ -92,9 +92,9 @@ export default [
 		commands: [named("^\\[new line\\] Mark seen posts")],
 	},
 	{
-		id: "15", title: "the first line scrolls to the top", file: "src/web/page.js",
-		find: "firstLine.scrollIntoView({ block: \"start\" });", replace: "firstLine.scrollIntoView({ block: \"nearest\" });",
-		commands: [named("^\\[new line\\] a card filed")],
+		id: "15", title: "an Inbox tap clears the list scroll", file: "src/web/page.js",
+		find: "if (k === \"inbox\") $(\"lscroll\").scrollTop = 0;", replace: "if (k === \"inbox\") {}",
+		commands: [named("^on a phone one pane shows at a time")],
 	},
 	{
 		id: "16", title: "only the first line has Mark seen", file: "src/web/page.js",
@@ -102,14 +102,20 @@ export default [
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
+		id: "17", title: "the open row waits for inbox attention", file: "src/web/page.js",
+		find: "  await inboxReady;", replace: "  void inboxReady;",
+		commands: [named("^\\[new line\\] the conversation row waits for inbox attention")],
+	},
+	{
 		id: "18", title: "loop signal sentences use 13 px", file: "src/web/page.css",
 		find: ".loopx .signal{display:block;overflow-wrap:anywhere;font-size:var(--fs-sm)}", replace: ".loopx .signal{display:block;overflow-wrap:anywhere}",
 		commands: [named("^sentences on a card")],
 	},
 	{
-		id: "19", title: "a line drawn in view still holds the open row's scroll", file: "src/web/page.js",
-		find: "    newLineScrolled = !!firstLine;", replace: "    newLineScrolled = false;",
-		commands: [named("^\\[new line\\] a line drawn in view")],
+		id: "19", title: "inbox attention holds the open row's scroll", file: "src/web/page.js",
+		find: "if (inboxAttention() || $(\"lscroll\").scrollTop > 0 || convRows.includes(document.activeElement)) return;",
+		replace: "if ($(\"lscroll\").scrollTop > 0 || convRows.includes(document.activeElement)) return;",
+		commands: [named("^\\[new line\\] the conversation row waits for inbox attention")],
 	},
 	{
 		id: "20", title: "a poll keeps the focus on the new Mark seen", file: "src/web/page.js",

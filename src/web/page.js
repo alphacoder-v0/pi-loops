@@ -2955,13 +2955,6 @@ function drawList() {
   convRows.forEach((el, i) => (el.tabIndex = i === focusAt ? 0 : -1));
   if (focused && at >= 0) convRows[at].focus();
   scroller.scrollTop = top;
-  // Opened from far down the list: the first draw shows where the open one is. Later draws keep
-  // whatever scroll you chose.
-  if (!shownOpen && !focused && at >= 0 && convRows[at].dataset.conv === SESSION) {
-    shownOpen = true;
-    // Unless a New since you last looked line was put in view first (drawInbox).
-    if (convRows[at].scrollIntoView && !newLineScrolled) convRows[at].scrollIntoView({ block: "nearest" });
-  }
   const mine = rows.find((r) => r.sessionId === SESSION);
   if (mine && mine.title) openTitle = mine.title;
   drawTitle();
@@ -2978,7 +2971,7 @@ function drawListError(why) {
 async function refreshList() {
   listAt = Date.now();
   if (!TOKEN) await tokenReady;
-  refreshInbox().catch(() => {});
+  const inboxReady = refreshInbox().catch(() => {});
   const q = "?session=" + encodeURIComponent(SESSION) + (listCwd !== undefined ? "&cwd=" + encodeURIComponent(listCwd) : "");
   let body;
   try {
@@ -2990,6 +2983,8 @@ async function refreshList() {
   if (!body || !Array.isArray(body.rows)) return drawListError(body && body.error);
   listAnswer = body;
   drawList();
+  await inboxReady;
+  showOpenConversation();
 }
 
 /* ---------------- the inbox as cards, above the conversations (GET /inbox, docs/loops.md) ---------------- */
@@ -3354,10 +3349,10 @@ function drawInbox(nextFocus) {
   const at = (c) => Date.parse(c.createdAt);
   const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));
   const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
-  let firstLine, seenButton;
+  let seenButton;
   const line = () => {
     const [el, mark] = seenLineEl(seenLines === 0);
-    if (!firstLine) [firstLine, seenButton] = [el, mark];
+    if (mark) seenButton = mark;
     seenLines++;
     slot.append(el);
   };
@@ -3457,31 +3452,27 @@ function drawInbox(nextFocus) {
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   restoreForms(nextFocus ?? focus);
-  if (!newLineChecked) {
-    newLineChecked = true;
-    const box = $("lscroll").getBoundingClientRect();
-    const r = firstLine && firstLine.getBoundingClientRect();
-    // A line drawn now keeps the open conversation's row from scrolling it away (drawList), whether
-    // or not it had to be scrolled into view.
-    newLineScrolled = !!firstLine;
-    if (r && firstLine.scrollIntoView && (r.top < box.top || r.bottom > box.bottom)) firstLine.scrollIntoView({ block: "start" });
-  }
   if (seenFocused) {
     if (seenButton) seenButton.focus();
-    else { $("lscroll").tabIndex = -1; $("lscroll").focus(); }
+    else focusInboxList();
   }
   drawInboxDot();
 }
 
-/**
- * The dot on the rail's and the tab bar's Inbox: a card under Needs you or a New since you last looked line. A dot and not a count (PRODUCT.md principle 6).
- */
+function inboxAttention() {
+  if ($("needsSlot").children.length) return "needs attention";
+  if (seenLines) return "something new";
+  return "";
+}
+
 function drawInboxDot() {
-  const on = $("needsSlot").children.length > 0 || seenLines > 0;
+  const attention = inboxAttention();
+  const label = attention ? "Inbox, " + attention : "Inbox";
   for (const [id, dot] of [["railList", "railDot"], ["tabInbox", "tabDot"]]) {
-    $(dot).hidden = !on;
-    $(id).setAttribute("aria-label", on ? "Inbox, something new" : "Inbox");
+    $(dot).hidden = !attention;
+    $(id).setAttribute("aria-label", label);
   }
+  $("railList").title = label;
 }
 
 /** A run's transcript, read-only: the lines the server folded and redacted, as text. */
@@ -3628,7 +3619,7 @@ function seenLineEl(withMark) {
   return [el, mark];
 }
 /** A Mark seen in flight, its refusal and its local cursor; module state keeps them across redraws. */
-let seenMarking = false, seenError = "", seenMarked, newLineChecked = false, newLineScrolled = false, seenLines = 0;
+let seenMarking = false, seenError = "", seenMarked, seenLines = 0;
 /**
  * Mark seen moves the project cursor to the latest answer's time, for the terminal too. The findings
  * stay open (not handled) and the cards stay; only the lines go.
@@ -3800,12 +3791,15 @@ $("newConv").onclick = () => {
     .then((r) => (r.url ? location.assign(r.url + (phone() ? "#chat" : "")) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
     .catch(() => {});
 };
-/**
- * The rail's Inbox: the keyboard goes to the rows, and the list shows its top, where the inbox is.
- * A row's focus would scroll the list past the cards its dot is about.
- */
+function focusInboxList() {
+  const list = $("lscroll");
+  list.tabIndex = -1;
+  list.focus({ preventScroll: true });
+}
+
 $("railList").onclick = () => {
-  moveFocus(focusAt, { preventScroll: true });
+  if ($("needsSlot").children.length || $("cardsSlot").children.length) focusInboxList();
+  else moveFocus(focusAt, { preventScroll: true });
   $("lscroll").scrollTop = 0;
 };
 
@@ -3815,6 +3809,15 @@ $("railList").onclick = () => {
  */
 let openTitle = "";
 let shownOpen = false;
+/** Check the inbox first so a conversation row cannot scroll past work that needs attention. */
+function showOpenConversation() {
+  if (shownOpen) return;
+  const row = convRows.find((el) => el.dataset.conv === SESSION);
+  if (!row) return;
+  shownOpen = true;
+  if (inboxAttention() || $("lscroll").scrollTop > 0 || convRows.includes(document.activeElement)) return;
+  row.scrollIntoView?.({ block: "nearest" });
+}
 /** The first thing said in this conversation, which the list names it by once pi has written it. */
 let firstSaid = "";
 function saidFirst(text) {
@@ -4155,8 +4158,9 @@ for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
     // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
-    if (history.pushState) history.pushState(null, "", "#" + k);
+    if (history.pushState && document.body.dataset.pane !== k) history.pushState(null, "", "#" + k);
     showPane(k);
+    if (k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
 showPane((location.hash || "").slice(1));
