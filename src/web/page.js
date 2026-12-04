@@ -3042,25 +3042,30 @@ function keepForms() {
     if (parts.buttons.includes(active)) focus = { id, act: active.dataset.act, reason: active.dataset.reason };
     else if (active === parts.stat) focus = { id, act: "line" };
     else if (active === parts.card) focus = { id, act: "card" };
+    else if (active && active === parts.body) focus = { id, act: "body" };
   }
   return focus;
 }
 /** After a redraw, restores the focused card control and a comment's selection. */
-function restoreForms(focus) {
+function restoreForms(focus, options) {
   if (!focus) return;
   const parts = cardParts.get(focus.id);
   if (!parts) return;
   if (focus.act === "line") {
     parts.stat.tabIndex = -1;
-    return void parts.stat.focus();
+    return void parts.stat.focus(options);
   }
   if (focus.act === "card") {
     parts.card.tabIndex = -1;
-    return void parts.card.focus();
+    return void parts.card.focus(options);
+  }
+  if (focus.act === "body") {
+    if (parts.body?.tabIndex === 0) parts.body.focus(options);
+    return;
   }
   const control = parts.buttons.find((b) => b.dataset.act === focus.act && (focus.act !== "reason" || b.dataset.reason === focus.reason));
   if (!control) return;
-  control.focus();
+  control.focus(options);
   if (focus.act === "comment") {
     const f = openForms.get(focus.id);
     if (typeof f?.selStart === "number" && typeof f?.selEnd === "number") {
@@ -3147,6 +3152,7 @@ function inboxCardEl(c, done, reopened) {
   head.append(when);
   card.append(head);
   const q = decision && c.question && typeof c.question === "object" ? c.question : undefined;
+  let body;
   if (decision) {
     // A question's command is a field of its own, drawn whole as written under who asks (design 6.1): never cut from a text.
     if (q && q.command !== undefined) {
@@ -3162,13 +3168,16 @@ function inboxCardEl(c, done, reopened) {
       dl.append(textEl("dd", "", value));
     }
     if (dl.children.length) card.append(dl);
-  } else if (c.body) card.append(bodyEl(c));
+  } else if (c.body) {
+    body = bodyEl(c);
+    card.append(body);
+  }
   const answerable = (!done || reopened) && c.status === "new";
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { card, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
+  const parts = { card, body, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
   if (answerable) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
     const acts = document.createElement("div");
@@ -3423,7 +3432,7 @@ function drawInbox(nextFocus) {
     };
     h.append(t);
     slot.append(h);
-    if (toggleFocused) t.focus();
+    if (toggleFocused) t.focus({ preventScroll: true });
   }
   // Closed, Handled keeps what is still live: a yes that can be cancelled, a card acted on here in
   // the last minute, and a thread with a card still open.
@@ -3451,9 +3460,9 @@ function drawInbox(nextFocus) {
     addReplies(c, hidden);
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
-  restoreForms(nextFocus ?? focus);
+  restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
   if (seenFocused) {
-    if (seenButton) seenButton.focus();
+    if (seenButton) seenButton.focus({ preventScroll: true });
     else focusInboxList();
   }
   drawInboxDot();

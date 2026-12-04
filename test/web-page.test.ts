@@ -4231,7 +4231,11 @@ test("an open form keeps its reason, comment and selection across redraws; focus
 		assert.equal(walk(why(card)).find((e: any) => e.dataset?.reason === "Not needed")._attrs["aria-pressed"], "true", `${how}: reason stays selected`);
 		assert.equal(field(card).value, "the release is Friday", `${how}: with what was typed`);
 		if (act === "comment") assert.deepEqual([field(card).selectionStart, field(card).selectionEnd], [4, 11], `${how}: and the selection`);
-		if (focus) assert.equal(g.document.activeElement, act === "comment" ? field(card) : button(card, act), `${how}: and the focus`);
+		if (focus) {
+			const current = act === "comment" ? field(card) : button(card, act);
+			assert.equal(g.document.activeElement, current, `${how}: and the focus`);
+			assert.deepEqual(current._focusedWith, { preventScroll: true }, `${how}: focus does not move the reading position`);
+		}
 	};
 	await g.document.getElementById("project").onchange(); await settled(); kept("the poll", "comment");
 	button(decision(), "Submit").focus();
@@ -6129,10 +6133,15 @@ test("a long news text shows three lines until clicked, or opened with Enter or 
 	assert.deepEqual([p.className, p.tabIndex, p._attrs?.role, p._attrs?.["aria-expanded"]], ["ib clamp", 0, "button", "false"]);
 	p._on.click();
 	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "a click shows it whole");
+	p.focus();
+	const focusedBody = p;
 	await g.document.getElementById("project").onchange();
 	await settled();
 	p = body(LONG.id);
 	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "the redraw keeps it open");
+	assert.notEqual(p, focusedBody, "the card was drawn again");
+	assert.ok(g.document.activeElement === p, "focus follows the expanded news body");
+	assert.deepEqual(p._focusedWith, { preventScroll: true }, "focus does not move the reading position");
 	let prevented = 0;
 	p._on.keydown({ key: "Enter", preventDefault: () => prevented++ });
 	assert.equal(p.className, "ib clamp", "Enter closes it");
