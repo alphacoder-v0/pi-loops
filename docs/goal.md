@@ -68,7 +68,8 @@ goal, and a continuation still queued for it is dropped with it; `/goal resume` 
 afresh. The status line shows `goal: <status>`; the
 statuses are `pursuing`, `waiting`, `paused`, `achieved`, `budget_limited` and `cleared` (what
 `/goal clear` leaves behind). The browser page's goal box shows the status too. The conversation
-list does not mark a waiting goal.
+list and `pi-loops sessions` show `goal: waiting on you` for a session with a waiting goal. To
+answer, open that conversation and send a message.
 
 The evaluator runs as a sub-agent with the session's model, so it is billed like any other run and
 its transcript is kept with them.

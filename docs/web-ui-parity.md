@@ -971,6 +971,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *the list has no tabs: every row is shown, the dot marks what changed
       since this browser last looked*, *the conversation on the screen is read as of now, not as of
       the list's last draw*.
+- [x] A row shows `goal: waiting on you` when its goal needs an answer in that conversation.
+      `test/web-page.test.ts`: *a conversation row marks a waiting goal separately from an inbox decision*.
 - [x] Another project is one choice away: the switcher lists every project pi has conversations in,
       and those with only a loop or a lease, each by its folder's name with the whole path as its
       title. It is the one place the page names the project. `test/web-page.test.ts`: *choosing

@@ -1403,7 +1403,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * looked up among the projects found; without it, the project of `session` (its lease, else its
 	 * file), else the newest. A file read: it never asks the pool for a pi.
 	 */
-	function conversationList(cwdAsked: string | null, sessionAsked: string | null): { status: number; body: Record<string, unknown> } {
+	async function conversationList(cwdAsked: string | null, sessionAsked: string | null): Promise<{ status: number; body: Record<string, unknown> }> {
 		const all = leases.list();
 		const byId = new Map(all.map((l) => [l.sessionId, l]));
 		const alive = new Map<string, boolean>();
@@ -1438,7 +1438,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			cwd = (session !== undefined ? (known(byId.get(session)?.cwd) ?? known(index.byId(session)?.cwd)) : undefined) ?? projects[0]?.cwd;
 		}
 		if (cwd === undefined) return { status: 200, body: { cwd: null, rows: [], more: 0, projects } };
-		const listed = known(cwd) !== undefined ? index.rows(cwd, readers, scan) : undefined;
+		const listed = known(cwd) !== undefined ? await index.rows(cwd, readers, scan) : undefined;
 		if (!listed) return { status: 404, body: { error: "no such project" } };
 		return { status: 200, body: { cwd, rows: listed.rows, more: listed.more, projects } };
 	}
@@ -2697,7 +2697,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				// The conversation list: a file read behind the token. No device-cookie exemption, as the
 				// Background view has: its titles are what people typed.
 				if (!prefixed && url.pathname === "/conversations" && req.method === "GET") {
-					const listed = conversationList(url.searchParams.get("cwd"), url.searchParams.get("session"));
+					const listed = await conversationList(url.searchParams.get("cwd"), url.searchParams.get("session"));
 					return void json(res, listed.body, listed.status);
 				}
 				if (!prefixed && url.pathname === "/conversations/new" && req.method === "POST") {

@@ -114,6 +114,7 @@ src/handover.ts             the background follows its own copy on disk: the loo
 src/page-server.ts          the browser page's server, run by pi-loops on 127.0.0.1:4173: routes under /c/<session>/, the token and Origin checks, pairing, the Background view
 src/conversation-rows.ts    the page's conversation list as a file read: pi's session files, leases, requests and the inbox, never a pi
 src/session-head.ts         a session file's header, name, first message and message count, without reading it whole
+src/session-goal.ts         the latest goal marker in a transcript, read for listed conversations and CLI sessions
 src/page-devices.ts         web-devices.json and the per-address keys: how a browser gets the token back without a cookie carrying it
 src/open-file.ts            the 0600 file `pi-loops` opens the browser on, so the one-use open key is in no command line
 src/browser-open.ts         which command opens a browser on each platform (WSL included), and whether one did

@@ -1208,6 +1208,19 @@ test("pi-loops sessions prints one line a person can tell sessions apart by", as
 		assert.equal(await runCli(["sessions", "--all"], (l) => all.push(l)), 0);
 	});
 	assert.match(all[0], new RegExp(`^01a08416-1111-22  /work/api  ${startedLocal}`), "--all puts the cwd after the id");
+	const file = path.join(proj, "a.jsonl");
+	const goalEntry = (status: string) => ({ type: "custom", customType: "goal_state", data: { condition: "internal goal", status, lastReason: "internal reason" } });
+	const list = async () => {
+		const next: string[] = [];
+		await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: agent }, async () => {
+			assert.equal(await runCli(["sessions", "--cwd", "/work/api"], (l) => next.push(l)), 0);
+		});
+		return next;
+	};
+	fs.appendFileSync(file, `${JSON.stringify(goalEntry("waiting"))}\n`);
+	assert.deepEqual(await list(), [lines[0].replace("[1 cron]", "[1 cron]  [goal: waiting on you]")]);
+	fs.appendFileSync(file, `${JSON.stringify(goalEntry("cleared"))}\n`);
+	assert.deepEqual(await list(), lines);
 });
 
 test("pi-loops sessions refuses a --limit that is not a whole number of sessions", async () => {

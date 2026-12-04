@@ -11,6 +11,7 @@ export const JOURNEY_PATHS = [
 	"src/web.mjs",
 	"src/page-",
 	"src/conversation-rows.ts",
+	"src/session-goal.ts",
 	"src/window-",
 	"src/turn-render.ts",
 	"src/settle-offer.ts",

@@ -39,6 +39,7 @@ import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
 import { JobStore } from "./store.ts";
 import { automationBadge, previewText, readSessionHead, shortSessionId } from "./session-head.ts";
+import { readWaitingGoal } from "./session-goal.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
 import { TriggerStore } from "./triggers.ts";
 import { holdSaid, olderRunningLine, resumeUpgrade } from "./upgrade-hold.ts";
@@ -360,11 +361,12 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		const rules = new TriggerStore(loopsDir).load();
 		for (const s of here.slice(0, limit)) {
 			const badge = automationBadge(s.id, jobs, rules);
+			const goal = await readWaitingGoal(s.file) ? "  [goal: waiting on you]" : "";
 			// The header is pi's raw UTC; the file mtime and the header say the same instant, so both
 			// read through the machine's clock: a UTC machine is the only one that saw the same
 			// number either way, and the page and the status line beside this one are local.
 			const started = s.startedAt !== undefined ? Date.parse(s.startedAt) : NaN;
-			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}  ${s.title ? previewText(s.title) : ""}`.trimEnd());
+			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}${goal}  ${s.title ? previewText(s.title) : ""}`.trimEnd());
 		}
 		return 0;
 	}

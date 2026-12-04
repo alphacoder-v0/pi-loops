@@ -3267,6 +3267,22 @@ async function startPage(state: unknown, answers: Record<string, unknown>, store
 	return dom;
 }
 
+test("a conversation row marks a waiting goal separately from an inbox decision", { timeout: 20_000 }, async () => {
+	const dom = await startPage(STATE, { "/conversations": listAnswer([
+		{ sessionId: SESSION_UNDER_TEST, title: "check the cache", goalWaiting: true },
+		{ sessionId: "another", title: "release notes", needsYou: 1 },
+	]) });
+	try {
+		const [waiting, decision] = rowsOf();
+		assert.match(textOf(waiting), /goal: waiting on you/);
+		assert.doesNotMatch(textOf(waiting), /⚑/);
+		assert.match(textOf(decision), /⚑/);
+		assert.doesNotMatch(textOf(decision), /goal: waiting on you/);
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("the list shows this project's conversations under a Conversations heading, grouped Today and Earlier when both are there, with the open one marked, and each row is its address", { timeout: 20_000 }, async () => {
 	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS) });
 	const call = dom.calls.find((c) => c.url.startsWith("/conversations"));

@@ -6,6 +6,7 @@ import { tmp } from "./tmp.ts";
 import { ConversationIndex, HEAD_CACHE_CAP, holderOf, plainText, projectArgs, projectLabel, ROW_CAP, type RowReaders, titleOf } from "../src/conversation-rows.ts";
 import type { LeaseHolder, SessionLease } from "../src/lease.ts";
 import { readSessionHead } from "../src/session-head.ts";
+import { GOAL_ENTRY, newGoal } from "../src/goal.ts";
 
 /** A session file as pi writes one: the header, then entries. `extra` is appended as written (a torn line, say). */
 function session(dir: string, name: string, head: { id: string; cwd: string }, lines: unknown[] = [], extra = "", mtime?: number): string {
@@ -60,7 +61,7 @@ test("a project is keyed by the cwd in its newest header, labelled with ~ for ho
 	assert.equal(projectLabel("/home/meo", "/home/me"), "/home/meo", "a sibling of home is not under it");
 });
 
-test("rows: newest first, a title from the head, the holder from the lease, needs you and queued counted", () => {
+test("rows: newest first, a title from the head, the holder from the lease, needs you and queued counted", async () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
 	session(dir, "a.jsonl", { id: "a", cwd: "/work/api" }, [said("fix the cache"), { type: "session_info", name: "cache fix" }], "", Date.now() - 60_000);
@@ -68,7 +69,7 @@ test("rows: newest first, a title from the head, the holder from the lease, need
 	session(dir, "c.jsonl", { id: "c", cwd: "/work/api" }, [], "", Date.now() - 120_000);
 	const index = new ConversationIndex(root);
 	const leases: Record<string, Partial<SessionLease>> = { a: { holder: holder() }, b: { holder: holder({ kind: "host" }) } };
-	const got = index.rows("/work/api", readers({ lease: (id) => leases[id], open: (id) => id === "c", needsYou: () => new Map([["a", 2]]), queued: (id) => (id === "b" ? 1 : 0) }));
+	const got = await index.rows("/work/api", readers({ lease: (id) => leases[id], open: (id) => id === "c", needsYou: () => new Map([["a", 2]]), queued: (id) => (id === "b" ? 1 : 0) }));
 	assert.ok(got);
 	assert.deepEqual(got.rows.map((r) => [r.sessionId, r.title, r.holder, r.open, r.needsYou, r.queued]), [
 		["b", "release notes", "background", false, 0, 1],
@@ -77,31 +78,31 @@ test("rows: newest first, a title from the head, the holder from the lease, need
 	]);
 	assert.equal(got.more, 0);
 	assert.ok(!Number.isNaN(Date.parse(got.rows[0].lastActivityAt)));
-	assert.equal(index.rows("/work/other", readers()), undefined, "a cwd that is not a project here is not looked up");
-	assert.deepEqual(index.rows("/work/loops-only", readers({ projectCwds: () => ["/work/loops-only"] })), { rows: [], more: 0 }, "a project only a lease or a job names has no rows");
+	assert.equal(await index.rows("/work/other", readers()), undefined, "a cwd that is not a project here is not looked up");
+	assert.deepEqual(await index.rows("/work/loops-only", readers({ projectCwds: () => ["/work/loops-only"] })), { rows: [], more: 0 }, "a project only a lease or a job names has no rows");
 });
 
-test("a torn last line keeps the earlier title; a torn header is not a row; a link is not a session file", () => {
+test("a torn last line keeps the earlier title; a torn header is not a row; a link is not a session file", async () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
 	session(dir, "torn.jsonl", { id: "torn", cwd: "/work/api" }, [said("the earlier title")], '{"type":"session_info","name":"half wri');
 	fs.writeFileSync(path.join(dir, "bad.jsonl"), '{"type":"session","id":"bad","cw');
 	fs.symlinkSync(path.join(dir, "torn.jsonl"), path.join(dir, "link.jsonl"));
-	const got = new ConversationIndex(root).rows("/work/api", readers());
+	const got = await new ConversationIndex(root).rows("/work/api", readers());
 	assert.deepEqual(got?.rows.map((r) => [r.sessionId, r.title]), [["torn", "the earlier title"]]);
 });
 
-test("at most 500 rows, the rest counted in more", () => {
+test("at most 500 rows, the rest counted in more", async () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
 	for (let i = 0; i < ROW_CAP + 3; i++) session(dir, `${i}.jsonl`, { id: `s${i}`, cwd: "/work/api" }, [], "", Date.now() - i * 1000);
-	const got = new ConversationIndex(root).rows("/work/api", readers());
+	const got = await new ConversationIndex(root).rows("/work/api", readers());
 	assert.equal(got?.rows.length, ROW_CAP);
 	assert.equal(got?.more, 3);
 	assert.equal(got?.rows[0].sessionId, "s0", "newest first");
 });
 
-test("200 conversations: a warm answer reads no head again, and one file written since is the one read", () => {
+test("200 conversations: a warm answer reads no head again, and one file written since is the one read", async () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
 	for (let i = 0; i < 200; i++) session(dir, `${String(i).padStart(3, "0")}.jsonl`, { id: `s${i}`, cwd: "/work/api" }, [said(`conversation ${i}`)], "", Date.now() - i * 1000);
@@ -111,20 +112,39 @@ test("200 conversations: a warm answer reads no head again, and one file written
 		return readSessionHead(file);
 	});
 	const cold = Date.now();
-	assert.equal(index.rows("/work/api", readers())?.rows.length, 200);
+	assert.equal((await index.rows("/work/api", readers()))?.rows.length, 200);
 	const coldMs = Date.now() - cold;
 	assert.ok(coldMs < 1500, `a cold answer took ${coldMs} ms`);
 	assert.equal(reads.length, 200, "each head read once, cold");
 	reads.length = 0;
 	const warm = Date.now();
 	index.projects({ projectCwds: () => [] });
-	assert.equal(index.rows("/work/api", readers())?.rows.length, 200);
+	assert.equal((await index.rows("/work/api", readers()))?.rows.length, 200);
 	const warmMs = Date.now() - warm;
 	assert.deepEqual(reads, [], "a warm answer reads no head");
 	assert.ok(warmMs < 300, `a warm answer took ${warmMs} ms`);
 	fs.appendFileSync(path.join(dir, "007.jsonl"), `${JSON.stringify(said("more"))}\n`);
-	index.rows("/work/api", readers());
+	await index.rows("/work/api", readers());
 	assert.deepEqual(reads.map((f) => path.basename(f)), ["007.jsonl"], "only the file written since");
+});
+
+test("a list reads the latest valid goal past the head and drops its mark when the goal clears", async () => {
+	const root = tmp("pi-loops-rows-");
+	const dir = path.join(root, "--work-api--");
+	const goal = (status: string) => ({ type: "custom", customType: GOAL_ENTRY, data: { ...newGoal("check the cache"), status } });
+	const earlier = said("Earlier message " + "文".repeat(70_000));
+	const quoted = said(JSON.stringify(goal("paused")) + "b".repeat(70_000));
+	const message = { ...goal("paused"), ...said("a message with a goal marker") };
+	const file = session(dir, "a.jsonl", { id: "a", cwd: "/work/api" }, [earlier, goal("waiting"), quoted, message, { type: "custom", customType: GOAL_ENTRY }]);
+	const other = session(dir, "b.jsonl", { id: "b", cwd: "/work/api" }, [earlier, goal("waiting"), goal("paused")]);
+	const index = new ConversationIndex(root);
+	const marks = async () => Object.fromEntries((await index.rows("/work/api", readers()))?.rows.map((r) => [r.sessionId, r.goalWaiting]) ?? []);
+	assert.deepEqual(await marks(), { a: true, b: undefined });
+	assert.deepEqual(await marks(), { a: true, b: undefined }, "a warm list keeps the waiting state");
+	const cleared = JSON.stringify(goal("cleared")).replace("goal_state", "goal\\u005fstate");
+	fs.appendFileSync(file, `${cleared}\n`);
+	fs.appendFileSync(other, `${JSON.stringify(goal("waiting"))}\n`);
+	assert.deepEqual(await marks(), { a: undefined, b: true }, "a new state invalidates the cached mark");
 });
 
 test("byId finds a file by its header id, under the sessions root only, and refuses what is not an id", () => {
@@ -162,30 +182,30 @@ test("a title is drawn as text: no escape sequence, control or bidi override rea
 	assert.equal(plainText("a\u001b]0;title\u0007b\u2066c\u0085d"), "abcd");
 });
 
-test("a row says whether its holder answers what is sent to it", () => {
+test("a row says whether its holder answers what is sent to it", async () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
 	session(dir, "a.jsonl", { id: "a", cwd: "/work/api" });
 	session(dir, "b.jsonl", { id: "b", cwd: "/work/api" }, [], "", Date.now() - 1000);
 	const leases: Record<string, Partial<SessionLease>> = { a: { holder: holder() }, b: { holder: holder({ mode: "print" }) } };
-	const got = new ConversationIndex(root).rows("/work/api", readers({ lease: (id) => leases[id] }));
+	const got = await new ConversationIndex(root).rows("/work/api", readers({ lease: (id) => leases[id] }));
 	assert.deepEqual(got?.rows.map((r) => [r.sessionId, r.holder, r.delivers]), [["a", "terminal", true], ["b", "terminal", false]]);
 });
 
-test("an answer looks at every directory once, for its projects and its rows", () => {
+test("an answer looks at every directory once, for its projects and its rows", async () => {
 	const root = tmp("pi-loops-rows-");
 	session(path.join(root, "--work-api--"), "a.jsonl", { id: "a", cwd: "/work/api" });
 	const index = new ConversationIndex(root);
 	const scan = index.scan();
 	index.projects(readers(), scan);
-	index.rows("/work/api", readers(), scan);
+	await index.rows("/work/api", readers(), scan);
 	assert.equal(index.scans, 1);
 });
 
 test("the head cache lets its least recently used head go, not all of them", () => {
 	const reads: string[] = [];
 	const index = new ConversationIndex(undefined, (file) => (reads.push(file), undefined));
-	const head = (n: number) => (index as any).head({ file: `/f${n}`, mtimeMs: 1, size: 1 });
+	const head = (n: number) => (index as any).head({ file: `/f${n}`, stat: { dev: 1, ino: n, size: 1, mtimeMs: 1, ctimeMs: 1 } });
 	for (let i = 0; i < HEAD_CACHE_CAP; i++) head(i);
 	head(0); // used again: the newest
 	head(HEAD_CACHE_CAP); // one past the cap: the oldest unused (f1) goes

@@ -1112,6 +1112,8 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 	const api = path.join(dir, "api");
 	const web = path.join(dir, "web");
 	const held = piSession(root, "--api--", "a.jsonl", { id: "a", cwd: api }, ["release notes"]);
+	const goalEntry = (status: string) => ({ type: "custom", customType: "goal_state", data: { condition: "internal goal", status, lastReason: "internal reason" } });
+	fs.appendFileSync(held, `${JSON.stringify(goalEntry("waiting"))}\n`);
 	piSession(root, "--api--", "b.jsonl", { id: "b", cwd: api }, ["fix the cache"], Date.now() - 60_000);
 	piSession(root, "--web--", "c.jsonl", { id: "c", cwd: web }, ["landing page"], Date.now() - 3_600_000);
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { sessionsRoot: root } });
@@ -1132,6 +1134,11 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 		assert.equal(got.body.cwd, api);
 		assert.deepEqual(got.body.rows.map((r: any) => [r.sessionId, r.title, r.holder, r.needsYou]), [["a", "release notes", "terminal", 0], ["b", "fix the cache", "none", 1]]);
 		assert.equal(got.body.more, 0);
+		assert.equal(got.body.rows[0].goalWaiting, true);
+		assert.equal(got.body.rows[1].goalWaiting, undefined);
+		assert.doesNotMatch(JSON.stringify(got.body.rows), /internal (goal|reason)/);
+		fs.appendFileSync(held, `${JSON.stringify(goalEntry("cleared"))}\n`);
+		assert.equal((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows[0].goalWaiting, undefined);
 		assert.deepEqual(got.body.projects.map((p: any) => p.cwd), [api, web]);
 		await addProposals(page.loops, "a", api);
 		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ id: "i2", status: "new", kind: "checkpoint", session_id: "b", text: "no card" })}\n`);
