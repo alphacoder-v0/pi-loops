@@ -119,7 +119,7 @@ export default [
 	},
 	{
 		id: "20", title: "a poll keeps the focus on the new Mark seen", file: "src/web/page.js",
-		find: "    if (seenButton) seenButton.focus();", replace: "    if (seenButton) {}",
+		find: "    if (seenButton) seenButton.focus({ preventScroll: true });", replace: "    if (seenButton) {}",
 		commands: [named("^\\[new line\\] Mark seen posts")],
 	},
 ];
