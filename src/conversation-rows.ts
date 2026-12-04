@@ -13,6 +13,7 @@ import * as path from "node:path";
 import { holderDelivers, holderKind, type LeaseHolder, type SessionLease, sessionFileName } from "./lease.ts";
 import { stamp } from "./schedule.ts";
 import { headerId, previewText, readSessionHead, type SessionHead } from "./session-head.ts";
+import { readWaitingGoal, sameSessionFile } from "./session-goal.ts";
 
 /** Who has a conversation open, in the list's words: a terminal, the page, pi-loops in the background, or nobody. */
 export type HolderKind = "terminal" | "page" | "background" | "none";
@@ -31,6 +32,7 @@ export interface ConversationRow {
 	open: boolean;
 	/** Open decisions (new checkpoints) filed by loops this conversation created, and the watches proposed in it. */
 	needsYou: number;
+	goalWaiting?: true;
 	/** Input rows waiting in `requests/<id>.jsonl`. */
 	queued: number;
 }
@@ -166,8 +168,7 @@ export function projectLabel(cwd: string, home: string = os.homedir()): string {
 
 interface SessionFile {
 	file: string;
-	mtimeMs: number;
-	size: number;
+	stat: fs.Stats;
 }
 
 interface Project {
@@ -189,7 +190,7 @@ export type ProjectScan = ReadonlyMap<string, Project>;
  * person's real `~/.pi`.
  */
 export class ConversationIndex {
-	private readonly heads = new Map<string, { mtimeMs: number; size: number; head: SessionHead | undefined }>();
+	private readonly heads = new Map<string, { stat: fs.Stats; head: SessionHead | undefined; goalWaiting?: Promise<boolean | undefined> }>();
 	/** Header ids by file: a header is written once, so an id read stays the file's id. */
 	private readonly ids = new Map<string, string | null>();
 	/** Ids `byId` looked for in a directory and did not find, with the directory's mtime then. */
@@ -211,16 +212,26 @@ export class ConversationIndex {
 	/** The head of `f`, read only when it changed since the last read. */
 	private head(f: SessionFile): SessionHead | undefined {
 		const have = lruGet(this.heads, f.file);
-		if (have && have.mtimeMs === f.mtimeMs && have.size === f.size) return have.head;
+		if (have && sameSessionFile(have.stat, f.stat)) return have.head;
 		const head = this.read(f.file);
-		lruSet(this.heads, f.file, { mtimeMs: f.mtimeMs, size: f.size, head }, HEAD_CACHE_CAP);
+		lruSet(this.heads, f.file, { stat: f.stat, head }, HEAD_CACHE_CAP);
 		return head;
+	}
+
+	private goalWaiting(f: SessionFile): Promise<boolean | undefined> {
+		const cached = this.heads.get(f.file);
+		if (!cached || !sameSessionFile(cached.stat, f.stat)) return readWaitingGoal(f.file, f.stat);
+		cached.goalWaiting ??= readWaitingGoal(f.file, f.stat).then((waiting) => {
+			if (waiting === undefined) delete cached.goalWaiting;
+			return waiting;
+		});
+		return cached.goalWaiting;
 	}
 
 	/** The header id of `file`: a head already read says it, else its first line, once. */
 	private idOf(f: SessionFile): string | undefined {
 		const head = this.heads.get(f.file);
-		if (head && head.mtimeMs === f.mtimeMs && head.size === f.size) return head.head?.id;
+		if (head && sameSessionFile(head.stat, f.stat)) return head.head?.id;
 		const have = lruGet(this.ids, f.file);
 		if (have !== undefined) return have ?? undefined;
 		const id = this.readId(f.file);
@@ -265,9 +276,9 @@ export class ConversationIndex {
 			} catch {
 				continue; // removed while listed
 			}
-			if (st.isFile()) out.push({ file, mtimeMs: st.mtimeMs, size: st.size });
+			if (st.isFile()) out.push({ file, stat: st });
 		}
-		return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
+		return out.sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
 	}
 
 	/** Every directory, keyed by the cwd in its newest readable header. */
@@ -285,7 +296,7 @@ export class ConversationIndex {
 			}
 			if (!cwd) continue;
 			const have = out.get(cwd);
-			const lastMs = files[0]?.mtimeMs ?? 0;
+			const lastMs = files[0]?.stat.mtimeMs ?? 0;
 			if (have) {
 				have.dirs.push(dir);
 				have.lastMs = Math.max(have.lastMs, lastMs);
@@ -306,13 +317,14 @@ export class ConversationIndex {
 	 * The conversations of the project `cwd`, newest first, at most `ROW_CAP`. Undefined for a cwd
 	 * that is not a project here: `cwd` is a key into what was found, and nothing else is looked up.
 	 */
-	rows(cwd: string, readers: RowReaders, scanned: ProjectScan = this.scan()): { rows: ConversationRow[]; more: number } | undefined {
+	async rows(cwd: string, readers: RowReaders, scanned: ProjectScan = this.scan()): Promise<{ rows: ConversationRow[]; more: number } | undefined> {
 		const project = scanned.get(cwd);
 		if (!project) return readers.projectCwds().includes(cwd) ? { rows: [], more: 0 } : undefined;
-		const files = project.dirs.flatMap((dir) => this.files(dir)).sort((a, b) => b.mtimeMs - a.mtimeMs);
+		const files = project.dirs.flatMap((dir) => this.files(dir)).sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs);
 		const needsYou = readers.needsYou();
 		const seen = new Set<string>();
 		const rows: ConversationRow[] = [];
+		const goals: Promise<void>[] = [];
 		let at = 0;
 		for (; at < files.length && rows.length < ROW_CAP; at++) {
 			const f = files[at];
@@ -323,18 +335,27 @@ export class ConversationIndex {
 			const open = readers.open(head.id);
 			const title = titleOf(head);
 			const holder = holderOf(readers.lease(head.id), readers.alive, open);
-			rows.push({
+			const row: ConversationRow = {
 				sessionId: head.id,
 				cwd,
 				...(title !== undefined ? { title } : {}),
-				lastActivityAt: stamp(f.mtimeMs),
+				lastActivityAt: stamp(f.stat.mtimeMs),
 				holder: holder.kind,
 				delivers: holder.delivers,
 				open,
 				needsYou: needsYou.get(head.id) ?? 0,
 				queued: readers.queued(head.id),
-			});
+			};
+			rows.push(row);
+			goals.push(this.goalWaiting(f).then((waiting) => {
+				if (waiting) row.goalWaiting = true;
+			}));
+			if (goals.length === 8) {
+				await Promise.all(goals);
+				goals.length = 0;
+			}
 		}
+		await Promise.all(goals);
 		return { rows, more: files.length - at };
 	}
 

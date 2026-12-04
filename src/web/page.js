@@ -2899,6 +2899,7 @@ function convRow(r) {
     need.setAttribute("aria-label", "needs you");
     meta.append(need);
   }
+  if (r.goalWaiting === true) meta.append(spanOf("", "goal: waiting on you"));
   if (num(r.queued)) meta.append(spanOf("", "queued " + num(r.queued)));
   if (meta.children.length) a.append(meta);
   return a;
