@@ -3416,6 +3416,18 @@ test("the rail's Inbox puts the keyboard on the rows and shows the list from its
 	dom.dispose();
 });
 
+test("the rail's Inbox focuses its list when it contains cards", { timeout: 20_000 }, async () => {
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [DECISION_CARD] } });
+	const g = globalThis as any, scroller = g.document.getElementById("lscroll");
+	scroller.scrollTop = 480;
+	g.document.getElementById("railList").onclick();
+	assert.equal(g.document.activeElement, scroller);
+	assert.deepEqual(scroller._focusedWith, { preventScroll: true });
+	assert.equal(scroller.tabIndex, -1, "programmatic focus does not add a Tab stop");
+	assert.equal(scroller.scrollTop, 0);
+	dom.dispose();
+});
+
 test("showing the list asks for no other conversation, and rides on the page's own poll at most every fifteen seconds", { timeout: 20_000 }, async () => {
 	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS) });
 	await dom.poll();
@@ -3502,10 +3514,17 @@ test("on a phone one pane shows at a time, picked by the Inbox, Chat and Loops t
 	await new Function(pageScript())();
 	await dom.started();
 	assert.equal(g.document.body.dataset.pane, "loops", "the address picks the pane");
+	const scroller = g.document.getElementById("lscroll");
+	scroller.scrollTop = 240;
 	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
 	assert.equal(g.document.body.dataset.pane, "inbox");
+	assert.equal(scroller.scrollTop, 0, "a direct Inbox tap starts at the top");
 	assert.deepEqual(pushed, ["#inbox"], "Back returns to the pane before");
 	assert.equal(g.document.getElementById("tabInbox").className, "on");
+	scroller.scrollTop = 120;
+	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
+	assert.equal(scroller.scrollTop, 0, "a repeated Inbox tap still starts at the top");
+	assert.deepEqual(pushed, ["#inbox"], "a repeated tap does not add another address entry");
 	assert.equal(rowsOf()[1].href, "/c/held-one/#chat", "a row opens that conversation on its Chat pane");
 	dom.dispose();
 });
@@ -4280,28 +4299,37 @@ test("[new line] a card filed after the cursor and not after the answer's asOf i
 	assert.equal(slotLines("cardsSlot").length, 0, "all-old cards have no line"); allOld.dispose();
 	const { dom: noAway } = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: null } });
 	assert.equal(slotLines("cardsSlot").length, 0); noAway.dispose();
-	const outside = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: AWAY } });
-	const scroller = (globalThis as any).document.getElementById("lscroll");
-	scroller.getBoundingClientRect = () => ({ top: 0, bottom: 50 });
-	await new Function(pageScript())(); await outside.started();
-	assert.deepEqual(slotLines("cardsSlot")[0]._scrolledTo, { block: "start" }, "the first line is brought into view");
-	await (globalThis as any).document.getElementById("project").onchange(); await settled();
-	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "second draw does not scroll again");
-	outside.dispose();
 });
 
-test("[new line] a line drawn in view keeps the open conversation's row from scrolling it away; with no line the row scrolls", { timeout: 20_000 }, async () => {
-	const fresh = { ...NEWS_CARD, createdAt: lineAt(-1) };
-	const lined = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [fresh], away: AWAY } });
+test("[new line] the conversation row waits for inbox attention", { timeout: 20_000 }, async () => {
+	let resolveInbox: (value: unknown) => void = () => {};
+	const pendingInbox = new Promise((resolve) => { resolveInbox = resolve; });
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": pendingInbox });
+	const row = () => rowsOf().find((r) => r.dataset.conv === SESSION_UNDER_TEST);
+	await until(() => row(), "the conversation row while Inbox is pending");
+	assert.equal(row()?._scrolledTo, undefined, "the open row has not scrolled before Inbox settles");
+
+	const oldDecision = { ...DECISION_CARD, createdAt: AWAY.since };
+	const recentNews = { ...NEWS_CARD, createdAt: lineAt(-1) };
+	resolveInbox({ ...INBOX, cards: [oldDecision, recentNews], away: AWAY });
+	await until(() => slotLines("cardsSlot").length === 1, "the recent news line");
+	const needsSlot = (globalThis as any).document.getElementById("needsSlot");
+	assert.match(allText(needsSlot), /Needs you/);
+	assert.ok(allOf(needsSlot).some((e: any) => e.dataset?.inb === oldDecision.id), "the old pending decision is drawn");
+	assert.equal(row()?._scrolledTo, undefined, "Inbox attention keeps the open row from scrolling");
+	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "the new line is not programmatically scrolled");
+	dom.dispose();
+
+	const newsOnly = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [recentNews], away: AWAY } });
 	await settled();
-	assert.equal(slotLines("cardsSlot").length, 1, "the line is drawn");
-	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "in view, so not scrolled");
-	assert.equal(rowsOf().find((r) => r.dataset.conv === SESSION_UNDER_TEST)._scrolledTo, undefined, "the row does not move the line away");
-	lined.dispose();
-	const plain = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [fresh], away: null } });
-	await settled();
-	assert.deepEqual(rowsOf().find((r) => r.dataset.conv === SESSION_UNDER_TEST)._scrolledTo, { block: "nearest" }, "with no line the open row is shown");
-	plain.dispose();
+	assert.equal(slotLines("cardsSlot").length, 1);
+	assert.equal(row()?._scrolledTo, undefined, "a new finding alone keeps the Inbox at the top");
+	newsOnly.dispose();
+
+	const withoutAttention = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [recentNews], away: null } });
+	await until(() => row()?._scrolledTo !== undefined, "the open row when there is no Inbox attention");
+	assert.deepEqual(row()?._scrolledTo, { block: "nearest" }, "with no attention, the open row is shown");
+	withoutAttention.dispose();
 });
 
 test("[new line] a listed reply filed since the cursor makes its thread new, and brings its thread up: the line goes above the new threads at the top", { timeout: 20_000 }, async () => {
@@ -4400,12 +4428,19 @@ test("[new line] a refused Mark seen keeps the line and says why under it, once"
 test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or a New since you last looked line shows, and say so to a screen reader", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
-	const on = [false, false, "Inbox, something new", "Inbox, something new"], off = [true, true, "Inbox", "Inbox"];
-	let page = await inboxPage(); assert.deepEqual(shown(), on); page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: null } }); assert.deepEqual(shown(), off, "News alone with no away gives no dot"); page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } }); assert.deepEqual(shown(), on); page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [{ ...NEWS_CARD, createdAt: lineAt(-1) }], away: AWAY }, "/inbox/seen": { ok: true } }); assert.deepEqual(shown(), on);
-	const mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen"); assert.ok(slotLines("cardsSlot").length); mark.focus(); mark.onclick(); await settled(); assert.deepEqual(shown(), off); page.dom.dispose();
+	const needs = [false, false, "Inbox, needs attention", "Inbox, needs attention"];
+	const news = [false, false, "Inbox, something new", "Inbox, something new"];
+	const off = [true, true, "Inbox", "Inbox"];
+	let page = await inboxPage(); assert.deepEqual(shown(), needs, "a pending decision needs attention"); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: null } }); assert.deepEqual(shown(), off, "News without a new line has no dot"); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } }); assert.deepEqual(shown(), needs, "a failing loop needs attention"); page.dom.dispose();
+	const oldDecision = { ...DECISION_CARD, createdAt: AWAY.since };
+	const freshNews = { ...NEWS_CARD, createdAt: lineAt(-1) };
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [freshNews], away: AWAY } }); assert.deepEqual(shown(), news, "only new News is something new"); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [oldDecision, freshNews], away: AWAY }, "/inbox/seen": { ok: true } }); assert.deepEqual(shown(), needs);
+	const mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen"); assert.ok(slotLines("cardsSlot").length); mark.focus(); mark.onclick(); await settled();
+	assert.equal(slotLines("cardsSlot").length, 0, "Mark seen removes the new News line");
+	assert.deepEqual(shown(), needs, "the open decision keeps the dot and needs-attention name"); page.dom.dispose();
 	const html = PAGE, rail = /<button type="button" id="railList"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
 	assert.match(rail, /<path d="M3 13h5l2 3h4l2-3h5"\/><path d="M5 5h14l2 8v6H3v-6z"\/>/);
 	assert.match(rail, /<span class="nd" id="railDot" hidden aria-hidden="true"><\/span>$/);

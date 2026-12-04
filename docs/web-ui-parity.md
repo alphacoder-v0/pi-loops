@@ -431,15 +431,18 @@ weaker, and worth converting whenever one of them breaks.
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
-- [x] A dot, never a count (PRODUCT.md principle 6), on the rail's and the tab bar's **Inbox** while
-      this project's inbox has something for the person: a card under **Needs you** (a decision or a
-      failing loop), or a **New since you last looked** line. Its dot is drawn in amber, the colour
-      of what you can act on; red stays a fault's. The button's name is then "Inbox, something new",
-      else "Inbox". **Mark seen** takes the dot away with the line. The rail's **Inbox** shows
-      the list from its top, where the inbox is, and puts the keyboard on the conversation rows
-      without scrolling down to them. `test/web-page.test.ts`: *the
-      rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or a New since you last looked line shows, and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and
-      shows the list from its top, where the inbox is*.
+- [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**
+      while this project's inbox has something for the person: a card under **Needs you** (a decision
+      or a failing loop), or a **New since you last looked** line. Its dot is drawn in amber, the colour
+      of what you can act on; red stays a fault's. The accessible name is "Inbox, needs attention" for
+      a decision or failing loop, "Inbox, something new" when only the new line is present, and "Inbox"
+      when neither is present. **Mark seen** removes the line. A pending decision or failing loop
+      keeps the dot. The rail's **Inbox** starts at the top. If there is inbox content, the next Tab
+      reaches the first available action in the list. With an empty inbox, the control focuses the
+      open conversation row without scrolling to it. `test/web-page.test.ts`: *the rail's and the tab bar's Inbox
+      carry a dot, not a count, while Needs you has a card or a New since you last looked line shows,
+      and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and shows the list
+      from its top, where the inbox is*; *the rail's Inbox focuses its list when it contains cards*.
 - [x] A secondary button's label is its own ink (`--btn-ink`), 7:1 or more on a card and on the
       paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
       secondary button's label reads at 7:1 on a card and on the paper in both themes, darker than
@@ -481,11 +484,13 @@ weaker, and worth converting whenever one of them breaks.
       Failing loops stand above the decisions, outside the line. Only the first line carries
       **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
       older** at its end. The new cards always show. **Show N older** moves focus to the first
-      card it reveals and keeps focus there across redraws. After a load, the list scrolls to the
-      first new line if the line is out of view.
+      card it reveals and keeps focus there across redraws. The list stays at the top on load when
+      it has a decision, a failing loop, or a new line. The open conversation row can scroll into
+      view after the Inbox response settles if there is no such item and the person has not scrolled.
       J6 checks this at 390 px in *the new line on a phone*. `test/web-page.test.ts`: *[new line]
       a card filed after the cursor*; *[new line] a listed reply filed since the cursor*; *[new
-      line] under a closed News*; *[new line] the line's style*.
+      line] under a closed News*; *[new line] the line's style*; *[new line] the conversation row
+      waits for inbox attention*.
       `test/away-agree.test.ts`: *the terminal's helper and the page's GET /inbox give the same away
       summary from the same files*. `test/page-server.test.ts`: *GET /inbox carries the project's
       away summary, counted as the terminal counts it*.
@@ -994,11 +999,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before, and an address with no pane
       defaults to Inbox. A row, + New and redirects open on Chat. Moving conversations preserves the
-      pane hash. The Inbox tab carries the rail's dot (above), the one sign of the inbox in the other panes.
-      Chat shown after another pane fits the composer to its draft and, unless you had scrolled up,
-      shows the newest message. `test/web-page.test.ts`: *on a phone one pane shows at a time, picked
-      by the Inbox, Chat and Loops tabs, and a row opens on Chat*; *on a phone, Chat shown after the
-      page loaded on another pane fits the composer to its draft and follows the feed's bottom*.
+      pane hash. Tapping the Inbox tab, including when Inbox is already selected, takes the list to its
+      top without adding a second address entry. The Inbox tab carries the rail's dot (above), the one
+      sign of the inbox in the other panes. Chat shown after another pane fits the composer to its draft
+      and, unless you had scrolled up, shows the newest message. `test/web-page.test.ts`: *on a phone
+      one pane shows at a time, picked by the Inbox, Chat and Loops tabs, and a row opens on Chat*;
+      *on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and
+      follows the feed's bottom*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks
       are paused). It is the one place that says pi-loops runs, and its link to the Background view.
       `test/web-page.test.ts`: *the status bar follows the host file the server reads, not the
