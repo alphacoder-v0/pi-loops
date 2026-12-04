@@ -43,6 +43,11 @@ read. It is not what protects your keys from a project: a project's file is read
 trust the project, a trusted project's stdio server runs with your environment, and a project's
 file may name any `PI_MCP_TOKEN_` variable that you export. Trust is the boundary.
 
+Use `auth.token_keychain_ref` to keep the token out of `mcp.toml`. You can also set
+`auth.token`, which stores the token in plain text in the file. If you set a nonempty reference,
+pi-loops uses it even when you also set `auth.token`. A reference that cannot be resolved causes
+the server to fail to connect.
+
 ## Notifications → triggers
 
 Server pushes are mapped: `tools/resources/prompts listChanged` use stable
