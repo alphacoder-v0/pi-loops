@@ -299,7 +299,9 @@ weaker, and worth converting whenever one of them breaks.
       it: one number covering both agrees with neither command. The project switcher above is the
       way there; the terminal's `/cron all` and `/triggers rules --all` list them. The inbox says
       "New in other projects" when another project has new findings, with no count and no command.
-      What counts as "this project" is what the extension says it is — symlinks resolved, `$HOME`
+      In the native project picker, another project with an open Inbox finding is labelled
+      `project · Open findings`; the selected project keeps its plain name. What counts as
+      "this project" is what the extension says it is — symlinks resolved, `$HOME`
       too broad to be one — because a panel that disagrees with the command is worse than either.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
       `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*.

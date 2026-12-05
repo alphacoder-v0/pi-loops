@@ -3682,6 +3682,30 @@ test("on a phone the conversation's title has a row of its own in the header", (
 	assert.doesNotMatch(rest, /header>b\{display:none\}/, "the title is never hidden");
 });
 
+test("the project picker marks open Inbox findings", { timeout: 20_000 }, async () => {
+	const projects = [
+		{ cwd: "/work/api", label: "/work/api", conversations: 1 },
+		{ cwd: "/work/web", label: "/work/web", conversations: 1, hasInboxFindings: true },
+		{ cwd: "/work/tools", label: "/work/tools", conversations: 1 },
+	];
+	const answers: Record<string, unknown> = { "/conversations": listAnswer(ROWS, { projects }) };
+	const dom = await startPage(STATE, answers);
+	const picker = (globalThis as any).document.getElementById("project");
+	const options = [...picker.children];
+	assert.deepEqual(options.map((o: any) => [o.value, o.textContent]), [["/work/api", "api"], ["/work/web", "web · Open findings"], ["/work/tools", "tools"]]);
+	answers["/conversations"] = listAnswer(ROWS, { projects: projects.map((p) => ({ ...p, hasInboxFindings: p.cwd !== "/work/web" })) });
+	picker.onchange();
+	await settled();
+	options.forEach((o: any, i: number) => assert.strictEqual(picker.children[i], o, "same projects and selection keep their option nodes"));
+	assert.deepEqual(picker.children.map((o: any) => o.textContent), ["api", "web", "tools · Open findings"]);
+	assert.deepEqual(picker.children.map((o: any) => o.value), ["/work/api", "/work/web", "/work/tools"]);
+	picker.value = "/work/web";
+	picker.onchange();
+	await settled();
+	assert.equal(dom.calls.filter((c) => c.url.startsWith("/conversations")).at(-1)?.url, `/conversations?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fweb`);
+	dom.dispose();
+});
+
 test("the open conversation keeps its title while the list shows another project", { timeout: 20_000 }, async () => {
 	const answers: Record<string, unknown> = { "/conversations": listAnswer(ROWS) };
 	const dom = await startPage(STATE, answers);
