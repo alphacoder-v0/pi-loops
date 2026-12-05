@@ -82,7 +82,7 @@ export default [
 	},
 	{
 		id: "11", title: "a local mark advances the displayed cursor", file: "src/web/page.js",
-		find: "if (seenMarked && seenMarked.cwd === s.cwd) from = Math.max(from, Date.parse(seenMarked.at));", replace: "if (false) from = 0;",
+		find: "if (seen?.at) from = Math.max(from, Date.parse(seen.at));", replace: "if (false) from = 0;",
 		commands: [named("^\\[new line\\] Mark seen posts")],
 	},
 	{
@@ -92,7 +92,7 @@ export default [
 	},
 	{
 		id: "13", title: "a refused mark does not advance the cursor", file: "src/web/page.js",
-		find: "if (r.status === 200) seenMarked = { cwd: w.cwd, at: w.asOf };", replace: "seenMarked = { cwd: w.cwd, at: w.asOf };",
+		find: ": { ...previous, pending: false, error: \"Not marked: \" + plain(str(r.body && r.body.error)) + \". Try again.\" }", replace: ": { ...previous, at: w.asOf, pending: false, error: \"Not marked: \" + plain(str(r.body && r.body.error)) + \". Try again.\" }",
 		commands: [named("^\\[new line\\] a refused")],
 	},
 	{
@@ -107,7 +107,7 @@ export default [
 	},
 	{
 		id: "16", title: "only the first line has Mark seen", file: "src/web/page.js",
-		find: "const [el, mark] = seenLineEl(seenLines === 0);", replace: "const [el, mark] = seenLineEl(true);",
+		find: "const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);", replace: "const [el, mark] = seenLineEl(true, w?.cwd);",
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
@@ -135,5 +135,15 @@ export default [
 		id: "21", title: "failing loops appear before decisions", file: "src/web/page.js",
 		find: `${drawDecisions}\n${drawFailures}`, replace: `${drawFailures}\n${drawDecisions}`,
 		commands: [named("^\\[new line\\] a card filed")],
+	},
+	{
+		id: "22", title: "pending marks are isolated by project", file: "src/web/page.js",
+		find: "if (previous.pending) return;", replace: "if ([...seenState.values()].some((seen) => seen.pending)) return;",
+		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
+	},
+	{
+		id: "23", title: "an off-screen mark does not redraw the current Inbox", file: "src/web/page.js",
+		find: "if (inboxAnswer?.away?.cwd === w.cwd) {", replace: "if (true) {",
+		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
 	},
 ];
