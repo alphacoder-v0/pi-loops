@@ -4485,6 +4485,40 @@ test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs y
 	assert.match(html, /\.nd\{[^}]*width:8px;height:8px;border-radius:50%;background:var\(--brand\)/); assert.match(html, /\.nd\[hidden\]\{display:none\}/);
 });
 
+test("[other-project attention] the shared Inbox dot follows local priority and the cue leads News", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
+	const needs = [false, false, "Inbox, needs attention", "Inbox, needs attention"];
+	const news = [false, false, "Inbox, something new", "Inbox, something new"];
+	const off = [true, true, "Inbox", "Inbox"];
+	let page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], elsewhere: 2 } });
+	assert.deepEqual(shown(), [false, false, "Inbox, new in other projects", "Inbox, new in other projects"], "the shared dot says where the open findings are");
+	assert.deepEqual(g.document.getElementById("cardsSlot").children.map((e: any) => e._text), ["New in other projects"], "the cue appears without local cards");
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, NEWS_CARD], elsewhere: 2 } });
+	assert.deepEqual(shown(), needs, "a local decision keeps priority over other-project findings");
+	assert.equal(g.document.getElementById("needsSlot").children[0]._text, "Needs you");
+	const decisionCards = g.document.getElementById("cardsSlot").children;
+	assert.deepEqual(decisionCards.map((e: any) => e._text || e.dataset?.inb), ["New in other projects", "News", NEWS_CARD.id], "the cue follows Needs you and precedes the visible local News card");
+	page.dom.dispose();
+	const freshNews = { ...NEWS_CARD, createdAt: lineAt(-1) };
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [freshNews], away: AWAY, elsewhere: 2 } });
+	assert.deepEqual(shown(), news, "a local new-News line keeps the existing new label");
+	const cards = g.document.getElementById("cardsSlot").children;
+	assert.equal(slotLines("needsSlot").length, 0, "News remains in cardsSlot");
+	const cue = cards.findIndex((e: any) => e.className === "lnote" && e._text === "New in other projects");
+	const heading = cards.findIndex((e: any) => e.tag === "h3" && e._text === "News");
+	const newsCard = cards.findIndex((e: any) => e.dataset?.inb === freshNews.id);
+	assert.equal(cue, 0, "the other-project cue is first in cardsSlot");
+	assert.ok(cue < heading, "the cue is before the News heading");
+	assert.ok(heading < newsCard, "the cue is before the visible local News card");
+	page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], elsewhere: 0 } });
+	assert.deepEqual(shown(), off, "no local or other-project findings clears both dots and names");
+	assert.equal(g.document.getElementById("cardsSlot").children.length, 0, "no cue remains when other-project findings are gone");
+	page.dom.dispose();
+});
+
 test("[new line] the line's style: an amber label and hairline, a row that wraps, and a 40 px Mark seen on touch", () => {
 	assert.match(PAGE, /\.seenline\{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0\}/);
 	assert.match(PAGE, /\.seenline \.seenlabel\{[^}]*font-size:var\(--fs-xs\)[^}]*color:var\(--brand\)/);

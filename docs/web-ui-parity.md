@@ -299,9 +299,10 @@ weaker, and worth converting whenever one of them breaks.
       it: one number covering both agrees with neither command. The project switcher above is the
       way there; the terminal's `/cron all` and `/triggers rules --all` list them. The inbox says
       "New in other projects" when another project has new findings, with no count and no command.
-      In the native project picker, another project with an open Inbox finding is labelled
-      `project · Open findings`; the selected project keeps its plain name. What counts as
-      "this project" is what the extension says it is — symlinks resolved, `$HOME`
+      This line appears below **Needs you** and before **News**. In the native project picker,
+      another project with an open Inbox finding is labelled `project · Open findings`. The selected
+      option displays the project name. What counts as "this project" is what the extension says it
+      is — symlinks resolved, `$HOME`
       too broad to be one — because a panel that disagrees with the command is worse than either.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
       `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*.
@@ -440,16 +441,17 @@ weaker, and worth converting whenever one of them breaks.
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
 - [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**
-      while this project's inbox has something for the person: a card under **Needs you** (a decision
-      or a failing loop), or a **New since you last looked** line. Its dot is drawn in amber, the colour
-      of what you can act on; red stays a fault's. The accessible name is "Inbox, needs attention" for
-      a decision or failing loop, "Inbox, something new" when only the new line is present, and "Inbox"
-      when neither is present. **Mark seen** removes the line. A pending decision or failing loop
-      keeps the dot. The rail's **Inbox** starts at the top. If there is inbox content, the next Tab
+      is drawn in amber. The accessible name follows the first matching state in this order.
+      A local decision or failing loop says "Inbox, needs attention". A local **New since you last
+      looked** line says "Inbox, something new". An open finding in another project says
+      "Inbox, new in other projects". With all three quiet, it says "Inbox" and hides the dot.
+      **Mark seen** removes the local new line. The rail's **Inbox** starts at the top. If there is
+      inbox content, the next Tab
       reaches the first available action in the list. With an empty inbox, the control focuses the
       open conversation row without scrolling to it. `test/web-page.test.ts`: *the rail's and the tab bar's Inbox
       carry a dot, not a count, while Needs you has a card or a New since you last looked line shows,
-      and say so to a screen reader*; *the rail's Inbox puts the keyboard on the rows and shows the list
+      and say so to a screen reader*; *[other-project attention] the shared Inbox dot follows local
+      priority and the cue leads News*; *the rail's Inbox puts the keyboard on the rows and shows the list
       from its top, where the inbox is*; *the rail's Inbox focuses its list when it contains cards*.
 - [x] A secondary button's label is its own ink (`--btn-ink`), 7:1 or more on a card and on the
       paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
