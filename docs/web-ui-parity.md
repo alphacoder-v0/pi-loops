@@ -497,7 +497,9 @@ weaker, and worth converting whenever one of them breaks.
       older** at its end. The new cards always show. **Show N older** moves focus to the first
       card it reveals and keeps focus there across redraws. An automatic refresh restores focus
       on the same control without scrolling, including on **Show N older** and an expanded news
-      item. If the **Show N older** button disappears, focus moves to the Inbox list.
+      item. If the **Show N older** button disappears, focus moves to the Inbox list. While you read
+      a scrolled list, refresh keeps the first visible card that still exists in place. At the top,
+      the newest result appears first.
       The list stays at the top on load when it has a decision, a failing loop, or a new line. The open
       conversation row can scroll into view after the Inbox response settles if there is no such
       item and the person has not scrolled.

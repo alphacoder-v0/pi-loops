@@ -135,5 +135,46 @@ export async function run(ctx) {
 	}, 30000);
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
 	shot("phone-new-line.png");
+
+	const scrollFindings = Array.from({ length: 12 }, (_, i) => finding(i + 10, {
+		created_at: new Date(Date.now() - (12 - i) * 1000).toISOString(),
+		text: `scroll finding ${i + 10}`,
+	}));
+	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${scrollFindings.join("\n")}\n`);
+	const anchorId = `inb-${hex(0xb0 + 16)}`;
+	await ctx.waitFor("the middle Inbox card", () =>
+		page(`!!document.querySelector('#cardsSlot [data-inb="${anchorId}"]')`), 45000);
+	const before = page(`(() => {
+		const list = document.getElementById("lscroll");
+		const card = document.querySelector('#cardsSlot [data-inb="${anchorId}"]');
+		const listRect = list.getBoundingClientRect();
+		const cardRect = card.getBoundingClientRect();
+		list.scrollTop += cardRect.top - listRect.top + 12;
+		const moved = card.getBoundingClientRect();
+		return { offset: moved.top - list.getBoundingClientRect().top, scrollTop: list.scrollTop, max: list.scrollHeight - list.clientHeight };
+	})()`);
+	if (before.scrollTop <= 0 || before.scrollTop >= before.max || Math.abs(before.offset + 12) > 2) {
+		throw new Error(`the Inbox is not positioned at the middle card: ${JSON.stringify(before)}`);
+	}
+	const arrivedAt = Date.now();
+	const newFindings = Array.from({ length: 9 }, (_, i) => finding(i + 22, {
+		created_at: new Date(arrivedAt - (8 - i)).toISOString(),
+		text: `arrival finding ${i + 22}`,
+	}));
+	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${newFindings.join("\n")}\n`);
+	const newest = `inb-${hex(0xb0 + 30)}`;
+	const arrived = await ctx.waitFor("the new batch at the head of News", () => {
+		const now = page(`(() => {
+			const list = document.getElementById("lscroll");
+			const card = document.querySelector('#cardsSlot [data-inb="${anchorId}"]');
+			const first = document.querySelector("#cardsSlot .icard.news");
+			return { offset: card ? card.getBoundingClientRect().top - list.getBoundingClientRect().top : null, first: first?.dataset.inb };
+		})()`);
+		return { ok: now.first === newest, last: now, value: now };
+	}, 45000);
+	shot("inbox-refresh-anchor.png");
+	if (arrived.offset === null || Math.abs(arrived.offset - before.offset) > 2) {
+		throw new Error(`automatic Inbox refresh moved the visible card from ${before.offset} px to ${arrived.offset} px relative to the list`);
+	}
 	ctx.term.stop();
 }
