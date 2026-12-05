@@ -2998,7 +2998,9 @@ async function refreshList() {
   listAnswer = body;
   drawList();
   await inboxReady;
-  if (selection === listSelection) showOpenConversation();
+  if (selection !== listSelection) return;
+  showOpenConversation();
+  return true;
 }
 
 /* ---------------- the inbox as cards, above the conversations (GET /inbox, docs/loops.md) ---------------- */
@@ -4093,21 +4095,41 @@ function drawStrip() {
   drawStripInto($("activitySlot"));
 }
 
-let activityNavigationRevision = 0;
-async function openActivityFinding(id, project) {
-  const revision = ++activityNavigationRevision;
-  const returnToProject = typeof project === "string" && project !== (listSelection.cwd ?? listedProject());
+let inboxNavigationRevision = 0;
+async function openInboxFinding(id, project, { followConversationProject = false } = {}) {
+  const revision = ++inboxNavigationRevision;
+  const currentProject = listSelection.cwd ?? listedProject();
+  const differentProject = typeof project === "string" && project !== currentProject;
+  const returnToProject = followConversationProject && differentProject;
   if (returnToProject) {
     // Activity is scoped to this conversation. The implicit list selection follows that scope.
     setListProject(undefined);
     if (listAnswer?.projects?.some((p) => p.cwd === project)) $("project").value = project;
   }
   showPane("inbox");
-  const selection = listSelection;
+  let selection = listSelection;
+  const navigationIsCurrent = () => revision === inboxNavigationRevision && selection === listSelection && document.body.dataset.pane === "inbox";
   const listed = () => [inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id));
-  if (returnToProject || !inboxAnswer) await refreshList();
+  if (!followConversationProject && differentProject && project) {
+    const projectsReady = await refreshList();
+    if (!navigationIsCurrent()) return;
+    if (!projectsReady || !listAnswer?.projects?.some((p) => p.cwd === project)) return focusInboxList();
+
+    const previous = selection.cwd;
+    setListProject(project);
+    selection = listSelection;
+    const projectReady = await refreshList();
+    if (!navigationIsCurrent()) return;
+    if (!projectReady && inboxAnswer?.cwd !== project) {
+      setListProject(previous);
+      selection = listSelection;
+      await refreshList();
+      if (navigationIsCurrent()) focusInboxList();
+      return;
+    }
+  } else if (returnToProject || !inboxAnswer) await refreshList();
   else if (!cardParts.has(id) && !listed()) await refreshInbox();
-  if (revision !== activityNavigationRevision || selection !== listSelection || document.body.dataset.pane !== "inbox") return;
+  if (!navigationIsCurrent()) return;
 
   let card = cardParts.get(id)?.card;
   if (!card && listed()) {
@@ -4184,7 +4206,7 @@ function drawStripInto(slot) {
       if (li.dataset.activityId === focusedActivityId) focusTarget = li;
       li.tabIndex = 0;
       li.setAttribute("role", "link");
-      const go = () => openActivityFinding(li.dataset.inb, a.cwd).catch(() => {});
+      const go = () => openInboxFinding(li.dataset.inb, a.cwd, { followConversationProject: true }).catch(() => {});
       li.addEventListener("click", go);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
@@ -4229,7 +4251,7 @@ let notifyLooked = false;
 function notifyKeys(att) {
   if (!att) return [];
   const keys = [];
-  for (const d of Array.isArray(att.newDecisions) ? att.newDecisions : []) keys.push({ key: "d:" + str(d.id), text: plain(str(d.headline)), decision: true });
+  for (const d of Array.isArray(att.newDecisions) ? att.newDecisions : []) keys.push({ key: "d:" + str(d.id), text: plain(str(d.headline)), decision: true, id: d.id, cwd: d.cwd });
   for (const f of Array.isArray(att.failing) ? att.failing : []) keys.push({ key: "f:" + str(f.key), text: plain(str(f.name || f.jobId)) + " has failed " + num(f.streak) + " times in a row" });
   if (att.budget) keys.push({ key: "b:" + str(att.budget.day), text: "today's automation reached its $" + num(att.budget.cap).toFixed(2) + " budget; loops wait until tomorrow" });
   return keys;
@@ -4256,7 +4278,12 @@ function notifyFrom(att) {
     const shown = new Notification(fresh.length === 1 && decisions ? "A decision needs you" : "pi-loops", { body, tag: fresh[0].key });
     shown.onclick = () => {
       if (window.focus) window.focus();
-      showPane("inbox");
+      const decision = fresh.length === 1 && fresh[0].decision && fresh[0].id ? fresh[0] : undefined;
+      if (decision) openInboxFinding(decision.id, decision.cwd).catch(() => {});
+      else {
+        inboxNavigationRevision++;
+        showPane("inbox");
+      }
       shown.close();
     };
   } catch (_) {

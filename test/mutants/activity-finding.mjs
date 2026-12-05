@@ -18,8 +18,8 @@ export default [
 	},
 	{
 		id: "03", title: "delayed activity navigation takes focus from a newer project", file: "src/web/page.js",
-		find: "revision !== activityNavigationRevision || selection !== listSelection ||",
-		replace: "revision !== activityNavigationRevision ||",
+		find: "revision === inboxNavigationRevision && selection === listSelection &&",
+		replace: "revision === inboxNavigationRevision &&",
 		commands: [named("the Loops activity row drops a delayed result")],
 	},
 	{
@@ -38,5 +38,11 @@ export default [
 		find: "[inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id))",
 		replace: "inboxAnswer?.cards?.some((c) => c?.id === id)",
 		commands: [named("the Loops activity row reveals a handled reply under folded News")],
+	},
+	{
+		id: "07", title: "a decision notification opens the Inbox on the wrong project", file: "src/web/page.js",
+		find: "if (decision) openInboxFinding(decision.id, decision.cwd).catch(() => {});",
+		replace: "if (decision) showPane(\"inbox\");",
+		commands: [named("a decision notification opens its project's exact Inbox finding")],
 	},
 ];

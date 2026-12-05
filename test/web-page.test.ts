@@ -5195,9 +5195,10 @@ function activityAnswer(): any {
 	return { cwd: "/work/api", items: [rule, ...runs.reverse()], more: 0, failed: 0, attention: { decisions: 1, news: 2, newDecisions: [{ id: "inb-d1", cwd: "/work/api", headline: "Ship it?" }], failing: [] } };
 }
 
-async function activityPage(answer: any, opts: { secure?: boolean; permission?: string } = {}) {
+async function activityPage(answer: any, opts: { secure?: boolean; permission?: string } = {}, answers: Record<string, unknown> = {}) {
 	const g = globalThis as any;
 	const fired: Array<{ title: string; body: string; tag: string }> = [];
+	const notifications: Array<{ onclick?: () => void; close(): void }> = [];
 	let asked = 0;
 	g.isSecureContext = opts.secure ?? true;
 	g.Notification = class {
@@ -5207,13 +5208,15 @@ async function activityPage(answer: any, opts: { secure?: boolean; permission?: 
 			g.Notification.permission = "granted"; // as a browser does once the person says yes
 			return "granted";
 		}
-		onclick: unknown;
+		onclick?: () => void;
 		constructor(title: string, o: { body: string; tag: string }) {
 			fired.push({ title, body: o.body, tag: o.tag });
+			notifications.push(this);
 		}
 		close() {}
 	};
-	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/activity": answer });
+	answers["/activity"] = answer;
+	const dom = stubDom(STATE, { messages: [] }, new Map(), answers);
 	await new Function(pageScript())();
 	await dom.started();
 	const doc = g.document;
@@ -5224,7 +5227,7 @@ async function activityPage(answer: any, opts: { secure?: boolean; permission?: 
 		delete g.Notification;
 		delete g.isSecureContext;
 	};
-	return { dom, doc, slot, texts, fired, asked: () => asked, done };
+	return { dom, doc, slot, texts, fired, notifications, asked: () => asked, done };
 }
 
 test("the Loops pane's today line opens to list every run and rule result as text", { timeout: 20_000 }, async () => {
@@ -5453,7 +5456,7 @@ test("the tab title has a dot while this project has a new decision or news, and
 
 test("a notification fires only while the tab is hidden, only once switched on, and never for news or what was there at load", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
-	const { dom, doc, fired, asked, done } = await activityPage(answer, { permission: "default" });
+	const { dom, doc, fired, notifications, asked, done } = await activityPage(answer, { permission: "default" });
 	try {
 		assert.equal(asked(), 0, "permission is asked only from the click");
 		const toggle = doc.getElementById("notifyMe");
@@ -5475,12 +5478,131 @@ test("a notification fires only while the tab is hidden, only once switched on, 
 		await dom.poll();
 		await dom.poll();
 		assert.equal(fired.length, 2, "a streak of three, once");
+		assert.equal(fired[1].title, "pi-loops", "status notifications stay generic");
 		assert.match(fired[1].body, /issue-triage has failed 3 times in a row/);
+		doc.getElementById("tabLoops").onclick({ preventDefault() {} });
+		notifications[1].onclick?.();
+		assert.equal(doc.body.dataset.pane, "inbox", "a generic status notification opens Inbox");
 		answer.attention = { ...answer.attention, budget: { day: "2026-11-05", spent: 5.5, cap: 5 } };
 		await dom.poll();
 		assert.match(fired[2].body, /reached its \$5\.00 budget/);
 		doc.visibilityState = "visible";
 	} finally {
+		done();
+	}
+});
+
+test("a decision notification opens its project's exact Inbox finding", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const finding = { ...DECISION_CARD, id: "inb-notified", headline: "Deploy the site?" };
+	const answers: Record<string, unknown> = {
+		[`/conversations?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fweb`]: listAnswer([], { cwd: "/work/web" }),
+		[`/inbox?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fweb`]: { ...INBOX, cwd: "/work/web", cards: [finding] },
+		"/conversations?": listAnswer(ROWS),
+		"/inbox?": INBOX,
+	};
+	const { dom, doc, notifications, done } = await activityPage(answer, {}, answers);
+	try {
+		await doc.getElementById("notifyMe")._on.click();
+		doc.visibilityState = "hidden";
+		answer.attention = { ...answer.attention, newDecisions: [{ id: finding.id, cwd: "/work/web", headline: finding.headline }] };
+		await dom.poll();
+		assert.equal(notifications.length, 1);
+		notifications[0].onclick?.();
+		await settled();
+		const picker = doc.getElementById("project");
+		assert.equal(picker.value, "/work/web");
+		assert.equal(doc.activeElement.dataset.inb, finding.id, "the named decision receives focus");
+	} finally {
+		done();
+	}
+});
+
+test("a decision notification refreshes stale project choices before routing", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const finding = { ...DECISION_CARD, id: "inb-late-project", headline: "Refresh this project?" };
+	const projects = [
+		{ cwd: "/work/api", label: "/work/api", conversations: 3 },
+		{ cwd: "/work/new", label: "/work/new", conversations: 1, hasInboxFindings: true },
+	];
+	const answers: Record<string, unknown> = {
+		[`/conversations?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fnew`]: listAnswer([], { cwd: "/work/new", projects }),
+		[`/inbox?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fnew`]: { ...INBOX, cwd: "/work/new", cards: [finding] },
+		"/conversations?": listAnswer(ROWS, { projects: projects.slice(0, 1) }),
+		"/inbox?": INBOX,
+	};
+	const { dom, doc, notifications, done } = await activityPage(answer, {}, answers);
+	try {
+		await doc.getElementById("notifyMe")._on.click();
+		doc.visibilityState = "hidden";
+		answer.attention = { ...answer.attention, newDecisions: [{ id: finding.id, cwd: "/work/new", headline: finding.headline }] };
+		answers["/conversations?"] = listAnswer(ROWS, { projects });
+		await dom.poll();
+		notifications[0].onclick?.();
+		await settled();
+		assert.equal(doc.getElementById("project").value, "/work/new");
+		assert.equal(doc.activeElement.dataset.inb, finding.id);
+	} finally {
+		done();
+	}
+});
+
+test("a decision notification for a removed project leaves Inbox on the current project", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/inbox?": INBOX };
+	const { dom, doc, notifications, done } = await activityPage(answer, {}, answers);
+	try {
+		await doc.getElementById("notifyMe")._on.click();
+		doc.visibilityState = "hidden";
+		answer.attention = { ...answer.attention, newDecisions: [{ id: "inb-gone", cwd: "/work/web", headline: "Gone?" }] };
+		await dom.poll();
+		const picker = doc.getElementById("project");
+		assert.ok(picker.children.some((option: { value: string }) => option.value === "/work/web"));
+		answers["/conversations?"] = listAnswer(ROWS, { projects: [{ cwd: "/work/api", label: "/work/api", conversations: 3 }] });
+		notifications[0].onclick?.();
+		await settled();
+		assert.equal(picker.value, "/work/api");
+		assert.ok(!picker.children.some((option: { value: string }) => option.value === "/work/web"));
+		assert.equal(doc.body.dataset.pane, "inbox");
+		assert.equal(doc.activeElement, doc.getElementById("lscroll"), "a missing card falls back to the Inbox list");
+		assert.ok(!dom.calls.some((c) => c.url.includes("cwd=%2Fwork%2Fweb")));
+	} finally {
+		done();
+	}
+});
+
+test("a decision notification arriving late does not take focus after the person changes pane", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const answers: Record<string, unknown> = {
+		"/conversations?": listAnswer(ROWS, { projects: [{ cwd: "/work/api", label: "/work/api", conversations: 3 }] }),
+		"/inbox?": INBOX,
+	};
+	const { dom, doc, notifications, done } = await activityPage(answer, {}, answers);
+	const originalFetch = (globalThis as any).fetch;
+	let release: (value: unknown) => void = () => {};
+	let requested = false;
+	try {
+		await doc.getElementById("notifyMe")._on.click();
+		doc.visibilityState = "hidden";
+		answer.attention = { ...answer.attention, newDecisions: [{ id: "inb-delayed", cwd: "/work/new", headline: "Wait?" }] };
+		await dom.poll();
+		(globalThis as any).fetch = (url: unknown, opts?: unknown) => String(url).startsWith("/conversations?")
+			? new Promise((resolve) => { requested = true; release = resolve; })
+			: originalFetch(url, opts);
+		notifications[0].onclick?.();
+		await until(() => requested, "the project discovery request starts");
+		const chat = doc.getElementById("tabChat");
+		chat.focus();
+		chat.onclick({ preventDefault() {} });
+		release({ json: async () => listAnswer(ROWS, { projects: [
+			{ cwd: "/work/api", label: "/work/api", conversations: 3 },
+			{ cwd: "/work/new", label: "/work/new", conversations: 1 },
+		] }) });
+		await settled();
+		assert.equal(doc.body.dataset.pane, "chat");
+		assert.equal(doc.activeElement, chat, "the completed route leaves the person's focus alone");
+	} finally {
+		(globalThis as any).fetch = originalFetch;
 		done();
 	}
 });
