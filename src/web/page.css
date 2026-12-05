@@ -83,9 +83,9 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 /* The strip head is the Loops pane's today line; failures keep the error colour. */
 #activitySlot{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;min-width:0}
 #activitySlot .strip-head{display:flex;gap:.3em;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
-#activitySlot .strip-head span{overflow-wrap:anywhere}
+#activitySlot .strip-summary{min-width:0;overflow-wrap:anywhere}
 #activitySlot .strip-head:disabled{cursor:default}
-#activitySlot .chev{margin-left:auto}
+#activitySlot .chev{margin-left:auto;flex:none}
 #activitySlot .bad{color:var(--bad)}
 #activitySlot ul{list-style:none;margin:0;padding:0 0 8px;max-height:40vh;overflow-y:auto;overflow-x:hidden;display:grid;gap:2px}
 #activitySlot li{display:flex;gap:6px;min-width:0;white-space:normal}
