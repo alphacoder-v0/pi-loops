@@ -8,13 +8,25 @@ const attention = {
 export default [
 	{
 		id: "01", title: "other-project findings do not announce attention", file: "src/web/page.js",
-		find: 'return num(inboxAnswer?.elsewhere) > 0 ? "new in other projects" : "";', replace: 'return "";',
+		find: 'return otherProjects ? "new in other projects" : "";', replace: 'return "";',
 		commands: [attention],
 	},
 	{
 		id: "02", title: "the other-project cue appears below the News heading", file: "src/web/page.js",
-		find: 'if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));\n  if (news.length) group("News");',
-		replace: 'if (news.length) group("News");\n  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));',
+		find: 'slot.insertBefore(note, first ?? null);',
+		replace: 'slot.append(note);',
+		commands: [attention],
+	},
+	{
+		id: "03", title: "a raw outside count announces an orphaned project", file: "src/web/page.js",
+		find: 'const otherProjects = hasOtherProjectFindings();',
+		replace: 'const otherProjects = num(inboxAnswer?.elsewhere) > 0;',
+		commands: [attention],
+	},
+	{
+		id: "04", title: "a project list update leaves the old Inbox cue", file: "src/web/page.js",
+		find: '  drawTitle();\n  drawInboxAttention();',
+		replace: '  drawTitle();',
 		commands: [attention],
 	},
 ];

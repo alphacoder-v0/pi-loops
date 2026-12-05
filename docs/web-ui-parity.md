@@ -297,15 +297,16 @@ weaker, and worth converting whenever one of them breaks.
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
       gone. Loops and rules are counted and labelled apart, each line counted as its command counts
       it: one number covering both agrees with neither command. The project switcher above is the
-      way there; the terminal's `/cron all` and `/triggers rules --all` list them. The inbox says
-      "New in other projects" when another project has new findings, with no count and no command.
-      This line appears below **Needs you** and before **News**. In the native project picker,
-      another project with an open Inbox finding is labelled `project · Open findings`. The selected
-      option displays the project name. What counts as "this project" is what the extension says it
-      is — symlinks resolved, `$HOME`
+      way there; the terminal's `/cron all` and `/triggers rules --all` list them. The Inbox shows
+      "New in other projects" only when the project picker offers another project with open Inbox
+      findings. The note appears below **Needs you** and before **News**. The Inbox dot also signals
+      these findings when the local Inbox is quiet. The native project picker labels another project
+      with an open finding `project · Open findings`. The selected option displays the project name.
+      What counts as "this project" is what the extension says it is — symlinks resolved, `$HOME`
       too broad to be one — because a panel that disagrees with the command is worse than either.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
-      `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*.
+      `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*;
+      *[other-project attention] a raw outside count needs a selectable foreign finding*.
 - [x] **When each job runs next, whatever its schedule.** The page used to work this out itself and
       understood only `every <interval>`, so a job on `0 9 * * *` — the first example in the
       README — showed nothing. A second cron parser in a page with no dependencies was the wrong
