@@ -33,4 +33,10 @@ export default [
 		find: "  else if (!cardParts.has(id) && !listed()) await refreshInbox();", replace: "",
 		commands: [named("the Loops activity row refreshes an Inbox")],
 	},
+	{
+		id: "06", title: "a handled reply under folded News is treated as missing", file: "src/web/page.js",
+		find: "[inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id))",
+		replace: "inboxAnswer?.cards?.some((c) => c?.id === id)",
+		commands: [named("the Loops activity row reveals a handled reply under folded News")],
+	},
 ];

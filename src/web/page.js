@@ -4069,7 +4069,7 @@ async function openActivityFinding(id, project) {
   }
   showPane("inbox");
   const selection = listSelection;
-  const listed = () => inboxAnswer?.cards.some((c) => c?.id === id);
+  const listed = () => [inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id));
   if (returnToProject || !inboxAnswer) await refreshList();
   else if (!cardParts.has(id) && !listed()) await refreshInbox();
   if (revision !== activityNavigationRevision || selection !== listSelection || document.body.dataset.pane !== "inbox") return;

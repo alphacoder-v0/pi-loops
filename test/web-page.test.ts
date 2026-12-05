@@ -5505,6 +5505,40 @@ test("the Loops activity row unfolds an older News finding and focuses its exact
 	}
 });
 
+test("the Loops activity row reveals a handled reply under folded News", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const roots = Array.from({ length: 7 }, (_, i) => ({
+		...NEWS_CARD,
+		id: `inb-${String(i + 30).padStart(32, "0")}`,
+		headline: `seen newer root ${i}`,
+		createdAt: new Date(Date.now() - (i + 1) * 60_000).toISOString(),
+	}));
+	const root = { ...NEWS_CARD, id: `inb-${"c".repeat(32)}`, headline: "older open root", createdAt: new Date(Date.now() - 20 * 60_000).toISOString() };
+	const reply = { ...NEWS_CARD, id: `inb-${"d".repeat(32)}`, headline: "handled reply", status: "claimed", line: "Done.", re: root.id };
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [reply.id];
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [...roots, root], handled: [reply] }, "/activity": activity });
+	try {
+		const cards = () => g.document.getElementById("cardsSlot").children;
+		const card = (id: string) => cards().find((e: any) => e.dataset?.inb === id);
+		assert.equal(card(root.id), undefined, "the old root starts folded");
+		assert.equal(card(reply.id), undefined, "its handled reply starts absent with the folded thread");
+		assert.equal(cards().at(-1)._text, "Show 3 older");
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === reply.id);
+		row._on.click();
+		await settled();
+		assert.equal(card(root.id) !== undefined, true, "the older thread root is revealed");
+		assert.equal(card(reply.id) !== undefined, true, "the handled reply is rendered under its root");
+		assert.equal(g.document.activeElement === card(reply.id), true, "the exact reply receives focus");
+		assert.deepEqual(card(reply.id)._focusedWith, { preventScroll: true });
+		assert.deepEqual(card(reply.id)._scrolledTo, { block: "nearest" });
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("the Loops activity row reveals its card in closed Handled", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const finding = { ...NEWS_CARD, status: "claimed", line: "Done." };
