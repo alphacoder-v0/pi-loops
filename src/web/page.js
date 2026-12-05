@@ -4054,6 +4054,11 @@ async function openActivityFinding(id, project) {
 }
 
 function drawStripInto(slot) {
+  const oldHead = slot.children[0];
+  const oldList = slot.children[1];
+  const active = document.activeElement;
+  const oldScrollTop = oldList?.scrollTop ?? 0;
+  const focusedActivityId = oldList && active?.parentElement === oldList ? active.dataset.activityId : undefined;
   slot.innerHTML = "";
   const a = activityAnswer;
   if (!a || (!hasLoopsHere && !a.items.length)) return;
@@ -4064,11 +4069,12 @@ function drawStripInto(slot) {
   head.className = "strip-head";
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
   const today = words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words[0];
-  head.append(textEl("span", "", today));
+  const summary = textEl("span", "strip-summary", today);
   if (today !== "Nothing ran today yet.") {
-    if (sum.failures.length) head.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
-    else head.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
+    if (sum.failures.length) summary.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
+    else summary.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
   }
+  head.append(summary);
   // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
     head.disabled = true;
@@ -4076,14 +4082,20 @@ function drawStripInto(slot) {
     slot.append(head);
     return;
   }
-  head.append(textEl("span", "chev", " " + (stripOpen ? "▾" : "▸")));
+  const chevron = textEl("span", "chev", " " + (stripOpen ? "▾" : "▸"));
+  chevron.setAttribute("aria-hidden", "true");
+  head.append(chevron);
   head.addEventListener("click", () => {
     stripOpen = !stripOpen;
     remember(STRIP_KEY, stripOpen ? "open" : "closed");
     drawStrip();
   });
   slot.append(head);
-  if (!stripOpen) return;
+  let focusTarget = active && (active === oldHead || focusedActivityId !== undefined) ? head : undefined;
+  if (!stripOpen) {
+    focusTarget?.focus({ preventScroll: true });
+    return;
+  }
   const list = document.createElement("ul");
   list.setAttribute("role", "list");
   for (const i of a.items) {
@@ -4096,6 +4108,8 @@ function drawStripInto(slot) {
     if (ids.length) {
       // A rule's result is a card in the inbox: the row takes you there (the Inbox pane on a phone).
       li.dataset.inb = str(ids[0]);
+      li.dataset.activityId = str(i.id);
+      if (li.dataset.activityId === focusedActivityId) focusTarget = li;
       li.tabIndex = 0;
       li.setAttribute("role", "link");
       const go = () => openActivityFinding(li.dataset.inb, a.cwd).catch(() => {});
@@ -4106,6 +4120,8 @@ function drawStripInto(slot) {
   }
   if (num(a.more)) list.append(textEl("li", "act dim", "… " + num(a.more) + " more in the last day"));
   slot.append(list);
+  list.scrollTop = oldScrollTop;
+  focusTarget?.focus({ preventScroll: true });
 }
 
 /**
