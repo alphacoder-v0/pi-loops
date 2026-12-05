@@ -2969,6 +2969,7 @@ function drawList() {
   const mine = rows.find((r) => r.sessionId === SESSION);
   if (mine && mine.title) openTitle = mine.title;
   drawTitle();
+  drawInboxAttention();
 }
 
 function drawListError(why) {
@@ -3403,7 +3404,7 @@ function drawInbox(nextFocus) {
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   seenLines = 0;
-  if (!a) { drawInboxDot(); return; }
+  if (!a) { drawInboxAttention(); return; }
   const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
@@ -3474,7 +3475,6 @@ function drawInbox(nextFocus) {
     slot.append(card);
   }
   slot = $("cardsSlot");
-  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
   const marked = seenState.get(a.cwd);
@@ -3537,6 +3537,7 @@ function drawInbox(nextFocus) {
     slot.append(el);
     addReplies(c, hidden);
   }
+  drawInboxAttention();
   observeInboxSize();
   measureNewsBodies();
   restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
@@ -3548,17 +3549,34 @@ function drawInbox(nextFocus) {
     if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
     else focusInboxList();
   }
-  drawInboxDot();
 }
 
-function inboxAttention() {
+function hasOtherProjectFindings() {
+  const project = inboxAnswer?.cwd;
+  return typeof project === "string" && project === listAnswer?.cwd && num(inboxAnswer.elsewhere) > 0
+    && Array.isArray(listAnswer.projects)
+    && listAnswer.projects.some((p) => typeof p?.cwd === "string" && p.cwd !== project && p.hasInboxFindings === true);
+}
+
+function inboxAttention(otherProjects = hasOtherProjectFindings()) {
   if ($("needsSlot").children.length) return "needs attention";
   if (seenLines) return "something new";
-  return num(inboxAnswer?.elsewhere) > 0 ? "new in other projects" : "";
+  return otherProjects ? "new in other projects" : "";
 }
 
-function drawInboxDot() {
-  const attention = inboxAttention();
+function drawInboxAttention() {
+  const slot = $("cardsSlot");
+  const first = slot.children[0];
+  const notice = first?.dataset?.otherProjects === "true" ? first : undefined;
+  const otherProjects = hasOtherProjectFindings();
+  if (otherProjects && !notice) {
+    const note = textEl("div", "lnote", "New in other projects");
+    note.dataset.otherProjects = "true";
+    slot.insertBefore(note, first ?? null);
+  } else if (!otherProjects && notice) {
+    notice.remove();
+  }
+  const attention = inboxAttention(otherProjects);
   const label = attention ? "Inbox, " + attention : "Inbox";
   for (const [id, dot] of [["railList", "railDot"], ["tabInbox", "tabDot"]]) {
     $(dot).hidden = !attention;
