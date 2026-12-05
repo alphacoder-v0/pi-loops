@@ -506,11 +506,13 @@ weaker, and worth converting whenever one of them breaks.
       `test/away-agree.test.ts`: *the terminal's helper and the page's GET /inbox give the same away
       summary from the same files*. `test/page-server.test.ts`: *GET /inbox carries the project's
       away summary, counted as the terminal counts it*.
-- [x] **Mark seen** at the first line's end moves the project's cursor to the answer's time and
-      clears the terminal's next session-start line too. The findings stay open (not handled) and
-      the cards stay. It says Marking… while it is out, and a refused mark keeps the line and says
-      why under it. The focus stays on Mark seen while it is out, and stays in the list after.
-      `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new line] a refused Mark seen*.
+- [x] **Mark seen** at the first line's end moves that project's cursor to the answer's time and
+      clears the terminal's next session-start line too. Each project tracks its own request and
+      any refusal. After switching projects, a late reply updates the project that sent it.
+      The findings stay open (not handled) and the cards stay. It says Marking… while it is out, and
+      a refused mark keeps the line and says why under it. The focus stays on Mark seen while it is
+      out, and stays in the list after. `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new
+      line] a refused Mark seen*; *[new line] Mark seen belongs to its project*.
       `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a 512-byte
       body, a known project and a time not in the future, and writes only seen.json*.
 - [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
