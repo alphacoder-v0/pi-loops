@@ -141,7 +141,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .seenline .seenstat:empty{display:none}
 @media (pointer:coarse){.seenline button{min-height:40px}}
 #startersSlot{padding:6px 0;display:grid;gap:6px;min-width:0}
-.grp{margin:0;font-size:var(--fs-md);color:var(--ink);font-weight:650;padding:10px 4px 2px}
+.grp{margin:0;color:var(--ink);font-weight:650;padding:10px 4px 2px}
+h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .grp .grpt{border:0;border-radius:6px;padding:2px 4px;margin:-2px -4px;background:none;font:inherit;color:inherit;min-height:0}
 .grp .grpt::after{content:" \25B8";content:" \25B8" / "";color:var(--dim)}
 .grp .grpt[aria-expanded=true]::after{content:" \25BE";content:" \25BE" / ""}
