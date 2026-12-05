@@ -285,13 +285,18 @@ weaker, and worth converting whenever one of them breaks.
       A disabled card says `disabled` in words, as `/cron` does, as well as being drawn faint.
       `test/web-page.test.ts`: *a disabled job or rule says so in words, not only by being faint*.
 - [x] A loop that failed three or more times in a row says `failing ×N` beside its schedule, and is
-      listed under **Needs you** above the conversations, for the project the list shows. The
-      server decides which loops count, with the rule `/cron` and the Background view use
+      listed under **Needs you** above the conversations, for the project the list shows. When the
+      job status includes a recorded failure, the card shows its screened reason in up to 160
+      characters, including the ellipsis if shortened. The server decides which loops count, with
+      the rule `/cron` and the Background view use
       (`src/job-health.ts`); the page only draws it. `test/web-page.test.ts`: *a loop the server
       calls failing says failing ×N on its card and is listed under Needs you*;
+      the same case also checks that the optional reason is literal text.
       `test/page-server.test.ts`: *a loop that counts as failing carries its streak on its row and
       is listed by GET /inbox for its project; a disabled one, one below the threshold and another
-      project's are not*.
+      project's are not*;
+       the same case also checks latest-reason selection, redaction, the preview bound and project
+       scope.
 - [x] **What this project has is what this project has, and the rest is counted rather than
       dropped.** The store is machine-wide and this list is not, so a job made in another directory
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
