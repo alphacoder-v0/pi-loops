@@ -612,9 +612,9 @@ weaker, and worth converting whenever one of them breaks.
       open*.
 - [x] A question, its answer and its news are one thread: a news finding with `re` (a `not-run` or
       an `outcome`) is drawn right under its root's card, in the root's group, and not in **News**
-      too; one whose root is not listed is a card of its own. `test/web-page.test.ts`: *[thread] a
-      news finding with re is drawn right under its root's card, in the root's group, once; one whose
-      root is not listed is a card of its own*.
+      too; one whose root is not listed is a card of its own. The reply is indented 16 px from
+      its root. `test/web-page.test.ts`: *[thread] a news finding with re is drawn right under its
+      root's card, in the root's group, once; one whose root is not listed is a card of its own*.
 - [x] A question's card is drawn from the question's own fields, never cut from its text: the
       headline names who asks ("nightly asks to run a command"), the command is under it, whole and
       as written in the page's monospace face, in a field of its own with no label, then **Why it
