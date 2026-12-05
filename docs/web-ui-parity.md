@@ -409,7 +409,8 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Every group label of the list is a heading: **Needs you**, **News**, **Handled**,
       **Conversations** and **Start with a loop** are level 3, **Today** and **Earlier** level 4, so a
       screen reader moves between them. **Start with a loop** is drawn only while the starters are in
-      the list; in the first run the section's own level-2 heading replaces it. They look as the labels did. `test/web-page.test.ts`: *every
+      the list; in the first run the section's own level-2 heading replaces it. Section headings
+      use the larger heading size. Date headings stay small. `test/web-page.test.ts`: *every
       group label of the list is a heading: Needs you, News, Handled and Start with a loop are h3,
       with the same words*; *the list shows this project's conversations under a Conversations
       heading, grouped Today and Earlier when both are there, with the open one marked, and each row
