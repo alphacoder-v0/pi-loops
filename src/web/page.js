@@ -3404,7 +3404,7 @@ function drawInbox(nextFocus) {
   const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
   let seenButton;
   const line = () => {
-    const [el, mark] = seenLineEl(seenLines === 0);
+    const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);
     if (mark) seenButton = mark;
     seenLines++;
     slot.append(el);
@@ -3646,7 +3646,8 @@ function newWindow(a) {
   if (!Number.isFinite(to)) return undefined;
   const since = typeof s.since === "string" ? Date.parse(s.since) : NaN;
   let from = Number.isFinite(since) ? since : to - FIRST_WINDOW_MS;
-  if (seenMarked && seenMarked.cwd === s.cwd) from = Math.max(from, Date.parse(seenMarked.at));
+  const seen = seenState.get(s.cwd);
+  if (seen?.at) from = Math.max(from, Date.parse(seen.at));
   return { cwd: s.cwd, asOf: s.asOf, from, to, findings: num(s.findings) };
 }
 /** A card filed in the window: the server's own test (src/seen.ts awayFor). */
@@ -3658,7 +3659,7 @@ const isNew = (c, w) => {
  * The line above the first new card of a group: what it says, a hairline, and on the page's first
  * line Mark seen and the line that says why a mark was refused. Returns the line and its button.
  */
-function seenLineEl(withMark) {
+function seenLineEl(withMark, project) {
   const el = document.createElement("div");
   el.className = "seenline";
   el.append(textEl("h4", "seenlabel", "New since you last looked"));
@@ -3666,32 +3667,37 @@ function seenLineEl(withMark) {
   rule.setAttribute("aria-hidden", "true");
   el.append(rule);
   if (!withMark) return [el, undefined];
-  const mark = inboxButton(seenMarking ? "Marking…" : "Mark seen", "seen");
-  if (seenMarking) mark.setAttribute("aria-disabled", "true");
-  mark.onclick = () => void markSeen().catch(() => {});
-  const stat = textEl("div", "seenstat", seenError);
+  const seen = seenState.get(project) || {};
+  const mark = inboxButton(seen.pending ? "Marking…" : "Mark seen", "seen");
+  if (seen.pending) mark.setAttribute("aria-disabled", "true");
+  mark.onclick = () => void markSeen(project).catch(() => {});
+  const stat = textEl("div", "seenstat", seen.error || "");
   stat.setAttribute("role", "status");
   el.append(mark, stat);
   return [el, mark];
 }
-/** A Mark seen in flight, its refusal and its local cursor; module state keeps them across redraws. */
-let seenMarking = false, seenError = "", seenMarked, seenLines = 0;
+/** A Mark seen in flight, its refusal and its local cursor, by project. */
+const seenState = new Map();
+let seenLines = 0;
 /**
  * Mark seen moves the project cursor to the latest answer's time, for the terminal too. The findings
  * stay open (not handled) and the cards stay; only the lines go.
  */
-async function markSeen() {
+async function markSeen(project) {
   const w = newWindow(inboxAnswer);
-  if (seenMarking || !w) return;
-  seenMarking = true;
-  seenError = "";
+  if (!w || w.cwd !== project) return;
+  const previous = seenState.get(w.cwd) || {};
+  if (previous.pending) return;
+  seenState.set(w.cwd, { ...previous, pending: true, error: "" });
   drawInbox();
   const r = await inboxPost("/inbox/seen", { cwd: w.cwd, at: w.asOf });
-  seenMarking = false;
-  if (r.status === 200) seenMarked = { cwd: w.cwd, at: w.asOf };
-  else seenError = "Not marked: " + plain(str(r.body && r.body.error)) + ". Try again.";
-  drawInbox();
-  if (r.status === 200) refreshInbox().catch(() => {});
+  seenState.set(w.cwd, r.status === 200
+    ? { ...previous, at: w.asOf, pending: false, error: "" }
+    : { ...previous, pending: false, error: "Not marked: " + plain(str(r.body && r.body.error)) + ". Try again." });
+  if (inboxAnswer?.away?.cwd === w.cwd) {
+    drawInbox();
+    if (r.status === 200) refreshInbox().catch(() => {});
+  }
 }
 
 /* ---------------- the starters: three recipes for an empty project (GET /inbox's starters, docs/recipes.md) ---------------- */

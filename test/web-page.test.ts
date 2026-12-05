@@ -4462,6 +4462,40 @@ test("[new line] a refused Mark seen keeps the line and says why under it, once"
 	const action = allOf(lines[0]).find((e: any) => e.tag === "button"); assert.ok(action); assert.equal(action._attrs?.["aria-disabled"], undefined); dom.dispose();
 });
 
+test("[new line] Mark seen belongs to its project across held posts", { timeout: 20_000 }, async () => {
+	let releaseA: (value: unknown) => void = () => {}, releaseB: (value: unknown) => void = () => {};
+	const postA = new Promise((resolve) => { releaseA = resolve; });
+	const postB = new Promise((resolve) => { releaseB = resolve; });
+	const aAt = lineAt(1), bAt = lineAt(2);
+	const projectA = { ...INBOX, cards: [NEWS_CARD], away: { ...AWAY, asOf: aAt } };
+	const cardB = { ...NEWS_CARD, id: "inb-" + "a".repeat(32), headline: "website finding" };
+	const projectB = { ...INBOX, cwd: "/work/web", cards: [cardB], away: { ...AWAY, cwd: "/work/web", asOf: bAt } };
+	const { dom, answers } = await inboxPage({ "/inbox?": projectA, "/inbox/seen": postA });
+	const g = globalThis as any, picker = g.document.getElementById("project");
+	const mark = (slot: string) => allOf(g.document.getElementById(slot)).find((e: any) => e.dataset?.act === "seen");
+	mark("cardsSlot").onclick(); await settled();
+	mark("cardsSlot").onclick();
+	assert.equal(dom.calls.filter((c: any) => c.url === "/inbox/seen").length, 1, "A's duplicate press sends once");
+	answers["/inbox?"] = projectB; answers["/inbox/seen"] = postB;
+	picker.value = "/work/web"; await picker.onchange(); await settled();
+	assert.equal(mark("cardsSlot")._text, "Mark seen", "B has its own idle control");
+	mark("cardsSlot").onclick(); await settled();
+	const bMark = mark("cardsSlot");
+	const posts = dom.calls.filter((c: any) => c.url === "/inbox/seen");
+	assert.deepEqual(posts.map((c: any) => c.body), [{ cwd: "/work/api", at: aAt }, { cwd: "/work/web", at: bAt }]);
+	releaseA({ __status: 503, __body: { error: "project A refused" } }); await settled();
+	assert.equal(mark("cardsSlot")._text, "Marking…", "A's late refusal leaves B pending");
+	assert.equal(mark("cardsSlot") === bMark, true, "A's off-screen reply does not redraw B");
+	assert.equal(allOf(g.document.getElementById("cardsSlot")).some((e: any) => e.className === "seenstat" && e._text), false, "A's error stays off B");
+	releaseB({ since: bAt }); await settled();
+	assert.equal(slotLines("cardsSlot").length, 0, "B success clears its local new line");
+	assert.equal(allOf(g.document.getElementById("cardsSlot")).some((e: any) => e.dataset?.inb === cardB.id), true, "B's finding stays open");
+	answers["/inbox?"] = projectA; picker.value = "/work/api"; await picker.onchange(); await settled();
+	assert.equal(slotLines("cardsSlot").length, 1, "returning to A shows its new line");
+	assert.equal(allOf(g.document.getElementById("cardsSlot")).some((e: any) => e.className === "seenstat" && e._text === "Not marked: project A refused. Try again."), true, "A's refusal appears under A's line");
+	dom.dispose();
+});
+
 test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs you has a card or a New since you last looked line shows, and say so to a screen reader", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
