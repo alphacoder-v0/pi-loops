@@ -3446,6 +3446,7 @@ function drawInbox(nextFocus) {
     slot.append(card);
   }
   slot = $("cardsSlot");
+  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
   // Closed, News folds only cards seen before, the oldest, at its end: every new one always shows.
@@ -3503,7 +3504,6 @@ function drawInbox(nextFocus) {
     slot.append(el);
     addReplies(c, hidden);
   }
-  if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   observeInboxSize();
   measureNewsBodies();
   restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
@@ -3517,7 +3517,7 @@ function drawInbox(nextFocus) {
 function inboxAttention() {
   if ($("needsSlot").children.length) return "needs attention";
   if (seenLines) return "something new";
-  return "";
+  return num(inboxAnswer?.elsewhere) > 0 ? "new in other projects" : "";
 }
 
 function drawInboxDot() {
