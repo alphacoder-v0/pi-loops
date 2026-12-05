@@ -5362,6 +5362,158 @@ test("a today row that leads to a card takes the focus and opens the Inbox on En
 	dom.dispose();
 });
 
+test("the Loops activity row unfolds an older News finding and focuses its exact card", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const older = Array.from({ length: 7 }, (_, i) => ({
+		...NEWS_CARD,
+		id: `inb-${String(i + 20).padStart(32, "0")}`,
+		headline: `older finding ${i}`,
+		createdAt: new Date(Date.now() - (i + 2) * 86_400_000).toISOString(),
+	}));
+	const target = older[6].id;
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [target];
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: older }, "/activity": activity });
+	try {
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === target);
+		assert.ok(row, "the activity row carries the exact finding id");
+		row._on.click();
+		await settled();
+		const card = g.document.activeElement;
+		assert.equal(card.dataset.inb, target, "the older card is unfolded and focused");
+		assert.equal(card.tabIndex, -1, "the article is programmatically focusable");
+		assert.deepEqual(card._focusedWith, { preventScroll: true }, "focus itself does not scroll");
+		assert.deepEqual(card._scrolledTo, { block: "nearest" }, "then the exact card scrolls into view");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the Loops activity row reveals its card in closed Handled", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const finding = { ...NEWS_CARD, status: "claimed", line: "Done." };
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [finding.id];
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [], handled: [finding] }, "/activity": activity });
+	try {
+		const slot = g.document.getElementById("activitySlot");
+		const card = () => g.document.getElementById("cardsSlot").children.find((e: any) => e.dataset.inb === finding.id);
+		assert.equal(card().hidden, true, "settled cards start folded");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === finding.id);
+		row._on.click();
+		await settled();
+		assert.equal(card().hidden, false);
+		assert.equal(g.document.activeElement, card());
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the Loops activity row restores its finding's project and focuses that card", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [NEWS_CARD.id];
+	const answers: Record<string, unknown> = { "/conversations": listAnswer(ROWS), "/inbox?": INBOX, "/activity": activity };
+	const dom = await startPage(STATE, answers);
+	try {
+		const picker = g.document.getElementById("project");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		picker.value = "/work/web";
+		picker.onchange();
+		await settled();
+		answers["/conversations"] = listAnswer(ROWS);
+		answers["/inbox?"] = INBOX;
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === NEWS_CARD.id);
+		row._on.click();
+		await settled();
+		assert.equal(g.document.activeElement.dataset.inb, NEWS_CARD.id, "the project reset loads and focuses the linked finding");
+		assert.equal(picker.value, "/work/api", "the picker returns to the session's project");
+		assert.equal(dom.calls.filter((c) => c.url.startsWith("/conversations?")).at(-1)?.url, `/conversations?session=${SESSION_UNDER_TEST}`, "the restored list query carries no cwd");
+		assert.equal(dom.calls.filter((c) => c.url.startsWith("/inbox?")).at(-1)?.url, `/inbox?session=${SESSION_UNDER_TEST}`, "the restored inbox query carries no cwd");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the Loops activity row refreshes an Inbox that has not seen its finding", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [NEWS_CARD.id];
+	const answers: Record<string, unknown> = {
+		"/conversations": listAnswer(ROWS),
+		"/inbox?": { ...INBOX, cards: [] },
+		"/activity": activity,
+	};
+	const dom = await startPage(STATE, answers);
+	try {
+		assert.equal(g.document.getElementById("cardsSlot").children.length, 0, "the loaded Inbox has no matching card yet");
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === NEWS_CARD.id);
+		answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD] };
+		const calls = () => dom.calls.filter((c) => c.url.startsWith("/inbox?")).length;
+		const before = calls();
+		row._on.click();
+		await settled();
+		assert.equal(calls(), before + 1, "the activity result reads the current Inbox once");
+		assert.equal(g.document.activeElement.dataset.inb, NEWS_CARD.id, "the new finding receives focus");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the Loops activity row drops a delayed result after a newer project selection", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const activity = activityAnswer();
+	activity.items[0].inboxIds = [NEWS_CARD.id];
+	const answers: Record<string, unknown> = { "/conversations": listAnswer(ROWS), "/inbox?": INBOX, "/activity": activity };
+	const dom = await startPage(STATE, answers);
+	try {
+		const picker = g.document.getElementById("project");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		picker.value = "/work/web";
+		picker.onchange();
+		await settled();
+		answers["/conversations"] = listAnswer(ROWS);
+		answers["/inbox?"] = INBOX;
+		const originalFetch = g.fetch;
+		let release: (value: unknown) => void = () => {};
+		let blockNextInbox = true;
+		g.fetch = (url: unknown, opts?: unknown) => {
+			if (blockNextInbox && String(url).startsWith("/inbox?")) {
+				blockNextInbox = false;
+				return new Promise((resolve) => { release = resolve; });
+			}
+			return originalFetch(url, opts);
+		};
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		const row = slot.children[1].children.find((li: any) => li.dataset.inb === NEWS_CARD.id);
+		row._on.click();
+		await until(() => !blockNextInbox, "the return to the conversation project is waiting for its Inbox");
+		assert.equal(picker.value, "/work/api", "the picker shows the destination while its cards load");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/tools" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/tools", cards: [] };
+		picker.value = "/work/tools";
+		picker.onchange();
+		picker.focus();
+		await settled();
+		release({ json: async () => INBOX });
+		await settled();
+		assert.equal(picker.value, "/work/tools", "the newer picker selection remains active");
+		assert.equal(g.document.activeElement, picker, "the delayed navigation leaves the picker focused");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("the Loops pane's today line wraps and its rows do not scroll sideways on a phone", () => {
 	const src = PAGE;
 	assert.match(src, /#activitySlot \.strip-head\{[^}]*min-height:32px[^}]*\}/);
