@@ -5192,7 +5192,9 @@ test("removed-loop activity still has a today line with no current loop or rule"
 	const state = { ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } };
 	const dom = await startPage(state, { "/conversations": listAnswer(ROWS), "/activity": answer });
 	try {
-		assert.equal((globalThis as any).document.getElementById("activitySlot").children[0].children.map((c: any) => c._text).join(""), "Today: $0.00 · all ok ▸");
+		const head = (globalThis as any).document.getElementById("activitySlot").children[0];
+		const summary = head.children.find((c: any) => c.className === "strip-summary");
+		assert.equal([summary._text, ...summary.children.map((c: any) => c._text)].join(""), "Today: $0.00 · all ok");
 	} finally {
 		dom.dispose();
 	}
@@ -5340,6 +5342,41 @@ test("on plain http the notification switch says it needs https or localhost and
 		assert.equal(toggle.disabled, true);
 		await toggle._on.click();
 		assert.equal(asked(), 0);
+	} finally {
+		done();
+	}
+});
+
+test("the Today disclosure keeps keyboard focus, the exact result and list position through refresh", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const { dom, doc, slot, done } = await activityPage(answer);
+	try {
+		const header = slot().children[0];
+		header.focus();
+		header._on.click(); // Enter on a focused button opens and redraws it.
+		assert.equal(doc.activeElement, slot().children[0], "opening keeps focus on the header");
+		assert.deepEqual(slot().children[0]._focusedWith, { preventScroll: true });
+		const list = slot().children[1];
+		const result = list.children.find((row: any) => row.dataset.activityId === "t-1");
+		assert.equal(result.dataset.inb, `inb-${"c".repeat(32)}`);
+		result.focus();
+		list.scrollTop = 240;
+		answer.items.unshift({ ...answer.items[0], id: "t-2" });
+
+		await dom.poll();
+		const refreshed = slot().children[1];
+		const sameResult = refreshed.children.find((row: any) => row.dataset.activityId === "t-1");
+		assert.ok(sameResult, "the same activity ID is rendered again");
+		assert.equal(doc.activeElement, sameResult, "focus follows that result, not its old DOM node");
+		assert.deepEqual(sameResult._focusedWith, { preventScroll: true });
+		assert.equal(refreshed.scrollTop, 240, "refresh keeps the reader's list position");
+
+		answer.items = answer.items.filter((item: any) => item.id !== "t-1");
+		await dom.poll();
+		const fallback = slot().children[0];
+		assert.equal(doc.activeElement, fallback, "a vanished result returns focus to the enabled header");
+		assert.deepEqual(fallback._focusedWith, { preventScroll: true });
+		assert.equal(slot().children[1].scrollTop, 240, "row removal also keeps the list position");
 	} finally {
 		done();
 	}
@@ -5517,7 +5554,7 @@ test("the Loops activity row drops a delayed result after a newer project select
 test("the Loops pane's today line wraps and its rows do not scroll sideways on a phone", () => {
 	const src = PAGE;
 	assert.match(src, /#activitySlot \.strip-head\{[^}]*min-height:32px[^}]*\}/);
-	assert.match(src, /#activitySlot \.strip-head span\{overflow-wrap:anywhere\}/);
+	assert.match(src, /#activitySlot \.strip-summary\{[^}]*min-width:0;overflow-wrap:anywhere\}/);
 	assert.match(src, /#activitySlot li \.t\{[^}]*overflow-wrap:anywhere/);
 	assert.match(src, /#activitySlot li\[data-inb\]:focus-visible\{outline:2px solid var\(--brand\)/);
 	assert.match(src, /#activitySlot ul\{[^}]*overflow-y:auto;overflow-x:hidden/);

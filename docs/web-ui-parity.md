@@ -628,7 +628,9 @@ weaker, and worth converting whenever one of them breaks.
       says "all ok now", and its failed run stays a red row of the opened list. The line counts nothing: the runs are rows of
       the opened list. When the answer omits some of today's items, the spend carries a `+`. When
       nothing ran, it says "Nothing ran today yet." Failures are named newest first, as text, up to
-      three names, then "+1 more". The line appears when the project has a stateful loop or rule;
+      three names, then "+1 more". The full summary wraps naturally at narrow widths; opening with the
+      keyboard keeps focus on the disclosure, and refresh keeps the focused activity link and list
+      scroll position, returning focus to the disclosure if that row disappears. The line appears when the project has a stateful loop or rule;
       activity from a removed loop still shows its line. Open it for each loop run and matched or
       failed rule check from the last day, newest first, at most 100. A run carded in this
       conversation says `in chat`; a removed loop says `(removed)`; rule rows name their condition
