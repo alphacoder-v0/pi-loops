@@ -2544,15 +2544,31 @@ test("a loop that counts as failing carries its streak on its row and is listed 
 			loopJob(project, { id: "cron-cccccccc", name: "off", enabled: false }),
 			loopJob(other, { id: "cron-dddddddd", name: "elsewhere" }),
 		] }));
-		const failed = (jobId: string, cwd: string, n: number, error: string) => Array.from({ length: n }, (_, i) => {
-			const at = new Date(Date.now() - 3_600_000 + i * 60_000).toISOString();
-			return JSON.stringify({ runId: `run-${jobId}-${i}`, jobId, stateful: true, cwd, pid: 1, startedAt: at, finishedAt: at, ok: false, error, findings: 0, droppedFindings: 0, stateUpdated: false });
+		const hourAgo = Date.now() - 3_600_000;
+		const failed = (jobId: string, cwd: string, n: number, error: string, startAt = hourAgo) => Array.from({ length: n }, (_, i) => {
+			const at = new Date(startAt + i * 60_000).toISOString();
+			return JSON.stringify({ runId: `run-${jobId}-${i}-${startAt}`, jobId, stateful: true, cwd, pid: 1, startedAt: at, finishedAt: at, ok: false, error, findings: 0, droppedFindings: 0, stateUpdated: false });
 		});
-		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), [...failed("cron-aaaaaaaa", project, 5, "401 Unauthorized"), ...failed("cron-bbbbbbbb", project, 2, "boom"), ...failed("cron-cccccccc", project, 5, "401 Unauthorized"), ...failed("cron-dddddddd", other, 5, "401 Unauthorized")].join("\n") + "\n");
+		const runsFile = path.join(page.loops, "runs.jsonl");
+		const rowsOnDisk = [
+			...failed("cron-aaaaaaaa", project, 4, "older failure"),
+			...failed("cron-aaaaaaaa", project, 1, "Bearer synthetic-token-value-12345\u0001\u2028 failed 😀", hourAgo + 240_000),
+			...failed("cron-bbbbbbbb", project, 2, "boom"),
+			...failed("cron-cccccccc", project, 5, "401 Unauthorized"),
+			...failed("cron-dddddddd", other, 5, "foreign failure"),
+		];
+		fs.writeFileSync(runsFile, rowsOnDisk.join("\n") + "\n");
 		await page.pool.open({ sessionId: "s1", cwd: project, piArgs: [] });
 		const rows = (await page.get("c/s1/state")).body.automation.jobs;
 		assert.deepEqual(rows.map((j: any) => [j.name, j.failing]), [["pr-watch", 5], ["twice", undefined], ["off", undefined]]);
-		assert.deepEqual((await page.get("inbox?session=s1")).body.failing, [{ id: "cron-aaaaaaaa", label: "pr-watch", streak: 5 }]);
+		const inbox = (await page.get("inbox?session=s1")).body.failing;
+		assert.deepEqual(inbox, [{ id: "cron-aaaaaaaa", label: "pr-watch", streak: 5, lastError: "[REDACTED:bearer_token] failed 😀" }], "the latest recorded failure is screened and one-line");
+		const appended = failed("cron-aaaaaaaa", project, 1, `newest ${"😀".repeat(200)}`, hourAgo + 300_000);
+		fs.appendFileSync(runsFile, appended.join("\n") + "\n");
+		const latest = (await page.get("inbox?session=s1")).body.failing[0].lastError;
+		assert.equal(Array.from(latest).length, 160, "the ellipsis fits inside the 160-character preview");
+		assert.equal(latest, `newest ${"😀".repeat(152)}…`, "the preview ends at a whole Unicode character");
+		assert.deepEqual((await page.get(`inbox?cwd=${encodeURIComponent(other)}`)).body.failing, [{ id: "cron-dddddddd", label: "elsewhere", streak: 5, lastError: "foreign failure" }], "the requested foreign project's Inbox carries only its own reason");
 	} finally {
 		await page.stop();
 	}

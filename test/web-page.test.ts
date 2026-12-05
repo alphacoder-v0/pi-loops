@@ -7100,12 +7100,19 @@ test("a pi that stopped by itself says so without naming a terminal", { timeout:
 
 test("a loop the server calls failing says failing ×N on its card and is listed under Needs you", { timeout: 20_000 }, async () => {
 	const automation = { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], failing: 5, lastError: "401 Unauthorized" }, { ...STATE.automation.jobs[0], id: "cron-b", name: "weekly", lastError: "skipped: previous run still active" }] };
-	const dom = stubDom({ ...STATE, automation }, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } });
+	const reason = "<b>synthetic</b> & plain text";
+	const failing = [{ id: "cron-a", label: "nightly", streak: 5, lastError: reason }, { id: "cron-c", label: "hourly", streak: 3 }];
+	const dom = stubDom({ ...STATE, automation }, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [], failing } });
 	await new Function(pageScript())();
 	await dom.started();
 	const doc = (globalThis as any).document;
-	await until(() => textOf(doc.getElementById("needsSlot")).includes("nightly"), "the rail lists the failing loop");
-	assert.equal(textOf(doc.getElementById("needsSlot")).replace(/\s+/g, " ").trim(), "Needs you nightly failing ×5");
+	const needs = doc.getElementById("needsSlot");
+	await until(() => textOf(needs).includes("nightly"), "the rail lists the failing loop");
+	assert.equal(textOf(needs).replace(/\s+/g, " ").trim(), `Needs you nightly failing ×5 ${reason} hourly failing ×3`, "both failing loops remain under Needs you and keep their streaks");
+	const failureCards = needs.children.filter((el: any) => el.tagName === "ARTICLE");
+	assert.equal(failureCards.length, 2);
+	assert.deepEqual(failureCards.map((card: any) => card.children.filter((el: any) => el.tagName === "P").map((p: any) => p.textContent)), [[reason], []], "the reason is literal text and appears only when supplied");
+	assert.equal(failureCards.flatMap((card: any) => card.children).some((el: any) => el.tagName === "B"), false, "markup in the reason creates no element");
 	const cardsHtml = String(doc.getElementById("auto").innerHTML).split("<details");
 	assert.match(cardsHtml.find((c) => c.includes('data-key="job:cron-a"'))!, /<span class="bad">failing ×5<\/span>/);
 	assert.doesNotMatch(cardsHtml.find((c) => c.includes('data-key="job:cron-b"'))!, /failing ×/, "a last error alone is not a failing loop: the server decides");

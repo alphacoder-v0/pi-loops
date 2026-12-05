@@ -11,6 +11,8 @@ const drawFailures = `  for (const f of failing) {
     const head = textEl("div", "ih", "");
     head.append(textEl("b", "", f.label), textEl("span", "bad", "failing ×" + num(f.streak)));
     card.append(head);
+    const reason = plain(str(f.lastError)).trim();
+    if (reason) card.append(textEl("p", "ib", reason));
     slot.append(card);
   }`;
 
