@@ -32,7 +32,7 @@ export default [
 	},
 	{
 		id: "04", title: "handled replies do not make a thread new", file: "src/web/page.js",
-		find: ".some((r) => listedIds.has(r.id) && isNew(r, w))", replace: ".some((r) => isNew(r, w))",
+		find: ".some((r) => listedIds.has(r.id) && isNew(r, window))", replace: ".some((r) => isNew(r, window))",
 		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
@@ -52,7 +52,7 @@ export default [
 	},
 	{
 		id: "08", title: "closed News folds no new card", file: "src/web/page.js",
-		find: "const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastNew + 1));", replace: "const folded = newsOpen ? 0 : Math.max(0, news.length - NEWS_SHOWN);",
+		find: "const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));", replace: "const folded = newsOpen ? 0 : Math.max(0, news.length - NEWS_SHOWN);",
 		commands: [named("^\\[new line\\] under a closed News")],
 	},
 	{
@@ -74,6 +74,11 @@ export default [
 		id: "08e", title: "a new reply brings its thread up", file: "src/web/page.js",
 		find: "const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));", replace: "const lastAt = (c) => at(c);",
 		commands: [named("^\\[new line\\] a listed reply")],
+	},
+	{
+		id: "09", title: "Mark seen keeps visible News", file: "src/web/page.js",
+		find: "threadNew(c) || (markedWindow && threadInWindow(c, markedWindow))", replace: "threadNew(c)",
+		commands: [named("^\\[new line\\] Mark seen keeps visible News")],
 	},
 	{
 		id: "10", title: "News lines announce something new", file: "src/web/page.js",
