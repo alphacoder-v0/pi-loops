@@ -3534,15 +3534,73 @@ test("on a phone one pane shows at a time, picked by the Inbox, Chat and Loops t
 	scroller.scrollTop = 240;
 	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
 	assert.equal(g.document.body.dataset.pane, "inbox");
-	assert.equal(scroller.scrollTop, 0, "a direct Inbox tap starts at the top");
+	assert.equal(scroller.scrollTop, 0, "the first visit to Inbox starts at the top");
 	assert.deepEqual(pushed, ["#inbox"], "Back returns to the pane before");
 	assert.equal(g.document.getElementById("tabInbox").className, "on");
 	scroller.scrollTop = 120;
+	g.document.getElementById("tabChat").onclick({ preventDefault() {} });
+	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
+	assert.equal(scroller.scrollTop, 120, "returning from Chat keeps the Inbox position");
+	g.document.getElementById("tabLoops").onclick({ preventDefault() {} });
+	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
+	assert.equal(scroller.scrollTop, 120, "returning from Loops keeps the Inbox position");
 	g.document.getElementById("tabInbox").onclick({ preventDefault() {} });
 	assert.equal(scroller.scrollTop, 0, "a repeated Inbox tap still starts at the top");
-	assert.deepEqual(pushed, ["#inbox"], "a repeated tap does not add another address entry");
+	assert.deepEqual(pushed, ["#inbox", "#chat", "#inbox", "#loops", "#inbox"], "only pane transitions add address entries");
 	assert.equal(rowsOf()[1].href, "/c/held-one/#chat", "a row opens that conversation on its Chat pane");
 	dom.dispose();
+});
+
+test("phone Inbox keeps the first surviving visible card in place when a finding arrives while away", { timeout: 20_000 }, async () => {
+	const lead = { ...NEWS_CARD, id: "inb-" + "c".repeat(32), createdAt: "2026-04-04T09:04:00Z" };
+	const anchor = { ...NEWS_CARD, id: "inb-" + "d".repeat(32), createdAt: "2026-04-04T09:03:00Z" };
+	const fresh = { ...NEWS_CARD, id: "inb-" + "e".repeat(32), createdAt: "2026-04-04T09:05:00Z" };
+	const answers: Record<string, unknown> = {
+		"/conversations": listAnswer([]),
+		"/inbox?": { ...INBOX, cards: [lead, anchor] },
+	};
+	const dom = stubDom(STATE, { messages: [] }, new Map(), answers);
+	const g = globalThis as any;
+	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	try {
+		await new Function(pageScript())();
+		await dom.started();
+		const doc = g.document;
+		const list = doc.getElementById("lscroll");
+		const cards = doc.getElementById("cardsSlot");
+		const card = (id: string) => cards.children.find((el: any) => el.dataset.inb === id);
+		const paneIsVisible = () => doc.body.dataset.pane === "inbox";
+		let scrollTop = 760;
+		// The phone's display:none pane has no measurable layout or writable scroll.
+		Object.defineProperty(list, "scrollTop", {
+			get: () => paneIsVisible() ? scrollTop : 0,
+			set: (top: number) => { if (paneIsVisible()) scrollTop = top; },
+		});
+		list.getBoundingClientRect = () => ({ top: 100, bottom: 500, height: 400 });
+		const measureAt = (element: any, offset: number) => {
+			element.getBoundingClientRect = () => {
+				const height = paneIsVisible() ? 80 : 0;
+				const top = 100 + offset + 760 - list.scrollTop;
+				return { top, bottom: top + height, height };
+			};
+		};
+		measureAt(card(lead.id), -30);
+		measureAt(card(anchor.id), 38);
+		doc.getElementById("tabChat").onclick({ preventDefault() {} });
+		scrollTop = 0;
+
+		answers["/inbox?"] = { ...INBOX, cards: [fresh, anchor] };
+		doc.getElementById("project").onchange();
+		await until(() => card(fresh.id), "the Inbox receives a new finding while hidden");
+		assert.equal(card(lead.id), undefined);
+		measureAt(card(anchor.id), 150);
+
+		doc.getElementById("tabInbox").onclick({ preventDefault() {} });
+		assert.equal(list.scrollTop, 872, "the surviving card moves back by the 112 px shift");
+		assert.equal(card(anchor.id).getBoundingClientRect().top - list.getBoundingClientRect().top, 38);
+	} finally {
+		dom.dispose();
+	}
 });
 
 test("on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and follows the feed's bottom", { timeout: 20_000 }, async () => {

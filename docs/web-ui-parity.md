@@ -1036,8 +1036,9 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before, and an address with no pane
       defaults to Inbox. A row, + New and redirects open on Chat. Moving conversations preserves the
-      pane hash. Tapping the Inbox tab, including when Inbox is already selected, takes the list to its
-      top without adding a second address entry. The Inbox tab carries the rail's dot (above), the one
+      pane hash. Returning to Inbox follows the first surviving visible card, including findings that
+      arrived while away. Tapping the active Inbox tab goes to the top without adding another history
+      entry. The Inbox tab carries the rail's dot (above), the one
       sign of the inbox in the other panes. Chat shown after another pane fits the composer to its draft
       and, unless you had scrolled up, shows the newest message. `test/web-page.test.ts`: *on a phone
       one pane shows at a time, picked by the Inbox, Chat and Loops tabs, and a row opens on Chat*;

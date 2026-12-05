@@ -3094,6 +3094,34 @@ function restoreForms(focus, options) {
   }
 }
 
+function visibleInboxCards(list) {
+  const visibleCards = [];
+  if (list.scrollTop > 0) {
+    const view = list.getBoundingClientRect();
+    for (const [id, { card }] of cardParts) {
+      if (card.hidden) continue;
+      const rect = card.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > view.top && rect.top < view.bottom) {
+        visibleCards.push({ id, offset: rect.top - view.top });
+      }
+    }
+  }
+  return visibleCards;
+}
+function restoreVisibleInboxCards(list, cards) {
+  if (!cards.length) return;
+  const top = list.getBoundingClientRect().top;
+  for (const { id, offset } of cards) {
+    const card = cardParts.get(id)?.card;
+    if (!card || card.hidden) continue;
+    const rect = card.getBoundingClientRect();
+    if (rect.height <= 0) continue;
+    const change = rect.top - top - offset;
+    if (change !== 0) list.scrollTop += change;
+    break;
+  }
+}
+
 async function refreshInbox() {
   const selection = listSelection;
   if (!TOKEN) await tokenReady;
@@ -3107,34 +3135,13 @@ async function refreshInbox() {
   }
   if (selection !== listSelection || !body || !Array.isArray(body.cards)) return;
   const list = $("lscroll");
-  const visibleCards = [];
-  if (list.scrollTop > 0) {
-    const view = list.getBoundingClientRect();
-    for (const [id, { card }] of cardParts) {
-      if (card.hidden) continue;
-      const rect = card.getBoundingClientRect();
-      if (rect.height > 0 && rect.bottom > view.top && rect.top < view.bottom) {
-        visibleCards.push({ id, offset: rect.top - view.top });
-      }
-    }
-  }
+  const visibleCards = visibleInboxCards(list);
   inboxAnswer = body;
   const listed = new Set([...body.cards, ...(Array.isArray(body.handled) ? body.handled : [])].map((c) => c && c.id));
   for (const [id, d] of inboxDone) if ((!listed.has(id) || d.open) && Date.now() - d.at > 60000) inboxDone.delete(id);
   drawInbox();
   drawStarters();
-  if (visibleCards.length) {
-    const top = list.getBoundingClientRect().top;
-    for (const { id, offset } of visibleCards) {
-      const card = cardParts.get(id)?.card;
-      if (!card || card.hidden) continue;
-      const rect = card.getBoundingClientRect();
-      if (rect.height <= 0) continue;
-      const change = rect.top - top - offset;
-      if (change !== 0) list.scrollTop += change;
-      break;
-    }
-  }
+  restoreVisibleInboxCards(list, visibleCards);
   // The panel's inbox count is these cards' (renderSidebar).
   if (state && state.automation) renderSidebar(state);
 }
@@ -4340,10 +4347,28 @@ drawNotifyToggle();
 
 /** On a phone, which pane shows: the address says, Inbox when it says nothing. */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
+let savedInboxPosition;
 function showPane(pane) {
   const p = PANES[pane] ? pane : "inbox";
+  const previous = document.body.dataset.pane;
+  const switchingOnPhone = previous !== p && phone();
+  if (switchingOnPhone && previous === "inbox") {
+    const list = $("lscroll");
+    savedInboxPosition = { selection: listSelection, scrollTop: list.scrollTop, cards: visibleInboxCards(list) };
+  }
   document.body.dataset.pane = p;
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
+  if (switchingOnPhone && previous && p === "inbox") {
+    const position = savedInboxPosition;
+    savedInboxPosition = undefined;
+    const list = $("lscroll");
+    if (position?.selection === listSelection) {
+      list.scrollTop = position.scrollTop;
+      restoreVisibleInboxCards(list, position.cards);
+    } else {
+      list.scrollTop = 0;
+    }
+  }
   // A pane that was display:none measured nothing: the composer's height and the feed's bottom are taken again once Chat shows.
   if (p === "chat") {
     autoGrow();
@@ -4354,9 +4379,10 @@ for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
     // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
-    if (history.pushState && document.body.dataset.pane !== k) history.pushState(null, "", "#" + k);
+    const samePane = document.body.dataset.pane === k;
+    if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
     showPane(k);
-    if (k === "inbox") $("lscroll").scrollTop = 0;
+    if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
 showPane((location.hash || "").slice(1));
