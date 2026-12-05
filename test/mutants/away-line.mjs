@@ -106,8 +106,8 @@ export default [
 		commands: [named("^\\[new line\\] Mark seen posts")],
 	},
 	{
-		id: "15", title: "an Inbox tap clears the list scroll", file: "src/web/page.js",
-		find: "if (k === \"inbox\") $(\"lscroll\").scrollTop = 0;", replace: "if (k === \"inbox\") {}",
+		id: "15", title: "an active Inbox tap leaves the list scrolled", file: "src/web/page.js",
+		find: "if (samePane && k === \"inbox\") $(\"lscroll\").scrollTop = 0;", replace: "",
 		commands: [named("^on a phone one pane shows at a time")],
 	},
 	{
