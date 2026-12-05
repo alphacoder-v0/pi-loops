@@ -488,7 +488,7 @@ weaker, and worth converting whenever one of them breaks.
       Needs you and of News, never in Handled, and no count. New uses the same window as the
       terminal's session-start line: filed after the project's cursor and not after the answer's
       time, or in the last day with no cursor. A thread is new when its root or a listed reply is.
-      Failing loops stand above the decisions, outside the line. Only the first line carries
+      Failing loops follow the decisions and remain outside the line. Only the first line carries
       **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
       older** at its end. The new cards always show. **Show N older** moves focus to the first
       card it reveals and keeps focus there across redraws. An automatic refresh restores focus

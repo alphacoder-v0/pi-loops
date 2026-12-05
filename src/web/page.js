@@ -3407,6 +3407,8 @@ function drawInbox(nextFocus) {
   };
   const failing = (Array.isArray(a.failing) ? a.failing : []).filter((f) => f && typeof f === "object");
   if (decisions.length || failing.length) group("Needs you");
+  const d0 = decisions.findIndex(threadNew);
+  decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
   for (const f of failing) {
     const card = textEl("article", "icard", "");
     const head = textEl("div", "ih", "");
@@ -3414,8 +3416,6 @@ function drawInbox(nextFocus) {
     card.append(head);
     slot.append(card);
   }
-  const d0 = decisions.findIndex(threadNew);
-  decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
   slot = $("cardsSlot");
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
