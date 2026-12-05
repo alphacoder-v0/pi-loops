@@ -3056,7 +3056,7 @@ function keepForms() {
     if (parts.buttons.includes(active)) focus = { id, act: active.dataset.act, reason: active.dataset.reason };
     else if (active === parts.stat) focus = { id, act: "line" };
     else if (active === parts.card) focus = { id, act: "card" };
-    else if (active && active === parts.body) focus = { id, act: "body" };
+    else if (active && active === parts.newsBody?.button) focus = { id, act: "body" };
   }
   return focus;
 }
@@ -3069,13 +3069,12 @@ function restoreForms(focus, options) {
     parts.stat.tabIndex = -1;
     return void parts.stat.focus(options);
   }
-  if (focus.act === "card") {
+  if (focus.act === "body" && parts.newsBody && !parts.newsBody.button.hidden) {
+    return void parts.newsBody.button.focus(options);
+  }
+  if (focus.act === "card" || focus.act === "body") {
     parts.card.tabIndex = -1;
     return void parts.card.focus(options);
-  }
-  if (focus.act === "body") {
-    if (parts.body?.tabIndex === 0) parts.body.focus(options);
-    return;
   }
   const control = parts.buttons.find((b) => b.dataset.act === focus.act && (focus.act !== "reason" || b.dataset.reason === focus.reason));
   if (!control) return;
@@ -3147,6 +3146,14 @@ function manyOrigins() {
   return new Set(cards.map((c) => (c && c.rule && c.rule.id) || (c && c.loop && c.loop.id) || str(c && c.source))).size > 1;
 }
 
+function appendCardActions(card, reading, actions) {
+  const acts = document.createElement("div");
+  acts.className = "acts";
+  if (reading) acts.append(reading);
+  acts.append(...actions);
+  card.append(acts);
+}
+
 /** One card. "done" is the line an action here was answered with. */
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
@@ -3167,7 +3174,7 @@ function inboxCardEl(c, done, reopened) {
   head.append(when);
   card.append(head);
   const q = decision && c.question && typeof c.question === "object" ? c.question : undefined;
-  let body;
+  let newsBody;
   if (decision) {
     // A question's command is a field of its own, drawn whole as written under who asks (design 6.1): never cut from a text.
     if (q && q.command !== undefined) {
@@ -3184,26 +3191,23 @@ function inboxCardEl(c, done, reopened) {
     }
     if (dl.children.length) card.append(dl);
   } else if (c.body) {
-    body = bodyEl(c);
-    card.append(body);
+    newsBody = appendNewsBody(card, c);
   }
   const answerable = (!done || reopened) && c.status === "new";
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
   const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { card, body, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
+  const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
   if (answerable) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
-    const acts = document.createElement("div");
-    acts.className = "acts";
     const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
     const kept = openForms.get(c.id);
     stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
     no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
-    acts.append(inboxButton(yes, "claim", decision), no);
-    if (c.hasTranscript) acts.append(inboxButton("Open the run", "run"));
-    card.append(acts);
+    const actions = [inboxButton(yes, "claim", decision), no];
+    if (c.hasTranscript) actions.push(inboxButton("Open the run", "run"));
+    appendCardActions(card, newsBody?.button, actions);
     // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
     // question about a call keeps the finding's chips.
     const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
@@ -3243,18 +3247,17 @@ function inboxCardEl(c, done, reopened) {
     parts.field = field;
     parts.options = options;
     parts.submit = submit;
-    // Every control of the card, the field too: nothing is sent twice while a post is out.
-    parts.buttons = [...acts.children, ...options, field, ...choices.children];
+    // The controls that can send an answer, including the form: a post cannot be sent twice.
+    parts.buttons = [...actions, ...options, field, ...choices.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
     // A yes that waits to run can be taken back, while the card says the server's line and not what
     // an action here answered; one that started is stopped with Stop.
-    const acts = document.createElement("div");
-    acts.className = "acts";
-    acts.append(inboxButton("Cancel", "withdraw"));
-    card.append(acts);
-    parts.buttons = [...acts.children];
+    parts.buttons = [inboxButton("Cancel", "withdraw")];
+    appendCardActions(card, newsBody?.button, parts.buttons);
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
+  } else if (newsBody) {
+    card.append(newsBody.button);
   }
   if (sending.has(c.id)) for (const b of parts.buttons) b.disabled = true;
   card.append(stat);
@@ -3262,30 +3265,56 @@ function inboxCardEl(c, done, reopened) {
   return card;
 }
 
-/** A news card's text: past CLAMP_CHARS it shows three lines until clicked, or Enter or Space on it. */
-function bodyEl(c) {
+/** News text stays selectable; a native control appears only when the three-line preview clips. */
+function appendNewsBody(card, c) {
   const p = textEl("p", "ib", c.body);
-  if (str(c.body).length <= CLAMP_CHARS) return p;
+  card.append(p);
+  if (str(c.body).length <= CLAMP_CHARS) return;
+  p.id = "inbox-news-" + str(c.id);
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "news-read";
+  button.hidden = true;
+  button.setAttribute("aria-controls", p.id);
   const draw = () => {
     const open = openBodies.has(c.id);
     p.className = "ib clamp" + (open ? " open" : "");
-    p.setAttribute("aria-expanded", String(open));
+    button.textContent = open ? "Show less" : "Read more";
+    button.setAttribute("aria-expanded", String(open));
   };
   const toggle = () => {
     if (!openBodies.delete(c.id)) openBodies.add(c.id);
     draw();
+    measureNewsBodies();
   };
-  p.tabIndex = 0;
-  p.setAttribute("role", "button");
   draw();
-  // A click that ends a drag to select text is copying, not asking to fold.
-  p.addEventListener("click", () => { if (!String(window.getSelection?.() || "")) toggle(); });
-  p.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault();
-    toggle();
-  });
-  return p;
+  button.addEventListener("click", toggle);
+  return { paragraph: p, button };
+}
+
+/** Read every paragraph's clipping before changing visibility, so sibling layout does not affect a measurement. */
+function measureNewsBodies() {
+  const measured = [];
+  for (const [id, parts] of cardParts) {
+    if (!parts.newsBody) continue;
+    const { paragraph, button } = parts.newsBody;
+    const hidden = !openBodies.has(id) && !(paragraph.scrollHeight > paragraph.clientHeight + 1);
+    if (button.hidden !== hidden) measured.push({ card: parts.card, button, hidden });
+  }
+  for (const { card, button, hidden } of measured) {
+    if (hidden && document.activeElement === button) {
+      card.tabIndex = -1;
+      card.focus({ preventScroll: true });
+    }
+    button.hidden = hidden;
+  }
+}
+
+let inboxResizeObserver;
+function observeInboxSize() {
+  if (inboxResizeObserver || typeof ResizeObserver !== "function") return;
+  inboxResizeObserver = new ResizeObserver(measureNewsBodies);
+  inboxResizeObserver.observe($("lscroll"));
 }
 
 /** A press on a card, read off the button's data-act; the finding is the card's, never a position. */
@@ -3475,6 +3504,8 @@ function drawInbox(nextFocus) {
     addReplies(c, hidden);
   }
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
+  observeInboxSize();
+  measureNewsBodies();
   restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
   if (seenFocused) {
     if (seenButton) seenButton.focus({ preventScroll: true });

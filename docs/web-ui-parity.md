@@ -413,12 +413,13 @@ weaker, and worth converting whenever one of them breaks.
       with the same words*; *the list shows this project's conversations under a Conversations
       heading, grouped Today and Earlier when both are there, with the open one marked, and each row
       is its address*.
-- [x] A news card whose text is longer than 180 characters shows three lines of it until it is
-      clicked, or opened with Enter or Space (it is a button with `aria-expanded`); it stays open
-      across the list's redraw. A decision's rows and a question's command are never cut.
-      `test/web-page.test.ts`: *a long news text shows three lines until clicked, or opened with
-      Enter or Space, and stays open across a redraw; short text, a decision and a question are never
-      cut*.
+- [x] A news card whose text is longer than 180 characters shows a three-line preview. A native
+      **Read more** control appears only when the preview clips; **Show less** closes it. The open
+      state and focus survive a list redraw, and a resize that hides the control moves focus to the
+      card. The paragraph stays selectable and is not a keyboard stop. A decision's rows and a
+      question's command are never cut.
+      `test/web-page.test.ts`: *a clipped news preview has a measured reading disclosure that keeps
+      its state and focus*.
 - [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2),
       sent at the press (see Confirmations):
       the run that reported the finding picks it up in the background, and the card says "Running in

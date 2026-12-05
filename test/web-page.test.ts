@@ -74,6 +74,7 @@ interface StubElement {
 /** Just enough DOM for the page to run: what it touches, nothing more. */
 function stubDom(state: unknown, history: unknown, session = new Map<string, string>(), answers: Record<string, unknown> = {}) {
 	const made: StubElement[] = [];
+	const resizeCallbacks: Array<() => void> = [];
 	/** Every fetch the page made: the path, the headers, and the body it posted. */
 	const calls: Array<{ url: string; body?: unknown; headers?: Record<string, string> }> = [];
 	const detach = (c: any) => {
@@ -208,6 +209,11 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		byId.set(id, d);
 	}
 	const g = globalThis as any;
+	const oldResizeObserver = g.ResizeObserver;
+	g.ResizeObserver = class {
+		constructor(callback: () => void) { resizeCallbacks.push(callback); }
+		observe() {}
+	};
 	g.document = {
 		getElementById: (id: string) => {
 			if (!byId.has(id)) byId.set(id, el());
@@ -310,8 +316,11 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		},
 		/** Resolves when startup is done: opening the event stream is its last step. */
 		started: () => until(() => source !== undefined, "the page opened its event stream"),
+		resize: () => { for (const callback of resizeCallbacks) callback(); },
 		dispose: () => {
 			g.setInterval = realSetInterval;
+			if (oldResizeObserver === undefined) delete g.ResizeObserver;
+			else g.ResizeObserver = oldResizeObserver;
 		},
 	};
 }
@@ -6382,39 +6391,69 @@ test("under a closed Handled, a card acted on here and not drawn above stays for
 	dom.dispose();
 });
 
-test("a long news text shows three lines until clicked, or opened with Enter or Space, and stays open across a redraw; short text, a decision and a question are never cut", { timeout: 20_000 }, async () => {
+test("a clipped news preview has a measured reading disclosure that keeps its state and focus", { timeout: 20_000 }, async () => {
 	const text = "The nightly build failed on the integration step because the cache server refused the connection. ".repeat(3);
 	const LONG = { ...NEWS_CARD, id: "inb-" + "7".repeat(32), body: text };
+	const FIT = { ...NEWS_CARD, id: "inb-" + "6".repeat(32), body: text };
 	const LONG_DECISION = { ...DECISION_CARD, id: "inb-" + "8".repeat(32), body: text, waits: text };
 	const QUESTION = { ...DECISION_CARD, id: "inb-" + "9".repeat(32), headline: "nightly asks to run a command", question: { tool: "bash", command: text, reason: "a long command" } };
-	const { dom, cards } = await inboxPage({ "/inbox?": { ...INBOX, cards: [LONG_DECISION, QUESTION, LONG, NEWS_CARD] } });
+	const { dom, cards } = await inboxPage({ "/inbox?": { ...INBOX, cards: [LONG_DECISION, QUESTION, LONG, FIT, NEWS_CARD] } });
 	const g = globalThis as any;
-	const body = (id: string) => allOf(cards().filter((c: any) => c.dataset.inb === id).at(-1)).find((e: any) => e.tag === "p");
+	const latestCard = (id: string) => cards().filter((c: any) => c.dataset.inb === id).at(-1);
+	const body = (id: string) => allOf(latestCard(id)).find((e: any) => e.tag === "p");
+	const toggle = (id: string) => allOf(latestCard(id)).find((e: any) => e.tag === "button" && e.className === "news-read");
+	const setSize = (p: any, scrollHeight: number, clientHeight: number) => {
+		Object.defineProperties(p, { scrollHeight: { configurable: true, value: scrollHeight }, clientHeight: { configurable: true, value: clientHeight } });
+	};
 	assert.ok(text.length > 180);
 	let p = body(LONG.id);
-	assert.equal(p._text, text, "the whole text is there, only drawn short");
-	assert.deepEqual([p.className, p.tabIndex, p._attrs?.role, p._attrs?.["aria-expanded"]], ["ib clamp", 0, "button", "false"]);
-	p._on.click();
-	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "a click shows it whole");
-	p.focus();
-	const focusedBody = p;
+	assert.equal(p._text, text, "the whole text remains selectable");
+	assert.deepEqual([p.className, p.tabIndex, p._attrs?.role, p._on?.click, p._on?.keydown], ["ib clamp", undefined, undefined, undefined, undefined], "the paragraph is not a control");
+	let button = toggle(LONG.id);
+	assert.equal(button.hidden, true, "the control stays hidden until measured");
+	assert.equal(button.type, "button");
+	assert.equal(button._attrs["aria-controls"], p.id, "the control names its paragraph");
+	assert.equal(button._parent.className, "acts", "the reading action shares the card action row");
+	assert.ok(button._parent.children[0] === button, "reading comes before actions that respond to the card");
+	setSize(p, 80, 60);
+	setSize(body(FIT.id), 60, 60);
+	dom.resize();
+	assert.equal(button.hidden, false, "the clipped preview gets a reading action");
+	assert.equal(button._text, "Read more");
+	assert.equal(button._attrs["aria-expanded"], "false");
+	assert.equal(toggle(FIT.id).hidden, true, "a long body that fits has no visible action");
+	assert.equal(toggle(NEWS_CARD.id), undefined, "short text has no control");
+	for (const id of [LONG_DECISION.id, QUESTION.id]) {
+		const card = latestCard(id);
+		assert.ok(!allOf(card).some((e: any) => e.className === "news-read" || /\bclamp\b/.test(e.className)), `${id}: decisions and questions remain whole and have no reading action`);
+	}
+
+	button._on.click();
+	assert.deepEqual([p.className, button._text, button._attrs["aria-expanded"], button.hidden], ["ib clamp open", "Show less", "true", false], "opening exposes the full text and announces the state");
+	button.focus();
+	const oldButton = button;
 	await g.document.getElementById("project").onchange();
 	await settled();
 	p = body(LONG.id);
-	assert.deepEqual([p.className, p._attrs["aria-expanded"]], ["ib clamp open", "true"], "the redraw keeps it open");
-	assert.notEqual(p, focusedBody, "the card was drawn again");
-	assert.ok(g.document.activeElement === p, "focus follows the expanded news body");
-	assert.deepEqual(p._focusedWith, { preventScroll: true }, "focus does not move the reading position");
-	let prevented = 0;
-	p._on.keydown({ key: "Enter", preventDefault: () => prevented++ });
-	assert.equal(p.className, "ib clamp", "Enter closes it");
-	p._on.keydown({ key: " ", preventDefault: () => prevented++ });
-	assert.equal(p.className, "ib clamp open", "Space opens it");
-	p._on.keydown({ key: "a", preventDefault: () => prevented++ });
-	assert.equal(p.className, "ib clamp open", "another key does nothing");
-	assert.equal(prevented, 2, "Space does not scroll the list");
-	assert.equal(body(NEWS_CARD.id).className, "ib", "short text is not a button");
-	for (const id of [LONG_DECISION.id, QUESTION.id]) assert.ok(!allOf(cards().filter((c: any) => c.dataset.inb === id).at(-1)).some((e: any) => /\bclamp\b/.test(e.className)), `${id}: a decision and a question's command are drawn whole`);
+	button = toggle(LONG.id);
+	setSize(p, 80, 60);
+	assert.ok(button !== oldButton, "the card was redrawn");
+	assert.deepEqual([p.className, button._text, button._attrs["aria-expanded"]], ["ib clamp open", "Show less", "true"], "the open state and label survive redraw");
+	assert.ok(g.document.activeElement === button, "focus follows the native control");
+	assert.deepEqual(button._focusedWith, { preventScroll: true }, "focus does not move the reading position");
+	button._on.click();
+	assert.deepEqual([p.className, button._text, button._attrs["aria-expanded"]], ["ib clamp", "Read more", "false"], "the reader can collapse it");
+
+	button.focus();
+	setSize(p, 60, 60);
+	dom.resize();
+	assert.equal(button.hidden, true, "a resize hides a now-fitting preview control");
+	assert.ok(g.document.activeElement === latestCard(LONG.id), "focus moves to the card when its focused control disappears");
+	assert.deepEqual(latestCard(LONG.id)._focusedWith, { preventScroll: true });
+	setSize(p, 80, 60);
+	dom.resize();
+	assert.equal(button.hidden, false, "a later resize restores the control");
+	assert.equal(button._attrs["aria-expanded"], "false");
 	assert.match(PAGE, /\.icard \.ib\.clamp:not\(\.open\)\{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden\}/);
 	assert.match(PAGE, /\.icard\{[^}]*overflow-wrap:anywhere/);
 	dom.dispose();
