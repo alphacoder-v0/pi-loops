@@ -455,7 +455,8 @@ in the session's control-plane audit.
 
 `sessions` lists this project's sessions (`--cwd <dir>` names another project) newest first, one line each: the first sixteen
 characters of the id, when the session started, the automation it
-has (`[2 cron, 1 trigger]`, or `[automation off]` when all of it is disabled), and what was first
+has (`[2 cron, 1 trigger]`, or `[automation off]` when all of it is disabled), then
+`[goal: waiting on you]` when the session's goal waits for your answer, and what was first
 said in it — the session's name if it was given one, otherwise the first message, cut at eighty
 characters. `--all` lists every project and puts the cwd after the id. `--limit <n>` shows at most
 `n` (default 20); a whole number of at least 1 is required, and anything else is refused rather than
@@ -628,10 +629,15 @@ http://127.0.0.1:4173/?token=3f9c…
 
 The view lists every loop of every project first: its name, its project, its schedule, `on`,
 `paused` or `proposed` (it waits for your yes), its next run and how its last run ended. Then it lists every conversation that is open somewhere or has a plain job, a rule or something
-waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`), then what is running, what waits in the words `pi-loops status` uses, the budget, failing
+waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`). Then a Since you
+last looked section: one line per project that ran a loop or filed a finding since the latest look
+(`/inbox` or the page's **Mark seen**), for example `pi-loops: 3 runs (1 failed) · new findings`,
+its new findings marked, not counted. Then what is running, what waits in the words `pi-loops status` uses, the budget, failing
 loops (three failures in a row, as `/cron` marks them), recent runs and MCP servers, every time in the browser's own format and no pid. It refreshes
 every 15 seconds and keeps the place you had scrolled to. On a phone, each table row is a block of lines, each line with its column's
-name. `/background.json` is the same as JSON, every field as before, and the loops in `loops`.
+name. `/background.json` is the same as JSON: the loops in `loops`, and each project's activity
+since the latest look in `sinceYouLooked`, one `{ cwd, runs, failed, findings }` row per project
+(`findings` is a count there).
 It is behind the page's token, like every other address of the page. A browser that paired before
 and reaches it with its device cookie alone first trades the cookie and the secret it keeps for the
 token, then opens the view; the cookie alone shows nothing of it. The same holds for `GET /`: a
