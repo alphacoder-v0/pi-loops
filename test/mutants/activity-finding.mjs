@@ -1,0 +1,36 @@
+const test = "test/web-page.test.ts";
+const named = (pattern) => ({
+	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, test],
+	files: [test],
+});
+
+export default [
+	{
+		id: "01", title: "an older finding stays folded", file: "src/web/page.js",
+		find: "    newsOpen = true;\n    drawInbox();\n    card = cardParts.get(id)?.card;",
+		replace: "    newsOpen = false;\n    drawInbox();\n    card = cardParts.get(id)?.card;",
+		commands: [named("the Loops activity row unfolds an older News finding")],
+	},
+	{
+		id: "02", title: "the list stays in the wrong project", file: "src/web/page.js",
+		find: "    setListProject(undefined);", replace: "    setListProject(listSelection.cwd);",
+		commands: [named("the Loops activity row restores its finding's project")],
+	},
+	{
+		id: "03", title: "delayed activity navigation takes focus from a newer project", file: "src/web/page.js",
+		find: "revision !== activityNavigationRevision || selection !== listSelection ||",
+		replace: "revision !== activityNavigationRevision ||",
+		commands: [named("the Loops activity row drops a delayed result")],
+	},
+	{
+		id: "04", title: "a settled finding stays hidden in Handled", file: "src/web/page.js",
+		find: "    handledOpen = true;\n    drawInbox();\n    card = cardParts.get(id)?.card;",
+		replace: "    handledOpen = false;\n    drawInbox();\n    card = cardParts.get(id)?.card;",
+		commands: [named("the Loops activity row reveals its card in closed Handled")],
+	},
+	{
+		id: "05", title: "a new finding stays missing from the loaded Inbox", file: "src/web/page.js",
+		find: "  else if (!cardParts.has(id) && !listed()) await refreshInbox();", replace: "",
+		commands: [named("the Loops activity row refreshes an Inbox")],
+	},
+];

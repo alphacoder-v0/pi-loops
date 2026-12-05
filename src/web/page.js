@@ -3790,17 +3790,19 @@ $("convs").addEventListener("keydown", (e) => {
   else return;
   e.preventDefault();
 });
+function setListProject(cwd) {
+  if (cwd === (listSelection.cwd ?? listedProject())) return;
+  listSelection = { cwd };
+  $("lscroll").scrollTop = 0;
+  $("convs").innerHTML = "";
+  convRows.length = 0;
+  inboxAnswer = undefined;
+  drawInbox();
+  drawStarters();
+}
 $("project").onchange = () => {
   const selected = $("project").value;
-  if (selected && selected !== (listSelection.cwd ?? listedProject())) {
-    listSelection = { cwd: selected };
-    $("lscroll").scrollTop = 0;
-    $("convs").innerHTML = "";
-    convRows.length = 0;
-    inboxAnswer = undefined;
-    drawInbox();
-    drawStarters();
-  }
+  if (selected) setListProject(selected);
   refreshList().catch(() => {});
 };
 /** The project the list shows: the open conversation's, or the one picked above it. */
@@ -4019,6 +4021,38 @@ function drawStrip() {
   drawStripInto($("activitySlot"));
 }
 
+let activityNavigationRevision = 0;
+async function openActivityFinding(id, project) {
+  const revision = ++activityNavigationRevision;
+  const returnToProject = typeof project === "string" && project !== (listSelection.cwd ?? listedProject());
+  if (returnToProject) {
+    // Activity is scoped to this conversation. The implicit list selection follows that scope.
+    setListProject(undefined);
+    if (listAnswer?.projects?.some((p) => p.cwd === project)) $("project").value = project;
+  }
+  showPane("inbox");
+  const selection = listSelection;
+  const listed = () => inboxAnswer?.cards.some((c) => c?.id === id);
+  if (returnToProject || !inboxAnswer) await refreshList();
+  else if (!cardParts.has(id) && !listed()) await refreshInbox();
+  if (revision !== activityNavigationRevision || selection !== listSelection || document.body.dataset.pane !== "inbox") return;
+
+  let card = cardParts.get(id)?.card;
+  if (!card && listed()) {
+    newsOpen = true;
+    drawInbox();
+    card = cardParts.get(id)?.card;
+  } else if (card?.hidden) {
+    handledOpen = true;
+    drawInbox();
+    card = cardParts.get(id)?.card;
+  }
+  if (!card || card.hidden) return focusInboxList();
+  card.tabIndex = -1;
+  card.focus({ preventScroll: true });
+  card.scrollIntoView?.({ block: "nearest" });
+}
+
 function drawStripInto(slot) {
   slot.innerHTML = "";
   const a = activityAnswer;
@@ -4064,11 +4098,7 @@ function drawStripInto(slot) {
       li.dataset.inb = str(ids[0]);
       li.tabIndex = 0;
       li.setAttribute("role", "link");
-      const go = () => {
-        showPane("inbox");
-        const card = document.querySelector('[data-inb="' + str(ids[0]).replace(/[^A-Za-z0-9-]/g, "") + '"]');
-        if (card && card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
-      };
+      const go = () => openActivityFinding(li.dataset.inb, a.cwd).catch(() => {});
       li.addEventListener("click", go);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
