@@ -3370,6 +3370,7 @@ function drawInbox(nextFocus) {
   const a = inboxAnswer;
   const focus = keepForms();
   const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
+  const olderFocused = document.activeElement?.dataset?.act === "more";
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
   cardParts.clear();
@@ -3458,13 +3459,14 @@ function drawInbox(nextFocus) {
   const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
   const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
   news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
+  let olderButton;
   if (folded) {
-    const older = inboxButton("Show " + folded + " older", "more");
-    older.onclick = () => {
+    olderButton = inboxButton("Show " + folded + " older", "more");
+    olderButton.onclick = () => {
       newsOpen = true;
       drawInbox({ id: news[news.length - folded].id, act: "card" });
     };
-    slot.append(older);
+    slot.append(olderButton);
   } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const handledIds = new Set(handled.map((c) => c.id));
@@ -3514,6 +3516,10 @@ function drawInbox(nextFocus) {
   restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
   if (seenFocused) {
     if (seenButton) seenButton.focus({ preventScroll: true });
+    else focusInboxList();
+  }
+  if (olderFocused && !nextFocus) {
+    if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
     else focusInboxList();
   }
   drawInboxDot();

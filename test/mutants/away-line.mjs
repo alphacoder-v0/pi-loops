@@ -151,4 +151,9 @@ export default [
 		find: "if (inboxAnswer?.away?.cwd === w.cwd) {", replace: "if (true) {",
 		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
 	},
+	{
+		id: "24", title: "Inbox refresh retains focus on Show older", file: "src/web/page.js",
+		find: "if (olderFocused && !nextFocus) {", replace: "if (false) {",
+		commands: [named("^\\[new line\\] Show older keeps focus across an Inbox refresh")],
+	},
 ];
