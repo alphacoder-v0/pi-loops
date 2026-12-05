@@ -682,12 +682,18 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Notifications, off until switched on in the session menu, fire only while the tab is hidden:
       a new decision anywhere on the machine, a loop entering a streak of three failures, the daily
       budget reached. Never for a run, news, a rule result, a visible tab or what was there when the
-      page loaded; each fires once. Permission is asked only from the switch. On plain http (a phone
-      over a tailnet without https) the switch says it needs https or localhost. The page asks on its
-      eight-second poll, which a browser slows to about once a minute in a hidden tab, so a
-      notification can be up to a minute late. `test/web-page.test.ts`: *a notification fires only
-      while the tab is hidden*; *on plain http the notification switch says it needs https or
-      localhost and does nothing*.
+      page loaded; each fires once. Permission is asked only from the switch. Clicking a notification
+      for one decision opens its project in the Inbox and focuses the card. If the project is
+      unavailable, the current project stays selected. If the card is unavailable, the Inbox list
+      receives focus. Other notifications open the Inbox. On plain http (a phone over a tailnet without
+      https) the switch says it needs https or localhost. The page asks on its eight-second poll, which
+      a browser slows to about once a minute in a hidden tab, so a notification can be up to a minute late.
+      `test/web-page.test.ts`: *a notification fires only while the tab is hidden*; *a decision
+      notification opens its project's exact Inbox finding*; *a decision notification refreshes stale
+      project choices before routing*; *a decision notification for a removed project leaves Inbox
+      on the current project*; *a decision notification arriving late does not
+      take focus after the person changes pane*; *on plain http the notification switch says it needs
+      https or localhost and does nothing*.
 - [x] A rule result's card names the rule's condition on its origin line, and its headline is what
       the check said after its `matched <rule-id>`. `test/web-page.test.ts`: *a rule result's card
       names its rule's condition on the origin line*. `test/inbox-card.test.ts`: *a rule result's
