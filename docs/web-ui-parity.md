@@ -632,7 +632,14 @@ weaker, and worth converting whenever one of them breaks.
       activity from a removed loop still shows its line. Open it for each loop run and matched or
       failed rule check from the last day, newest first, at most 100. A run carded in this
       conversation says `in chat`; a removed loop says `(removed)`; rule rows name their condition
-      and point to their card; pinned-model fallbacks are shown in the row. The rule rows come from
+      and point to their card. An activity row opens an available finding in its project and
+      unfolds its card when needed. `test/web-page.test.ts`: *the Loops activity row unfolds an
+      older News finding and focuses its exact card*; *the Loops activity row reveals its card in
+      closed Handled*; *the Loops activity row restores its finding's project and focuses that card*;
+      *the Loops activity row drops a delayed result after a newer project selection*. The row
+      reads the Inbox once if it has not received the result yet. `test/web-page.test.ts`:
+      *the Loops activity row refreshes an Inbox that has not seen its finding*. Pinned-model
+      fallbacks are shown in the row. The rule rows come from
       the last 256 KB of the trigger audit, which can hold less than a day when checks write long
       summaries. All text is drawn as text. `test/web-page.test.ts`: *the Loops pane's today line
       opens to list every run and rule result as text*; *the Loops pane's today line says what today
