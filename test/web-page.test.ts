@@ -5981,6 +5981,56 @@ const allOf = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) =
 /** The Handled heading's toggle in the cards' slot. */
 const handledToggle = () => allOf((globalThis as any).document.getElementById("cardsSlot")).find((e: any) => e.tag === "button" && e.className === "grpt");
 
+test("switching Inbox projects clears old cards and ignores delayed list responses", { timeout: 20_000 }, async () => {
+	const { dom, answers } = await inboxPage({ "/conversations": listAnswer(ROWS) });
+	const g = globalThis as any;
+	const doc = g.document;
+	const slotText = (id: string) => textOf(doc.getElementById(id));
+	const staleCard = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), headline: "STALE_WEB_CARD", cwd: "/work/web" };
+	const staleRow = { sessionId: "stale-web", title: "STALE_WEB_ROW", cwd: "/work/web" };
+	let resolveInbox!: (value: unknown) => void;
+	let resolveList!: (value: unknown) => void;
+	answers["/inbox?"] = new Promise((resolve) => { resolveInbox = resolve; });
+	answers["/conversations"] = new Promise((resolve) => { resolveList = resolve; });
+	const picker = doc.getElementById("project");
+	picker.value = "/work/web";
+	picker.onchange();
+	assert.doesNotMatch(slotText("cardsSlot") + slotText("needsSlot"), /Close #412 as fixed\?/, "old Inbox cards clear as soon as a different project is selected");
+	assert.doesNotMatch(slotText("convs"), /fix the cache|release notes|issue triage/, "old conversation rows clear before the new response arrives");
+	doc.getElementById("newConv").onclick();
+	assert.deepEqual(dom.calls.find((c) => c.url === "/conversations/new")?.body, { cwd: "/work/web" });
+
+	picker.value = "/work/api";
+	picker.onchange();
+	answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [{ ...staleCard, headline: "Release website notes?" }] };
+	answers["/conversations"] = listAnswer([{ ...staleRow, title: "website notes" }], { cwd: "/work/web" });
+	picker.value = "/work/web";
+	picker.onchange();
+	await settled();
+	resolveInbox({ __status: 200, __body: { ...INBOX, cwd: "/work/web", cards: [staleCard] } });
+	resolveList({ __status: 200, __body: listAnswer([staleRow], { cwd: "/work/web" }) });
+	await settled();
+	assert.ok(slotText("needsSlot").includes("Release website notes?"), "the current selection keeps its decision");
+	assert.doesNotMatch(slotText("needsSlot") + slotText("cardsSlot"), /STALE_WEB_CARD/, "a late Inbox answer from the previous selection is ignored");
+	assert.ok(slotText("convs").includes("website notes"), "the current selection keeps its conversation");
+	assert.doesNotMatch(slotText("convs"), /STALE_WEB_ROW/, "a late conversation answer from the previous selection is ignored");
+	dom.dispose();
+});
+
+test("switching Inbox projects keeps a local receipt in its response project", { timeout: 20_000 }, async () => {
+	const { dom, cards, click, answers } = await inboxPage({ "/inbox/dismiss": { ok: true, line: "Dismissed here." } });
+	const picker = (globalThis as any).document.getElementById("project");
+	await click(cards().find((c: any) => c.dataset.inb === NEWS_CARD.id), "Dismiss…");
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Submit");
+	assert.ok(textOf((globalThis as any).document.getElementById("cardsSlot")).includes("Dismissed here."), "the local receipt appears under the Inbox response that received the action");
+	answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+	picker.value = "/work/web";
+	picker.onchange();
+	await settled();
+	assert.doesNotMatch(textOf((globalThis as any).document.getElementById("cardsSlot")), /Dismissed here\./, "the API project's local receipt is absent from the website Inbox");
+	dom.dispose();
+});
+
 test("every group label of the list is a heading: Needs you, News, Handled and Start with a loop are h3, with the same words", { timeout: 20_000 }, async () => {
 	const SETTLED = { ...DECISION_CARD, id: "inb-" + "5".repeat(32), status: "claimed", line: "Done · Closed #412." };
 	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, handled: [SETTLED] } });
