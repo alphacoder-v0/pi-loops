@@ -5,14 +5,33 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.12] - 2026-12-05
+
+### Added
+
+- A conversation whose `/goal` waits for your answer is marked in the lists. On the page, its row in
+  the conversation list shows `goal: waiting on you`, apart from the inbox's ⚑. `pi-loops sessions`
+  adds `[goal: waiting on you]` after the automation it lists. To answer, open the conversation and
+  send a message. Before, no list marked a waiting goal. A row of `GET /conversations` carries
+  `goalWaiting: true` when the goal waits, and leaves the field out when it does not.
+- docs/hooks.md has a new section, "Send an authenticated webhook". It says that pi-loops sends the
+  values in `[hook.headers]` as written, so a token there is stored in plain text in `hooks.toml`.
+  It also shows a command hook that reads the token from `PI_LOOPS_WEBHOOK_TOKEN` and sends the
+  payload with `curl`. The first example in that document no longer shows a bearer token in
+  `[hook.headers]`. docs/mcp.md now says that `auth.token_keychain_ref` keeps the token out of
+  `mcp.toml`, that `auth.token` stores it in plain text, that a nonempty reference is used when both
+  are set, and that a server whose reference does not resolve fails to connect.
+
 ### Changed
 
 - The Background view's Conversations table no longer has a "since you looked" column: its counts
   were a project's, repeated on every conversation row of that project. They are now a Since you
   last looked section after the conversations: one line per project that ran a loop or filed a
-  finding since the latest look, its run count with its failures, and its new findings marked,
-  not counted, as the page's inbox marks them. `/background.json` gains `sinceYouLooked` (one row
-  per such project) and a `sessions` row no longer carries `sinceYouLooked`.
+  finding since the latest look, for example `pi-loops: 3 runs (1 failed) · new findings`. The new
+  findings are marked, not counted, as the page's inbox marks them. `/background.json` gains
+  `sinceYouLooked`, one `{ cwd, runs, failed, findings }` row per such project (`findings` is a
+  count there), and a `sessions` row no longer carries `sinceYouLooked` (`{ runs, failed, findings,
+  mine }`).
 - A loop run or a rule check whose reply the model ended at its output token limit is a failed run:
   "the reply was cut at the model's output token limit". It was ok, and the cut reply's tags were
   read as if it were whole. It counts toward the failure streak and its backoff, as a timeout does,
@@ -20,7 +39,44 @@ All notable changes to pi-loops are documented here. The format follows
   took out to ask again, with no reply after it, said "the sub-agent produced no reply" or, after a
   tool call, passed as ok; it now fails and says it was cut. A cut checker fails open: the findings
   enter the inbox unverified. A plain job's turn in a closed conversation is not failed by a cut
-  reply, as in a window; it carries the line as a warning.
+  reply, as in a window: it stays ok and carries the line as a warning. Only a turn left with no
+  reply at all, because pi took the cut one out, fails, and it says the same line.
+- Under the page's **Needs you**, the decisions now come first and the failing loops follow them. In
+  0.24.11 the failing loops stood above the decisions. A failing loop's card now also shows why its
+  latest failed run failed: the text has its secrets redacted and its line breaks removed, and it is
+  cut to 160 characters at most, the ellipsis included. `GET /inbox` adds `lastError` (a string) to
+  a `failing` row when the loop has a recorded failure. A row without one has no `lastError`.
+- The dot on the rail's and the tab bar's **Inbox** now also shows when this project's Inbox has no
+  decision, no failing loop and no **New since you last looked** line, but the project picker lists
+  another project with an open finding. A screen reader hears why: "Inbox, needs attention" for a
+  decision or a failing loop, "Inbox, something new" for a **New since you last looked** line, and
+  "Inbox, new in other projects". The rail's **Inbox** shows the same words on hover. Before, the
+  name was "Inbox, something new" for both of the first two.
+- The page's "New in other projects" note now stands below **Needs you** and above **News**. In
+  0.24.11 it came after **Handled**, at the end of the Inbox. It now shows only when the project
+  picker lists another project that has an open finding, so the picker always gives a way to reach
+  that finding. Before, it showed whenever another project had a new finding.
+- The page's project picker labels another project that has open Inbox findings `<project> · Open
+  findings`. The selected project shows its name only. On `/conversations`, a `projects` row adds
+  `hasInboxFindings: true` when the project has an open finding. Other rows do not have the field.
+- The page's Handled group lists its cards newest first, as Needs you and News do: a thread by its
+  latest listed card. A card you handled in this page takes its place in that order. Before, Handled
+  listed the decisions and then the other cards, each oldest first, and the cards handled in this
+  page came after them all. A thread's replies stay under their root, the oldest first.
+- The conversation header's **▸ steps** button keeps its word at every width on a desk. It showed
+  the arrow alone below 1000 px of conversation. On a phone (760 px and less) it still shows the
+  arrow alone.
+- A long news card (more than 180 characters) shows its first three lines and a **Read more**
+  button; **Show less** folds it again. The button shows only when the three lines really cut the
+  text, and it is measured again when the page is resized. Before, the text itself was the button: a
+  click, Enter or Space on it opened it. The text is now plain text you can select, and it is no
+  longer a stop in the Tab order. An open card stays open, and its button keeps the focus, across a
+  refresh. When a resize hides the focused button, the focus goes to the card.
+- A reply card in Inbox no longer has a line on its left edge. It is still indented 16 px under the
+  card it answers.
+- The list's section headings (**Needs you**, **News**, **Handled**, **Conversations** and **Start
+  with a loop**) are larger: 18 px, they were 15 px. The **Today** and **Earlier** headings stay
+  small.
 
 ### Fixed
 
@@ -28,13 +84,73 @@ All notable changes to pi-loops are documented here. The format follows
   the notes, but now says so: `/cron runs` and the page show "the reply was empty; the notes are
   unchanged" or "the reply had no complete <loop-state> block; the notes are unchanged". It looked
   the same as a run that found nothing.
-- A rule check whose reply was empty is audited as "(the check's reply was empty)", and its last
-  check reads `empty reply`. It was audited as "no dynamic trigger rule matched".
+- A rule check whose reply was empty is audited as "(the check's reply was empty)", and the `Last
+  check:` line of `/triggers status` ends `— empty reply`. It was audited as "no dynamic trigger
+  rule matched", and the line ended `— no match`, as for a check that found nothing. The panel above
+  the editor shows `Last check  <time> · empty reply`, which it does not for a check that found
+  nothing. It is not a failure, and no failure card is shown for it.
 - An error that an edit adds to `config.toml` or `mcp.toml` while pi-loops runs in the background is
-  shown in the open windows, not only written to its log. A broken `hooks.toml` rule in a background
-  run is said once, to the windows it concerns, instead of logged on every run.
-- An MCP server that sets both `inject_summary` and `inject_and_run` gets a diagnostic that
-  `inject_and_run` wins. It got it with nothing said.
+  shown once in the open windows, not only written to its log. A diagnostic of a `hooks.toml` that a
+  background run loads (a malformed rule, a file that does not parse, or project hooks that are
+  ignored) is written to the log and shown once, the first time a run loads it: in every window for
+  your own `hooks.toml`, in the project's windows for a project's `.pi/hooks.toml`. It was logged on
+  every run and shown nowhere.
+- An MCP server that sets both `inject_summary` and `inject_and_run` gets a diagnostic: `mcp server
+  '<name>': inject_summary and inject_and_run are both set; inject_and_run wins (the summary and one
+  turn)`. The server still connects and gets `inject_and_run`, as before, when nothing said so.
+- **Show N older** under News moves the keyboard focus to the first card it reveals, and the focus
+  stays there when the list is drawn again. The focus was lost when the button went away.
+- After you press **Cancel** on a yes, opening **No…** (**Dismiss…** on a finding) on that card
+  hides its "Cancelled. The question is open again" line while the form is open, so the card does
+  not show two answers at once. The line comes back when the form closes, and an error from
+  **Submit** still shows.
+- When you pick another project on the page, the old project's cards, conversation rows and starters
+  go away at once, and an answer that arrives late for the old project is ignored. Before, the old
+  cards stayed until the new answer came and a late answer could draw them again. The list goes back
+  to its top. The line that a yes, a no or a dismiss leaves on a card stays in the project where you
+  pressed it. **+ New** starts the conversation in the project you picked, also before the list
+  answers.
+- When the page loads and the Inbox has a decision, a failing loop, a **New since you last looked**
+  line or the "New in other projects" note, the list stays at its top. Before, the list scrolled
+  down to the first **New since you last looked** line, or to the open conversation's row, which
+  could hide the cards above it. The rail's **Inbox** puts the keyboard on the list when the Inbox
+  has cards, so the next Tab reaches the first card's button. A tap on the phone's **Inbox** tab
+  while Inbox shows takes the list to its top. A tap on the tab of the pane that already shows,
+  Inbox, Chat or Loops, adds no second entry to the browser history.
+- The page's Inbox keeps your place when it refreshes. In a list you scrolled down, the first card
+  you could see that is still listed stays where it was, and new cards come in above it without
+  moving what you read. At the top of the list, the newest cards show first. The focus stays on the
+  control that had it (a card's button, **Read more** or **Show less**, **Show N older**) and the
+  list does not scroll to it. Before, a refresh could scroll the list to the focused control, and a
+  focused **Show N older** lost the focus. When **Show N older** is gone after a refresh, the focus
+  goes to the Inbox list.
+- **Mark seen** on the page belongs to the project it was pressed in. Each project has its own
+  "Marking…", its own refusal line and its own mark of what you saw, and a reply that comes after
+  you moved to another project changes only the project that sent it. Before, one mark in flight
+  showed in every project. After a mark, a closed News keeps the cards that were new on screen,
+  without the **New since you last looked** line, until the page reloads; cards that were already
+  under **Show N older** stay folded. Before, when News had more than five cards, the cards you had
+  just marked seen past the newest five folded away under **Show N older**.
+- On a phone, going back to the Inbox tab from Chat or Loops opens the list where you left it, held
+  on the first card you could see, also when new findings came in meanwhile. Before, a tap on the
+  **Inbox** tab always took the list to its top. Tapping **Inbox** while Inbox already shows still
+  goes to the top, and a list of another project opens at its top.
+- The Loops pane's today line (**Today: $0.35 · all ok**) keeps its ▸ or ▾ at the end of the line
+  when the summary wraps, and a screen reader no longer reads the arrow. Opening or closing the line
+  from the keyboard keeps the focus on it. When the runs refresh, the opened list keeps its scroll
+  place and the focused row keeps the focus; when that row is gone, the focus goes back to the today
+  line. Before, each refresh lost the focus and scrolled the list to its top.
+- A row of the Loops pane's today list that leads to a finding now opens that finding's card in
+  Inbox and focuses it, wherever the card is. If the card is folded under **Show N older** in News,
+  News opens. If it is in a closed **Handled**, Handled opens, and a handled reply under folded News
+  opens too. If the list showed another project, the list goes back to the conversation's project
+  first. If the Inbox has not received the finding yet, the page reads the Inbox again once. Before,
+  the row only switched to Inbox and scrolled to the card when that card was already drawn.
+- A click on a page notification about one new decision now opens that decision's project in Inbox
+  and focuses its card. Before, it opened Inbox on the project that was already selected. If the
+  decision's project is no longer listed, Inbox stays on the current project and the Inbox list gets
+  the focus; if the card is gone, the Inbox list gets the focus too. A notification about more than
+  one item, a failing loop or the budget still opens Inbox only.
 
 ## [0.24.11] - 2026-12-03
 
