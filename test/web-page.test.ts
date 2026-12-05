@@ -4421,6 +4421,32 @@ test("[new line] under a closed News only cards seen before fold away, the oldes
 	page.dom.dispose();
 });
 
+test("[new line] Show older keeps focus across an Inbox refresh", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const oldNews = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: lineAt(-10 * 3600 - i) }));
+	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: oldNews } });
+	const slot = () => g.document.getElementById("cardsSlot");
+	const picker = g.document.getElementById("project");
+	const original = slot().children.at(-1);
+	assert.equal(original._text, "Show 2 older");
+	original.focus();
+
+	answers["/inbox?"] = { ...INBOX, cards: oldNews };
+	await picker.onchange(); await settled();
+	const replacement = slot().children.at(-1);
+	assert.notEqual(replacement, original, "the Inbox refresh replaced the button");
+	assert.equal(g.document.activeElement, replacement, "the replacement button holds focus");
+	assert.deepEqual(replacement._focusedWith, { preventScroll: true }, "restoring focus does not scroll");
+
+	answers["/inbox?"] = { ...INBOX, cards: oldNews.slice(0, 5) };
+	await picker.onchange(); await settled();
+	assert.equal(slot().children.some((child: any) => child.dataset?.act === "more"), false, "five cards leave no fold button");
+	const list = g.document.getElementById("lscroll");
+	assert.equal(g.document.activeElement, list, "focus falls back to the Inbox list");
+	assert.equal(list.tabIndex, -1, "the list can receive fallback focus without becoming a Tab stop");
+	dom.dispose();
+});
+
 test("[new line] Mark seen keeps visible News", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const oldRoots = Array.from({ length: 3 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: lineAt(-10 * 3600 - i) }));
