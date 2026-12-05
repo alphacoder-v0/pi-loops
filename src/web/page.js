@@ -2775,7 +2775,7 @@ function applyEvent(ev) {
  */
 const LIST_EVERY_MS = 15000;
 /** The last answer, when the list was last asked for, and a project chosen in the switcher (else the open conversation's). */
-let listAnswer, listAt = 0, listCwd;
+let listAnswer, listAt = 0, listSelection = { cwd: undefined };
 /**
  * The rows on the screen, in order. Kept here rather than asked of the DOM, so the keys that move
  * through them never depend on a selector query.
@@ -2970,9 +2970,11 @@ function drawListError(why) {
 /** The list, asked of the server. Not this conversation's route: it is the same for every page. */
 async function refreshList() {
   listAt = Date.now();
+  const selection = listSelection;
   if (!TOKEN) await tokenReady;
+  if (selection !== listSelection) return;
   const inboxReady = refreshInbox().catch(() => {});
-  const q = "?session=" + encodeURIComponent(SESSION) + (listCwd !== undefined ? "&cwd=" + encodeURIComponent(listCwd) : "");
+  const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
   let body;
   try {
     body = await fetch("/conversations" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
@@ -2980,11 +2982,12 @@ async function refreshList() {
     // No answer at all: the line above the composer says so, and the last list stays.
     return;
   }
+  if (selection !== listSelection) return;
   if (!body || !Array.isArray(body.rows)) return drawListError(body && body.error);
   listAnswer = body;
   drawList();
   await inboxReady;
-  showOpenConversation();
+  if (selection === listSelection) showOpenConversation();
 }
 
 /* ---------------- the inbox as cards, above the conversations (GET /inbox, docs/loops.md) ---------------- */
@@ -3079,16 +3082,17 @@ function restoreForms(focus, options) {
 }
 
 async function refreshInbox() {
+  const selection = listSelection;
   if (!TOKEN) await tokenReady;
   refreshWatch().catch(() => {});
-  const q = "?session=" + encodeURIComponent(SESSION) + (listCwd !== undefined ? "&cwd=" + encodeURIComponent(listCwd) : "");
+  const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
   let body;
   try {
     body = await fetch("/inbox" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
     return; // the list says the server is not answering; the last cards stay
   }
-  if (!body || !Array.isArray(body.cards)) return;
+  if (selection !== listSelection || !body || !Array.isArray(body.cards)) return;
   inboxAnswer = body;
   const listed = new Set([...body.cards, ...(Array.isArray(body.handled) ? body.handled : [])].map((c) => c && c.id));
   for (const [id, d] of inboxDone) if ((!listed.has(id) || d.open) && Date.now() - d.at > 60000) inboxDone.delete(id);
@@ -3332,7 +3336,7 @@ function drawInbox(nextFocus) {
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   seenLines = 0;
-  if (!a) return;
+  if (!a) { drawInboxDot(); return; }
   const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
@@ -3418,7 +3422,7 @@ function drawInbox(nextFocus) {
   } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
   const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
   const handledIds = new Set(handled.map((c) => c.id));
-  const doneHere = [...inboxDone.values()].map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
+  const doneHere = [...inboxDone.values()].filter((d) => d.cwd === a.cwd).map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
   const handledCards = newestFirst([...handled, ...doneHere]);
   if (handledCards.length) {
     const h = document.createElement("h3");
@@ -3504,6 +3508,7 @@ async function showRun(id) {
 
 /** Posts a card's act at the press; the card then says what the server answered. */
 async function inboxAct(c, parts, act, reason) {
+  const responseCwd = inboxAnswer?.cwd;
   const id = c.id;
   const active = document.activeElement;
   const had = parts.buttons.includes(active) ? { id, act: active.dataset.act, reason: active.dataset.reason } : undefined;
@@ -3520,7 +3525,7 @@ async function inboxAct(c, parts, act, reason) {
   const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
   if (settled !== undefined) {
     const withdrawn = act === "withdraw" && r.status === 200;
-    inboxDone.set(id, { line: settled, at: Date.now(), card: c, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
+    inboxDone.set(id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
     openForms.delete(id);
     drawInbox();
     // The keyboard keeps its place: the focus goes to the card's line.
@@ -3532,7 +3537,7 @@ async function inboxAct(c, parts, act, reason) {
   const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
   if (act !== "withdraw") {
     // The card is answerable again with the line, across redraws, for a minute; its form as it was.
-    inboxDone.set(id, { line: notSent, at: Date.now(), card: c, claim: false, open: true });
+    inboxDone.set(id, { line: notSent, at: Date.now(), card: c, cwd: responseCwd, claim: false, open: true });
     drawInbox();
     restoreForms(had);
     return;
@@ -3775,7 +3780,16 @@ $("convs").addEventListener("keydown", (e) => {
   e.preventDefault();
 });
 $("project").onchange = () => {
-  listCwd = $("project").value;
+  const selected = $("project").value;
+  if (selected && selected !== (listSelection.cwd ?? listedProject())) {
+    listSelection = { cwd: selected };
+    $("lscroll").scrollTop = 0;
+    $("convs").innerHTML = "";
+    convRows.length = 0;
+    inboxAnswer = undefined;
+    drawInbox();
+    drawStarters();
+  }
   refreshList().catch(() => {});
 };
 /** The project the list shows: the open conversation's, or the one picked above it. */
@@ -3793,8 +3807,7 @@ async function startConversationIn(project) {
 }
 /** + New starts a conversation with its own pi in the listed project and goes to it, leaving other tabs where they are. Typed /clear and /new start a new session in place. */
 $("newConv").onclick = () => {
-  // Before the list has answered, the open conversation's project.
-  const project = listedProject() || cwd || undefined;
+  const project = listSelection.cwd || listedProject() || cwd || undefined;
   const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
   startConversationIn(project)
     .then((r) => (r.url ? location.assign(r.url + (phone() ? "#chat" : "")) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
