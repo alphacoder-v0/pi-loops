@@ -511,8 +511,9 @@ weaker, and worth converting whenever one of them breaks.
       clears the terminal's next session-start line too. Each project tracks its own request and
       any refusal. After switching projects, a late reply updates the project that sent it.
       The findings stay open (not handled) and the cards stay. It says Marking… while it is out, and
-      a refused mark keeps the line and says why under it. The focus stays on Mark seen while it is
-      out, and stays in the list after. `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new
+      a refused mark keeps the line and says why under it. On this page, visible News stays expanded
+      and News already under Show older stays folded. The focus stays on Mark seen while it is out,
+      and stays in the list after. `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new
       line] a refused Mark seen*; *[new line] Mark seen belongs to its project*.
       `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a 512-byte
       body, a known project and a time not in the future, and writes only seen.json*.

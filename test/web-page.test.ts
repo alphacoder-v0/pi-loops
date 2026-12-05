@@ -4421,6 +4421,54 @@ test("[new line] under a closed News only cards seen before fold away, the oldes
 	page.dom.dispose();
 });
 
+test("[new line] Mark seen keeps visible News", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const oldRoots = Array.from({ length: 3 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: lineAt(-10 * 3600 - i) }));
+	const recentRoots = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + "56789ab"[i].repeat(32), createdAt: lineAt(-8 + i) }));
+	const threadedRoot = { ...NEWS_CARD, id: "inb-" + "c".repeat(32), createdAt: lineAt(-12 * 3600) };
+	const recentReply = { ...NEWS_CARD, id: "inb-" + "d".repeat(32), re: threadedRoot.id, createdAt: lineAt(-1) };
+	const cards = [...oldRoots, threadedRoot, ...recentRoots, recentReply];
+	const initial = { ...INBOX, cards, away: AWAY };
+	const { dom, answers } = await inboxPage({ "/inbox?": initial, "/inbox/seen": { since: AWAY_AS_OF } });
+	const slot = () => g.document.getElementById("cardsSlot");
+	const picker = g.document.getElementById("project");
+	const ids = () => allOf(slot()).filter((e: any) => e.dataset?.inb).map((e: any) => e.dataset.inb);
+	assert.equal(ids().length, 9, "eight visible roots and the recent reply are attached");
+	const visibleIds = [threadedRoot.id, recentReply.id, ...recentRoots.slice().reverse().map((c) => c.id)];
+	assert.deepEqual(ids(), visibleIds);
+	assert.equal(slot().children.at(-1)._text, "Show 3 older");
+	const mark = allOf(slot()).find((e: any) => e.dataset?.act === "seen");
+	mark.onclick(); await settled();
+	assert.deepEqual(ids(), visibleIds, "all eight visible threads remain attached in order");
+	assert.equal(slot().children.at(-1)._text, "Show 3 older");
+	assert.equal(slotLines("cardsSlot").length, 0, "the new marker clears");
+
+	answers["/inbox?"] = { ...initial, away: { ...AWAY, since: AWAY_AS_OF, asOf: lineAt(20) } };
+	await picker.onchange(); await settled();
+	assert.deepEqual(ids(), visibleIds, "the next response keeps the same cards and order");
+	assert.equal(slot().children.at(-1)._text, "Show 3 older");
+	assert.equal(slotLines("cardsSlot").length, 0);
+
+	answers["/inbox?"] = { ...initial, away: null };
+	await picker.onchange(); await settled();
+	assert.deepEqual(ids(), visibleIds, "the opened items stay when a response omits the away summary");
+	assert.equal(slot().children.at(-1)._text, "Show 3 older");
+
+	answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [], away: { ...AWAY, cwd: "/work/web" } };
+	picker.value = "/work/web"; await picker.onchange(); await settled();
+	answers["/inbox?"] = { ...initial, away: { ...AWAY, since: AWAY_AS_OF, asOf: lineAt(20) } };
+	picker.value = AWAY.cwd; await picker.onchange(); await settled();
+	assert.deepEqual(ids(), visibleIds, "the project's visibility bound survives switching away and back");
+	assert.equal(slot().children.at(-1)._text, "Show 3 older");
+
+	const filed = { ...NEWS_CARD, id: "inb-" + "e".repeat(32), createdAt: lineAt(120) };
+	answers["/inbox?"] = { ...INBOX, cards: [...cards, filed], away: { ...AWAY, since: AWAY_AS_OF, asOf: lineAt(121) } };
+	await picker.onchange(); await settled();
+	assert.equal(slotLines("cardsSlot").length, 1, "a later open finding gets a new marker");
+	assert.equal(ids()[0], filed.id, "the later finding is first");
+	dom.dispose();
+});
+
 test("[new line] Mark seen posts the latest answer's asOf, says Marking… across a poll, and on success the lines go, the dot with them, and the focus stays in the list", { timeout: 20_000 }, async () => {
 	let release: (value: unknown) => void = () => {};
 	const pending = new Promise((resolve) => { release = resolve; });
