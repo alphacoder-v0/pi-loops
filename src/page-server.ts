@@ -1430,7 +1430,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			projectCwds: () => projectCwds(all, jobs, aliveOnce),
 		};
 		const scan = index.scan();
-		const projects = index.projects(readers, scan);
+		const findingCwds = new Set(signalSources().inbox.filter(isListed).flatMap((e) => e.cwd ? [e.cwd] : []));
+		const findingPaths = [...findingCwds];
+		const projects = index.projects(readers, scan).map((project) => {
+			const hasInboxFindings = findingCwds.has(project.cwd) || findingPaths.some((cwd) => sameProject(cwd, project.cwd));
+			return hasInboxFindings ? { ...project, hasInboxFindings: true } : project;
+		});
 		const known = (cwd: string | undefined) => (cwd !== undefined && projects.some((p) => p.cwd === cwd) ? cwd : undefined);
 		let cwd = cwdAsked ?? undefined;
 		if (cwd === undefined) {
