@@ -2466,7 +2466,10 @@ test("what the machine has that this project does not is counted, apart", { time
 	assert.match(shown, />\+ 1 rule in other projects</, "and the rules separately, the two lines worded alike");
 	assert.doesNotMatch(shown, /\/cron all|\/triggers rules/, "the project switcher above is the way there, not a terminal command");
 	dom.dispose();
-	const inbox = await inboxPage({ "/inbox?": { ...INBOX, elsewhere: 3 } });
+	const inbox = await inboxPage({
+		"/inbox?": { ...INBOX, elsewhere: 3 },
+		"/conversations": listAnswer([], { projects: OTHER_PROJECTS }),
+	});
 	assert.match(inbox.dom.rendered(), /^New in other projects$/m, "said, not counted");
 	assert.doesNotMatch(inbox.dom.rendered(), /\d+ new in other projects/);
 	assert.doesNotMatch(inbox.dom.rendered(), /\/inbox --all/);
@@ -3254,6 +3257,10 @@ function listAnswer(rows: Array<Record<string, unknown>>, extra: Record<string, 
 		...extra,
 	};
 }
+const OTHER_PROJECTS = [
+	{ cwd: "/work/api", label: "/work/api", conversations: 1 },
+	{ cwd: "/work/web", label: "/work/web", conversations: 1, hasInboxFindings: true },
+];
 const ROWS = [
 	{ sessionId: SESSION_UNDER_TEST, title: "fix the cache", holder: "page", open: true },
 	{ sessionId: "held-one", title: "release notes", holder: "terminal" },
@@ -4593,24 +4600,75 @@ test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs y
 	assert.match(html, /\.nd\{[^}]*width:8px;height:8px;border-radius:50%;background:var\(--brand\)/); assert.match(html, /\.nd\[hidden\]\{display:none\}/);
 });
 
+test("[other-project attention] a raw outside count needs a selectable foreign finding", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const withoutFindings = listAnswer([]);
+	const withFindings = listAnswer([], { projects: OTHER_PROJECTS });
+	const inbox = { ...INBOX, cards: [NEWS_CARD], elsewhere: 3 };
+	const { dom, answers } = await inboxPage({
+		"/conversations": withoutFindings,
+		"/inbox?": inbox,
+	});
+	const doc = g.document;
+	const picker = doc.getElementById("project");
+	const slot = doc.getElementById("cardsSlot");
+	const shown = () => [doc.getElementById("railDot").hidden, doc.getElementById("tabDot").hidden, doc.getElementById("railList")._attrs?.["aria-label"], doc.getElementById("tabInbox")._attrs?.["aria-label"]];
+	const quiet = [true, true, "Inbox", "Inbox"];
+	const foreign = [false, false, "Inbox, new in other projects", "Inbox, new in other projects"];
+	let finishRefresh = () => {};
+	try {
+		assert.deepEqual(shown(), quiet, "a selectable project without findings does not create attention");
+		const card = slot.children.find((child: any) => child.dataset.inb === NEWS_CARD.id);
+		assert.ok(card);
+		card.focus();
+		answers["/inbox?"] = new Promise<void>((resolve) => { finishRefresh = resolve; });
+		answers["/conversations"] = withFindings;
+		picker.onchange();
+		await until(() => picker.children[1]?._text === "web · Open findings", "the marker appears before the Inbox response");
+		assert.deepEqual(shown(), foreign);
+		assert.equal(slot.children[0]._text, "New in other projects");
+		answers["/conversations"] = withoutFindings;
+		picker.onchange();
+		await until(() => picker.children[1]?._text === "web", "the marker leaves before the Inbox response");
+		assert.deepEqual(shown(), quiet);
+		assert.equal(slot.children[0]._text, "News", "the cross-project note is gone");
+		assert.ok(slot.children.includes(card), "the list update keeps the same card");
+		assert.equal(doc.activeElement, card);
+	} finally {
+		answers["/inbox?"] = inbox;
+		finishRefresh();
+		await settled();
+		dom.dispose();
+	}
+});
+
 test("[other-project attention] the shared Inbox dot follows local priority and the cue leads News", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const shown = () => [g.document.getElementById("railDot").hidden, g.document.getElementById("tabDot").hidden, g.document.getElementById("railList")._attrs?.["aria-label"], g.document.getElementById("tabInbox")._attrs?.["aria-label"]];
 	const needs = [false, false, "Inbox, needs attention", "Inbox, needs attention"];
 	const news = [false, false, "Inbox, something new", "Inbox, something new"];
 	const off = [true, true, "Inbox", "Inbox"];
-	let page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], elsewhere: 2 } });
+	let page = await inboxPage({
+		"/inbox?": { ...INBOX, cards: [], elsewhere: 2 },
+		"/conversations": listAnswer(ROWS, { projects: OTHER_PROJECTS }),
+	});
 	assert.deepEqual(shown(), [false, false, "Inbox, new in other projects", "Inbox, new in other projects"], "the shared dot says where the open findings are");
 	assert.deepEqual(g.document.getElementById("cardsSlot").children.map((e: any) => e._text), ["New in other projects"], "the cue appears without local cards");
 	page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, NEWS_CARD], elsewhere: 2 } });
+	page = await inboxPage({
+		"/inbox?": { ...INBOX, cards: [DECISION_CARD, NEWS_CARD], elsewhere: 2 },
+		"/conversations": listAnswer(ROWS, { projects: OTHER_PROJECTS }),
+	});
 	assert.deepEqual(shown(), needs, "a local decision keeps priority over other-project findings");
 	assert.equal(g.document.getElementById("needsSlot").children[0]._text, "Needs you");
 	const decisionCards = g.document.getElementById("cardsSlot").children;
 	assert.deepEqual(decisionCards.map((e: any) => e._text || e.dataset?.inb), ["New in other projects", "News", NEWS_CARD.id], "the cue follows Needs you and precedes the visible local News card");
 	page.dom.dispose();
 	const freshNews = { ...NEWS_CARD, createdAt: lineAt(-1) };
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [freshNews], away: AWAY, elsewhere: 2 } });
+	page = await inboxPage({
+		"/inbox?": { ...INBOX, cards: [freshNews], away: AWAY, elsewhere: 2 },
+		"/conversations": listAnswer(ROWS, { projects: OTHER_PROJECTS }),
+	});
 	assert.deepEqual(shown(), news, "a local new-News line keeps the existing new label");
 	const cards = g.document.getElementById("cardsSlot").children;
 	assert.equal(slotLines("needsSlot").length, 0, "News remains in cardsSlot");
