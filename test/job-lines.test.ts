@@ -266,6 +266,7 @@ test("the widget is the project's rules, loops, runs and MCP, with marks only wh
 	const quiet = panelLines({ ...input, poll: { at: input.poll.at, outcome: "no match" } }).map((l) => l.text);
 	assert.ok(!quiet.some((l) => l.startsWith("Last check")), "a check that found nothing is not news");
 	assert.ok(!panelLines({ ...input, poll: { at: input.poll.at, outcome: "matched 2" } }).some((l) => l.text.startsWith("Last check")), "nor one that matched: the rule's result says so");
+	assert.deepEqual(panelLines({ ...input, poll: { at: input.poll.at, outcome: "empty reply" } }).find((l) => l.text.startsWith("Last check")), { text: `Last check  ${at(NOW)} · empty reply`, tone: "warn" }, "a check that said nothing is shown: it is not the same as one that found nothing");
 	assert.ok(!quiet.some((l) => /enabled|stateful|Inbox|notification hooks|trace/.test(l)), "no column that is the same on every row, no inbox count the footer has");
 	assert.deepEqual(panelLines({ ...input, rules: [], poll: undefined, jobs: [], runs: [], sources: [] }), [], "nothing to show is no widget, hooks or not");
 	assert.equal(panelLines({ ...input, jobs: [shown(job())] }).find((l) => l.text.startsWith("Loops"))?.text, "Loops  1", "no disabled count when none is");

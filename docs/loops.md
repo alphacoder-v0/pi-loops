@@ -809,8 +809,9 @@ files nothing and leaves the notes as they were. The reply that counts is the mo
 pi compacts and asks again and the reply comes back whole, the run is ok. A checker cut the same way
 is a failed checker: the findings enter the inbox unverified. A plain job's turn in a closed
 conversation is a turn of that conversation, as it is in a window: a cut reply that pi keeps ends
-it, and the run is ok with the line as a warning. One that pi took out, with no reply after it, is a
-failed turn that says so.
+it, and the run is ok with the line as a warning. One that pi took out fails the turn, with the
+same line, when the turn gave no other reply; after a tool call, the turn is ok and carries the
+line as a warning.
 
 A job that fails three times in a row is not retried at every due tick: it waits 1 minute after
 the third failure, then 5 minutes, 30 minutes, 2 hours, and 6 hours from the seventh failure on, and

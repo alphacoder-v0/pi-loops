@@ -295,8 +295,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/page-server.test.ts`: *a loop that counts as failing carries its streak on its row and
       is listed by GET /inbox for its project; a disabled one, one below the threshold and another
       project's are not*;
-       the same case also checks latest-reason selection, redaction, the preview bound and project
-       scope.
+      the same case also checks latest-reason selection, redaction, the preview bound and project
+      scope.
 - [x] **What this project has is what this project has, and the rest is counted rather than
       dropped.** The store is machine-wide and this list is not, so a job made in another directory
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
@@ -447,11 +447,11 @@ weaker, and worth converting whenever one of them breaks.
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
-- [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**
+- [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**,
       is drawn in amber. The accessible name follows the first matching state in this order.
       A local decision or failing loop says "Inbox, needs attention". A local **New since you last
-      looked** line says "Inbox, something new". An open finding in another project says
-      "Inbox, new in other projects". With all three quiet, it says "Inbox" and hides the dot.
+      looked** line says "Inbox, something new". An open finding in another project that the project picker
+      offers says "Inbox, new in other projects". With all three quiet, it says "Inbox" and hides the dot.
       **Mark seen** removes the local new line. The rail's **Inbox** starts at the top. If there is
       inbox content, the next Tab
       reaches the first available action in the list. With an empty inbox, the control focuses the
@@ -502,13 +502,14 @@ weaker, and worth converting whenever one of them breaks.
       **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
       older** at its end. The new cards always show. **Show N older** moves focus to the first
       card it reveals and keeps focus there across redraws. An automatic refresh restores focus
-      on the same control without scrolling, including on **Show N older** and an expanded news
-      item. If the **Show N older** button disappears, focus moves to the Inbox list. While you read
+      on the same control without scrolling, including on **Show N older** and a news card's
+      **Read more** or **Show less** button. If the **Show N older** button disappears, focus moves to the Inbox list. While you read
       a scrolled list, refresh keeps the first visible card that still exists in place. At the top,
       the newest result appears first.
-      The list stays at the top on load when it has a decision, a failing loop, or a new line. The open
-      conversation row can scroll into view after the Inbox response settles if there is no such
-      item and the person has not scrolled.
+      The list stays at the top on load when it has a decision, a failing loop, a new line or the
+      "New in other projects" note. The open conversation row can scroll into view after the Inbox
+      response settles if there is no such item, the person has not scrolled and no row has the
+      focus.
       J6 checks this at 390 px in *the new line on a phone*. `test/web-page.test.ts`: *[new line]
       a card filed after the cursor*; *[new line] a listed reply filed since the cursor*; *[new
       line] under a closed News*; *[new line] the line's style*; *[new line] the conversation row
