@@ -2907,17 +2907,28 @@ function convRow(r) {
 
 function drawProjects(projects, current) {
   const picker = $("project");
-  const key = projects.map((p) => str(p.cwd)).join("\n") + "|" + str(current);
-  if (picker.dataset.n === key) return; // unchanged; do not disturb a menu somebody has open
-  picker.dataset.n = key;
-  picker.innerHTML = "";
-  for (const p of projects) {
-    const o = new Option(plain(str(p.cwd).split("/").filter(Boolean).pop() || str(p.cwd)), str(p.cwd));
-    o.title = plain(str(p.cwd));
-    picker.append(o);
+  const selectedCwd = str(current);
+  const key = JSON.stringify([projects.map((p) => str(p.cwd)), selectedCwd]);
+  const rebuild = picker.dataset.n !== key;
+  if (rebuild) picker.innerHTML = "";
+  for (const [i, project] of projects.entries()) {
+    const projectCwd = str(project.cwd);
+    const name = plain(projectCwd.split("/").filter(Boolean).pop() || projectCwd);
+    const label = name + (project.hasInboxFindings === true && projectCwd !== selectedCwd ? " · Open findings" : "");
+    if (rebuild) {
+      const option = new Option(label, projectCwd);
+      option.title = plain(projectCwd);
+      picker.append(option);
+    } else {
+      const option = picker.children[i];
+      if (option.textContent !== label) option.textContent = label;
+    }
   }
-  picker.value = str(current);
-  picker.title = plain(str(current));
+  if (rebuild) {
+    picker.dataset.n = key;
+    picker.value = selectedCwd;
+    picker.title = plain(selectedCwd);
+  }
 }
 
 function drawList() {
