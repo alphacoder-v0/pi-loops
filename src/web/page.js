@@ -3103,11 +3103,35 @@ async function refreshInbox() {
     return; // the list says the server is not answering; the last cards stay
   }
   if (selection !== listSelection || !body || !Array.isArray(body.cards)) return;
+  const list = $("lscroll");
+  const visibleCards = [];
+  if (list.scrollTop > 0) {
+    const view = list.getBoundingClientRect();
+    for (const [id, { card }] of cardParts) {
+      if (card.hidden) continue;
+      const rect = card.getBoundingClientRect();
+      if (rect.height > 0 && rect.bottom > view.top && rect.top < view.bottom) {
+        visibleCards.push({ id, offset: rect.top - view.top });
+      }
+    }
+  }
   inboxAnswer = body;
   const listed = new Set([...body.cards, ...(Array.isArray(body.handled) ? body.handled : [])].map((c) => c && c.id));
   for (const [id, d] of inboxDone) if ((!listed.has(id) || d.open) && Date.now() - d.at > 60000) inboxDone.delete(id);
   drawInbox();
   drawStarters();
+  if (visibleCards.length) {
+    const top = list.getBoundingClientRect().top;
+    for (const { id, offset } of visibleCards) {
+      const card = cardParts.get(id)?.card;
+      if (!card || card.hidden) continue;
+      const rect = card.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+      const change = rect.top - top - offset;
+      if (change !== 0) list.scrollTop += change;
+      break;
+    }
+  }
   // The panel's inbox count is these cards' (renderSidebar).
   if (state && state.automation) renderSidebar(state);
 }
