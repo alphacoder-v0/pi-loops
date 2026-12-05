@@ -3396,7 +3396,8 @@ function drawInbox(nextFocus) {
   }
   const w = newWindow(a);
   const listedIds = new Set(cards.map((c) => c.id));
-  const threadNew = (c) => !!w && (isNew(c, w) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, w)));
+  const threadInWindow = (c, window) => isNew(c, window) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, window));
+  const threadNew = (c) => !!w && threadInWindow(c, w);
   // Newest first, as a feed reads: a thread by its latest listed card, so a new reply brings its
   // thread up; the same time keeps the server's order reversed. The new threads are then one run.
   const at = (c) => Date.parse(c.createdAt);
@@ -3449,9 +3450,13 @@ function drawInbox(nextFocus) {
   if (num(a.elsewhere)) slot.append(textEl("div", "lnote", "New in other projects"));
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
-  // Closed, News folds only cards seen before, the oldest, at its end: every new one always shows.
-  const lastNew = news.reduce((last, c, i) => (threadNew(c) ? i : last), -1);
-  const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastNew + 1));
+  const marked = seenState.get(a.cwd);
+  const markedWindow = marked?.keepNewsFrom !== undefined && marked.at
+    ? { from: marked.keepNewsFrom, to: Date.parse(marked.at) }
+    : undefined;
+  // Keep the News that Mark seen just cleared. Older cards still fold at the end.
+  const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
+  const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
   news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
   if (folded) {
     const older = inboxButton("Show " + folded + " older", "more");
@@ -3692,7 +3697,7 @@ async function markSeen(project) {
   drawInbox();
   const r = await inboxPost("/inbox/seen", { cwd: w.cwd, at: w.asOf });
   seenState.set(w.cwd, r.status === 200
-    ? { ...previous, at: w.asOf, pending: false, error: "" }
+    ? { ...previous, at: w.asOf, keepNewsFrom: previous.keepNewsFrom ?? w.from, pending: false, error: "" }
     : { ...previous, pending: false, error: "Not marked: " + plain(str(r.body && r.body.error)) + ". Try again." });
   if (inboxAnswer?.away?.cwd === w.cwd) {
     drawInbox();
