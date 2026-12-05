@@ -105,8 +105,8 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .vf,.icard .when{color:var(--dim);font-size:var(--fs-xs);flex:none}
 .icard .chip{flex:none;font-size:var(--fs-xs);color:var(--dim);background:var(--hover);border-radius:999px;padding:1px 8px}
 .icard .ib{margin:0;color:var(--fg)}
-.icard .ib.clamp{cursor:pointer}
 .icard .ib.clamp:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.icard>.news-read{justify-self:start}
 .icard dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 8px}
 .icard dt{color:var(--dim);font-size:var(--fs-xs)}
 .icard dd{margin:0;min-width:0}
