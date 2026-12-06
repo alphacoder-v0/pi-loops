@@ -43,8 +43,8 @@ export default [
 	},
 	{
 		id: "06", title: "the bare line stands in only while no card is new", file: "src/web/page.js",
-		find: "if (!decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
-		replace: "if (true && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
+		find: "if (a.cwd && !decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
+		replace: "if (a.cwd && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
 		commands: [named(bareLine, PAGE)],
 	},
 	{
