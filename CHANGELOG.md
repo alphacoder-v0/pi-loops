@@ -5,15 +5,24 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.24.13] - 2026-12-06
+
 ### Added
 
-- The page's inbox has **Clear**, its `/inbox clear`: one press dismisses every new finding of the
-  project it shows except a question, and says how many it dismissed and how many questions still
-  wait. A question is not answered and keeps waiting for its own yes or no; a claimed finding and
-  another project's finding are not touched. While a new card shows the **New since you last looked**
-  line, Clear sits beside **Mark seen** on it; while the project lists a card and none is new, a
-  bare line with Clear stands at the top of the list. `POST /inbox/clear {cwd}` answers with the
-  counts and that line; the press is the confirmation, since a dismissal is final.
+- The page's Inbox has **Clear**. One press dismisses all new findings in the displayed project's
+  Inbox except questions. Open questions, claimed findings, and other projects'
+  findings stay in place. **Clear** appears beside **Mark seen** when the page shows **New since you
+  last looked**. When all listed cards have been seen, **Clear** appears above the list. That button
+  alone leaves the Inbox indicator off. After a successful clear, the page refreshes the list and
+  shows how many findings it dismissed and how many questions still wait. `POST /inbox/clear` takes
+  `{cwd}` and returns the counts and the message. If the clear fails, the page shows the reason
+  and lets you try again.
+
+### Changed
+
+- The approval question for ambiguous quotes in an unattended command now says “the command's
+  quoting is ambiguous, so it cannot be read safely”. This message also covers closed quotes that
+  shells can interpret differently.
 
 ## [0.24.12] - 2026-12-05
 
