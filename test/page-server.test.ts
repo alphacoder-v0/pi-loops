@@ -1842,6 +1842,46 @@ test("a dismiss from the page stores the reason for the loop's next run and says
 	}
 });
 
+test("POST /inbox/clear dismisses the shown project's new findings, leaves a question and another project's finding, and says what it left", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-inbox-");
+	const project = path.join(dir, "proj");
+	const other = path.join(dir, "other");
+	fs.mkdirSync(project);
+	fs.mkdirSync(other);
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	let opens = 0;
+	const open = page.pool.open.bind(page.pool);
+	page.pool.open = (how) => (opens++, open(how));
+	try {
+		await addLoop(page.loops, "cron-1", "issue-triage", project);
+		await addLoop(page.loops, "cron-2", "pr-watch", other);
+		const call = { tool: "bash", tool_call_id: "c1", command: "git push", input_sha256: "a".repeat(64), reason: "git push on main/master" };
+		writeInbox(page.loops, [
+			finding({ cwd: project, lane: "@cron-1", text: "a stale finding" }),
+			finding({ id: `inb-${hex(2)}`, cwd: project, lane: "@cron-1", kind: "checkpoint", text: "Run it?", ask: { kind: "call", id: `ask-${"c".repeat(32)}`, lane: "@cron-1", session_id: "conv-1", title: "nightly asks to run a command", call, created_at: stamp() } }),
+			finding({ id: `inb-${hex(3)}`, cwd: project, status: "claimed" }),
+			finding({ id: `inb-${hex(4)}`, cwd: other, lane: "@cron-2" }),
+		]);
+		const send = (b: unknown) => fetch(`${page.url}inbox/clear`, { method: "POST", headers: { "content-type": "application/json", "x-pi-web-token": TEST_TOKEN }, body: JSON.stringify(b) });
+		const extra = await page.post("inbox/clear", { cwd: project, at: stamp() });
+		assert.deepEqual([extra.status, extra.body], [400, { error: "a clear is a cwd, nothing else" }]);
+		assert.equal((await page.post("inbox/clear", { cwd: 5 })).status, 400);
+		assert.equal((await send({ cwd: path.join(dir, "nope") })).status, 404);
+		const cleared = await page.post("inbox/clear", { cwd: project });
+		assert.deepEqual([cleared.status, cleared.body.dismissed, cleared.body.left], [200, 1, 1]);
+		assert.equal(cleared.body.line, "Cleared 1; 1 question still waits for its answer.");
+		const now = inboxNow(page.loops);
+		assert.deepEqual([now[0].status, now[1].status, now[2].status, now[3].status], ["dismissed", "new", "claimed", "new"], "the question, the claimed one and another project's stay as they were");
+		const again = await page.post("inbox/clear", { cwd: project });
+		assert.deepEqual([again.body.dismissed, again.body.left, again.body.line], [0, 1, "Nothing to clear; 1 question still waits for its answer."]);
+		const empty = await page.post("inbox/clear", { cwd: other });
+		assert.deepEqual([empty.body.dismissed, empty.body.left, empty.body.line], [1, 0, "Cleared 1."], "the other project is cleared by its own clear, and a clear with nothing to say says so");
+		assert.equal(opens, 0, "nothing refused or cleared started a pi");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("GET /inbox: one project's cards, decisions first, fifty at most, a torn line left out, and starts no pi", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-inbox-");
 	const project = path.join(dir, "proj");

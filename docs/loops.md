@@ -511,7 +511,7 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 23:10`, a weekday within the week, a date before that.
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
-`/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the new cards at the top of Needs you and of News (the page reads them newest first), and its **Mark seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new.
+`/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the new cards at the top of Needs you and of News (the page reads them newest first), and its **Mark seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new. The page's **Clear** is its `/inbox clear`: it dismisses every new finding of the project it shows except a question, in one press whose press is the confirmation, and says how many it dismissed and how many questions still wait; a question is not answered and keeps waiting, and a claimed finding and another project's finding are not touched.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
 while it listed counts as seen; the page sends the time of the answer its line was drawn from, so
 what arrived after that is still counted.

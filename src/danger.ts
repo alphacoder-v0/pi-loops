@@ -515,7 +515,7 @@ function runsPi(flat: string): boolean {
 export const OWN_FILES = "reads or writes pi-loops' own files";
 
 /** Why a command of one line that ends inside a quote is asked about (`quoteLeftOpen`): the rules above cannot read it with confidence. */
-export const UNREADABLE = "a quote is left open, so the command cannot be read";
+export const UNREADABLE = "the command's quoting is ambiguous, so it cannot be read safely";
 
 /** Why a command whose verb after `pi-loops` the shell rewrites is asked about (`piLoopsWordRewritten`). */
 export const REWRITTEN = "a verb after pi-loops is spelled so the shell rewrites it, so the command cannot be read";
