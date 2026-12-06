@@ -37,4 +37,12 @@ export default [
 		replace: "? head + body + q : head + body + q)).out;",
 		commands: [all],
 	},
+	{
+		id: "05",
+		title: "shell-dependent quoting is described as an open quote",
+		file: "src/danger.ts",
+		find: 'export const UNREADABLE = "the command\'s quoting is ambiguous, so it cannot be read safely";',
+		replace: 'export const UNREADABLE = "a quote is left open, so the command cannot be read";',
+		commands: [all],
+	},
 ];

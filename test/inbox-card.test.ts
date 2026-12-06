@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { answerRowId, questionFinding } from "../src/ask.ts";
 import { type InboxEntry } from "../src/inbox.ts";
-import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, newestCards, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
+import { CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, backgroundOff, answerLine, answerWho, answerLineFrom, cancelRefusal, findingTranscript, clearLeftTail, clearPageLine, cardLine, cardLines, cardOrigin, cardsOf, dismissLine, newestCards, dismissOutcome, dismissTail, inboxCard, inboxListLines, noQuestionLine, questionActions, questionWindowOpen, shellClaimOfQuestion, splitFinding, threadOrder, threadedLines, threads, yesPageLine, yesTerminalLine } from "../src/inbox-card.ts";
 import type { LaneId } from "../src/lane.ts";
 import type { Row } from "../src/requests.ts";
 import { screenText } from "../src/redact.ts";
@@ -268,6 +268,15 @@ test("[clear] /inbox clear says how many questions it left, and nothing when it 
 	assert.equal(clearLeftTail(0), "");
 	assert.equal(clearLeftTail(1), "; left 1 question for you to answer: /inbox claim <n> or /inbox dismiss <n>");
 	assert.equal(clearLeftTail(3), "; left 3 questions for you to answer: /inbox claim <n> or /inbox dismiss <n>");
+});
+
+test("[clear] the page's Clear says what it dismissed and what still waits, in its own words", () => {
+	assert.equal(clearPageLine(3, 0), "Cleared 3.");
+	assert.equal(clearPageLine(1, 1), "Cleared 1; 1 question still waits for its answer.");
+	assert.equal(clearPageLine(5, 2), "Cleared 5; 2 questions still wait for their answers.");
+	assert.equal(clearPageLine(0, 0), "Nothing new to clear.");
+	assert.equal(clearPageLine(0, 1), "Nothing to clear; 1 question still waits for its answer.");
+	assert.equal(clearPageLine(0, 3), "Nothing to clear; 3 questions still wait for their answers.");
 });
 
 test("[M5b.3] a question from a scheduled prompt in a conversation: the card's who-asks line and who waits name the prompt by its job's name; a loop's question names the loop", () => {

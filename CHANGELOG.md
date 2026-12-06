@@ -5,6 +5,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The page's inbox has **Clear**, its `/inbox clear`: one press dismisses every new finding of the
+  project it shows except a question, and says how many it dismissed and how many questions still
+  wait. A question is not answered and keeps waiting for its own yes or no; a claimed finding and
+  another project's finding are not touched. While a new card shows the **New since you last looked**
+  line, Clear sits beside **Mark seen** on it; while the project lists a card and none is new, a
+  bare line with Clear stands at the top of the list. `POST /inbox/clear {cwd}` answers with the
+  counts and that line; the press is the confirmation, since a dismissal is final.
+
 ## [0.24.12] - 2026-12-05
 
 ### Added

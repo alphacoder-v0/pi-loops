@@ -801,6 +801,7 @@ test("[policy-dollar-dollar] `$$'` is the process id and a plain quote, not the 
 	assert.equal(reasonOf("echo $$'a b'"), undefined);
 	assert.equal(reasonOf('git commit -m "pid $$"'), undefined);
 	assert.equal(reasonOf("echo $'it\\'s'"), UNREADABLE, "a `$'…'` with a backslash is asked about: sh and bash read it differently");
+	assert.equal(reasonOf(String.raw`grep -c $'\x00' test/web-page.test.ts`), "the command's quoting is ambiguous, so it cannot be read safely", "a closed ANSI-C quote with an escape is not an open quote");
 });
 
 test("[policy-gh-cs] `gh cs` is `gh codespace`: its quoted text is a command, not text", () => {

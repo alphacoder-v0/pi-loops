@@ -530,6 +530,13 @@ export function yesTerminalLine(said: { said: "Y1"; finding: InboxEntry } | { sa
 	return `claimed: ${who} picks this up in the run that reported it, in the background.${waits} A card comes here when it ends.`;
 }
 
+/** What the page's Clear leaves on the list: how many were dismissed, and how many questions stay open, since a clear is no answer to one. */
+export function clearPageLine(dismissed: number, left: number): string {
+	const q = left === 1 ? "; 1 question still waits for its answer" : left > 1 ? `; ${left} questions still wait for their answers` : "";
+	if (!dismissed) return left ? `Nothing to clear${q}.` : "Nothing new to clear.";
+	return `Cleared ${dismissed}${q}.`;
+}
+
 /** What `/inbox clear` adds when it left questions: a clear is no answer to a question, so each waits for its own yes or no. */
 export function clearLeftTail(questions: number): string {
 	if (!questions) return "";
