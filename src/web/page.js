@@ -3483,7 +3483,9 @@ function drawInbox(nextFocus) {
     const st = clearState.get(p);
     return !!st?.receipt && Date.now() - (st.at ?? 0) <= 60000;
   };
-  if (!decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));
+  // The whole machine's inbox (no project resolves) offers no Clear: a clear with no project to
+  // name is the terminal's /inbox clear --all, not a post the server can refuse usefully.
+  if (a.cwd && !decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));
   if (decisions.length || failing.length) group("Needs you");
   const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });

@@ -5,6 +5,17 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The page's project picker lists a project that a new Inbox finding names and nothing else does —
+  a removed loop, a gone session file, no live lease. Its `· Open findings` label and the
+  **New in other projects** note now reach it, and its Inbox, **Mark seen** and **Clear** answer
+  for it; its conversation list is empty. Before, the picker had no entry for it and every one of
+  those routes said `no such project`.
+- The page's Inbox offers no **Clear** when no project resolves and the whole machine's findings
+  show: a press there failed with `cwd is text`, a refusal that named no project. The machine-wide
+  clear is the terminal's `/inbox clear --all`.
+
 ## [0.24.13] - 2026-12-06
 
 ### Added

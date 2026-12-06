@@ -4655,6 +4655,16 @@ test("[clear] a refused Clear keeps the line and says why under it, once", { tim
 	dom.dispose();
 });
 
+test("[clear] the whole machine's inbox offers no Clear: its scope is a project the page names, and the terminal's --all is the machine-wide act", { timeout: 20_000 }, async () => {
+	const stale = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
+	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cwd: null, cards: [stale], away: undefined } });
+	const g = globalThis as any;
+	assert.equal(allOf(g.document.getElementById("needsSlot")).filter((e: any) => e.dataset?.act === "clear").length, 0, "no bare line");
+	assert.equal(allOf(g.document.getElementById("cardsSlot")).filter((e: any) => e.dataset?.act === "clear").length, 0);
+	assert.ok(dom.made.some((e: any) => e.dataset?.inb === stale.id), "the cards are still listed");
+	dom.dispose();
+});
+
 test("[new line] Mark seen belongs to its project across held posts", { timeout: 20_000 }, async () => {
 	let releaseA: (value: unknown) => void = () => {}, releaseB: (value: unknown) => void = () => {};
 	const postA = new Promise((resolve) => { releaseA = resolve; });

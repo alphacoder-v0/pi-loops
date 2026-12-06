@@ -1387,15 +1387,24 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return out;
 	}
 
-	/** The cwds a project is known by besides pi's own files: a live lease's, a job's. */
-	function projectCwds(all: readonly SessionLease[], jobs: unknown, alive: (h: LeaseHolder) => boolean): string[] {
-		return [...all.flatMap((l) => (l.cwd && l.holder && alive(l.holder) ? [l.cwd] : [])), ...(Array.isArray(jobs) ? jobs.flatMap((j: any) => (typeof j?.cwd === "string" ? [j.cwd] : [])) : [])];
+	/** The inbox's new entries: a project with no conversation, lease or loop is known only by them. */
+	function listedFindings(): InboxEntry[] {
+		return signalSources().inbox.filter(isListed);
+	}
+
+	/** The cwds a project is known by besides pi's own files: a live lease's, a job's, and a new finding's. */
+	function projectCwds(all: readonly SessionLease[], jobs: unknown, alive: (h: LeaseHolder) => boolean, findings: readonly InboxEntry[] = []): string[] {
+		return [
+			...all.flatMap((l) => (l.cwd && l.holder && alive(l.holder) ? [l.cwd] : [])),
+			...(Array.isArray(jobs) ? jobs.flatMap((j: any) => (typeof j?.cwd === "string" ? [j.cwd] : [])) : []),
+			...findings.map((e) => e.cwd).filter((c): c is string => typeof c === "string" && c !== ""),
+		];
 	}
 
 	/** Whether `cwd` is one of the projects `GET /conversations` lists. */
 	function knownProject(cwd: string): boolean {
 		const jobs = loopsHere();
-		return index.projects({ projectCwds: () => projectCwds(leases.list(), jobs, (h) => holderAlive(h)) }).some((p) => p.cwd === cwd);
+		return index.projects({ projectCwds: () => projectCwds(leases.list(), jobs, (h) => holderAlive(h), listedFindings()) }).some((p) => p.cwd === cwd);
 	}
 
 	/**
@@ -1414,6 +1423,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		};
 		const waiting = new Set<string>(requests.sessions());
 		const jobs = loopsHere();
+		const findings = listedFindings();
 		const readers: RowReaders = {
 			lease: (id) => byId.get(id),
 			alive: aliveOnce,
@@ -1427,10 +1437,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					return 0; // an id the store refuses has no rows
 				}
 			},
-			projectCwds: () => projectCwds(all, jobs, aliveOnce),
+			projectCwds: () => projectCwds(all, jobs, aliveOnce, findings),
 		};
 		const scan = index.scan();
-		const findingCwds = new Set(signalSources().inbox.filter(isListed).flatMap((e) => e.cwd ? [e.cwd] : []));
+		const findingCwds = new Set(findings.flatMap((e) => e.cwd ? [e.cwd] : []));
 		const findingPaths = [...findingCwds];
 		const projects = index.projects(readers, scan).map((project) => {
 			const hasInboxFindings = findingCwds.has(project.cwd) || findingPaths.some((cwd) => sameProject(cwd, project.cwd));

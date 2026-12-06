@@ -1168,6 +1168,7 @@ test("GET /conversations identifies projects with open Inbox findings", { timeou
 	const root = path.join(dir, "sessions");
 	const api = path.join(dir, "api");
 	const web = path.join(dir, "website");
+	const unlisted = path.join(dir, "unlisted");
 	piSession(root, "--api--", "a.jsonl", { id: "a", cwd: api }, ["api"]);
 	piSession(root, "--website--", "w.jsonl", { id: "w", cwd: web }, ["website"]);
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { sessionsRoot: root } });
@@ -1176,11 +1177,16 @@ test("GET /conversations identifies projects with open Inbox findings", { timeou
 		writeInbox(page.loops, [
 			finding({ id: openId, cwd: path.join(web, "nested"), text: "website finding" }),
 			finding({ id: `inb-${"7".repeat(32)}`, cwd: api, status: "dismissed", text: "handled" }),
-			finding({ id: `inb-${"8".repeat(32)}`, cwd: path.join(dir, "unlisted"), text: "unlisted finding" }),
+			finding({ id: `inb-${"8".repeat(32)}`, cwd: unlisted, text: "unlisted finding" }),
 		]);
 		const listed = await page.get(`conversations?cwd=${encodeURIComponent(api)}`);
-		assert.deepEqual(Object.fromEntries(listed.body.projects.map((p: any) => [p.cwd, p.hasInboxFindings])), { [api]: undefined, [web]: true });
-		assert.ok(!listed.body.projects.some((p: any) => p.cwd.includes("unlisted")));
+		assert.deepEqual(Object.fromEntries(listed.body.projects.map((p: any) => [p.cwd, p.hasInboxFindings])), { [api]: undefined, [web]: true, [path.join(web, "nested")]: true, [unlisted]: true });
+		// A project known only by a finding: no conversations, but its inbox, seen and clear answer for it.
+		assert.equal(listed.body.projects.find((p: any) => p.cwd === unlisted)?.conversations, 0);
+		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(unlisted)}`)).body.rows, []);
+		assert.equal((await page.get(`inbox?cwd=${encodeURIComponent(unlisted)}`)).status, 200);
+		assert.equal((await page.post("inbox/seen", { cwd: unlisted, at: new Date().toISOString() })).status, 200);
+		assert.equal((await page.post("inbox/clear", { cwd: unlisted })).status, 200);
 		assert.equal((await page.post("inbox/dismiss", { id: openId, reason: "Handled" })).status, 200);
 		const cleared = await page.get(`conversations?cwd=${encodeURIComponent(api)}`);
 		assert.deepEqual(cleared.body.projects.map((p: any) => p.hasInboxFindings), [undefined, undefined]);
@@ -1895,8 +1901,8 @@ test("GET /inbox: one project's cards, decisions first, fifty at most, a torn li
 		writeInbox(page.loops, [...news, "{torn", "{}", finding({ id: `inb-${hex(1)}`, kind: "checkpoint", text: "ship it · waits: you", cwd: project, session_id: "s-gone" }), finding({ id: `inb-${hex(2)}`, cwd: path.join(dir, "other") })]);
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [{ id: "cron-1", name: "issue-triage", cwd: project }] }));
 		assert.equal((await fetch(`${page.url}inbox`)).status, 401, "behind the token");
-		const unknown = await page.get(`inbox?cwd=${encodeURIComponent(path.join(dir, "other"))}`);
-		assert.deepEqual([unknown.status, unknown.body], [404, { error: "no such project" }], "a cwd is a key into the projects found, as GET /conversations takes it");
+		const unknown = await page.get(`inbox?cwd=${encodeURIComponent(path.join(dir, "none"))}`);
+		assert.deepEqual([unknown.status, unknown.body], [404, { error: "no such project" }], "a cwd with no project and no finding is a key into nothing");
 		const got = await page.get(`inbox?cwd=${encodeURIComponent(project)}&session=s1`);
 		assert.equal(got.status, 200);
 		assert.equal(got.body.cards.length, 50);
