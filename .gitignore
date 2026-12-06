@@ -19,3 +19,6 @@ __pycache__/
 
 # Lessons an agent on this machine keeps for itself: local notes, not part of the repository.
 LESSONS.md
+
+# The impeccable design tool's config, cache and critiques for this checkout: local state, not part of the repository.
+.impeccable/
