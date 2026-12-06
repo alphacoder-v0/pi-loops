@@ -3139,6 +3139,7 @@ async function refreshInbox() {
   inboxAnswer = body;
   const listed = new Set([...body.cards, ...(Array.isArray(body.handled) ? body.handled : [])].map((c) => c && c.id));
   for (const [id, d] of inboxDone) if ((!listed.has(id) || d.open) && Date.now() - d.at > 60000) inboxDone.delete(id);
+  for (const [p, st] of clearState) if (st.at && !st.pending && Date.now() - st.at > 60000) delete st.receipt;
   drawInbox();
   drawStarters();
   restoreVisibleInboxCards(list, visibleCards);
@@ -3404,6 +3405,7 @@ function drawInbox(nextFocus) {
   const a = inboxAnswer;
   const focus = keepForms();
   const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
+  const clearFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "clear";
   const olderFocused = document.activeElement?.dataset?.act === "more";
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
@@ -3439,9 +3441,11 @@ function drawInbox(nextFocus) {
   const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));
   const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
   let seenButton;
+  let clearButton;
   const line = () => {
-    const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);
+    const [el, mark, clear] = seenLineEl(seenLines === 0, w?.cwd);
     if (mark) seenButton = mark;
+    if (clear) clearButton = clear;
     seenLines++;
     slot.append(el);
   };
@@ -3471,6 +3475,15 @@ function drawInbox(nextFocus) {
     addReplies(c);
   };
   const failing = (Array.isArray(a.failing) ? a.failing : []).filter((f) => f && typeof f === "object");
+  // No new card shows its line while the project still lists one: the bare action line stands in
+  // for it, so Clear reaches every card the project holds, folded or not. A just-said receipt
+  // keeps the line for a minute, as a card's own line does, so the last clear stays readable
+  // after the list re-reads and the dismissed cards fold away.
+  const clearedRecently = (p) => {
+    const st = clearState.get(p);
+    return !!st?.receipt && Date.now() - (st.at ?? 0) <= 60000;
+  };
+  if (!decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));
   if (decisions.length || failing.length) group("Needs you");
   const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
@@ -3554,6 +3567,10 @@ function drawInbox(nextFocus) {
     if (seenButton) seenButton.focus({ preventScroll: true });
     else focusInboxList();
   }
+  if (clearFocused) {
+    if (clearButton) clearButton.focus({ preventScroll: true });
+    else focusInboxList();
+  }
   if (olderFocused && !nextFocus) {
     if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
     else focusInboxList();
@@ -3568,7 +3585,8 @@ function hasOtherProjectFindings() {
 }
 
 function inboxAttention(otherProjects = hasOtherProjectFindings()) {
-  if ($("needsSlot").children.length) return "needs attention";
+  // The bare Clear line is an action, not a card: it does not make the rail say needs attention.
+  if ([...$("needsSlot").children].some((c) => c.className !== "seenline")) return "needs attention";
   if (seenLines) return "something new";
   return otherProjects ? "new in other projects" : "";
 }
@@ -3730,15 +3748,37 @@ function seenLineEl(withMark, project) {
   const rule = textEl("span", "seenrule", "");
   rule.setAttribute("aria-hidden", "true");
   el.append(rule);
-  if (!withMark) return [el, undefined];
+  if (!withMark) return [el, undefined, undefined];
   const seen = seenState.get(project) || {};
   const mark = inboxButton(seen.pending ? "Marking…" : "Mark seen", "seen");
   if (seen.pending) mark.setAttribute("aria-disabled", "true");
   mark.onclick = () => void markSeen(project).catch(() => {});
   const stat = textEl("div", "seenstat", seen.error || "");
   stat.setAttribute("role", "status");
-  el.append(mark, stat);
-  return [el, mark];
+  const [clear, clearStat] = clearControlEl(project);
+  el.append(mark, clear, stat, clearStat);
+  return [el, mark, clear];
+}
+/** The line while the project lists a card and none is new: the hairline and Clear, whose scope is every new finding of the project. */
+function clearOnlyLine(project) {
+  const el = document.createElement("div");
+  el.className = "seenline";
+  const rule = textEl("span", "seenrule", "");
+  rule.setAttribute("aria-hidden", "true");
+  const [clear, stat] = clearControlEl(project);
+  el.append(rule, clear, stat);
+  return el;
+}
+/** The Clear beside Mark seen: its in-flight mark, its refusal and its last receipt. */
+function clearControlEl(project) {
+  const st = clearState.get(project) || {};
+  const b = inboxButton(st.pending ? "Clearing…" : "Clear", "clear");
+  b.title = "Dismiss every new finding of this project; a question still waits for its answer";
+  if (st.pending) b.setAttribute("aria-disabled", "true");
+  b.onclick = () => void clearInbox(project).catch(() => {});
+  const stat = textEl("div", "seenstat", st.error || st.receipt || "");
+  stat.setAttribute("role", "status");
+  return [b, stat];
 }
 /** A Mark seen in flight, its refusal and its local cursor, by project. */
 const seenState = new Map();
@@ -3762,6 +3802,24 @@ async function markSeen(project) {
     drawInbox();
     if (r.status === 200) refreshInbox().catch(() => {});
   }
+}
+/** A Clear in flight, its refusal and its last receipt, by project: module state, so a redraw keeps them. */
+const clearState = new Map();
+/**
+ * Clear dismisses every new finding of the shown project except a question, as the terminal's
+ * /inbox clear does: a question keeps waiting for its own answer, and the list re-reads after.
+ */
+async function clearInbox(project) {
+  const previous = clearState.get(project) || {};
+  if (previous.pending) return;
+  clearState.set(project, { ...previous, pending: true, error: "" });
+  drawInbox();
+  const r = await inboxPost("/inbox/clear", { cwd: project });
+  clearState.set(project, r.status === 200
+    ? { ...previous, pending: false, error: "", receipt: str(r.body && r.body.line), at: Date.now() }
+    : { ...previous, pending: false, error: "Not cleared: " + plain(str(r.body && r.body.error)) + ". Try again." });
+  drawInbox();
+  if (r.status === 200) refreshInbox().catch(() => {});
 }
 
 /* ---------------- the starters: three recipes for an empty project (GET /inbox's starters, docs/recipes.md) ---------------- */

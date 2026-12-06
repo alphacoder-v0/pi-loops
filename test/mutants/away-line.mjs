@@ -114,7 +114,7 @@ export default [
 	},
 	{
 		id: "16", title: "only the first line has Mark seen", file: "src/web/page.js",
-		find: "const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);", replace: "const [el, mark] = seenLineEl(true, w?.cwd);",
+		find: "const [el, mark, clear] = seenLineEl(seenLines === 0, w?.cwd);", replace: "const [el, mark, clear] = seenLineEl(true, w?.cwd);",
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
@@ -145,7 +145,7 @@ export default [
 	},
 	{
 		id: "22", title: "pending marks are isolated by project", file: "src/web/page.js",
-		find: "if (previous.pending) return;", replace: "if ([...seenState.values()].some((seen) => seen.pending)) return;",
+		find: "const previous = seenState.get(w.cwd) || {};\n  if (previous.pending) return;", replace: "const previous = seenState.get(w.cwd) || {};\n  if ([...seenState.values()].some((seen) => seen.pending)) return;",
 		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
 	},
 	{

@@ -16,7 +16,7 @@ export async function run(ctx) {
 	if (!mine) throw new Error("the terminal's conversation has no id");
 	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const lines = () => page(`[...document.querySelectorAll(".seenline")].map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, prevFailing: !!l.parentElement.querySelector(".bad") && [...l.parentElement.children].indexOf(l.parentElement.querySelector(".bad").closest("article")) < [...l.parentElement.children].indexOf(l), buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
+	const lines = () => page(`[...document.querySelectorAll(".seenline")].filter((l) => l.querySelector("h4")).map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, prevFailing: !!l.parentElement.querySelector(".bad") && [...l.parentElement.children].indexOf(l.parentElement.querySelector(".bad").closest("article")) < [...l.parentElement.children].indexOf(l), buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
 	const shot = (name) => {
 		const file = path.join(ctx.dir, name);
 		ctx.browser("screenshot", file);
@@ -71,10 +71,10 @@ export async function run(ctx) {
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
 	// The page marks new cards in each group, the newest first (b1 and b2 were filed at the same time: the later
-	// in the file first); only its first line carries Mark seen.
+	// in the file first); only its first line carries Mark seen, and Clear beside it.
 	const shown = await ctx.waitFor("the new lines", () => {
 		const now = lines();
-		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
+		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen|Clear") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
 	}, 45000);
 	if (shown.some((l) => /\d/.test(l.text))) throw new Error(`a line shows a count: ${JSON.stringify(shown)}`);
 	const failingRow = page(`!!document.querySelector("#needsSlot .bad")`);
@@ -121,8 +121,8 @@ export async function run(ctx) {
 		const now = lines();
 		return { ok: now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
 	}, 45000);
-	if (fresh[0].buttons.join("|") !== "Mark seen") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
-	const afterNew = page(`(() => { const l = document.querySelector(".seenline"); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
+	if (fresh[0].buttons.join("|") !== "Mark seen|Clear") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
+	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
 	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
 
@@ -130,7 +130,7 @@ export async function run(ctx) {
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
 	const phone = await ctx.waitFor("the new line on a phone", () => {
-		const now = page(`(() => { const l = document.querySelector(".seenline"); const next = l?.nextElementSibling; return { line: !!l && !!l.offsetParent, visible: !!l && l.getBoundingClientRect().top >= 0 && l.getBoundingClientRect().top < window.innerHeight, next: !!next && next.getBoundingClientRect().top < window.innerHeight, wide: document.documentElement.scrollWidth, width: window.innerWidth, pane: document.body.dataset.pane }; })()`);
+		const now = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); const next = l?.nextElementSibling; return { line: !!l && !!l.offsetParent, visible: !!l && l.getBoundingClientRect().top >= 0 && l.getBoundingClientRect().top < window.innerHeight, next: !!next && next.getBoundingClientRect().top < window.innerHeight, wide: document.documentElement.scrollWidth, width: window.innerWidth, pane: document.body.dataset.pane }; })()`);
 		return { ok: now.line && now.visible && now.next && now.pane === "inbox", last: now, value: now };
 	}, 30000);
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
@@ -141,19 +141,24 @@ export async function run(ctx) {
 		text: `scroll finding ${i + 10}`,
 	}));
 	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${scrollFindings.join("\n")}\n`);
-	const anchorId = `inb-${hex(0xb0 + 16)}`;
-	await ctx.waitFor("the middle Inbox card", () =>
-		page(`!!document.querySelector('#cardsSlot [data-inb="${anchorId}"]')`), 45000);
+	const anchorId = `inb-${hex(0xb0 + 19)}`;
+	await ctx.waitFor("the middle Inbox card", () => {
+		const ids = page(`[...document.querySelectorAll("#cardsSlot [data-inb]")].map((card) => card.dataset.inb)`);
+		return { ok: ids.includes(anchorId), last: ids };
+	}, 45000);
 	const before = page(`(() => {
 		const list = document.getElementById("lscroll");
+		list.scrollTop = 0;
 		const card = document.querySelector('#cardsSlot [data-inb="${anchorId}"]');
 		const listRect = list.getBoundingClientRect();
 		const cardRect = card.getBoundingClientRect();
-		list.scrollTop += cardRect.top - listRect.top + 12;
+		const max = list.scrollHeight - list.clientHeight;
+		const target = cardRect.top - listRect.top + 12;
+		list.scrollTop = Math.max(1, Math.min(target, max - 1));
 		const moved = card.getBoundingClientRect();
-		return { offset: moved.top - list.getBoundingClientRect().top, scrollTop: list.scrollTop, max: list.scrollHeight - list.clientHeight };
+		return { offset: moved.top - list.getBoundingClientRect().top, scrollTop: list.scrollTop, max, clientHeight: list.clientHeight };
 	})()`);
-	if (before.scrollTop <= 0 || before.scrollTop >= before.max || Math.abs(before.offset + 12) > 2) {
+	if (before.scrollTop <= 0 || before.scrollTop >= before.max || before.offset < 0 || before.offset >= before.clientHeight) {
 		throw new Error(`the Inbox is not positioned at the middle card: ${JSON.stringify(before)}`);
 	}
 	const arrivedAt = Date.now();

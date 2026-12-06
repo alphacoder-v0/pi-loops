@@ -527,6 +527,21 @@ weaker, and worth converting whenever one of them breaks.
       line] a refused Mark seen*; *[new line] Mark seen belongs to its project*.
       `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a 512-byte
       body, a known project and a time not in the future, and writes only seen.json*.
+- [x] **Clear** dismisses every new finding of the shown project except a question, as the
+      terminal's `/inbox clear` does: a question is not answered and keeps waiting for its own
+      yes or no, a claimed finding and another project's finding are not touched, and the list
+      re-reads after. While a new card shows the line, Clear sits beside Mark seen on it; while
+      the project lists a card and none is new, a bare line with Clear stands at the top of the
+      list. It is the page's one inbox-level action beside Mark seen: the terminal's `/inbox
+      clear` has no command-line twin, and the page is where the inbox lives. It says Clearing…
+      while it is out; a refused clear keeps the line and says why under it. Its receipt says how
+      many were dismissed and how many questions still wait, and it is the press, since a
+      dismissal is final. Stale cards alone make no rail dot. `test/web-page.test.ts`: *[clear]
+      while the project lists a card and none is new, a bare line offers Clear*; *[clear] a Clear
+      posts the shown project's cwd*; *[clear] a refused Clear keeps the line*. `test/page-server.test.ts`:
+      *POST /inbox/clear dismisses the shown project's new findings, leaves a question and another
+      project's finding, and says what it left*; `test/inbox-card.test.ts`: *[clear] the page's Clear says what it dismissed
+      and what still waits, in its own words*.
 - [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
       changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its recipe's `line`
       (one sentence of at most twelve words; its summary when it has none), whole, and **Add**, a

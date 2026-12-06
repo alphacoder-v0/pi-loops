@@ -32,8 +32,8 @@ import { loopLane, parseLane } from "./lane.ts";
 import { loopSignal, type LoopSignal, SIGNAL_WINDOW_MS } from "./job-signal.ts";
 import { applyTune, rowSignal, scheduleAudit, suggestTune } from "./job-tune.ts";
 import { HELD_READ_MAX_BYTES } from "./held-read.ts";
-import { Inbox, type InboxEntry, inProject, isListed } from "./inbox.ts";
-import { type AnswerReads, type InboxCard, CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, newestCards, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
+import { Inbox, type InboxEntry, belongsToProject, inProject, isListed } from "./inbox.ts";
+import { type AnswerReads, type InboxCard, CANCELLED_LINE, DECISION_CHIPS, DISMISS_CHIPS, clearPageLine, findingTranscript, answerLineFrom, answerWho, cancelRefusal, cardsOf, dismissLine, newestCards, dismissOutcome, noQuestionLine, questionWindowOpen, yesPageLine } from "./inbox-card.ts";
 import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
@@ -2018,6 +2018,27 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return { status: 200, body: { since } };
 	}
 
+	/**
+	 * `POST /inbox/clear {cwd}`: the page's `/inbox clear` for the project it shows: every `new`
+	 * finding of that project except a question, in one section, as the terminal's clear does. A
+	 * question is not answered and keeps waiting for its own yes or no. No finding of another
+	 * project is touched.
+	 */
+	async function clearInboxFromPage(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+		const keys = Object.keys(b).sort();
+		if (keys.length !== 1 || keys[0] !== "cwd") return { status: 400, body: { error: "a clear is a cwd, nothing else" } };
+		if (typeof b.cwd !== "string" || !b.cwd) return { status: 400, body: { error: "cwd is text" } };
+		const cwd = b.cwd;
+		// As GET /inbox takes it: a cwd is a key into the projects found, not a path to look up.
+		if (!knownProject(cwd)) return { status: 404, body: { error: "no such project" } };
+		const inClearedProject = (e: InboxEntry) => belongsToProject(e, cwd, sameProject);
+		const dismissed = await answers.clear(inClearedProject, { by: "page", session: "" });
+		// The questions the clear left: they are still new, and each waits for its own answer.
+		const left = inbox.listNew().filter((e) => e.ask && inClearedProject(e)).length;
+		opts.log(`pi-loops web: cleared ${dismissed.length} new finding(s) in ${plainText(cwd)}; ${left} question(s) left`);
+		return { status: 200, body: { ok: true, dismissed: dismissed.length, left, line: clearPageLine(dismissed.length, left) } };
+	}
+
 	/** An inbox action's body: a JSON object of at most `max` bytes, or the answer that refuses it. */
 	async function inboxBody(req: http.IncomingMessage, max = INBOX_BODY_MAX): Promise<{ ok: Record<string, unknown> } | { status: number; error: string }> {
 		let b: unknown;
@@ -2764,6 +2785,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const b = await inboxBody(req, SEEN_BODY_MAX);
 					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
 					const done = markSeenFromPage(b.ok);
+					return void json(res, done.body, done.status);
+				}
+				if (!prefixed && url.pathname === "/inbox/clear" && req.method === "POST") {
+					const b = await inboxBody(req, SEEN_BODY_MAX);
+					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
+					const done = await clearInboxFromPage(b.ok);
 					return void json(res, done.body, done.status);
 				}
 				if (!prefixed && (url.pathname === "/inbox/claim" || url.pathname === "/inbox/dismiss" || url.pathname === "/inbox/cancel") && req.method === "POST") {
