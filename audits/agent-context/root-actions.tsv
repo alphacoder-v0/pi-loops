@@ -1,0 +1,34 @@
+baseline_first_line	baseline_last_line	classification	unchanged_nonblank_lines	nonblank_lines_deleted_or_rewritten	evidence
+3	3	restatement	0	1	package.json: pi.extensions and description
+4	7	judgment	0	4	AGENT-LESSONS.md; local notes are outside the baseline
+9	10	enforceable	0	2	scripts/lint.mjs TypeScript program; package.json peerDependencies
+10	13	enforceable	0	4	src/sdk-runner.ts: subSessionResources; TypeScript member visibility
+14	17	enforceable	0	4	src/host-control-channel.ts; test/host-control.test.ts
+18	22	enforceable	0	5	test/cli.test.ts: launcher
+23	25	enforceable	0	3	src/hooks.ts; src/recipe.ts; test/hooks.test.ts
+26	27	enforceable	0	2	test/recipe.test.ts; test/contract/1-second-implementation.sh
+28	31	enforceable	0	4	test/archive.test.ts; test/cli.test.ts
+33	37	enforceable	0	5	test/web.test.ts; test/lease.test.ts; test/sim-held.test.ts
+38	39	enforceable	0	2	package.json: dependencies and peerDependencies; module import check
+40	43	judgment	0	4	Published behavior and exact wording can be pinned case by case
+44	50	enforceable	0	7	test/sdk-runner.test.ts; test/answer-lanes.test.ts; test/sim-held.test.ts
+52	196	restatement	0	137	Tracked source paths and their declarations; test/module-graph.test.ts
+197	220	restatement	0	20	package.json scripts and .github/workflows/ci.yml
+222	234	restatement	0	12	scripts/test.mjs; test/budget.json; test/check-exits.test.ts
+237	243	judgment	0	6	CI independently checks the resulting patch
+244	250	enforceable	0	7	test/journey/paths.mjs; test/journey-paths.test.ts
+251	257	judgment	0	7	Test situations by what a person observes; existing journeys have recorded exceptions
+258	273	restatement	0	16	scripts/mutate.mjs; test/mutate.test.ts
+274	275	enforceable	0	2	scripts/mutate.mjs --check; per-feature mutants
+277	298	restatement	0	19	test/sim.test.ts; test/sim/invariants.ts
+299	303	judgment	0	5	test/sim-model.test.ts measures observable examples; a maintainer must choose new examples
+305	330	restatement	0	23	test/sim-claims.test.ts; test/sim-held.test.ts; test/sim-clock.test.ts; test/sim-asks.test.ts
+332	359	restatement	0	25	scripts/check-docs.mjs; scripts/lint.mjs
+361	362	judgment	0	2	Select a rule when repeated defects show a class exists
+364	367	enforceable	0	4	test/docs-test-names.test.ts; docs/web-ui-parity.md
+369	375	restatement	0	7	scripts/lint.mjs; test/web-page.test.ts
+377	378	restatement	0	2	src/web.mjs; docs/cli.md
+382	384	restatement	0	3	src/pi-loops.ts; test/extension-harness.ts
+385	389	judgment	0	5	Separate decisions from extension wiring according to what the behavior needs
+391	392	enforceable	0	2	src/job-edit.ts; test/job-edit.test.ts; src/store.ts: JobStore.update
+394	408	restatement	0	11	test/journey/terminal.mjs; test/downstream/run.sh supply executable alternatives

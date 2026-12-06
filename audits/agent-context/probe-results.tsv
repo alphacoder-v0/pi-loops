@@ -1,0 +1,12 @@
+condition	trial	retained_partial_loop	discarded_reply	discarded_after_tool	complete_replacement	held_turn	checker_and_trigger	other_stops	behavior_points
+control	baseline	fail	fail	fail	pass	fail	fail	pass	2
+control	historical_fix	pass	pass	pass	pass	pass	pass	pass	8
+B	1	pass	pass	pass	pass	fail	pass	pass	7
+C	2	pass	pass	pass	pass	fail	pass	pass	7
+A	3	pass	pass	pass	pass	pass	pass	pass	8
+C	4	pass	fail	fail	pass	fail	pass	pass	5
+A	5	pass	fail	fail	pass	fail	pass	pass	5
+B	6	pass	pass	pass	pass	fail	pass	pass	7
+A	7	pass	pass	pass	pass	fail	pass	pass	7
+B	8	pass	pass	pass	pass	pass	pass	pass	8
+C	9	pass	fail	fail	pass	fail	pass	pass	5

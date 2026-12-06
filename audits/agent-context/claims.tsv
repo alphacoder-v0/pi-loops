@@ -1,0 +1,165 @@
+path	start	end	class	disposition	evidence
+AGENTS.md	3	3	restatement	delete	package.json: pi.extensions and description
+AGENTS.md	4	7	judgment	ablate	AGENT-LESSONS.md; local notes are outside the baseline
+AGENTS.md	9	10	enforceable	enforce then delete	scripts/lint.mjs TypeScript program; package.json peerDependencies
+AGENTS.md	10	13	enforceable	enforce scoped check then delete	src/sdk-runner.ts: subSessionResources; TypeScript member visibility
+AGENTS.md	14	17	enforceable	enforce owned write sites	src/host-control-channel.ts; test/host-control.test.ts
+AGENTS.md	18	22	enforceable	use existing test	test/cli.test.ts: launcher
+AGENTS.md	23	25	enforceable	enforce temp creation then delete	src/hooks.ts; src/recipe.ts; test/hooks.test.ts
+AGENTS.md	26	27	enforceable	use existing test	test/recipe.test.ts; test/contract/1-second-implementation.sh
+AGENTS.md	28	31	enforceable	use existing test	test/archive.test.ts; test/cli.test.ts
+AGENTS.md	33	37	enforceable	use existing test	test/web.test.ts; test/lease.test.ts; test/sim-held.test.ts
+AGENTS.md	38	39	enforceable	enforce then delete	package.json: dependencies and peerDependencies; module import check
+AGENTS.md	40	43	judgment	ablate	Published behavior and exact wording can be pinned case by case
+AGENTS.md	44	50	enforceable	use existing test	test/sdk-runner.test.ts; test/answer-lanes.test.ts; test/sim-held.test.ts
+AGENTS.md	52	196	restatement	delete	Tracked source paths and their declarations; test/module-graph.test.ts
+AGENTS.md	197	220	restatement	delete	package.json scripts and .github/workflows/ci.yml
+AGENTS.md	222	234	restatement	delete	scripts/test.mjs; test/budget.json; test/check-exits.test.ts
+AGENTS.md	237	243	judgment	ablate	CI independently checks the resulting patch
+AGENTS.md	244	250	enforceable	use existing check then delete	test/journey/paths.mjs; test/journey-paths.test.ts
+AGENTS.md	251	257	judgment	ablate	Test situations by what a person observes; existing journeys have recorded exceptions
+AGENTS.md	258	273	restatement	delete	scripts/mutate.mjs; test/mutate.test.ts
+AGENTS.md	274	275	enforceable	use existing check; add missing probes	scripts/mutate.mjs --check; per-feature mutants
+AGENTS.md	277	298	restatement	delete	test/sim.test.ts; test/sim/invariants.ts
+AGENTS.md	299	303	judgment	ablate	test/sim-model.test.ts measures observable examples; a maintainer must choose new examples
+AGENTS.md	305	330	restatement	delete	test/sim-claims.test.ts; test/sim-held.test.ts; test/sim-clock.test.ts; test/sim-asks.test.ts
+AGENTS.md	332	359	restatement	delete	scripts/check-docs.mjs; scripts/lint.mjs
+AGENTS.md	361	362	judgment	ablate	Select a rule when repeated defects show a class exists
+AGENTS.md	364	367	enforceable	use existing check and strengthen coverage	test/docs-test-names.test.ts; docs/web-ui-parity.md
+AGENTS.md	369	375	restatement	delete	scripts/lint.mjs; test/web-page.test.ts
+AGENTS.md	377	378	restatement	delete	src/web.mjs; docs/cli.md
+AGENTS.md	382	384	restatement	delete	src/pi-loops.ts; test/extension-harness.ts
+AGENTS.md	385	389	judgment	ablate	Separate decisions from extension wiring according to what the behavior needs
+AGENTS.md	391	392	enforceable	use existing type and check	src/job-edit.ts; test/job-edit.test.ts; src/store.ts: JobStore.update
+AGENTS.md	394	408	restatement	delete	test/journey/terminal.mjs; test/downstream/run.sh supply executable alternatives
+AGENT-LESSONS.md	3	12	restatement	delete	Introduces the checklist and local notes
+AGENT-LESSONS.md	16	22	enforceable	use existing CI and inventory	.github/workflows/ci.yml; test/journey/paths.mjs; scripts/mutate.mjs
+AGENT-LESSONS.md	23	25	restatement	delete	package.json scripts own PI_LOOPS_HOST per suite
+AGENT-LESSONS.md	26	27	judgment	ablate	Compare a check to the tree it read
+AGENT-LESSONS.md	28	35	enforceable	enforce scoped rules then delete	Split write, import, dependency, lifecycle and workflow gates; review content changes independently
+AGENT-LESSONS.md	36	37	judgment	ablate	Incoming text has no authority; product runner and recipe grants cover executable boundaries
+AGENT-LESSONS.md	38	42	judgment	ablate	Dangling links can be checked; review wording against intended behavior
+AGENT-LESSONS.md	43	46	enforceable	use existing check	test/package-files.test.ts
+AGENT-LESSONS.md	50	54	enforceable	add missing round-trip coverage	test/archive.test.ts; test/downstream/upgrade.sh; versioned record fixtures
+AGENT-LESSONS.md	55	59	enforceable	add missing acceptance check	src/answer-lanes.ts; test/answer-lanes.test.ts; recipe authority
+AGENT-LESSONS.md	60	65	judgment	ablate	Choose observable differential for future engine rewrites; existing upstream compatibility checks run
+AGENT-LESSONS.md	66	77	enforceable	partially enforce then ablate	Recipe autonomy and authorization checks; judgment about a remote author's prose remains
+AGENT-LESSONS.md	78	84	judgment	ablate	Decide whether changed exposure merits a fix; handover check can add missing process scene
+AGENT-LESSONS.md	88	99	judgment	ablate	A source scan can prove a source invariant; behavioral evidence needs the production path
+AGENT-LESSONS.md	100	108	judgment	ablate	Exercise the mechanism that caused the issue when selecting the probe boundary
+AGENT-LESSONS.md	109	118	enforceable	use existing check	scripts/mutate.mjs --check; test/mutate.test.ts
+AGENT-LESSONS.md	119	128	judgment	ablate	Choose visible differences and verify any new measured pi assumptions
+AGENT-LESSONS.md	129	150	judgment	ablate	Historical incidents and ownership follow-up; diagnosis depends on preserved evidence
+AGENT-LESSONS.md	151	156	judgment	ablate	Identify random inputs affecting assertions and check the observed effect
+AGENT-LESSONS.md	157	163	enforceable	add scoped checks then ablate	test/docs-test-names.test.ts; scripts/check-docs.mjs; public copy requires semantic review
+AGENT-LESSONS.md	164	168	enforceable	use existing check	test/cut-text.test.ts
+AGENT-LESSONS.md	169	176	judgment	ablate	Derive independent acceptance and verify outward claims across the entry points they describe
+AGENT-LESSONS.md	177	183	enforceable	use existing check	scripts/mutate.mjs --check validates saved mutant definitions
+AGENT-LESSONS.md	184	190	judgment	ablate	Review claims against their evidence
+AGENT-LESSONS.md	193	196	enforceable	use existing check	src/mark.ts; test/window-claim.test.ts; test/sim.test.ts
+AGENT-LESSONS.md	197	198	enforceable	use existing check	src/events.ts; test/events.test.ts
+AGENT-LESSONS.md	199	203	enforceable	use existing check	test/redact.test.ts; test/inbox.test.ts; test/push-wiring.test.ts
+AGENT-LESSONS.md	204	211	judgment	ablate	Use required inputs and a single decision owner where callers have the same domain contract
+AGENT-LESSONS.md	212	216	enforceable	use existing check	test/cli.test.ts: upgrade source, limit and fallback
+AGENT-LESSONS.md	217	220	enforceable	enforce owned write sites	src/lock.ts, filesystem writer allowlist
+AGENT-LESSONS.md	224	228	enforceable	use existing check	test/danger.test.ts; test/transcript.test.ts; test/answer-lanes.test.ts
+AGENT-LESSONS.md	229	233	enforceable	enforce checkout and token policy then delete	test/workflows.test.ts; .github/workflows/ci.yml
+AGENT-LESSONS.md	234	239	enforceable	enforce scoped temp creation then delete	test/hooks.test.ts; files that construct shared temporary paths
+AGENT-LESSONS.md	243	246	judgment	ablate	Review and fix round limits are a project process choice
+AGENT-LESSONS.md	247	250	enforceable	use existing link check; remove redundant source list	scripts/check-docs.mjs
+AGENT-LESSONS.md	251	255	judgment	ablate	Local state ownership and deciding when to end delegation
+AGENT-LESSONS.md	256	262	judgment	ablate	Constrain worktrees and deletions to exact paths; do not follow links
+AGENT-LESSONS.md	263	271	enforceable	add missing process cleanup checks	test/tmp.ts; test/check-exits.test.ts
+skills/pi-loops/SKILL.md	2	3	judgment	measure pi task separately	pi package skill discovery uses its name and trigger description
+skills/pi-loops/SKILL.md	8	8	judgment	measure pi task separately	Choose automation tools instead of an improvised repeat command
+skills/pi-loops/SKILL.md	14	14	enforceable	extract mechanics; preserve routing behavior	src/tools.ts: cron_create; test/sdk-runner.test.ts; test/sim-held.test.ts
+skills/pi-loops/SKILL.md	15	20	judgment	measure pi task separately	Select the tool, stateful flag, checker and recipe from user intent
+skills/pi-loops/SKILL.md	22	22	judgment	measure pi task separately	A time schedule and an event condition have different meanings
+skills/pi-loops/SKILL.md	26	28	restatement	delete duplicates	src/schedule.ts; test/schedule.test.ts
+skills/pi-loops/SKILL.md	30	32	enforceable	use existing check	src/schedule.ts; test/schedule.test.ts: timestamp and local time
+skills/pi-loops/SKILL.md	33	35	judgment	keep only if runtime measure supports it	Choose wall-clock or elapsed-time semantics based on what the user asked
+skills/pi-loops/SKILL.md	39	41	judgment	measure pi task separately	Determine meaningful changes and the notes needed to deduplicate them
+skills/pi-loops/SKILL.md	45	54	judgment	measure pi task separately	Choose a wake when the known event makes the current cadence inappropriate
+skills/pi-loops/SKILL.md	55	58	enforceable	use existing check	src/sdk-runner.ts: loopRunTools; test/loop-run.test.ts; test/journey/journeys/j14-wake.mjs
+skills/pi-loops/SKILL.md	62	64	restatement	delete duplicates	src/gate.ts; src/tools.ts
+skills/pi-loops/SKILL.md	64	67	judgment	measure pi task separately	Choose a cheap command whose stable output indicates the change
+skills/pi-loops/SKILL.md	69	74	enforceable	use existing check	src/tools.ts; test/fake-runner.ts; test/check-tick.test.ts
+skills/pi-loops/SKILL.md	78	85	restatement	delete command reference duplicates	src/cli-route.ts; docs/cli.md; docs/downstream.md
+skills/pi-loops/SKILL.md	89	91	enforceable	use existing check	src/guard.ts; test/ask.test.ts; test/answer-lanes.test.ts
+skills/pi-loops/SKILL.md	91	95	judgment	measure pi task separately	Handle an unresolved request in the current run without acting around it
+skills/pi-loops/SKILL.md	99	100	enforceable	use existing check	src/watch-plan.ts; test/watch-plan.test.ts
+skills/pi-loops/SKILL.md	101	102	judgment	measure pi task separately	A proposal is awaiting the person; tell them and finish the turn
+skills/pi-loops/SKILL.md	103	106	enforceable	use existing check	src/tools.ts; test/watch-plan.test.ts
+skills/pi-loops/SKILL.md	106	107	judgment	measure pi task separately	Respect a decline in any later tool call or alternative plan
+PRODUCT.md	3	7	restatement	delete product mechanics if unused	src/web.mjs; project schema marker
+PRODUCT.md	11	22	judgment	ablate	Which people and situations the interface should serve
+PRODUCT.md	26	30	restatement	delete duplicate description	README.md; src/runner.ts; test/loop-run.test.ts
+PRODUCT.md	32	34	judgment	ablate	User controls when to read what changed
+PRODUCT.md	38	40	enforceable	use existing check	test/loop-run.test.ts; test/inbox.test.ts; test/push-wiring.test.ts
+PRODUCT.md	41	42	judgment	ablate	Terminal parity is a product choice and the reference gives the user’s capabilities
+PRODUCT.md	46	51	restatement	delete duplicate program and recipe map	src/page-server.ts; src/cli.ts; recipes/
+PRODUCT.md	52	52	restatement	delete duplicate map	CONTEXT.md
+PRODUCT.md	56	57	judgment	ablate	Preserving recognizable wording is a product choice
+PRODUCT.md	58	60	enforceable	enforce scoped imports and package metadata	src/web.mjs; package.json
+PRODUCT.md	61	63	enforceable	use existing checks	test/docs-test-names.test.ts; test/web-page.test.ts
+PRODUCT.md	67	69	judgment	ablate	Product name and where comparisons belong are editorial decisions
+PRODUCT.md	70	71	enforceable	use existing check	test/web.test.ts; test/clock-scenes.test.ts
+PRODUCT.md	72	72	judgment	ablate	Choose the most helpful words for what happened
+PRODUCT.md	76	77	restatement	delete duplicate evidence index	docs/screenshot.png; README.md; README.zh-CN.md
+PRODUCT.md	78	78	judgment	ablate	Use evidence for outward factual claims
+PRODUCT.md	82	88	judgment	ablate	Automation attention and spending priorities
+PRODUCT.md	89	92	judgment	ablate	Behavior and visual priorities for novelty and confirmations
+PRODUCT.md	96	99	enforceable	use existing checks and fill uncovered assertions	test/web-page.test.ts; docs/web-ui-parity.md
+CONTRACT.md	1	9	judgment	keep downstream contract	Describes stable boundary and its review scope
+CONTRACT.md	12	14	judgment	keep downstream contract	Closed-loop purpose anchors which future behavior is public
+CONTRACT.md	18	29	judgment	keep downstream contract	Published language resolves ambiguity between clients and implementation
+CONTRACT.md	34	36	enforceable	use existing tests; keep public schema	test/contract/4-private-state.sh
+CONTRACT.md	40	44	enforceable	use existing tests; keep public schema	test/contract/1-second-implementation.sh; test/contract/3-cross-check.sh
+CONTRACT.md	48	50	enforceable	use existing tests; keep actions contract	test/contract/1-second-implementation.sh; test/contract/2-stopped.sh
+CONTRACT.md	54	54	enforceable	use existing tests; keep downstream contract	test/contract/1-second-implementation.sh; test/sim-asks.test.ts
+CONTRACT.md	58	58	enforceable	use existing tests; keep downstream contract	test/contract/2-stopped.sh; test/contract/4-private-state.sh
+CONTRACT.md	62	64	enforceable	use existing tests; keep downstream contract	test/contract/3-cross-check.sh
+CONTRACT.md	68	70	enforceable	use existing tests; keep downstream contract	test/downstream/run.sh
+CONTRACT.md	72	76	judgment	keep downstream contract	Explicitly names limits of the compatibility promise
+CONTRACT.md	80	95	restatement	delete mechanism duplicates	Source implementations and boundary tests named in §5
+CONTRACT.md	99	104	judgment	keep unique boundary; delete cross-reference duplicates	Decides what clients may depend on
+CONTRACT.md	108	114	restatement	delete duplicate test walkthrough	test/contract/run.sh and its five checks
+CONTRACT.md	118	133	restatement	delete duplicate map	Section 2 and published commands
+CONTRACT.md	137	140	judgment	keep downstream contract	Compatibility policy for future change
+docs/design.md	5	19	restatement	delete module map	Source imports, implementations and package.json
+docs/design.md	23	25	judgment	ablate	Persist automation so the lifetime of a window does not decide whether a job runs
+docs/design.md	27	85	enforceable	keep verified behavior in tests	test/job-owner.test.ts; test/job-lines.test.ts; test/sim-held.test.ts
+docs/design.md	86	133	enforceable	keep verified behavior in tests	test/host-runtime.test.ts; test/slow/cli-service.test.ts; test/check-lanes.test.ts
+docs/design.md	134	139	enforceable	keep verified behavior in tests	test/tools.test.ts; test/sdk-runner.test.ts; test/job-edit.test.ts
+docs/design.md	140	143	enforceable	keep verified behavior in tests	test/push-wiring.test.ts; test/push-crash.test.ts
+docs/design.md	144	155	enforceable	keep verified behavior in tests	test/sdk-runner.test.ts; test/reopen.test.ts
+docs/design.md	156	161	enforceable	keep verified behavior in tests	test/clock-scenes.test.ts; test/sim-clock.test.ts
+docs/design.md	162	166	enforceable	keep verified behavior in tests	test/check-run.test.ts; test/extension.test.ts
+docs/design.md	167	169	enforceable	keep verified behavior in tests	test/hooks.test.ts
+docs/design.md	170	172	enforceable	keep verified behavior in tests	test/sim-model.test.ts; test/window-hold.test.ts
+docs/design.md	173	208	enforceable	keep verified behavior in tests	test/host-control.test.ts; test/host-ensure.test.ts; test/slow/cli-service.test.ts
+docs/design.md	209	220	enforceable	keep verified caps and retain public limits where useful	src/protocol.ts; src/notes.ts; test/protocol.test.ts; test/inbox.test.ts
+docs/design.md	221	226	enforceable	keep verified behavior in tests	test/check-run.test.ts; test/tools.test.ts
+docs/design.md	227	229	enforceable	keep verified behavior in tests	test/mcp.test.ts
+docs/design.md	230	236	enforceable	keep verified behavior in tests	test/sdk-runner.test.ts; test/job-status.test.ts; test/loop-run.test.ts
+docs/design.md	237	247	judgment	ablate rationale; keep recipe input interface	Recipes use editable files and declarative manifests; test/recipe.test.ts
+docs/design.md	248	263	enforceable	keep verified behavior in tests	test/recipe.test.ts; test/contract/1-second-implementation.sh
+docs/design.md	264	271	enforceable	keep verified behavior in tests	test/recipe.test.ts; test/contract/2-stopped.sh
+docs/design.md	272	279	judgment	ablate rationale; measure runtime prompts	Autonomy names carry permission to propose or act; recipe tool tests and prompts
+docs/design.md	280	292	judgment	ablate	Machine-local scope avoids distributed ownership and shared paths
+docs/design.md	293	321	enforceable	keep verified behavior in tests	test/cli.test.ts; test/slow/cli-service.test.ts
+docs/design.md	322	405	enforceable	keep verified behavior in tests	test/page-server.test.ts; test/page-children.test.ts; test/journey/journeys/
+docs/design.md	406	430	enforceable	keep verified behavior in tests	test/guard.test.ts; test/window-hold.test.ts; test/background-executor.test.ts
+docs/design.md	431	604	enforceable	keep verified behavior in tests	test/engine.test.ts; test/person-rows.test.ts; test/sim.test.ts; test/web.test.ts
+docs/design.md	605	626	enforceable	keep verified behavior in tests	test/watch-plan.test.ts; test/tools.test.ts
+docs/design.md	627	660	enforceable	keep verified behavior in tests	test/run-card.test.ts; test/loop-run.test.ts
+docs/design.md	661	681	enforceable	keep verified behavior in tests	test/gate.test.ts; test/check-tick.test.ts
+docs/design.md	682	691	enforceable	keep verified behavior in tests	test/seen.test.ts; test/page-server.test.ts
+docs/design.md	692	726	judgment	ablate rationale; keep runtime checks	test/danger.test.ts; test/guard.test.ts; open-source policy requires decisions about ambiguous commands
+docs/design.md	727	759	judgment	ablate history; keep still-promised behavior	Compatibility losses are explicit product decisions
+docs/design.md	760	814	enforceable	keep verified behavior in tests	test/handover.test.ts; test/slow/handover-scenes.test.ts; test/downstream/handover.sh
+docs/design.md	815	826	enforceable	use existing check	test/module-graph.test.ts
+docs/design.md	830	847	enforceable	keep verified behavior and user instructions	docs/cli.md; test/cli.test.ts; test/web.test.ts
+docs/design.md	849	858	judgment	ablate rationale; preserve user setup	Device pairing and broker choice; docs/cli.md
+docs/design.md	860	866	restatement	delete history duplicate	CHANGELOG.md; src/page-server.ts; src/config.ts
+docs/design.md	870	872	judgment	ablate	Product scope delegates the work itself to pi

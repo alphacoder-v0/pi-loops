@@ -60,6 +60,30 @@ const CLEAN = `export async function fine(): Promise<number> {
 }
 `;
 
+const MODULES = `import "fs";
+import "node:path";
+import "./local.js";
+import "@earendil-works/pi-ai";
+import "@earendil-works/pi-coding-agent/private";
+export * from "typebox";
+const rejectedLiteralDynamicImport = import("other-package");
+const uncheckedComputedImport = import(name);
+`;
+
+const INHERITANCE = `class Helper { run(): void {} }
+class Composed { constructor(readonly helper = new Helper()) {} }
+class Tagged extends Error {}
+class Derived extends Helper {}
+interface Contract extends Helper {}
+type Shape = Helper;
+`;
+
+const MJS_MODULES = `import "node:fs";
+import "typebox";
+import "typebox/private";
+void import(name);
+`;
+
 const ORPHAN = `export const pattern = "/**";
 /** the file's header */
 
@@ -100,7 +124,46 @@ export const cut = new Date(0).toISOString().replace(/[:.]/g, "-");
 export const header = new Date(0).toISOString(); // pi's own session header format
 `;
 
-const PROBES: Record<string, string> = { "floating.ts": FLOATING, "catch.ts": CATCH, "clean.ts": CLEAN, "orphan.ts": ORPHAN, "orphan-again.ts": ORPHAN, "utc.ts": UTC, "web/page.js": PAGE };
+const SDK_WRITES = `import type { AgentSession } from "@earendil-works/pi-coding-agent";
+
+export function replace(session: AgentSession): void {
+	session.prompt = async () => {};
+}
+
+export function local(): void {
+	const callback = { prompt: () => {} };
+	callback.prompt = () => {};
+}
+`;
+
+const FILE_WRITES = `import * as disk from "node:fs";
+import { writeFileSync as save } from "node:fs";
+import { appendLines as append } from "./lock.ts";
+
+disk.writeFileSync("a", "b");
+save("a", "b");
+append("a", "{}");
+disk.openSync("a", "rs+");
+disk["mkdirSync"]("a");
+disk.readFileSync("a");
+disk.openSync("a", "r");
+`;
+
+const PROBES: Record<string, string> = {
+	"sdk-writes.ts": SDK_WRITES,
+	"file-writes.ts": FILE_WRITES,
+	"events.ts": 'import { appendFileSync } from "node:fs"; appendFileSync("events", "{}");',
+	"floating.ts": FLOATING,
+	"catch.ts": CATCH,
+	"clean.ts": CLEAN,
+	"modules.ts": MODULES,
+	"inheritance.ts": INHERITANCE,
+	"entry.mjs": MJS_MODULES,
+	"orphan.ts": ORPHAN,
+	"orphan-again.ts": ORPHAN,
+	"utc.ts": UTC,
+	"web/page.js": PAGE,
+};
 let output = "";
 
 function findings(file: string): string[] {
@@ -140,6 +203,22 @@ test("a clean file passes", () => {
 	assert.deepEqual(findings("clean.ts"), [], output);
 });
 
+test("module imports allow relative paths, Node built-ins, and exact public roots", () => {
+	const found = findings("modules.ts");
+	assert.equal(found.length, 2, output);
+	assert.match(found[0], /^src\/modules\.ts:\d+:\d+\s+module-boundary.*pi-coding-agent\/private/);
+	assert.match(found[1], /^src\/modules\.ts:\d+:\d+\s+module-boundary.*other-package/);
+	const mjs = findings("entry.mjs");
+	assert.equal(mjs.length, 1, output);
+	assert.match(mjs[0], /^src\/entry\.mjs:\d+:\d+\s+module-boundary.*typebox\/private/);
+});
+
+test("class inheritance rejects implementation classes and allows the global Error class", () => {
+	const found = findings("inheritance.ts");
+	assert.equal(found.length, 1, output);
+	assert.match(found[0], /^src\/inheritance\.ts:4:\d+\s+implementation-inheritance/);
+});
+
 // The page is browser JavaScript that nothing type-checks: `num is not defined` shipped in four
 // releases. A rejection there does not end pi, so floating-promise is not asked of it.
 test("in the page script, a name never declared and an empty catch are found; a floating promise is not", () => {
@@ -151,3 +230,14 @@ test("a UTC time for a person is found; a file name's or pi's own format, said t
 	assert.deepEqual(found, ["1 utc-stamp"]);
 });
 
+test("direct file writes and store write helpers stay in their owner modules", () => {
+	const flagged = findings("file-writes.ts").map((line) => /^src\/file-writes\.ts:(\d+):\d+\s+(\S+)/.exec(line)?.slice(1));
+	assert.deepEqual(flagged, ["5", "6", "7", "8", "9"].map((line) => [line, "filesystem-write-owner"]), output);
+	assert.deepEqual(findings("events.ts"), [], output);
+});
+
+test("a pi SDK method cannot be replaced directly", () => {
+	const flagged = findings("sdk-writes.ts");
+	assert.equal(flagged.length, 1, output);
+	assert.match(flagged[0], /^src\/sdk-writes\.ts:4:\d+\s+sdk-method-write/);
+});

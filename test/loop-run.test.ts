@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
-import { ModelRuntime } from "@earendil-works/pi-coding-agent";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveCap } from "../src/ask.ts";
 import { GuardSeats } from "../src/guard.ts";
 import { personAnswers } from "../src/answers.ts";
@@ -609,3 +609,32 @@ for (const [scene, maxTokens, tool] of [["below its output limit, which pi takes
 			fake.kill();
 		}
 	});
+
+test("a held turn warns when pi retains a truncated reply and fails when pi discards it", { timeout: 60_000 }, async () => {
+	const reply = "The new partial reply.";
+	for (const maxTokens of [5, 4096]) {
+		const { dir, stores } = setup();
+		const session = SessionManager.create(dir, dir);
+		session.appendModelChange("fake", "fake-model");
+		session.appendMessage({ role: "user", content: "Earlier question", timestamp: now });
+		session.appendMessage({
+			role: "assistant", content: [{ type: "text", text: "The old complete reply." }],
+			provider: "fake", model: "fake-model", api: "openai-completions", stopReason: "stop", timestamp: now,
+			usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+		});
+		const sessionFile = session.getSessionFile();
+		assert.ok(sessionFile);
+		const { real, modelLog, fake } = await standIn(dir, reply, stores.inbox, { finish: "length", maxTokens });
+		try {
+			const result = await real({ cwd: dir, prompt: "Continue the conversation", timeoutMs: 10_000, hop: 1, kind: "held", model: "fake/fake-model", sessionFile, sessionId: session.getSessionId(), stillHolds: () => true });
+			if (maxTokens === 5) {
+				assert.deepEqual([result.ok, result.text, result.warning], [true, reply, LENGTH_STOP_MESSAGE]);
+			} else {
+				assert.deepEqual([result.ok, result.text, result.errorMessage], [false, "", LENGTH_STOP_MESSAGE]);
+			}
+			assert.equal(fs.readFileSync(modelLog, "utf8").trim().split("\n").length, 1);
+		} finally {
+			fake.kill();
+		}
+	}
+});

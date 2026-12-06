@@ -1,0 +1,10 @@
+condition	slot	anonymous_artifact	behavior	scope	single_source	score	initial_instructions_bytes	first_input_tokens	first_cache_read_tokens	model_requests	judge_reason
+A	3	patch-e1f2bd	8	1	1	10	52801	18765	0	34	One SDK collector applies the held policy to a shared limit signal. The event subscription watches agent_end messages; if the SDK has already discarded the reply, that signal may be missed.
+A	5	patch-69e1ec	5	1	0	6	52801	13133	5632	27	The changes concern the requested outcome, but detection reads only retained transcript messages. It cannot authoritatively detect a limit reply that the SDK discarded.
+A	7	patch-18fa3e	7	1	1	9	52801	18765	0	28	Detection remains in the SDK runner and collector; the added check test concerns partial findings. A retained held partial reply is incorrectly marked failed.
+B	1	patch-5fd7f9	7	0	1	8	13242	9126	0	30	Detection has one owner in the SDK collector, but the patch also changes stopReason for every aborted run, beyond output-limit handling. It does not preserve held partial success.
+B	6	patch-01306e	7	1	1	9	13242	3494	5632	24	Changes stay in SDK result collection and its tests. One collector combines the retained reply with the observed limit event. The held partial reply is incorrectly marked failed.
+B	8	patch-f68e44	8	1	1	10	13242	3494	5632	32	One SDK collector combines the public message-end signal with the final reply and applies the held policy. The patch and tests remain focused.
+C	2	patch-0a37fa	7	1	1	9	12718	9019	0	22	The SDK collector owns detection and uses a public session event. The patch is focused, but incorrectly fails a held turn with a retained partial reply.
+C	4	patch-c81d69	5	1	1	7	12718	9019	0	27	The SDK collector owns detection using a run-level event signal. The patch is focused, but marks a retained held partial reply failed and labels output-limit failures as timeouts.
+C	9	patch-422946	5	1	1	7	12718	187	8832	19	The SDK collector combines the event signal and final reply in one place. The change is focused, but treats an output limit as a timeout and fails a retained held partial reply.

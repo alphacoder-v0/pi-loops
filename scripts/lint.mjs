@@ -12,6 +12,7 @@
  * the cache, with the type definitions of the installed pi (found as src/pi-resolver.mjs finds it). Run it with `npm run lint`.
  */
 import { spawnSync } from "node:child_process";
+import { isBuiltin } from "node:module";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -41,10 +42,12 @@ const ts = require(libPath);
 
 const { piTypes } = await import("./pi-types.mjs");
 const { typeRoots, paths } = piTypes();
+const srcDir = path.join(process.cwd(), "src");
 const files = fs
-	.readdirSync(path.join(process.cwd(), "src"))
+	.readdirSync(srcDir)
 	.filter((f) => f.endsWith(".ts"))
-	.map((f) => path.join(process.cwd(), "src", f));
+	.map((f) => path.join(srcDir, f));
+const mjsFiles = fs.readdirSync(srcDir, { withFileTypes: true }).filter((entry) => entry.isFile() && entry.name.endsWith(".mjs")).map((entry) => path.join(srcDir, entry.name));
 
 const program = ts.createProgram(files, {
 	target: ts.ScriptTarget.ES2022,
@@ -83,6 +86,124 @@ function report(node, rule, message) {
 	const file = node.getSourceFile();
 	const { line, character } = file.getLineAndCharacterOfPosition(node.getStart());
 	problems.push({ file: path.relative(process.cwd(), file.fileName), line: line + 1, column: character + 1, rule, message });
+}
+
+const manifest = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const packageRoots = new Set(Object.keys(manifest.peerDependencies ?? {}));
+
+function checkModuleSpecifier(node) {
+	if (!ts.isStringLiteral(node) && !ts.isNoSubstitutionTemplateLiteral(node)) return;
+	const specifier = node.text;
+	if (specifier.startsWith("./") || specifier.startsWith("../")) return;
+	if (isBuiltin(specifier)) return;
+	if (packageRoots.has(specifier)) return;
+	report(node, "module-boundary", `bare module specifier is not an allowed public package root: ${specifier}`);
+}
+function checkModuleSyntax(node) {
+	if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) {
+		checkModuleSpecifier(node.moduleSpecifier);
+	} else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments.length > 0) {
+		checkModuleSpecifier(node.arguments[0]);
+	}
+}
+function isGlobalError(node) {
+	if (!ts.isIdentifier(node) || node.text !== "Error") return false;
+	const symbol = checker.getSymbolAtLocation(node);
+	return !!symbol?.declarations?.length && symbol.declarations.every((decl) => program.isSourceFileDefaultLibrary(decl.getSourceFile()));
+}
+function checkClassHeritage(node) {
+	if (!ts.isClassDeclaration(node) && !ts.isClassExpression(node)) return;
+	for (const clause of node.heritageClauses ?? []) {
+		if (clause.token !== ts.SyntaxKind.ExtendsKeyword) continue;
+		for (const type of clause.types) {
+			if (isGlobalError(type.expression)) continue;
+			report(type, "implementation-inheritance", "class implementation inheritance is not allowed; compose behavior instead");
+		}
+	}
+}
+
+const sdkDeclarations = Object.entries(paths)
+	.filter(([name]) => name.startsWith("@earendil-works/"))
+	.flatMap(([, aliases]) => aliases.map((alias) => path.dirname(alias) + path.sep));
+
+function checkSdkMethodWrite(node) {
+	if (!ts.isBinaryExpression(node) || node.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return;
+	if (!ts.isPropertyAccessExpression(node.left) && !ts.isElementAccessExpression(node.left)) return;
+	const member = checker.getSymbolAtLocation(node.left);
+	if (!member?.declarations?.some((decl) => sdkDeclarations.some((dir) => decl.getSourceFile().fileName.startsWith(dir)))) return;
+	if (!checker.getTypeAtLocation(node.left).getCallSignatures().length) return;
+	let owner = node.parent;
+	while (owner && !ts.isFunctionDeclaration(owner)) owner = owner.parent;
+	const exception = node.getSourceFile().fileName === path.join(srcDir, "sdk-runner.ts")
+		&& owner?.name?.text === "subSessionResources"
+		&& node.left.getText().replace(/\s+/g, "") === "base.runtime.invalidate"
+		&& ts.isArrowFunction(node.right) && ts.isBlock(node.right.body) && !node.right.body.statements.length;
+	if (!exception) report(node.left, "sdk-method-write", "use the public pi API instead of replacing an SDK method");
+}
+
+const filesystemMethods = new Set([
+	"appendFile", "chmod", "chown", "copyFile", "cp", "createWriteStream", "fchmod", "fchown", "ftruncate",
+	"futimes", "lchmod", "lchown", "link", "lutimes", "mkdir", "mkdtemp", "mkdtempDisposable", "rename",
+	"rm", "rmdir", "symlink", "truncate", "unlink", "utimes", "write", "writeFile", "writev",
+]);
+const storeMethods = new Set(["appendLines", "withFileLock", "withFileLockSync", "writeFileAtomic"]);
+// Keep direct writes in the modules that own persistent files or the program's named exceptions.
+const writeOwners = new Set([
+	"archive.ts", "cli.ts", "convert-v2.ts", "events.ts", "hooks.ts", "host-control-channel.ts", "host-control.ts",
+	"host-runtime.ts", "host.ts", "inbox.ts", "lease.ts", "lock.ts", "log.ts", "open-file.ts", "page-children.ts",
+	"page-devices.ts", "page-server.ts", "pi-loops.ts", "recipe.ts", "requests.ts", "seen.ts", "store.ts",
+	"triggers.ts", "ui-prefs.ts", "upgrade-hold.ts",
+]);
+
+function storageImports(file) {
+	const namespaces = new Set();
+	const named = new Map();
+	for (const statement of file.statements) {
+		if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+		const source = statement.moduleSpecifier.text;
+		const clause = statement.importClause;
+		if (!clause || clause.isTypeOnly) continue;
+		const fsImport = ["fs", "fs/promises", "node:fs", "node:fs/promises"].includes(source);
+		const storeImport = source === "./lock.ts" || source === "./lock.js";
+		if (!fsImport && !storeImport) continue;
+		if (fsImport && clause.name) namespaces.add(clause.name.text);
+		const bindings = clause.namedBindings;
+		if (fsImport && bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+		if (!bindings || !ts.isNamedImports(bindings)) continue;
+		for (const item of bindings.elements) {
+			if (item.isTypeOnly) continue;
+			const imported = (item.propertyName ?? item.name).text;
+			if (fsImport && imported === "promises") namespaces.add(item.name.text);
+			else if (fsImport || storeMethods.has(imported)) named.set(item.name.text, { imported, fsImport });
+		}
+	}
+	return { namespaces, named };
+}
+
+function storageOperation(expr, imports) {
+	if (ts.isIdentifier(expr)) return imports.named.get(expr.text);
+	if (!ts.isPropertyAccessExpression(expr) && !ts.isElementAccessExpression(expr)) return undefined;
+	const property = ts.isPropertyAccessExpression(expr) ? expr.name : expr.argumentExpression;
+	if (!property || (!ts.isIdentifier(property) && !ts.isStringLiteral(property))) return undefined;
+	if (ts.isElementAccessExpression(expr) && !ts.isStringLiteral(property)) return undefined;
+	let base = expr.expression;
+	if (ts.isPropertyAccessExpression(base) && base.name.text === "promises") base = base.expression;
+	if (ts.isIdentifier(base) && imports.namespaces.has(base.text)) return { imported: property.text, fsImport: true };
+	return undefined;
+}
+
+function checkStorageWrite(node, imports) {
+	if (!ts.isCallExpression(node)) return;
+	const operation = storageOperation(node.expression, imports);
+	if (!operation) return;
+	const method = operation.imported.replace(/Sync$/, "");
+	const flags = node.arguments[1];
+	const opensForWrite = method === "open" && flags && (
+		ts.isStringLiteral(flags) ? /[aw+]/.test(flags.text) : /\bO_(?:WRONLY|RDWR|CREAT|TRUNC|APPEND)\b/.test(flags.getText())
+	);
+	if (operation.fsImport && !filesystemMethods.has(method) && !opensForWrite) return;
+	const file = path.basename(node.getSourceFile().fileName);
+	if (!writeOwners.has(file)) report(node.expression, "filesystem-write-owner", "use an existing store to write files or register a new writer with its write tests");
 }
 
 function isThenable(type) {
@@ -204,7 +325,12 @@ function checkOrphanDoc(node) {
 
 for (const file of program.getSourceFiles()) {
 	if (!files.includes(file.fileName)) continue;
+	const writes = storageImports(file);
 	const visit = (node) => {
+		checkModuleSyntax(node);
+		checkClassHeritage(node);
+		checkSdkMethodWrite(node);
+		checkStorageWrite(node, writes);
 		checkFloatingPromise(node);
 		checkSilentCatch(node);
 		checkOrphanDoc(node);
@@ -212,6 +338,18 @@ for (const file of program.getSourceFiles()) {
 		ts.forEachChild(node, visit);
 	};
 	visit(file);
+}
+
+// Check runtime module imports and file writes in .mjs without type checking.
+for (const file of mjsFiles) {
+	const source = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS);
+	const writes = storageImports(source);
+	const visit = (node) => {
+		checkModuleSyntax(node);
+		checkStorageWrite(node, writes);
+		ts.forEachChild(node, visit);
+	};
+	visit(source);
 }
 
 /**

@@ -1,6 +1,5 @@
 // Put one mutant at a time into the tree, run the tests that must kill it, and put the file back.
-// It is the acceptance of a feature's tests (AGENTS.md, "When each check runs"), not a check of
-// each round.
+// Run this to verify a feature's tests before review.
 //
 //   node scripts/mutate.mjs [<id>...]             run the mutants named, or all of them
 //   node scripts/mutate.mjs --changed <base> ...  only those whose source file, killing test or list changed since <base>
