@@ -306,7 +306,7 @@ export class ConversationIndex {
 		return out;
 	}
 
-	/** The projects to offer, newest first: those with conversations, then those only a lease or a job names. */
+	/** The projects to offer, newest first: those with conversations, then those a lease, a job or a new inbox finding names. */
 	projects(readers: Pick<RowReaders, "projectCwds">, scanned: ProjectScan = this.scan()): ProjectRow[] {
 		const rows: ProjectRow[] = [...scanned].sort((a, b) => b[1].lastMs - a[1].lastMs).map(([cwd, p]) => ({ cwd, label: projectLabel(cwd), lastActivityAt: stamp(p.lastMs), conversations: p.files }));
 		const extra = [...new Set(readers.projectCwds().filter((c) => typeof c === "string" && c !== "" && !scanned.has(c)))].sort();

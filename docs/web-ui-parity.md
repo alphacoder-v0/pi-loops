@@ -312,6 +312,16 @@ weaker, and worth converting whenever one of them breaks.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
       `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*;
       *[other-project attention] a raw outside count needs a selectable foreign finding*.
+- [x] **A project known only by a new Inbox finding is offered, not dropped.** A loop removed or a
+      session file gone leaves the finding's cwd as the project's only trace; the picker then lists
+      it with no conversations, the same `· Open findings` label, and the **New in other projects**
+      note reaches it. Its Inbox, **Mark seen** and **Clear** answer for it, and its conversation
+      list is empty: a finding's cwd is a project, and nothing more is looked up. The whole
+      machine's Inbox (no project resolves) offers no **Clear**: a clear with no project to name is
+      the terminal's `/inbox clear --all`, and a press there failed with a message that named no
+      project. `test/page-server.test.ts`: *GET /conversations identifies projects with open Inbox
+      findings*;
+      `test/web-page.test.ts`: *[clear] the whole machine's inbox offers no Clear*.
 - [x] **When each job runs next, whatever its schedule.** The page used to work this out itself and
       understood only `every <interval>`, so a job on `0 9 * * *` — the first example in the
       README — showed nothing. A second cron parser in a page with no dependencies was the wrong
