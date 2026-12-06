@@ -14,7 +14,7 @@ export default [
 	},
 	{
 		id: "02", title: "a handled item keeps its project marked", file: "src/page-server.ts",
-		find: "signalSources().inbox.filter(isListed).flatMap", replace: "signalSources().inbox.flatMap",
+		find: "return signalSources().inbox.filter(isListed);", replace: "return signalSources().inbox;",
 		commands: [server],
 	},
 	{

@@ -5370,6 +5370,8 @@ test("a select titled as the terminal's watch question is a dialog like any othe
 const minAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 /** Keep this timestamp on today's date so midnight cannot change the count during a test. */
 const todayMinAgo = (min: number) => { const midnight = new Date(); midnight.setHours(0, 0, 0, 0); return new Date(Math.max(Date.now() - min * 60_000, midnight.getTime())).toISOString(); };
+/** `min` minutes after local midnight: always today, and distinct for distinct `min`, whatever the clock. "Ago" clamps to midnight and ties near 00:00. */
+const todayMinAfter = (min: number) => { const midnight = new Date(); midnight.setHours(0, 0, 0, 0); return new Date(midnight.getTime() + min * 60_000).toISOString(); };
 function activityAnswer(): any {
 	const runs = [1, 2, 3, 4, 5].map((n) => ({ id: `run-${n}`, kind: "run", source: { id: "cron-1", name: "issue-triage", gone: false }, finishedAt: todayMinAgo(6 - n), ok: true, stopped: false, findings: n === 2 ? 1 : 0, seconds: 5, carded: n <= 3, inboxIds: [], inChat: n <= 3, fromThisConversation: true }));
 	const rule = { id: "t-1", kind: "rule", source: { id: "dyn-1", name: "~/build.done appears", gone: false }, finishedAt: todayMinAgo(0), ok: true, stopped: false, findings: 1, seconds: 3, text: "hello, world <img src=x>", carded: false, inboxIds: [`inb-${"c".repeat(32)}`], inChat: false, fromThisConversation: true };
@@ -5481,7 +5483,7 @@ test("the Loops pane's today line says what today cost and whether each loop's l
 });
 
 test("the Loops pane's today line names each loop whose latest run failed, newest first, and not one that ran fine since", { timeout: 20_000 }, async () => {
-	const fail = (id: string, name: string, min: number, kind = "run") => ({ id, kind, source: { id: "src-" + name, name, gone: false }, finishedAt: todayMinAgo(min), ok: false, stopped: false, error: "boom", findings: 0, inboxIds: [] });
+	const fail = (id: string, name: string, at: string, kind = "run") => ({ id, kind, source: { id: "src-" + name, name, gone: false }, finishedAt: at, ok: false, stopped: false, error: "boom", findings: 0, inboxIds: [] });
 	const withFailures = (...failures: any[]) => {
 		const answer = activityAnswer();
 		answer.items = [...failures, ...answer.items];
@@ -5489,11 +5491,11 @@ test("the Loops pane's today line names each loop whose latest run failed, newes
 	};
 	for (const [answer, want] of [
 		[activityAnswer(), "Today: $0.00 · all ok"],
-		[withFailures(fail("f1", "dep-watch", 1)), "Today: $0.00 · dep-watch failed"],
-		[withFailures(fail("f1", "b", 3), fail("f2", "a", 2), fail("f3", "b", 1)), "Today: $0.00 · b, a failed"],
-		[withFailures(fail("f1", "~/x appears", 1, "rule")), "Today: $0.00 · rule ~/x appears failed"],
-		[withFailures(fail("f1", "a", 4), fail("f2", "b", 3), fail("f3", "c", 2), fail("f4", "d", 1)), "Today: $0.00 · d, c, b +1 more failed"],
-		[withFailures(fail("f1", "<b>x</b>", 1)), "Today: $0.00 · <b>x</b> failed"],
+		[withFailures(fail("f1", "dep-watch", todayMinAgo(1))), "Today: $0.00 · dep-watch failed"],
+		[withFailures(fail("f1", "b", todayMinAgo(3)), fail("f2", "a", todayMinAgo(2)), fail("f3", "b", todayMinAgo(1))), "Today: $0.00 · b, a failed"],
+		[withFailures(fail("f1", "~/x appears", todayMinAgo(1), "rule")), "Today: $0.00 · rule ~/x appears failed"],
+		[withFailures(fail("f1", "a", todayMinAfter(1)), fail("f2", "b", todayMinAfter(2)), fail("f3", "c", todayMinAfter(3)), fail("f4", "d", todayMinAfter(4))), "Today: $0.00 · d, c, b +1 more failed"],
+		[withFailures(fail("f1", "<b>x</b>", todayMinAgo(1))), "Today: $0.00 · <b>x</b> failed"],
 	] as const) {
 		const { dom, slot, texts, done } = await activityPage(answer);
 		try {
@@ -5506,9 +5508,10 @@ test("the Loops pane's today line names each loop whose latest run failed, newes
 	}
 
 	const answer = activityAnswer();
-	const t0 = Date.now() - 2 * 60_000;
+	const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+	const t0 = midnight.getTime() + 60_000;
 	const recovered = { ...answer.items.find((i: any) => i.kind === "run"), id: "recovered", finishedAt: new Date(t0 + 60_000).toISOString(), ok: true };
-	answer.items = [answer.items[0], { ...fail("f1", "issue-triage", 2), finishedAt: new Date(t0).toISOString() }, recovered];
+	answer.items = [answer.items[0], { ...fail("f1", "issue-triage", todayMinAgo(2)), finishedAt: new Date(t0).toISOString() }, recovered];
 	const { slot, texts, done } = await activityPage(answer);
 	try {
 		const head = slot().children[0];
