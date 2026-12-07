@@ -417,6 +417,31 @@ to restart on the copy in the same way, and ends with the same lines and exit st
 `pi-loops 0.24.6 did not start in the background (<why>); pi-loops 0.24.5 keeps running there. See
 <loops dir>/host.log` (exit 1). `upgrade --check` asks nothing.
 
+### Return to 0.22.8
+
+To go back to 0.22.8, stop pi-loops while this version is still installed, then install 0.22.8:
+
+```bash
+pi-loops stop
+pi install npm:@alphacoder-v0/pi-loops@<version>   # <version> is 0.22.8
+```
+
+This version writes `jobs.json` in a form 0.22.8 does not read: before you start 0.22.8, put back
+the file the upgrade kept (`mv ~/.pi/agent/loops/jobs.json.v2.bak ~/.pi/agent/loops/jobs.json`).
+Loops you made or changed since the upgrade are not in it. With no such file (this version was the
+first you installed), move `jobs.json` away instead: 0.22.8 refuses the version 3 file, and starts with
+no loops only when there is none. Rules are read as they are. 0.22.8 does not run the plain jobs of closed
+conversations, and it ignores the files that only later versions write, so nothing still waiting
+for a conversation is delivered: rule results, plain-job prompts waiting for their conversation, claimed
+findings, `/goal` continuations, recipe hand-offs, `inject_and_run` pushes and messages sent from
+the browser. Let them drain first (`pi-loops status` lists them). It also ignores the built-in
+tools later versions record on a loop, so a loop made in a chat with fewer of them runs with pi's
+default tools; and it has no window guard, so a plain job's prompt in an open window runs as your
+own message would, with no question before a dangerous command.
+
+The stop is remembered in `~/.pi/agent/loops/ui.json`, and 0.22.8 keeps it. After you upgrade again,
+pi-loops stays stopped until `pi-loops start`, or until `pi-loops` opens the browser page, which starts it.
+
 ## The tools
 
 The rest of the command line does not need a pi session and has no build step; it resolves pi's
