@@ -1,0 +1,48 @@
+# Testing pi-loops
+
+Use the [check schedule](../../AGENTS.md#when-each-check-runs) to choose a command. Commands below run from the repository root. CI installs pi globally on Node 24. The tests resolve pi's SDK with `src/register-pi.mjs`.
+
+## Choose a test that observes the change
+
+| Change | How to see the result |
+| --- | --- |
+| Extension command or lifecycle event | Drive the extension through `test/extension-harness.ts`. Fire pi's event or run the command and check what the extension said, appended, or wrote. |
+| Command or JSON another program consumes | Run `npm run check:downstream`. The shell and jq drive the CLI against a loopback model. Run `npm run check:contract` for the refinement checks in [CONTRACT.md](../../CONTRACT.md#5-refinement-checks). These need Python 3.11+ for `tomllib`. |
+| Host startup or hand-over | Start with `test/handover.test.ts` for the decision. Run `npm run test:slow` for real processes and the journey harness. |
+| Browser action | Exercise the handler in `test/web-page.test.ts`, which runs the page script with a DOM stub. In a browser journey, wait for the visible condition and assert what a person can read or do. Record a new action in [the parity list](../web-ui-parity.md). Move a withdrawn one to its held section with the reason. |
+| Time passing or an event that must never fire | Drive time in `test/clock-scenes.test.ts`. A deterministic scene can prove what a browser waiting for a tick cannot. |
+
+Unit and slow tests use stand-ins for the model. Their npm scripts set `PI_LOOPS_HOST=off`. The downstream and contract suites start a host in their sandbox, so leave that variable unset for `npm run ci`.
+
+## Reproduce an interleaving
+
+Use the suite that owns the invariant. The engine, claims, held-turn, clock, and answer suites are `test/sim.test.ts`, `test/sim-claims.test.ts`, `test/sim-held.test.ts`, `test/sim-clock.test.ts`, and `test/sim-asks.test.ts`. The clock suite checks one row per job and slot. The answer suite checks that a granted call runs once in the lane that asked.
+
+A failure prints the seed, step, invariant, and a shorter failing schedule. Replace 42 with the reported seed and use the failing test file. Set `SIM_STEPS` to the original value if the failing run set it.
+
+```sh
+SIM_SEED=42 SIM_SCHEDULES=1 PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/sim.test.ts
+```
+
+Run the engine simulation with its defaults to exercise its pinned seeds and `MUST_REACH` checks. If a schedule change puts a required case beyond seed 400, run with `SIM_SCHEDULES=2700` and pin the first seed that reaches it. Give each pinned regression its reason. A `KNOWN` entry marks an unfixed defect as a test TODO. Remove the entry when the defect is fixed.
+
+Measure real pi behaviour before changing its simulated behaviour in `test/sim/world.ts`. Capture the observation as a scene in `test/sim-model.test.ts`.
+
+## Diagnose a failed check
+
+- **Time budget.** `scripts/test.mjs` applies the test, file, and suite limits in `test/budget.json`, scaled by load per core. Speed up, split, or move a slow file to `test/slow/` before requesting an exception. Each exception names the file, limit, and reason. CI sets `TEST_BUDGET=report` and reports times while still failing a failed test. A failed test's sandbox path is printed for inspection. `PI_LOOPS_KEEP_TMP=1` also keeps passing sandboxes.
+- **Mutation.** `node scripts/mutate.mjs --check` checks that each find string matches once. An INVALID mutant needs a corrected list or a reviewed removal. A feature's mutation pass runs the cheapest killing command first and stops on the first failure. Run a new untracked list by name. After a restore failure (exit 2), inspect the named file before continuing.
+- **Lint.** Await promises or handle their rejections. An unhandled rejection can end the pi process. Explain deliberately ignored exceptions, render local times with `stamp()`, and attach each doc comment to its declaration. The browser script is checked for undefined names and silent catches. Add a correctness rule when the same class of mistake has cost the project twice.
+- **Docs.** `npm run check:docs` checks fenced install commands against `package.json`, agent links against tracked paths, and the [source map](source-map.md) against tracked source files. Add a new source path to the map in the change that adds the file.
+
+## Exercise the browser or terminal
+
+The journey runner uses a sandbox and a stand-in model. Run one journey with `npm run journey -- J1`. The full run uses four lanes by default. Use `--lanes <n>` to change the count or `--receipt <file> --criterion journeys --produced-by <name>` to write a receipt from one process. Some existing journeys also inspect private files as evidence of progress. For a new journey, check the result through the page, terminal, or CLI. For local page development, start the host with `PI_LOOPS_PAGE_DEV=1` to reload `src/web/` on each page load.
+
+For an explicitly live terminal check, use a scratch loops directory. A live model run can incur charges.
+
+```sh
+PI_LOOPS_DIR="$(mktemp -d)" pi --no-session -e "$PWD"
+```
+
+Type `/cron add --stateful every 1m List src/*.ts; report each file as a finding`. After the first run, type `/inbox` and inspect the finding. For scripted terminal input, use `openTerminal` in `test/journey/terminal.mjs`. Redirect stdin from `/dev/null` when scripting `pi -p` in text mode.
