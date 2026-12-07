@@ -76,11 +76,10 @@ export async function run(ctx) {
 	}, 120000);
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
-	// The page marks new cards in each group, the newest first (b1 and b2 were filed at the same time: the later
-	// in the file first); only its first line carries Mark seen, and Clear beside it.
+	// The page marks new cards in each group, newest first; only its first line carries Mark project seen.
 	const shown = await ctx.waitFor("the new lines", () => {
 		const now = lines();
-		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen|Clear") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
+		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark project seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
 	}, 45000);
 	if (shown.some((l) => /\d/.test(l.text))) throw new Error(`a line shows a count: ${JSON.stringify(shown)}`);
 	if (page(`document.getElementById("needsSlot").textContent.includes("stalled-watch")`)) throw new Error("A failure appeared among pending decisions.");
@@ -98,7 +97,7 @@ export async function run(ctx) {
 	fs.writeFileSync(path.join(ctx.dir, "terminal-line.txt"), `${line}\n`);
 	ctx.addEvidence(path.join(ctx.dir, "terminal-line.txt"));
 
-	// Mark seen uses the latest answer, so wait until the page asked after the real run ended.
+	// Mark project seen uses the latest answer, so wait until the page asked after the real run ended.
 	await ctx.waitFor("the page's answer newer than the real run", () => {
 		const asOf = page(`typeof inboxAnswer === "object" && inboxAnswer && inboxAnswer.away ? inboxAnswer.away.asOf : null`);
 		return { ok: !!asOf && Date.parse(asOf) > Date.parse(real.finishedAt), last: asOf };
@@ -126,7 +125,7 @@ export async function run(ctx) {
 		const now = lines();
 		return { ok: now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
 	}, 45000);
-	if (fresh[0].buttons.join("|") !== "Mark seen|Clear") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
+	if (fresh[0].buttons.join("|") !== "Mark project seen") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
 	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
 	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
@@ -186,5 +185,15 @@ export async function run(ctx) {
 	if (arrived.offset === null || Math.abs(arrived.offset - before.offset) > 2) {
 		throw new Error(`automatic Inbox refresh moved the visible card from ${before.offset} px to ${arrived.offset} px relative to the list`);
 	}
+	ctx.browser("click", "#projectActions > summary");
+	await ctx.waitFor("Project actions opens", () => page(`document.getElementById("projectActions")?.open`), 15000);
+	const menuText = page(`document.getElementById("projectActionsBody")?.textContent`);
+	if (!menuText.includes("Tool approvals stay open.") || !menuText.includes("Dismiss open findings in this project")) throw new Error(`project action scope is unclear: ${menuText}`);
+	ctx.browser("click", '#projectActionsBody [data-act="clear"]');
+	const cleared = await ctx.waitFor("the selected project's bulk dismissal receipt", () => {
+		const line = page(`document.querySelector('#projectActionsBody [role="status"]')?.textContent`);
+		return { ok: line?.startsWith("Cleared "), last: line, value: line };
+	}, 30000);
+	if (!cleared) throw new Error("the project action did not report its receipt");
 	ctx.term.stop();
 }

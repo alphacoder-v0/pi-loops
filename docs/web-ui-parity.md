@@ -309,13 +309,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] **A project known only by a new Inbox finding is offered, not dropped.** A loop removed or a
       session file gone leaves the finding's cwd as the project's only trace; the picker then lists
       it with no conversations, the same `· Open findings` label, and the **New in other projects**
-      note reaches it. Its Inbox, **Mark seen** and **Clear** answer for it, and its conversation
+      note reaches it. Its Inbox, **Mark project seen** and **Project actions** apply to it, and its conversation
       list is empty: a finding's cwd is a project, and nothing more is looked up. The whole
-      machine's Inbox (no project resolves) offers no **Clear**: a clear with no project to name is
+      machine's Inbox (no project resolves) offers no bulk dismissal: a clear with no project to name is
       the terminal's `/inbox clear --all`, and a press there failed with a message that named no
       project. `test/page-server.test.ts`: *GET /conversations identifies projects with open Inbox
       findings*;
-      `test/web-page.test.ts`: *[clear] the whole machine's inbox offers no Clear*.
+      `test/web-page.test.ts`: *[clear] bulk dismissal lives in Project actions*.
 - [x] **When each job runs next, whatever its schedule.** The page used to work this out itself and
       understood only `every <interval>`, so a job on `0 9 * * *` — the first example in the
       README — showed nothing. A second cron parser in a page with no dependencies was the wrong
@@ -432,7 +432,7 @@ weaker, and worth converting whenever one of them breaks.
       question's command are never cut.
       `test/web-page.test.ts`: *a clipped news preview has a measured reading disclosure that keeps
       its state and focus*.
-- [x] **Yes, do it** on a decision and **Look into it** on news are a person's yes (design 6.2),
+- [x] **Yes, do it** on a decision and **More actions** → **Ask pi to investigate** on news are a person's yes (design 6.2),
       sent at the press (see Confirmations):
       the run that reported the finding picks it up in the background, and the card says "Running in
       the background, in the run that reported it." (or that the run's transcript is gone, so the
@@ -456,7 +456,7 @@ weaker, and worth converting whenever one of them breaks.
       A local decision or failing loop says "Inbox, needs attention". A local **New since you last
       looked** line says "Inbox, something new". An open finding in another project that the project picker
       offers says "Inbox, new in other projects". With all three quiet, it says "Inbox" and hides the dot.
-      **Mark seen** removes the local new line. The rail's **Inbox** starts at the top. If there is
+      **Mark project seen** removes the local new line. The rail's **Inbox** starts at the top. If there is
       inbox content, the next Tab
       reaches the first available action in the list. With an empty inbox, the control focuses the
       open conversation row without scrolling to it. `test/web-page.test.ts`: *the rail's and the tab bar's Inbox
@@ -473,7 +473,7 @@ weaker, and worth converting whenever one of them breaks.
       job is the one marked: its schedule ends `· in its conversation`.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.
-- [x] **No…** and **Dismiss…** open a form on the card: the reasons as buttons, of which one or
+- [x] **No…** and **More actions** → **Dismiss…** on news open a form on the card: the reasons as buttons, of which one or
        none is pressed (a decision's **No…** offers `Wrong call`, `Not now`, `I'll do it myself`,
        `Not needed`; a finding's **Dismiss…** and a question's **No…** offer `Not a bug`,
        `Already fixed`, `Duplicate`, `Too noisy`, `Not now`), a **Comment** box shown from the start,
@@ -503,7 +503,7 @@ weaker, and worth converting whenever one of them breaks.
       terminal's session-start line: filed after the project's cursor and not after the answer's
       time, or in the last day with no cursor. A thread is new when its root or a listed reply is.
       Failing loops follow the decisions and remain outside the line. Only the first line carries
-      **Mark seen**. A closed News folds only cards seen before, the oldest, under **Show N
+      **Mark project seen**. A closed News folds only cards seen before, the oldest, under **Show N
       older** at its end. The new cards always show. **Show N older** moves focus to the first
       card it reveals and keeps focus there across redraws. An automatic refresh restores focus
       on the same control without scrolling, including on **Show N older** and a news card's
@@ -521,31 +521,21 @@ weaker, and worth converting whenever one of them breaks.
       `test/away-agree.test.ts`: *the terminal's helper and the page's GET /inbox give the same away
       summary from the same files*. `test/page-server.test.ts`: *GET /inbox carries the project's
       away summary, counted as the terminal counts it*.
-- [x] **Mark seen** at the first line's end moves that project's cursor to the answer's time and
+- [x] **Mark project seen** at the first line's end moves that project's cursor to the answer's time and
       clears the terminal's next session-start line too. Each project tracks its own request and
       any refusal. After switching projects, a late reply updates the project that sent it.
       The findings stay open (not handled) and the cards stay. It says Marking… while it is out, and
       a refused mark keeps the line and says why under it. On this page, visible News stays expanded
-      and News already under Show older stays folded. The focus stays on Mark seen while it is out,
-      and stays in the list after. `test/web-page.test.ts`: *[new line] Mark seen posts*; *[new
-      line] a refused Mark seen*; *[new line] Mark seen belongs to its project*.
+      and News already under Show older stays folded. The focus stays on Mark project seen while it is out,
+      and stays in the list after. `test/web-page.test.ts`: *[new line] Mark project seen posts*; *[new
+      line] a refused Mark project seen*; *[new line] Mark project seen belongs to its project*.
       `test/page-server.test.ts`: *POST /inbox/seen takes the checks every POST takes, a 512-byte
       body, a known project and a time not in the future, and writes only seen.json*.
-- [x] **Clear** dismisses every new finding of the shown project except a question, as the
-      terminal's `/inbox clear` does: a question is not answered and keeps waiting for its own
-      yes or no, a claimed finding and another project's finding are not touched, and the list
-      re-reads after. While a new card shows the line, Clear sits beside Mark seen on it; while
-      the project lists a card and none is new, a bare line with Clear stands at the top of the
-      list. It is the page's one inbox-level action beside Mark seen: the terminal's `/inbox
-      clear` has no command-line twin, and the page is where the inbox lives. It says Clearing…
-      while it is out; a refused clear keeps the line and says why under it. Its receipt says how
-      many were dismissed and how many questions still wait, and it is the press, since a
-      dismissal is final. Stale cards alone make no rail dot. `test/web-page.test.ts`: *[clear]
-      while the project lists a card and none is new, a bare line offers Clear*; *[clear] a Clear
-      posts the shown project's cwd*; *[clear] a refused Clear keeps the line*. `test/page-server.test.ts`:
-      *POST /inbox/clear dismisses the shown project's new findings, leaves a question and another
-      project's finding, and says what it left*; `test/inbox-card.test.ts`: *[clear] the page's Clear says what it dismissed
-      and what still waits, in its own words*.
+- [x] **Project actions** beside the project picker offers **Dismiss open findings in this project**.
+      It dismisses the selected project's new findings, including folded cards. Tool approvals stay
+      open. The action shows the result or the reason for a refusal. The reading list has no bulk
+      dismissal button. See the project dismissal checks in `test/web-page.test.ts` and
+      *POST /inbox/clear dismisses the shown project's new findings* in `test/page-server.test.ts`.
 - [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
       changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its recipe's `line`
       (one sentence of at most twelve words; its summary when it has none), whole, and **Add**, a
@@ -649,7 +639,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A question's card is drawn from the question's own fields, never cut from its text: the
       headline names who asks ("nightly asks to run a command"), the command is under it, whole and
       as written in the page's monospace face, in a field of its own with no label, then **Why it
-      asks**, **Waiting on** and **If you don't**, and the buttons **Yes, run it once**, **No…** and
+      asks** and “The run continued without this action.” The card offers **Yes, run it once**, **No…** and
       **Open the run** (design 6.1). A command that holds `· waits:` cannot make the headline another
       command. `test/web-page.test.ts`: *a question's card shows its command whole, as written, in a
       field of its own, and its headline names who asks*; *[6.1] a question's card reads as design
@@ -963,7 +953,7 @@ weaker, and worth converting whenever one of them breaks.
        out, the card's controls are off, across the list's redraw. Once the server answers, the card
        says so and the focus is on that line. A yes that waits to run is taken back with **Cancel**; a dismissal is final. A post that fails says "Not sent: … Try again." on the card for
        a minute, with its buttons and its form as they were, and the focus goes back to what was
-       pressed. `test/web-page.test.ts`: *[no countdown] Yes, do it, Look into it and Yes, run it once
+       pressed. `test/web-page.test.ts`: *[no countdown] Yes, do it, Ask pi to investigate and Yes, run it once
        post at the press, stay off while the post is out, and no card counts down or offers Undo*;
        *[form] a Submit that fails keeps the form as it was, says Not sent on the card across a redraw,
        and gives the focus back to Submit*; *a finding another page already handled says so; a failed
@@ -1288,7 +1278,7 @@ weaker, and worth converting whenever one of them breaks.
 - **The away card ("Since yesterday 23:10 · 3 findings, 1 from this conversation"), its run count,
   its Show what needs me button and its Mark all seen.** A count is not how the page marks what is
   new (PRODUCT.md principle 6). The New since you last looked line marks the new cards themselves,
-  and its Mark seen moves the same cursor. The Loops pane's today line names the loops that failed,
+  and its Mark project seen moves the same cursor. The Loops pane's today line names the loops that failed,
   and the **Needs you** heading leads to the decisions.
 - **The Loops pane's This conversation section (its name, message count and model), and Goal's
   `none`.** The conversation is on screen; the model is in the header. Goal shows only while a goal

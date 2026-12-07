@@ -60,7 +60,9 @@ ${css}</style>
 </nav>
 <nav id="list" aria-label="Inbox">
   <div class="lhead">
-    <div class="lrow"><select id="project" title="Project" aria-label="Project"></select><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
+    <div class="lrow"><select id="project" title="Project" aria-label="Project"></select>
+      <details id="projectActions" class="project-actions" hidden><summary>Project actions</summary><div id="projectActionsBody"></div></details></div>
+    <div class="lrow"><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
   </div>
   <div class="lscroll" id="lscroll">
     <div id="needsSlot"></div>

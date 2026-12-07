@@ -3843,6 +3843,7 @@ async function inboxPage(answers: Record<string, unknown> = {}) {
 	const click = async (card: any, label: string) => {
 		const b = button(card, label);
 		assert.ok(b, `a "${label}" button on the card`);
+		if (b._parent?.tag === "details" && !b._parent.open) { b._parent.open = true; b._parent._on?.toggle?.(); }
 		b.focus();
 		card._on.click({ target: b });
 		await settled();
@@ -3862,7 +3863,10 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	assert.ok(!texts(decision).join("|").includes("in the background"), "no line says who acts on a yes");
 	assert.equal(news.children.find((k: any) => k.className === "im")?._text, "ci-watch", "news with no loop keeps its origin line");
 	for (const label of ["Yes, do it", "No\u2026", "Open the run"]) assert.ok(button(decision, label), label);
-	for (const label of ["Look into it", "Dismiss\u2026"]) assert.ok(button(news, label), label);
+	const actions = allOf(news).find((e: any) => e.tag === "details");
+	assert.ok(actions && !actions.open, "actionable news has a collapsed More actions disclosure");
+	assert.equal(allOf(actions).find((e: any) => e._text === "Ask pi to investigate")?._parent, actions, "the claim is inside More actions");
+	assert.equal(allOf(actions).find((e: any) => e._text === "Dismiss…")?._parent, actions, "dismissal is inside More actions");
 	assert.equal(button(news, "Open the run"), undefined, "no transcript, no Open the run");
 	assert.ok(dom.calls.some((c) => c.url.startsWith("/inbox?session=")), "asked of the global route, not this conversation's");
 	dom.dispose();
@@ -3872,6 +3876,27 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	assert.deepEqual(origins, [], `one loop: no card names where it came from: ${said.join(" / ")}`);
 	assert.ok(said[1].includes("If you don't") && said[1].includes("it stays open"), said[1]);
 	one.dom.dispose();
+});
+
+test("[news actions] reading and opening More actions sends no claim; its open state and focus survive a poll", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const { dom, cards, answers } = await inboxPage();
+	const card = cards().find((c: any) => c.dataset.inb === NEWS_CARD.id);
+	const details = allOf(card).find((e: any) => e.tag === "details");
+	const summary = allOf(details).find((e: any) => e.tag === "summary");
+	assert.equal(details.open, false);
+	assert.ok(allOf(card).some((e: any) => e.tag === "p" && e._text === NEWS_CARD.body), "the body is readable before claiming");
+	summary.focus(); details.open = true;
+	assert.equal(details.open, true);
+	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "reading and opening actions post nothing");
+	answers["/inbox?"] = { ...INBOX, cards: [DECISION_CARD, NEWS_CARD] };
+	await g.document.getElementById("project").onchange(); await settled();
+	const redrawn = latest(cards(), NEWS_CARD.id);
+	const nextDetails = allOf(redrawn).find((e: any) => e.tag === "details");
+	assert.equal(nextDetails.open, true, "More actions stays open after poll redraw");
+	assert.ok(g.document.activeElement === allOf(nextDetails).find((e: any) => e.tag === "summary"), "focus returns to the replacement summary");
+	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "polling the open disclosure posts nothing");
+	dom.dispose();
 });
 
 test("past the news shown, the newest first and one Show N older below the cards; what the server did not send is said once the list is open", { timeout: 20_000 }, async () => {
@@ -3901,7 +3926,8 @@ test("a question's card shows its command whole, as written, in a field of its o
 	assert.deepEqual([code.className, code._text], ["icmd", command], "whole, as written");
 	assert.equal(find(card, (e) => e.tag === "b")._text, "nightly asks to run a command", "the headline is who asks, not a command");
 	const shown = texts(card);
-	for (const label of ["Why it asks", "git push --force on main/master", "Waiting on", "nightly went on without it", "If you don't", "it stays undone"]) assert.ok(shown.includes(label), `${label} in ${shown.join("|")}`);
+	for (const label of ["Why it asks", "git push --force on main/master", "The run continued without this action."]) assert.ok(shown.includes(label), `${label} in ${shown.join("|")}`);
+	for (const label of ["Waiting on", "nightly went on without it", "If you don't", "it stays undone"]) assert.ok(!shown.includes(label), `tool approval omits ${label}: ${shown.join("|")}`);
 	assert.ok(!shown.includes("your review"), "no clause cut from the command");
 	assert.match(PAGE, /\.icard \.icmd\{[^}]*font-family:var\(--font-mono\)/, "drawn in the page's monospace face");
 	dom.dispose();
@@ -3961,7 +3987,7 @@ test("Yes posts the finding's id and this conversation, nothing else, and says i
 const fieldOf = (why: any): any => why.children.flatMap((c: any) => (c && typeof c === "object" ? [c, ...c.children] : [])).find((c: any) => c && c.tag === "input");
 const walk = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? walk(c) : []))];
 const actsOf = (card: any): string[][] => walk(card).filter((e: any) => e.tag === "button").map((b: any) => [b._text, b.dataset.act]);
-const whyOf = (card: any): any => card.children.find((c: any) => c && c.className === "why");
+const whyOf = (card: any): any => allOf(card).find((c: any) => c.className === "why");
 const latest = (cards: any[], id: string) => cards.filter((c: any) => c.dataset.inb === id).at(-1);
 const lastPost = (dom: any, route: string) => dom.calls.filter((c: any) => c.url === route).map((c: any) => c.body);
 
@@ -4104,11 +4130,11 @@ test("[form] a Submit that fails keeps the form as it was, says Not sent on the 
 	dom.dispose();
 });
 
-test("[no countdown] Yes, do it, Look into it and Yes, run it once post at the press, stay off while the post is out, and no card counts down or offers Undo", { timeout: 20_000 }, async () => {
+test("[no countdown] Yes, do it, Ask pi to investigate and Yes, run it once post at the press, stay off while the post is out, and no card counts down or offers Undo", { timeout: 20_000 }, async () => {
 	const question = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), question: { command: "true" } };
 	const { dom, cards, button, texts } = await inboxPage({ "/inbox?": { ...INBOX, cards: [DECISION_CARD, NEWS_CARD, question] }, "/inbox/claim": { ok: true, line: "Running in the background, in the run that reported it." } });
 	const g = globalThis as any;
-	const cases = [[DECISION_CARD.id, "Yes, do it"], [NEWS_CARD.id, "Look into it"], [question.id, "Yes, run it once"]] as const;
+	const cases = [[DECISION_CARD.id, "Yes, do it"], [NEWS_CARD.id, "Ask pi to investigate"], [question.id, "Yes, run it once"]] as const;
 	for (const [index, [id, label]] of cases.entries()) {
 		let c = latest(cards(), id);
 		const yes = button(c, label); yes.focus(); c._on.click({ target: yes });
@@ -4339,7 +4365,7 @@ test("an open form keeps its reason, comment and selection across redraws; focus
 	button(decision(), "Submit").focus();
 	await g.document.getElementById("project").onchange(); await settled(); kept("Submit", "Submit");
 	answers["/inbox?"] = { ...INBOX, cards: [DECISION_CARD], handled: [] };
-	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Ask pi to investigate");
 	kept("a button", "Submit", false);
 	assert.equal(g.document.activeElement.className, "cstat", "the answer's line takes the focus");
 	await click(decision(), "Cancel");
@@ -4371,10 +4397,10 @@ test("[new line] a card filed after the cursor and not after the answer's asOf i
 	const needs = (globalThis as any).document.getElementById("needsSlot").children;
 	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "seenline", "icard decision", "icard decision"]);
 	assert.deepEqual([needs[2].dataset.inb, needs[3].dataset.inb], [newDecision.id, oldDecision.id], "the newest first");
-	assert.deepEqual(needs[1].children.map((e: any) => e.tag), ["h4", "span", "button", "button", "div", "div"]);
+	assert.deepEqual(needs[1].children.map((e: any) => e.tag), ["h4", "span", "button", "div"]);
 	assert.equal(needs[1].children[0]._text, "New since you last looked");
 	assert.equal(needs[1].children[1]._attrs["aria-hidden"], "true");
-	assert.deepEqual(needs[1].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark seen", "Clear"]);
+	assert.deepEqual(needs[1].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark project seen"]);
 	const cardsSlot = (globalThis as any).document.getElementById("cardsSlot").children;
 	const newsLine = cardsSlot.find((e: any) => e.className === "seenline");
 	assert.equal(cardsSlot[cardsSlot.indexOf(newsLine) + 1].dataset.inb, newNews.id);
@@ -4447,7 +4473,7 @@ test("[new line] a listed reply filed since the cursor makes its thread new, and
 	assert.equal(children[children.findIndex((e: any) => e.className === "seenline") + 1].dataset.inb, root.id);
 	page.dom.dispose();
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [root], handled: [{ ...reply, status: "claimed", line: "Done" }], away: AWAY } });
-	assert.equal(slotLines("needsSlot").filter((e: any) => e.children.some((c: any) => c.tag === "h4")).length, 0, "handled reply does not count: no New-since line, only the bare Clear line"); page.dom.dispose();
+	assert.equal(slotLines("needsSlot").filter((e: any) => e.children.some((c: any) => c.tag === "h4")).length, 0, "handled reply does not count: no New-since line"); page.dom.dispose();
 });
 
 test("[new line] under a closed News only cards seen before fold away, the oldest, under Show N older at the end, and the line stands above the new cards at the top", { timeout: 20_000 }, async () => {
@@ -4510,7 +4536,7 @@ test("[new line] Show older keeps focus across an Inbox refresh", { timeout: 20_
 	dom.dispose();
 });
 
-test("[new line] Mark seen keeps visible News", { timeout: 20_000 }, async () => {
+test("[new line] Mark project seen keeps visible News", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const oldRoots = Array.from({ length: 3 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + String(i + 1).repeat(32), createdAt: lineAt(-10 * 3600 - i) }));
 	const recentRoots = Array.from({ length: 7 }, (_, i) => ({ ...NEWS_CARD, id: "inb-" + "56789ab"[i].repeat(32), createdAt: lineAt(-8 + i) }));
@@ -4558,7 +4584,7 @@ test("[new line] Mark seen keeps visible News", { timeout: 20_000 }, async () =>
 	dom.dispose();
 });
 
-test("[new line] Mark seen posts the latest answer's asOf, says Marking… across a poll, and on success the lines go, the dot with them, and the focus stays in the list", { timeout: 20_000 }, async () => {
+test("[new line] Mark project seen posts the latest answer's asOf, says Marking… across a poll, and on success the lines go, the dot with them, and the focus stays in the list", { timeout: 20_000 }, async () => {
 	let release: (value: unknown) => void = () => {};
 	const pending = new Promise((resolve) => { release = resolve; });
 	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: AWAY }, "/inbox/seen": pending });
@@ -4587,7 +4613,7 @@ test("[new line] Mark seen posts the latest answer's asOf, says Marking… acros
 	assert.equal(slotLines("cardsSlot")[0]._scrolledTo, undefined, "default line is in view"); fresh.dom.dispose();
 });
 
-test("[new line] a refused Mark seen keeps the line and says why under it, once", { timeout: 20_000 }, async () => {
+test("[new line] a refused Mark project seen keeps the line and says why under it, once", { timeout: 20_000 }, async () => {
 	const decision = { ...DECISION_CARD, createdAt: lineAt(-1) }, news = { ...NEWS_CARD, createdAt: lineAt(-2) };
 	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [decision, news], away: AWAY }, "/inbox/seen": { __status: 404, __body: { error: "no such project" } } });
 	const g = globalThis as any, mark = allOf(g.document.getElementById("needsSlot")).find((e: any) => e.dataset?.act === "seen");
@@ -4599,72 +4625,80 @@ test("[new line] a refused Mark seen keeps the line and says why under it, once"
 	const action = allOf(lines[0]).find((e: any) => e.tag === "button"); assert.ok(action); assert.equal(action._attrs?.["aria-disabled"], undefined); dom.dispose();
 });
 
-test("[clear] while the project lists a card and none is new, a bare line offers Clear; with a new card it sits beside Mark seen, and the rail says nothing for the stale ones", { timeout: 20_000 }, async () => {
+test("[clear] bulk dismissal lives in Project actions, not the new-since line, and is hidden without a matching finding", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const stale = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
-	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [stale], away: AWAY } });
-	const needs = g.document.getElementById("needsSlot").children;
-	assert.deepEqual([...needs].map((e: any) => e.className), ["seenline"], "the bare line stands alone, above the list");
-	assert.equal(allOf(needs[0]).filter((e: any) => e.tag === "button").length, 1, "no Mark seen: nothing is new");
-	const bare = allOf(needs[0]).find((e: any) => e.dataset?.act === "clear");
-	assert.ok(bare, "the Clear button");
-	assert.equal(bare.title, "Dismiss every new finding of this project; a question still waits for its answer");
+	const page = await inboxPage({ "/inbox?": { ...INBOX, cards: [stale], away: AWAY } });
+	const menu = g.document.getElementById("projectActions");
+	assert.equal(menu.hidden, false, "a dismissible finding makes the project action available");
+	assert.match(PAGE, /<details id="projectActions"[^>]* hidden><summary>Project actions<\/summary>/);
+	const body = g.document.getElementById("projectActionsBody");
+	assert.ok(allText(body).includes("Tool approvals stay open."), "the scope explanation is visible");
+	assert.ok(allOf(body).some((e: any) => e.tag === "button" && e._text === "Dismiss open findings in this project"));
+	assert.equal(slotLines("needsSlot").length, 0, "no clear-only line when no card is new");
 	assert.equal(g.document.getElementById("railDot").hidden, true, "stale cards are not needs-attention");
-	dom.dispose();
-	const { dom: withNew } = await inboxPage({ "/inbox?": { ...INBOX, cards: [stale, { ...NEWS_CARD, id: "inb-" + "n".repeat(32), createdAt: lineAt(-1) }], away: AWAY } });
-	const g2 = globalThis as any;
-	assert.equal(g2.document.getElementById("needsSlot").children.length, 0, "no bare line while a new card shows its own");
-	const line = slotLines("cardsSlot")[0];
-	const buttons = allOf(line).filter((e: any) => e.tag === "button");
-	assert.deepEqual(buttons.map((b: any) => b._text), ["Mark seen", "Clear"], "beside Mark seen, in that order");
-	assert.equal(g2.document.getElementById("railDot").hidden, false, "a new card still says something new");
-	withNew.dispose();
+	page.dom.dispose();
+
+	const question = { ...DECISION_CARD, question: { tool: "bash", command: "true", reason: "approval" } };
+	const approvalsOnly = await inboxPage({ "/inbox?": { ...INBOX, cards: [question], away: AWAY } });
+	assert.equal(g.document.getElementById("projectActions").hidden, true, "tool approvals alone have no bulk-dismiss action");
+	approvalsOnly.answers["/inbox?"] = { ...INBOX, cards: [question], more: 1, away: AWAY };
+	await g.document.getElementById("project").onchange(); await settled();
+	assert.equal(g.document.getElementById("projectActions").hidden, false, "unlisted findings are in scope");
+	approvalsOnly.dom.dispose();
+
+	const machine = await inboxPage({ "/inbox?": { ...INBOX, cwd: null, cards: [stale], away: undefined } });
+	assert.equal(g.document.getElementById("projectActions").hidden, true, "no project means no project action");
+	assert.ok(machine.dom.made.some((e: any) => e.dataset?.inb === stale.id), "the cards are still listed");
+	machine.dom.dispose();
 });
 
-test("[clear] a Clear posts the shown project's cwd, says Clearing… while it waits, and on success the receipt stands under it and the list re-reads", { timeout: 20_000 }, async () => {
+test("[clear] Project actions posts the selected project, keeps pending state and receipt through redraw", { timeout: 20_000 }, async () => {
 	let release: (value: unknown) => void = () => {};
 	const pending = new Promise((resolve) => { release = resolve; });
 	const stale = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
 	const { dom, answers } = await inboxPage({ "/inbox?": { ...INBOX, cards: [stale], away: AWAY }, "/inbox/clear": pending });
 	const g = globalThis as any;
-	const clear = () => allOf(g.document.getElementById("needsSlot")).find((e: any) => e.dataset?.act === "clear") ?? allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "clear");
+	const menu = () => g.document.getElementById("projectActions");
+	const body = () => g.document.getElementById("projectActionsBody");
+	menu().open = true;
+	const clear = () => allOf(body()).find((e: any) => e.dataset?.act === "clear");
 	clear().focus(); clear().onclick();
 	assert.deepEqual(dom.calls.find((c: any) => c.url === "/inbox/clear")?.body, { cwd: AWAY.cwd });
 	assert.equal(clear()._text, "Clearing…"); assert.equal(clear()._attrs["aria-disabled"], "true");
+	assert.equal(menu().open, true, "the disclosure stays open while the request is pending");
 	clear().onclick();
 	assert.equal(dom.calls.filter((c: any) => c.url === "/inbox/clear").length, 1);
 	answers["/inbox?"] = { ...INBOX, cards: [], handled: [{ ...stale, status: "dismissed", line: "Dismissed" }], away: AWAY };
 	release({ ok: true, dismissed: 1, left: 1, line: "Cleared 1; 1 question still waits for its answer." });
 	await settled();
-	const receipt = allOf(g.document.getElementById("needsSlot")).filter((e: any) => e.className === "seenstat" && e._text);
-	assert.equal(receipt.length, 1); assert.equal(receipt[0]._text, "Cleared 1; 1 question still waits for its answer."); assert.equal(receipt[0]._attrs.role, "status");
+	const receipt = allOf(body()).filter((e: any) => e._attrs?.role === "status" && e._text);
+	assert.equal(receipt.length, 1); assert.equal(receipt[0]._text, "Cleared 1; 1 question still waits for its answer.");
+	assert.equal(menu().open, true, "the disclosure stays open after a poll redraw");
 	assert.ok(dom.calls.filter((c: any) => c.url.startsWith("/inbox?")).length >= 2, "the list re-reads after a clear");
 	dom.dispose();
 });
 
-test("[clear] a refused Clear keeps the line and says why under it, once", { timeout: 20_000 }, async () => {
-	const stale = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
-	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [stale], away: AWAY }, "/inbox/clear": { __status: 404, __body: { error: "no such project" } } });
+test("[clear] refusal stays readable and separate for each project across switching", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	const clear = allOf(g.document.getElementById("needsSlot")).find((e: any) => e.dataset?.act === "clear");
-	clear.onclick(); await settled();
-	const stats = allOf(g.document.getElementById("needsSlot")).filter((e: any) => e.className === "seenstat" && e._text);
-	assert.equal(stats.length, 1); assert.equal(stats[0]._text, "Not cleared: no such project. Try again.");
-	assert.equal(clear._attrs?.["aria-disabled"], undefined, "the button is usable again");
+	const staleA = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
+	const staleB = { ...NEWS_CARD, id: "inb-" + "c".repeat(32), cwd: "/work/web", createdAt: "2020-01-01T00:00:00Z" };
+	const a = { ...INBOX, cards: [staleA], away: AWAY };
+	const b = { ...INBOX, cwd: "/work/web", cards: [staleB], away: { ...AWAY, cwd: "/work/web" } };
+	const { dom, answers } = await inboxPage({ "/inbox?": a, "/inbox/clear": { __status: 404, __body: { error: "no such project" } } });
+	const body = () => g.document.getElementById("projectActionsBody");
+	const clear = () => allOf(body()).find((e: any) => e.dataset?.act === "clear");
+	clear().onclick(); await settled();
+	assert.ok(allOf(body()).some((e: any) => e._attrs?.role === "status" && e._text === "Not cleared: no such project. Try again."));
+	answers["/inbox?"] = b;
+	const picker = g.document.getElementById("project"); picker.value = "/work/web"; await picker.onchange(); await settled();
+	assert.equal(allOf(body()).some((e: any) => e._text === "Not cleared: no such project. Try again."), false, "A's refusal is not shown in B");
+	answers["/inbox?"] = a; picker.value = "/work/api"; await picker.onchange(); await settled();
+	assert.ok(allOf(body()).some((e: any) => e._attrs?.role === "status" && e._text === "Not cleared: no such project. Try again."), "A's refusal returns with A");
 	dom.dispose();
 });
 
-test("[clear] the whole machine's inbox offers no Clear: its scope is a project the page names, and the terminal's --all is the machine-wide act", { timeout: 20_000 }, async () => {
-	const stale = { ...NEWS_CARD, createdAt: "2020-01-01T00:00:00Z" };
-	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cwd: null, cards: [stale], away: undefined } });
-	const g = globalThis as any;
-	assert.equal(allOf(g.document.getElementById("needsSlot")).filter((e: any) => e.dataset?.act === "clear").length, 0, "no bare line");
-	assert.equal(allOf(g.document.getElementById("cardsSlot")).filter((e: any) => e.dataset?.act === "clear").length, 0);
-	assert.ok(dom.made.some((e: any) => e.dataset?.inb === stale.id), "the cards are still listed");
-	dom.dispose();
-});
-
-test("[new line] Mark seen belongs to its project across held posts", { timeout: 20_000 }, async () => {
+test("[new line] Mark project seen belongs to its project across held posts", { timeout: 20_000 }, async () => {
 	let releaseA: (value: unknown) => void = () => {}, releaseB: (value: unknown) => void = () => {};
 	const postA = new Promise((resolve) => { releaseA = resolve; });
 	const postB = new Promise((resolve) => { releaseB = resolve; });
@@ -4680,7 +4714,7 @@ test("[new line] Mark seen belongs to its project across held posts", { timeout:
 	assert.equal(dom.calls.filter((c: any) => c.url === "/inbox/seen").length, 1, "A's duplicate press sends once");
 	answers["/inbox?"] = projectB; answers["/inbox/seen"] = postB;
 	picker.value = "/work/web"; await picker.onchange(); await settled();
-	assert.equal(mark("cardsSlot")._text, "Mark seen", "B has its own idle control");
+	assert.equal(mark("cardsSlot")._text, "Mark project seen", "B has its own idle control");
 	mark("cardsSlot").onclick(); await settled();
 	const bMark = mark("cardsSlot");
 	const posts = dom.calls.filter((c: any) => c.url === "/inbox/seen");
@@ -4712,7 +4746,7 @@ test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs y
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [freshNews], away: AWAY } }); assert.deepEqual(shown(), news, "only new News is something new"); page.dom.dispose();
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [oldDecision, freshNews], away: AWAY }, "/inbox/seen": { ok: true } }); assert.deepEqual(shown(), needs);
 	const mark = allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen"); assert.ok(slotLines("cardsSlot").length); mark.focus(); mark.onclick(); await settled();
-	assert.equal(slotLines("cardsSlot").length, 0, "Mark seen removes the new News line");
+	assert.equal(slotLines("cardsSlot").length, 0, "Mark project seen removes the new News line");
 	assert.deepEqual(shown(), needs, "the open decision keeps the dot and needs-attention name"); page.dom.dispose();
 	const html = PAGE, rail = /<button type="button" id="railList"[^>]*>([\s\S]*?)<\/button>/.exec(html)?.[1] ?? "";
 	assert.match(rail, /<path d="M3 13h5l2 3h4l2-3h5"\/><path d="M5 5h14l2 8v6H3v-6z"\/>/);
@@ -4781,8 +4815,7 @@ test("[other-project attention] the shared Inbox dot follows local priority and 
 		"/conversations": listAnswer(ROWS, { projects: OTHER_PROJECTS }),
 	});
 	assert.deepEqual(shown(), needs, "a local decision keeps priority over other-project findings");
-	assert.equal(g.document.getElementById("needsSlot").children[0].className, "seenline", "nothing is new there, so the bare Clear line stands in");
-	assert.equal(g.document.getElementById("needsSlot").children[1]._text, "Needs you");
+	assert.equal(g.document.getElementById("needsSlot").children[0]._text, "Needs you", "the pending decision heading has no clear-only line");
 	const decisionCards = g.document.getElementById("cardsSlot").children;
 	assert.deepEqual(decisionCards.map((e: any) => e._text || e.dataset?.inb), ["New in other projects", "News", NEWS_CARD.id], "the cue follows Needs you and precedes the visible local News card");
 	page.dom.dispose();
@@ -4807,7 +4840,7 @@ test("[other-project attention] the shared Inbox dot follows local priority and 
 	page.dom.dispose();
 });
 
-test("[new line] the line's style: an amber label and hairline, a row that wraps, and a 40 px Mark seen on touch", () => {
+test("[new line] the line's style: an amber label and hairline, a row that wraps, and a 40 px Mark project seen on touch", () => {
 	assert.match(PAGE, /\.seenline\{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0\}/);
 	assert.match(PAGE, /\.seenline \.seenlabel\{[^}]*font-size:var\(--fs-xs\)[^}]*color:var\(--brand\)/);
 	assert.match(PAGE, /\.seenline \.seenrule\{[^}]*border-top:1px solid var\(--brand\)/);
@@ -6787,7 +6820,7 @@ test("under a closed Handled, a card acted on in this page stays for a minute, t
 	const g = globalThis as any;
 	const card = () => cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1);
 	answers["/inbox?"] = { ...INBOX, cards: [], handled: [{ ...NEWS_CARD, status: "claimed", line: "Running" }] };
-	await click(card(), "Look into it");
+	await click(card(), "Ask pi to investigate");
 	await settled();
 	assert.equal(card().hidden, false, "what you just did stays in sight");
 	assert.equal(handledToggle()._attrs?.["aria-expanded"], "false", "with Handled closed");
@@ -6842,7 +6875,7 @@ test("under a closed Handled, a card acted on here and not drawn above stays for
 	// Still listed as news, but the oldest and folded under Show N older: the page draws it with what it did, under Handled.
 	const others = [1, 2, 3, 4, 5].map((n) => ({ ...NEWS_CARD, id: "inb-" + String(n).repeat(32) }));
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD, ...others] };
-	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Look into it");
+	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Ask pi to investigate");
 	await settled();
 	assert.equal(drawn().length, 1, "drawn once, under Handled");
 	assert.equal(drawn()[0].hidden, false, "what you just did stays in sight");

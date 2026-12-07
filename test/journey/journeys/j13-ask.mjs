@@ -85,7 +85,8 @@ export async function run(ctx) {
 		const now = questions();
 		return { ok: now.length === 1 && now[0].needs, last: cards(), value: now[0] };
 	}, 120000);
-	for (const words of ["git push --force on main/master", "Waiting on", "release-fix went on without it", "If you don't", "it stays undone"]) if (!asked.text.includes(words)) throw new Error(`the approval card lacks "${words}": ${asked.text}`);
+	for (const words of ["git push --force on main/master", "The run continued without this action."]) if (!asked.text.includes(words)) throw new Error(`the approval card lacks "${words}": ${asked.text}`);
+	for (const words of ["Waiting on", "release-fix went on without it", "If you don't", "it stays undone"]) if (asked.text.includes(words)) throw new Error(`the approval card keeps boilerplate "${words}": ${asked.text}`);
 	if (!asked.acts.includes("claim") || !asked.acts.includes("no")) throw new Error(`the approval card has no Yes and No: ${JSON.stringify(asked)}`);
 	if (!page(`[...document.querySelectorAll("#needsSlot .grp")].some((g) => g.textContent === "Needs you")`)) throw new Error("the question is not under Needs you");
 	const first = requests().find((r) => lastUser(r).includes(PROMPT));

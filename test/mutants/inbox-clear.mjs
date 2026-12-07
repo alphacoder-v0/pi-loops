@@ -1,4 +1,4 @@
-// The page's Clear: the route and its scope, the bare line, the receipt, the rail. Run with `node scripts/mutate.mjs inbox-clear`.
+// The page's Clear: the route, project menu and receipt. Run with `node scripts/mutate.mjs inbox-clear`.
 const CARD = "test/inbox-card.test.ts";
 const PAGE = "test/web-page.test.ts";
 const SERVER = "test/page-server.test.ts";
@@ -7,8 +7,9 @@ const named = (pattern, file) => ({
 	files: [file],
 });
 const clearRoute = "POST /inbox/clear dismisses the shown project";
-const bareLine = "a bare line offers Clear";
-const receipt = "a Clear posts the shown project";
+const projectAction = "\\[clear\\] bulk dismissal lives in Project actions";
+const receipt = "\\[clear\\] Project actions posts the selected project";
+const refusal = "\\[clear\\] refusal stays readable";
 
 export default [
 	{
@@ -42,34 +43,28 @@ export default [
 		commands: [named(clearRoute, SERVER)],
 	},
 	{
-		id: "06", title: "the bare line stands in only while no card is new", file: "src/web/page.js",
-		find: "if (a.cwd && !decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
-		replace: "if (a.cwd && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));",
-		commands: [named(bareLine, PAGE)],
+		id: "06", title: "tool approvals alone do not offer bulk dismissal", file: "src/web/page.js",
+		find: '  const canClear = !!project && (num(a.more) > 0 || a.cards.some((card) => card && !card.question));',
+		replace: "  const canClear = !!project;",
+		commands: [named(projectAction, PAGE)],
 	},
 	{
-		id: "07", title: "a just-said receipt keeps the line for a minute", file: "src/web/page.js",
-		find: "return !!st?.receipt && Date.now() - (st.at ?? 0) <= 60000;",
-		replace: "return !!st?.receipt && Date.now() - (st.at ?? 0) >= 60000;",
+		id: "07", title: "pending clear is labelled while it waits", file: "src/web/page.js",
+		find: 'const button = inboxButton(state.pending ? "Clearing…" : "Dismiss open findings in this project", "clear");',
+		replace: 'const button = inboxButton(state.pending ? "Dismiss open findings in this project" : "Clearing…", "clear");',
 		commands: [named(receipt, PAGE)],
 	},
 	{
-		id: "08", title: "a bare line is an action, not a card, for the rail", file: "src/web/page.js",
-		find: 'if ([...$("needsSlot").children].some((c) => c.className !== "seenline")) return "needs attention";',
-		replace: "if ([...$(\"needsSlot\").children].some((c) => true)) return \"needs attention\";",
-		commands: [named(bareLine, PAGE)],
+		id: "08", title: "the project action explains approvals stay open", file: "src/web/page.js",
+		find: 'body.append(textEl("p", "", "Tool approvals stay open."));',
+		replace: 'body.append(textEl("p", "", ""));',
+		commands: [named(projectAction, PAGE)],
 	},
 	{
-		id: "09", title: "the button says its scope and its one question", file: "src/web/page.js",
-		find: 'b.title = "Dismiss every new finding of this project; a question still waits for its answer";',
-		replace: 'b.title = "";',
-		commands: [named(bareLine, PAGE)],
-	},
-	{
-		id: "10", title: "it says Clearing… while it is out", file: "src/web/page.js",
-		find: 'const b = inboxButton(st.pending ? "Clearing…" : "Clear", "clear");',
-		replace: 'const b = inboxButton(st.pending ? "Clear" : "Clearing…", "clear");',
-		commands: [named(receipt, PAGE)],
+		id: "09", title: "a refused clear remains visible", file: "src/web/page.js",
+		find: 'const status = textEl("div", "", state.error || state.receipt || "");',
+		replace: 'const status = textEl("div", "", "");',
+		commands: [named(refusal, PAGE)],
 	},
 	{
 		id: "11", title: "nothing to clear says so, with what still waits", file: "src/inbox-card.ts",
