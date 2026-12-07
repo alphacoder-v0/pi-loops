@@ -59,7 +59,8 @@ For other modules, use the [source map](docs/agents/source-map.md). For a report
 
 ## Rules that affect implementation
 
-- Specify user-visible behaviour, wording, caps, and failures in the relevant guide and pin them with a test. If both are silent, establish the expected result first. Record design decisions and their costs in [docs/design.md](docs/design.md).
+- Use the [guide index](docs/README.md) to find the task a user performs. Specify its behaviour, wording, caps, and failures in that guide and pin them with a test. If both are silent, establish the expected result first. Record design decisions and their costs in [docs/design.md](docs/design.md).
+- Add new user guides to the index under the task they support. Put contributor procedures beside the [testing guide](docs/agents/testing.md).
 - If a [changelog](CHANGELOG.md) entry changes a documented behaviour, find the corresponding passage in [README.md](README.md) and [README.zh-CN.md](README.zh-CN.md) and update both where affected.
 - Keep command handlers in `src/pi-loops.ts` to argument reading, store writes, and output. Put decisions in a sibling module and test the production function. Return patches to `JobStore.update`, which re-reads under lock. A rebuilt job can overwrite a concurrent tick.
 - Keep value imports acyclic. If two modules need the same decision, move it below both or pass it in. The [module graph test](test/module-graph.test.ts) checks for cycles.
