@@ -114,8 +114,10 @@ The question is drawn from the record, so it is the same after a reload and a re
 rows, `Set up this watch?` and the options of the watch card. The first option is the model's own
 choice: *inbox* (a loop, with its notes between runs, with or without a checker) or *this
 conversation* (a plain job of the conversation the watch was proposed in). The question shows no
-directory, so a `cwd` outside this project is refused when the tool is called ([design.md](design.md),
-decision 24). `/cron enable <name>` on a proposal asks it again in pi's selector and prints the
+directory, so a `cwd` outside this project is refused when the tool is called. See
+[approval for a proposed watch](design.md#24-approval-for-a-proposed-watch).
+
+`/cron enable <name>` on a proposal asks it again in pi's selector and prints the
 result: `set up: pr-watch · every 10m · inbox`, `cancelled: pr-watch is removed and nothing ran`, or
 after Esc `pr-watch is still proposed`. Esc is not Cancel. A proposal is answered once: when another
 surface answered first, the second prints `already answered: set up` or `already answered:

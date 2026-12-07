@@ -101,7 +101,7 @@ Three sentences each: what it is, what it depends on, and why the contract does 
 - Playbooks do not read files in the loops directory: a run learns its own health from the `cron_list` tool and the findings from `pi-loops inbox` (2.7).
 - `mcp.toml` is not a program interface: it is a person's configuration file (instance data in 2.1, not in 2.7).
 - No command that creates a job from a terminal: `pi --mode rpc` already runs `/recipe add` without a terminal (mechanism "creating a job needs a pi").
-- No multi-machine support: one loops directory belongs to one machine (design.md, decision 19).
+- No multi-machine support: one loops directory belongs to one machine ([design decision 19](docs/design.md#19-one-machine-per-loops-directory)).
 
 ## 5. Refinement checks
 
@@ -126,8 +126,8 @@ The scripts are in `test/contract/`. `sh test/contract/run.sh` runs all five; ea
 | `docs/recipes.md`, "Writing a recipe" | Contract 2.2; `.orig/`, `.recipe.json`, exclude, preflight names → mechanism |
 | Timeouts, truncation and log paths in `docs/hooks.md` | Mechanism |
 | The on-disk line shape (`trace_id`) that `docs/loops.md` used to document | Removed, unreleased: a line is the object of 2.2 (CHANGELOG, "One shape for a finding") |
-| The four caps in `docs/design.md`, decision 11 | Mechanism |
-| `docs/design.md`, decisions 15–18 (recipes are files, copied into the project, deterministic wizard, the level is a sentence) | Contract 2.1 / 2.2 / 2.3; details → mechanism |
+| [The four caps in design decision 11](docs/design.md#11-size-limits-and-job-lifetime) | Mechanism |
+| [Recipe files](docs/design.md#15-recipe-files), [project copies](docs/design.md#16-project-copies-of-playbooks), [wizard setup](docs/design.md#17-recipe-setup-and-tracker-discovery), and [autonomy levels](docs/design.md#18-recipe-autonomy-levels) | Contract 2.1 / 2.2 / 2.3; details → mechanism |
 | `recipes/daily-digest` reads `runs.jsonl` and `jobs.json` | Not done, item 3 |
 | `examples/mcp.toml` | Not done, item 4 |
 | `test/downstream/` | Part of refinement check 1 |
