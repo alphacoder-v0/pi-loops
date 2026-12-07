@@ -11,7 +11,7 @@ import { notesWrite } from "../src/notes.ts";
 import type { SubagentRequest } from "../src/runner.ts";
 import { LENGTH_STOP_MESSAGE, createInProcessRunner } from "../src/sdk-runner.ts";
 import { openStores } from "../src/stores.ts";
-import { DEFAULT_RUN_TIMEOUT_MS, EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
+import { EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
 import type { LoopRunDeps, ProcessStop } from "../src/loop-run.ts";
 import { type EngineSinks } from "../src/engine.ts";
 import { RequestStore, type ClaimedRow, type UnclaimedRow } from "../src/requests.ts";
@@ -198,7 +198,7 @@ const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "d
 const PUSH = "git push --force origin main";
 
 /** The real runner with the guard's seats over `inbox`, against the stand-in model, which asks for `PUSH` on a prompt with PROMPT-ONE unless `script` says otherwise. */
-async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string; finish?: string; maxTokens?: number } = {}) {
+async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string; finish?: string; maxTokens?: number; beforeTools?: () => Promise<void> } = {}) {
 	const portFile = path.join(dir, "port");
 	const modelLog = path.join(dir, "model.jsonl");
 	const fake = spawn(process.execPath, [FAKE_MODEL, portFile], { env: { ...process.env, FAKE_MODEL_REPLY: reply, FAKE_MODEL_LOG: modelLog, FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(opts.script ?? [{ match: "PROMPT-ONE", tool: "bash", args: { command: PUSH } }]), ...(opts.finish ? { FAKE_MODEL_FINISH: opts.finish } : {}) }, stdio: "ignore" });
@@ -215,7 +215,7 @@ async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof
 		getParentModel: () => model,
 		getParentModelRuntime: () => modelRuntime,
 		getParentThinking: () => undefined,
-		customTools: () => [],
+		customTools: async () => { await opts.beforeTools?.(); return []; },
 		isTrusted: () => false,
 		ownDir: tmp("pi-loops-own-"),
 		guard: { seats: new GuardSeats(), deps: { inbox, allowCommands: () => [], now: Date.now, ...(opts.loopsDir ? { loopsDir: opts.loopsDir } : {}) } },
@@ -223,6 +223,36 @@ async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof
 	});
 	return { real, modelLog, fake };
 }
+
+test("a twenty-minute loop finishes without a deadline and stops at an explicit fifteen minutes", { timeout: 60_000 }, async (t) => {
+	for (const limit of [undefined, 15 * 60_000, 30 * 86_400_000]) {
+		const { dir, stores, deps, finished, createdBy } = setup();
+		const ready = Promise.withResolvers<void>();
+		const release = Promise.withResolvers<void>();
+		const { real, fake } = await standIn(dir, "<inbox>finished</inbox><loop-state>done</loop-state>", stores.inbox, {
+			beforeTools: () => { ready.resolve(); return release.promise; },
+		});
+		try {
+			const job = makeJob({ cwd: dir, timeoutMs: limit });
+			await stores.jobs.add(job);
+			const row = rowFor(dir, createdBy);
+			t.mock.timers.enable({ apis: ["setTimeout"] });
+			const run = runLoop(row, job, { ...deps, runner: real, session: () => ({ sessionId: "s1", cwd: dir }) });
+			await ready.promise;
+			t.mock.timers.tick(20 * 60_000);
+			t.mock.timers.reset();
+			release.resolve();
+			await run;
+			const expired = limit === 15 * 60_000;
+			assert.equal(finished[0]?.ok, !expired, finished[0]?.error);
+			if (expired) assert.match(finished[0]?.error ?? "", /timed out after 900s/);
+			else assert.equal(finished[0]?.findings, 1);
+		} finally {
+			release.resolve();
+			fake.kill();
+		}
+	}
+});
 
 test("[guard-seated] a loop run whose model asks for a dangerous command files one question in its lane through the seated guard; the checker's run files none; the next run is told under [asked]", { timeout: 60_000 }, async () => {
 	const { dir, stores, deps, createdBy } = setup();
@@ -243,7 +273,7 @@ test("[guard-seated] a loop run whose model asks for a dangerous command files o
 		await run("run-00000000000000000000000000000001");
 
 		assert.deepEqual(requests.map((req) => [req.kind, req.guard?.lane]), [["loop", `@${job.id}`], ["checker", undefined]], "the loop's request has a seat in its lane; the checker's has none");
-		assert.deepEqual(requests[0].guard?.cap, resolveCap(job, DEFAULT_RUN_TIMEOUT_MS), "the cap is the job's as jobs.json has it");
+		assert.deepEqual(requests[0].guard?.cap, resolveCap(job), "the cap is the job's as jobs.json has it");
 		assert.deepEqual(requests[0].guard?.origin, { source: "cron:nightly", run_id: "run-00000000000000000000000000000001", cwd, job_id: job.id, who: "nightly" });
 		const questions = stores.inbox.list().filter((f) => f.ask);
 		assert.equal(questions.length, 1, "one question: the checker's blocked call files none");
@@ -271,7 +301,7 @@ test("[seated-tools] a job's tools are the same seated as before; only a job tha
 	try {
 		const toolsSent = async (job: LoopJob, seated: boolean): Promise<string[]> => {
 			const before = fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").trim().split("\n").length : 0;
-			const guard = seated ? { lane: `@${job.id}` as const, origin: { source: "cron:x", run_id: "r", cwd, who: "x" }, cap: resolveCap(job, DEFAULT_RUN_TIMEOUT_MS) } : undefined;
+			const guard = seated ? { lane: `@${job.id}` as const, origin: { source: "cron:x", run_id: "r", cwd, who: "x" }, cap: resolveCap(job) } : undefined;
 			await real({ cwd, prompt: "list nothing", tools: job.tools, builtinTools: job.builtinTools, timeoutMs: 20_000, hop: 1, kind: "loop", ...(guard ? { guard } : {}) });
 			const body = JSON.parse(fs.readFileSync(modelLog, "utf8").trim().split("\n")[before]);
 			return (body.tools ?? []).map((t: any) => t.function?.name).sort();

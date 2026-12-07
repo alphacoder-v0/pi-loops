@@ -4369,13 +4369,12 @@ test("[new line] a card filed after the cursor and not after the answer's asOf i
 	const handled = { ...NEWS_CARD, id: "inb-" + "f".repeat(32), createdAt: lineAt(-3), status: "dismissed", line: "Dismissed" };
 	const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [oldDecision, newDecision, oldNews, future, newNews], handled: [handled], failing: [{ id: "cron-x", label: "nightly", streak: 2 }], away: AWAY } });
 	const needs = (globalThis as any).document.getElementById("needsSlot").children;
-	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "seenline", "icard decision", "icard decision", "icard"]);
+	assert.deepEqual(needs.map((e: any) => e.className), ["grp", "seenline", "icard decision", "icard decision"]);
 	assert.deepEqual([needs[2].dataset.inb, needs[3].dataset.inb], [newDecision.id, oldDecision.id], "the newest first");
 	assert.deepEqual(needs[1].children.map((e: any) => e.tag), ["h4", "span", "button", "button", "div", "div"]);
 	assert.equal(needs[1].children[0]._text, "New since you last looked");
 	assert.equal(needs[1].children[1]._attrs["aria-hidden"], "true");
 	assert.deepEqual(needs[1].children.map((e: any) => e._text).filter(Boolean), ["New since you last looked", "Mark seen", "Clear"]);
-	assert.equal(needs[4].children[0].children[1]._text, "failing ×2");
 	const cardsSlot = (globalThis as any).document.getElementById("cardsSlot").children;
 	const newsLine = cardsSlot.find((e: any) => e.className === "seenline");
 	assert.equal(cardsSlot[cardsSlot.indexOf(newsLine) + 1].dataset.inb, newNews.id);
@@ -4707,7 +4706,7 @@ test("the rail's and the tab bar's Inbox carry a dot, not a count, while Needs y
 	const off = [true, true, "Inbox", "Inbox"];
 	let page = await inboxPage(); assert.deepEqual(shown(), needs, "a pending decision needs attention"); page.dom.dispose();
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [NEWS_CARD], away: null } }); assert.deepEqual(shown(), off, "News without a new line has no dot"); page.dom.dispose();
-	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } }); assert.deepEqual(shown(), needs, "a failing loop needs attention"); page.dom.dispose();
+	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [], failing: [{ id: "cron-a", label: "nightly", streak: 5 }] } }); assert.deepEqual(shown(), off, "failures do not mark the Inbox"); page.dom.dispose();
 	const oldDecision = { ...DECISION_CARD, createdAt: AWAY.since };
 	const freshNews = { ...NEWS_CARD, createdAt: lineAt(-1) };
 	page = await inboxPage({ "/inbox?": { ...INBOX, cards: [freshNews], away: AWAY } }); assert.deepEqual(shown(), news, "only new News is something new"); page.dom.dispose();
@@ -5638,9 +5637,9 @@ test("the tab title has a dot while this project has a new decision or news, and
 	}
 });
 
-test("a notification fires only while the tab is hidden, only once switched on, and never for news or what was there at load", { timeout: 20_000 }, async () => {
+test("notifications fire only for new decisions while the tab is hidden and switched on", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
-	const { dom, doc, fired, notifications, asked, done } = await activityPage(answer, { permission: "default" });
+	const { dom, doc, fired, asked, done } = await activityPage(answer, { permission: "default" });
 	try {
 		assert.equal(asked(), 0, "permission is asked only from the click");
 		const toggle = doc.getElementById("notifyMe");
@@ -5660,16 +5659,10 @@ test("a notification fires only while the tab is hidden, only once switched on, 
 		assert.deepEqual(fired, [{ title: "A decision needs you", body: "Deploy now?", tag: "d:inb-d3" }], "a decision anywhere on the machine");
 		answer.attention = { ...answer.attention, failing: [{ jobId: "cron-1", name: "issue-triage", streak: 3, key: "cron-1:7" }] };
 		await dom.poll();
-		await dom.poll();
-		assert.equal(fired.length, 2, "a streak of three, once");
-		assert.equal(fired[1].title, "pi-loops", "status notifications stay generic");
-		assert.match(fired[1].body, /issue-triage has failed 3 times in a row/);
-		doc.getElementById("tabLoops").onclick({ preventDefault() {} });
-		notifications[1].onclick?.();
-		assert.equal(doc.body.dataset.pane, "inbox", "a generic status notification opens Inbox");
 		answer.attention = { ...answer.attention, budget: { day: "2026-11-05", spent: 5.5, cap: 5 } };
 		await dom.poll();
-		assert.match(fired[2].body, /reached its \$5\.00 budget/);
+		assert.equal(fired.length, 1, "neither repeated failures nor the reached budget interrupts the tab");
+		doc.getElementById("tabLoops").onclick({ preventDefault() {} });
 		doc.visibilityState = "visible";
 	} finally {
 		done();
@@ -7166,7 +7159,7 @@ test("a pi that stopped by itself says so without naming a terminal", { timeout:
 	dom.dispose();
 });
 
-test("a loop the server calls failing says failing ×N on its card and is listed under Needs you", { timeout: 20_000 }, async () => {
+test("a failing loop stays visible in job status and is not listed under Needs you", { timeout: 20_000 }, async () => {
 	const automation = { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], failing: 5, lastError: "401 Unauthorized" }, { ...STATE.automation.jobs[0], id: "cron-b", name: "weekly", lastError: "skipped: previous run still active" }] };
 	const reason = "<b>synthetic</b> & plain text";
 	const failing = [{ id: "cron-a", label: "nightly", streak: 5, lastError: reason }, { id: "cron-c", label: "hourly", streak: 3 }];
@@ -7175,12 +7168,9 @@ test("a loop the server calls failing says failing ×N on its card and is listed
 	await dom.started();
 	const doc = (globalThis as any).document;
 	const needs = doc.getElementById("needsSlot");
-	await until(() => textOf(needs).includes("nightly"), "the rail lists the failing loop");
-	assert.equal(textOf(needs).replace(/\s+/g, " ").trim(), `Needs you nightly failing ×5 ${reason} hourly failing ×3`, "both failing loops remain under Needs you and keep their streaks");
-	const failureCards = needs.children.filter((el: any) => el.tagName === "ARTICLE");
-	assert.equal(failureCards.length, 2);
-	assert.deepEqual(failureCards.map((card: any) => card.children.filter((el: any) => el.tagName === "P").map((p: any) => p.textContent)), [[reason], []], "the reason is literal text and appears only when supplied");
-	assert.equal(failureCards.flatMap((card: any) => card.children).some((el: any) => el.tagName === "B"), false, "markup in the reason creates no element");
+	assert.equal(needs.children.length, 0, "without pending decisions, Needs you stays empty");
+	assert.match(doc.getElementById("auto").innerHTML, /<span class="bad">failing ×5<\/span>/, "the streak remains visible on its job status");
+	assert.ok(!doc.getElementById("auto").innerHTML.includes(reason), "the inbox-only failure preview is gone");
 	const cardsHtml = String(doc.getElementById("auto").innerHTML).split("<details");
 	assert.match(cardsHtml.find((c) => c.includes('data-key="job:cron-a"'))!, /<span class="bad">failing ×5<\/span>/);
 	assert.doesNotMatch(cardsHtml.find((c) => c.includes('data-key="job:cron-b"'))!, /failing ×/, "a last error alone is not a failing loop: the server decides");

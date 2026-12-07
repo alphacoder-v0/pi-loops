@@ -20,7 +20,7 @@ test("config.toml: every key, and what an invalid values diagnosed", () => {
 	fs.writeFileSync(path.join(dir, "config.toml"), `[triggers]\npoll_interval_secs = 0\nrun_timeout_secs = -1\n[cron]\nmax_concurrent_runs = 0\n[hooks]\nmode = "sometimes"\n`);
 	const bad = loadConfig(dir);
 	assert.equal(bad.triggerPollIntervalSecs, 600);
-	assert.equal(bad.triggerRunTimeoutMs, 15 * 60_000);
+	assert.equal(bad.triggerRunTimeoutMs, undefined);
 	assert.equal(bad.maxConcurrentRuns, 3);
 	assert.equal(bad.hooksMode, "sync", "hooks are awaited inline; that is the default");
 	assert.equal(bad.errors.length, 4, JSON.stringify(bad.errors));

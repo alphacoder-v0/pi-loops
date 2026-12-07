@@ -4,18 +4,6 @@ const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],
 	files: [TEST],
 });
-const drawDecisions = `  const d0 = decisions.findIndex(threadNew);
-  decisions.forEach((c, i) => { if (i === d0) line(); add(c); });`;
-const drawFailures = `  for (const f of failing) {
-    const card = textEl("article", "icard", "");
-    const head = textEl("div", "ih", "");
-    head.append(textEl("b", "", f.label), textEl("span", "bad", "failing ×" + num(f.streak)));
-    card.append(head);
-    const reason = plain(str(f.lastError)).trim();
-    if (reason) card.append(textEl("p", "ib", reason));
-    slot.append(card);
-  }`;
-
 export default [
 	{
 		id: "01", title: "the cursor edge is exclusive", file: "src/web/page.js",
@@ -137,11 +125,6 @@ export default [
 		id: "20", title: "a poll keeps the focus on the new Mark seen", file: "src/web/page.js",
 		find: "    if (seenButton) seenButton.focus({ preventScroll: true });", replace: "    if (seenButton) {}",
 		commands: [named("^\\[new line\\] Mark seen posts")],
-	},
-	{
-		id: "21", title: "failing loops appear before decisions", file: "src/web/page.js",
-		find: `${drawDecisions}\n${drawFailures}`, replace: `${drawFailures}\n${drawDecisions}`,
-		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
 		id: "22", title: "pending marks are isolated by project", file: "src/web/page.js",

@@ -284,19 +284,13 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Jobs, loops and rules: what they are, whether they are enabled, and what the last error was.
       A disabled card says `disabled` in words, as `/cron` does, as well as being drawn faint.
       `test/web-page.test.ts`: *a disabled job or rule says so in words, not only by being faint*.
-- [x] A loop that failed three or more times in a row says `failing ×N` beside its schedule, and is
-      listed under **Needs you** above the conversations, for the project the list shows. When the
-      job status includes a recorded failure, the card shows its screened reason in up to 160
-      characters, including the ellipsis if shortened. The server decides which loops count, with
-      the rule `/cron` and the Background view use
-      (`src/job-health.ts`); the page only draws it. `test/web-page.test.ts`: *a loop the server
-      calls failing says failing ×N on its card and is listed under Needs you*;
-      the same case also checks that the optional reason is literal text.
-      `test/page-server.test.ts`: *a loop that counts as failing carries its streak on its row and
-      is listed by GET /inbox for its project; a disabled one, one below the threshold and another
-      project's are not*;
-      the same case also checks latest-reason selection, redaction, the preview bound and project
-      scope.
+- [x] A loop that failed three or more times in a row says `failing ×N` beside its schedule. Its
+      repeated failures stay visible in the job status and do not appear under **Needs you**. The
+      server decides which loops count, with the rule `/cron` and the Background view use
+      (`src/job-health.ts`); the page only draws it. `test/web-page.test.ts`: *a failing loop stays
+      visible in job status and is not listed under Needs you*;
+      `test/page-server.test.ts`: *a loop's failure streak stays on its job status and is not
+      included in GET /inbox*.
 - [x] **What this project has is what this project has, and the rest is counted rather than
       dropped.** The store is machine-wide and this list is not, so a job made in another directory
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
@@ -712,15 +706,16 @@ weaker, and worth converting whenever one of them breaks.
       finding with no cwd is counted in the title of every project, as the inbox lists it*; *a
       conversation in no project known is told nothing of any project*.
 - [x] Notifications, off until switched on in the session menu, fire only while the tab is hidden:
-      a new decision anywhere on the machine, a loop entering a streak of three failures, the daily
-      budget reached. Never for a run, news, a rule result, a visible tab or what was there when the
-      page loaded; each fires once. Permission is asked only from the switch. Clicking a notification
-      for one decision opens its project in the Inbox and focuses the card. If the project is
-      unavailable, the current project stays selected. If the card is unavailable, the Inbox list
-      receives focus. Other notifications open the Inbox. On plain http (a phone over a tailnet without
+      a new pending decision anywhere on the machine. Never for runs, news, a rule result, repeated
+      failures or the daily budget; never in a visible tab or for what was there when the page loaded.
+      Each fires once. Permission is asked only from the switch. Clicking a notification
+      opens its project in the Inbox and focuses the card. If the project is unavailable, the current
+      project stays selected. If the card is unavailable, the Inbox list receives focus. On plain http
+      (a phone over a tailnet without
       https) the switch says it needs https or localhost. The page asks on its eight-second poll, which
       a browser slows to about once a minute in a hidden tab, so a notification can be up to a minute late.
-      `test/web-page.test.ts`: *a notification fires only while the tab is hidden*; *a decision
+      `test/web-page.test.ts`: *notifications fire only for new decisions while the tab is hidden and
+      switched on*; *a decision
       notification opens its project's exact Inbox finding*; *a decision notification refreshes stale
       project choices before routing*; *a decision notification for a removed project leaves Inbox
       on the current project*; *a decision notification arriving late does not

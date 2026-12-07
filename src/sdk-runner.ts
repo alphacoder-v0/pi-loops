@@ -608,7 +608,7 @@ export function collect(
 	const cutFails = cut && req.kind !== "held";
 	const stats = session.getSessionStats();
 	const aborted = req.signal?.aborted ?? false;
-	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? (assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
+	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut && req.timeoutMs !== undefined ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? (assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
 	const ok = !budgetStopMessage && !timedOut && !aborted && !thrown && stopReason !== "error" && stopReason !== "aborted" && !cutFails && !!assistant;
 	return {
 		ok,
@@ -632,6 +632,22 @@ export function collect(
 		sessionId: session.sessionId,
 		sessionFile: session.sessionFile,
 	};
+}
+
+// Node converts delays above this limit to 1 ms. Arm long deadlines in parts.
+function runDeadline(ms: number | undefined, expire: () => void): (() => void) | undefined {
+	if (ms === undefined) return undefined;
+	const maxDelay = 2_147_483_647;
+	const end = performance.now() + ms;
+	let timer: NodeJS.Timeout;
+	function arm(remaining: number): void {
+		timer = remaining > maxDelay
+			? setTimeout(() => arm(end - performance.now()), maxDelay)
+			: setTimeout(expire, remaining);
+		timer.unref();
+	}
+	arm(ms);
+	return () => clearTimeout(timer);
 }
 
 /** Resolved when the run's deadline or its abort signal fires; raced against every setup step. */
@@ -720,11 +736,10 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			void session?.abort().catch(() => undefined);
 		};
 		// The deadline covers resource loading and session creation too, not just the prompt.
-		const timer = setTimeout(() => {
+		const cancelDeadline = runDeadline(req.timeoutMs, () => {
 			timedOut = true;
 			onAbort();
-		}, req.timeoutMs);
-		timer.unref();
+		});
 		// A quiet tool (a long `sleep`, a build) sends no events, so the per-event check below would
 		// see a window take the conversation back only when it ends, and the turn would go on writing
 		// into a conversation a person is now using. A held turn also looks on a clock.
@@ -774,7 +789,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			onAbort();
 			return true;
 		};
-		const stoppedEarly = () => (takenBack ? failedRun("taken back: a window opened this conversation", { stopReason: "aborted" }) : budgetStopMessage ? failedRun(budgetStopMessage, { stopReason: "aborted" }) : timedOut ? failedRun(`timed out after ${Math.round(req.timeoutMs / 1000)}s`, { timedOut: true }) : req.signal?.aborted ? failedRun("aborted", { stopReason: "aborted" }) : undefined);
+		const stoppedEarly = () => (takenBack ? failedRun("taken back: a window opened this conversation", { stopReason: "aborted" }) : budgetStopMessage ? failedRun(budgetStopMessage, { stopReason: "aborted" }) : timedOut && req.timeoutMs !== undefined ? failedRun(`timed out after ${Math.round(req.timeoutMs / 1000)}s`, { timedOut: true }) : req.signal?.aborted ? failedRun("aborted", { stopReason: "aborted" }) : undefined);
 		const stoppedResult = () => stoppedEarly() ?? failedRun("aborted", { stopReason: "aborted" });
 		// Until the session exists there is nothing for `abort()` to reach, and setup is not quick:
 		// `loader.reload()` shells out to npm/git for a project's `settings.json` packages, so a
@@ -913,7 +928,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			if (session) return collect(session, req, timedOut, message, telemetry, budgetStopMessage, baseline);
 			return failedRun(budgetStopMessage ?? message, { warning: telemetry.warning });
 		} finally {
-			clearTimeout(timer);
+			cancelDeadline?.();
 			clearInterval(holdCheck);
 			stop();
 			retireCost();

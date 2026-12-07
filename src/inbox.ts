@@ -35,8 +35,7 @@ export interface InboxEntry {
 	created_at: string;
 	status: InboxStatus;
 	/**
-	 * `checkpoint` when the finding asks a person to decide (`protocol.findingKind`, read off the
-	 * text when the run's findings are appended), `news` otherwise. Checkpoints are listed first,
+	 * `checkpoint` when the finding asks a person to decide (an explicit decision or tool approval), `news` otherwise. Checkpoints are listed first,
 	 * counted apart.
 	 */
 	kind: FindingKind;
@@ -177,7 +176,7 @@ export class Inbox {
 		// otherwise block this process's event loop for the whole stale window.
 		return withFileLock(this.lockPath, () => {
 			// Compared by the stored words, as `appendOnce` compares them.
-			if (opts.unlessRepeat && full.job_id !== undefined && this.lines().filter(isFindingLine).some(({ stored: e }) => e.status === "new" && e.job_id === full.job_id && e.text === full.text)) return undefined;
+			if (opts.unlessRepeat && full.job_id !== undefined && this.lines().filter(isFindingLine).some(({ stored: e }) => e.status === "new" && e.job_id === full.job_id && e.kind === full.kind && e.text === full.text)) return undefined;
 			this.write(full);
 			return screenFinding(full);
 		});

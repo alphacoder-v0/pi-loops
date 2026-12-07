@@ -16,7 +16,7 @@ import type { InboxEntry as Finding, InboxStatus, NewFinding } from "./inbox.ts"
 import { cardText } from "./redact.ts";
 import type { ConversationId, LaneId } from "./lane.ts";
 import { loopLane, parseLane } from "./lane.ts";
-import { capChars, findingId, findingKind, INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
+import { capChars, findingId, INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import type { ClaimedRow, Row, UnclaimedRow } from "./requests.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 
@@ -646,7 +646,7 @@ export function scheduledPromptWords(name: string): string {
 /**
  * The finding Q1 files for a blocked call, and its id. The text is owner decision 3:
  * `Run \`<command>\`? (<reason>) · waits: <who> went on without it · if not: it stays undone`,
- * which `findingKind` reads as a checkpoint. A scheduled prompt's question says so (design 6.4):
+ * with the checkpoint kind set by the guard. A scheduled prompt's question says so (design 6.4):
  * `The scheduled prompt "deploy-check" asks to run a command`.
  */
 export function questionFinding(call: Call, asked: { lane: LaneId; sessionId: string; sessionFile: string; cap: ResolvedCap }, origin: AskOrigin, at: string): { id: string; entry: NewFinding } {
@@ -671,7 +671,7 @@ export function questionFinding(call: Call, asked: { lane: LaneId; sessionId: st
 		job_id: origin.job_id,
 		session_id: origin.session_id,
 		text,
-		kind: findingKind(text),
+		kind: "checkpoint",
 		transcript: asked.sessionFile,
 		lane: asked.lane,
 		ask,
@@ -1068,18 +1068,17 @@ export interface ResolvedCap {
 	readonly tools: ToolLimit;
 	/** The built-in tools, when `tools` is no list. */
 	readonly builtinTools: ToolLimit;
-	readonly timeoutMs: number;
+	readonly timeoutMs: number | undefined;
 }
 
 /** What `resolveCap` reads of a job: a loop as `jobs.json` has it now, or a check's project and its rules' pins. */
 export type DeclaredCap = Pick<LoopJob, "cwd"> & Partial<Pick<LoopJob, "model" | "thinking" | "tools" | "builtinTools" | "timeoutMs">>;
 
 /**
- * The cap of a run of `declared`, resolved against the code's defaults: the run's timeout when the
- * job declares none (`DEFAULT_RUN_TIMEOUT_MS` for a loop), the session's tools when it declares no
- * list, no pinned model or thinking level when it pins none.
+ * Use the job's timeout or an explicit inherited timeout. A run with neither has no deadline.
+ * A job without a tool list uses the session's tools.
  */
-export function resolveCap(declared: DeclaredCap, defaultTimeoutMs: number): ResolvedCap {
+export function resolveCap(declared: DeclaredCap, defaultTimeoutMs?: number): ResolvedCap {
 	return {
 		cwd: declared.cwd,
 		model: declared.model ?? null,
@@ -1116,7 +1115,7 @@ const NARROW: { readonly [K in keyof ResolvedCap]: (cap: ResolvedCap, asked: Ask
 	thinking: (cap) => cap.thinking,
 	tools: (cap, asked) => cutLimit(cap.tools, asked.tools),
 	builtinTools: (cap, asked) => cutLimit(cap.builtinTools, asked.builtin_tools),
-	timeoutMs: (cap, asked) => (asked.timeout_ms !== undefined && asked.timeout_ms > 0 ? Math.min(cap.timeoutMs, asked.timeout_ms) : cap.timeoutMs),
+	timeoutMs: (cap, asked) => (asked.timeout_ms !== undefined && asked.timeout_ms > 0 ? Math.min(cap.timeoutMs ?? asked.timeout_ms, asked.timeout_ms) : cap.timeoutMs),
 };
 
 const isRefusal = (value: unknown): value is CapRefusal => typeof value === "object" && value !== null && "refused" in value;
@@ -1148,6 +1147,6 @@ export function recordedCap(cap: ResolvedCap): AskCap {
 		...(cap.thinking === null ? {} : { thinking: cap.thinking }),
 		...(tools ? { tools: [...tools] } : {}),
 		...(builtins ? { builtin_tools: [...builtins] } : {}),
-		timeout_ms: cap.timeoutMs,
+		...(cap.timeoutMs === undefined ? {} : { timeout_ms: cap.timeoutMs }),
 	};
 }

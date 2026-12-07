@@ -388,7 +388,7 @@ test("the deadline and abort cover the setup phase, not just the prompt", { time
 
 	const ctrl = new AbortController();
 	setTimeout(() => ctrl.abort(), 20).unref();
-	const aborted = await runner({ ...req, prompt: "tock", timeoutMs: 600_000, signal: ctrl.signal });
+	const aborted = await runner({ ...req, prompt: "tock", timeoutMs: undefined, signal: ctrl.signal });
 	assert.deepEqual([aborted.ok, aborted.errorMessage, aborted.stopReason], [false, "aborted", "aborted"], "abortRun reaches a run that has no session yet");
 	assert.deepEqual(started, ["tick", "tock"], "both runs really entered setup");
 });

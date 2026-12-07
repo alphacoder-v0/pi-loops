@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { type AskOrigin, type Call, type DeclaredCap, type Grant, type ResolvedCap, askFindingId, askId, callKey, inputHash, questionFinding, recordedCap, resolveCap } from "../src/ask.ts";
 import { type CallVerdict, type GuardDeps, type GuardPolicy, type GuardSeed, type GuardTurn, type Question, type ToolCallFacts, CONTROL_PLANE_TOOLS, GuardSeats, READ_ONLY_AUTOMATION_TOOLS, SELF_GATED_AUTOMATION_TOOLS, capWords, guardCall, guardTurn, judgeCall, subagentGuardExtension, unhandledAsk } from "../src/guard.ts";
 import { Inbox, type InboxEntry, type InboxEntry as Finding, type NewFinding } from "../src/inbox.ts";
-import { UNREADABLE, dangerousCommandReason } from "../src/danger.ts";
+import { dangerousCommandReason } from "../src/danger.ts";
 import { decideDrain, goalRow, modeOf, personRow, plainJobRow, plainRunId, recipeRow, requestFingerprint, ringProduced } from "../src/engine.ts";
 import type { Row } from "../src/requests.ts";
 import { stamp } from "../src/schedule.ts";
@@ -30,11 +30,17 @@ const cfg = { allowCommands: [] as string[] };
 const bash = (command: string, extra: Partial<{ toolCallId: string; parentToolCallId: string }> = {}) => ({ toolName: "bash", toolCallId: extra.toolCallId ?? "call-1", input: { command }, ...(extra.parentToolCallId ? { parentToolCallId: extra.parentToolCallId } : {}) });
 const pushKey = callKey("bash", inputHash({ command: PUSH }));
 const callOf = (command: string, reason: string): Call => ({ tool: "bash", tool_call_id: "call-0", command, input_sha256: inputHash({ command }), reason });
+const outsideWords = (reason: string) => `refused by pi-loops: ${reason}. Nobody was asked: the job does not permit this tool. Finish what does not need it, and report what you would need a person for.`;
 const grantOf = (command: string, reason = PUSH_REASON): Grant => ({ finding: "inb-0", ask: "ask-granted", call: callOf(command, reason) }) as unknown as Grant;
 /** A run's own SessionManager, as the guard sees it: an object with its session id. */
 const sm = (id: string) => ({ getSessionId: () => id });
 const capOf = (declared: DeclaredCap): ResolvedCap => resolveCap(declared, 900_000);
 const turn = (over: Partial<GuardTurn> = {}): GuardTurn => ({ resumable: true, lane: LANE, open: new Map(), refused: new Map(), asked: 0, ...over });
+
+test("searching documentation for sudo does not request permission", () => {
+	assert.equal(judgeCall(bash("rg sudo docs"), turn(), cfg).kind, "allow");
+	assert.equal(judgeCall(bash("sudo systemctl restart api"), turn(), cfg).kind, "question");
+});
 
 test("[Q1] judgeCall: the policy passes a call, whatever the inbox says", () => {
 	assert.deepEqual(judgeCall(bash("ls -la"), turn(), cfg), { kind: "allow" });
@@ -288,8 +294,8 @@ test("[M5a.8d] judgeCall: a read, a write, an edit or a grep into the loops dire
 	const seatless = judgeCall(write(path.join(loops, "inbox.jsonl"), proj), turn({ resumable: false, lane: undefined }), policy);
 	assert.deepEqual(seatless, { kind: "refuse", reason: OWN, whyNot: { why: "no-transcript" } }, "with no seat it is refused with the words of a run that has none");
 	assert.equal(judgeCall(bash(`echo '{}' >> ${loops}/inbox.jsonl`), t, policy).kind, "question", "a shell command that names it is shown as written: a question");
-	assert.deepEqual(judgeCall(bash("pi-loops inbox claim inb-1"), t, policy), { kind: "question", ask: { kind: "call", call: { tool: "bash", tool_call_id: "call-1", command: "pi-loops inbox claim inb-1", input_sha256: inputHash({ command: "pi-loops inbox claim inb-1" }), reason: "answers for a person" } } });
-	assert.deepEqual(judgeCall(bash("pi-loops inbox claim inb-1"), t, { ...policy, allowCommands: ["pi-loops inbox claim inb-1"] }), { kind: "allow" }, "an allow entry permits it, as for any other rule");
+	assert.deepEqual(judgeCall(bash("pi-loops inbox claim inb-1"), t, policy), { kind: "refuse", reason: "answers for a person", whyNot: { why: "person-only" } });
+	assert.deepEqual(judgeCall(bash("pi-loops inbox claim inb-1"), t, { ...policy, allowCommands: ["pi-loops inbox claim inb-1"] }), { kind: "refuse", reason: "answers for a person", whyNot: { why: "person-only" } }, "a job cannot claim an approval");
 });
 
 test("[M5a.8d] guardCall: a write or an edit into the loops directory is refused, the model is told to report what it needed, and nothing is filed", async () => {
@@ -315,10 +321,10 @@ test("[M5a.8d] the sub-agent guard judges a relative path against the run's cwd:
 	assert.equal(w.inbox.list().length, 0);
 });
 
-test("[PR271] judgeCall: a run that reads the page's token, pairs a browser or starts a pi of the person's is asked about, as a call that answers for a person", () => {
+test("[PR271] judgeCall: a run that reads the page's token, pairs a browser or starts a pi of the person's is refused, as a call that answers for a person", () => {
 	const via = `T=$(pi-loops status --url | sed 's/.*token=//'); curl -s -X POST -H "x-pi-web-token: $T" -H 'content-type: application/json' -d '{"id":"inb-0123456789abcdef0123456789abcdef"}' http://127.0.0.1:4173/inbox/claim`;
 	for (const command of ["pi-loops status --url", "pi-loops pair", "pi-loops open", via, 'pi -p "/inbox claim 1"', "echo '/inbox claim 1' | pi -p"]) {
-		assert.deepEqual(judgeCall(bash(command), turn(), cfg), { kind: "question", ask: { kind: "call", call: { tool: "bash", tool_call_id: "call-1", command, input_sha256: inputHash({ command }), reason: "answers for a person" } } }, command);
+		assert.deepEqual(judgeCall(bash(command), turn(), cfg), { kind: "refuse", reason: "answers for a person", whyNot: { why: "person-only" } }, command);
 	}
 	assert.deepEqual(judgeCall(bash("pi-loops status"), turn(), cfg), { kind: "allow" }, "status without its address");
 });
@@ -331,11 +337,11 @@ test("[M5b.2] [one-decider] one decider: a call gets the same verdict in a backg
 	const question = (command: string, reason: string): CallVerdict => ({ kind: "question", ask: { kind: "call", call: { tool: "bash", tool_call_id: "call-1", command, input_sha256: inputHash({ command }), reason } } });
 	const undeclared = "bash is not among the tools the job declared (read)";
 	const asked = (reason: string) => `asked a person: ${reason}. pi-loops did not run this and put the question in front of them. Do not wait for the answer and do not try another way to do the same thing. Finish what does not need it.`;
-	const rows: Array<{ name: string; call: ToolCallFacts; declared?: { tools: string[] }; verdict: CallVerdict; background?: "asked" | "not-shown" | "allowed"; window: "asked" | "blind" | "allowed" }> = [
+	const rows: Array<{ name: string; call: ToolCallFacts; declared?: { tools: string[] }; verdict: CallVerdict; background?: "asked" | "not-shown" | "allowed"; window: "asked" | "outside" | "blind" | "allowed" }> = [
 		{ name: "a dangerous command", call: at(bash(PUSH)), verdict: question(PUSH, PUSH_REASON), background: "asked", window: "asked" },
 		{ name: "a path tool into the loops directory", call: at(write("../loops/inbox.jsonl", proj)), verdict: { kind: "refuse", reason: OWN, whyNot: { why: "not-shown" } }, background: "not-shown", window: "blind" },
 		// The runner gives a background run only the tools its cap declares, so its turn declares none and the handler is not driven here.
-		{ name: "a tool outside what the row declared", call: at(bash("echo hi")), declared: { tools: ["read"] }, verdict: question("echo hi", undeclared), window: "asked" },
+		{ name: "a tool outside what the row declared", call: at(bash("echo hi")), declared: { tools: ["read"] }, verdict: { kind: "refuse", reason: undeclared, whyNot: { why: "outside-tools" } }, window: "outside" },
 		{ name: "an allowed call", call: at(bash("ls -la")), verdict: { kind: "allow" }, background: "allowed", window: "allowed" },
 		{ name: "an allow-listed command", call: at(bash(ALLOWED)), verdict: { kind: "allow" }, background: "allowed", window: "allowed" },
 	];
@@ -361,7 +367,7 @@ test("[M5b.2] [one-decider] one decider: a call gets the same verdict in a backg
 		const ctx = { cwd: proj, sessionManager: { getSessionId: () => "s", getSessionFile: () => "/sessions/s.jsonl" } };
 		const handler = windowGuard({ current: () => cap, config: () => policy, log: () => undefined, inbox: w.deps.inbox, now: () => NOW, jobOf: () => undefined });
 		const out = await handler({ toolName: row.call.toolName, toolCallId: row.call.toolCallId, input: row.call.input }, ctx);
-		const expected = { asked: { block: true, reason: asked(reason) }, blind: { block: true, reason: refusal(reason, "blind") }, allowed: undefined }[row.window];
+		const expected = { asked: { block: true, reason: asked(reason) }, outside: { block: true, reason: outsideWords(reason) }, blind: { block: true, reason: refusal(reason, "blind") }, allowed: undefined }[row.window];
 		assert.deepEqual(out, expected, `${row.name}: the window's handler`);
 		assert.deepEqual(w.inbox.list().map((f) => f.ask?.lane), row.window === "asked" ? ["s"] : [], `${row.name}: the window files a question only for a question, in the conversation's lane`);
 	}
@@ -551,16 +557,16 @@ test("a person's turn does not ask", async () => {
 	assert.deepEqual(w.logged, []);
 });
 
-test("an undeclared tool asks; a declared one, an extension or MCP tool and pi-loops' read-only tools do not", async () => {
+test("an undeclared tool is refused; a declared one, an extension or MCP tool and pi-loops' read-only tools do not", async () => {
 	const w = window();
 	w.clockFired({ tools: ["read", "grep"] });
-	assert.deepEqual(await w.call(echo), { block: true, reason: askedWords("bash is not among the tools the job declared (read, grep)") });
+	assert.deepEqual(await w.call(echo), { block: true, reason: outsideWords("bash is not among the tools the job declared (read, grep)") });
 	assert.equal(await w.call({ toolName: "read", input: { path: "x" } }), undefined, "declared");
 	assert.equal(await w.call({ toolName: "cron_list", input: {} }), undefined, "a read-only pi-loops tool rides along");
-	assert.deepEqual(await w.call({ toolName: "mcp__gh__list", input: {} }), { block: true, reason: refusal("mcp__gh__list is not among the tools the job declared (read, grep)", "blind") }, "--tools names the whole set; a call with no command cannot be shown on a card");
+	assert.deepEqual(await w.call({ toolName: "mcp__gh__list", input: {} }), { block: true, reason: outsideWords("mcp__gh__list is not among the tools the job declared (read, grep)") }, "--tools names the whole set; a call with no command cannot be shown on a card");
 	w.executor.settled();
 	w.clockFired({ builtinTools: ["read"] });
-	assert.deepEqual(await w.call(echo), { block: true, reason: askedWords("bash is not among the built-in tools the job declared (read)") });
+	assert.deepEqual(await w.call(echo), { block: true, reason: outsideWords("bash is not among the built-in tools the job declared (read)") });
 	assert.equal(await w.call({ toolName: "mcp__gh__list", input: {} }), undefined, "a built-in list caps only pi's built-ins");
 	assert.equal(await w.call({ toolName: "read", input: { path: "x" } }), undefined);
 	w.executor.settled();
@@ -1124,11 +1130,11 @@ test("a late ring upgrades the cap in force only when it is that row's: another 
 	assert.equal(w.executor.currentTurn(), undefined);
 });
 
-test("[M5a.8d] a scheduled turn in a window asks before a command that reaches the loops directory or answers for a person; an allow entry permits it", async () => {
+test("[M5a.8d] a scheduled turn in a window asks before access to its own files and refuses commands that answer for a person", async () => {
 	const loopsDir = "/srv/x/loops";
 	const cfg = { loopsDir, allowCommands: ["pi-loops inbox claim inb-allowed"] };
 	// One window each: a turn asks at most ASKS_PER_TURN questions.
-	for (const [command, reason] of [["cat $PI_LOOPS_DIR/inbox.jsonl", "reads or writes pi-loops' own files"], [`echo y >> ${loopsDir}/inbox.jsonl`, "reads or writes pi-loops' own files"], ["pi-loops inbox claim inb-1", "answers for a person"], ["cd /tmp && pi-loops inbox dismiss x", "answers for a person"]]) {
+	for (const [command, reason] of [["cat $PI_LOOPS_DIR/inbox.jsonl", "reads or writes pi-loops' own files"], [`echo y >> ${loopsDir}/inbox.jsonl`, "reads or writes pi-loops' own files"]]) {
 		const one = window(cfg);
 		one.clockFired();
 		assert.deepEqual(await one.call({ toolName: "bash", input: { command } }), { block: true, reason: askedWords(reason) }, command);
@@ -1136,7 +1142,9 @@ test("[M5a.8d] a scheduled turn in a window asks before a command that reaches t
 	}
 	const w = window(cfg);
 	w.clockFired();
-	assert.equal(await w.call({ toolName: "bash", input: { command: "pi-loops inbox claim inb-allowed" } }), undefined, "an allow entry permits it");
+	for (const command of ["pi-loops inbox claim inb-allowed", "cd /tmp && pi-loops inbox dismiss x"]) {
+		assert.match((await w.call({ toolName: "bash", input: { command } }))?.reason ?? "", /a person must do this directly/);
+	}
 	assert.equal(await w.call({ toolName: "bash", input: { command: "pi-loops inbox list" } }), undefined);
 	assert.equal(w.filed().length, 0);
 });
@@ -1153,12 +1161,12 @@ test("[M5a.8d] a scheduled turn in a window refuses a path tool into the loops d
 	const blind = refusal("reads or writes pi-loops' own files", "blind");
 	assert.match(blind, /^refused by pi-loops: reads or writes pi-loops' own files\. Nobody was asked, since a person could not see what this call would read or write;/);
 	for (const call of [{ toolName: "write", input: { path: path.join(loopsDir, "inbox.jsonl"), content: "{}" } }, { toolName: "read", input: { path: "../loops/web-token" } }, { toolName: "edit", input: { path: path.join(loopsDir, "config.toml") } }]) {
-		assert.deepEqual(await w.call(call), { block: true, reason: blind }, JSON.stringify(call));
+		assert.deepEqual(await w.call(call), { block: true, reason: call.toolName === "edit" ? outsideWords("edit is not among the tools the job declared (read, write)") : blind }, JSON.stringify(call));
 	}
 	assert.equal(w.asked.length, 0, "nobody is asked: the card could not show it");
 	assert.equal(await w.call({ toolName: "write", input: { path: "src/a.ts", content: "x" } }), undefined, "a write to the project goes through");
 	assert.ok(w.logged.includes("refused read in scheduled turn run-1111: reads or writes pi-loops' own files (nobody asked: it cannot be shown)"), "logged");
-	assert.ok(w.logged.includes("refused edit in scheduled turn run-1111: reads or writes pi-loops' own files (nobody asked: it cannot be shown)"), "an undeclared tool into the directory is refused, not asked about");
+	assert.equal(w.filed().length, 0, "neither a private path nor a tool outside the job creates an approval");
 
 	const person = window({ loopsDir });
 	person.typed("tidy the loops directory");
@@ -1256,7 +1264,7 @@ test("[R2-2] capWords says, for each class of call and each cap, what judgeCall 
 		}
 	}
 	assert.deepEqual(rows, [
-		'{"tools":["read"]} a safe command outside the cap: asked',
+		'{"tools":["read"]} a safe command outside the cap: refused',
 		'{"tools":["read","bash"]} a dangerous command: asked',
 		'{"tools":["read"]} a built-in tool outside the cap: refused',
 		'{"tools":["read"]} a control-plane tool: asked',
@@ -1264,7 +1272,7 @@ test("[R2-2] capWords says, for each class of call and each cap, what judgeCall 
 		'{"tools":["read"]} another extension\'s tool: refused',
 		'{"tools":["read"]} pi-loops\' other tools: runs',
 		'{"tools":["read"]} a declared tool: runs',
-		'{"builtinTools":["read"]} a safe command outside the cap: asked',
+		'{"builtinTools":["read"]} a safe command outside the cap: refused',
 		'{"builtinTools":["read","bash"]} a dangerous command: asked',
 		'{"builtinTools":["read"]} a built-in tool outside the cap: refused',
 		'{"builtinTools":["read"]} a control-plane tool: asked',
@@ -1283,12 +1291,12 @@ test("[R2-2] capWords says, for each class of call and each cap, what judgeCall 
 	], "every class under every cap was judged");
 });
 
-test("[R2-2] the skill, docs/loops.md and the changelog carry capWords' sentences as they are", () => {
+test("[R2-2] the skill and docs/loops.md carry capWords' sentences as they are", () => {
 	const read = (file: string) => fs.readFileSync(path.join(process.cwd(), file), "utf8").replace(/\s+/g, " ");
 	const tools = capWords({ tools: [] });
 	const builtins = capWords({ builtinTools: [] });
 	assert.ok(read("skills/pi-loops/SKILL.md").includes(`under the dangerous-command guard. ${builtins.model} In the background`), "SKILL.md: a plain job keeps the chat's built-in tools");
-	for (const file of ["docs/loops.md", "CHANGELOG.md"]) {
+	for (const file of ["docs/loops.md"]) {
 		const text = read(file);
 		assert.ok(text.includes(`A job made with \`--tools\` keeps that list. ${tools.person}`), `${file}: a job with --tools`);
 		assert.ok(text.includes(`A job made without it keeps the chat's built-in tools. ${builtins.person}`), `${file}: a job with the chat's built-in tools`);
@@ -1322,13 +1330,16 @@ test("[own-notes-dir] judgeCall and guardCall: a run in a loop's lane may use a 
 	assert.equal(w.inbox.list().length, 0);
 });
 
-test("[policy-open-quote] [policy-dollar-dollar] a scheduled turn asks before a command the policy cannot read, and before a stop that `$$'` hid; a plain quoted message runs", async () => {
-	for (const [command, reason] of [["echo $$'a\\'; pi-loops stop; echo 'b c'", "pi-loops abort / stop / restart"], ["echo it's", UNREADABLE]]) {
-		const one = window();
-		one.clockFired();
-		assert.deepEqual(await one.call({ toolName: "bash", input: { command } }), { block: true, reason: askedWords(reason) }, command);
-		assert.equal(one.filed().length, 1, `${command}: asked`);
-	}
+test("[policy-open-quote] [policy-dollar-dollar] ambiguous input files no question, and a recognizable stop still needs approval", async () => {
+	const unclear = window();
+	unclear.clockFired();
+	assert.match((await unclear.call({ toolName: "bash", input: { command: "echo it's" } }))?.reason ?? "", /use a command whose action is clear/);
+	assert.equal(unclear.filed().length, 0);
+	const stop = window();
+	stop.clockFired();
+	const command = "echo $$'a\\'; pi-loops stop; echo 'b c'";
+	assert.deepEqual(await stop.call({ toolName: "bash", input: { command } }), { block: true, reason: askedWords("pi-loops abort / stop / restart") });
+	assert.equal(stop.filed().length, 1);
 	const w = window();
 	w.clockFired();
 	assert.equal(await w.call({ toolName: "bash", input: { command: "git commit -m 'one line'" } }), undefined);

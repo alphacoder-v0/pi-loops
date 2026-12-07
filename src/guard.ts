@@ -12,7 +12,7 @@
  */
 import { createSyntheticSourceInfo, type Extension } from "@earendil-works/pi-coding-agent";
 import { type AskOrigin, type Call, ASK_COMMAND_MAX_CHARS, canonicalJson, ASKS_OPEN_PER_LANE, ASKS_PER_TURN, type Grant, NO_HOLDS_MS, type ResolvedCap, callKey, inputHash, questionFinding, questionOpen } from "./ask.ts";
-import { dangerousCommandReason, gitSetupPathReason, pathToolReason } from "./danger.ts";
+import { HUMAN_ONLY, UNREADABLE, REWRITTEN, dangerousCommandReason, gitSetupPathReason, pathToolReason } from "./danger.ts";
 import type { Inbox, InboxEntry as Finding } from "./inbox.ts";
 import { cardText } from "./redact.ts";
 import { type LaneId, parseLane } from "./lane.ts";
@@ -78,6 +78,9 @@ export type WhyNot =
 	| { why: "lane-cap" }
 	| { why: "too-long" }
 	| { why: "not-as-written" }
+	| { why: "outside-tools" }
+	| { why: "person-only" }
+	| { why: "ambiguous" }
 	| { why: "not-shown" }
 	| { why: "no-transcript" };
 
@@ -141,15 +144,24 @@ function controlPlaneShown(call: Pick<ToolCallFacts, "toolName" | "input" | "tar
 	return `${call.toolName} ${canonicalJson(call.input ?? {})}${call.target === undefined ? "" : ` (${call.target})`}`;
 }
 
+function outsideTools(tool: string, declared: GuardTurn["declared"]): string | undefined {
+	if (declared?.tools) {
+		if (!declared.tools.includes(tool) && !AUTOMATION_TOOLS.includes(tool)) return `${tool} is not among the tools the job declared (${declared.tools.join(", ") || "none"})`;
+	} else if (declared?.builtinTools && PI_BUILTIN_TOOL_NAMES.includes(tool) && !declared.builtinTools.includes(tool)) {
+		return `${tool} is not among the built-in tools the job declared (${declared.builtinTools.join(", ") || "none"})`;
+	}
+	return undefined;
+}
+
 /**
  * Why the policy needs a person for a call, or undefined when it may run, in this order: a path
  * tool into the loops directory (`pathToolReason`, its relative path against `cwd`), except a loop
  * run's into its own notes directory, which `lane` names; a write or an edit of a git setup file
  * (`gitSetupPathReason`); in a
- * conversation's unattended turn, a control-plane tool; a tool outside `declared`; a shell command
+ * conversation's unattended turn, a control-plane tool; a shell command
  * `dangerousCommandReason` refuses.
  */
-function policyNeed(call: Pick<ToolCallFacts, "toolName" | "input" | "target">, cwd: string | undefined, declared: GuardTurn["declared"], cfg: GuardPolicy, conversationTurn?: true, lane?: LaneId): string | undefined {
+function policyNeed(call: Pick<ToolCallFacts, "toolName" | "input" | "target">, cwd: string | undefined, cfg: GuardPolicy, conversationTurn?: true, lane?: LaneId): string | undefined {
 	// A loop's run may use path tools in its own notes directory (src/notes.ts); every other run gets no exception.
 	const loop = lane === undefined ? undefined : parseLane(lane);
 	const own = cfg.loopsDir === undefined ? undefined : pathToolReason(call, cwd, cfg.loopsDir, undefined, loop?.kind === "loop" ? loop.id.slice(1) : undefined);
@@ -158,14 +170,8 @@ function policyNeed(call: Pick<ToolCallFacts, "toolName" | "input" | "target">, 
 	if (git !== undefined) return git;
 	const shown = conversationTurn ? controlPlaneShown(call) : undefined;
 	if (shown !== undefined) return `changes what pi-loops runs: ${shown}`;
-	const tool = call.toolName;
-	if (declared?.tools) {
-		if (!declared.tools.includes(tool) && !AUTOMATION_TOOLS.includes(tool)) return `${tool} is not among the tools the job declared (${declared.tools.join(", ") || "none"})`;
-	} else if (declared?.builtinTools && PI_BUILTIN_TOOL_NAMES.includes(tool) && !declared.builtinTools.includes(tool)) {
-		return `${tool} is not among the built-in tools the job declared (${declared.builtinTools.join(", ") || "none"})`;
-	}
 	const command = commandOf(call);
-	return command === undefined ? undefined : dangerousCommandReason(command, undefined, cfg.allowCommands, cfg.loopsDir);
+	return command === undefined ? undefined : dangerousCommandReason(command, undefined, cfg.allowCommands, cfg.loopsDir, process.platform, "tool-call");
 }
 
 /**
@@ -183,8 +189,12 @@ function policyNeed(call: Pick<ToolCallFacts, "toolName" | "input" | "target">, 
  *   6. else refuse, with why nobody was asked.
  */
 export function judgeCall(call: ToolCallFacts, turn: GuardTurn, cfg: GuardPolicy): CallVerdict {
+	const outside = outsideTools(call.toolName, turn.declared);
+	if (outside) return { kind: "refuse", reason: outside, whyNot: { why: "outside-tools" } };
 	const command = commandOf(call);
-	const reason = policyNeed(call, call.cwd, turn.declared, cfg, turn.conversationTurn, turn.lane);
+	const reason = policyNeed(call, call.cwd, cfg, turn.conversationTurn, turn.lane);
+	if (reason === UNREADABLE || reason === REWRITTEN) return { kind: "refuse", reason, whyNot: { why: "ambiguous" } };
+	if (reason === HUMAN_ONLY) return { kind: "refuse", reason, whyNot: { why: "person-only" } };
 	const hash = inputHash(call.input);
 	const nested = call.parentToolCallId !== undefined;
 	const controlPlane = turn.conversationTurn === true && CONTROL_PLANE_TOOLS.includes(call.toolName);
@@ -216,11 +226,11 @@ export interface CapWords {
 export function capWords(declared: GuardTurn["declared"]): CapWords {
 	const control = CONTROL_PLANE_TOOLS.slice(0, -1).join(", ") + ` or ${CONTROL_PLANE_TOOLS[CONTROL_PLANE_TOOLS.length - 1]}`;
 	const say = (who: string): string => {
-		const asks = `is not run: pi-loops asks ${who}, in the conversation and in the inbox, and the turn goes on without it.`;
+		const asks = `A dangerous command that permits approval is not run: pi-loops asks ${who}, in the conversation and in the inbox, and the turn goes on without it.`;
 		const controlAsks = `A call of ${control} is asked about the same way.`;
-		if (declared?.tools) return [`A dangerous command, or a command outside the job's tools, ${asks}`, controlAsks, "Another built-in tool outside them is refused, and so is a tool of another extension or an MCP server.", "pi-loops' other tools run."].join(" ");
-		if (declared?.builtinTools) return [`A dangerous command, or a command outside the job's built-in tools, ${asks}`, controlAsks, "Another built-in tool outside them is refused.", "pi-loops' other tools, and a tool of another extension or an MCP server, run."].join(" ");
-		return [`A dangerous command ${asks}`, controlAsks].join(" ");
+		if (declared?.tools) return [asks, controlAsks, "A command outside the list or another built-in tool outside it is refused, and so is a tool of another extension or an MCP server.", "pi-loops' other tools run."].join(" ");
+		if (declared?.builtinTools) return [asks, controlAsks, "A command outside the list or another built-in tool outside it is refused.", "pi-loops' other tools, and a tool of another extension or an MCP server, run."].join(" ");
+		return [asks, controlAsks].join(" ");
 	};
 	return { model: say("the person"), person: say("you") };
 }
@@ -253,6 +263,12 @@ function whyNotWords(whyNot: WhyNot): string {
 			return `the command is too long to show a person whole (${ASK_COMMAND_MAX_CHARS} characters at most): put it in a script in the project`;
 		case "not-as-written":
 			return "the command cannot be shown as written";
+		case "outside-tools":
+			return "the job does not permit this tool";
+		case "ambiguous":
+			return "use a command whose action is clear";
+		case "person-only":
+			return "a person must do this directly";
 		case "not-shown":
 			return "a person cannot see on the card what this call would read or write, so a yes would be blind";
 		case "no-transcript":
@@ -448,7 +464,7 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 			}
 		}
 		case "asked": {
-			const reason = askedReason(call, deps, window, conversationTurn(seat, window), seat?.lane);
+			const reason = askedReason(call, deps, conversationTurn(seat, window), seat?.lane);
 			return block(reason, askedMessage(reason));
 		}
 		case "refuse":
@@ -458,8 +474,8 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 }
 
 /** The policy's reason for a call that `judgeCall` found already asked about. */
-function askedReason(call: ToolCallFacts, deps: GuardDeps, window: WindowCall | undefined, conversation: boolean, lane: LaneId | undefined): string {
-	return policyNeed(call, call.cwd, window?.declared, { allowCommands: deps.allowCommands(), loopsDir: deps.loopsDir ?? defaultLoopsDir() }, conversation ? true : undefined, lane) ?? call.toolName;
+function askedReason(call: ToolCallFacts, deps: GuardDeps, conversation: boolean, lane: LaneId | undefined): string {
+	return policyNeed(call, call.cwd, { allowCommands: deps.allowCommands(), loopsDir: deps.loopsDir ?? defaultLoopsDir() }, conversation ? true : undefined, lane) ?? call.toolName;
 }
 
 /** `GuardTurn.conversationTurn`: a window's scheduled turn, or a seat in a conversation's lane (a turn pi-loops runs in a closed conversation). */

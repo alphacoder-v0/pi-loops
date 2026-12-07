@@ -1,7 +1,7 @@
 /**
  * The loop output protocol — plain text, provider-agnostic, matching
  * docs/loops.md: the sub-agent ends its reply with <loop-state>…</loop-state>
- * and zero or more <inbox>…</inbox> tags. Extraction never fails a run.
+ * and zero or more <inbox> reports or <decision> questions. Extraction never fails a run.
  */
 import { hashId } from "./id.ts";
 import * as path from "node:path";
@@ -54,17 +54,11 @@ const DATA_BLOCKS: ReadonlyArray<readonly [string, string]> = [
 	[GATE_OPEN, GATE_CLOSE],
 ];
 
-/**
- * A checkpoint is a finding that asks a person to decide, and docs/recipes.md fixes its shape:
- * `<the decision> · waits: <what waits on it> · if not: <what happens if nobody acts>`. The
- * middle dot before `waits:` is the mark — the word alone is prose ("the deploy waits: on DNS"),
- * and a loop that wants its finding read as a decision writes the shape the playbooks write.
- * Everything else is news: a merged pull request, a red check, a digest line. Every finding is one
- * of the two, so the answer is always a kind.
- */
 export type FindingKind = "checkpoint" | "news";
-export function findingKind(text: string): FindingKind {
-	return /(^|\s)·\s*waits:/i.test(text) ? "checkpoint" : "news";
+
+export interface RunFinding {
+	kind: FindingKind;
+	text: string;
 }
 
 export function capChars(text: string, max: number): string {
@@ -146,8 +140,8 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 		"",
 		OUTPUT_PROTOCOL_HEADING,
 		`- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again (baselines, watermarks, decisions). What you reported is listed for you under [reported]: do not keep ids of reported things here.${dir ? ` Put anything longer in a file under ${dir} and name the file in your notes.` : ""}`,
-		`- For each finding a human should act on, emit <inbox>one concise line</inbox>, at most ${INBOX_TAGS_PER_RUN} per run and ${INBOX_TEXT_MAX_CHARS} characters each. No findings → no inbox tags; do not invent work.`,
-		"- When a finding needs a person to decide, write it as <inbox><the decision> · waits: <what waits on it> · if not: <what happens if nobody acts></inbox>.",
+		`- For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most ${INBOX_TAGS_PER_RUN} per run and ${INBOX_TEXT_MAX_CHARS} characters each. No findings → no inbox tags; do not invent work.`,
+		"- Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.",
 		WAKE_ME_LINE,
 		"- Keep everything after the last tool call short so the tags are not truncated.",
 	].join("\n");
@@ -165,29 +159,10 @@ export function extractTagBlock(text: string, tag: string): string | undefined {
 	return rest.slice(0, end).trim();
 }
 
-/** Every `<tag>…</tag>` block in order, capped at `max`. Empty bodies are skipped. */
-export function extractTagAll(text: string, tag: string, max: number): string[] {
-	const open = `<${tag}>`;
-	const close = `</${tag}>`;
-	const out: string[] = [];
-	let rest = text;
-	while (out.length < max) {
-		const start = rest.indexOf(open);
-		if (start < 0) break;
-		const after = rest.slice(start + open.length);
-		const end = after.indexOf(close);
-		if (end < 0) break;
-		const body = after.slice(0, end).trim();
-		if (body) out.push(body);
-		rest = after.slice(end + close.length);
-	}
-	return out;
-}
-
 /** Remove protocol blocks for display. */
 export function stripProtocolTags(text: string): string {
 	let out = text;
-	for (const tag of ["loop-state", "inbox"]) {
+	for (const tag of ["loop-state", "inbox", "decision"]) {
 		const re = new RegExp(`<${tag}>[\\s\\S]*?</${tag}>`, "g");
 		out = out.replace(re, "");
 	}
@@ -241,7 +216,7 @@ export function composeCheckerPrompt(action: string, makerState: string | undefi
 		OUTPUT_PROTOCOL_HEADING,
 		'- For EVERY numbered finding emit exactly one <verdict n="i">keep — reason</verdict> or <verdict n="i">drop — reason</verdict>. keep = a human should still act on it; drop = false, stale, duplicate, not actionable, or not worth attention.',
 		'- If a kept finding is imprecise, add <rewrite n="i">one corrected line</rewrite> to replace its text.',
-		"- Do not invent new findings. Do not emit <inbox> or <loop-state> tags.",
+		"- Do not invent new findings. Do not emit <inbox>, <decision> or <loop-state> tags.",
 		"- Keep everything after the last tool call short so the tags are not truncated.",
 	].join("\n");
 }
@@ -278,19 +253,36 @@ export function parseCheckerOutput(text: string): Map<number, CheckerVerdict> {
 
 export interface ParsedRunOutput {
 	state?: string;
-	findings: string[];
+	findings: RunFinding[];
 	droppedFindings: number;
 }
 
 export function parseRunOutput(text: string): ParsedRunOutput {
 	const stateRaw = extractTagBlock(text, "loop-state");
-	const all = extractTagAll(text, "inbox", MAX_INBOX_TAGS_SCANNED);
-	const findings = all.slice(0, INBOX_TAGS_PER_RUN).map((f) => capChars(f.replace(/\s+/g, " "), INBOX_TEXT_MAX_CHARS));
+	const findings: RunFinding[] = [];
+	let count = 0;
+	const openings = /<(loop-state|inbox|decision)>/g;
+	let open: RegExpExecArray | null;
+	while ((open = openings.exec(text)) !== null) {
+		const tag = open[1];
+		const boundary = new RegExp(`</?${tag}>`, "g");
+		boundary.lastIndex = openings.lastIndex;
+		const next = boundary.exec(text);
+		// A second opening abandons the first. Complete blocks own the tags quoted inside them.
+		if (!next || next[0] === open[0]) continue;
+		const body = text.slice(openings.lastIndex, next.index).trim();
+		openings.lastIndex = boundary.lastIndex;
+		if (tag === "loop-state" || !body) continue;
+		if (++count <= INBOX_TAGS_PER_RUN) {
+			findings.push({ kind: tag === "decision" ? "checkpoint" : "news", text: capChars(body.replace(/\s+/g, " "), INBOX_TEXT_MAX_CHARS) });
+		}
+		if (count >= MAX_INBOX_TAGS_SCANNED) break;
+	}
 	return {
 		// Not capped here: `notesWrite` cuts it at the write and says so.
 		state: stateRaw,
 		findings,
-		droppedFindings: Math.max(0, all.length - INBOX_TAGS_PER_RUN),
+		droppedFindings: Math.max(0, count - INBOX_TAGS_PER_RUN),
 	};
 }
 

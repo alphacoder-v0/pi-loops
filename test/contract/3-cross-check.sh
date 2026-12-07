@@ -23,13 +23,11 @@ for f in "$REPO"/recipes/*/recipe.toml "$REPO"/test/downstream/fixture-recipe/re
 	same "toml $rel" "$ROOT/a.json" "$ROOT/b.json"
 done
 
-echo "kind: src/protocol.ts against grep, every <inbox> text the repository has ever shown"
-(cd "$REPO" && git grep -ho '<inbox>[^<]*</inbox>' -- recipes docs test README.md README.zh-CN.md CHANGELOG.md) | sed 's/^<inbox>//; s/<\/inbox>$//; /^$/d' | sort -u >"$ROOT/texts"
-[ -s "$ROOT/texts" ] && ok "$(wc -l <"$ROOT/texts" | tr -d ' ') sample texts" || fail "no <inbox> samples in the repository"
+echo "kind: compare the model output tags with the stored finding kinds"
+(cd "$REPO" && git grep -ho -e '<inbox>[^<>]*[^<>[:space:]][^<>]*</inbox>' -e '<decision>[^<>]*[^<>[:space:]][^<>]*</decision>' -- recipes docs test README.md README.zh-CN.md) | sort -u >"$ROOT/texts"
+[ -s "$ROOT/texts" ] || fail "no tagged findings in the repository"
 $IMPL_A kind <"$ROOT/texts" >"$ROOT/kind.a"
-while IFS= read -r line; do
-	if printf '%s\n' "$line" | grep -qiE '(^|[[:space:]])·[[:space:]]*waits:'; then echo checkpoint; else echo news; fi
-done <"$ROOT/texts" >"$ROOT/kind.b"
+awk '/^<decision>/ { print "checkpoint"; next } { print "news" }' "$ROOT/texts" >"$ROOT/kind.b"
 same "kind over $(wc -l <"$ROOT/texts" | tr -d ' ') texts" "$ROOT/kind.a" "$ROOT/kind.b"
 
 echo "level line: src/recipe.ts against awk, every playbook packaged or installed in this repository"
@@ -53,7 +51,7 @@ cat > "$PI_LOOPS_DIR/hooks.toml" <<EOF
 event = "run_end"
 command = 'cp "\$PI_HOOK_PAYLOAD" "$ROOT/run_end.json"'
 EOF
-start_model 'done <inbox>a decision · waits: your label</inbox> <inbox>some news</inbox> <loop-state>seen: 1</loop-state>' || finish
+start_model 'done <decision>a decision · waits: your label</decision> <inbox>some news</inbox> <loop-state>seen: 1</loop-state>' || finish
 seed_loop cross-probe
 start_host
 wait_for "$ROOT/run_end.json" 60 || fail "the run never ended (host log: $(tail -5 "$PI_LOOPS_DIR/host.log" 2>/dev/null))"

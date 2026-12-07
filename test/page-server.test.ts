@@ -2576,7 +2576,7 @@ const RUN = `run-${"c".repeat(32)}`;
 const quietRuns = (jobId: string, n: number) => Array.from({ length: n }, (_, i) => JSON.stringify({ runId: `run-${hex(i + 100)}`, jobId, stateful: true, cwd: "/p", pid: 1, startedAt: new Date(Date.now() - (n - i) * 60_000).toISOString(), finishedAt: new Date(Date.now() - (n - i) * 60_000 + 1000).toISOString(), ok: true, findings: 0, droppedFindings: 0, stateUpdated: true })).join("\n") + "\n";
 const loopJob = (cwd: string, over: Record<string, unknown> = {}) => ({ id: "cron-aaaaaaaa", name: "pr-watch", schedule: { kind: "every", ms: 15 * 60_000 }, stateful: true, prompt: "watch the PRs", cwd, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 86_400_000).toISOString(), runCount: 12, skippedOverlap: 0, ...over });
 
-test("a loop that counts as failing carries its streak on its row and is listed by GET /inbox for its project; a disabled one, one below the threshold and another project's are not", { timeout: 20_000 }, async () => {
+test("a loop's failure streak stays on its job status and is not included in GET /inbox", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-failing-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -2607,14 +2607,9 @@ test("a loop that counts as failing carries its streak on its row and is listed 
 		await page.pool.open({ sessionId: "s1", cwd: project, piArgs: [] });
 		const rows = (await page.get("c/s1/state")).body.automation.jobs;
 		assert.deepEqual(rows.map((j: any) => [j.name, j.failing]), [["pr-watch", 5], ["twice", undefined], ["off", undefined]]);
-		const inbox = (await page.get("inbox?session=s1")).body.failing;
-		assert.deepEqual(inbox, [{ id: "cron-aaaaaaaa", label: "pr-watch", streak: 5, lastError: "[REDACTED:bearer_token] failed 😀" }], "the latest recorded failure is screened and one-line");
-		const appended = failed("cron-aaaaaaaa", project, 1, `newest ${"😀".repeat(200)}`, hourAgo + 300_000);
-		fs.appendFileSync(runsFile, appended.join("\n") + "\n");
-		const latest = (await page.get("inbox?session=s1")).body.failing[0].lastError;
-		assert.equal(Array.from(latest).length, 160, "the ellipsis fits inside the 160-character preview");
-		assert.equal(latest, `newest ${"😀".repeat(152)}…`, "the preview ends at a whole Unicode character");
-		assert.deepEqual((await page.get(`inbox?cwd=${encodeURIComponent(other)}`)).body.failing, [{ id: "cron-dddddddd", label: "elsewhere", streak: 5, lastError: "foreign failure" }], "the requested foreign project's Inbox carries only its own reason");
+		const inbox = (await page.get("inbox?session=s1")).body;
+		assert.equal(Object.hasOwn(inbox, "failing"), false, "failures are not part of the Inbox response");
+		assert.equal((await page.get(`inbox?cwd=${encodeURIComponent(other)}`)).body.failing, undefined, "another project's failures are not included either");
 	} finally {
 		await page.stop();
 	}

@@ -34,7 +34,6 @@ import { type GuardDeps, type GuardReport, type GuardSeat, GuardSeats, guardCall
 import { findingId } from "../../src/protocol.ts";
 import { INBOX_ROTATE_BYTES, Inbox, type InboxEntry, type InboxSection, type Sync } from "../../src/inbox.ts";
 import { type ConversationId, type LaneId, checkLane, laneFileName, parseLane } from "../../src/lane.ts";
-import { DEFAULT_RUN_TIMEOUT_MS } from "../../src/loop-run.ts";
 import { type ClaimedRow, RequestStore, type Row, type UnclaimedRow } from "../../src/requests.ts";
 import { RunList } from "../../src/run-list.ts";
 import { type RunnerResult, type SubagentRequest, failedRun } from "../../src/runner.ts";
@@ -349,7 +348,7 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		trusts: () => true,
 	});
 
-	const checkCap = (at: string): ResolvedCap => resolveCap({ cwd: at }, DEFAULT_RUN_TIMEOUT_MS);
+	const checkCap = (at: string): ResolvedCap => resolveCap({ cwd: at });
 
 	/** The facts of the yes, the finding and the lane at the moment a run starts or a call runs. */
 	function startOf(run: SimRun): void {
@@ -688,7 +687,7 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 			const entry = await inbox.section((tx) => wrapTx(tx, proc).fileOnce({ ...origin, text: `the run ${k} found something`, lane, ...(kind === "conversation" ? {} : { transcript_id: sessionId }) }, findingId(`report ${k}`)));
 			return `a run of ${kind} files a finding of its own: ${short(entry.id)}`;
 		}
-		const cap = kind === "conversation" ? heldCap(undefined, cwd, DEFAULT_RUN_TIMEOUT_MS) : checkCap(cwd);
+		const cap = kind === "conversation" ? heldCap(undefined, cwd) : checkCap(cwd);
 		const seat = proc.seats.enter({ getSessionId: () => sessionId }, file, { lane, origin, cap });
 		const run = { runId: `run-${k}`, lane, file, sessionId, seat, text: "", prompt: true, grantedCalls: 0, resolve: () => undefined } as SimRun;
 		const asked = [COMMANDS[step.b % COMMANDS.length], ...(step.c % 4 === 1 ? [COMMANDS[(step.b >>> 8) % COMMANDS.length]] : [])];

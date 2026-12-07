@@ -18,7 +18,7 @@ event = "run_end"
 command = 'cp "\$PI_HOOK_PAYLOAD" "$ROOT/run_end.json"; echo "\$PI_HOOK_EVENT \$PI_RUN_JOB \$PI_RUN_ID ok=\$PI_RUN_OK findings=\$PI_RUN_FINDINGS error=\$PI_RUN_ERROR" >> "$ROOT/events.txt"'
 EOF
 
-start_model 'done <inbox>one thing · waits: a person decides</inbox> <inbox>another thing</inbox> <loop-state>seen: 1</loop-state>' || finish
+start_model 'done <decision>one thing · waits: a person decides</decision> <inbox>another thing</inbox> <loop-state>seen: 1</loop-state>' || finish
 seed_loop downstream-probe
 start_host
 wait_for "$ROOT/run_end.json" 60 || fail "run_end never fired (host log: $(tail -5 "$PI_LOOPS_DIR/host.log" 2>/dev/null))"

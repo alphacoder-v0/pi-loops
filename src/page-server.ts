@@ -38,7 +38,7 @@ import { type PersonAnswers, personAnswers } from "./answers.ts";
 import type { StepRefusal } from "./ask.ts";
 import { INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import { isId } from "./id.ts";
-import { cardText, fitChars, plainLine, redact, screenText } from "./redact.ts";
+import { fitChars, plainLine, redact, screenText } from "./redact.ts";
 import { readSessionHead, shortSessionId } from "./session-head.ts";
 import { JobStore, type LoopJob, MAX_PROMPT_BYTES } from "./store.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -1972,19 +1972,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		} catch (err: any) {
 			opts.log(`pi-loops web: away summary: ${errorText(err)}`);
 		}
-		// The loops of this project that count as failing: listed with the decisions, under Needs you.
-		const failing = failingJobs(listed(loopsHere()).filter((j) => !cwd || sameAsked(String(j.cwd ?? ""), cwd))).map((j) => {
-			const { error, errorIs, streak } = j.status;
-			const lastError = errorIs?.kind === "failed" && error ? fitChars(cardText(error).trim(), 160) : "";
-			return {
-				id: j.id,
-				label: loopLabel({ id: j.id, name: typeof j.name === "string" ? j.name : undefined }),
-				streak,
-				...(lastError ? { lastError } : {}),
-			};
-		});
 		const offer = cwd && here ? startersFor(cwd, leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined;
-		return { status: 200, body: { cwd: cwd ?? null, cards: shown, more: cards.length - shown.length, handled, elsewhere: fresh.length - scoped(fresh).length, chips: DISMISS_CHIPS, decisionChips: DECISION_CHIPS, away, failing, ...(offer ? { starters: offer } : {}) } };
+		return { status: 200, body: { cwd: cwd ?? null, cards: shown, more: cards.length - shown.length, handled, elsewhere: fresh.length - scoped(fresh).length, chips: DISMISS_CHIPS, decisionChips: DECISION_CHIPS, away, ...(offer ? { starters: offer } : {}) } };
 	}
 
 	/** The packaged starters, read once: they are files this package ships. */

@@ -2239,7 +2239,7 @@ export default function piLoops(pi: ExtensionAPI) {
 						show(ctx, `updated trigger ${updated.id}`, [
 							`  model: ${updated.model ?? "(the running session's current model)"}`,
 							`  thinking: ${updated.thinking ?? "(the running session's current level)"}`,
-							`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : `default (${Math.round(config.triggerRunTimeoutMs / 1000)}s)`}`,
+							`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : config.triggerRunTimeoutMs === undefined ? "none" : `default (${Math.round(config.triggerRunTimeoutMs / 1000)}s)`}`,
 							...(cwd === undefined || cwd === rule.cwd ? [] : [`  directory: ${updated.cwd}${trustClause(projectTrustState(getAgentDir(), updated.cwd), false)}`]),
 						]);
 						return;

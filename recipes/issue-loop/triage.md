@@ -105,9 +105,10 @@ instead (the states and the checkpoints are the same).
    - **Reporter replied on a `needs-info` issue** → move it back to `needs-triage` and evaluate
      it again from step 2 in this same run.
 
-   Every recommendation you report is a checkpoint, and the shape is fixed: the recommendation,
-   then ` · waits: <what the label unblocks> · if not: <what stays as it is>`. Under `act`, the
-   moves you make yourself are reported as news, without the two clauses.
+   Use `<decision>` for a specific choice the maintainer must make before the next action.
+   Under `propose`, ask for approval of a label change that depends on that approval.
+   Use `<inbox>` for other recommendations, status updates and actions already taken.
+
 
    Labels: `gh issue edit <n> --add-label "<state>" --remove-label "<old state>"`. Never leave an
    issue with two state labels. Under `propose`, never close an issue.

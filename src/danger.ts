@@ -92,7 +92,7 @@ function forcePushMain(command: string): boolean {
  * `sh""utdown` are the same program to a shell and no word-boundary rule survives them.
  */
 const PATTERNS: Array<[label: string, re: RegExp | ((scanned: string, command: string) => boolean)]> = [
-	["sudo invocation", /\b(sudo|doas|pkexec)\b/],
+	["sudo invocation", (scanned, command) => /\b(sudo|doas|pkexec)\b/.test(scanned) && !isSearch(command)],
 	// Stopping at the first pipe is not enough; a command can reach a shell through any number of them.
 	["curl/wget piped into a shell", curlIntoShell],
 	["dd writing to a block device", ddToBlockDevice],
@@ -425,7 +425,7 @@ function piLoopsPrograms(flat: string): ProgramRun[] {
 }
 
 /** A run answering a question, pairing a browser, installing jobs or bringing pi-loops up is a person's call, not a loop's. */
-const ANSWERS = "answers for a person";
+export const HUMAN_ONLY = "answers for a person";
 /**
  * Verbs of pi-loops that answer or change state on their own. `abort`, `stop` and `restart` are
  * `PI_LOOPS_STOP`'s. `open`, `web` and `tui` print a link with a one-use key that signs a browser in
@@ -1145,8 +1145,11 @@ function rmRecursiveForceOnDangerousTarget(command: string, home: string | undef
  * it is refused (`reachesLoopsDir`, letter case ignored on a `platform` whose file systems do);
  * without one, that rule is off.
  */
-export function dangerousCommandReason(command: string, home: string = process.env.HOME || os.homedir(), allow: readonly string[] = [], loopsDir?: string, platform: NodeJS.Platform = process.platform): string | undefined {
+export function dangerousCommandReason(command: string, home: string = process.env.HOME || os.homedir(), allow: readonly string[] = [], loopsDir?: string, platform: NodeJS.Platform = process.platform, context: "gate" | "tool-call" = "gate"): string | undefined {
 	if (!command) return undefined;
+	const flat = flatCommand(command);
+	const humanOnly = answersForPerson(piLoopsPrograms(flat)) || runsPi(flat);
+	if (context === "tool-call" && humanOnly) return HUMAN_ONLY;
 	// An allowlist entry permits that command and arguments after it — but nothing chained onto it.
 	// A bare prefix match would make `allow = ["rm -rf /var/cache/mybuild"]` also mean
 	// `rm -rf /var/cache/mybuild; rm -rf /`, handing arbitrary shell to the one actor this gate
@@ -1156,10 +1159,8 @@ export function dangerousCommandReason(command: string, home: string = process.e
 	if (allow.some((a) => allows(a, trimmed))) return undefined;
 	const scanned = dequote(command);
 	for (const [label, re] of PATTERNS) if (typeof re === "function" ? re(scanned, command) : re.test(scanned)) return label;
-	// Read once (`flatCommand`) and given to every rule that reads the command's words.
-	const flat = flatCommand(command);
 	if (stopsPiLoops(flat)) return PI_LOOPS_STOP;
-	if (answersForPerson(piLoopsPrograms(flat)) || runsPi(flat)) return ANSWERS;
+	if (humanOnly) return HUMAN_ONLY;
 	if (piLoopsWordRewritten(flat)) return REWRITTEN;
 	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) return OWN_FILES;
 	if (writesGitSetup(flat)) return GIT_SETUP;

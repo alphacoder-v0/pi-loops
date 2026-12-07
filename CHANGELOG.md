@@ -5,6 +5,12 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Scheduled loop and trigger runs have no default time limit. Set `--timeout` or an explicit trigger timeout to limit a run.
+- Needs you and browser notifications show pending decisions. The `<decision>` tag replaces classification by the words inside a report. Repeated failures stay in job status.
+- A tool outside a scheduled job's declared tools is refused without an inbox question. Commands that act as the person require direct action.
+
 ### Fixed
 
 - The page's project picker lists a project that a new Inbox finding names and nothing else does —

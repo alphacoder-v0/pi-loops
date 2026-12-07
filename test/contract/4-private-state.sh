@@ -25,7 +25,7 @@ cat > "$PI_LOOPS_DIR/hooks.toml" <<EOF
 event = "run_end"
 command = 'echo "\$PI_RUN_ID" >> "$ROOT/runs.txt"'
 EOF
-start_model 'done <inbox>kept · waits: a person</inbox> <inbox>also kept</inbox> <loop-state>seen: 1</loop-state>' || finish
+start_model 'done <decision>kept · waits: a person</decision> <inbox>also kept</inbox> <loop-state>seen: 1</loop-state>' || finish
 seed_loop private-probe
 
 echo "one run"

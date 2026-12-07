@@ -31,7 +31,7 @@ expect_eq "recipe add exit" "$?" 0
 [ -f "$PROJECT/.agents/skills/downstream-fixture/commit-and-ask.md" ] && ok "playbook installed" || fail "playbook not installed: $(cat "$ROOT/add.out")"
 
 echo "a run, so there is a finding (the host is a mechanism; it is stopped before the write)"
-start_model 'done <inbox>stopped-check · waits: nobody</inbox> <loop-state>seen</loop-state>' || finish
+start_model 'done <decision>stopped-check · waits: nobody</decision> <loop-state>seen</loop-state>' || finish
 seed_loop stopped-probe
 start_host
 wait_for "$ROOT/run_end.json" 60 || fail "the run never ended (host log: $(tail -5 "$PI_LOOPS_DIR/host.log" 2>/dev/null))"

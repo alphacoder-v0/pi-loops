@@ -121,12 +121,11 @@ playbook, says the same three things in one line: **the decision**, **what waits
 ```text
 #14 brief posted — recommend ready-for-agent (bug, reproduced by npm test) · waits: the implement loop skips it until labeled · if not: stays needs-triage, no reminder
 promote research/007-argpartition: dev 1.0 → 3.1, held-out 1.0 → 2.8 · waits: your merge · if not: the branch and worktree stay, later runs build on it as the best kept
-CI red on main: test/web.test.ts — two fixes did not hold · waits: a person · if not: this signature is not retried
 ```
 
-The shape is also how the inbox tells a checkpoint from news: ` · waits:` marks the entry, it is
-listed first with a `⚑`, and `/inbox` counts it apart (`3 new, 1 needs a decision`;
-[loops.md](loops.md#the-inbox)).
+Wrap the question in `<decision>…</decision>` when the run needs an answer.
+Wrap ordinary reports in `<inbox>…</inbox>`. The words inside either tag do not set its kind.
+The inbox lists pending decisions first and shows their count.
 
 The third clause is the one that matters overnight. A loop that waits for an answer says so and
 keeps going with everything the answer does not block; a loop that would do something on silence

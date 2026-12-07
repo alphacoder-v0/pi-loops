@@ -10,7 +10,7 @@ cat > "$PI_LOOPS_DIR/hooks.toml" <<EOF
 event = "run_end"
 command = 'cp "\$PI_HOOK_PAYLOAD" "$ROOT/run_end.json"'
 EOF
-start_model 'done <inbox>a decision · waits: your label</inbox> <inbox>some news</inbox> <loop-state>seen: 1</loop-state>' || finish
+start_model 'done <decision>a decision · waits: your label</decision> <inbox>some news</inbox> <loop-state>seen: 1</loop-state>' || finish
 seed_loop downstream-probe
 start_host
 wait_for "$ROOT/run_end.json" 60 || fail "the run never ended (host log: $(tail -5 "$PI_LOOPS_DIR/host.log" 2>/dev/null))"

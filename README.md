@@ -12,6 +12,8 @@ and files what it found. You read the findings when you want to, and claim the o
 the loop that found one picks it up in the background.
 It all keeps running after you close pi.
 
+Loops and trigger checks have no time limit unless you set one. Needs you lists tool approvals and explicit decisions. Ordinary reports go to News, and repeated failures stay in job status.
+
 ## Why this exists
 
 Some work should happen while nobody is watching: the issues opened overnight, the dependency that

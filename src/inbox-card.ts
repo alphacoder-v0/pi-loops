@@ -91,7 +91,7 @@ export function findingTranscript(entry: Pick<InboxEntry, "source" | "transcript
 /** A rule's condition on a card's origin line, clipped so the line stays one line. */
 const RULE_CONDITION_CHARS = 80;
 
-/** The mark `findingKind` reads a checkpoint by (CONTRACT.md 2.6), and the clause after it. */
+/** The labels that separate the explanations in a checkpoint. */
 const WAITS = /(^|\s)·\s*waits:/i;
 const IF_NOT = /\s·\s*if not:/i;
 /** How far into a news finding its first sentence may end and still be a headline. */

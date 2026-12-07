@@ -160,7 +160,7 @@ test("[edit-lines] /cron set confirms what the job does now, its next run in wor
 	const job = { id: "cron-a", name: "prs", schedule: parseSchedule("every 10m"), stateful: true, prompt: "look at the PRs", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" } as never;
 	const said = editLines(job, { kind: "due" }, { gate: false });
 	assert.equal(said.title, 'updated cron job cron-a "prs"');
-	assert.deepEqual(said.lines, ["  action: look at the PRs", "  schedule: every 10m", "  next run: due now (the next tick will fire it)", "  model: (the running session's current model)", "  thinking: (the running session's current level)", "  timeout: default", "  tools: (this chat's built-in tools)"]);
+	assert.deepEqual(said.lines, ["  action: look at the PRs", "  schedule: every 10m", "  next run: due now (the next tick will fire it)", "  model: (the running session's current model)", "  thinking: (the running session's current level)", "  timeout: none", "  tools: (this chat's built-in tools)"]);
 	assert.equal(editLines(job, { kind: "disabled" }, { gate: false }).lines[2], "  next run: — (disabled; /cron enable prs)");
 	assert.equal(editLines(job, { kind: "none" }, { gate: false }).lines[2], "  next run: —");
 	const at = Date.parse("2026-01-01T09:30:00.000Z");

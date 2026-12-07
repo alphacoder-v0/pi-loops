@@ -67,7 +67,7 @@ export interface BackgroundDeps {
 	/** pi's saved trust for a conversation's directory, read for each turn. */
 	ownerTrusts?: (cwd: string) => boolean;
 	/** How long a turn may run when its job does not say. */
-	turnTimeoutMs: number;
+	turnTimeoutMs?: number;
 	/** An append row was written into a closed conversation: its audit line and its notice. */
 	appended: (row: UnclaimedRow, into: Held) => void;
 	/** A delivery threw: the conversation is not rung again before the next tick. */
@@ -129,7 +129,7 @@ export interface HeldConversations {
  * on what the conversation is on. With no job (it was removed), the conversation's tools and the
  * default time limit.
  */
-export function heldCap(job: Pick<LoopJob, "tools" | "builtinTools" | "timeoutMs"> | undefined, cwd: string, defaultTimeoutMs: number): ResolvedCap {
+export function heldCap(job: Pick<LoopJob, "tools" | "builtinTools" | "timeoutMs"> | undefined, cwd: string, defaultTimeoutMs?: number): ResolvedCap {
 	return resolveCap({ cwd, tools: job?.tools, builtinTools: job?.builtinTools, timeoutMs: job?.timeoutMs }, defaultTimeoutMs);
 }
 

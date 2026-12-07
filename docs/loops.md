@@ -68,17 +68,17 @@ digest, a watch) is a loop: `--stateful`, with the inbox as its outlet.
 A plain job's turn is a scheduled turn wherever it runs, and it runs under the job's tools and the
 dangerous-command policy (below) in an open window as in the background. So does the turn an MCP
 server's `inject_and_run` push starts ([mcp.md](mcp.md)), with no declared tools: the
-dangerous-command policy alone. A job made with `--tools` keeps that list. A dangerous command, or a
-command outside the job's tools, is not run: pi-loops asks you, in the conversation and in the
-inbox, and the turn goes on without it. A call of cron_remove, set_cron_job_state, remove_trigger or
-set_trigger_state is asked about the same way. Another built-in tool outside them is refused, and so
-is a tool of another extension or an MCP server. pi-loops' other tools run. A job made without it
-keeps the chat's built-in tools. A dangerous command, or a command outside the job's built-in tools,
-is not run: pi-loops asks you, in the conversation and in the inbox, and the turn goes on without
-it. A call of cron_remove, set_cron_job_state, remove_trigger or set_trigger_state is asked about
-the same way. Another built-in tool outside them is refused. pi-loops' other tools, and a tool of
-another extension or an MCP server, run. This is the same in an open window and in the background. A
-tool that is refused is not asked about, since a card cannot show what it would do. A message you
+dangerous-command policy alone. A job made with `--tools` keeps that list. A dangerous command that permits approval is
+not run: pi-loops asks you, in the conversation and in the inbox, and the turn goes on without it.
+A call of cron_remove, set_cron_job_state, remove_trigger or set_trigger_state is asked about the
+same way. A command outside the list or another built-in tool outside it is refused, and so is a
+tool of another extension or an MCP server. pi-loops' other tools run. A job made without it keeps
+the chat's built-in tools. A dangerous command that permits approval is not run: pi-loops asks you, in the conversation
+and in the inbox, and the turn goes on without it. A call of cron_remove, set_cron_job_state,
+remove_trigger or set_trigger_state is asked about the same way. A command outside the list or
+another built-in tool outside it is refused. pi-loops' other tools, and a tool of another
+extension or an MCP server, run. This is the same in an open window and in the background. A
+tool that is refused is not asked about, because the job did not authorize it or the card cannot show what it would do. A message you
 send into that turn makes the rest of it yours and nothing asks again. Your own turns, a `/goal`
 continuation, a recipe hand-off, `/new-trigger` and `/cron run` never ask.
 pi-loops' own create tools are not asked about: `cron_create` in such a turn makes a job capped to
@@ -175,7 +175,7 @@ tools of the chat the loop was made in (or its `--tools`), the MCP servers it co
 conversation history, its own transcript file. It does not get the window's `-e` extensions, flags
 or live MCP connections. Every run gets the same prompt: the output
 protocol, preceded by one line of context (the job's name, when the run started, whether it is a
-catch-up, the job's timeout):
+catch-up, and the job's timeout if one was set):
 
 ```text
 You are running the recurring loop "<name>" (current run started <when it started, on the clock of the machine running it, with that machine's offset>; write any time in your notes with its offset, as that one has). This is a background run: nobody is watching, and your final reply is parsed by a program. The run is stopped after <the job's timeout> and counted as a failure, so finish inside that time.
@@ -206,8 +206,8 @@ you asked to be woken: check CI on #12
 
 Output protocol (mandatory):
 - End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; keep it under 2000 characters and make it what your next run needs and cannot look up again (baselines, watermarks, decisions). What you reported is listed for you under [reported]: do not keep ids of reported things here. Put anything longer in a file under <loops dir>/state/<id>/ and name the file in your notes.
-- For each finding a human should act on, emit <inbox>one concise line</inbox>, at most 16 per run and 500 characters each. No findings → no inbox tags; do not invent work.
-- When a finding needs a person to decide, write it as <inbox><the decision> · waits: <what waits on it> · if not: <what happens if nobody acts></inbox>.
+- For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most 16 per run and 500 characters each. No findings → no inbox tags; do not invent work.
+- Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.
 - To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me.
 - Keep everything after the last tool call short so the tags are not truncated.
 ```
@@ -216,14 +216,14 @@ A block with nothing to list is left out. The `[woken]` block is there only in a
 own wake started (see "A loop wakes itself" below). Then:
 
 - the last `<loop-state>` block replaces `state/<id>.md`, the notes (see "A loop's notes" below);
-- up to 16 `<inbox>` tags (each ≤500 characters) are appended to the inbox; extras are counted as dropped
+- up to 16 `<inbox>` and `<decision>` tags combined (each ≤500 characters) are appended to the inbox; extras are counted as dropped
   — the count is exact up to the first 1000 tags, past which a reply is a runaway rather than a report;
-- a finding whose text is the same as a `new` finding of the same loop is not filed again, and is
+- a finding with the same text and kind as a `new` finding of the same loop is not filed again, and is
   not counted in the run's findings: the run log counts it as a repeat. The run that goes on after
   your yes to the loop's question files its findings by the same rule. When you claim or dismiss that
   finding, the same words are filed again the next time the loop reports them;
-- missing or malformed tags never fail a run: the state stays untouched, nothing enters the inbox,
-  and the run carries a warning that `/cron runs` and the page show: `the reply had no complete
+- each complete finding is filed even if the notes are incomplete. Without a complete state block,
+  the saved notes stay in place. `/cron runs` and the page show the warning `the reply had no complete
   <loop-state> block; the notes are unchanged`, or `the reply was empty; the notes are unchanged`;
 - a run that is still going when the next tick arrives is skipped and counted (`skipped overlaps`).
 
@@ -529,10 +529,12 @@ run's transcript into a new session and switches to it, and the run's own transc
 written. A transcript a new finding points at is kept when older runs are pruned, up to 100 per
 loop; one that is gone anyway is reported as such.
 
-A finding that asks for a decision is a **checkpoint**, and the inbox knows one by its shape:
-the ` · waits: … · if not: …` clauses every packaged playbook writes
-([recipes.md](recipes.md#checkpoints)). The run's text is read once, when its findings are
-appended, and the entry carries `kind: "checkpoint"` from then on; news carries nothing. `/inbox`
+Use `<inbox>…</inbox>` for news, failures and recommendations. Use `<decision>…</decision>`
+when the task requires a person's approval or needs an answer before an action can proceed.
+Name the question, what waits and what happens without an answer. The tag sets the stored
+kind. A tool approval also has kind `checkpoint`. Previously stored decisions keep their kind.
+A report containing `· waits:` stays in News. Repeated failures appear in job status.
+The browser sends notifications only for new decisions. `/inbox`
 lists checkpoints first, marked `⚑`, and says how many there are in its header (`3 new, 1 needs a
 decision`); the numbers on screen are the numbers `claim` and `dismiss` take, so the order is
 decided in one place. A yes to a checkpoint tells the run that it is the person's approval of the
@@ -803,7 +805,7 @@ one-shot loop you stop is turned off with `last error: stopped by a person; /cro
 now`, and keeps its notes. A run stopped by quitting, an upgrade or the daily budget gives its slot
 back and runs again on the next tick, as before.
 
-A run that passes its timeout (`--timeout`, default 15m) is a failed run, `timed out after <n>s`:
+A run that passes its timeout (`--timeout`, no time limit by default) is a failed run, `timed out after <n>s`:
 its slot is spent, it counts toward `runs` and the failure streak, and the loop runs again at its
 next scheduled time. A run whose reply the model ended at its output token limit is a failed run in
 the same way, `the reply was cut at the model's output token limit`: its tags are cut too, so it
@@ -909,6 +911,10 @@ device, `mkfs`, `chmod 777 /`, shutdown/reboot/halt/poweroff anywhere in the com
 expands, `pi-loops $V`; `git add -A && git commit -m "pi-loops: stop retrying"` only mentions it). The model is told
 why and can do the safe part.
 
+A simple documentation search such as `rg sudo docs` can proceed. If the guard cannot read
+a command's quoting or determine a rewritten verb, it returns the reason to the run. It files
+no approval for an ambiguous command.
+
 A loop's run, a rule check's run and a plain job's turn, in an open window or a closed
 conversation, ask you in the inbox instead. The call does
 not run, and the inbox gets one question about it, with the command, the reason and **Yes** and
@@ -958,8 +964,7 @@ would read or write. The one exception is a loop's run in its own notes director
 `state/<id>/` (see "A loop's notes"). A shell command that reaches the loops directory is a question, "reads or
 writes pi-loops' own files". The directory that holds the control socket when the path of the
 loops directory is too long for a socket, `pi-loops-<uid>` in the temporary directory, counts as
-pi-loops' own files too. A question with the reason "answers for a person" comes from these
-commands:
+pi-loops' own files too. The run cannot hand a person an approval for the following commands. A person must run them directly:
 
 - `pi-loops` with a verb that answers or changes state: `inbox claim`, `dismiss`, `cancel` or
   `clear`, `recipe add`, `import` and `start`.

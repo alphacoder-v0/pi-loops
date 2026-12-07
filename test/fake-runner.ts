@@ -25,13 +25,13 @@ export function fakeRunner(): FakeRunner {
 		}
 		const sleepMs = Number((checker ? process.env.FAKE_PI_CHECKER_SLEEP : undefined) ?? process.env.FAKE_PI_SLEEP ?? 0) * 1000;
 		if (sleepMs > 0) {
-			const wait = Math.min(sleepMs, req.timeoutMs);
+			const wait = Math.min(sleepMs, req.timeoutMs ?? sleepMs);
 			await new Promise<void>((r) => {
 				const t = setTimeout(r, wait);
 				req.signal?.addEventListener("abort", () => (clearTimeout(t), r()), { once: true });
 			});
 			if (req.signal?.aborted) return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "aborted", stopReason: "aborted", usage: { input: 0, output: 0, cost: 0, turns: 0 } };
-			if (sleepMs > req.timeoutMs) return { ok: false, exitCode: 1, timedOut: true, text: "", errorMessage: `timed out after ${Math.round(req.timeoutMs / 1000)}s`, usage: { input: 0, output: 0, cost: 0, turns: 0 } };
+			if (req.timeoutMs !== undefined && sleepMs > req.timeoutMs) return { ok: false, exitCode: 1, timedOut: true, text: "", errorMessage: `timed out after ${Math.round(req.timeoutMs / 1000)}s`, usage: { input: 0, output: 0, cost: 0, turns: 0 } };
 		}
 		const reply = checker ? (process.env.FAKE_PI_CHECKER_REPLY ?? process.env.FAKE_PI_REPLY ?? DEFAULT_REPLY) : (process.env.FAKE_PI_REPLY ?? DEFAULT_REPLY);
 		const sessionId = randomUUID();
