@@ -2,7 +2,8 @@ node_modules/
 *.tmp
 .DS_Store
 
-# Agent worktrees live here; they are checkouts of this repository, not part of it.
+# Local task worktrees and Claude state.
+/.worktrees/
 .claude/
 
 # The autoresearch example is Python; running its evaluator leaves this behind.
