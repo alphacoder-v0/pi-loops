@@ -188,7 +188,12 @@ pi install npm:@alphacoder-v0/pi-loops@<version>   # <version> 填 0.22.8
 
 包里附带一个 skill（`skills/pi-loops`），让 agent 知道什么时候该用 `cron_create`、`new_trigger` 和 inbox。
 
-[docs/](docs/) 里分成 loops、triggers、goal、mcp、hooks、session-archive、cli、configuration、design、troubleshooting、web-ui-parity 几篇；变更记录在 [CHANGELOG.md](CHANGELOG.md)，贡献者说明在 [AGENTS.md](AGENTS.md)。
+## 文档
+
+按任务查找[使用指南](docs/README.md)，了解怎样选择 loop 或 trigger、配置 hook，或让其他程序调用 pi-loops。
+任务没有运行、收件箱没有收到结果，或浏览器连不上时，可以[按症状排查](docs/troubleshooting.md)。
+
+版本变化见[变更记录](CHANGELOG.md)。修改 pi-loops 本身时，请先读[贡献者指南](https://github.com/alphacoder-v0/pi-loops/blob/main/AGENTS.md)。
 
 ## 值得偷的 loop
 
