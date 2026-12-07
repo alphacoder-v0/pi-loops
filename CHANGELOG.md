@@ -7,6 +7,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- News cards show the report first. Open **More actions** to ask pi to investigate or dismiss a finding.
+  Tool approvals show the command, reason and a single sentence about the skipped action.
+  **Mark project seen** marks the project as read. **Project actions** contains the bulk dismissal.
+
 - Scheduled loop and trigger runs have no default time limit. Set `--timeout` or an explicit trigger timeout to limit a run.
 - Needs you and browser notifications show pending decisions. The `<decision>` tag replaces classification by the words inside a report. Repeated failures stay in job status.
 - A tool outside a scheduled job's declared tools is refused without an inbox question. Commands that act as the person require direct action.
@@ -15,10 +19,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 - The page's project picker lists a project that a new Inbox finding names and nothing else does —
   a removed loop, a gone session file, no live lease. Its `· Open findings` label and the
-  **New in other projects** note now reach it, and its Inbox, **Mark seen** and **Clear** answer
+  **New in other projects** note now reach it, and its Inbox, **Mark project seen** and bulk dismissal apply
   for it; its conversation list is empty. Before, the picker had no entry for it and every one of
   those routes said `no such project`.
-- The page's Inbox offers no **Clear** when no project resolves and the whole machine's findings
+- The page's Inbox offers no bulk dismissal when no project resolves and the whole machine's findings
   show: a press there failed with `cwd is text`, a refusal that named no project. The machine-wide
   clear is the terminal's `/inbox clear --all`.
 

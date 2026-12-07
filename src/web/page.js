@@ -3007,7 +3007,7 @@ async function refreshList() {
 /* ---------------- the inbox as cards, above the conversations (GET /inbox, docs/loops.md) ---------------- */
 /**
  * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
- * Every button sends the finding's whole id and nothing that becomes a prompt: Yes and Look into it
+ * Every button sends the finding's whole id and nothing that becomes a prompt: Approval and investigation
  * are a person's yes, which runs in the background in the run that reported the finding; No and
  * Dismiss open a form whose answer goes to the loop's next run; Cancel takes back a yes that
  * waits. All text goes in with textContent.
@@ -3050,6 +3050,7 @@ function keepForms() {
   const active = document.activeElement;
   let focus;
   for (const [id, parts] of cardParts) {
+    if (parts.disclosure?.open || openForms.has(id)) formOf(id).actionsOpen = !!parts.disclosure?.open;
     const f = openForms.get(id);
     if (f && parts.field) {
       f.text = str(parts.field.value);
@@ -3060,6 +3061,7 @@ function keepForms() {
     else if (active === parts.stat) focus = { id, act: "line" };
     else if (active === parts.card) focus = { id, act: "card" };
     else if (active && active === parts.newsBody?.button) focus = { id, act: "body" };
+    else if (active && active === parts.moreSummary) focus = { id, act: "more-actions" };
   }
   return focus;
 }
@@ -3075,6 +3077,7 @@ function restoreForms(focus, options) {
   if (focus.act === "body" && parts.newsBody && !parts.newsBody.button.hidden) {
     return void parts.newsBody.button.focus(options);
   }
+  if (focus.act === "more-actions" && parts.moreSummary) return void parts.moreSummary.focus(options);
   if (focus.act === "card" || focus.act === "body") {
     parts.card.tabIndex = -1;
     return void parts.card.focus(options);
@@ -3219,21 +3222,23 @@ function inboxCardEl(c, done, reopened) {
       card.append(cmd);
     }
     const dl = document.createElement("dl");
-    for (const [label, value] of [["Why it asks", q && q.reason], ["Waiting on", c.waits], ["If you don't", c.ifNot]]) {
+    const rows = q ? [["Why it asks", q.reason]] : [["Waiting on", c.waits], ["If you don't", c.ifNot]];
+    for (const [label, value] of rows) {
       if (!value) continue;
       dl.append(textEl("dt", "", label));
       dl.append(textEl("dd", "", value));
     }
     if (dl.children.length) card.append(dl);
+    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action."));
   } else if (c.body) {
     newsBody = appendNewsBody(card, c);
   }
   const answerable = (!done || reopened) && c.status === "new";
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
-  const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Look into it";
+  const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Ask pi to investigate";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
+  const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };
   if (answerable) {
     // A cancel made here says so on the card, which is new again and is answered as any new one.
     const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
@@ -3241,8 +3246,18 @@ function inboxCardEl(c, done, reopened) {
     stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
     no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
     const actions = [inboxButton(yes, "claim", decision), no];
-    if (c.hasTranscript) actions.push(inboxButton("Open the run", "run"));
-    appendCardActions(card, newsBody?.button, actions);
+    const reading = c.hasTranscript ? [inboxButton("Open the run", "run")] : [];
+    if (decision) {
+      appendCardActions(card, undefined, [...actions, ...reading]);
+    } else {
+      const disclosure = document.createElement("details");
+      disclosure.className = "news-actions";
+      disclosure.open = !!kept?.actionsOpen;
+      parts.disclosure = disclosure;
+      parts.moreSummary = textEl("summary", "", "More actions");
+      disclosure.append(parts.moreSummary, ...actions);
+      appendCardActions(card, newsBody?.button, [...reading, disclosure]);
+    }
     // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
     // question about a call keeps the finding's chips.
     const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
@@ -3277,13 +3292,13 @@ function inboxCardEl(c, done, reopened) {
     choices.append(submit, inboxButton("Cancel", "cancel"));
     why.append(opts, cmt, choices);
     why.addEventListener("keydown", (e) => onFormKey(c, e, parts));
-    card.append(why);
+    (parts.disclosure || card).append(why);
     parts.why = why;
     parts.field = field;
     parts.options = options;
     parts.submit = submit;
     // The controls that can send an answer, including the form: a post cannot be sent twice.
-    parts.buttons = [...actions, ...options, field, ...choices.children];
+    parts.buttons = [...actions, ...reading, ...options, field, ...choices.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
     // A yes that waits to run can be taken back, while the card says the server's line and not what
@@ -3405,7 +3420,6 @@ function drawInbox(nextFocus) {
   const a = inboxAnswer;
   const focus = keepForms();
   const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
-  const clearFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "clear";
   const olderFocused = document.activeElement?.dataset?.act === "more";
   // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
@@ -3413,8 +3427,9 @@ function drawInbox(nextFocus) {
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
   seenLines = 0;
-  if (!a) { drawInboxAttention(); return; }
+  if (!a) { drawProjectActions(); drawInboxAttention(); return; }
   const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
+  drawProjectActions(a);
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
   for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
@@ -3441,11 +3456,9 @@ function drawInbox(nextFocus) {
   const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));
   const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
   let seenButton;
-  let clearButton;
   const line = () => {
-    const [el, mark, clear] = seenLineEl(seenLines === 0, w?.cwd);
+    const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);
     if (mark) seenButton = mark;
-    if (clear) clearButton = clear;
     seenLines++;
     slot.append(el);
   };
@@ -3474,17 +3487,6 @@ function drawInbox(nextFocus) {
     slot.append(inboxCardEl(c, d && d.line, !!(d && d.open)));
     addReplies(c);
   };
-  // No new card shows its line while the project still lists one: the bare action line stands in
-  // for it, so Clear reaches every card the project holds, folded or not. A just-said receipt
-  // keeps the line for a minute, as a card's own line does, so the last clear stays readable
-  // after the list re-reads and the dismissed cards fold away.
-  const clearedRecently = (p) => {
-    const st = clearState.get(p);
-    return !!st?.receipt && Date.now() - (st.at ?? 0) <= 60000;
-  };
-  // The whole machine's inbox (no project resolves) offers no Clear: a clear with no project to
-  // name is the terminal's /inbox clear --all, not a post the server can refuse usefully.
-  if (a.cwd && !decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));
   if (decisions.length) group("Needs you");
   const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
@@ -3495,7 +3497,7 @@ function drawInbox(nextFocus) {
   const markedWindow = marked?.keepNewsFrom !== undefined && marked.at
     ? { from: marked.keepNewsFrom, to: Date.parse(marked.at) }
     : undefined;
-  // Keep the News that Mark seen just cleared. Older cards still fold at the end.
+  // Keep the News that Mark project seen just cleared. Older cards still fold at the end.
   const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
   const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
   news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
@@ -3559,10 +3561,6 @@ function drawInbox(nextFocus) {
     if (seenButton) seenButton.focus({ preventScroll: true });
     else focusInboxList();
   }
-  if (clearFocused) {
-    if (clearButton) clearButton.focus({ preventScroll: true });
-    else focusInboxList();
-  }
   if (olderFocused && !nextFocus) {
     if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
     else focusInboxList();
@@ -3577,8 +3575,7 @@ function hasOtherProjectFindings() {
 }
 
 function inboxAttention(otherProjects = hasOtherProjectFindings()) {
-  // The bare Clear line is an action, not a card: it does not make the rail say needs attention.
-  if ([...$("needsSlot").children].some((c) => c.className !== "seenline")) return "needs attention";
+  if ($("needsSlot").children.length) return "needs attention";
   if (seenLines) return "something new";
   return otherProjects ? "new in other projects" : "";
 }
@@ -3711,7 +3708,7 @@ const FIRST_WINDOW_MS = 24 * 60 * 60 * 1000;
  * The window (from, to] a card is new in, from the answer's away summary alone; undefined without
  * one (the whole machine, or a run log that could not be read). The cards are listed entries
  * (GET /inbox sends `fresh`, src/page-server.ts), so a card in the window is one the server counts.
- * A Mark seen that succeeded here moves `from` at once, before the next answer.
+ * A Mark project seen action that succeeded here moves `from` at once, before the next answer.
  */
 function newWindow(a) {
   const s = a && a.away;
@@ -3730,8 +3727,7 @@ const isNew = (c, w) => {
   return at > w.from && at <= w.to;
 };
 /**
- * The line above the first new card of a group: what it says, a hairline, and on the page's first
- * line Mark seen and the line that says why a mark was refused. Returns the line and its button.
+ * The line above the first new card of a group: its label, a hairline and the project's seen action.
  */
 function seenLineEl(withMark, project) {
   const el = document.createElement("div");
@@ -3740,43 +3736,44 @@ function seenLineEl(withMark, project) {
   const rule = textEl("span", "seenrule", "");
   rule.setAttribute("aria-hidden", "true");
   el.append(rule);
-  if (!withMark) return [el, undefined, undefined];
+  if (!withMark) return [el, undefined];
   const seen = seenState.get(project) || {};
-  const mark = inboxButton(seen.pending ? "Marking…" : "Mark seen", "seen");
+  const mark = inboxButton(seen.pending ? "Marking…" : "Mark project seen", "seen");
   if (seen.pending) mark.setAttribute("aria-disabled", "true");
   mark.onclick = () => void markSeen(project).catch(() => {});
   const stat = textEl("div", "seenstat", seen.error || "");
   stat.setAttribute("role", "status");
-  const [clear, clearStat] = clearControlEl(project);
-  el.append(mark, clear, stat, clearStat);
-  return [el, mark, clear];
+  el.append(mark, stat);
+  return [el, mark];
 }
-/** The line while the project lists a card and none is new: the hairline and Clear, whose scope is every new finding of the project. */
-function clearOnlyLine(project) {
-  const el = document.createElement("div");
-  el.className = "seenline";
-  const rule = textEl("span", "seenrule", "");
-  rule.setAttribute("aria-hidden", "true");
-  const [clear, stat] = clearControlEl(project);
-  el.append(rule, clear, stat);
-  return el;
+/** The selected project's bulk action and its project-scoped receipt or refusal. */
+function drawProjectActions(a) {
+  const menu = $("projectActions");
+  const body = $("projectActionsBody");
+  const hadFocus = document.activeElement?.dataset?.act === "clear";
+  body.innerHTML = "";
+  const project = typeof a?.cwd === "string" ? a.cwd : "";
+  const state = clearState.get(project) || {};
+  const canClear = !!project && (num(a.more) > 0 || a.cards.some((card) => card && !card.question));
+  menu.hidden = !project || !(canClear || state.pending || state.error || state.receipt);
+  if (menu.hidden) { menu.open = false; return; }
+  body.append(textEl("p", "", "Tool approvals stay open."));
+  if (canClear || state.pending) {
+    const button = inboxButton(state.pending ? "Clearing…" : "Dismiss open findings in this project", "clear");
+    if (state.pending) button.setAttribute("aria-disabled", "true");
+    button.onclick = () => void clearInbox(project).catch(() => {});
+    body.append(button);
+  }
+  const status = textEl("div", "", state.error || state.receipt || "");
+  status.setAttribute("role", "status");
+  body.append(status);
+  if (hadFocus) (body.querySelector('[data-act="clear"]') || menu.querySelector("summary"))?.focus({ preventScroll: true });
 }
-/** The Clear beside Mark seen: its in-flight mark, its refusal and its last receipt. */
-function clearControlEl(project) {
-  const st = clearState.get(project) || {};
-  const b = inboxButton(st.pending ? "Clearing…" : "Clear", "clear");
-  b.title = "Dismiss every new finding of this project; a question still waits for its answer";
-  if (st.pending) b.setAttribute("aria-disabled", "true");
-  b.onclick = () => void clearInbox(project).catch(() => {});
-  const stat = textEl("div", "seenstat", st.error || st.receipt || "");
-  stat.setAttribute("role", "status");
-  return [b, stat];
-}
-/** A Mark seen in flight, its refusal and its local cursor, by project. */
+/** A Mark project seen action in flight, its refusal and its local cursor, by project. */
 const seenState = new Map();
 let seenLines = 0;
 /**
- * Mark seen moves the project cursor to the latest answer's time, for the terminal too. The findings
+ * Mark project seen moves the project cursor to the latest answer's time, for the terminal too. The findings
  * stay open (not handled) and the cards stay; only the lines go.
  */
 async function markSeen(project) {

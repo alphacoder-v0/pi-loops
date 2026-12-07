@@ -184,6 +184,7 @@ export async function run(ctx) {
 	}, 30000);
 	if (phone.short.length) throw new Error(`inbox buttons under 32 px on a phone: ${phone.short.join(", ")}`);
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
+	press(`[data-inb="${NEWS}"] .news-actions > summary`);
 	press(`[data-inb="${NEWS}"] [data-act="no"]`);
 	const phoneForm = page(`(() => { const c = document.querySelector('[data-inb="${NEWS}"]'); const why = c.querySelector('.why'); const controls = [...why.querySelectorAll('button,input')].filter((x) => x.offsetParent); return { short: controls.filter((x) => x.offsetHeight < 32).map((x) => [x.tagName, x.offsetHeight]), font: getComputedStyle(why.querySelector('input')).fontSize, wide: document.documentElement.scrollWidth, width: innerWidth }; })()`);
 	if (phoneForm.short.length || phoneForm.font !== "18px" || phoneForm.wide > phoneForm.width) throw new Error(`the phone form does not fit: ${JSON.stringify(phoneForm)}`);

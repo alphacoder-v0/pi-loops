@@ -1,4 +1,4 @@
-// The new inbox line and its Mark seen action. Run with `node scripts/mutate.mjs away-line`.
+// The new inbox line and its Mark project seen action. Run with `node scripts/mutate.mjs away-line`.
 const TEST = "test/web-page.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],
@@ -66,9 +66,9 @@ export default [
 		commands: [named("^\\[new line\\] a listed reply")],
 	},
 	{
-		id: "09", title: "Mark seen keeps visible News", file: "src/web/page.js",
+		id: "09", title: "Mark project seen keeps visible News", file: "src/web/page.js",
 		find: "threadNew(c) || (markedWindow && threadInWindow(c, markedWindow))", replace: "threadNew(c)",
-		commands: [named("^\\[new line\\] Mark seen keeps visible News")],
+		commands: [named("^\\[new line\\] Mark project seen keeps visible News")],
 	},
 	{
 		id: "10", title: "News lines announce something new", file: "src/web/page.js",
@@ -78,12 +78,12 @@ export default [
 	{
 		id: "11", title: "a local mark advances the displayed cursor", file: "src/web/page.js",
 		find: "if (seen?.at) from = Math.max(from, Date.parse(seen.at));", replace: "if (false) from = 0;",
-		commands: [named("^\\[new line\\] Mark seen posts")],
+		commands: [named("^\\[new line\\] Mark project seen posts")],
 	},
 	{
-		id: "12", title: "Mark seen posts the answer time", file: "src/web/page.js",
+		id: "12", title: "Mark project seen posts the answer time", file: "src/web/page.js",
 		find: "inboxPost(\"/inbox/seen\", { cwd: w.cwd, at: w.asOf })", replace: "inboxPost(\"/inbox/seen\", { cwd: w.cwd, at: new Date().toISOString() })",
-		commands: [named("^\\[new line\\] Mark seen posts")],
+		commands: [named("^\\[new line\\] Mark project seen posts")],
 	},
 	{
 		id: "13", title: "a refused mark does not advance the cursor", file: "src/web/page.js",
@@ -91,9 +91,9 @@ export default [
 		commands: [named("^\\[new line\\] a refused")],
 	},
 	{
-		id: "14", title: "Mark seen restores focus after redraw", file: "src/web/page.js",
+		id: "14", title: "Mark project seen restores focus after redraw", file: "src/web/page.js",
 		find: "if (seenFocused) {", replace: "if (false) {",
-		commands: [named("^\\[new line\\] Mark seen posts")],
+		commands: [named("^\\[new line\\] Mark project seen posts")],
 	},
 	{
 		id: "15", title: "an active Inbox tap leaves the list scrolled", file: "src/web/page.js",
@@ -101,8 +101,8 @@ export default [
 		commands: [named("^on a phone one pane shows at a time")],
 	},
 	{
-		id: "16", title: "only the first line has Mark seen", file: "src/web/page.js",
-		find: "const [el, mark, clear] = seenLineEl(seenLines === 0, w?.cwd);", replace: "const [el, mark, clear] = seenLineEl(true, w?.cwd);",
+		id: "16", title: "only the first line has Mark project seen", file: "src/web/page.js",
+		find: "const [el, mark] = seenLineEl(seenLines === 0, w?.cwd);", replace: "const [el, mark] = seenLineEl(true, w?.cwd);",
 		commands: [named("^\\[new line\\] a card filed")],
 	},
 	{
@@ -122,19 +122,19 @@ export default [
 		commands: [named("^\\[new line\\] the conversation row waits for inbox attention")],
 	},
 	{
-		id: "20", title: "a poll keeps the focus on the new Mark seen", file: "src/web/page.js",
+		id: "20", title: "a poll keeps the focus on the new Mark project seen", file: "src/web/page.js",
 		find: "    if (seenButton) seenButton.focus({ preventScroll: true });", replace: "    if (seenButton) {}",
-		commands: [named("^\\[new line\\] Mark seen posts")],
+		commands: [named("^\\[new line\\] Mark project seen posts")],
 	},
 	{
 		id: "22", title: "pending marks are isolated by project", file: "src/web/page.js",
 		find: "const previous = seenState.get(w.cwd) || {};\n  if (previous.pending) return;", replace: "const previous = seenState.get(w.cwd) || {};\n  if ([...seenState.values()].some((seen) => seen.pending)) return;",
-		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
+		commands: [named("^\\[new line\\] Mark project seen belongs to its project")],
 	},
 	{
 		id: "23", title: "an off-screen mark does not redraw the current Inbox", file: "src/web/page.js",
 		find: "if (inboxAnswer?.away?.cwd === w.cwd) {", replace: "if (true) {",
-		commands: [named("^\\[new line\\] Mark seen belongs to its project")],
+		commands: [named("^\\[new line\\] Mark project seen belongs to its project")],
 	},
 	{
 		id: "24", title: "Inbox refresh retains focus on Show older", file: "src/web/page.js",
