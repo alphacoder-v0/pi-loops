@@ -246,8 +246,8 @@ is there.
   that died together, and they were taken out for the simple rule.
 - **Every file that AGENTS.md tells an agent to read is tracked.** The lessons were in a gitignored
   `LESSONS.md`, so no agent in a fresh clone read them. Check: `npm run check:docs` fails on a link
-  in AGENTS.md to an untracked file, on a tracked file under `src/` that the Layout block does not
-  name, and on a Layout line whose path is not in the repository.
+  in AGENTS.md to an untracked file, on a tracked file under `src/` missing from
+  [the source map](docs/agents/source-map.md), and on a map entry whose path is not in the repository.
 - **Do not make an ignored file name tracked.** git overwrites an ignored local file with no warning
   when it pulls a tracked file of the same name, so the local notes are lost. That is why the
   shared file is `AGENT-LESSONS.md` and `LESSONS.md` stays local.
