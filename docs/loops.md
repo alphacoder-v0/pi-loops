@@ -1,6 +1,6 @@
 # Cron jobs, stateful loops, the inbox, maker/checker
 
-Everything here is `/cron`; `/crontab` and `/loop` are the same command under other names.
+Use `/cron` to schedule work and `/inbox` to handle findings. `/crontab` and `/loop` are aliases for `/cron`. To try a job that produces a finding, follow [Your first loop](../README.md#your-first-loop).
 
 ## Plain cron jobs
 
@@ -425,9 +425,27 @@ the first.
 
 ## The inbox
 
-Global JSONL, shared by every session and project. Each line is one finding in the shape
-[CONTRACT.md](../CONTRACT.md) §2.2 fixes, followed by pi-loops' own fields. Job ids are
-`cron-<32 hex>`; prefixes, names and list numbers resolve.
+Open `/inbox` in pi to list this project's findings, or open the Inbox in the browser. From a shell, [`pi-loops inbox`](cli.md#inbox) exposes the findings for scripts.
+
+### Read and answer in the browser
+
+The browser page shows this project's findings as cards above its conversations, decisions first.
+Read a News card in place. If its preview is cut short, select **Read more**. To ask pi to work on
+the finding, open **More actions** and select **Ask pi to investigate**. To dismiss it, select
+**Dismiss…** in the same menu. Reading the card or opening the menu sends no answer.
+
+Under **Needs you**, select **Yes, do it** to approve a decision. A tool approval shows the command
+and its reason. The run continued without that action. Select **Yes, run it once** to authorize it.
+Approval and investigation use `/inbox claim`. The card shows where the work will run.
+For a scheduled turn in an open conversation, the approved action runs there after the current turn.
+While the action waits, **Cancel** takes the approval back.
+
+**No…** on a decision and **Dismiss…** on news open a feedback form. Select **Submit** to dismiss
+the finding. You can choose a reason, add a comment, or leave both empty. The next loop run receives
+the reason and comment together, up to 500 characters. **Open the run** shows the transcript when
+one is available. A card names its loop when the list holds findings from more than one loop.
+
+### List and answer in pi
 
 ```text
 /inbox                 Inbox (<project>, N new, K need a decision, times <offset>): "<n>. [<id prefix>] <finding>  (<project>, <loop label or source>, <created_at>)"
@@ -454,6 +472,8 @@ Global JSONL, shared by every session and project. Each line is one finding in t
 /inbox clear [--all]   dismiss every new finding listed but a question; a finding with an answer is not touched
                        ("dismissed N inbox entries in <project>; left K questions for you to answer: …" when it left one)
 ```
+
+### Where an answer runs
 
 A yes is an answer to the finding, and it runs where the finding came from. pi-loops resumes the
 transcript of the loop's or the rule check's run that filed it, in the background, and tells that
@@ -486,7 +506,9 @@ bare `/inbox dismiss 2` and `/inbox clear` are listed there as dismissed, with n
 `--all` counts only before the reason begins (`/inbox dismiss --all 3 …` or `/inbox dismiss 3 --all …`);
 a reason that mentions `--all` in passing does not re-number the list you were looking at.
 
-The file is machine-wide because loops are; triage is not. `/inbox` lists this project's findings
+### Project scope and read history
+
+The inbox file is shared by every session and project. `/inbox` lists this project's findings
 the way `/cron` lists its jobs, names the project on every line, and says how many are waiting
 elsewhere; `--all` lifts the filter. Numbers are the numbers on screen — `/inbox claim 3` claims
 the third line of *this* project's list, never another repository's finding run in this directory —
@@ -529,6 +551,8 @@ run's transcript into a new session and switches to it, and the run's own transc
 written. A transcript a new finding points at is kept when older runs are pruned, up to 100 per
 loop; one that is gone anyway is reported as such.
 
+### How a report becomes a card
+
 Use `<inbox>…</inbox>` for news, failures and recommendations. Use `<decision>…</decision>`
 when the task requires a person's approval or needs an answer before an action can proceed.
 Name the question, what waits and what happens without an answer. The tag sets the stored
@@ -554,21 +578,9 @@ thread, unnumbered, with what became of it (`[claimed]`). The numbers on screen 
 its root's card, and `pi-loops inbox list --json` shows `re` after the ten fields
 ([downstream.md](downstream.md)). A news finding whose root is gone is listed on its own.
 
-The browser page shows this project's findings as cards above its conversations, decisions first.
-Read a News card in place. If its preview is cut short, select **Read more**. To ask pi to work on
-the finding, open **More actions** and select **Ask pi to investigate**. To dismiss it, select
-**Dismiss…** in the same menu. Reading the card or opening the menu sends no answer.
+### Stored findings and concurrent answers
 
-Under **Needs you**, select **Yes, do it** to approve a decision. A tool approval shows the command
-and its reason. The run continued without that action. Select **Yes, run it once** to authorize it.
-Approval and investigation use `/inbox claim`. The card shows where the work will run.
-For a scheduled turn in an open conversation, the approved action runs there after the current turn.
-While the action waits, **Cancel** takes the approval back.
-
-**No…** on a decision and **Dismiss…** on news open a feedback form. Select **Submit** to dismiss
-the finding. You can choose a reason, add a comment, or leave both empty. The next loop run receives
-the reason and comment together, up to 500 characters. **Open the run** shows the transcript when
-one is available. A card names its loop when the list holds findings from more than one loop.
+Each line of `inbox.jsonl` records one finding. The [public inbox fields](../CONTRACT.md) are shared with programs that consume it.
 
 Claim and dismiss each succeed once, and only on a finding that is still new: two windows, a
 window and a shell, or two pages that both listed it get one success between them, and the other

@@ -2,6 +2,26 @@
 
 Paths are relative to the repository root. When you add or move a file under `src/`, update its entry here and run `npm run check:docs`.
 
+## Find the change
+
+| Task | Behaviour to preserve | Start here | First check |
+| --- | --- | --- | --- |
+| Change when a job runs or how `/cron set` edits it | [Changing a job in place](../loops.md#changing-a-job-in-place) | [job-edit.ts](../../src/job-edit.ts) decides the edit, [clock.ts](../../src/clock.ts) commits the slot | [Job edits](../../test/job-edit.test.ts) or [clock scenes](../../test/clock-scenes.test.ts) |
+| Fix a lost or repeated MCP push | [Trigger evaluation](../triggers.md#evaluation), [MCP notifications](../mcp.md#notifications--triggers) | [events.ts](../../src/events.ts) stores what arrived, [push.ts](../../src/push.ts) replays it into a lane | [Crash at each write](../../test/push-crash.test.ts) |
+| Fix delivery to an open or closed conversation | [Window and background delivery](../design.md#2-work-in-a-window-and-in-the-background), [lease and held turn](../../CONTEXT.md) | [engine.ts](../../src/engine.ts) decides which row to take, [window-executor.ts](../../src/window-executor.ts) and [background-executor.ts](../../src/background-executor.ts) deliver it | [Engine](../../test/engine.test.ts), [held turns](../../test/sim-held.test.ts) |
+| Change what a yes in the inbox permits | [The inbox](../loops.md#the-inbox) | [guard.ts](../../src/guard.ts) judges the call, [ask.ts](../../src/ask.ts) defines transitions, [answers.ts](../../src/answers.ts) writes them | [Answer protocol](../../test/ask.test.ts), [resumed runs](../../test/answer-lanes.test.ts) |
+| Change an Inbox button or another browser action | [Page behaviour and named tests](../web-ui-parity.md) | [web/page.js](../../src/web/page.js) handles input, [page-server.ts](../../src/page-server.ts) handles requests | [Page interaction](../../test/web-page.test.ts) or [server response](../../test/page-server.test.ts), then browser journeys |
+| Change how pi's agent chooses a loop or trigger | [Shipped skill](../../skills/pi-loops/SKILL.md#pick-the-right-primitive) | Keep the skill consistent with the descriptions the model receives in [tools.ts](../../src/tools.ts). | [Schedule wording and inbox CLI](../../test/scoping.test.ts), [gate refusal wording](../../test/tools.test.ts) |
+| Write or edit a packaged recipe | [Recipe authoring](../recipes.md#writing-a-recipe) | Edit the manifest and playbooks in [recipes/](../../recipes/). The run reads the playbook unattended. | [Packaged manifests and playbooks](../../test/recipe.test.ts) |
+| Change which project hooks or MCP credentials can load | [Hook settings](../hooks.md), [MCP configuration](../mcp.md#configuration) | [trust.ts](../../src/trust.ts) decides project trust. [hooks.ts](../../src/hooks.ts) gates project hooks. [mcp.ts](../../src/mcp.ts) distinguishes project and user credential references. | [Project hook trust](../../test/hooks.test.ts), [credential source](../../test/mcp-token.test.ts) |
+| Change a recipe format, hook payload, or CLI output consumed by another program | [Public contract](../../CONTRACT.md), [downstream examples](../downstream.md) | [recipe.ts](../../src/recipe.ts), [hooks.ts](../../src/hooks.ts), or [cli.ts](../../src/cli.ts) | `npm run check:downstream` and `npm run check:contract` |
+| Change when a goal stops | [Goal limits](../goal.md#what-bounds-it) | [goal.ts](../../src/goal.ts) | [Goal evaluation](../../test/goal.test.ts) |
+| Change a session export or import | [Session archives](../session-archive.md) | [archive.ts](../../src/archive.ts) | [Archive round trip](../../test/archive.test.ts) |
+| Raise the minimum supported pi version | [Install requirements](../../README.md#install) | Set the minimum in [pi-floor.ts](../../src/pi-floor.ts). Keep the version check before the dynamic import in [extension-entry.ts](../../src/extension-entry.ts). | [Version refusal, dynamic import, and both READMEs](../../test/pi-floor.test.ts) |
+| Change when the background follows an upgrade | [Upgrading](../cli.md#upgrading) and [background hand-over](../design.md#30-background-process-upgrades) | [handover.ts](../../src/handover.ts) | [Hand-over decisions](../../test/handover.test.ts) |
+
+For other modules, use the [layout below](#layout). For a reported symptom, start with [troubleshooting](../troubleshooting.md). For configuration and file locations, use [configuration](../configuration.md).
+
 ## Layout
 
 ```
