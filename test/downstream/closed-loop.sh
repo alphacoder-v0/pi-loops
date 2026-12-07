@@ -21,7 +21,7 @@ HOOKS
 
 # The run's one action, played by the stand-in as a bash call; then its reply, the checkpoint.
 export FAKE_MODEL_TOOL_COMMAND='printf "from a run\n" > downstream.txt && git add downstream.txt && git -c user.name=fixture -c user.email=fixture@example.com commit -q -m "downstream fixture"'
-start_model '<inbox>downstream.txt committed · waits: a person marks this handled · if not: nothing</inbox><loop-state>done</loop-state>' || finish
+start_model '<decision>downstream.txt committed · waits: a person marks this handled · if not: nothing</decision><loop-state>done</loop-state>' || finish
 git_project
 start_pi
 

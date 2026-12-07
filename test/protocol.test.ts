@@ -2,17 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { askedLines } from "../src/ask.ts";
 import type { InboxEntry } from "../src/inbox.ts";
-import { ASKED_CLOSE, ASKED_OPEN, composeLoopPrompt, findingKind, extractTagAll, extractTagBlock, INBOX_TAGS_PER_RUN, INBOX_TEXT_MAX_CHARS, jobTextOf, LOOP_STATE_CLOSE, LOOP_STATE_MAX_CHARS, NOTES_FILES_CLOSE, NOTES_FILES_OPEN, parseRunOutput, REPORTED_CLOSE, REPORTED_OPEN, stripProtocolTags } from "../src/protocol.ts";
+import { ASKED_CLOSE, ASKED_OPEN, composeLoopPrompt, extractTagBlock, INBOX_TAGS_PER_RUN, INBOX_TEXT_MAX_CHARS, jobTextOf, LOOP_STATE_CLOSE, LOOP_STATE_MAX_CHARS, NOTES_FILES_CLOSE, NOTES_FILES_OPEN, parseRunOutput, REPORTED_CLOSE, REPORTED_OPEN, stripProtocolTags } from "../src/protocol.ts";
 
 test("tag extraction: present, absent, truncated, capped", () => {
 	const text = "did work\n<inbox>finding one</inbox>\nmore\n<inbox>finding two</inbox>\n<loop-state>seen: a,b</loop-state>";
 	assert.equal(extractTagBlock(text, "loop-state"), "seen: a,b");
-	assert.deepEqual(extractTagAll(text, "inbox", 16), ["finding one", "finding two"]);
 	assert.equal(extractTagBlock("no tags here", "loop-state"), undefined);
 	assert.equal(extractTagBlock("x <loop-state>cut off", "loop-state"), undefined);
-	assert.deepEqual(extractTagAll("<inbox></inbox><inbox>  real </inbox>", "inbox", 16), ["real"]);
-	const many = Array.from({ length: 20 }, (_, i) => `<inbox>f${i}</inbox>`).join("");
-	assert.equal(extractTagAll(many, "inbox", 16).length, 16);
+	assert.deepEqual(parseRunOutput("<inbox></inbox><inbox>  real </inbox>").findings, [{ kind: "news", text: "real" }]);
 	// last loop-state wins
 	assert.equal(extractTagBlock("<loop-state>old</loop-state> <loop-state>new</loop-state>", "loop-state"), "new");
 });
@@ -28,17 +25,16 @@ test("parseRunOutput caps the findings and counts drops; the notes are not cappe
 	assert.equal(quiet.state, "baseline: 3");
 	assert.equal(parseRunOutput("").state, undefined);
 	// multi-line finding collapses to one line
-	assert.deepEqual(parseRunOutput("<inbox>a\n  b</inbox>").findings, ["a b"]);
+	assert.deepEqual(parseRunOutput("<inbox>a\n  b</inbox>").findings, [{ text: "a b", kind: "news" }]);
 });
 
 test("the loop prompt states the finding caps and the decision shape it is read by", () => {
 	const p = composeLoopPrompt("check", undefined);
 	assert.ok(p.includes(`at most ${INBOX_TAGS_PER_RUN} per run`), "the per-run cap");
 	assert.ok(p.includes(`${INBOX_TEXT_MAX_CHARS} characters each`), "the per-finding cap");
-	// The shape the prompt teaches is the shape findingKind reads as a decision.
-	const shape = /<inbox>(<the decision>.*?)<\/inbox>/.exec(p)?.[1];
-	assert.ok(shape, "the prompt shows the decision shape");
-	assert.equal(findingKind(shape), "checkpoint");
+	const shape = /<decision>[^<]+<\/decision>/.exec(p)?.[0];
+	assert.ok(shape);
+	assert.equal(parseRunOutput(shape).findings[0].kind, "checkpoint");
 });
 
 test("a loop is told its time budget when the run has one", () => {
@@ -89,12 +85,20 @@ test("a loop is told how to write a time, because the clock its notes are read o
 	assert.match(p, /- End your reply with <loop-state>notes for the next run<\/loop-state>/);
 });
 
-test("findingKind: a checkpoint is the documented shape, with its middle dot; everything else is news", () => {
-	assert.equal(findingKind("#14 brief posted — recommend ready-for-agent · waits: the implement loop skips it until labeled · if not: stays needs-triage"), "checkpoint");
-	assert.equal(findingKind("promote research/007: dev 1.0 → 3.1 · Waits: your merge"), "checkpoint", "case does not matter");
-	assert.equal(findingKind("PR #20: merged"), "news");
-	assert.equal(findingKind("the deploy waits: on the DNS change"), "news", "the word alone, without the dot, is prose");
-	assert.equal(findingKind("· waits: a person"), "checkpoint", "at the start of the line too");
+test("only a decision block requests an answer, even when news contains the same words", () => {
+	const text = "Merge? · waits: review";
+	const output = `<inbox>${text}</inbox><decision>${text}</decision><loop-state><decision>notes only</decision></loop-state>`;
+	assert.deepEqual(parseRunOutput(output).findings, [{ kind: "news", text }, { kind: "checkpoint", text }]);
+	assert.equal(stripProtocolTags(output), "");
+	assert.deepEqual(parseRunOutput("<loop-state>unfinished notes<decision>Choose a release?</decision>").findings,
+		[{ kind: "checkpoint", text: "Choose a release?" }]);
+});
+
+test("restarting a protocol block preserves independent decisions", () => {
+	const output = "<loop-state>abandoned<decision>Ship now?</decision><loop-state>done</loop-state>";
+	assert.deepEqual(parseRunOutput(output), { state: "done", findings: [{ kind: "checkpoint", text: "Ship now?" }], droppedFindings: 0 });
+	const restarted = "<decision>abandoned<decision>Ship now?</decision>";
+	assert.deepEqual(parseRunOutput(restarted).findings, [{ kind: "checkpoint", text: "Ship now?" }]);
 });
 
 test("[asked] the lane's open questions sit between [reported] and the job text, oldest first; the transcript view leaves them out of the job text", () => {

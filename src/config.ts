@@ -4,7 +4,7 @@
  *   allow_project_hooks = false
  *   [triggers]
  *   poll_interval_secs = 600
- *   run_timeout_secs = 900        # cap on a check/action sub-agent
+ *   run_timeout_secs = 900        # optional cap on a check/action sub-agent
  *   [cron]
  *   catch_up = true               # fire the tick a loop missed while the host was not running (false wins over --catchup)
  *   max_concurrent_runs = 3       # sub-agents in flight at once — loop runs and trigger checks share it
@@ -30,7 +30,7 @@ import { errorText } from "./error-text.ts";
 export interface LoopsConfig {
 	allowProjectHooks: boolean;
 	triggerPollIntervalSecs: number;
-	triggerRunTimeoutMs: number;
+	triggerRunTimeoutMs?: number;
 	cronCatchUp: boolean;
 	maxConcurrentRuns: number;
 	hooksMode: "sync" | "async";
@@ -78,7 +78,6 @@ export function expandHome(p: string): string {
 	return p.replace(/^~(?=$|\/)/, os.homedir());
 }
 
-export const DEFAULT_TRIGGER_RUN_TIMEOUT_SECS = 15 * 60;
 export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
 export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
 export const DEFAULT_PAGE_PORT = 4173;
@@ -136,7 +135,7 @@ export function hostEnv(): "off" | "on" | undefined {
 }
 
 export function loadConfig(dir: string): LoopsConfig {
-	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, triggerRunTimeoutMs: DEFAULT_TRIGGER_RUN_TIMEOUT_SECS * 1000, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
+	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
 	const file = path.join(dir, "config.toml");
 	const positiveInt = (section: string, key: string, v: unknown, apply: (n: number) => void) => {
 		if (v === undefined) return;

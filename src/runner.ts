@@ -94,7 +94,7 @@ interface RequestFields {
 	 * while it is still going (`/cron trace <job> live`) rather than only after it finishes.
 	 */
 	onSessionFile?: (file: string) => void;
-	timeoutMs: number;
+	timeoutMs?: number;
 	signal?: AbortSignal;
 	/** Keep the transcript here (a pi session file); omit for an in-memory run. */
 	sessionDir?: string;

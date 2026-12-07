@@ -72,7 +72,7 @@ export function checkSessionDir(jobs: Pick<JobStore, "sessionDirFor">, cwd: stri
  * in its check lane: the longest timeout its rules name, else `runTimeoutMs` (`[triggers]
  * run_timeout_secs`); the model and thinking level of the first rule that pins a model.
  */
-export function checkCap(cwd: string, rules: readonly Pick<DynamicTriggerRule, "timeoutMs" | "model" | "thinking">[], runTimeoutMs: number): ResolvedCap {
+export function checkCap(cwd: string, rules: readonly Pick<DynamicTriggerRule, "timeoutMs" | "model" | "thinking">[], runTimeoutMs?: number): ResolvedCap {
 	// A thinking level belongs to the model it was chosen for: both come from one rule.
 	const withModel = rules.find((r) => r.model);
 	const timeoutMs = rules.reduce((max, r) => Math.max(max, r.timeoutMs ?? 0), 0) || runTimeoutMs;
@@ -137,7 +137,7 @@ export interface CheckDeps {
 	readonly promote: (content: string, trigger: Trigger, forSession?: string) => PromoteTarget | Promise<PromoteTarget>;
 	readonly session: { readonly sessionId?: string; readonly cwd: string; readonly model?: string; readonly thinking?: string };
 	readonly hop: number;
-	readonly runTimeoutMs: number;
+	readonly runTimeoutMs?: number;
 	readonly log: (message: string) => void;
 	readonly now: () => number;
 }

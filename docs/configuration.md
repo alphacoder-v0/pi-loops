@@ -4,7 +4,7 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 
 | File | Purpose |
 |---|---|
-| `config.toml` | `allow_project_hooks`, `[triggers] poll_interval_secs = 600` / `run_timeout_secs = 900`, `[cron] catch_up = true` / `max_concurrent_runs = 3`, `[hooks] mode = "sync"`, `[host] auto = true`, `[limits] daily_budget_usd = 0`, `[danger] allow = []`, `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
+| `config.toml` | `allow_project_hooks`, `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[cron] catch_up = true` / `max_concurrent_runs = 3`, `[hooks] mode = "sync"`, `[host] auto = true`, `[limits] daily_budget_usd = 0`, `[danger] allow = []`, `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
 | `logs/pi-<pid>.log` | what each pi process diagnosed: jobs disabled, writes that failed, sub-agent warnings. Rotated at 2 MB, newest 5 processes kept |
 | `mcp.toml` | MCP servers — see [mcp.md](mcp.md) |
 | `hooks.toml` | lifecycle hooks — see [hooks.md](hooks.md) |
@@ -177,7 +177,7 @@ reported at startup and leaves the default.
 
 `--name` (without it, the job is named from the first words of its prompt, such as
 `check-new-issues`, with `-2` added when that name is taken), `--cwd <dir>`, `--model provider/id`, `--thinking <level>`, `--tools a,b`
-(allowlist for the sub-agent), `--timeout 20m` (default 15m), `--catchup` / `--no-catchup` (default: loops on, plain jobs off), `--stateful` (or `--loop`),
+(allowlist for the sub-agent), `--timeout 20m` (no time limit by default), `--catchup` / `--no-catchup` (default: loops on, plain jobs off), `--stateful` (or `--loop`),
 `--inject` (a plain job — the default, spelled out), `--verify`, `--checker-model provider/id`. Change model, thinking, timeout or name later with
 `/cron set <id> …` (`-` = follow the running session). Sub-agents run inside the interactive pi
 (pi's SDK) and share its live MCP servers, its `-e` extensions, system-prompt and skill flags, its

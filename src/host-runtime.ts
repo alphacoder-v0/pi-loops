@@ -26,7 +26,6 @@ import { upgradeHeld } from "./upgrade-hold.ts";
 import { type BackgroundExecutor, createBackgroundExecutor } from "./background-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
-import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { stamp } from "./schedule.ts";
 import { budgetState, jobCounts, budgetHeldLine, runCount } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
@@ -250,7 +249,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		holder: me,
 		pageHolds: deps.pageHolds,
 		ownerTrusts: deps.ownerTrusts,
-		turnTimeoutMs: DEFAULT_RUN_TIMEOUT_MS,
 		appended: (row, into) => {
 			// Written into a closed conversation, so no screen showed it: the audit row says so. The
 			// "since you last looked" line counts the rule's finding in the inbox (src/seen.ts).

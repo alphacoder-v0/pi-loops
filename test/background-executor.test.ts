@@ -120,8 +120,8 @@ test("[clock-row] pi-loops in the background writes a due slot's row under its d
 		const fired = s.job()!;
 		const id = plainRunId("cron-held", fired.status.due!);
 		assert.deepEqual([s.calls[0].kind, s.calls[0].sessionFile, s.calls[0].prompt, s.calls[0].runId, s.calls[0].parentSessionId], ["held", s.file, `[Trigger ${id}] remind me`, id, s.sessionId]);
-		// As the conversation's owner: the job's own tools, no trust that pi has not saved, the default limit of a turn.
-		assert.deepEqual([s.calls[0].tools, s.calls[0].builtinTools, s.calls[0].trusted, s.calls[0].timeoutMs, s.calls[0].hop, s.calls[0].parentCwd], [["read"], ["grep"], false, 15 * 60_000, 1, s.dir]);
+		// As the conversation's owner: the job's own tools, no trust that pi has not saved, and no deadline for this job.
+		assert.deepEqual([s.calls[0].tools, s.calls[0].builtinTools, s.calls[0].trusted, s.calls[0].timeoutMs, s.calls[0].hop, s.calls[0].parentCwd], [["read"], ["grep"], false, undefined, 1, s.dir]);
 		const [record] = s.runs();
 		assert.deepEqual([record.runId, record.jobId, record.ok, record.stateful, record.sessionFile, record.aborted], [id, "cron-held", true, false, s.file, undefined]);
 		assert.deepEqual([record.usage, record.summary, record.forSession], [USAGE, "done", s.sessionId], "a turn was billed: its cost is in the run log");

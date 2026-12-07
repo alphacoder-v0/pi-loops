@@ -2,7 +2,7 @@ import * as path from "node:path";
 import { askedLines, resolveCap } from "./ask.ts";
 import { type EngineSinks, applyFate, plainJobRow, plainRunId, jobOf } from "./engine.ts";
 import { OVERFLOW_FILE, notesFileLines, notesFiles as listNotesFiles, notesWrite, reportedFor } from "./notes.ts";
-import { findingKind, composeCheckerPrompt, composeLoopPrompt, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
+import { type RunFinding, composeCheckerPrompt, composeLoopPrompt, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import type { EventLog } from "./events.ts";
 import { screenedJobId } from "./inbox.ts";
 import { commandReadingOf, readingDigest, readingLines, type CommandReading } from "./gate.ts";
@@ -19,10 +19,11 @@ import type { Disabled, LoopJob, ProcessStop, RunRecord } from "./store.ts";
 import { errorText } from "./error-text.ts";
 import type { RunClose } from "./clock.ts";
 
-export const DEFAULT_RUN_TIMEOUT_MS = 15 * 60_000;
 /** The warning of an ok run whose reply had no closed `<loop-state>` block, and of one whose reply was empty. */
 export const NO_LOOP_STATE_WARNING = "the reply had no complete <loop-state> block; the notes are unchanged";
 export const EMPTY_REPLY_WARNING = "the reply was empty; the notes are unchanged";
+
+type ReviewedFinding = RunFinding & { verified?: boolean; reason?: string };
 
 export interface LoopSinks {
 	started(job: LoopJob, row: ClaimedRow): void;
@@ -87,7 +88,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 			asked = askedLines(findings, row.lane);
 		} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }
 		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
-		const timeoutMs = job.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS;
+		const timeoutMs = job.timeoutMs;
 		let gate: string[] | undefined;
 		try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
 		catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${errorText(error)}`, undefined, job); }
@@ -107,7 +108,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		const abort = running?.ctrl.signal;
 		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
 		// The guard's seat: a dangerous call files a question in this lane. The cap is the job's as jobs.json has it, and the runner runs it.
-		const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job, DEFAULT_RUN_TIMEOUT_MS) };
+		const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job) };
 		let result: RunnerResult;
 		try {
 			result = await deps.runner({
@@ -145,7 +146,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		// An ok reply that wrote no notes files nothing and looks like a quiet run, so it says why.
 		const noNotes = stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
 		let checker: RunRecord["checker"];
-		let reviewed: Array<{ text: string; verified?: boolean; reason?: string }> = parsed.findings.map((text) => ({ text }));
+		let reviewed: ReviewedFinding[] = parsed.findings;
 		if (stillThere && result.ok && job.verify && parsed.findings.length && !abort?.aborted) {
 			const outcome = await runChecker(job, runId, parsed.state ?? previousState, parsed.findings, abort, job.checkerModel ?? model, thinking, deps, now);
 			checker = outcome.record;
@@ -159,7 +160,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 					const filed = await deps.stores.inbox.append({
 						source,
 						text: finding.text, run_id: runId, job_id: job.id, cwd: job.cwd,
-						kind: findingKind(finding.text), verified: finding.verified,
+						kind: finding.kind, verified: finding.verified,
 						verified_reason: finding.reason, session_id: job.createdBy?.sessionId,
 						transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
 					}, { unlessRepeat: true });
@@ -228,22 +229,23 @@ function nextOrdinal(jobId: string, deps: Pick<LoopRunDeps, "stores" | "sinks">)
 	}
 }
 
-function runChecker(job: LoopJob, runId: string, makerState: string | undefined, findings: string[], signal: AbortSignal | undefined, model: string | undefined, thinking: string | undefined, deps: LoopRunDeps, now: () => number): Promise<{ record: NonNullable<RunRecord["checker"]>; reviewed: Array<{ text: string; verified?: boolean; reason?: string }> }> {
+function runChecker(job: LoopJob, runId: string, makerState: string | undefined, findings: RunFinding[], signal: AbortSignal | undefined, model: string | undefined, thinking: string | undefined, deps: LoopRunDeps, now: () => number): Promise<{ record: NonNullable<RunRecord["checker"]>; reviewed: ReviewedFinding[] }> {
 	return (async () => {
 		const started = now();
 		let result: RunnerResult;
 		try {
 			const session = deps.session();
-			result = await deps.runner({ cwd: job.cwd, prompt: composeCheckerPrompt(job.prompt, makerState, findings, { name: job.name }), model, thinking, tools: job.tools, builtinTools: job.builtinTools, timeoutMs: job.timeoutMs ?? DEFAULT_RUN_TIMEOUT_MS, signal, sessionDir: deps.stores.jobs.sessionDirFor(job.id), hop: deps.hop + 1, parentSessionId: session.sessionId, parentCwd: session.cwd, kind: "checker", jobId: job.id, runId });
+			result = await deps.runner({ cwd: job.cwd, prompt: composeCheckerPrompt(job.prompt, makerState, findings.map((f) => f.text), { name: job.name }), model, thinking, tools: job.tools, builtinTools: job.builtinTools, timeoutMs: job.timeoutMs, signal, sessionDir: deps.stores.jobs.sessionDirFor(job.id), hop: deps.hop + 1, parentSessionId: session.sessionId, parentCwd: session.cwd, kind: "checker", jobId: job.id, runId });
 		} catch (error) { result = failedRun(errorText(error)); }
 		const verdicts = result.ok ? parseCheckerOutput(result.text) : new Map();
-		const reviewed: Array<{ text: string; verified?: boolean; reason?: string }> = [];
+		const reviewed: ReviewedFinding[] = [];
 		const dropped: NonNullable<RunRecord["checker"]>["dropped"] = [];
 		let unreviewed = 0;
-		findings.forEach((text, index) => {
+		findings.forEach((finding, index) => {
+			const { text, kind } = finding;
 			const verdict = verdicts.get(index + 1);
-			if (!verdict) { unreviewed++; reviewed.push({ text, reason: result.ok ? "checker gave no verdict" : `checker failed: ${result.errorMessage ?? "unknown error"}` }); }
-			else if (verdict.verdict === "keep") reviewed.push({ text: verdict.rewrite ?? text, verified: true, reason: verdict.reason || undefined });
+			if (!verdict) { unreviewed++; reviewed.push({ kind, text, reason: result.ok ? "checker gave no verdict" : `checker failed: ${result.errorMessage ?? "unknown error"}` }); }
+			else if (verdict.verdict === "keep") reviewed.push({ kind, text: verdict.rewrite ?? text, verified: true, reason: verdict.reason || undefined });
 			else dropped.push({ text: previewRedacted(text, 500), reason: previewRedacted(verdict.reason || "no reason given", 300) });
 		});
 		const record = { ok: result.ok, error: result.ok ? undefined : redact(result.errorMessage ?? "unknown error"), kept: reviewed.filter((item) => item.verified).length, dropped, unreviewed, durationMs: now() - started, cost: result.usage.cost, model: result.model ?? model, sessionFile: result.sessionFile };

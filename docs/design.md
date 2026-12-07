@@ -699,8 +699,8 @@ run. Both were accepted for 0.24.3.
 Every matched rule result is one finding in the inbox, whatever `promote_to_chat` says; with
 `promote_to_chat` it is also in the conversation. `Inbox.appendOnce` is the one rule that keeps
 it one finding when the promotion falls back to the inbox or its row dies, the three writers that
-used to file it. A rule result is filed as news: its text comes from outside, and a `· waits:`
-in it would otherwise make a "Needs you" card and a notification on every page. A repeating
+used to file it. Rule results are news. Only an explicit decision or a tool approval creates a
+"Needs you" card and can notify a hidden page. A repeating
 rule that says what its latest new finding says files nothing, or it would fill the inbox one
 poll at a time. The cost: a result read in the chat waits in the inbox too, until someone
 dismisses it.
@@ -931,6 +931,16 @@ on 4173, with a pi for each open conversation, and `pi-loops` only asks it to op
 ([decision 21](#21-the-browser-page-and-its-server)). `src/web.mjs` keeps the page strings; the server is `src/page-server.ts`. The
 listener flags became `[page]` in `config.toml`, because a page that outlives the command cannot
 take its address from one.
+
+## Pending decisions and run deadlines
+
+The producer of a finding identifies a pending decision explicitly. A checker can correct its
+wording without changing its kind. This keeps ordinary reports out of the approval queue and
+lets older stored decisions complete. The browser uses job status to show repeated failures.
+
+A run uses a deadline only when its job or trigger configuration declares one. A resumed
+approval keeps the tighter of its saved and current limits. Old records can contain the former
+default as a saved limit. Without a deadline a stalled run can occupy a slot until it is stopped.
 
 ## What this is not
 

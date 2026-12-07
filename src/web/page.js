@@ -3474,7 +3474,6 @@ function drawInbox(nextFocus) {
     slot.append(inboxCardEl(c, d && d.line, !!(d && d.open)));
     addReplies(c);
   };
-  const failing = (Array.isArray(a.failing) ? a.failing : []).filter((f) => f && typeof f === "object");
   // No new card shows its line while the project still lists one: the bare action line stands in
   // for it, so Clear reaches every card the project holds, folded or not. A just-said receipt
   // keeps the line for a minute, as a card's own line does, so the last clear stays readable
@@ -3486,18 +3485,9 @@ function drawInbox(nextFocus) {
   // The whole machine's inbox (no project resolves) offers no Clear: a clear with no project to
   // name is the terminal's /inbox clear --all, not a post the server can refuse usefully.
   if (a.cwd && !decisions.some(threadNew) && !news.some(threadNew) && (cards.length || num(a.more) || clearedRecently(a.cwd))) slot.append(clearOnlyLine(a.cwd));
-  if (decisions.length || failing.length) group("Needs you");
+  if (decisions.length) group("Needs you");
   const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
-  for (const f of failing) {
-    const card = textEl("article", "icard", "");
-    const head = textEl("div", "ih", "");
-    head.append(textEl("b", "", f.label), textEl("span", "bad", "failing ×" + num(f.streak)));
-    card.append(head);
-    const reason = plain(str(f.lastError)).trim();
-    if (reason) card.append(textEl("p", "ib", reason));
-    slot.append(card);
-  }
   slot = $("cardsSlot");
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
@@ -4325,9 +4315,8 @@ function drawTabTitle(att) {
 
 /**
  * Notifications, off until asked for from the menu, and fired only while this tab is hidden: a new
- * decision anywhere on the machine, a loop entering a streak of three failures, the day's budget
- * reached. Each is a key kept in localStorage (at most 200), so it fires once, in one tab (the tag),
- * and never for what was there when the page loaded.
+ * decision anywhere on the machine. Each is a key kept in localStorage (at most 200), so it fires
+ * once, in one tab (the tag), and never for what was there when the page loaded.
  */
 const NOTIFY_KEY = "pi-loops-notify";
 const NOTIFIED_KEY = "pi-loops-notified";
@@ -4337,11 +4326,7 @@ let notifyLooked = false;
 
 function notifyKeys(att) {
   if (!att) return [];
-  const keys = [];
-  for (const d of Array.isArray(att.newDecisions) ? att.newDecisions : []) keys.push({ key: "d:" + str(d.id), text: plain(str(d.headline)), decision: true, id: d.id, cwd: d.cwd });
-  for (const f of Array.isArray(att.failing) ? att.failing : []) keys.push({ key: "f:" + str(f.key), text: plain(str(f.name || f.jobId)) + " has failed " + num(f.streak) + " times in a row" });
-  if (att.budget) keys.push({ key: "b:" + str(att.budget.day), text: "today's automation reached its $" + num(att.budget.cap).toFixed(2) + " budget; loops wait until tomorrow" });
-  return keys;
+  return (Array.isArray(att.newDecisions) ? att.newDecisions : []).map((d) => ({ key: "d:" + str(d.id), text: plain(str(d.headline)), id: d.id, cwd: d.cwd }));
 }
 
 function notifyFrom(att) {
@@ -4359,13 +4344,12 @@ function notifyFrom(att) {
   if (!fresh.length) return;
   remember(NOTIFIED_KEY, JSON.stringify([...known, ...fresh.map((k) => k.key)].slice(-NOTIFIED_MAX)));
   if (first || !notifyOn || document.visibilityState !== "hidden" || typeof Notification !== "function" || Notification.permission !== "granted") return;
-  const decisions = fresh.filter((k) => k.decision).length;
-  const body = fresh.length === 1 ? fresh[0].text : decisions === fresh.length ? decisions + " decisions need you" : fresh.length + " things need you";
+  const body = fresh.length === 1 ? fresh[0].text : fresh.length + " decisions need you";
   try {
-    const shown = new Notification(fresh.length === 1 && decisions ? "A decision needs you" : "pi-loops", { body, tag: fresh[0].key });
+    const shown = new Notification(fresh.length === 1 ? "A decision needs you" : "pi-loops", { body, tag: fresh[0].key });
     shown.onclick = () => {
       if (window.focus) window.focus();
-      const decision = fresh.length === 1 && fresh[0].decision && fresh[0].id ? fresh[0] : undefined;
+      const decision = fresh.length === 1 && fresh[0].id ? fresh[0] : undefined;
       if (decision) openInboxFinding(decision.id, decision.cwd).catch(() => {});
       else {
         inboxNavigationRevision++;

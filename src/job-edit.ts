@@ -182,7 +182,7 @@ export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean
 			`  next run: ${next}`,
 			`  model: ${job.model ?? "(the running session's current model)"}`,
 			`  thinking: ${job.thinking ?? "(the running session's current level)"}`,
-			`  timeout: ${job.timeoutMs ? `${Math.round(job.timeoutMs / 1000)}s` : "default"}`,
+			`  timeout: ${job.timeoutMs ? `${Math.round(job.timeoutMs / 1000)}s` : "none"}`,
 			`  tools: ${job.tools?.length ? job.tools.join(", ") : job.stateful ? "(this chat's built-in tools)" : "(none: its turns run uncapped, as your own do)"}`,
 			...(said.cwd !== undefined ? [`  directory: ${job.cwd}${said.cwd}`] : []),
 			...(said.cwd !== undefined && job.disabled?.code === "cwd-missing" ? [`  still disabled: /cron enable ${job.name ?? job.id} turns it on`] : []),
