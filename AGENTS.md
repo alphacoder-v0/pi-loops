@@ -4,6 +4,28 @@ pi-loops schedules work for pi. Jobs and trigger checks queue requests on disk. 
 
 Read [AGENT-LESSONS.md](AGENT-LESSONS.md) before starting and use its checklist before merging. Read local `LESSONS.md` too when present.
 
+## Git workflow
+
+Give each task its own branch and worktree. Keep the primary checkout available for review. For follow-up work on the same task, use its existing worktree (`git worktree list`).
+
+From the primary checkout, choose a short name that describes the change. Use `<type>/<description>` for the branch (for example, `fix/`, `feat/`, `refactor/`, `docs/`, `test/`, or `chore/`) and `.worktrees/<description>` for its directory. Use lowercase words separated by hyphens. For example:
+
+```sh
+slug=document-git-workflow
+branch="docs/$slug"
+tree="$(git rev-parse --show-toplevel)/.worktrees/$slug"
+git fetch origin main &&
+  git worktree add --no-track -b "$branch" "$tree" origin/main &&
+  cd "$tree"
+```
+
+- **Develop.** The worktree uses Node and the installed pi SDK to load TypeScript directly. Run `npm run typecheck` and the affected tests there. Follow [When each check runs](#when-each-check-runs) for commit, push, and browser checks.
+- **Publish.** Keep each commit focused. Use your configured Git identity and write commits and PRs in English. Push only when the owner requests a push or a PR. To open the PR, run `git push -u origin "$branch"` and `gh pr create --base main --head "$branch"`. Describe what changes for pi-loops and how you verified it. Keep other repository names out of the PR title and body.
+- **Check GitHub access.** On macOS, a sandbox can hide Keychain credentials. If authentication fails there, run `gh auth status` in an authorized shell with Keychain access. Keep credentials in Keychain.
+- **Merge.** Wait for the owner's approval to merge. Check the PR's base, branch, and head with `gh pr view "$pr" --json baseRefName,headRefName,headRefOid` (`pr` is the PR number). Set `head` to the commit SHA you reviewed. Confirm Linux and macOS CI passed for that SHA. For a rebase merge, run `gh pr merge "$pr" --rebase --match-head-commit "$head"`.
+- **Remove the worktree.** After GitHub reports `MERGED` into `main`, return to the primary checkout. Confirm the task has stopped, the worktree is on the PR branch, and its tip still equals the PR's original head. Run `git -C "$tree" status --short --untracked-files=all --ignored` to find modified, untracked, and ignored files. Use `git -C "$tree" ls-files -v | grep -E '^[a-zS] '` to list tracked paths Git can skip. If either command lists files, keep the worktree for inspection. Otherwise, run `git worktree remove "$tree"`, then `git branch -d "$branch"`. If Git refuses after a rebase or squash, keep the branch for inspection.
+- **Remove stale refs.** Run `git fetch --prune origin`. If the merged PR's branch still exists on this repository and you intend to remove it, use `git push --force-with-lease="refs/heads/$branch:$head" origin --delete "$branch"`. Git refuses if the remote branch has advanced. Use `git worktree prune --dry-run` to inspect stale entries before pruning. Leave other tasks' worktrees in place.
+
 ## Find the change
 
 | Task | Behaviour to preserve | Start here | First check |
