@@ -568,7 +568,7 @@ pi-loops，旧版窗口不会替换新版 pi-loops。升级前请关闭所有 pi
 
 ## 代码结构
 
-下面只列主要模块，完整、和代码保持一致的清单在 [AGENTS.md](AGENTS.md) 的 Layout 一节（`npm run check:docs` 会核对它）。
+下面只列主要模块，完整清单见[源码索引](https://github.com/alphacoder-v0/pi-loops/blob/main/docs/agents/source-map.md)，由 `npm run check:docs` 核对。
 
 ```
 src/extension-entry.ts      pi 加载的入口：先查 pi 版本（src/pi-floor.ts），够了再导入 src/pi-loops.ts
