@@ -14,7 +14,6 @@ import * as path from "node:path";
 import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { type AnswerExecutor, type Answerer } from "../src/answers.ts";
 import { type Call, type ResolvedCap, WHY, answerRowId, besideId, inputHash, questionFinding, resolveCap } from "../src/ask.ts";
-import { DEFAULT_RUN_TIMEOUT_MS } from "../src/loop-run.ts";
 import { loadConfig } from "../src/config.ts";
 import { plainJobRow, plainRunId, ruleResultRow } from "../src/engine.ts";
 import { GuardSeats } from "../src/guard.ts";
@@ -551,16 +550,16 @@ test("[resolved-cap] a question that recorded a 2e9 ms timeout gets the job's de
 	const w = world(() => s.runner);
 	try {
 		await w.stores.jobs.add(loopJob(w.cwd));
-		const long = await questionOf(w, "0199aaaa-0000-7000-8000-0000000000a1", { ...resolveCap({ cwd: w.cwd }, DEFAULT_RUN_TIMEOUT_MS), timeoutMs: 2e9 });
+		const long = await questionOf(w, "0199aaaa-0000-7000-8000-0000000000a1", { ...resolveCap({ cwd: w.cwd }), timeoutMs: 2e9 });
 		assert.equal(long.ask?.run?.timeout_ms, 2e9);
 		assert.equal((await w.host.answers.say(long.id, "yes", PERSON)).said, "Y1");
 		await w.tick();
 		const [req] = s.answerCalls();
-		assert.deepEqual([req?.timeoutMs, req?.guard?.cap.timeoutMs], [DEFAULT_RUN_TIMEOUT_MS, DEFAULT_RUN_TIMEOUT_MS], "a job with no timeout: the code's default, not the question's");
+		assert.deepEqual([req?.timeoutMs, req?.guard?.cap.timeoutMs], [2e9, 2e9], "a job with no timeout keeps the recorded limit");
 		s.release();
 		await w.host.drain(5_000);
 
-		const moved = await questionOf(w, "0199aaaa-0000-7000-8000-0000000000a2", resolveCap({ cwd: path.join(w.dir, "elsewhere") }, DEFAULT_RUN_TIMEOUT_MS));
+		const moved = await questionOf(w, "0199aaaa-0000-7000-8000-0000000000a2", resolveCap({ cwd: path.join(w.dir, "elsewhere") }));
 		assert.equal((await w.host.answers.say(moved.id, "yes", PERSON)).said, "Y1");
 		await w.tick();
 		await w.host.drain(5_000);
@@ -636,7 +635,7 @@ test("[check-dir-symlink] an answer to a check's question from a project reached
 			{ type: "message", message: { role: "toolResult", toolCallId: call.tool_call_id, isError: true, content: [] } },
 		];
 		fs.writeFileSync(file, `${entries.map((e) => JSON.stringify(e)).join("\n")}\n`);
-		const { id, entry } = questionFinding(call, { lane, sessionId: sid, sessionFile: file, cap: resolveCap({ cwd: link }, DEFAULT_RUN_TIMEOUT_MS) }, { source: "trigger:release-rule", run_id: "trace-1", cwd: link, who: "the check of link" }, stamp(Date.now()));
+		const { id, entry } = questionFinding(call, { lane, sessionId: sid, sessionFile: file, cap: resolveCap({ cwd: link }) }, { source: "trigger:release-rule", run_id: "trace-1", cwd: link, who: "the check of link" }, stamp(Date.now()));
 		const question = await w.stores.inbox.fileOnce(entry, id);
 		assert.equal((await w.host.answers.say(question.id, "yes", PERSON)).said, "Y1");
 		await w.tick();

@@ -12,8 +12,7 @@ import { answerClaimLive } from "./engine.ts";
 import { budgetState, loopWait } from "./job-status.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import { type Lane, parseLane } from "./lane.ts";
-import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
-import { findingKind, parseRunOutput, stripProtocolTags } from "./protocol.ts";
+import { parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import { shortSessionId } from "./session-head.ts";
 import type { ClaimedRow } from "./requests.ts";
@@ -172,14 +171,14 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 			if (!held) return undefined;
 			const plain = plainOf(stores.book().jobs, lane, start.finding.job_id);
 			// A turn in the conversation, as its job's turn is there: `heldCap`, the cap the question recorded too.
-			const capped = narrowCap(heldCap(plain, held.cwd ?? plain?.cwd ?? start.finding.cwd, DEFAULT_RUN_TIMEOUT_MS), asked);
+			const capped = narrowCap(heldCap(plain, held.cwd ?? plain?.cwd ?? start.finding.cwd), asked);
 			if ("refused" in capped) return { lane: "refused", ...(plain ? { job: plain } : {}), why: `the question was asked in ${capped.asked}, and this run would be in ${capped.cwd}` };
 			return { lane: "conversation", held, ...(plain ? { job: plain } : {}), cap: capped };
 		}
 		const job = lane.kind === "loop" ? loopOf(stores.book().jobs, lane) : undefined;
 		if (lane.kind === "loop" && !job) return undefined;
 		const cwd = job?.cwd ?? start.finding.cwd;
-		const cap = narrowCap(job ? resolveCap(job, DEFAULT_RUN_TIMEOUT_MS) : deps.checkCap(cwd), asked);
+		const cap = narrowCap(job ? resolveCap(job) : deps.checkCap(cwd), asked);
 		if ("refused" in cap) return { lane: "refused", ...(job ? { job } : {}), why: `the question was asked in ${cap.asked}, and this run would be in ${cap.cwd}` };
 		return job ? { lane: "loop", job, cap, sessionDir: stores.jobs.sessionDirFor(job.id) } : { lane: "check", cwd, cap, sessionDir: deps.checkSessionDir(cwd) };
 	}
@@ -396,11 +395,11 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		const filed: string[] = [];
 		let repeats = 0;
 		if (result.ok && stillThere && capOf && !held) {
-			for (const text of parsed.findings) {
+			for (const { text, kind } of parsed.findings) {
 				try {
 					const entry = {
 						source: loop ? `cron:${loop.name ?? loop.id.slice(0, "cron-".length + 8)}` : finding.source,
-						text, run_id: runId, job_id: loop?.id ?? finding.job_id, cwd: capOf.cwd, kind: findingKind(text),
+						text, run_id: runId, job_id: loop?.id ?? finding.job_id, cwd: capOf.cwd, kind: loop ? kind : "news" as const,
 						session_id: loop ? loop.createdBy?.sessionId : finding.session_id, transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
 					};
 					// A loop's run files as its scheduled runs do: the repeat rule holds for a resumed run too.

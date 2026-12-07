@@ -187,7 +187,7 @@ rule of the project at once, so it runs under **one** model: the first rule that
 (`/triggers set <id> --model … | -`), and that rule's thinking level with it — a thinking level
 belongs to the model it was chosen for, and a rule with a model but no level falls back to the
 running session's. Pin the model on the rule you want to decide it, or on all of them. The timeout is
-the longest of the project's rules (`--timeout`), else `[triggers] run_timeout_secs`. Every trigger leaves audit records in `triggers-audit.jsonl` and as
+the longest of the project's rules (`--timeout`), else the explicit `[triggers] run_timeout_secs` setting. If both are absent, the check has no time limit. Every trigger leaves audit records in `triggers-audit.jsonl` and as
 session entries (`trigger`, `trigger_result`, `trigger_promotion`); `/triggers audit [N] [--all]`
 shows this project's rows with decisions and transcript paths. The complete set of states:
 

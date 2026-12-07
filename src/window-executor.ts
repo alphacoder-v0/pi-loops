@@ -33,7 +33,6 @@ import { AUTOMATION_TOOLS, type GuardDeps, type GuardPolicy, type GuardSeat, typ
 import type { Inbox } from "./inbox.ts";
 import { type Lane, parseLane } from "./lane.ts";
 import { type LeaseBinding, type ProcessProbe, systemProbe, writerAlive } from "./lease.ts";
-import { DEFAULT_RUN_TIMEOUT_MS } from "./loop-run.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { type RowMark, TURN_TYPE, type TurnDetails, markDetails, markFor, markOn, turnOn, withMark } from "./mark.ts";
 import { previewRedacted } from "./redact.ts";
@@ -914,7 +913,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 		const job = plainOf(deps.jobs(), lane, start.finding.job_id);
 		const turn: AnswerTurn = { start, job, cwd: here.cwd, sessionId: lane.id, sessionFile: here.sessionFile, handed: false, closing: false };
 		turns.set(start.row.run.id, turn);
-		const capped = narrowCap(heldCap(job, here.cwd, DEFAULT_RUN_TIMEOUT_MS), start.finding.ask?.run);
+		const capped = narrowCap(heldCap(job, here.cwd), start.finding.ask?.run);
 		if ("refused" in capped) return close(turn, { ok: false, error: `refused: the question was asked in ${capped.asked}, and this run would be in ${capped.cwd}` }, now);
 		// The transcript E3 checked is the file this window writes, or nothing runs.
 		if (start.resume !== undefined && (here.sessionFile === undefined || path.resolve(start.resume.file) !== path.resolve(here.sessionFile))) return close(turn, { ok: false, error: `refused: the question's transcript ${start.resume.file} is not the conversation's file ${here.sessionFile ?? "(none)"}` }, now);
@@ -1070,7 +1069,7 @@ export function windowSeed(cap: RowCap, sessionId: string, cwd: string, job: Tur
 	return {
 		lane: sessionId,
 		origin: { source: `cron:${name ?? cap.id}`, run_id: cap.id, cwd, ...(job ? { job_id: job.id } : {}), session_id: sessionId, who: name ?? "a scheduled prompt" },
-		cap: heldCap(tools, cwd, DEFAULT_RUN_TIMEOUT_MS),
+		cap: heldCap(tools, cwd),
 	};
 }
 

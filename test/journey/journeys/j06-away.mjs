@@ -5,6 +5,7 @@ import { openTerminal } from "../terminal.mjs";
 
 const A = "cron-journey-away-a";
 const B = "cron-journey-away-b";
+const C = "cron-journey-away-c";
 const hex = (n) => n.toString(16).padStart(32, "0");
 
 export const id = "J6", title = "Leave and come back; the new line marks what came, per project", expect = "head", active = true, milestone = "M5", page = "attach", tui = true, needs = ["agent-browser"];
@@ -16,7 +17,7 @@ export async function run(ctx) {
 	if (!mine) throw new Error("the terminal's conversation has no id");
 	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const lines = () => page(`[...document.querySelectorAll(".seenline")].filter((l) => l.querySelector("h4")).map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, prevFailing: !!l.parentElement.querySelector(".bad") && [...l.parentElement.children].indexOf(l.parentElement.querySelector(".bad").closest("article")) < [...l.parentElement.children].indexOf(l), buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
+	const lines = () => page(`[...document.querySelectorAll(".seenline")].filter((l) => l.querySelector("h4")).map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
 	const shot = (name) => {
 		const file = path.join(ctx.dir, name);
 		ctx.browser("screenshot", file);
@@ -44,14 +45,19 @@ export async function run(ctx) {
 	const cursor = page(`(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1, 23, 10).toISOString(); })()`);
 	const after = (m) => new Date(Date.now() - m * 60_000).toISOString();
 
-	// Two loops in the project: one made in this conversation, one a recipe's made in another.
+	// The project has two reporting loops and a third whose last three runs failed before the cursor.
 	fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [
 		{ id: A, name: "away-a", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look around", cwd: project, enabled: true, catchUp: true, createdAt: after(120), createdBy: { sessionId: mine, cwd: project } },
 		{ id: B, name: "pr-watch", recipe: "pr-watch", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "watch", cwd: project, enabled: false, catchUp: false, createdAt: after(120), createdBy: { sessionId: "conversation-b", cwd: project } },
+		{ id: C, name: "stalled-watch", schedule: { kind: "every", ms: 86_400_000 }, stateful: true, prompt: "watch", cwd: project, enabled: true, catchUp: false, createdAt: after(1), createdBy: { sessionId: mine, cwd: project } },
 	] }));
 	fs.writeFileSync(path.join(loops, "seen.json"), JSON.stringify({ v: 2, projects: { [fs.realpathSync(project)]: cursor }, sessions: {} }));
 	const run = (n, over) => JSON.stringify({ runId: `seeded-${n}`, jobId: A, stateful: true, cwd: project, pid: 1, startedAt: after(31), finishedAt: after(30), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, forSession: mine, ...over });
-	fs.writeFileSync(path.join(loops, "runs.jsonl"), [run(0, { finishedAt: new Date(Date.parse(cursor) - 60_000).toISOString() }), run(1, { ok: false, error: "boom" }), run(2, {}), run(3, { jobId: B, forSession: "conversation-b" }), run(4, { jobId: B, forSession: "conversation-b" })].join("\n") + "\n");
+	const pastFailures = [3, 2, 1].map((n) => {
+		const at = new Date(Date.parse(cursor) - n * 60_000).toISOString();
+		return run(10 + n, { jobId: C, ok: false, error: "probe failed", startedAt: at, finishedAt: at });
+	});
+	fs.writeFileSync(path.join(loops, "runs.jsonl"), [...pastFailures, run(0, { finishedAt: new Date(Date.parse(cursor) - 60_000).toISOString() }), run(1, { ok: false, error: "boom" }), run(2, {}), run(3, { jobId: B, forSession: "conversation-b" }), run(4, { jobId: B, forSession: "conversation-b" })].join("\n") + "\n");
 	const finding = (n, over) => JSON.stringify({ id: `inb-${hex(0xb0 + n)}`, created_at: after(20), status: "new", kind: "news", source: "cron:away-a", run_id: "seeded-1", cwd: project, text: `finding ${n}`, verified: null, dismiss_reason: null, job_id: A, session_id: mine, ...over });
 	fs.writeFileSync(path.join(loops, "inbox.jsonl"), [
 		finding(1, {}),
@@ -77,8 +83,7 @@ export async function run(ctx) {
 		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark seen|Clear") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
 	}, 45000);
 	if (shown.some((l) => /\d/.test(l.text))) throw new Error(`a line shows a count: ${JSON.stringify(shown)}`);
-	const failingRow = page(`!!document.querySelector("#needsSlot .bad")`);
-	if (failingRow && !shown.some((l) => l.slot === "needsSlot" && l.prevFailing)) throw new Error("a failing row is not before the line");
+	if (page(`document.getElementById("needsSlot").textContent.includes("stalled-watch")`)) throw new Error("A failure appeared among pending decisions.");
 	shot("new-line.png");
 
 	// The terminal's session-start line: the same counts.
@@ -153,7 +158,7 @@ export async function run(ctx) {
 		const listRect = list.getBoundingClientRect();
 		const cardRect = card.getBoundingClientRect();
 		const max = list.scrollHeight - list.clientHeight;
-		const target = cardRect.top - listRect.top + 12;
+		const target = cardRect.top - listRect.top - 12;
 		list.scrollTop = Math.max(1, Math.min(target, max - 1));
 		const moved = card.getBoundingClientRect();
 		return { offset: moved.top - list.getBoundingClientRect().top, scrollTop: list.scrollTop, max, clientHeight: list.clientHeight };
