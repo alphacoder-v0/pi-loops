@@ -497,7 +497,7 @@ project and is listed in all of them.
 A loop's finding names the conversation that created the loop and the transcript of the run that
 filed it. What happened while nobody looked is counted per project: when a conversation starts,
 one line counts the project's loop runs and new findings since `/inbox` was last listed in any
-conversation of the project, or the page's **Mark seen** was pressed for it:
+conversation of the project, or the page's **Mark project seen** was pressed for it:
 `[inbox] since you last looked (yesterday 23:10): 41 loop runs (3 failed), 3 new findings (1 from
 this conversation) — /inbox`. Every loop of the project counts, a recipe's included, whichever
 conversation created it; `from this conversation` counts the findings whose loop or rule was made
@@ -513,7 +513,7 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 23:10`, a weekday within the week, a date before that.
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
-`/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the new cards at the top of Needs you and of News (the page reads them newest first), and its **Mark seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new. The page's **Clear** is its `/inbox clear`: it dismisses every new finding of the project it shows except a question, in one press whose press is the confirmation, and says how many it dismissed and how many questions still wait; a question is not answered and keeps waiting, and a claimed finding and another project's finding are not touched.
+`/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the new cards at the top of Needs you and of News (the page reads them newest first), and its **Mark project seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new. To dismiss open findings, open **Project actions** beside the project picker and select **Dismiss open findings in this project**. This runs the equivalent of `/inbox clear` for the selected project. Tool approvals stay open. The page reports how many findings it dismissed and how many approvals still need an answer.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
 while it listed counts as seen; the page sends the time of the answer its line was drawn from, so
 what arrived after that is still counted.
@@ -555,17 +555,20 @@ its root's card, and `pi-loops inbox list --json` shows `re` after the ten field
 ([downstream.md](downstream.md)). A news finding whose root is gone is listed on its own.
 
 The browser page shows this project's findings as cards above its conversations, decisions first.
-**Yes, do it** (on news, **Look into it**; on a question, **Yes, run it once**) is the yes of
-`/inbox claim`: the run that reported the finding picks it up in the background, and the card says
-"Running in the background, in the run that reported it." A question's card shows who asks, the
-command under it, **Why it asks**, **Waiting on** and **If you don't**. A yes to a question that a
-conversation's scheduled turn asked says "Approved. It runs in this conversation after the current
-turn." While that yes waits, the card has **Cancel**, which is `/inbox cancel`.
-**No…** (on news, **Dismiss…**) opens a form: pick one reason or none, add a comment or not, and
-**Submit**; the option and the comment go as one reason (`<option>: <comment>`, 500 characters at
-most) to the loop's next run as the terminal's reason does; with neither it is a silent dismiss. **Open the run**, on a finding that names its run,
-shows the run's transcript, read-only. A card names its loop only when the list holds more than one loop's findings.
-The page sends a yes and a dismissal when you press them; nothing counts down.
+Read a News card in place. If its preview is cut short, select **Read more**. To ask pi to work on
+the finding, open **More actions** and select **Ask pi to investigate**. To dismiss it, select
+**Dismiss…** in the same menu. Reading the card or opening the menu sends no answer.
+
+Under **Needs you**, select **Yes, do it** to approve a decision. A tool approval shows the command
+and its reason. The run continued without that action. Select **Yes, run it once** to authorize it.
+Approval and investigation use `/inbox claim`. The card shows where the work will run.
+For a scheduled turn in an open conversation, the approved action runs there after the current turn.
+While the action waits, **Cancel** takes the approval back.
+
+**No…** on a decision and **Dismiss…** on news open a feedback form. Select **Submit** to dismiss
+the finding. You can choose a reason, add a comment, or leave both empty. The next loop run receives
+the reason and comment together, up to 500 characters. **Open the run** shows the transcript when
+one is available. A card names its loop when the list holds findings from more than one loop.
 
 Claim and dismiss each succeed once, and only on a finding that is still new: two windows, a
 window and a shell, or two pages that both listed it get one success between them, and the other

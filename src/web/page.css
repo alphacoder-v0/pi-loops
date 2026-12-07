@@ -73,7 +73,18 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .lhead{padding:12px 12px 10px;display:grid;gap:10px}
 .lrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
 .lrow>button{flex:1}
-#project{flex:1 1 100%;min-width:0;border:0;border-radius:8px;padding:6px 10px;font-weight:600;background:var(--panel2);color:var(--fg)}
+#project{flex:1 1 0;min-width:0;border:0;border-radius:8px;padding:6px 10px;font-weight:600;background:var(--panel2);color:var(--fg)}
+.project-actions{position:relative;flex:0 1 auto;min-width:0}
+.project-actions[hidden]{display:none}
+.project-actions>summary{cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:var(--fs-xs);color:var(--btn-ink);white-space:nowrap}
+.project-actions>summary::-webkit-details-marker{display:none}
+.project-actions>summary::after{content:" ▾";color:var(--dim)}
+.project-actions[open]>summary::after{content:" ▴"}
+.project-actions>div{position:absolute;z-index:3;right:0;top:calc(100% + 4px);width:min(17rem,calc(100vw - 32px));padding:10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px var(--shadow);font-size:var(--fs-sm)}
+.project-actions p{margin:0 0 8px;color:var(--dim)}
+.project-actions button{width:100%;min-height:36px;text-align:left}
+.project-actions [role=status]{padding-top:6px;color:var(--fg)}
+@media (pointer:coarse){.project-actions>summary,.icard .news-actions>summary{min-height:40px}}
 /* Kept in its place before the list arrives, so nothing below it moves, but not drawn empty. */
 #project:empty{visibility:hidden}
 #project option{background:Canvas;color:CanvasText}
@@ -115,6 +126,12 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .im{color:var(--dim);font-size:var(--fs-xs)}
 .icard .acts>.im{flex-basis:100%}
 .icard .acts,.icard .why>.opts,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px}
+.icard .news-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.icard .news-actions>summary{cursor:pointer;list-style:none;min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;color:var(--btn-ink);font-size:var(--fs-sm)}
+.icard .news-actions>summary::-webkit-details-marker{display:none}
+.icard .news-actions>summary::after{content:" ▾";color:var(--dim)}
+.icard .news-actions[open]>summary::after{content:" ▴"}
+.icard .approval-consequence{margin:0;color:var(--dim);font-size:var(--fs-sm)}
 .icard .why{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .icard .why[hidden]{display:none}
 .icard .why>legend{padding:0;margin:0 0 2px;font-weight:600;color:var(--fg)}
@@ -131,7 +148,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .cstat:empty{display:none}
 /* A settled card under a closed Handled: the UA rule for [hidden] loses to .icard's display. */
 .icard[hidden]{display:none}
-/* The new line: above the first card that came since anyone looked, in the dot's amber; Mark seen at its end. */
+/* The new line: above the first card that came since anyone looked, in the dot's amber. */
 .seenline{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0}
 .seenline .seenlabel{margin:0;font-size:var(--fs-xs);font-weight:600;color:var(--brand);white-space:nowrap}
 .seenline .seenrule{flex:1 1 16px;min-width:16px;border-top:1px solid var(--brand)}

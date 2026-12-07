@@ -631,7 +631,7 @@ The view lists every loop of every project first: its name, its project, its sch
 `paused` or `proposed` (it waits for your yes), its next run and how its last run ended. Then it lists every conversation that is open somewhere or has a plain job, a rule or something
 waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`). Then a Since you
 last looked section: one line per project that ran a loop or filed a finding since the latest look
-(`/inbox` or the page's **Mark seen**), for example `pi-loops: 3 runs (1 failed) · new findings`,
+(`/inbox` or the page's **Mark project seen**), for example `pi-loops: 3 runs (1 failed) · new findings`,
 its new findings marked, not counted. Then what is running, what waits in the words `pi-loops status` uses, the budget, failing
 loops (three failures in a row, as `/cron` marks them), recent runs and MCP servers, every time in the browser's own format and no pid. It refreshes
 every 15 seconds and keeps the place you had scrolled to. On a phone, each table row is a block of lines, each line with its column's
@@ -741,7 +741,7 @@ asked. A question about a dangerous call is refused here: answer it on the page 
 the page while it waits, as `/inbox cancel` does: the finding is new again, under the same id. A yes
 that has started or ended cannot be cancelled. Without `--json`, every line is for a
 person: one per finding, the full id first, then the finding, with a decision's clauses on the same
-line as `· waiting on: …` and `· if you don't: …` (the words the page uses). A question has its
+line as `· waiting on: …` and `· if you don't: …`. A question has its
 `· command: …` and `· why it asks: …` before them. A plain `claim` or
 `dismiss` prints that same line prefixed with `claimed` or `dismissed`, since the caller is the one
 who acts on it; once a finding is decided it leaves every CLI list, so that line is the only record

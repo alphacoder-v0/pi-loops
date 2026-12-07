@@ -740,7 +740,7 @@ resolves the path again.
 ### 27. Seen activity by project
 
 What happened while you were away is counted per project. One cursor per project in
-`seen.json`, moved by `/inbox` in any of its conversations and by the page's **Mark seen**;
+`seen.json`, moved by `/inbox` in any of its conversations and by the page's **Mark project seen**;
 the terminal's session-start line and the page's New since you last looked line use one function over the same files
 (`src/seen.ts` `awayFor`). Every loop of the project counts, a recipe's included, and a finding
 from this conversation is marked as such. The cost: a look in one conversation clears the
@@ -937,6 +937,11 @@ take its address from one.
 The producer of a finding identifies a pending decision explicitly. A checker can correct its
 wording without changing its kind. This keeps ordinary reports out of the approval queue and
 lets older stored decisions complete. The browser uses job status to show repeated failures.
+
+The browser shows the answer buttons on a decision. A News card opens its investigation and
+dismissal controls on request. Investigating takes one extra press. Reading the report sends no
+answer. Bulk dismissal belongs to the project picker because it affects findings outside the
+visible cards. The read marker uses the existing project cursor shared with the terminal.
 
 A run uses a deadline only when its job or trigger configuration declares one. A resumed
 approval keeps the tighter of its saved and current limits. Old records can contain the former
