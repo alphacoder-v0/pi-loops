@@ -43,7 +43,7 @@ remove <n|id> cancels it` under it; `list_triggers` gives `[proposed]`; `/trigge
 passes over it and `set_trigger_state` refuses it. The page's **Watch for…** box sends one sentence as the chat message
 `Watch for: <sentence>`; a sentence with no time and nothing to wait for is answered by the page
 itself ("this reads like something to do now") and reaches no model. A sub-agent has no
-`new_trigger`. See `docs/design.md`, decision 24.
+`new_trigger`. See [approval for a proposed watch](design.md#24-approval-for-a-proposed-watch).
 
 The model-facing tools see the calling project only: `list_triggers` takes `all_projects: true`
 when the user asks about the rest, and `remove_trigger { all: true }` clears this project's rules,
