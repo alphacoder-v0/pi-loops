@@ -29,7 +29,7 @@ In a project with a `TODO.md` file, add an unchecked item such as `- [ ] Review 
 
 The schedule is 09:00 on this machine. The second command runs the loop now. Once it finishes, use `/cron runs todo-watch` to inspect the run, `/cron state todo-watch` to read its notes, and `/inbox` to see the finding. Run it again with the file unchanged: the loop should recognize the item in its notes and report no new finding. If the result differs, [inspect the run transcript](docs/troubleshooting.md#a-loop-finished-without-the-expected-finding).
 
-In the browser, reports appear under **News**. Read one in place, or choose **More actions** → **Ask pi to investigate** for a follow-up. **Needs you** lists decisions and tool approvals. [Browser inbox actions](docs/loops.md#read-and-answer-in-the-browser)
+In pi, run `/pi-loops web` to open the browser. Select a report under **News** in the project inbox. Choose **More actions** → **Ask pi to investigate** for a follow-up. **Needs you** lists decisions and tool approvals. [Browser inbox actions](docs/loops.md#read-and-answer-in-the-browser)
 
 Repeated failures appear in job status. Loops and trigger checks have no default run deadline. To pause this example, enter `/cron disable todo-watch`. For more ways to use notes, compare the [commit, dependency, and CI examples](docs/loop-examples.md).
 
@@ -48,7 +48,7 @@ By default, a pi window starts the background process when there is work to run.
 
 | What you want to do | Where to start |
 | --- | --- |
-| Open a conversation from your shell | `pi-loops` opens the browser at a local terminal. Use `pi-loops --tui` for the terminal or `pi-loops --continue` to resume. |
+| Open a conversation from your shell | `pi-loops` opens the browser at a local terminal. Use `pi-loops --continue` to resume the latest conversation in this directory. [Terminal, SSH, and script commands](docs/cli.md#open-a-conversation). |
 | Open the current pi conversation in a browser | Enter `/pi-loops web` in pi. [Sign in with a fresh link](docs/cli.md#a-fresh-link-pi-loops-open-and-pi-loops-web). |
 | Connect a phone | Use a signed-in browser to [pair the device](docs/cli.md#from-a-phone). |
 | Check automation after closing pi | Run `pi-loops status`. See [background operation](docs/cli.md#pi-loops-in-the-background). |
