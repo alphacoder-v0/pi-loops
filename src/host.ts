@@ -379,7 +379,8 @@ async function shutdown(code: number): Promise<void> {
 		try {
 			page?.close();
 			channel?.close();
-			fs.rmSync(hostSocketPath(dir), { force: true });
+			// A named pipe goes with its process; there is no file to remove.
+			if (process.platform !== "win32") fs.rmSync(hostSocketPath(dir), { force: true });
 		} catch {
 			/* going away anyway */
 		}

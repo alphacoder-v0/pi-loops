@@ -5,8 +5,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { HANDS_OVER_ITSELF, HOST_SERVICE_FILE, type HostServiceRecord, LEAVE_WAIT_MS, PAGE_TURN_WAIT_MS, decideEnsure, ensureHost, makeWay, upgradeNeedsSignal, stopWaitsForPage, waitForPageTurns, hostPushWork, hostServiceAlive, hostSpawnArgs, piPackageDir, readHostService, readSpawnLog, spawnHost } from "../src/host-control.ts";
-import { hostSocketPath } from "../src/host-control-channel.ts";
+import { HOST_SOCKET, hostSocketPath } from "../src/host-control-channel.ts";
 import { pidAlive } from "../src/lock.ts";
 import { procStart } from "../src/lease.ts";
 import { THINKING_LEVELS, requireThinkingLevel, thinkingLevelOrUndefined } from "../src/thinking.ts";
@@ -45,9 +46,19 @@ test("[handover] ensure: a background that follows this window's copy is left to
 	assert.deepEqual(decideEnsure({ ...base, myVersion: "0.24.5", myPiVersion: "0.80.1", host: { version: "0.24.5", piVersion: "0.80.0", followsMine: true } }), { kind: "upgrade" }, "a newer pi alone is not a copy the background follows");
 });
 
-test("hostSpawnArgs: TypeScript stripping flag only before Node 23.6; piPackageDir walks up from pi's cli.js", () => {
-	assert.deepEqual(hostSpawnArgs("v22.6.0", "/r.mjs", "/h.mjs"), ["--experimental-strip-types", "--import", "/r.mjs", "/h.mjs"]);
-	assert.deepEqual(hostSpawnArgs("v24.14.1", "/r.mjs", "/h.mjs"), ["--import", "/r.mjs", "/h.mjs"]);
+test("hostSpawnArgs: the --import register is a file URL, and TypeScript stripping runs only before Node 23.6; piPackageDir walks up from pi's cli.js", () => {
+	const register = path.join(tmp("pi-loops-host-"), "register-pi.mjs");
+	const old = hostSpawnArgs("v22.6.0", register, "/h.mjs");
+	assert.equal(old[0], "--experimental-strip-types");
+	assert.equal(old[1], "--import");
+	assert.equal(old[2].startsWith("file://"), true, "a raw C:\\… path reaches Node as the URL scheme c:");
+	assert.equal(fileURLToPath(old[2]), register);
+	assert.equal(old[3], "/h.mjs");
+	const current = hostSpawnArgs("v24.14.1", register, "/h.mjs");
+	assert.equal(current.length, 3, "no stripping flag from 23.6 on");
+	assert.equal(current[0], "--import");
+	assert.equal(fileURLToPath(current[1]), register);
+	assert.equal(current[2], "/h.mjs");
 	const fake = path.join(tmp("pi-loops-host-"), "node_modules", "@earendil-works", "pi-coding-agent");
 	fs.mkdirSync(path.join(fake, "dist", "bundle"), { recursive: true });
 	fs.writeFileSync(path.join(fake, "package.json"), "{}");
@@ -62,6 +73,16 @@ test("hostSpawnArgs: TypeScript stripping flag only before Node 23.6; piPackageD
 	fs.symlinkSync(path.join(fake, "dist", "bundle", "cli.js"), path.join(bin, "pi"));
 	assert.equal(piPackageDir(path.join(bin, "pi")), realFake, "the `pi` bin symlink resolves to the package");
 	assert.equal(piPackageDir("/usr/bin/node"), undefined);
+});
+
+test("hostSocketPath: a Windows host listens on a named pipe, not a file", () => {
+	const dir = path.join(tmp("pi-loops-pipe-"), "loops");
+	const pipe = hostSocketPath(dir, "win32");
+	assert.match(pipe, /^\\\\\.\\pipe\\pi-loops-[0-9a-f]{24}$/);
+	assert.equal(hostSocketPath(dir, "win32"), pipe, "the same loops directory keeps its address");
+	assert.notEqual(hostSocketPath(path.join(dir, "other"), "win32"), pipe, "two directories do not share one");
+	// A POSIX host keeps the socket file beside the loops directory.
+	assert.equal(hostSocketPath(dir, "linux"), path.join(dir, HOST_SOCKET));
 });
 
 test("host-service.json: a record is live only while its pid, start time and command line are that host's", async () => {

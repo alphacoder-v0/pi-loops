@@ -30,6 +30,8 @@ import { errorText } from "./error-text.ts";
 /** A new name on purpose: a 0.22 pi-loops talks to `host.sock`, and only to its own kind of host. */
 export const HOST_SOCKET = "host-service.sock";
 const MAX_UNIX_SOCKET_PATH = 100; // 104 on macOS, minus headroom so a rename or a longer socket name cannot cross it
+/** The Windows pipe namespace. Windows has no unix socket: Node listens on a named pipe there. */
+const HOST_PIPE_PREFIX = "\\\\.\\pipe\\";
 
 /**
  * Where the host listens. Normally `<dir>/host-service.sock`, but a unix socket path is capped at 108
@@ -43,9 +45,18 @@ const MAX_UNIX_SOCKET_PATH = 100; // 104 on macOS, minus headroom so a rename or
  * in the shared temp directory: this socket accepts `abort` and `stop`, so a predictable path any
  * local account could bind first would let someone else answer for the host — `host stop` would
  * report success against a forged reply while the real host kept running unattended.
+ *
+ * Windows has no unix socket to bind: Node listens on a named pipe there, and a filesystem path
+ * such as `C:\…` reaches Node's ESM loader as the URL scheme `c:`. So the address is a flat pipe
+ * name, hashed from the loops directory so two of them never share one. The platform is a
+ * parameter so a test can ask for Windows from a POSIX machine.
  */
-export function hostSocketPath(dir: string): string {
+export function hostSocketPath(dir: string, platform: NodeJS.Platform = process.platform): string {
 	const preferred = path.join(dir, HOST_SOCKET);
+	if (platform === "win32") {
+		const digest = createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 24);
+		return `${HOST_PIPE_PREFIX}pi-loops-${digest}`;
+	}
 	// A byte count, not a character count: the kernel measures bytes.
 	if (Buffer.byteLength(preferred) <= MAX_UNIX_SOCKET_PATH) return preferred;
 	const digest = createHash("sha256").update(path.resolve(dir)).digest("hex").slice(0, 16);
@@ -59,6 +70,9 @@ export function hostSocketPath(dir: string): string {
  * rather than listening somewhere anyone can reach.
  */
 function prepareSocketDir(socketPath: string, log?: (message: string) => void): boolean {
+	// A named pipe has no directory to restrict: Windows gates it with the pipe's DACL instead,
+	// which the creating process's token gives to this user, SYSTEM and Administrators.
+	if (process.platform === "win32") return true;
 	const parent = path.dirname(socketPath);
 	try {
 		fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
@@ -87,6 +101,9 @@ function prepareSocketDir(socketPath: string, log?: (message: string) => void): 
  * stops another account's socket from answering for the host.
  */
 export function ownedSocket(socketPath: string): boolean {
+	// A named pipe has no inode to lstat. Its DACL admits this user, SYSTEM and Administrators, so a
+	// name under the host's prefix is the one to try; connecting elsewhere fails instead.
+	if (process.platform === "win32") return socketPath.startsWith(HOST_PIPE_PREFIX);
 	try {
 		// lstat, so a symlink pointing at someone else's socket is rejected rather than followed.
 		const st = fs.lstatSync(socketPath);
@@ -493,23 +510,26 @@ export type ControlTimeouts = { [op in keyof typeof CONTROL_TIMEOUT_MS]: number 
 export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log?: (message: string) => void, timeouts: ControlTimeouts = CONTROL_TIMEOUT_MS): net.Server {
 	const socketPath = hostSocketPath(dir);
 	if (!prepareSocketDir(socketPath, log)) return net.createServer();
-	// The directory holds prompts, findings, transcripts and now a control socket: it is the
-	// owner's alone. `listen()` creates the socket with the process umask (0775 under umask 002)
-	// and only chmods afterwards, so the directory mode is what closes that window.
-	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-	try {
-		fs.chmodSync(dir, 0o700);
-	} catch (err: any) {
-		log?.(`could not restrict ${dir} to this user: ${errorText(err)}`);
-	}
-	try {
-		// `force` only swallows ENOENT: in a sticky temp directory this can be EPERM, and an
-		// unhandled throw here would take the whole host down at startup.
-		if (ownedSocket(socketPath)) fs.rmSync(socketPath, { force: true }); // left by a crashed host
-		else if (fs.existsSync(socketPath)) throw new Error(`${socketPath} exists and is not ours`);
-	} catch (err: any) {
-		log?.(`control channel: ${errorText(err)}`);
-		return net.createServer(); // an unbound server: the host runs, `host status` falls back to the pid
+	// The directory holds prompts, findings, transcripts and (on POSIX) a control socket file: it is
+	// the owner's alone. `listen()` creates the socket with the process umask (0775 under umask 002)
+	// and only chmods afterwards, so the directory mode is what closes that window. A named pipe has
+	// no file to clean up and no mode to set.
+	if (process.platform !== "win32") {
+		fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+		try {
+			fs.chmodSync(dir, 0o700);
+		} catch (err: any) {
+			log?.(`could not restrict ${dir} to this user: ${errorText(err)}`);
+		}
+		try {
+			// `force` only swallows ENOENT: in a sticky temp directory this can be EPERM, and an
+			// unhandled throw here would take the whole host down at startup.
+			if (ownedSocket(socketPath)) fs.rmSync(socketPath, { force: true }); // left by a crashed host
+			else if (fs.existsSync(socketPath)) throw new Error(`${socketPath} exists and is not ours`);
+		} catch (err: any) {
+			log?.(`control channel: ${errorText(err)}`);
+			return net.createServer(); // an unbound server: the host runs, `host status` falls back to the pid
+		}
 	}
 	// One leave per process: a window that finds an older version keeps asking it to make way every
 	// tick, and none of those may start the wait for the page's turns again. A person's plain stop
@@ -585,6 +605,8 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 	});
 	server.on("error", (err: any) => log?.(`control channel: ${errorText(err)}`));
 	server.listen(socketPath, () => {
+		// A named pipe's DACL already limits who may connect; there is no file mode to set.
+		if (process.platform === "win32") return;
 		try {
 			fs.chmodSync(socketPath, 0o600);
 		} catch (err: any) {
@@ -606,6 +628,8 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
  * not a socket is left as it is.
  */
 export function healHostChannel(dir: string, current: net.Server | undefined, handlers: HostChannelHandlers, log: (message: string) => void): net.Server | undefined {
+	// A named pipe is not a file and disappears with its process: there is nothing to notice or rebind.
+	if (process.platform === "win32") return current;
 	const socketPath = hostSocketPath(dir);
 	let present = false;
 	try {
