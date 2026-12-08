@@ -261,8 +261,10 @@ test("a token file another user owns still fails, before and after the rotation"
 	assert.equal(fs.readFileSync(path.join(loops, "web-token"), "utf8").trim(), "0228aaaabbbbccccddddeeeeffff0000", "nothing was rewritten");
 });
 
+const WAIT_FOR_EXIT = 'while IFS= read -r line; do [ "$line" = exit ] && break; done';
+
 /** The event stream as the page reads it, until pi's exit has been told or `capMs` has passed. */
-function eventsUntilExit(url: string, capMs = 8000): Promise<string> {
+function eventsUntilExit(url: string, connected: () => void, capMs = 8000): Promise<string> {
 	return new Promise((resolve) => {
 		let raw = "";
 		const done = () => {
@@ -278,6 +280,7 @@ function eventsUntilExit(url: string, capMs = 8000): Promise<string> {
 			});
 			res.on("end", done);
 			res.on("error", done);
+			connected();
 		});
 		req.on("error", done);
 	});
@@ -1356,7 +1359,7 @@ test("a credential in pi's dying words does not reach the page", { timeout: 30_0
 	// that could carry a secret out of this process.
 	const dir = tmp("pi-loops-web-");
 	const key = `sk-${"a".repeat(32)}`;
-	const dying = `#!/bin/sh\nsleep 2\necho 'auth failed for ${key} (Bearer ${"b".repeat(24)})' >&2\nexit 1\n`;
+	const dying = `#!/bin/sh\n${WAIT_FOR_EXIT}\necho 'auth failed for ${key} (Bearer ${"b".repeat(24)})' >&2\nexit 1\n`;
 	// pi's stderr is copied to this process's own, which is where the terminal that started it reads it.
 	const own: string[] = [];
 	const write = process.stderr.write.bind(process.stderr);
@@ -1369,7 +1372,7 @@ test("a credential in pi's dying words does not reach the page", { timeout: 30_0
 		const { url, token } = web;
 
 		// A browser attached to the stream, the way the page is, waiting for whatever pi says last.
-		const events = await eventsUntilExit(await eventsAt(url, token));
+		const events = await eventsUntilExit(await eventsAt(url, token), () => web.child.writeToPi("exit\n"));
 
 		assert.match(events, /pi_exit/, `the page is told pi went; got:\n${events.slice(-400)}`);
 		assert.match(events, /auth failed/, "and told why, which is the point of the event");
@@ -1397,14 +1400,14 @@ test("pi's dying words are cut by characters, and the cut says how much it dropp
 	// at the 8000-unit keep boundary, which the 4000-unit send cut then discards whole; this length
 	// keeps it in the part that is actually served.
 	const line = `${"z".repeat(1000)}🚀${"y".repeat(3999)}`;
-	const web = await startWeb(dir, `#!/bin/sh\nsleep 2\nprintf '%s\\n' '${line}' >&2\nexit 1\n`);
+	const web = await startWeb(dir, `#!/bin/sh\n${WAIT_FOR_EXIT}\nprintf '%s\\n' '${line}' >&2\nexit 1\n`);
 	try {
 		const { url, token } = web;
 
 		// The event happens when pi dies, not before: `replayEvents` settles 400ms after the last data,
 		// which is right for a backlog and wrong here. Read the stream the way the page does, then parse
 		// the one line — JSON, because a lone surrogate is escaped on the wire and only reappears parsed.
-		const raw = await eventsUntilExit(await eventsAt(url, token));
+		const raw = await eventsUntilExit(await eventsAt(url, token), () => web.child.writeToPi("exit\n"));
 		const exitLine = raw
 			.split("\n")
 			.filter((l) => l.startsWith("data: ") && l.includes('"pi_exit"'))
@@ -1425,10 +1428,10 @@ test("pi's dying words past the kept tail count everything dropped, and the kept
 	// which went out whole with no marker and began on the low half of a rocket. The marker counted
 	// only what it cut from the kept tail, so it said 4040 however much pi had written.
 	const dir = tmp("pi-loops-web-");
-	const web = await startWeb(dir, `#!/bin/sh\nsleep 2\nprintf '%s\\n' '${"🚀".repeat(9000)}' >&2\nexit 1\n`);
+	const web = await startWeb(dir, `#!/bin/sh\n${WAIT_FOR_EXIT}\nprintf '%s\\n' '${"🚀".repeat(9000)}' >&2\nexit 1\n`);
 	try {
 		const { url, token } = web;
-		const raw = await eventsUntilExit(await eventsAt(url, token));
+		const raw = await eventsUntilExit(await eventsAt(url, token), () => web.child.writeToPi("exit\n"));
 		const exitLine = raw
 			.split("\n")
 			.filter((l) => l.startsWith("data: ") && l.includes('"pi_exit"'))
@@ -1451,11 +1454,11 @@ test("a key that lands across the cut is masked, not halved", { timeout: 30_000 
 	const key = `sk-${"a".repeat(32)}`;
 	// Placed so the 4000-character cut falls fifteen characters into the key.
 	const line = `${"p".repeat(1000)}${key}${"q".repeat(3980)}`;
-	const web = await startWeb(dir, `#!/bin/sh\nsleep 2\necho '${line}' >&2\nexit 1\n`);
+	const web = await startWeb(dir, `#!/bin/sh\n${WAIT_FOR_EXIT}\necho '${line}' >&2\nexit 1\n`);
 	try {
 		const { url, token } = web;
 
-		const events = await eventsUntilExit(await eventsAt(url, token));
+		const events = await eventsUntilExit(await eventsAt(url, token), () => web.child.writeToPi("exit\n"));
 
 		assert.match(events, /pi_exit/, `the page is told pi went; got:\n${events.slice(-200)}`);
 		assert.doesNotMatch(events, /a{20}/, "no part of the key leaves this process");
