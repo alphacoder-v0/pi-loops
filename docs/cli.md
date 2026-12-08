@@ -745,12 +745,13 @@ pi-loops recipe show issue-loop            # its files, jobs, levels, setup scri
 pi-loops recipe add issue-loop [--cwd <dir>] [--level report|propose|act] [--overwrite]
 ```
 
-`add` is the deterministic half of `/recipe add` ([recipes.md](recipes.md)): it copies the
-playbooks to `.agents/skills/<name>/`, lists that directory in `.git/info/exclude` and writes the
-record — and stops. The setup script and the jobs need a pi open in the project: `/recipe add
-<name>` there finds the copies in place, shows the script and the `/cron add` lines, and creates
-them after you say yes. Without `--level` the lowest level the recipe supports is written; an edited
-copy is kept unless `--overwrite` says otherwise.
+Shell `add` copies the playbooks to `.agents/skills/<name>/` and writes an install record. In a Git
+checkout it also adds the directory to `.git/info/exclude`. The default is the lowest supported
+level. An edited copy is kept unless you pass `--overwrite`.
+
+To run the setup script and create the jobs, open pi in the project and use `/recipe add` with the
+same name or directory you gave the shell. For a [local recipe](recipes.md#try-a-local-recipe),
+keep the path prefix, such as `./version-watch`. Review the proposed changes and confirm to install.
 
 ## inbox
 
