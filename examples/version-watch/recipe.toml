@@ -1,0 +1,10 @@
+name = "version-watch"
+summary = "Report a change to the project's VERSION file."
+tier = "starter"
+levels = ["report"]
+
+[[job]]
+name = "version-watch"
+schedule = "0 9 * * *"
+playbook = "watch.md"
+tools = ["read"]
