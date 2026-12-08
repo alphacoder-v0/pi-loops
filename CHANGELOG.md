@@ -5,6 +5,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the background starts: its `--import` argument is a `file://` URL. Before, a `C:\…`
+  path reached Node as the URL scheme `c:`, so the process crashed at startup with
+  `ERR_UNSUPPORTED_ESM_URL_SCHEME` and every command reported a start that failed.
+- On Windows, the control channel listens on a named pipe (`\\.\pipe\pi-loops-<hash>`), so
+  `pi-loops`, `status`, `stop`, `pair`, `abort` and the page's open-conversation request work there.
+  Before, it tried a filesystem socket, which Node refuses on Windows, so a healthy host answered
+  nothing.
+
 ## [0.25.1] - 2026-12-08
 
 ### Fixed

@@ -20,7 +20,7 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 | `sessions/<job-id>/`, `sessions/triggers-<project>-<hash>/` | sub-agent transcripts (20 per job, 40 per project's checks; the hash of the project's path keeps two projects named alike apart) |
 | `host-service.json`, `host.log` | pi-loops process record (pid, version, heartbeat, the page's address and token, or why the page is waiting; 0600) and log |
 | `host-spawns.json` | pi-loops start attempts, the retry backoff and the crash pause |
-| `host-service.sock` | pi-loops' control socket (0600): status, abort, run, stop, and opening a conversation in the page |
+| `host-service.sock` | pi-loops' control socket (0600): status, abort, run, stop, and opening a conversation in the page. On Windows a named pipe instead (`\\.\pipe\pi-loops-<hash>`), with no file in this directory |
 | `pages/<session>.json` | one per conversation open in the page: its pi's pid and start time, and when a tab last used it (0600). A pi-loops that restarts stops the pis these name, rather than adopt them |
 | `pages/args/<session>.json` | the pi arguments of the launch that last opened that conversation in the page (0600). Kept after its pi stops: a pi the page starts again for it gets the same ones |
 | `upgrade-hold.json` | written when an upgrade converts the directory: while it is there nothing automated runs; it is removed when no older pi-loops runs here |

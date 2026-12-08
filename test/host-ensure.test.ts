@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
+import { pathToFileURL } from "node:url";
 import { tmp } from "./tmp.ts";
 import { claimHostService, clearCrashes, crashPauseText, decideEnsure, decideEviction, ensureHost, evictHost, heartbeatFresh, HOST_SERVICE_FILE, HOST_SPAWNS_FILE, hostServiceNames, hostCommand, leavesWithWindows, nodeOnPath, scriptNode, thisRuntime, readHostService, readSpawnLog, recentCrashes, recordCrash, recordSpawn, removeHostService, updateHostService, WINDOWS_GRACE_MS, type EnsureInput, type HostServiceRecord } from "../src/host-control.ts";
 import { spawn } from "node:child_process";
@@ -187,7 +188,7 @@ test("[handover] only the process started to replace another is told so, and it 
 test("the background process's command line runs the entry through pi's resolver, in the loops directory", () => {
 	const cmd = hostCommand({ dir: "/home/u/.pi/agent/loops", packageDir: "/pkg", piPackage: "/pi", node: "/usr/bin/node", nodeVersion: "v24.0.0" });
 	assert.equal(cmd.node, "/usr/bin/node");
-	assert.deepEqual(cmd.args, ["--import", "/pkg/src/register-pi.mjs", "/pkg/src/host-entry.mjs"]);
+	assert.deepEqual(cmd.args, ["--import", pathToFileURL("/pkg/src/register-pi.mjs").href, "/pkg/src/host-entry.mjs"]);
 	assert.equal(cmd.env.PI_LOOPS_DIR, "/home/u/.pi/agent/loops");
 	assert.equal(cmd.env.PI_LOOPS_PI_PACKAGE, "/pi");
 	// It runs in $HOME: a relative PI_LOOPS_DIR would name another directory there, whose process no window ever finds.

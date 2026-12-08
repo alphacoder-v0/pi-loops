@@ -735,8 +735,9 @@ has `SuccessfulExit` false, so under launchd an exit of 78 is restarted too.
 
 When pi-loops is stopped, `status` says why: stopped by hand, `PI_LOOPS_HOST=off`, `[host] auto =
 false`, paused after repeated crashes, or a start that failed and when it is retried. The channel is a
-unix socket at `host-service.sock` in the loops directory, created 0600, and it is read-mostly on
-purpose: a background process you could prompt would be a second chat. Besides status, abort and stop
+unix socket at `host-service.sock` in the loops directory, created 0600 — a named pipe
+(`\\.\pipe\pi-loops-<hash>`) on Windows, where a file socket does not exist — and it is read-mostly
+on purpose: a background process you could prompt would be a second chat. Besides status, abort and stop
 it accepts only `run` (a window's `/cron run` of a loop that already exists), `upgrade` (a window
 running a newer pi-loops asking the old process to make way) and `handover` (`pi-loops upgrade`
 telling the process that a newer copy is installed).
