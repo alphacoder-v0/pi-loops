@@ -66,7 +66,10 @@ function fakeOpener(script: string): NodeJS.ProcessEnv {
 }
 
 test("opened means the opener exited with a success code or is still running; a failure exit or no opener is not opened", async () => {
-	const run = (env: NodeJS.ProcessEnv) => openUrl(URL_WITH_AMP, { ...linux, env }, 300);
+	// The wait must outlast a first start of a new script: macOS scans a new executable before it
+	// runs, and under a full test run that took more than 300 ms, so an `exit 3` read as still
+	// running. The still-running case sleeps 5 s, longer than this wait.
+	const run = (env: NodeJS.ProcessEnv) => openUrl(URL_WITH_AMP, { ...linux, env }, 2_000);
 	assert.equal(await run(fakeOpener("exit 0")), true, "exit 0");
 	assert.equal(await run(fakeOpener("exit 3")), false, "xdg-open's exit 3: no browser found");
 	assert.equal(await run(fakeOpener(`exec ${SLEEP} 5`)), true, "still running after the wait");
