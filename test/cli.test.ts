@@ -779,8 +779,27 @@ test("a path with a percent sign is written as %% and read back whole", () => {
 	assert.ok(script.includes(`if exist "${entry}" goto entry0`), "and the entry path");
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "the launcher reads back as what this copy wrote");
 
-	// The state check sees the recorded entry as the real path, not the escaped one.
+	// This passes with or without the unescape: oursToRewrite also takes a recorded entry that is
+	// not on disk for ours to fix. The next test is what the unescape is for.
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
+});
+
+test("a launcher another copy wrote under a path with % is left alone", () => {
+	// Without the unescape, the recorded entry reads as the escaped path, which is not on disk,
+	// and oursToRewrite takes it for a broken launcher of ours. The first copy would rewrite the
+	// second copy's file, and the two would take it back and forth.
+	const target = tmp("pi-loops-pctshare-");
+	const first = path.join(tmp("pi-loops-pctfirst-"), "a%b");
+	const second = path.join(tmp("pi-loops-pctsecond-"), "x%y");
+	for (const dir of [first, second]) {
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, "cli-entry.mjs"), "");
+	}
+	const node = "C:\\Users\\a%b\\node.exe";
+	const agentDir = path.join(tmp("pi-loops-pctagent2-"), "q%r");
+
+	assert.equal(addLauncher(second, node, agentDir, target, "win32").kind, "added", "the second copy wrote its launcher");
+	assert.equal(launcherState(first, node, agentDir, target, "win32").state, "other", "the first copy leaves the launcher the second copy wrote");
 });
 
 test("a --dir with no directory after it is a usage error, on the command line and in pi", async () => {
