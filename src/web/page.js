@@ -198,7 +198,6 @@ function encode(text) {
   return { version, size: 17 + version * 4, words: out };
 }
 
-/* ------------------------------------------------------------------ the matrix */
 
 const FORMAT_MASK = 0x5412;
 
@@ -368,7 +367,6 @@ function matrixWithMask(text, only) {
 
 const qrMatrix = (text) => matrixWithMask(text, undefined);
 
-/* ---------------- markdown ---------------- */
 /*
  * A small Markdown renderer. A model writes Markdown whether or not the front end reads it, so a
  * page that shows the source is showing you asterisks and pipes where a list and a table were
@@ -573,7 +571,6 @@ function markdownToHtml(src) {
   return html.join("");
 }
 
-/* ---------------- feed ---------------- */
 
 /**
  * Copy, which on a phone is the difference between having a command and retyping it. The clipboard
@@ -960,7 +957,6 @@ function thinkRow() {
   return p;
 }
 
-/* ---------------- streaming assembly: deltas are keyed by contentIndex ---------------- */
 let blocks = new Map();
 const blockAt = (key, make) => { if (!blocks.has(key)) blocks.set(key, make()); return blocks.get(key); };
 /** Append a delta, keeping the raw text: an escape sequence can be split across two of them. */
@@ -1229,7 +1225,6 @@ function drawQueue() {
   }
 }
 
-/* ---------------- the automation panel ---------------- */
 // Quotes included: the sidebar interpolates a job id into an attribute, and jobs.json is a file on
 // disk, not something this page gets to assume is well formed.
 const ESCAPES = { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" };
@@ -1778,7 +1773,6 @@ async function refresh() {
   for (const ask of state.pendingAsks || []) onAsk(ask);
 }
 
-/* ---------------- extension dialogs (pi-loops' approvals land here) ---------------- */
 /**
  * Which dialogs this page has already put on the screen, so the eight-second poll does not offer the
  * same one again. Cleared by a resync: a reload takes the transcript afresh, and the server's own
@@ -1852,7 +1846,6 @@ function onAsk(req) {
   }, { once: true });
 }
 
-/* ---------------- composer ---------------- */
 let images = [];
 function drawThumbs() {
   $("thumbs").innerHTML = "";
@@ -1961,7 +1954,6 @@ $("composer").onsubmit = async (e) => {
 };
 $("stop").onclick = () => api("/abort", {});
 
-/* ---------------- find, undo, save ---------------- */
 $("find").onclick = () => {
   const bar = $("findbar");
   bar.hidden = !bar.hidden;
@@ -2007,7 +1999,6 @@ $("save").onclick = async () => {
 // pi-loops' /share renders and redacts, then asks — the dialog arrives here like any other.
 $("share").onclick = () => api("/share", {});
 
-/* ---------------- keeping the context in hand ---------------- */
 
 /**
  * Compact, and say what it did.
@@ -2181,7 +2172,6 @@ $("model").onchange = async (e) => {
 };
 $("thinking").onchange = (e) => api("/thinking", { level: e.target.value }).then(refresh);
 
-/* ---------------- adding a device ---------------- */
 
 /** The matrix as an SVG. One rect per dark module; a version 6 code is 41 across, which is fine. */
 function qrSvg(q) {
@@ -2288,7 +2278,6 @@ for (const dlg of document.querySelectorAll("dialog")) {
   });
 }
 
-/* ---------------- the actions sheet ---------------- */
 /** The sheet's two groups: what acts on this conversation, and what sets up this browser. */
 const MENU_GROUPS = [
   ["Conversation", ["reload", "find", "undo", "save", "share", "compact", "resume"]],
@@ -2361,7 +2350,6 @@ function checkAge(s) {
 }
 $("stale").onclick = () => location.reload();
 
-/* ---------------- theme, and the side panel ---------------- */
 /**
  * Both of these are a preference about this browser and nothing else — no server, no session, no
  * other device. localStorage is where that belongs, and it is allowed to fail: a private window,
@@ -2512,7 +2500,6 @@ feed.addEventListener("click", (e) => {
   openFile(a.dataset.file).catch(() => {});
 });
 
-/* ---------------- completion ---------------- */
 const pop = $("pop");
 let completions = [], completionIdx = 0;
 /**
@@ -2649,7 +2636,6 @@ $("input").oninput = () => {
   if (/(^\/[\w-]*$)|(@[^\s]*$)/.test(line)) updatePop(); else hidePop();
 };
 
-/* ---------------- staying in step with the server ---------------- */
 /**
  * Where the event stream had got to when this page last agreed with the server, and which run of the
  * server those numbers belong to.
@@ -2766,7 +2752,6 @@ function applyEvent(ev) {
   handle(ev);
 }
 
-/* ---------------- the frame: the conversation list, the held line, the status bar, the panes ---------------- */
 /**
  * This project's conversations, read by the server from pi's own files (GET /conversations): who
  * holds each, what needs you, what is queued. Showing them starts no pi. A row is a link, and picking
@@ -3004,7 +2989,6 @@ async function refreshList() {
   return true;
 }
 
-/* ---------------- the inbox as cards, above the conversations (GET /inbox, docs/loops.md) ---------------- */
 /**
  * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
  * Every button sends the finding's whole id and nothing that becomes a prompt: Approval and investigation
@@ -3659,7 +3643,6 @@ async function inboxAct(c, parts, act, reason) {
   parts.stat.textContent = notSent;
 }
 
-/* ---------------- the new line: what came since anyone looked at this project (GET /inbox's away, docs/loops.md) ---------------- */
 /* clock: */
 /** The calendar's words and the day arithmetic that sinceWords and clock share. */
 const MONTH_WORDS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -3811,7 +3794,6 @@ async function clearInbox(project) {
   if (r.status === 200) refreshInbox().catch(() => {});
 }
 
-/* ---------------- the starters: three recipes for an empty project (GET /inbox's starters, docs/recipes.md) ---------------- */
 /** A starter's Add on its way, and the line it was answered with, by name: module state, so a redraw keeps them. */
 const starterBusy = new Set();
 const starterLine = new Map();
@@ -4075,7 +4057,6 @@ async function resumeFromPage(button) {
   refresh();
 }
 
-/* ---------------- activity records, the tab title and notifications (GET /activity, docs/loops.md) ---------------- */
 /**
  * The runs and rule results of this conversation's project over the last day, in the Loops pane:
  * one line closed, a list open. A run that carded is in the conversation as well; every
@@ -4431,7 +4412,6 @@ for (const [k, el] of Object.entries(PANES)) {
 showPane((location.hash || "").slice(1));
 if (window.addEventListener) window.addEventListener("popstate", () => showPane((location.hash || "").slice(1)));
 
-/* ---------------- Watch for…: a watch from one sentence (docs/design.md decision 24) ---------------- */
 /**
  * The sentence is a chat message ('Watch for: …'), queued and cancellable like any other. The model
  * answers it with cron_create or new_trigger, which write a proposal: the job or the rule, waiting
@@ -4766,7 +4746,6 @@ $("watchClose").onclick = () => watchDialog().close();
 watchDialog().addEventListener("close", watchBoxClosed);
 $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $("watchRead").onclick(); } });
 
-/* ---------------- start ---------------- */
 (async () => {
   $("input").value = savedDraft();
   autoGrow();

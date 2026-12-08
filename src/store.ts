@@ -559,7 +559,6 @@ export class JobStore {
 		return [...bytes.entries()].map(([id, n]) => ({ id, bytes: n }));
 	}
 
-	/* ---------------------------------------------------- loop state */
 
 	statePath(jobId: string): string {
 		return path.join(this.stateDir, `${jobId}.md`);
@@ -592,7 +591,6 @@ export class JobStore {
 		writeFileAtomic(path.join(this.notesDir(jobId), OVERFLOW_FILE), `${text}\n`);
 	}
 
-	/* ------------------------------------------------------- run log */
 
 	/**
 	 * Append one run record, then rotate if the log grew past its cap. Both under `runs.lock`:

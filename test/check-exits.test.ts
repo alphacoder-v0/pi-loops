@@ -32,7 +32,6 @@ function start(command: string, args: string[], cwd: string, env: Record<string,
 	return { child, ended, printed };
 }
 
-/* ---------------------------------------------------------------- scripts/test.mjs */
 
 /** A directory `scripts/test.mjs` runs in: it loads ./src/register-pi.mjs, which is empty here. */
 function suite(budget: object): string {
@@ -101,7 +100,6 @@ test("[test-budget] scripts/test.mjs holds a file and a run to their limits, rai
 	assert.match(misspelt.out, /unknown key "tetsMs"/);
 });
 
-/* ---------------------------------------------------------------- test/downstream/side-by-side.sh */
 
 test("[side-by-side-exit] side_by_side returns non-zero when one check fails, and reports each check's own status.", async () => {
 	const dir = tmp("pi-loops-check-exits-");
@@ -115,7 +113,6 @@ test("[side-by-side-exit] side_by_side returns non-zero when one check fails, an
 	assert.equal(good.code, 0, good.out);
 });
 
-/* ---------------------------------------------------------------- test/journey/lanes.mjs */
 
 // lanes.mjs beside a stand-in `run.mjs`: it exits with the largest EXIT_<id> of its journeys, or,
 // with HOLD set, waits for a signal as the real one does and exits 130 at SIGINT or SIGTERM.

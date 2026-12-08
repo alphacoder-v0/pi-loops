@@ -1,31 +1,4 @@
 /**
- * Check the claims the documents make about *this project's own identity* against `package.json`.
- *
- * 0.17.0 shipped with the first instruction in both READMEs unable to work: the install block led
- * with `pi install npm:@alphacoder-v0/pi-loops` because the package was about to be published, the
- * publish did not happen, and the tag was cut green because nothing in `npm run ci` reads a README.
- * A reader following line one got a 404. The same class has bitten twice more, smaller: the pinned
- * tag in those blocks is maintained by hand in two files and has to move in lockstep with
- * `version`, and the host/owner/repo is typed out by hand in several documents while
- * `repository.url` already declares it.
- *
- * What the three have in common is that the document asserts something checkable and nothing
- * checked it. So:
- *
- *   install-route  a document may only advertise an install route this project actually offers.
- *                  `npm:` is gated on `piLoops.publishedToNpm` in `package.json` — the one place
- *                  that fact lives, because nothing offline can go and ask npm.
- *   pinned-tag     a tag pinned in a command matches `version` (`git:…@v0.17.1` ⇔ `0.17.1`);
- *                  an npm spec's version matches it the way npm spells a release, without the `v`.
- *   repository     the host/owner/repo and the package name in a command match `repository.url`
- *                  and `name`.
- *   layout         every tracked file under src/ is named in the Layout block of docs/agents/source-map.md, and
- *                  every path a Layout line starts with, and every src/ path a line names, is a
- *                  tracked file or directory (a path with a `<placeholder>` is not checked).
- *                  Agents find code by that map.
- *   agents-link    every relative link in AGENTS.md is to a tracked file or directory. A link to a file that
- *                  git ignores reads as an instruction that no agent in a fresh clone can follow.
- *
  * **Instruction, not description.** Only lines inside a fenced block are read — that is the text a
  * reader copies. Prose is left alone, and deliberately: `docs/cli.md` explains where pi puts a
  * `pi install npm:` package versus a `pi install git:` one, which is a true statement about pi's
@@ -33,17 +6,10 @@
  * telling anyone to run anything. A generic placeholder — `@<tag>`, `@<version>` — is not a claim
  * either, and is how the changelog and prose name a version without naming one.
  *
- * File set: every Markdown file tracked by git. Not a list to maintain, nowhere for the same
- * mistake to hide, and no exemption for `CHANGELOG.md` — it names old versions freely and passes
- * because it states them in prose, which is the same rule that protects `docs/cli.md`.
- *
- * No dependency, no network: two files read and some string comparisons. `npm run check:docs`.
  */
 import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-
-/* ---------------------------------------------------------------- what package.json declares */
 
 const root = process.cwd();
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
@@ -64,10 +30,6 @@ const name = pkg.name;
 const scope = name.startsWith("@") ? name.slice(0, name.indexOf("/")) : undefined;
 const bare = name.slice(name.indexOf("/") + 1);
 
-/**
- * Is this published to npm? Nothing offline can find out, so it is declared, once, here — and
- * flipping it is the whole of the change on the day the publish happens.
- */
 const publishedToNpm = pkg.piLoops?.publishedToNpm;
 if (typeof publishedToNpm !== "boolean") {
 	console.error(
@@ -81,28 +43,18 @@ if (typeof publishedToNpm !== "boolean") {
  * identity, so they are not gated at all.
  */
 const routeOffered = { git: true, npm: publishedToNpm };
-/** Why a route is not on offer, in the words the person reading the failure needs. */
 const routeRefusal = {
 	npm: `package.json says piLoops.publishedToNpm is false, so nothing is on npm and this command answers 404. Write \`git:${repo.full}@v${version}\` instead, or — on the day the publish actually happens — set piLoops.publishedToNpm to true`,
 };
 
-/* ---------------------------------------------------------------- the files */
-
-let files;
+let tracked;
 try {
-	// Filter in here rather than with a pathspec: a glob on the command line is the shell's to expand
-	// before git ever sees it, and `**/*.md` through `sh` quietly means `*/*.md` — one level, so a
-	// document one directory deeper (`skills/pi-loops/SKILL.md`) was never read.
-	files = execSync("git ls-files -z", { cwd: root, encoding: "utf8" })
-		.split("\0")
-		.filter((f) => f.endsWith(".md"))
-		.sort();
-} catch (e) {
-	console.error(`could not list the tracked Markdown files (git ls-files failed: ${e.message})`);
+	tracked = new Set(execSync("git ls-files -z", { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean));
+} catch (error) {
+	console.error(`could not list tracked files: ${error.message}`);
 	process.exit(1);
 }
-
-/* ---------------------------------------------------------------- rules */
+const files = [...tracked].filter((f) => f.endsWith(".md")).sort();
 
 const problems = [];
 let claims = 0;
@@ -198,8 +150,6 @@ function checkLine(file, lineNo, text) {
 	}
 }
 
-/* ---------------------------------------------------------------- the scan */
-
 for (const file of files) {
 	const lines = fs.readFileSync(path.join(root, file), "utf8").split("\n");
 	let inFence = false;
@@ -222,10 +172,7 @@ if (!installs) {
 	process.exit(1);
 }
 
-/* ---------------------------------------------------------------- AGENTS.md */
-
 {
-	const tracked = new Set(execSync("git ls-files -z", { cwd: root, encoding: "utf8" }).split("\0").filter(Boolean));
 	const agents = fs.readFileSync(path.join(root, "AGENTS.md"), "utf8").split("\n");
 	const mapFile = "docs/agents/source-map.md";
 	const map = fs.readFileSync(path.join(root, mapFile), "utf8").split("\n");
@@ -255,8 +202,6 @@ if (!installs) {
 		}
 	});
 }
-
-/* ---------------------------------------------------------------- output */
 
 if (!problems.length) {
 	console.log(`check:docs: ${files.length} file(s), ${claims} claim(s) about ${name}@${version}, no problems`);

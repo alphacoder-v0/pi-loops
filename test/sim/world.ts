@@ -468,7 +468,6 @@ export function failedHandOvers(world: World, rowId: string): number {
 	return (world.threw.get(rowId) ?? 0) + world.copies.filter((copy) => copy.rowId === rowId && failed(copy)).length;
 }
 
-/* ------------------------------------------------------------ processes */
 
 /** A new process in slot `index` of `conversation`. It takes the lease when no live process has it, and a window takes it from the background process; otherwise it is a viewer. */
 export function start(world: World, conversation: Conversation, index: number): Process {
@@ -660,7 +659,6 @@ function backgroundProcess(world: World, base: Omit<Process, "executor">): Proce
 	return proc;
 }
 
-/* ------------------------------------------------------------ pi's moves */
 
 export type PiMove = "start" | "write" | "settle" | "esc" | "refuse" | "type" | "enter" | "typeBehind" | "otherSends" | "otherRejected" | "steer";
 
@@ -847,7 +845,6 @@ export function handOverOutside(world: World, proc: Process, row: Row): void {
 	}
 }
 
-/* ------------------------------------------------------------ the engine, with its writes watched */
 
 /**
  * What can go wrong inside one drain: the process dies before its n-th write; pi throws at a

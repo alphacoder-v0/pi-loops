@@ -186,7 +186,6 @@ export function jobTextOf(prompt: string): string {
 	return rest;
 }
 
-/* ---------------------------------------------------------- maker/checker */
 
 export const CHECKER_MARKER = "You are the checker for a recurring loop";
 

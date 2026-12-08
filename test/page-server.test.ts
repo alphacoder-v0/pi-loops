@@ -166,7 +166,6 @@ test("a session id that would leave the directory is refused", { timeout: 20_000
 	}
 });
 
-/* ------------------------------------------------------------------ the Background view */
 
 const snap = () => ({ pid: 7, host: "machine", startedAt: "now", version: "5", runs: [], checks: [], jobs: { enabled: 1, total: 1 }, rules: { enabled: 2, total: 2 }, inboxNew: 0, mcp: [] });
 const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [], sinceYouLooked: [] });
@@ -1087,7 +1086,6 @@ test("a page-open that arrives before the page is bound starts pi at once, and i
 	}
 });
 
-/* ------------------------------------------------------------------ the conversation list */
 
 /** A session file as pi writes one, under `root/<dir>/`: the header and what was said. */
 function piSession(root: string, dir: string, name: string, head: { id: string; cwd: string }, said: string[] = [], mtime?: number): string {
@@ -1279,7 +1277,6 @@ test("the manifest paints the installed window black, as the page's dark paper",
 	}
 });
 
-/* ------------------------------------------------------------------ rework 1 */
 
 test("/state says whether this page's pi has pi-loops, which is what sends a message to the terminal", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-server-");
@@ -1499,7 +1496,6 @@ test("the Background view draws a conversation's title as text: no escape sequen
 	assert.ok(renderHostPage(s).includes('<td data-label="conversation" title="123456789">123456789</td>'), "a title with nothing left to draw: the id label");
 });
 
-/* ------------------------------------------------------------------ the inbox as cards */
 
 const hex = (n: number) => n.toString(16).padStart(32, "0");
 /** One finding line as `Inbox.append` writes it, with what a test needs to say about it. */
@@ -2570,7 +2566,6 @@ test("a conversation whose file pi has not named, or that is not on disk, is not
 	assert.equal(entriesReadable(small), true);
 });
 
-/* ------------------------------------------------ loop rows: Stop this run and the suggestion */
 
 const RUN = `run-${"c".repeat(32)}`;
 const quietRuns = (jobId: string, n: number) => Array.from({ length: n }, (_, i) => JSON.stringify({ runId: `run-${hex(i + 100)}`, jobId, stateful: true, cwd: "/p", pid: 1, startedAt: new Date(Date.now() - (n - i) * 60_000).toISOString(), finishedAt: new Date(Date.now() - (n - i) * 60_000 + 1000).toISOString(), ok: true, findings: 0, droppedFindings: 0, stateUpdated: true })).join("\n") + "\n";

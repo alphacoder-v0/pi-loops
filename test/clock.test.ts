@@ -365,7 +365,6 @@ test("[proposed] A proposal is passed over by the tick, named by no `wanted`, an
 	assert.equal(decideRunNow(plain, undefined, [], { kind: "window", self, view: { sessionId: "s", holdsOwn: true }, epoch: 4 }, now).refused, "is proposed and waits for your yes: /cron enable pr-watch asks again");
 });
 
-/* ------------------------------------------------ wake_me: a loop's follow-up (design 3.3, 6.6) */
 
 const clockAt = (dir: string) => new ClockStore({ file: path.join(dir, "clock.json"), lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
 const hhmm = (ms: number) => formatLocal(ms).slice(11);

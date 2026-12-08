@@ -170,7 +170,6 @@ test("[check-streak-backoff] three failed check records of the lane hold the nex
 	assert.equal(s.rows(project).length, 1, "a check that did not fail ends the streak");
 });
 
-/* ------------------------------------------------- ported from test/trigger-runtime.test.ts */
 
 test("periodic check: matched fire-once rule is disabled, promote_to_chat rule promotes, audit written", async (t) => {
 	const s = scene(t, { runner: fakeRunner() });
@@ -291,7 +290,6 @@ test("a persistence failure in the periodic part never rejects the tick: an audi
 	assert.ok(logs.some((m) => /EISDIR/.test(m)), "and the failure is logged");
 });
 
-/* ------------------------------------------------- rules that wait for a path */
 
 test("a rule that waits for a path: no model call and no running row while the file is absent, one waiting row; then it matches", async (t) => {
 	const s = scene(t);
@@ -449,7 +447,6 @@ test("a rule's last look outlives the process: a second runtime writes no second
 	assert.equal(s.audit("waiting", "trigger").length, 1);
 });
 
-/* ------------------------------------------------- rules with a command gate */
 
 test("[gate-raw-first] a rule's command gate (from a proposal): looked at in the rule's project at most once a minute, stored first; a reading the last check that did not fail saw holds the rule, and a failed check leaves seen", async (t) => {
 	let fails = true;

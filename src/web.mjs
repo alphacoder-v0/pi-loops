@@ -31,7 +31,6 @@ export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 51
 <path d="M150 190h212"/><path d="M212 190v148"/><path d="M300 190v112a36 36 0 0 0 62 24"/>
 </g></svg>`;
 
-/* ------------------------------------------------------------------ the page */
 
 /** The page as it is on disk now. `PAGE` is this at import; with `PI_LOOPS_PAGE_DEV=1` the server reads it per request. */
 export function readPage() {

@@ -172,7 +172,6 @@ test("a queued row counts for its job only if the engine would run it, and its s
 	assert.doesNotMatch(JSON.stringify(sneaky), /IGNORE|\\u001b|fake/, "what reaches a terminal or the model is a stamp built here");
 });
 
-/* ------------------------------------------------------------- /cron queue, and the lines a start says */
 
 const QUEUE_NOW = Date.parse("2026-06-01T12:10:00Z");
 const address = { sessionId: "s", cwd: "/home/dev/code/acme-api", createdBy: { pid: 1, instance: "w", version: "0" } };

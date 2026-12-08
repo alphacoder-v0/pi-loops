@@ -363,7 +363,6 @@ export function handedLine(mine: string, ran?: string): string {
 	return `pi-loops in the background now runs ${mine}${ran ? ` (it ran ${ran})` : ""}: the installed copy changed`;
 }
 
-/* ------------------------------------------------------- `pi-loops upgrade`, after the install */
 
 /** What `pi-loops upgrade` found after `pi install` exited 0, or after it asked again with nothing to install. `old` is the version that ran in the background. */
 export type UpgradeOutcome =
@@ -503,7 +502,6 @@ export function upgradeReport(o: UpgradeOutcome, log: string, windows: number, i
 	return { code: o.kind === "handed-over" || o.kind === "not-running" || o.kind === "waiting" ? 0 : 1, lines };
 }
 
-/* ------------------------------------------------------------------- a window older than the background */
 
 /**
  * Pure. What a window says, once per version of the background, when the background runs a higher

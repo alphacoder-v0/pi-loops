@@ -20,9 +20,6 @@ import { capChars, findingId, INBOX_TEXT_MAX_CHARS } from "./protocol.ts";
 import type { ClaimedRow, Row, UnclaimedRow } from "./requests.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 
-/* ====================================================================================================
- * 1. The shapes, the derived ids, the hash, the boundary parsers.
- * ==================================================================================================== */
 
 /** One tool call that the guard blocked, as the finding keeps it. */
 export interface Call {
@@ -316,9 +313,6 @@ export function screenAskFields({ ask, answer }: AskFields): Pick<AskFields, "as
 	};
 }
 
-/* ====================================================================================================
- * 2. The table of steps, and the one function that makes a rewrite.
- * ==================================================================================================== */
 
 /**
  * Where an answer may go from each state. `none` is a finding with no `answer`. A final state has
@@ -518,9 +512,6 @@ function realYes(finding: Finding): boolean {
 	return finding.status === "claimed" && (finding.answered_by === "terminal" || finding.answered_by === "page");
 }
 
-/* ====================================================================================================
- * 3. Lanes, rows, the status, the texts.
- * ==================================================================================================== */
 
 /**
  * The lane of a finding (the lead's rule, plan.md M5a): its `lane`, when that is a lane id; else,
@@ -780,10 +771,6 @@ export function keptByRotation(finding: Finding, now: number): boolean {
 	return false;
 }
 
-/* ====================================================================================================
- * 4. The pure deciders. Each takes the finding as read inside the section, and facts that were read
- *    before the lock.
- * ==================================================================================================== */
 
 /** Who answers. Only a person's surface names a conversation; the CLI has none and gets YC. */
 export type Answerer = { readonly by: PersonSurface; readonly session: string } | { readonly by: "cli" };

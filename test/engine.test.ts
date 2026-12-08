@@ -1461,7 +1461,6 @@ test("a stop for a row pi dropped removes it instead of starting it again", asyn
 	assert.equal(w.ctx.aborts, 0, "nothing stays armed for it");
 });
 
-/* ------------------------------------------------------------------ person rows (design §5) */
 
 const page = { pid: 4242, instance: "page", version: "0" };
 const fromPage = (id: string, text: string, at: number) => personRow(id, text, undefined, { sessionId: "s", cwd: "/p", createdBy: page }, at);
@@ -1770,7 +1769,6 @@ test("a hand-over stamp is the moment of the stamp, not the moment the drain was
 	assert.ok(stampedAt >= T0 + 250, `stamped when written, ${stampedAt - T0} ms after T0, not at T0`);
 });
 
-/* ------------------------------------------------------------- what pi does not write: refused, dropped, rewritten */
 
 const plainBy = { pid: 1, instance: "w", version: "0" };
 const plainJob = (over: { tools?: string[]; builtinTools?: string[] } = {}) => ({ id: "j1", sessionId: "s", prompt: "check CI", cwd: "/p", model: undefined, thinking: undefined, tools: undefined, builtinTools: undefined, ...over });
@@ -1960,7 +1958,6 @@ test("a turn that sorts first is not handed to an idle pi that holds another pro
 	assert.deepEqual(decideDrain("conversation", [held, result], none, jobs, view({ inFlight: new Set(["g1"]), inFlightSince: new Map([["g1", T0]]) }), T0).map((a) => [a.do, "row" in a ? a.row.id : "", "wakeAgent" in a ? a.wakeAgent : ""]), [["wait", "g1", ""], ["append", "r1", true]]);
 });
 
-/* ------------------------------------------------------------------ a row a run has claimed */
 
 /** A turn row a background run has claimed: a plain job's slot, its prompt not written yet. */
 const claimedRow = (id: string, over: Partial<UnclaimedRow> = {}): ClaimedRow => ({ ...row(id, { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, ...over }), run: { id: `run-${id}`, pid: 4242, started_at: "2026-06-01T11:59:00Z" } });
@@ -2250,7 +2247,6 @@ test("[claim-record] a record belongs to its claim: the record of a row's first 
 	assert.deepEqual(proofOf("s", () => [], () => [recordOf("c1", { ok: false, aborted: true })]).ran(claimed), { how: "handed-back", at: "2026-06-01T12:00:00Z" });
 });
 
-/* ------------------------------------------------------------------ the exits, each with its trace */
 
 test("[exit-delivered] [exit-cancelled] [exit-stale] [exit-refused] [exit-job-removed] every exit but the dead letter removes its row and leaves its own audit state", async () => {
 	const turn = (id: string, over: Partial<UnclaimedRow> = {}) => row(id, { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, ...over });
@@ -2593,7 +2589,6 @@ test("an older version's row its words proved while pi held its turn keeps its c
 	assert.deepEqual(w.executor.currentTurn(), { kind: "row", id: row.id, mode: "unattended" }, "the row's own cap, not the person's");
 });
 
-/* ------------------------------------------------------------------ M4a: a row with no claim is proved by a record of its id (D3) */
 
 test("[T2-ran] a slot appended again after its row ran and left is proved by the record of its id, whatever its stamp; [T2-aborted-runs] a handed-back or interrupted record proves nothing, and a row that cannot be claimed never reads the run log", () => {
 	const job = { id: "cron-d3", sessionId: "s", prompt: "go", cwd: "/p" } as Parameters<typeof plainJobRow>[0];
