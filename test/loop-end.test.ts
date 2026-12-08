@@ -21,11 +21,14 @@ type Host = ReturnType<typeof createHostRuntime>;
 function start(dir: string, runner: (req: any) => Promise<unknown>, logs: string[] = []): Host {
 	return createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: runner as any, mcpTools: () => [], log: (line) => void logs.push(line) });
 }
-async function tick(host: Host, now: number, logs: string[] = []): Promise<void> {
+async function runRiders(host: Host, now: number, logs: string[] = []): Promise<void> {
 	for (const name of RUNTIME_RIDERS) {
 		try { await host.riders[name](now, { startedAt: 0, tickMs: 30_000 }); }
 		catch (error) { logs.push(`tick: ${name} failed: ${(error as Error).message}`); }
 	}
+}
+async function tick(host: Host, now: number, logs: string[] = []): Promise<void> {
+	await runRiders(host, now, logs);
 	await host.drain(2000);
 }
 const loop = (dir: string, t0: number, ms: number, extra: Record<string, unknown> = {}) => ({ id: ID, schedule: { kind: "every", ms }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(t0 - ms - 30_000).toISOString(), runCount: 0, skippedOverlap: 0, ...extra });
@@ -95,7 +98,7 @@ test("a loop's run that its process took down runs again at the next tick, with 
 	const first = start(dir, runner);
 	const t0 = Date.now();
 	await first.stores.jobs.add(loop(dir, t0, 600_000) as any);
-	await tick(first, t0);
+	await runRiders(first, t0);
 	assert.equal(calls.length, 1);
 	orphan(first);
 	const second = start(dir, runner);
@@ -153,14 +156,14 @@ test("[waiting-written] The background writes why a loop's row waits on the row,
 	await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
 	await host.stores.jobs.add({ ...loop(dir, t0, 600_000), id: other } as any);
 	try {
-		await tick(host, t0);
+		await runRiders(host, t0);
 		const rows = [loopLane(ID)!, loopLane(other)!].flatMap((lane) => host.stores.requests.list(lane));
 		const waiting = rows.filter((row) => !row.run);
 		assert.equal(rows.filter((row) => row.run).length, 1, "one runs");
 		assert.deepEqual(waiting.map((row) => row.waiting), ["deferred: 1 sub-agent(s) already in flight (max 1)"]);
 		release?.();
 		await host.drain(2000);
-		await tick(host, t0 + 1000);
+		await runRiders(host, t0 + 1000);
 		const after = [loopLane(ID)!, loopLane(other)!].flatMap((lane) => host.stores.requests.list(lane));
 		assert.deepEqual(after.filter((row) => !row.run).map((row) => row.waiting), [], "the second started, and no row waits");
 	} finally { release?.(); await host.stop(); }
@@ -176,12 +179,12 @@ test("[waiting-backoff] A row in its failure's backoff is not 'deferred' by the 
 	await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
 	await host.stores.jobs.add({ ...loop(dir, t0, 600_000), id: other } as any);
 	try {
-		await tick(host, t0);
+		await runRiders(host, t0);
 		const lanes = [loopLane(ID)!, loopLane(other)!];
 		const waiting = lanes.flatMap((lane) => host.stores.requests.list(lane).filter((row) => !row.run).map((row) => ({ lane, row })))[0];
 		assert.equal(waiting?.row.waiting, "deferred: 1 sub-agent(s) already in flight (max 1)");
 		host.stores.requests.update(waiting.lane, waiting.row.id, { not_before: new Date(t0 + 3_600_000).toISOString() });
-		await tick(host, t0 + 1000);
+		await runRiders(host, t0 + 1000);
 		assert.equal(host.stores.requests.list(waiting.lane).find((row) => row.id === waiting.row.id)?.waiting, undefined);
 	} finally { release?.(); await host.stop(); }
 });
@@ -196,12 +199,12 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 	const holder = "cron-fedcba9876543210fedcba9876543210";
 	await host.stores.jobs.add({ ...loop(dir, t0, 600_000), id: holder } as any);
 	try {
-		await tick(host, t0);
+		await runRiders(host, t0);
 		await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
-		await tick(host, t0 + 1000);
+		await runRiders(host, t0 + 1000);
 		assert.equal(host.stores.requests.list(loopLane(ID)!).filter((row) => !row.run)[0]?.waiting, "deferred: 1 sub-agent(s) already in flight (max 1)");
 		assert.equal(await host.loops.runNow(ID), true);
-		await host.drain(2000);
+		assert.equal(calls.length, 2, "the manual run started while the holder still runs");
 		release?.();
 		await host.drain(2000);
 		await tick(host, t0 + 2000);
