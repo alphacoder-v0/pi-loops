@@ -113,7 +113,7 @@ its default schedules cost.
 
 ## Checkpoints
 
-A checkpoint is a finding that asks a person to decide, and at three in the morning it is read by
+A checkpoint is a finding that waits on a person, and at three in the morning it is read by
 someone who has not seen the tracker since yesterday. So every one of them, in every packaged
 playbook, says the same three things in one line: **the decision**, **what waits on it**, and
 **what happens if nobody acts**.
@@ -123,9 +123,11 @@ playbook, says the same three things in one line: **the decision**, **what waits
 promote research/007-argpartition: dev 1.0 → 3.1, held-out 1.0 → 2.8 · waits: your merge · if not: the branch and worktree stay, later runs build on it as the best kept
 ```
 
-Wrap the question in `<decision>…</decision>` when the run needs an answer.
-Wrap ordinary reports in `<inbox>…</inbox>`. The words inside either tag do not set its kind.
-The inbox lists pending decisions first and shows their count.
+A packaged playbook wraps a checkpoint in `<decision>…</decision>` only when a yes in the inbox
+lets the run carry it out: the ecosystem recipe's draft reply, which a yes sends. A checkpoint
+that a person acts on outside the inbox, such as a merge, a tag, a label or an answer on an issue,
+goes in `<inbox>…</inbox>` with the two examples above. The words inside either tag do not set
+its kind. The inbox lists pending decisions first and shows their count.
 
 The third clause is the one that matters overnight. A loop that waits for an answer says so and
 keeps going with everything the answer does not block; a loop that would do something on silence

@@ -40,7 +40,7 @@ It names this repository; the searches below take that name.
 4. **Findings**, one per draft, under 500 characters:
 
    ```
-   ecosystem: <repo> — <what they did/hit>; draft reply for <url>: "<the text, ready to post>" · waits: your yes · if not: never sent, not drafted again
+   <decision>ecosystem: <repo> — <what they did/hit>; draft reply for <url>: "<the text, ready to post>" · waits: your yes · if not: never sent, not drafted again</decision>
    ```
 
    `<url>` is the issue, pull request or commit the reply goes to, and the only url in the line.
