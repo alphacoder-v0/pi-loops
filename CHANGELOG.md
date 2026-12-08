@@ -5,11 +5,14 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.1] - 2026-12-08
+
 ### Fixed
 
-- On Windows, the launcher a session start writes is `pi-loops.cmd`, a batch script that cmd and
-  PowerShell can run. Before, it was the sh script with no file name extension, which those shells
-  do not run (#418).
+- On Windows, the launcher that a session start or `install-launcher` writes is `pi-loops.cmd`, a
+  batch script that cmd and PowerShell can run. Before, it was the sh script with no file name
+  extension, which those shells do not run (#418). A path with a `%` in it is escaped in the
+  script. A sh launcher that an older version wrote stays in place for Git Bash.
 
 ## [0.25.0] - 2026-12-08
 
