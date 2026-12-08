@@ -203,7 +203,6 @@ export function formatLocal(ts: number): string {
 	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/* ---------------------------------------------------------------- cron */
 
 export interface CronFields {
 	minutes: Set<number>;
@@ -367,7 +366,6 @@ export function cronLatestBetween(fields: CronFields, since: number, now: number
 	return undefined;
 }
 
-/* ------------------------------------------------------------ due logic */
 
 export interface DueInput {
 	schedule: Schedule;

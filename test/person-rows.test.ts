@@ -123,7 +123,6 @@ test("pi's own image notes are stripped from the end of a message, each form", (
 	assert.equal(stripImageNotes("[Image: my own words] and more"), "[Image: my own words] and more");
 });
 
-/* ------------------------------------------------------------------ the page server signs a row by its child */
 
 const rings = (log: string) =>
 	(fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []).map((l) => JSON.parse(l)).filter((m) => m.type === "prompt" && String(m.message).startsWith("/pi-loops ring"));

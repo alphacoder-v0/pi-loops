@@ -34,7 +34,6 @@ if (mode !== "enforce" && mode !== "report") fail(`TEST_BUDGET is "${mode}"; it 
 const budgetFile = process.env.TEST_BUDGET_FILE ?? "test/budget.json";
 const rel = (file) => path.relative(process.cwd(), path.resolve(file)).split(path.sep).join("/");
 
-/** The budget file, checked: a key nobody reads would turn a limit off without a word. */
 function readBudget(file) {
 	let budget;
 	try {
@@ -65,7 +64,6 @@ const loadAtStart = os.loadavg()[0];
 const started = Date.now();
 const stream = run({
 	files: ordered,
-	// What `node --test` uses: each file in its own process, one per core but one.
 	concurrency: Math.max(1, cores - 1),
 	execArgv: ["--import", "./src/register-pi.mjs"],
 });
@@ -75,7 +73,6 @@ let success = false;
 stream.on("test:complete", (data) => {
 	if (data.nesting !== 0) return;
 	const file = data.file ? rel(data.file) : "";
-	// Each file is a top-level test of its own, named by the path it was given.
 	if (data.name === file) fileMs.set(file, data.details.duration_ms);
 	else tests.push({ file, name: data.name, ms: data.details.duration_ms });
 });
@@ -95,7 +92,6 @@ for (const [file, ms] of [...fileMs].sort((a, b) => b[1] - a[1])) console.log(`$
 console.log(`${seconds(runMs)}  the run of ${files.length} ${files.length === 1 ? "file" : "files"}`);
 console.log(`load factor ${factor.toFixed(2)}: the load average was ${loadAtStart.toFixed(1)} at the start and ${loadAtEnd.toFixed(1)} at the end, on ${cores} cores; each limit is multiplied by it`);
 
-/** The words after "took" for a time over its limit at this load, or undefined. */
 const tooLong = (ms, limit) => (limit !== undefined && ms > limit * factor ? `${seconds(ms).trim()} s; its limit is ${limit / 1000} s${factor > 1 ? `, ${seconds(limit * factor).trim()} s at this load` : ""}` : undefined);
 const problems = [];
 for (const [file, ms] of fileMs) {

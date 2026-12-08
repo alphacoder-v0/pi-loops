@@ -1094,7 +1094,6 @@ test("the background closes a claim whose process is gone, by what the run log a
 	}
 });
 
-/* ------------------------------------------------------------------ a control-plane call in a held turn (design 4, item 26) */
 
 const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "downstream", "fake-model.mjs");
 const PERSON: Answerer = { by: "terminal", session: "0f0e0d0c-0b0a-4908-8706-050403020100" };

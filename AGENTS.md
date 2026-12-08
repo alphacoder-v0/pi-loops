@@ -1,7 +1,5 @@
 # Working on pi-loops
 
-pi-loops schedules work for pi. Jobs and trigger checks queue requests on disk. A window or the background process drains them. A lease gives one process at a time the right to do a conversation's automated work.
-
 Read [AGENT-LESSONS.md](AGENT-LESSONS.md) before starting and use its checklist before merging. Read local `LESSONS.md` too when present.
 
 ## Git workflow
@@ -37,18 +35,13 @@ For a repository change, follow these steps in order. Stop at the last action th
 8. **Remove the worktree, then its local branch.** Return to the primary checkout. Confirm that nobody is using the task worktree, `git -C "$tree" branch --show-current` equals `$branch`, and `git -C "$tree" rev-parse HEAD` equals `$head`. Inspect `git -C "$tree" status --short --untracked-files=all --ignored` and `git -C "$tree" ls-files -v`. Stop if status lists any file or a tracked path has a lowercase tag or `S` (Git can skip it). Otherwise run `git worktree remove "$tree"`, then `git branch -d "$branch"`. If Git refuses the deletion after a rebase or squash, retain the branch.
 9. **Check the remote branch last.** Run `git fetch --prune origin`. If remote cleanup is authorized and the PR branch still exists in this repository, run `git push --force-with-lease="refs/heads/$branch:$head" origin --delete "$branch"`. If the branch advanced, leave it in place. A successful worktree removal needs no prune. Use `git worktree prune --dry-run` to inspect stale registrations for directories already removed. Leave other tasks' worktrees in place.
 
-## Find the change
-
-Use the [source map](docs/agents/source-map.md#find-the-change) to locate the relevant guide, code, and tests.
-
 ## Rules that affect implementation
 
 - Use the [guide index](docs/README.md) to find the task a user performs. Specify its behaviour, wording, caps, and failures in that guide and pin them with a test. If both are silent, establish the expected result first. Record design decisions and their costs in [docs/design.md](docs/design.md).
-- Add new user guides to the index under the task they support. Put contributor procedures beside the [testing guide](docs/agents/testing.md).
+- Index new guides by user task in [docs/README.md](docs/README.md). Put contributor procedures beside the [testing guide](docs/agents/testing.md).
 - If a [changelog](CHANGELOG.md) entry changes a documented behaviour, find the corresponding passage in [README.md](README.md) and [README.zh-CN.md](README.zh-CN.md) and update both where affected.
 - Keep command handlers in `src/pi-loops.ts` to argument reading, store writes, and output. Put decisions in a sibling module and test the production function. Return patches to `JobStore.update`, which re-reads under lock. A rebuilt job can overwrite a concurrent tick.
-- Keep [value imports acyclic](docs/design.md#31-acyclic-module-imports). If two modules need the same decision, move it below both or pass it in. The [module graph test](test/module-graph.test.ts) checks for cycles.
-- Use Node built-ins and pi's public exports. Keep runtime dependencies at zero. The one runtime patch belongs to `subSessionResources` in `src/sdk-runner.ts`. It replaces `runtime.invalidate` with a no-op on every loaded resource set so disposal cannot invalidate the next run.
+- Use pi's public exports. The sole runtime patch is `subSessionResources` in `src/sdk-runner.ts`.
 - Run automation sub-agents in process through pi's SDK. They share the host's MCP clients, extensions, and model, receive automation tools at hop 1, and exclude this extension from their resources. A held turn opens the leased conversation with its conversation-specific resources. A yes resumes the run that asked by opening its original transcript.
 - Append each incoming payload unchanged with its source and receive time before processing. Read the stored event for downstream work. Replay from the event log after a crash.
 

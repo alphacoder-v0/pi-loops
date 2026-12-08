@@ -52,7 +52,6 @@ const DEADLINE_FACTOR = 10;
 const DEADLINE_FLOOR_MS = Number(process.env.MUTATE_DEADLINE_FLOOR_MS ?? 10_000);
 if (!(DEADLINE_FLOOR_MS > 0)) stop(`MUTATE_DEADLINE_FLOOR_MS is "${process.env.MUTATE_DEADLINE_FLOOR_MS}"; it is a positive number of milliseconds`);
 
-/* ---------------------------------------------------------------- arguments */
 
 let check = false;
 let base;
@@ -70,7 +69,6 @@ for (let i = 0; i < args.length; i++) {
 	else names.push(args[i]);
 }
 
-/* ---------------------------------------------------------------- the lists */
 
 /** Every mutant of test/mutants/, checked for its shape: a list is a file a person edits. */
 async function readLists() {
@@ -144,7 +142,6 @@ if (chosen.length === 0) {
 	process.exit(0);
 }
 
-/* ---------------------------------------------------------------- find texts */
 
 const count = (text, find) => text.split(find).length - 1;
 
@@ -174,7 +171,6 @@ if (check) {
 	process.exit(bad ? 1 : 0);
 }
 
-/* ---------------------------------------------------------------- running */
 
 const sha = (buf) => createHash("sha256").update(buf).digest("hex");
 /** The file a mutant is in now, with its bytes and hash before the mutant. */

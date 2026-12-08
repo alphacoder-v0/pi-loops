@@ -129,7 +129,6 @@ export function failedRun(message: string, extra: Partial<RunnerResult> = {}): R
 	return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: message, usage: { input: 0, output: 0, cost: 0, turns: 0 }, ...extra };
 }
 
-/* ------------------------------------------- the parent's runtime shape */
 
 /** What the interactive pi was started with that a sub-agent should share. */
 export interface ParentRuntimeFlags {

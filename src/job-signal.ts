@@ -1,12 +1,3 @@
-/**
- * What a loop's runs came to: findings filed, and what a person did with them.
- *
- * `/cron cost` has always said what a loop spends; nothing said whether anyone wanted what it
- * bought. A loop whose every finding is dismissed is noise at whatever price, and a loop that has
- * found nothing for a month is either watching a quiet thing or watching the wrong one. Both are
- * questions about the run log and the inbox together, answerable without a scheduler or a clock —
- * the shape of `job-health.ts`, for the other half of "is this loop worth keeping".
- */
 import type { InboxEntry } from "./inbox.ts";
 import type { RunRecord } from "./store.ts";
 import { plural } from "./plural.ts";
@@ -55,15 +46,14 @@ export function loopSignal(jobId: string, runs: RunRecord[], inbox: InboxEntry[]
 			if (e.dismiss_reason) dismissedWithReason++;
 		}
 	}
-	// The log is appended in finishing order, so the tail is the newest; sort anyway in case a
-	// caller merged two sources. A run that failed found nothing, and counts toward the streak:
-	// a loop that has been erroring for a week is quiet in the sense that matters here too, and
-	// `job-health.ts` already says why. A run its process took down looked at nothing, so it is not
-	// part of the streak: main wrote no record for it. A run whose findings were all repeats filed
-	// none, but it still found what is open: it is not quiet either.
-	const ordered = [...own].filter((r) => !r.interrupted).sort((a, b) => at(a.finishedAt || a.startedAt) - at(b.finishedAt || b.startedAt));
+	const finishedByTime = own.filter((run) => !run.interrupted)
+		.sort((a, b) => at(a.finishedAt || a.startedAt) - at(b.finishedAt || b.startedAt));
 	let quiet = 0;
-	for (let i = ordered.length - 1; i >= 0 && (ordered[i].findings ?? 0) === 0 && !ordered[i].repeats; i--) quiet++;
+	for (let i = finishedByTime.length - 1; i >= 0; i--) {
+		const run = finishedByTime[i];
+		if ((run.findings ?? 0) !== 0 || run.repeats) break;
+		quiet++;
+	}
 	return { runs: inWindow.length, findings, claimed, dismissed, dismissedWithReason, quiet };
 }
 

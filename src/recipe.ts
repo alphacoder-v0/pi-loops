@@ -153,7 +153,6 @@ export function isRecipeName(s: string): boolean {
 	return NAME_RE.test(s);
 }
 
-/* ---------------------------------------------------------------------------- the manifest */
 
 function str(t: TomlTable, key: string, where: string): string | undefined {
 	const v = t[key];
@@ -308,7 +307,6 @@ export function parseAddWords(words: string[]): { ref?: string; level?: string }
 	return { ref, level };
 }
 
-/* ------------------------------------------------------------------------ finding recipes */
 
 /** The recipes shipped with this package. */
 export function packagedRecipesDir(): string {
@@ -372,7 +370,6 @@ export function listRecipes(packaged: string = packagedRecipesDir()): Recipe[] {
 	return out;
 }
 
-/* --------------------------------------------------------------------- the autonomy line */
 
 // Spaces and tabs only: `\s` would swallow the newlines after the line and drag the next line up.
 const LEVEL_LINE = /^Autonomy:[ \t]*(\S+)[ \t]*$/m;
@@ -414,7 +411,6 @@ export function neverSection(text: string): string[] {
 	return out;
 }
 
-/* ------------------------------------------------------------------------------- preflight */
 
 /**
  * Which checks apply to an install of `manifest` at `level`: the declared ones, `needs_propose`
@@ -514,7 +510,6 @@ export function renderPreflight(lines: PreflightLine[]): string[] {
 	return lines.map((l) => `  ${l.ok ? "✓" : l.ok === false ? "✗" : "?"} ${l.detail}`);
 }
 
-/* ------------------------------------------------------------------------------ installing */
 
 export interface InstallPlan {
 	/** Absolute path the files go to. */
@@ -774,7 +769,6 @@ function resolveGitDir(projectDir: string): string | undefined {
 	}
 }
 
-/* --------------------------------------------------------------------------------- update */
 
 export interface UpdateResult {
 	/** Files identical to what is installed: nothing to do. */

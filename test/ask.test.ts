@@ -379,7 +379,6 @@ async function started(w: World, finding: Finding): Promise<AnswerStart> {
 
 const meetRow = (w: World, f: Finding, lane: LaneId = LOOP): Promise<MeetOutcome> => w.answers.meet(parseLane(lane)!, answerRowId(f.id), w.proc, NOW);
 
-/* ================================================================================================ */
 
 test("[Y1] a yes is pending with its row; a stop after each write ends done once", async () => {
 	let f!: Finding;

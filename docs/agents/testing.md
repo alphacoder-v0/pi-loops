@@ -1,6 +1,6 @@
 # Testing pi-loops
 
-Use the [check schedule](../../AGENTS.md#when-each-check-runs) to choose a command. Commands below run from the repository root. CI installs pi globally on Node 24. The tests resolve pi's SDK with `src/register-pi.mjs`.
+Use the [check schedule](../../AGENTS.md#when-each-check-runs) to choose a command. Commands run from the repository root.
 
 ## Choose a test that observes the change
 
@@ -11,8 +11,6 @@ Use the [check schedule](../../AGENTS.md#when-each-check-runs) to choose a comma
 | Host startup or hand-over | Start with `test/handover.test.ts` for the decision. Run `npm run test:slow` for real processes and the journey harness. |
 | Browser action | Exercise the handler in `test/web-page.test.ts`, which runs the page script with a DOM stub. In a browser journey, wait for the visible condition and assert what a person can read or do. Record a new action in [the parity list](../web-ui-parity.md). Move a withdrawn one to its held section with the reason. |
 | Time passing or an event that must never fire | Drive time in `test/clock-scenes.test.ts`. A deterministic scene can prove what a browser waiting for a tick cannot. |
-
-Unit and slow tests use stand-ins for the model. Their npm scripts set `PI_LOOPS_HOST=off`. The downstream and contract suites start a host in their sandbox, so leave that variable unset for `npm run ci`.
 
 ## Reproduce an interleaving
 
@@ -30,10 +28,9 @@ Measure real pi behaviour before changing its simulated behaviour in `test/sim/w
 
 ## Diagnose a failed check
 
-- **Time budget.** `scripts/test.mjs` applies the test, file, and suite limits in `test/budget.json`, scaled by load per core. Files with higher budget exceptions start first. Within each budget the runner starts larger files first. Speed up, split, or move a slow file to `test/slow/` before requesting an exception. Each exception names the file, limit, and reason. CI sets `TEST_BUDGET=report` and reports times while still failing a failed test. A failed test's sandbox path is printed for inspection. `PI_LOOPS_KEEP_TMP=1` also keeps passing sandboxes.
-- **Mutation.** `node scripts/mutate.mjs --check` checks that each find string matches once. An INVALID mutant needs a corrected list or a reviewed removal. A feature's mutation pass runs the cheapest killing command first and stops on the first failure. Run a new untracked list by name. After a restore failure (exit 2), inspect the named file before continuing.
-- **Lint.** Await promises or handle their rejections. An unhandled rejection can end the pi process. Explain deliberately ignored exceptions, render local times with `stamp()`, and attach each doc comment to its declaration. The browser script is checked for undefined names and silent catches. Add a correctness rule when the same class of mistake has cost the project twice.
-- **Docs.** `npm run check:docs` checks fenced install commands against `package.json`, agent links against tracked paths, and the [source map](source-map.md) against tracked source files. Add a new source path to the map in the change that adds the file.
+- **Time budget.** `scripts/test.mjs` applies the test, file, and suite limits in `test/budget.json`, scaled by load per core. Speed up, split, or move a slow file to `test/slow/` before requesting an exception. CI sets `TEST_BUDGET=report` and reports times while still failing a failed test. A failed test's sandbox path is printed for inspection. `PI_LOOPS_KEEP_TMP=1` also keeps passing sandboxes.
+- **Mutation.** `node scripts/mutate.mjs --check` checks that each find string matches once. An INVALID mutant needs a corrected list or a reviewed removal. Run a new untracked list by name. After a restore failure (exit 2), inspect the named file before continuing.
+- **Lint.** Await promises or handle their rejections. An unhandled rejection can end the pi process. Explain deliberately ignored exceptions, render local times with `stamp()`, and attach each doc comment to its declaration. Add a correctness rule when the same class of mistake has cost the project twice.
 
 ## Exercise the browser or terminal
 

@@ -46,16 +46,15 @@ conversation.
 - The page is served by pi-loops on `127.0.0.1:4173`, behind a token, an Origin check and pairing
   for other devices. `pi-loops` opens it in a browser when the person is at a local terminal.
 - The same actions exist in three places: pi's terminal (`/cron`, `/inbox`, `/triggers`, `/goal`),
-  the `pi-loops` command line, and the page. The three use the same words for the same things.
-- Recipes (`recipes/`) package ways of running a project on loops: `issue-loop`, `autoresearch`,
-  `daily-digest`, `pr-watch`, `ci-sweeper`, `deps-sweeper`, `changelog-draft`, `ecosystem`.
+  the `pi-loops` command line, and the page.
+- The [recipe guide](docs/recipes.md) lists packaged ways to run a project on loops.
 - Terminology is fixed in `CONTEXT.md` (job, loop, run, lease, viewer, finding, and others).
 
 ## Capabilities and Constraints
 
 - Behaviour is specified in `docs/` and pinned by tests. A message a person has learned to
   recognise is an interface: wording, caps and failure modes do not change casually.
-- No runtime dependencies. The page is one plain browser script (`src/web/page.js`) and one
+- The page is one plain browser script (`src/web/page.js`) and one
   stylesheet (`src/web/page.css`), inlined into `src/web.mjs`. No framework, no build step, no CDN,
   no external fonts.
 - Anything added to the page gets a line in `test/web-page.test.ts`. An affordance added to the page
@@ -67,8 +66,7 @@ conversation.
 - Name: pi-loops, lower case.
 - Copy speaks of "pi-loops" or "in the background". It never names a host, daemon or service process.
 - Copy describes pi-loops on its own terms and never compares it with, or names, a reference product.
-- The page, the terminal commands and the command line use one vocabulary; the source of a queued
-  item is named in the words `/cron queue` uses.
+- Name the source of a queued item in the words `/cron queue` uses.
 - Voice: plain, exact and calm. A line says what happened and what the person can do next.
 
 ## Evidence on Hand

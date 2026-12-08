@@ -1543,7 +1543,6 @@ test("going back to an earlier session puts it back on the model it was last usi
 	}
 });
 
-/* ------------------------------------------------------------------ the browser path: a message is a request (design §5) */
 
 const sentTo = (log: string) => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const ringsIn = (log: string) => sentTo(log).filter((m) => m.type === "prompt" && String(m.message).startsWith("/pi-loops ring")).map((m) => String(m.message));

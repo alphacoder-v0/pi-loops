@@ -40,7 +40,6 @@ const MAX_MANIFEST_BYTES = 128 * 1024;
 const MAX_SESSION_BYTES = 50 * 1024 * 1024;
 const MAX_SIDECAR_BYTES = 2 * 1024 * 1024;
 
-/* ------------------------------------------------------------------ tar */
 
 function padOctal(n: number, len: number): string {
 	return n.toString(8).padStart(len - 1, "0") + "\0";
@@ -99,7 +98,6 @@ function validateArchivePath(name: string): void {
 	}
 }
 
-/* ------------------------------------------------------------- manifest */
 
 export interface Manifest {
 	schema: string;
@@ -160,7 +158,6 @@ function parseSessionJsonl(text: string): { header: SessionHeader; headerLine: s
 	return { header, headerLine: lines[0], rest: lines.slice(1), entryCount };
 }
 
-/* --------------------------------------------------------------- export */
 
 export interface ExportInput {
 	sessionFile: string;
@@ -244,7 +241,6 @@ export function exportSession(input: ExportInput): ExportSummary {
 	return { outputPath: input.outputPath, sessionId: parsed.header.id, entryCount: parsed.entryCount, hasTriggers: rules.length > 0, hasCron: jobs.length > 0, loopStateCount: states.length };
 }
 
-/* --------------------------------------------------------------- import */
 
 export interface ImportInput {
 	archivePath: string;
@@ -364,9 +360,7 @@ export function importSession(input: ImportInput): ImportSummary {
 	// Fresh id + local cwd; provenance kept in the header as `importedFrom`.
 	const now = (input.now ?? (() => new Date()))();
 	const sessionId = randomUUID();
-	// UTC here, against the rule everywhere else: this goes into pi's own session header and into
-	// the file name beside it. The header's format is pi's to decide, and a file name cannot hold
-	// the `+` and `:` an offset brings.
+	// Match the UTC timestamp pi writes in a new session header.
 	const timestamp = now.toISOString();
 	const { parentSession: _parent, parentSessionPath: _parentPath, ...headerRest } = parsed.header as Record<string, unknown>;
 	const header = { ...headerRest, id: sessionId, cwd: input.targetCwd, timestamp, importedFrom: { session_id: parsed.header.id, cwd: manifest.source?.cwd, exported_at: manifest.created_at, pi_version: manifest.pi_version, pi_loops_version: manifest.pi_loops_version } };

@@ -37,7 +37,6 @@ const { createRequire } = await import("node:module");
 const require = createRequire(import.meta.url);
 const ts = require(libPath);
 
-/* ---------------------------------------------------------------- the program */
 
 const { piTypes } = await import("./pi-types.mjs");
 const { typeRoots, paths } = piTypes();
@@ -75,7 +74,6 @@ const pageProgram = ts.createProgram(pages, {
 	types: [],
 });
 
-/* ---------------------------------------------------------------- rules */
 
 const problems = [];
 
@@ -237,7 +235,6 @@ for (const pageFile of pages.map((p) => pageProgram.getSourceFile(p))) {
 	visitPage(pageFile);
 }
 
-/* ---------------------------------------------------------------- output */
 
 if (!problems.length) {
 	console.log(`lint: ${files.length + pages.length} file(s), no problems`);

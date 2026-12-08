@@ -331,7 +331,6 @@ test("[check-cap] checkCap: the longest timeout the rules name, else run_timeout
 	assert.deepEqual(checkCap("/p", [{ timeoutMs: 30_000 }, { timeoutMs: 120_000, model: "a/b", thinking: "high" }, { model: "c/d" }], 60_000), resolveCap({ cwd: "/p", model: "a/b", thinking: "high", timeoutMs: 120_000 }, 60_000));
 });
 
-/* ------------------------------------------------- the check's run record */
 
 test("[check-run-record] a check writes one record in its project's check lane: what it found, what it cost, how it ended; never two for one run id", async () => {
 	const dir = fs.realpathSync(tmp("pi-loops-check-record-"));

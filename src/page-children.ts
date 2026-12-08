@@ -41,7 +41,6 @@ export function guard<A extends unknown[]>(log: (line: string) => void, name: st
 	};
 }
 
-/* ------------------------------------------------------------------ pi, in rpc mode */
 
 export interface PageChildOptions {
 	cwd: string;
@@ -126,7 +125,6 @@ export function maskSecrets(text: any) {
 	return redact(String(text));
 }
 
-/* ------------------------------------------------------------------ what the server keeps */
 
 /** A request pi waits on for an answer, as opposed to a notice or a status line. */
 export const isDialog = (ev: any) => ev?.type === "extension_ui_request" && (ev.method === "confirm" || ev.method === "select" || ev.method === "input" || ev.method === "editor");
@@ -141,7 +139,6 @@ export const isDialog = (ev: any) => ev?.type === "extension_ui_request" && (ev.
  */
 const MAX_PENDING_ASKS = 50;
 
-/* ------------------------------------------------------------------ the snapshot */
 
 export const NO_PI_LOOPS = "pi-loops is not loaded in this session";
 
@@ -281,7 +278,6 @@ export class PageChild {
 	/** pi's session id, from the last `get_state`: the file a row is addressed to. */
 	sessionId: string | undefined;
 
-	/* ------------------------------------------------------------------ http */
 
 	clients = new Set<http.ServerResponse>();
 	backlog: any[] = [];
@@ -624,7 +620,6 @@ export class PageChild {
 		};
 	}
 
-	/* ------------------------------------------------------------------ starting over */
 
 	// Starting a session and going back to one, without leaving the page.
 	//
@@ -821,7 +816,6 @@ export class PageChild {
 	}
 }
 
-/* ------------------------------------------------------------------ the pool: one child per open conversation */
 
 /** `pages/<session>.json`: one per running child, so a later pi-loops can stop what an earlier one left. */
 export interface PageRecord {

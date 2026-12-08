@@ -1021,7 +1021,6 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 	};
 }
 
-/* ------------------------------------------------------------------ the guard of a scheduled turn */
 
 /*
  * The cap on a scheduled turn in an open window (design 6.3 and 6.4). A plain job's prompt runs under

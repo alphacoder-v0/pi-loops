@@ -200,7 +200,6 @@ function readOrMakeToken(dir: string, fail: (message: string) => never): string 
 	return made;
 }
 
-/* ------------------------------------------------------------------ pi-loops, read from disk */
 
 /** How much of what a terminal added the page reads to tell whether it holds a message. */
 const ADDED_READ_MAX_BYTES = 256 * 1024;
@@ -309,7 +308,6 @@ export function addedMessage(file: string, from: number, to: number): boolean {
 	}
 }
 
-/* ------------------------------------------------------------------ what a prompt needs first */
 
 /**
  * The commands the page runs itself, rather than sending to the model as text.
@@ -404,7 +402,6 @@ function expandMentions(text: string, cwd: string) {
 	return text + blocks.join("");
 }
 
-/* ------------------------------------------------------------------ requests: what is queued for this session */
 
 /**
  * A person row is signed by the child it is rung to, not by this process: a row is sent only while
@@ -478,7 +475,6 @@ function untaken(row: any, holder: any, now: number, idle: boolean, child: PageC
 	return { pid, line: "another pi holds this conversation and has not taken it yet (it may be busy)", button: "answer here instead (a branch the other pi will not see)" };
 }
 
-/* ------------------------------------------------------------------ http */
 
 /** What `checkRequest` judges, read off one request by `requestFacts`. */
 export interface RequestFacts {
@@ -826,7 +822,6 @@ const PREVIEW_KEEP = 8;
 /** Half an hour: long enough that a tab left open over lunch still reloads, short enough to forget. */
 const PREVIEW_TTL_MS = 30 * 60_000;
 
-/* ------------------------------------------------------------------ the Background view */
 
 export type SessionHolderView =
 	| { kind: "terminal"; pid: number; mode?: string; since: string; pushServers: string[] }
@@ -1827,7 +1822,6 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return loadsUs ? ["-e", PACKAGE_ROOT] : [];
 	}
 
-	/* -------------------------------------------------------- the inbox as cards (docs/loops.md) */
 
 	const inbox = new Inbox(LOOPS_DIR);
 	/** A card as `GET /inbox` gives it: `line` says what became of its answer, `cancel` offers Cancel while the answer waits. */

@@ -526,7 +526,6 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 .sess[disabled]:hover{border-color:var(--line);background:transparent}
 #detailBody{max-height:60vh;overflow:auto}
 
-/* ---------------------------------------------------------------- narrow screens */
 /* The drawer covers the conversation, so tapping "somewhere else" has to mean the whole of
    somewhere else — not the 47px strip the drawer happens to leave. It dims what it covers, which
    is also how you know the panel is on top of the conversation rather than beside it. */

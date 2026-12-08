@@ -1055,22 +1055,18 @@ const QR_GOLDEN = [
 		"11111110100100110101010010100",
 ];
 
-function qrOf(text: string): { version: number; mask: number; rows: string[] } {
-	// The encoder is self-contained at the top of the page script; run that much of it.
-	const script = pageScript();
-	const start = script.indexOf("const CAP = [null, 14,");
-	const end = script.indexOf("/* ---------------- markdown");
-	assert.ok(start > 0 && end > start, "found the encoder in the page");
-	const fn = new Function(script.slice(start, end) + "\nreturn qrMatrix(arguments[0]);");
-	const q = fn(text);
-	return { version: q.version, mask: q.mask, rows: q.m.map((r: Int8Array) => Array.from(r).join("")) };
-}
-
-test("the QR encoder still produces the matrix a scanner was shown", () => {
-	const q = qrOf("https://box.tailnet.ts.net/?pair=123456");
-	assert.equal(q.version, 3);
-	assert.equal(q.mask, 2);
-	assert.deepEqual(q.rows, QR_GOLDEN);
+test("the QR encoder still produces the matrix a scanner was shown", async () => {
+	const dom = stubDom(STATE, { messages: [] });
+	try {
+		const encode = new Function(pageScript() + "\nreturn qrMatrix;")();
+		await dom.started();
+		const qr = encode("https://box.tailnet.ts.net/?pair=123456");
+		assert.equal(qr.version, 3);
+		assert.equal(qr.mask, 2);
+		assert.deepEqual(qr.m.map((row: Int8Array) => Array.from(row).join("")), QR_GOLDEN);
+	} finally {
+		dom.dispose();
+	}
 });
 
 test("adding a device shows a code and something to point a camera at", { timeout: 20_000 }, async () => {
@@ -3244,7 +3240,6 @@ test("a message sent while others are queued is not drawn above them", { timeout
 	dom.dispose();
 });
 
-/* ------------------------------------------------------------------ the conversation list and the frame */
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 /** What GET /conversations answers, for the project the page is in. */
@@ -3676,7 +3671,6 @@ test("the frame's class names are its own: nothing in it reuses a name the conve
 	assert.doesNotMatch(src, /querySelector\("aside"\)/, "not by its tag, which a second column would share");
 });
 
-/* ------------------------------------------------------------------ rework 1 */
 
 test("a terminal's conversation in a page whose pi has no pi-loops says it is answered here, not there", { timeout: 20_000 }, async () => {
 	const dom = await startPage({ ...STATE, holder: { kind: "terminal", pid: 4242, mine: false, delivers: true, aside: false, piLoops: false } }, { "/conversations": listAnswer(ROWS) });
@@ -3823,7 +3817,6 @@ test("an untitled conversation is named by its id's first 13 characters, in the 
 });
 
 
-/* ------------------------------------------------------------------ the inbox as cards */
 
 const DECISION_CARD = { id: "inb-" + "a".repeat(32), kind: "decision", status: "new", headline: "Close #412 as fixed?", waits: "the release branch", verified: true, origin: "loop", loop: { id: "cron-1", name: "issue-triage" }, source: "cron:issue-triage", cwd: "/work/api", createdAt: new Date().toISOString(), runId: "run-1", sessionId: "01a0", hasTranscript: true, fromThisConversation: true };
 const NEWS_CARD = { id: "inb-" + "b".repeat(32), kind: "news", status: "new", headline: "<img src=x onerror=alert(1)>", body: "<b>bold</b> stays text", verified: false, origin: "loop", source: "cron:ci-watch", cwd: "/work/api", createdAt: new Date().toISOString(), runId: "run-2", hasTranscript: false, fromThisConversation: false };
@@ -4378,7 +4371,6 @@ test("an open form keeps its reason, comment and selection across redraws; focus
 	dom.dispose();
 });
 
-/* ---------------- the new line ---------------- */
 
 const AWAY_AS_OF = new Date().toISOString();
 const AWAY = { cwd: "/work/api", since: new Date(Date.parse(AWAY_AS_OF) - 9 * 3_600_000).toISOString(), asOf: AWAY_AS_OF, runs: 41, failedRuns: 3, findings: 3, decisions: 1, fromThisConversation: 1, costUsd: 0.41 };
@@ -4890,7 +4882,6 @@ test("the page's since words are src/seen.ts's, across midnight, in two time zon
 	}
 });
 
-/* ---------------- the starters ---------------- */
 
 const STARTERS = [
 	{ name: "daily-digest", summary: "Every morning, one finding.", line: "Every morning, one finding.", readsOnly: true, needsTracker: true, budgetHintUsd: 1 },
@@ -5000,7 +4991,6 @@ test("[first run] the first message, a conversation with messages or no starter 
 	none.dom.dispose();
 });
 
-/* ---------------- Watch for…: a watch from one sentence ---------------- */
 
 const WATCH_EXAMPLE = "When ~/build.done appears, run cargo test and show me the result";
 /** A select titled as the terminal's watch question, built by the module the terminal uses. */
@@ -5397,7 +5387,6 @@ test("a select titled as the terminal's watch question is a dialog like any othe
 	dom.dispose();
 });
 
-/* ---------------- activity records, the tab title and notifications (GET /activity) ---------------- */
 
 const minAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 /** Keep this timestamp on today's date so midnight cannot change the count during a test. */
@@ -6122,7 +6111,6 @@ test("a rule result's card names its rule's condition on the origin line", { tim
 	dom.dispose();
 });
 
-/* ---------------- a terminal-held conversation read again, and a reload during a reload ---------------- */
 
 const feedText = () => {
 	const walk = (el: any): string => [el._text ?? "", el._html ?? "", ...(el.children ?? []).map(walk)].join(" ");
@@ -6282,7 +6270,6 @@ test("a run card in the transcript and replayed as it landed is drawn once, by i
 	}
 });
 
-/* ------------------------------------------------ loop rows: Stop this run, the signal, the suggestion */
 
 const LOOP_RUN = `run-${"c".repeat(32)}`;
 /** Every element under `root` (the stub's children), depth first. */
@@ -6690,7 +6677,6 @@ test("a proposal read back from the transcript fetches nothing: only one that la
 	dom.dispose();
 });
 
-/* ------------------------------------------------------------------ layout and typing */
 
 test("the list reads the inbox as one block, what needs you, then news and what was handled, then the conversations, and the starters last", { timeout: 20_000 }, async () => {
 	const { dom, cards } = await inboxPage();
@@ -7108,7 +7094,6 @@ test("a paused loop and the slash row the keys are on read at 4.5:1 or more in b
 	}
 });
 
-/* ------------------------------------------------------------------ saying what failed */
 
 const FAILED_REPLY = { role: "assistant", content: [], stopReason: "error", errorMessage: "Connection error." };
 /** The error rows in the conversation now, as a person reads them. */

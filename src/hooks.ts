@@ -452,7 +452,6 @@ export class HookRunner {
 	}
 }
 
-/* ------------------------------------------------ pi event → payload data */
 
 export function truncateSummary(text: string): string {
 	const chars = Array.from(text);

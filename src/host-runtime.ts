@@ -179,7 +179,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	/** The engine's sinks here: the jobs the rows name, the inbox for dead letters, the audit. */
 	const sinks = (): EngineSinks => ({ jobs: { exists: (id) => stores.jobs.load().some((j) => j.id === id), enabled: (id) => stores.jobs.load().find((j) => j.id === id)?.enabled ?? false, goalActive: () => false, paused: heldWhy }, inbox: stores.inbox, audit: stores.rules, ledger: stores.jobs, counts: (id) => jobCounts(stores.history().get(id), stores.clock.read().jobs[id]?.cleared), self: createdBy });
 
-	/* ------------------------------------------------------ lifecycle hooks */
 
 	/**
 	 * hooks.toml, fired around the runs the host starts: `run_start` and `run_end` (docs/hooks.md).
@@ -498,7 +497,6 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		}
 	}
 
-	/* ------------------------------------------------------------ the doorbell */
 
 	/**
 	 * Rings arrive in bursts (every append, every lease write is one), so a session has at most one

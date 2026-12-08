@@ -175,7 +175,6 @@ test("without a sessions root only the directories leases name are read", () => 
 	assert.deepEqual(new ConversationIndex(undefined).projects({ projectCwds: () => [] }), [], "and with no lease, nothing");
 });
 
-/* ------------------------------------------------------------------ rework 1 */
 
 test("a title is drawn as text: no escape sequence, control or bidi override reaches it", () => {
 	assert.equal(titleOf({ first: "evil \u001b[31mred\u001b[0m \u202ereversed\u0007" }), "evil red reversed");

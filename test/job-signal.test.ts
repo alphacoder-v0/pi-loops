@@ -20,7 +20,7 @@ test("a loop's signal: findings in the window, what became of them, and the quie
 		run(5, 1),
 		run(3, 0),
 		run(2, 0),
-		run(1, 0),
+		run(1, 0, { ok: false, error: "boom" }),
 	];
 	const inbox = [
 		entry(40, "claimed"), // outside the window

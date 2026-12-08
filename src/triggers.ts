@@ -87,7 +87,6 @@ export function newRuleId(): string {
 	return newId("dyn");
 }
 
-/* -------------------------------------------------------------- parsing */
 
 const ZH_WHEN = "当";
 const ZH_IF = "如果";
@@ -185,7 +184,6 @@ export function looksLikeFixedScheduleRequest(text: string): boolean {
 	return /\b(cron|daily|hourly|weekly)\b/.test(lower);
 }
 
-/* --------------------------------------------------------------- prompt */
 
 export function renderDynamicTriggerPrompt(trigger: Trigger, rules: DynamicTriggerRule[]): string {
 	const rulesJson = JSON.stringify(
@@ -252,7 +250,6 @@ export function buildPeriodicCheckTrigger(cwd: string, ruleCount: number, now = 
 	};
 }
 
-/* ---------------------------------------------------------------- store */
 
 interface RulesFile {
 	version: 1;

@@ -1,8 +1,3 @@
-/**
- * The page server in this process, over a pool of stand-in pis: what test/page-server.test.ts,
- * test/page-children.test.ts and test/person-rows.test.ts drive. Not a test file itself, so the
- * tests that import it do not run each other's tests.
- */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { LeaseStore } from "../src/lease.ts";
@@ -12,13 +7,6 @@ import { RequestStore } from "../src/requests.ts";
 
 export const TEST_TOKEN = "t".repeat(32);
 
-/**
- * A stand-in pi in rpc mode. It answers `get_state` with the session id it was started for (the
- * file name of `--session`, else `sessionId`), records every command it is sent in `log`, and says
- * `lines` the moment it starts. `crashAfter` makes it start a turn and die in it. `argv` gets one line
- * per start: the arguments it was started with, as JSON. `stream` starts a turn `afterMs` after it
- * starts and streams `words` as text deltas, one every `stepMs`.
- */
 export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: string; commands?: string[]; log?: string; history?: string; lines?: unknown[]; crashAfter?: boolean; argv?: string; stream?: { words: string[]; stepMs: number; afterMs: number } } = {}): string {
 	const file = path.join(dir, `fakepi-${Math.random().toString(36).slice(2, 10)}`);
 	const head = [
@@ -58,10 +46,6 @@ export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: st
 	return file;
 }
 
-/**
- * A stand-in pi in rpc mode: `head` runs at its start, `answer` is the expression of each response's
- * data for the request `m`, `each` runs before each response and `after` after it.
- */
 export function rpcPi(o: { head?: string[]; answer: string; each?: string[]; after?: string[] }): string {
 	const { head = [], answer, each = [], after = [] } = o;
 	return [
@@ -84,7 +68,6 @@ export function rpcPi(o: { head?: string[]; answer: string; each?: string[]; aft
 	].join("\n");
 }
 
-/** Wait for `ok`, polling; false when it never came. */
 export async function until(ok: () => boolean, ms = 5000): Promise<boolean> {
 	for (const deadline = Date.now() + ms; Date.now() < deadline; await new Promise((r) => setTimeout(r, 20))) if (ok()) return true;
 	return ok();
@@ -101,7 +84,6 @@ export interface TestPage {
 	stop(): Promise<void>;
 }
 
-/** The server on port 0 over a pool whose children are `fake`, with the loops directory under `dir`. */
 export async function startTestPage(dir: string, fake: string, extra: { pool?: Partial<ChildPoolOptions>; server?: Partial<PageServerOptions> } = {}): Promise<TestPage> {
 	const loops = path.join(dir, "loops");
 	const logs: string[] = [];
@@ -139,7 +121,6 @@ export async function startTestPage(dir: string, fake: string, extra: { pool?: P
 	};
 }
 
-/** What one first visit left in the browser: the device cookie (`name=value`) and the secret its page was handed. */
 export interface FirstVisit {
 	status: number;
 	cookie: string;
@@ -148,10 +129,8 @@ export interface FirstVisit {
 	html: string;
 }
 
-/** The secret a served page hands over, or "" when it hands none. */
 export const secretIn = (html: string) => /DEVICE_SECRET = "([0-9a-f]*)"/.exec(html)?.[1] ?? "";
 
-/** A browser that has never been here, opening `sessionId` through the launcher's open key. */
 export async function firstVisit(page: TestPage, sessionId: string): Promise<FirstVisit> {
 	const res = await fetch(`${page.url}c/${sessionId}/?open=${page.server.openKeyFor(sessionId)}`);
 	const html = await res.text();
@@ -159,7 +138,6 @@ export async function firstVisit(page: TestPage, sessionId: string): Promise<Fir
 	return { status: res.status, cookie: setCookie.split(";")[0], setCookie, secret: secretIn(html), html };
 }
 
-/** A key for one address, minted the way the page mints it. */
 export async function mintKey(page: TestPage, sessionId: string, kind: string, keyPath?: string): Promise<string> {
 	const r = await page.post(`c/${sessionId}/key`, { for: kind, path: keyPath });
 	if (typeof r.body?.key !== "string") throw new Error(`no key: ${r.status} ${JSON.stringify(r.body)}`);
