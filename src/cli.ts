@@ -1116,13 +1116,18 @@ export function usageFor(command: string | undefined): string {
  * that is on PATH. One function, because the question asked before writing and the write itself
  * have to name the same directory.
  */
-export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? ""): string | undefined {
+export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): string | undefined {
 	if (dir) return path.resolve(dir);
-	return [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv));
+	return [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
 }
 
-function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? ""): boolean {
-	return pathEnv.split(path.delimiter).filter(Boolean).some((p) => path.resolve(p) === path.resolve(dir));
+function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
+	// Windows names a directory without its letter case: a PATH entry and this list can differ in it.
+	return pathEnv.split(path.delimiter).filter(Boolean).some((p) => {
+		const a = path.resolve(p);
+		const b = path.resolve(dir);
+		return platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
+	});
 }
 
 /**
@@ -1135,7 +1140,7 @@ export async function installLauncherWithConfirm(args: string[], confirm: (title
 	const target = launcherTarget(slashDir(args));
 	if (!target) return installLauncher(undefined, out);
 	const reach = isOnPath(target) ? ["Afterwards `pi-loops` starts a session from any directory."] : [`${target} is not on your PATH, so \`pi-loops\` will not be found until it is.`];
-	const ok = await confirm("Put `pi-loops` on your PATH?", [`This writes a launcher into ${target}.`, "", "It is a small shell script that runs this package with this node.", ...reach].join("\n"));
+	const ok = await confirm("Put `pi-loops` on your PATH?", [`This writes a launcher into ${target}.`, "", "It is a small script that runs this package with this node.", ...reach].join("\n"));
 	if (!ok) return undefined;
 	// The absolute directory the question named, not the flag again: resolving a relative --dir a
 	// second time, after the dialog, would follow a working directory that may have moved meanwhile.
@@ -1170,7 +1175,7 @@ function launcherDirFlag(flags: ReadonlyMap<string, string | true>): string | un
  * `pi-loops`, or one of ours that runs another copy still on disk, is left as it is and the line
  * says whose it is. With nothing there, the state asked for is already the state on disk.
  */
-export function uninstallLauncher(dir: string | undefined, out: (line: string) => void): number {
+export function uninstallLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): number {
 	writeUiPref(defaultLoopsDir(piAgentDir()), "launcher", "declined");
 	const target = launcherTarget(dir);
 	const again = "no pi session writes it again; `/pi-loops install-launcher` in pi puts it back";
@@ -1180,7 +1185,7 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 		return 0;
 	}
 	const { entryDir, node, agentDir } = launcherSource();
-	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target);
+	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target, platform);
 	if (state === "foreign") {
 		out(`left ${file} as it is: it is not a pi-loops launcher, so it is somebody's own`);
 		return 1;
@@ -1233,7 +1238,7 @@ function piInstallEntries(agentDir: string): string[] {
  * a small launcher into a directory that is already on your PATH, which is the smallest thing
  * that fixes it without asking you to publish or install anything else.
  */
-export async function installLauncher(dir: string | undefined, out: (line: string) => void): Promise<number> {
+export async function installLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): Promise<number> {
 	const target = launcherTarget(dir);
 	if (!target) {
 		out("no directory to install into: neither ~/.local/bin nor /usr/local/bin is on your PATH.");
@@ -1242,15 +1247,15 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 	}
 	if (dir && !isOnPath(target)) out(`note: ${target} is not on your PATH, so the command will not be found there yet`);
 	const { entryDir, node, why, agentDir } = launcherSource();
-	const file = path.join(target, "pi-loops");
+	const file = path.join(target, launcherFileName(platform));
 	if (node === undefined) {
 		out(`could not write ${file}: ${why}`);
 		return 1;
 	}
 	try {
 		fs.mkdirSync(target, { recursive: true });
-		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir), { mode: 0o755 });
-		fs.chmodSync(file, 0o755);
+		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir, platform), { mode: 0o755 });
+		if (platform !== "win32") fs.chmodSync(file, 0o755);
 	} catch (err: any) {
 		out(`could not write ${file}: ${errorText(err)}`);
 		return 1;
@@ -1266,11 +1271,23 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 }
 
 /**
- * The first two lines of every launcher this project has written, and the only thing that says a
+ * The first lines of every launcher this project has written, and the only things that say a
  * `pi-loops` on someone's PATH is ours. In that position and nowhere else: a script that quotes
  * the marker further down is somebody's own, and uninstall-launcher deletes what this calls ours.
  */
 const LAUNCHER_HEADER = "#!/bin/sh\n# pi-loops launcher, written by `pi-loops install-launcher`.\n";
+
+/**
+ * The Windows marker. cmd and PowerShell run no file without an extension they know (#418), so on
+ * Windows the launcher is `pi-loops.cmd`, and its first lines mark it as ours the way these do.
+ */
+const LAUNCHER_CMD_LINES = ["@echo off", "@rem pi-loops launcher, written by `pi-loops install-launcher`."];
+const LAUNCHER_HEADER_CMD = `${LAUNCHER_CMD_LINES.join("\r\n")}\r\n`;
+
+/** The launcher file name: a Windows shell runs `.cmd`, and runs no file without an extension. */
+export function launcherFileName(platform: NodeJS.Platform): string {
+	return platform === "win32" ? "pi-loops.cmd" : "pi-loops";
+}
 
 /**
  * The launcher, as text. The one place the script is spelled: `installLauncher` writes this, and a
@@ -1283,9 +1300,14 @@ const LAUNCHER_HEADER = "#!/bin/sh\n# pi-loops launcher, written by `pi-loops in
  * it used to be died in Node's `Cannot find module`. So the entry it recorded is the first place it
  * looks and not the only one, and the recorded node is a path it checks rather than trusts. On a
  * copy pi installed, that recorded entry *is* one of the two it falls back to, so the duplicate is
- * dropped rather than printed twice in a file people read.
+ * dropped rather than printed twice in a file people read. On Windows the same job is a
+ * `pi-loops.cmd` batch script (#418); `launcherScriptCmd` spells it.
  */
-export function launcherScript(entryDir: string, node: string, agentDir: string): string {
+export function launcherScript(entryDir: string, node: string, agentDir: string, platform: NodeJS.Platform = process.platform): string {
+	return platform === "win32" ? launcherScriptCmd(entryDir, node, agentDir) : launcherScriptSh(entryDir, node, agentDir);
+}
+
+function launcherScriptSh(entryDir: string, node: string, agentDir: string): string {
 	const entry = path.join(entryDir, "cli-entry.mjs");
 	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)].map((e) => JSON.stringify(e)).join(" ");
 	return [
@@ -1299,6 +1321,31 @@ export function launcherScript(entryDir: string, node: string, agentDir: string)
 		"exit 1",
 		"",
 	].join("\n");
+}
+
+/**
+ * The Windows script, as CRLF batch. No delayed expansion: an argument carrying `!` would lose it.
+ * Labels and `goto` carry the exit code without a parenthesised block, which would expand
+ * `%errorlevel%` before the command it reads has run.
+ */
+function launcherScriptCmd(entryDir: string, node: string, agentDir: string): string {
+	const entry = path.join(entryDir, "cli-entry.mjs");
+	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)];
+	const lines = [...LAUNCHER_CMD_LINES, `set "PL_NODE=${node}"`, `if not exist "%PL_NODE%" set "PL_NODE=node"`];
+	// Every check comes before every block: a label does not skip the line under it, so a check
+	// sitting right above its own block would run the candidate whether it is there or not.
+	candidates.forEach((candidate, at) => lines.push(`if exist "${candidate}" goto entry${at}`));
+	lines.push("goto lost");
+	candidates.forEach((candidate, at) => {
+		lines.push(`:entry${at}`, `"%PL_NODE%" "${candidate}" %*`, "exit /b %errorlevel%");
+	});
+	lines.push(":lost", `echo ${batchText(LAUNCHER_LOST.replace(/—/g, "-"))} 1>&2`, "exit /b 1", "");
+	return lines.join("\r\n");
+}
+
+/** A batch `echo` reads `&`, `<`, `>`, `|` and `^` as syntax: each is written as `^` plus the character. */
+function batchText(text: string): string {
+	return text.replace(/([&<>|^])/g, "^$1");
 }
 
 /**
@@ -1341,8 +1388,8 @@ export type LauncherState = "absent" | "current" | "stale" | "other" | "foreign"
  * It takes the three things a launcher is written from rather than reading them, so the decision is
  * a function of its arguments and the session-start caller is a few lines.
  */
-export function launcherState(entryDir: string, node: string, agentDir: string, target: string): { file: string; state: LauncherState } {
-	const file = path.join(target, "pi-loops");
+export function launcherState(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { file: string; state: LauncherState } {
+	const file = path.join(target, launcherFileName(platform));
 	let found: string;
 	try {
 		// A link, dangling or not, a directory or a file nobody can read: this project writes none
@@ -1352,8 +1399,9 @@ export function launcherState(entryDir: string, node: string, agentDir: string, 
 	} catch (err: any) {
 		return { file, state: err?.code === "ENOENT" ? "absent" : "foreign" };
 	}
-	if (!found.startsWith(LAUNCHER_HEADER)) return { file, state: "foreign" };
-	if (found === launcherScript(entryDir, node, agentDir)) return { file, state: "current" };
+	const header = platform === "win32" ? LAUNCHER_HEADER_CMD : LAUNCHER_HEADER;
+	if (!found.startsWith(header)) return { file, state: "foreign" };
+	if (found === launcherScript(entryDir, node, agentDir, platform)) return { file, state: "current" };
 	return { file, state: oursToRewrite(found, entryDir) ? "stale" : "other" };
 }
 
@@ -1397,8 +1445,8 @@ function oursToRewrite(script: string, entryDir: string): boolean {
  * create and is left as it is. It is quietly nothing, because the same file appearing between the
  * check and the write is somebody else's.
  */
-export function addLauncher(entryDir: string, node: string, agentDir: string, target: string): { kind: "added"; file: string } | { kind: "none" } | { kind: "failed"; message: string } {
-	const file = path.join(target, "pi-loops");
+export function addLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { kind: "added"; file: string } | { kind: "none" } | { kind: "failed"; message: string } {
+	const file = path.join(target, launcherFileName(platform));
 	try {
 		// A directory already on your PATH, as the docs promise: PATH can name ~/.local/bin before
 		// anything has made it, and making it is for an install-launcher somebody asked for.
@@ -1415,8 +1463,8 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
 	}
 	try {
-		fs.writeSync(fd, launcherScript(entryDir, node, agentDir));
-		fs.fchmodSync(fd, 0o755);
+		fs.writeSync(fd, launcherScript(entryDir, node, agentDir, platform));
+		if (platform !== "win32") fs.fchmodSync(fd, 0o755);
 	} catch (err: any) {
 		fs.closeSync(fd);
 		// The file is ours, made a moment ago: a half-written one would read as somebody else's
@@ -1446,13 +1494,13 @@ function readLauncher(file: string): string | undefined {
  * It writes exactly one file, and only one that is already a launcher of ours: nothing new appears
  * anywhere from a start nobody answered a question at.
  */
-export function refreshLauncher(entryDir: string, node: string, agentDir: string, target: string): { message: string; ok: boolean } | undefined {
-	const { file, state } = launcherState(entryDir, node, agentDir, target);
+export function refreshLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { message: string; ok: boolean } | undefined {
+	const { file, state } = launcherState(entryDir, node, agentDir, target, platform);
 	if (state !== "stale") return undefined;
 	const why = staleReason(readLauncher(file) ?? "", entryDir, node);
 	try {
-		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir), { mode: 0o755 });
-		fs.chmodSync(file, 0o755);
+		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir, platform), { mode: 0o755 });
+		if (platform !== "win32") fs.chmodSync(file, 0o755);
 	} catch (err: any) {
 		return { ok: false, message: `could not refresh the \`pi-loops\` launcher at ${file}: ${errorText(err)}` };
 	}
@@ -1461,12 +1509,19 @@ export function refreshLauncher(entryDir: string, node: string, agentDir: string
 
 /** The node and the entries a launcher records, from this script or from the one 0.22.0 wrote. */
 function launcherRecords(script: string): { node?: string; entries: string[] } {
+	const text = script.replace(/\r\n/g, "\n");
+	// A Windows script (#418): `set "PL_NODE=..."`, and one `if exist "..." goto entryN` line per entry.
+	if (text.startsWith("@echo off")) {
+		const node = /^set "PL_NODE=(.*)"$/m.exec(text)?.[1];
+		const entries = [...text.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => m[1]);
+		return { node, entries };
+	}
 	const quoted = (s: string): string[] => (s.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => JSON.parse(q) as string);
-	const node = /^node=("(?:[^"\\]|\\.)*")$/m.exec(script)?.[1];
-	const list = /^for entry in (.*); do$/m.exec(script)?.[1];
+	const node = /^node=("(?:[^"\\]|\\.)*")$/m.exec(text)?.[1];
+	const list = /^for entry in (.*); do$/m.exec(text)?.[1];
 	if (node !== undefined && list !== undefined) return { node: JSON.parse(node) as string, entries: quoted(list) };
 	// Older launchers are one `exec <node> <entry> "$@"` line and nothing else.
-	const exec = quoted(/^exec (.*)$/m.exec(script)?.[1] ?? "");
+	const exec = quoted(/^exec (.*)$/m.exec(text)?.[1] ?? "");
 	return { node: exec[0], entries: exec[1] ? [exec[1]] : [] };
 }
 
