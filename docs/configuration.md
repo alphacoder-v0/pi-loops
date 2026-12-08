@@ -102,6 +102,20 @@ Nothing turns the cap off. `[engine] window_guard` is no longer a setting in 0.2
 `config.toml` that still sets it is read, the key is ignored, and pi-loops reports one line at
 startup that asks you to remove it.
 
+### Allow a command
+
+In `config.toml` in the loops directory, the `[danger]` table can allow a command that would
+otherwise require approval under the dangerous-command policy.
+
+```toml
+[danger]
+allow = ["rm -rf /var/cache/mybuild"]
+```
+
+This entry covers the named directory and paths inside it, such as `/var/cache/mybuild/tmp`.
+An extra argument such as `/`, a path that escapes the directory, or a second command after
+`;` puts the command back through the policy check.
+
 ## Flags and environment
 
 | | |
