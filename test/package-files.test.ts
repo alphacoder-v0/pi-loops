@@ -16,6 +16,18 @@ import { tmp } from "./tmp.ts";
 // This packs a copy of package.json beside a file of each kind and a file that must ship.
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
+test("files excluded by the repository's gitignore rules stay local", () => {
+	const tracked = execFileSync("git", ["ls-files", "--cached", "--ignored", "--exclude-per-directory=.gitignore"], { cwd: ROOT, encoding: "utf8" });
+	assert.equal(tracked, "", `Keep these paths out of the Git index or update the matching .gitignore rule:\n${tracked}`);
+});
+
+test("the package relies on pi and Node for its runtime dependencies", () => {
+	const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+	for (const field of ["dependencies", "optionalDependencies"]) {
+		assert.deepEqual(Object.keys(manifest[field] ?? {}), [], `Remove ${field} from the runtime package. Use a Node built-in or a public pi export.`);
+	}
+});
+
 test("the package ships docs/ and recipes/ without the files that git keeps out of every commit", () => {
 	const local = [TRACKER_FILE, path.join("recipes", "autoresearch", "example", "__pycache__", "solution.cpython-312.pyc")];
 	const shipping = [path.join("docs", "cli.md"), path.join("recipes", "autoresearch", "example", "solution.py")];

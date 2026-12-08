@@ -57,8 +57,6 @@ test("[reopen-probe] a blocked call leaves the call and its error result, with t
 			session.dispose();
 			return file;
 		};
-
-		// The first run: its bash call is blocked, and the run ends normally.
 		const file = await run(SessionManager.create(cwd, sessionDir), "PROMPT-ONE please run something");
 		const messages = lines(file).filter((entry) => entry.type === "message").map((entry) => entry.message);
 		const call = messages.flatMap((m) => (m.role === "assistant" && Array.isArray(m.content) ? m.content : [])).find((part: any) => part.type === "toolCall" && part.name === "bash");
@@ -69,8 +67,6 @@ test("[reopen-probe] a blocked call leaves the call and its error result, with t
 		assert.equal(seen.length, 1, "the guard saw the call once");
 		assert.equal(hash(seen[0]), hash(call.arguments), "the arguments the guard saw are the ones stored");
 		assert.equal(messages.at(-1)?.role, "assistant", "the run's answer follows the pair");
-
-		// The second run reopens the same file, and its request carries the first turn.
 		const before = lines(requests).length;
 		const again = await run(SessionManager.open(file), "PROMPT-TWO what happened before?");
 		assert.equal(again, file, "the same transcript");
@@ -86,7 +82,6 @@ test("[reopen-probe] a blocked call leaves the call and its error result, with t
 	}
 });
 
-/** A stand-in model on loopback that answers with `script`, and an agent directory that names it. */
 async function standIn(root: string, script: Array<{ match: string; tool: string; args: unknown }>) {
 	const agentDir = path.join(root, "agent");
 	fs.mkdirSync(agentDir, { recursive: true });
@@ -106,7 +101,6 @@ const LANE = "@cron-a1";
 const PUSH = "git push --force origin main";
 const flags = { extensionPaths: [] as string[], skillPaths: [], promptTemplatePaths: [], appendSystemPrompt: [], noSkills: true, noExtensions: false, noContextFiles: true, noPromptTemplates: true };
 
-/** The real runner, with the guard's seats, an inbox, and `-e` extensions loaded before the guard. */
 function guardedRunner(root: string, model: Awaited<ReturnType<typeof standIn>>, extensionPaths: string[] = []) {
 	const inbox = new Inbox(path.join(root, "loops"));
 	const seats = new GuardSeats();
@@ -229,7 +223,6 @@ test("[review-F2] a session the runner did not seat has no seat, even when its f
 		const file = first.sessionFile!;
 		const finding = inbox.list()[0];
 		const grant = { finding: finding.id, ask: finding.ask!.id, call: finding.ask!.call } as unknown as Grant;
-		// The seated run waits in `sleep 2` while a held turn with no seat opens the same file.
 		const seated = runner({ cwd, prompt: "PROMPT-SLOW a person said yes", timeoutMs: 20_000, hop: 1, kind: "loop", resume: { file, sessionId: first.sessionId! }, guard: seed(cwd, grant) });
 		await new Promise((resolve) => setTimeout(resolve, 700));
 		const before = lines(model.requests).length;

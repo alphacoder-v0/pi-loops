@@ -318,7 +318,6 @@ export default function piLoops(pi: ExtensionAPI) {
 	};
 	const ticker = new Ticker({ names: WINDOW_RIDERS, riders: windowRiders, log: (message) => log.warn(message) });
 
-	/* ---------------------------------------------------------- triggers */
 
 	let config = loadConfig(dir);
 	/**
@@ -543,7 +542,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		else ctx.ui.notify([card.title, ...card.lines].join("\n"), card.level);
 	}
 
-	/* ------------------------------------------------------ lifecycle hooks */
 
 	let hookRunner: HookRunner | undefined;
 
@@ -556,7 +554,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		else await hookRunner.fire(data, ctx?.signal);
 	}
 
-	/* ------------------------------------------------------------ panel */
 
 	const PANEL_KEY = "pi-loops-panel";
 	/** This project's latest finished runs, oldest first, as showFinishedRuns last read them. */
@@ -1133,7 +1130,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (how.notify) ctx.ui.notify([line, ...lines].join("\n"), how.notify);
 	}
 
-	/* ------------------------------------------------------------ views */
 
 	pi.registerMessageRenderer(TURN_TYPE, renderTurn);
 	pi.registerEntryRenderer<ViewData>(VIEW_ENTRY, (entry, _opts, theme) => {
@@ -1162,7 +1158,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		return cronJobLines(jobs, { runs, inbox, clock: stores.clock.read().jobs, requests: (sessionId) => requests.list(sessionId), view: ownerView(), now: Date.now(), home: process.env.HOME ?? "", cwdExists: (cwd) => fs.existsSync(cwd), showCwd });
 	}
 
-	/* --------------------------------------------------------- creation */
 
 	/**
 	 * A slash command's job: the person typed it, so it gets this chat's built-ins even when a scheduled
@@ -1198,7 +1193,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (answered.outcome === "set" || answered.outcome === "cancelled") await drainRequests();
 	}
 
-	/* --------------------------------------------------------- commands */
 
 	const CRON_HELP = [
 		"/cron                          jobs of this project        /cron all   every project on this machine",
@@ -1697,7 +1691,6 @@ export default function piLoops(pi: ExtensionAPI) {
 	const refusedLine = (target: string, refusal: StepRefusal): string =>
 		refusal.refused === "missing" ? `inbox entry ${target} is gone` : refusal.refused === "already" ? `inbox entry ${target} was already ${refusal.status}` : `inbox entry ${target} is already answered`;
 
-	/* ------------------------------------------------------------------ /goal */
 
 	/**
 	 * A stop condition the session is held to. The goal lives in the session (append-only `goal_state` entries,
@@ -2055,7 +2048,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		},
 	});
 
-	/* ---------------------------------------------------------- /triggers */
 
 	// The menu names every subcommand; the arguments live in TRIGGERS_HELP below, which `/triggers
 	// help` prints. This line used to *be* that help, so what it left out (`hooks`, `panel`)
@@ -2363,7 +2355,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		},
 	});
 
-	/* ------------------------------------------------ session archives */
 
 
 	const ARCHIVE_WARNING = `warning: ${ARCHIVE_EXT} archives include transcript and tool history. They do not include separate auth stores, provider credentials, OAuth tokens, MCP config, or the inbox.`;
@@ -2467,7 +2458,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		},
 	});
 
-	/* ------------------------------------------------------------------ /recipe */
 
 	// `add <ref>` rather than `add <name|path>`: the menu is read back by a test that splits on `|`.
 	const RECIPE_USAGE = "[list|show <ref>|add <ref> [--level <l>]|update <name>|remove <name> [--purge]|help]";
@@ -3016,7 +3006,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		},
 	});
 
-	/* ------------------------------------------------------------ tools */
 
 	/**
 	 * Where a diagnostic goes: the log file always, and the chat as a warning — pi's `showStatus`
@@ -3098,7 +3087,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		}),
 	);
 
-	/* -------------------------------------------------------- lifecycle */
 
 	/**
 	 * The `pi-loops` command, put on the PATH and kept working there.

@@ -219,7 +219,6 @@ export function mergeMcpConfigs(user: McpServerConfig[], project: McpServerConfi
 	return out;
 }
 
-/* ------------------------------------------------- notification → trigger */
 
 const SUMMARY_CAP = 200;
 
@@ -309,7 +308,6 @@ export function mapNotification(server: string, n: McpNotification): Trigger | u
 	};
 }
 
-/* ------------------------------------------------------------- client */
 
 export interface McpClientHooks {
 	onNotification: (n: McpNotification) => void;
@@ -822,7 +820,6 @@ export class McpSource {
 	}
 }
 
-/* -------------------------------------------------- config files, tool definitions */
 
 /** A project's own `mcp.toml`, if it has one. */
 function findProjectMcpConfig(cwd: string): string | undefined {

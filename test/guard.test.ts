@@ -388,7 +388,6 @@ test("[M5b.2] a question of a kind a handler does not take does not compile", ()
 	assert.throws(() => unhandledAsk("proposal" as never), /a question of kind proposal has no handler/);
 });
 
-/* ------------------------------------------------------------------ a window's scheduled turn (src/window-executor.ts `windowGuard`) */
 
 const T0 = Date.parse("2026-06-01T12:00:00Z");
 const by = { pid: 1, instance: "w", version: "0" };
@@ -1001,7 +1000,6 @@ test("/cron run's row this window wrote runs as the person's turn: the guard doe
 	assert.equal(await theirs.blocked(push), true, "an attended source nobody here produced runs capped, as before");
 });
 
-/* ------------------------------------------------------------------ the browser page's rows (design §5) */
 
 const pageRow = (id: string, text: string) => personRow(id, text, undefined, { sessionId: "s", cwd: "/p", createdBy: { pid: 4242, instance: "page", version: "0" } }, T0);
 const page = () => window({}, { mode: "rpc" });

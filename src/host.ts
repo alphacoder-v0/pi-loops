@@ -134,7 +134,6 @@ async function defaultModel(): Promise<Model<any> | undefined> {
 }
 let parentModel: Model<any> | undefined;
 
-/* ---------------------------------------------------------------- MCP */
 
 let mcpLoaded = loadMcpConfigFiles({ dir, projectTrusted: false });
 /** mcp.toml's diagnostics already said, so a re-read tells the windows only what an edit added. */
@@ -155,7 +154,6 @@ const mcpToolDefs = new Map<string, ToolDefinition<any, any>[]>();
 const mcpToolNames = new Map<string, string[]>();
 const resolveMcpToken = mcpTokenResolver((ref) => readStoredCredential(ref));
 
-/* ------------------------------------------------------------ runtime */
 
 const leases = new LeaseStore(dir);
 const requests = new RequestStore(dir);
@@ -325,7 +323,6 @@ function startMcpSource(cfg: McpServerConfig): void {
 	source.start();
 }
 
-/* ------------------------------------------------------------ lifecycle */
 
 let stopping = false;
 /**
@@ -579,7 +576,6 @@ const hostRiders: Riders<(typeof HOST_RIDERS)[number] | typeof HANDOVER_RIDER> =
 	"newer-copy": (now) => { considerHandover(now, false); },
 };
 
-/* ------------------------------------------------------------ the newer copy on disk */
 
 /** What this process remembers of its copy on disk between looks (src/handover.ts). In memory only. */
 let handover: HandoverState = {};
@@ -865,7 +861,6 @@ const stopHost = {
 	createdBy: () => ({ pid: process.pid, instance: "host", procStart: procStart(process.pid), version: PI_LOOPS_VERSION }),
 };
 
-/* ------------------------------------------------------------ the page */
 
 /** The browser page, on the port `pageBindPort` picks. A taken port costs the page, never the loops. */
 const pageBind = {

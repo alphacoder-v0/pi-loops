@@ -154,7 +154,6 @@ export class DeviceStore {
 	}
 }
 
-/* ------------------------------------------------------------------ keys for one address */
 
 export type KeyKind = "events" | "file" | "preview" | "background";
 /** What a conversation's `/key` mints. A `background` key is minted at the unprefixed `/key`: the Background view is no conversation's. */
