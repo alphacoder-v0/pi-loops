@@ -761,6 +761,28 @@ test("install-launcher writes the .cmd on Windows", async () => {
 	});
 });
 
+test("a path with a percent sign is written as %% and read back whole", () => {
+	// cmd reads %...% as a variable in batch text, even inside quotes, and Windows allows % in a
+	// user name and in a directory name. A path with a % would be cut before `if exist` read it.
+	const target = tmp("pi-loops-pcttarget-");
+	const entryDir = path.join(tmp("pi-loops-pctsrc-"), "a%b");
+	const agentDir = path.join(tmp("pi-loops-pctagent-"), "x%y");
+	fs.mkdirSync(entryDir, { recursive: true });
+	fs.writeFileSync(path.join(entryDir, "cli-entry.mjs"), "");
+	const node = "C:\\Users\\a%b\\node.exe";
+
+	const added = addLauncher(entryDir, node, agentDir, target, "win32");
+	assert.equal(added.kind, "added");
+	const script = fs.readFileSync(added.file, "utf8");
+	assert.ok(script.includes(`set "PL_NODE=C:\\Users\\a%%b\\node.exe"`), "the node path is escaped");
+	const entry = path.join(entryDir, "cli-entry.mjs").replace(/%/g, "%%");
+	assert.ok(script.includes(`if exist "${entry}" goto entry0`), "and the entry path");
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "the launcher reads back as what this copy wrote");
+
+	// The state check sees the recorded entry as the real path, not the escaped one.
+	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
+});
+
 test("a --dir with no directory after it is a usage error, on the command line and in pi", async () => {
 	// `uninstall-launcher --dir` once read as no --dir at all, and removed the launcher on PATH.
 	const loops = tmp("pi-loops-ui-");
