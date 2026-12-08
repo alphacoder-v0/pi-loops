@@ -2,17 +2,26 @@
 
 ## mcp-notify-server.mjs — an MCP server that pushes into pi-loops
 
-An MCP server in Node with no dependencies, small enough to read in one sitting.
-The server registers one tool (`demo_status`) and pushes a `notifications/pi/demo/heartbeat`
-event every 10 seconds. Each push carries `_meta.pi_dedup_key` (unique per beat, so nothing is
-deduplicated away) and `_meta.pi_summary` (the text the audit, the panel and — with
-`inject_summary` — the chat will show).
+This dependency-free Node server registers the `demo_status` tool and pushes a
+`notifications/pi/demo/heartbeat` event every 10 seconds. Each push has a unique
+`_meta.pi_dedup_key` and a readable `_meta.pi_summary`.
+
+From the repository root, start pi with a temporary loops directory so the example does not replace
+your user settings:
 
 ```sh
-cp examples/mcp.toml ~/.pi/agent/loops/mcp.toml    # or merge the [[server]] block
-pi                                                  # then: /triggers sources
+demo_dir=$(mktemp -d)
+cp examples/mcp.toml "$demo_dir/mcp.toml"
+PI_LOOPS_DIR="$demo_dir" PI_LOOPS_HOST=off pi --no-extensions -e .
 ```
 
-Without an `inject_*` flag each push is evaluated by the dynamic-rule sub-agent against your
-`/new-trigger` rules; with `inject_summary = true` the summary lands in the chat directly;
-with `inject_and_run = true` the agent also reacts to it. See [docs/mcp.md](../docs/mcp.md).
+Run pi from the checkout root because the example starts the server by relative path.
+`PI_LOOPS_HOST=off` keeps this session from starting a background process.
+
+1. In pi, enter `/triggers sources`. Find the `mcp:notify-demo` entry. It should show `connected` and the tool `demo_status`.
+2. Wait at least ten seconds after connection, then enter `/triggers sources` again. A timestamp in `last_event` shows that pi received a notification. No rule or model call is needed for this check.
+3. Exit pi to stop the example server.
+
+If the server stays disconnected, check its [connection diagnostics](../docs/troubleshooting.md#an-mcp-server-shows-disconnected-or-auth_failed).
+To use it outside the demo, merge its `[[server]]` block into your [MCP configuration](../docs/mcp.md#configuration)
+and use the absolute path to `mcp-notify-server.mjs`. Then [choose how to handle notifications](../docs/mcp.md#notifications--triggers).

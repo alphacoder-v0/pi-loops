@@ -19,9 +19,9 @@
 
 ## 收到 MCP 通知时运行
 
-在用户级 `~/.pi/agent/loops/mcp.toml` 配置服务器。已获 pi 信任的项目也可以使用 `.pi/mcp.toml`。在 pi 中输入 `/triggers sources`，检查连接状态和最近的错误。要在本机走通一次通知到规则的完整过程，可使用[仓库附带的示例服务器](../examples/README.md)。
+先用[仓库里的心跳示例](../examples/README.md)检查连接。在 pi 里输入 `/triggers sources`，找到 `mcp:notify-demo`。连接后等至少十秒，再查一次。`last_event` 显示时间就说明 pi 收到了通知。
 
-对自定义通知，发送方需要提供 `_meta.pi_dedup_key`。缺少这个字段时，`/triggers sources` 会记录丢弃原因。服务器也可以向 pi 提供工具；连接配置、凭据来源和工具重名时的规则见 [MCP 配置](mcp.md#configuration)。
+要接入自己的服务器，在用户级 `~/.pi/agent/loops/mcp.toml` 或已获信任项目的 `.pi/mcp.toml` 中添加配置。自定义通知需要在 `params._meta.pi_dedup_key` 中提供字符串，pi-loops 才会处理它。接下来可以[用触发规则处理通知](triggers.md#rules)，或[将通知摘要直接发到会话](mcp.md#notifications--triggers)。服务器连接和凭据的配置见 [MCP 指南](mcp.md#configuration)。
 
 ## 工具调用结束时写一条日志
 

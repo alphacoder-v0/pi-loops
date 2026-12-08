@@ -11,7 +11,8 @@ For Chinese instructions, see [编写和检查循环任务](loops.zh-CN.md) and 
 | Send a prompt on a schedule | [Plain cron jobs](loops.md#plain-cron-jobs) |
 | Remember what changed between runs and report findings | [Stateful loops](loops.md#stateful-loops) and [examples for commits, dependencies, and CI](loop-examples.md) |
 | Run when a condition changes | [Trigger rules](triggers.md#rules) |
-| React to a notification from an MCP server | [Connect the server](mcp.md#configuration), then [try the example server](../examples/README.md) |
+| Check an MCP connection and notification | [Run the heartbeat example](../examples/README.md) |
+| Connect your own MCP server | [Choose a configuration file](mcp.md#configuration) and [set how notifications are handled](mcp.md#notifications--triggers) |
 | Run a hook when a loop starts or ends | [Hook events and where they fire](hooks.md#exactly-when-hooks-fire) |
 | Keep a conversation working until it meets a stop condition | [Goals and their limits](goal.md#what-bounds-it) |
 | Install a set of loops and playbooks for a project | [Packaged recipes](recipes.md) |
