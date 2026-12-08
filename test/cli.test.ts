@@ -12,7 +12,7 @@ import { Inbox } from "../src/inbox.ts";
 import { reportedFor } from "../src/notes.ts";
 import { readUiPrefs, writeUiPref } from "../src/ui-prefs.ts";
 import { cliRoute } from "../src/cli-route.ts";
-import { UsageError, shownError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncherWithConfirm, launcherAction, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
+import { UsageError, shownError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncher, installLauncherWithConfirm, launcherAction, launcherFileName, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, type Executor, type ExecutorView, drain, plainJobRow } from "../src/engine.ts";
@@ -649,7 +649,7 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 	const loops = tmp("pi-loops-ui-");
 	await withEnv({ PI_LOOPS_DIR: loops }, async () => {
 		const bin = tmp("pi-loops-bin-");
-		const file = path.join(bin, "pi-loops");
+		const file = path.join(bin, launcherFileName(process.platform));
 		assert.equal(await runCli(["install-launcher", "--dir", bin], () => {}), 0);
 		const lines: string[] = [];
 		assert.equal(await runCli(["uninstall-launcher", "--dir", bin], (l) => void lines.push(l)), 0);
@@ -691,6 +691,76 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 	assert.match(fs.readFileSync(path.join(process.cwd(), "docs", "cli.md"), "utf8"), /uninstall-launcher/);
 });
 
+test("on Windows the launcher is a .cmd batch script that cmd and PowerShell can run", () => {
+	// #418: the sh script has no file name extension, and cmd and PowerShell run no file without one.
+	const script = launcherScript("C:\\pkg\\pi-loops", "C:\\nodejs\\node.exe", "C:\\agent", "win32");
+	const entry = path.join("C:\\pkg\\pi-loops", "cli-entry.mjs");
+	assert.ok(script.startsWith("@echo off\r\n@rem pi-loops launcher, written by"), "the marker says it is ours");
+	assert.ok(script.includes('set "PL_NODE=C:\\nodejs\\node.exe"'), "it names the node that is running now");
+	assert.ok(script.includes(`if exist "${entry}" goto entry0`), "and the entry of this copy");
+	assert.ok(script.includes(`"%PL_NODE%" "${entry}" %*`), "arguments reach the command");
+	assert.ok(script.includes("exit /b %errorlevel%"), "the exit code reaches the shell");
+	// No delayed expansion: an argument carrying "!" would lose it.
+	assert.equal(script.includes("!"), false, "no delayed expansion anywhere");
+	// The lost line cannot break the script: batch reads "<" and ">" as redirection, and the console
+	// code page need not show an em dash.
+	assert.ok(script.includes("^<the directory"), "escaped for batch");
+	assert.equal(script.includes("—"), false);
+	assert.match(script, /exit \/b 1\r\n$/);
+	// The other platforms keep the sh script.
+	assert.match(launcherScript("/pkg", "/node", "/agent", "linux"), /^#!\/bin\/sh/);
+});
+
+test("the launcher state, the write and the refresh follow the platform file name", () => {
+	const target = tmp("pi-loops-wintarget-");
+	const entryDir = tmp("pi-loops-winsrc-");
+	const agentDir = tmp("pi-loops-winagent-");
+	fs.writeFileSync(path.join(entryDir, "cli-entry.mjs"), "");
+	const node = "C:\\nodejs\\node.exe";
+
+	const absent = launcherState(entryDir, node, agentDir, target, "win32");
+	assert.equal(absent.file, path.join(target, "pi-loops.cmd"));
+	assert.equal(absent.state, "absent");
+
+	const added = addLauncher(entryDir, node, agentDir, target, "win32");
+	assert.equal(added.kind, "added");
+	assert.equal(added.file, path.join(target, "pi-loops.cmd"));
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "what was written is what this copy would write");
+
+	// A node that changed makes it stale, and the refresh rewrites it with this copy's script.
+	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
+	const refreshed = refreshLauncher(entryDir, "C:\\other\\node.exe", agentDir, target, "win32");
+	assert.equal(refreshed?.ok, true);
+	assert.equal(refreshed?.message.includes("the node it runs changed"), true);
+	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "current");
+
+	// One of ours that runs another copy still on disk is that copy's.
+	const elsewhere = tmp("pi-loops-winother-");
+	fs.writeFileSync(path.join(elsewhere, "cli-entry.mjs"), "");
+	fs.writeFileSync(path.join(target, "pi-loops.cmd"), launcherScript(elsewhere, node, agentDir, "win32"));
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "other");
+
+	// Somebody's own batch file is theirs.
+	fs.writeFileSync(path.join(target, "pi-loops.cmd"), "@echo off\r\nrem mine\r\n");
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "foreign");
+
+	// The same directory on another platform holds the sh name.
+	assert.equal(launcherState(entryDir, node, agentDir, target, "linux").file, path.join(target, "pi-loops"));
+});
+
+test("install-launcher writes the .cmd on Windows", async () => {
+	const loops = tmp("pi-loops-winui-");
+	const dir = tmp("pi-loops-winbin-");
+	await withEnv({ PI_LOOPS_DIR: loops }, async () => {
+		const lines: string[] = [];
+		assert.equal(await installLauncher(dir, (l) => void lines.push(l), "win32"), 0);
+		const file = path.join(dir, "pi-loops.cmd");
+		assert.ok(fs.existsSync(file), "the Windows name");
+		assert.match(fs.readFileSync(file, "utf8"), /^@echo off\r\n/);
+		assert.ok(lines.join("\n").includes(file));
+	});
+});
+
 test("a --dir with no directory after it is a usage error, on the command line and in pi", async () => {
 	// `uninstall-launcher --dir` once read as no --dir at all, and removed the launcher on PATH.
 	const loops = tmp("pi-loops-ui-");
@@ -730,37 +800,37 @@ test("the launcher finds the package again when pi reinstalls it by the other ro
 	await withEnv({ PI_CODING_AGENT_DIR: agent }, async () => {
 		assert.equal(await runCli(["install-launcher", "--dir", bin], () => {}), 0);
 	});
-	const file = path.join(bin, "pi-loops");
+	const file = path.join(bin, launcherFileName(process.platform));
 	const written = fs.readFileSync(file, "utf8");
 	const entry = fileURLToPath(new URL("../src/cli-entry.mjs", import.meta.url));
-	assert.ok(written.includes(JSON.stringify(entry)), `it runs this copy:\n${written}`);
+	assert.ok(written.includes(quoted(entry)), `it runs this copy:\n${written}`);
 	// The two places pi puts this package, baked in: the script itself works nothing out.
-	assert.ok(written.includes(JSON.stringify(npmEntry)), `it knows pi's npm location:\n${written}`);
-	assert.ok(written.includes(JSON.stringify(gitEntry)), `it knows pi's git location:\n${written}`);
+	assert.ok(written.includes(quoted(npmEntry)), `it knows pi's npm location:\n${written}`);
+	assert.ok(written.includes(quoted(gitEntry)), `it knows pi's git location:\n${written}`);
 	// On an installed copy the entry it records *is* one of those two, and the script listed it
 	// twice — the first thing a person reads in the file, and a line that says the author was not
 	// looking. The recorded entry stays first; the rest are what is left.
 	assert.deepEqual(listedEntries(launcherScript(path.dirname(npmEntry), process.execPath, agent)), [npmEntry, gitEntry]);
 
 	// Nothing is gone: the entry the launcher recorded is the one that runs.
-	const here = spawnSync("sh", [file, "--help"], { encoding: "utf8" });
+	const here = runLauncher(file, ["--help"]);
 	assert.equal(here.status, 0, here.stderr);
 	assert.match(here.stdout, /pi-loops install-launcher/);
 
 	// An old launcher, whose recorded entry is where the package used to be.
 	const gone = path.join(root, "gone", "src", "cli-entry.mjs");
-	fs.writeFileSync(file, written.replace(JSON.stringify(entry), JSON.stringify(gone)), { mode: 0o755 });
+	fs.writeFileSync(file, written.replace(quoted(entry), quoted(gone)), { mode: 0o755 });
 
 	// pi has put the package in its npm directory since: that copy runs, with the arguments as given.
 	fs.mkdirSync(path.dirname(npmEntry), { recursive: true });
 	fs.writeFileSync(npmEntry, "console.log(`the npm copy ran ${process.argv.slice(2).join(' ')}`);\n");
-	const moved = spawnSync("sh", [file, "inbox", "--json"], { encoding: "utf8" });
+	const moved = runLauncher(file, ["inbox", "--json"]);
 	assert.equal(moved.status, 0, moved.stderr);
 	assert.match(moved.stdout, /the npm copy ran inbox --json/);
 
 	// No copy in either place: one line saying how to write the launcher again, not a stack trace.
 	fs.rmSync(npmEntry);
-	const lost = spawnSync("sh", [file], { encoding: "utf8" });
+	const lost = runLauncher(file, []);
 	assert.equal(lost.status, 1, `stdout: ${lost.stdout}\nstderr: ${lost.stderr}`);
 	assert.equal(lost.stderr.trim().split("\n").length, 1, lost.stderr);
 	assert.match(lost.stderr, /install-launcher/);
@@ -798,13 +868,29 @@ test("a session start writes the launcher with no question only where nothing is
 
 /** The paths a launcher tries, in order, read back out of the script it is written as. */
 function listedEntries(script: string): string[] {
+	// A Windows script (#418) lists its entries as `if exist "..." goto entryN` lines.
+	if (script.startsWith("@echo off")) {
+		return [...script.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => m[1]);
+	}
 	return (/^for entry in (.*); do$/m.exec(script)?.[1].match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => JSON.parse(q) as string);
+}
+
+/** How a launcher script spells a path: quoted raw in batch, JSON-quoted in sh. */
+function quoted(entry: string): string {
+	return process.platform === "win32" ? `"${entry}"` : JSON.stringify(entry);
+}
+
+/** Runs a launcher the way the platform's shell runs it. */
+function runLauncher(file: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
+	return process.platform === "win32"
+		? spawnSync("cmd", ["/c", file, ...args], { encoding: "utf8" })
+		: spawnSync("sh", [file, ...args], { encoding: "utf8" });
 }
 
 /** A launcher directory and the copy the launcher in it is asked about. */
 function launcherFixture(): { bin: string; file: string; agent: string; entryDir: string; node: string } {
 	const bin = tmp("pi-loops-bin-");
-	return { bin, file: path.join(bin, "pi-loops"), agent: tmp("pi-loops-agent-"), entryDir: fileURLToPath(new URL("../src", import.meta.url)), node: process.execPath };
+	return { bin, file: path.join(bin, launcherFileName(process.platform)), agent: tmp("pi-loops-agent-"), entryDir: fileURLToPath(new URL("../src", import.meta.url)), node: process.execPath };
 }
 
 test("a launcher of ours that does not match this copy is stale, and refreshing it writes this copy's script", () => {
@@ -888,7 +974,7 @@ test("a session start writes only where nothing at all is named `pi-loops`, and 
 	assert.ok(fs.lstatSync(file).isSymbolicLink(), "and the link is still a link");
 	fs.rmSync(file);
 
-	const ours = path.join(elsewhere, "pi-loops");
+	const ours = path.join(elsewhere, launcherFileName(process.platform));
 	fs.writeFileSync(ours, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent), { mode: 0o755 });
 	const oursHash = sha256(ours);
 	fs.symlinkSync(ours, file);
@@ -962,7 +1048,7 @@ test("a session start writes only into a directory that is there, and install-la
 	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-ui-") }, async () => {
 		assert.equal(await runCli(["install-launcher", "--dir", missing], () => {}), 0);
 	});
-	assert.ok(fs.statSync(path.join(missing, "pi-loops")).isFile(), "asked for by hand, the directory is made");
+	assert.ok(fs.statSync(path.join(missing, launcherFileName(process.platform))).isFile(), "asked for by hand, the directory is made");
 });
 
 test("a directory with no `pi-loops` in it is absent, and that is a question to ask, not a file to write", () => {
