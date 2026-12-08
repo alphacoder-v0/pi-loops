@@ -1,4 +1,4 @@
-// Run test files with node:test, the longest first, and hold each test, each file and the run to a
+// Run test files with node:test and hold each test, each file and the run to a
 // time budget. `npm test` and `npm run test:slow` run through it; one file still runs as
 // `node --import ./src/register-pi.mjs --test test/<file>.test.ts`.
 //
@@ -15,8 +15,8 @@
 // and when it ends, the larger of the two, and 1 at least. The summary prints it.
 //
 // `node --test` sorts the files it is given, so the order is set here: the files in `over` start
-// first, the longest first, and the rest follow in alphabetical order. Otherwise one long file that
-// starts last sets the time of the whole run.
+// first, in descending budget order. Within each budget, larger files start first as an estimate
+// of their work, with alphabetical order for equal sizes. This avoids leaving large files last.
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 import { finished } from "node:stream/promises";
@@ -57,7 +57,8 @@ const files = process.argv.slice(2).map(rel);
 if (!files.length) fail("no test files given");
 for (const file of files) if (!fs.existsSync(file)) fail(`${file} is not there`);
 const allowed = (file) => budget.over[file]?.ms ?? -1;
-const ordered = [...files].sort((a, b) => allowed(b) - allowed(a) || (a < b ? -1 : a > b ? 1 : 0));
+const sizes = new Map(files.map((file) => [file, fs.statSync(file).size]));
+const ordered = [...files].sort((a, b) => allowed(b) - allowed(a) || sizes.get(b) - sizes.get(a) || (a < b ? -1 : a > b ? 1 : 0));
 
 const cores = os.availableParallelism();
 const loadAtStart = os.loadavg()[0];
