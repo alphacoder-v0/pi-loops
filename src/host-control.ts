@@ -8,6 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { pathToFileURL } from "node:url";
 import { isSea } from "node:sea";
 import { pidAlive, withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { backoffFor } from "./backoff.ts";
@@ -39,11 +40,14 @@ export function hostPushWork(servers: Array<{ injectSummary?: boolean; injectAnd
  * before Node 23.6. The entry is the `.mjs` and not `host.ts` on purpose — under an npm install this
  * package sits below node_modules, where Node refuses to strip types at all and only the jiti route
  * inside src/ts-entry.mjs can open the file.
+ *
+ * `--import` takes a module specifier, not a filesystem path: on Windows a `C:\…` path parses as the
+ * URL scheme `c:` and Node refuses it, so the register file is a `file://` URL on every platform.
  */
 export function hostSpawnArgs(nodeVersion: string, registerPath: string, entryPath: string): string[] {
 	const [major, minor] = nodeVersion.replace(/^v/, "").split(".").map(Number);
 	const strip = major < 23 || (major === 23 && minor < 6) ? ["--experimental-strip-types"] : [];
-	return [...strip, "--import", registerPath, entryPath];
+	return [...strip, "--import", pathToFileURL(registerPath).href, entryPath];
 }
 
 /** Where pi itself lives, for the host's module resolver: `<pi package>/dist/bundle/cli.js` is what runs us. */

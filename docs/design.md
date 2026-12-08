@@ -898,6 +898,19 @@ stripping keeps it as an import of the module. The cost: a fact sometimes lives 
 lower than its first reader would put it, and a new import that closes a cycle fails the test
 until the fact moves.
 
+### 32. The control channel on Windows
+
+A unix socket is a file in the loops directory, created 0600 and checked by mode. Windows has no
+unix socket to bind — Node's `net` listens on a named pipe there, and a `C:\…` path is parsed as a
+URL with scheme `c:` both by `net.listen` and by `--import` — so a Windows host listens on
+`\\.\pipe\pi-loops-<hash of the loops directory>` and skips the mode checks: the pipe's DACL, taken
+from the creating process's token, is what limits who may connect. Two directories never share a
+pipe because the hash names one, and the pipe goes with its process, so there is no stale file to
+sweep or rebind. The cost: Windows has no mode to verify or tighten, a pipe cannot be `lstat`ed (so
+ownership is a prefix, and a name someone else bound fails at connect instead), and CI runs Linux
+and macOS only, so this branch is verified by hand on Windows. `--import` takes the register file as
+a `file://` URL on every platform for the same reason: a raw `C:\…` path is the scheme `c:`.
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It
