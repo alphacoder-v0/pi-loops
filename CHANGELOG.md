@@ -13,6 +13,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 - Scheduled loop and trigger runs have no default time limit. Set `--timeout` or an explicit trigger timeout to limit a run.
 - Needs you and browser notifications show pending decisions. The `<decision>` tag replaces classification by the words inside a report. Repeated failures stay in job status.
+- In the packaged recipes, only the ecosystem draft reply is a `<decision>`: a yes in the inbox sends it.
+  A deps-sweeper major update, an autoresearch promotion, a blocked issue-loop issue and a
+  changelog-draft release proposal wait on an action outside the inbox, so they arrive as news.
 - A tool outside a scheduled job's declared tools is refused without an inbox question. Commands that act as the person require direct action.
 
 ### Fixed
