@@ -61,7 +61,7 @@ pi remove npm:@alphacoder-v0/pi-loops
 | 任务 | 从这里开始 |
 | --- | --- |
 | 编写循环、检查运行或选用现成任务 | [循环任务示例与会话内命令](docs/loops.zh-CN.md) |
-| 在条件满足或收到通知时工作 | [触发规则、MCP 通知和 hooks](docs/integrations.zh-CN.md) |
+| 在条件满足或收到通知时工作 | [触发规则、MCP 通知和 hooks](docs/integrations.zh-CN.md)，或[在本机接收一条示例通知](examples/README.md) |
 | 查看配置、花费和本地数据 | [配置与文件](docs/configuration.md)、[每日预算](docs/loops.md#what-it-costs-and-capping-it) |
 | 诊断任务漏跑、收不到报告或浏览器无法连接 | [按症状排查](docs/troubleshooting.md) |
 | 理解关闭窗口后的运行方式 | [窗口和后台进程如何分工](docs/design.md#2-work-in-a-window-and-in-the-background) |
