@@ -246,6 +246,43 @@ test("every packaged recipe loads, and its playbooks carry a level line", () => 
 	}
 });
 
+/**
+ * Only `<decision>` files a pending decision; the words `waits:` no longer do. A packaged playbook
+ * uses it only where a yes in the inbox lets the run act. Each other line with `waits:` is news,
+ * named here by a phrase on that line or the line before it.
+ */
+const WAITS_AS_NEWS: Record<string, string[]> = {
+	"autoresearch/experiment.md": ["retired in a row", "promote research/"],
+	"changelog-draft/release.md": ["release proposal:"],
+	"ci-sweeper/sweep.md": ["two fixes did not hold"],
+	"deps-sweeper/audit.md": ["(major; changelog:", "two attempts did not"],
+	"ecosystem/scan.md": ["closing quote before"],
+	"issue-loop/implement.md": ["PR opened", "blocked —"],
+	"issue-loop/triage.md": ["brief posted"],
+};
+
+test("[decision] in a packaged playbook, each line with waits: is a <decision> or named news", () => {
+	const root = packagedRecipesDir();
+	const playbooks = fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"));
+	assert.ok(playbooks.includes(path.join("ecosystem", "scan.md")), "the scan reads every playbook");
+	const decisions: string[] = [];
+	for (const file of playbooks) {
+		const key = file.split(path.sep).join("/");
+		const text = fs.readFileSync(path.join(root, file), "utf8");
+		const spans = [...text.matchAll(/<decision>[\s\S]*?<\/decision>/g)].map((m) => [m.index, m.index + m[0].length]);
+		for (const m of text.matchAll(/\bwaits:/g)) {
+			if (spans.some(([from, to]) => m.index > from && m.index < to)) {
+				decisions.push(key);
+				continue;
+			}
+			const lineStart = text.lastIndexOf("\n", m.index - 1);
+			const before = text.slice(text.lastIndexOf("\n", lineStart - 1) + 1, m.index);
+			assert.ok((WAITS_AS_NEWS[key] ?? []).some((phrase) => before.includes(phrase)), `${key}: "${before.slice(-120).replace(/\s+/g, " ")}" waits on a person outside a <decision> tag`);
+		}
+	}
+	assert.deepEqual(decisions, ["ecosystem/scan.md"], "only a yes that the run carries out is a decision");
+});
+
 test("every packaged recipe says what it does in one sentence of at most twelve words", () => {
 	for (const r of listRecipes(packagedRecipesDir())) {
 		const line = r.manifest.line ?? "";
