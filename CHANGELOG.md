@@ -5,12 +5,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-08
+
 ### Changed
 
+- **Breaking:** A custom loop prompt that asks you to decide something must put the question in a
+  `<decision>` tag. pi-loops no longer reads the words of a report to find a pending decision. The
+  default loop instructions, the issue-loop triage step and the ecosystem recipe use the tag.
 - News cards show the report first. Open **More actions** to ask pi to investigate or dismiss a finding.
   Tool approvals show the command, reason and a single sentence about the skipped action.
   **Mark project seen** marks the project as read. **Project actions** contains the bulk dismissal.
-
 - Scheduled loop and trigger runs have no default time limit. Set `--timeout` or an explicit trigger timeout to limit a run.
 - Needs you and browser notifications show pending decisions. The `<decision>` tag replaces classification by the words inside a report. Repeated failures stay in job status.
 - In the packaged recipes, only the ecosystem draft reply is a `<decision>`: a yes in the inbox sends it.
