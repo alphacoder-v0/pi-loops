@@ -362,6 +362,12 @@ decision is `launcherAction`, `launcherState` and `refreshLauncher` in
 [../src/cli.ts](../src/cli.ts), beside the one function that renders the script, so it is
 testable without pi; the extension is the caller.
 
+On Windows the launcher is `pi-loops.cmd`, a batch script with the same job. cmd and PowerShell run
+no file without an extension they know, so the `sh` script was a file the `pi-loops` command never
+ran (#418). The state check, the refresh and the removal all follow the platform's file name. A
+`sh` launcher an older version left in the directory stays, where a `sh` shell still runs it and
+cmd never reads it.
+
 Installing the launcher can write a file outside the loops directory on the first interactive start.
 The extension reports the write and gives the command to remove the launcher.
 
