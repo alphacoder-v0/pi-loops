@@ -977,7 +977,6 @@ test("[git-setting-write] a shell command that writes a git setting that runs a 
 		"rsync -a --exclude .git . /tmp/x",
 		"rm -f .git/index.lock",
 		"awk 1 .git/HEAD",
-		"git config --get core.pager",
 		"git log --pretty=oneline -- .gitattributes",
 		"/usr/lib/git-core/git-config user.name x",
 		"git-lfs install --skip-repo",

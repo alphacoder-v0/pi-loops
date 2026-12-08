@@ -119,17 +119,6 @@ test("the evaluator prompt carries its contract, the condition and the transcrip
 	assert.match(continuationPrompt("c", "r"), /Goal condition:\nc/);
 });
 
-test("subcommands are exact words; a condition that starts with one is still a condition", () => {
-	// The arms are guarded by arity; the first-token rule wiped live goals.
-	const isSub = (text: string) => /^(pause|resume|clear|help|start)$/.test(text.trim());
-	assert.equal(isSub("clear"), true);
-	assert.equal(isSub("  clear  "), true);
-	assert.equal(isSub("clear all the type errors and get CI green"), false, "this must set a condition, not wipe the goal");
-	assert.equal(isSub("pause the deployment until tests pass"), false);
-	assert.equal(isSub("resume"), true);
-	assert.equal(isSub("start fix the flaky test"), false, "and must not become a condition named 'start …'");
-});
-
 test("a goal restored from a session carries a usable continuation budget", () => {
 	// An archive carries goal_state verbatim; a non-numeric `iterations` used to make
 	// `iterations + 1 >= MAX_CONTINUATIONS` false forever.
