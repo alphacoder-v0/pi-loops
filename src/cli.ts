@@ -1326,21 +1326,33 @@ function launcherScriptSh(entryDir: string, node: string, agentDir: string): str
 /**
  * The Windows script, as CRLF batch. No delayed expansion: an argument carrying `!` would lose it.
  * Labels and `goto` carry the exit code without a parenthesised block, which would expand
- * `%errorlevel%` before the command it reads has run.
+ * `%errorlevel%` before the command it reads has run. A path with a `%` in it is written as `%%`:
+ * cmd reads `%...%` as a variable even inside quotes, and Windows allows `%` in a user name and in
+ * a directory name.
  */
 function launcherScriptCmd(entryDir: string, node: string, agentDir: string): string {
 	const entry = path.join(entryDir, "cli-entry.mjs");
 	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)];
-	const lines = [...LAUNCHER_CMD_LINES, `set "PL_NODE=${node}"`, `if not exist "%PL_NODE%" set "PL_NODE=node"`];
+	const lines = [...LAUNCHER_CMD_LINES, `set "PL_NODE=${batchPath(node)}"`, `if not exist "%PL_NODE%" set "PL_NODE=node"`];
 	// Every check comes before every block: a label does not skip the line under it, so a check
 	// sitting right above its own block would run the candidate whether it is there or not.
-	candidates.forEach((candidate, at) => lines.push(`if exist "${candidate}" goto entry${at}`));
+	candidates.forEach((candidate, at) => lines.push(`if exist "${batchPath(candidate)}" goto entry${at}`));
 	lines.push("goto lost");
 	candidates.forEach((candidate, at) => {
-		lines.push(`:entry${at}`, `"%PL_NODE%" "${candidate}" %*`, "exit /b %errorlevel%");
+		lines.push(`:entry${at}`, `"%PL_NODE%" "${batchPath(candidate)}" %*`, "exit /b %errorlevel%");
 	});
 	lines.push(":lost", `echo ${batchText(LAUNCHER_LOST.replace(/—/g, "-"))} 1>&2`, "exit /b 1", "");
 	return lines.join("\r\n");
+}
+
+/** A path in batch text: cmd reads `%...%` as a variable, so each `%` is written as `%%`. */
+function batchPath(p: string): string {
+	return p.replace(/%/g, "%%");
+}
+
+/** The reverse of `batchPath`, for reading a written launcher back. */
+function unbatchPath(p: string): string {
+	return p.replace(/%%/g, "%");
 }
 
 /** A batch `echo` reads `&`, `<`, `>`, `|` and `^` as syntax: each is written as `^` plus the character. */
@@ -1513,8 +1525,8 @@ function launcherRecords(script: string): { node?: string; entries: string[] } {
 	// A Windows script (#418): `set "PL_NODE=..."`, and one `if exist "..." goto entryN` line per entry.
 	if (text.startsWith("@echo off")) {
 		const node = /^set "PL_NODE=(.*)"$/m.exec(text)?.[1];
-		const entries = [...text.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => m[1]);
-		return { node, entries };
+		const entries = [...text.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => unbatchPath(m[1]));
+		return { node: node === undefined ? undefined : unbatchPath(node), entries };
 	}
 	const quoted = (s: string): string[] => (s.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => JSON.parse(q) as string);
 	const node = /^node=("(?:[^"\\]|\\.)*")$/m.exec(text)?.[1];
