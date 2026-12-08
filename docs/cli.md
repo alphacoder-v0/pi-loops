@@ -1,25 +1,23 @@
 # The `pi-loops` command line
 
-`pi-loops` opens a conversation. With no arguments it opens the browser page when you are at a
-local terminal, and pi itself when you are not — over ssh, or with no terminal at all, where a
-browser on this machine would help nobody. `--web` and `--tui` say which when the guess is wrong.
-With no terminal at all (stdin or stdout piped) and nothing that tells pi to run without one (`-p`,
-`--mode`, `--help` and the like after `--`), there is nowhere for pi to draw: `pi-loops` exits 1 and
-says so, with `pi-loops: there is no terminal here to open pi in; run pi-loops --web to open the
-page, or pi-loops -- -p "<prompt>" for one answer`.
+## Open a conversation
 
-```
-pi-loops                             # open a conversation, in whichever window makes sense here
-pi-loops --tui                       # the terminal one
-pi-loops --web                       # the browser one, also over ssh (it prints the address)
-pi-loops tui | pi-loops web          # the same two, as words
-pi-loops --loops-dir <dir>           # the page uses that loops directory, as PI_LOOPS_DIR does
-pi-loops --model anthropic/claude-opus-5 -e .   # anything it does not recognise goes to pi
-```
+Run the command in the project directory.
 
-The page is served by pi-loops in the background, not by this command. `pi-loops` starts pi-loops
-in the background if it is not running, asks it to open the conversation, prints a link, opens your
-browser and exits:
+| Where you are | What you want | Command |
+| --- | --- | --- |
+| Local interactive terminal | Open a browser conversation | `pi-loops` |
+| Local interactive terminal | Stay in the terminal | `pi-loops --tui` |
+| SSH or mosh session with a terminal | Run pi in the remote terminal | `pi-loops` |
+| SSH or mosh session with a terminal | Print a browser link for the remote conversation | `pi-loops --web` |
+| Shell script on macOS or Linux | Get one answer and exit | `pi-loops -- -p "List the files in this directory" </dev/null` |
+
+`pi-loops tui` and `pi-loops web` also select the terminal and browser. Put pi options after `--`.
+If standard input or output is redirected, bare `pi-loops` exits with status 1. The script example uses pi's print mode.
+To use a different loops directory, set `PI_LOOPS_DIR` or pass `--loops-dir <dir>` before `--`.
+
+In browser mode, the background process serves the page. At a local terminal the launcher starts
+that process if needed, prints the link, and tries to open your browser. For example, a successful launch prints the following lines.
 
 ```
 $ pi-loops
@@ -28,39 +26,44 @@ pi-loops: http://127.0.0.1:4173/c/424aba43-…/?open=c0ff…
   opened in your browser
 ```
 
-The first line appears only when this command started pi-loops. The link holds a one-use key that
-works for 10 minutes, never the token, because what a terminal prints stays in its scrollback. It is
-printed before the browser is tried, so a browser on this machine that did not open gets in with a
-paste. The last line says what happened:
+The first line appears only when the launcher starts the background process. The printed link
+contains a single-use key valid for ten minutes. The launcher prints `opened in your browser`
+when a browser uses its separate launch key within eight seconds. You can close the terminal.
 
-- `  opened in your browser`: a browser loaded the page and spent the launch key within 8 s,
-  watched while the opener runs. The opener is `open` on macOS,
-  `rundll32 url.dll,FileProtocolHandler` on Windows, `rundll32.exe url.dll,FileProtocolHandler` on
-  WSL (`WSL_DISTRO_NAME` set, or a kernel release that names Microsoft; then `cmd.exe /c start`
-  when `rundll32.exe` cannot start), and `xdg-open` on other Linux, which gets 10 s because it takes
-  about 5 s to give up when there is no browser. An opener's exit code is not enough: `rundll32`
-  exits 0 for a target it cannot open.
-- `  if no browser opened, open the link above (it works once, for 10 minutes)`: the opener ran, but
-  no browser spent the key within 8 s.
-- `  could not open a browser here; open the link above (it works once, for 10 minutes)`: every
-  opener failed, or Linux has no `DISPLAY` or `WAYLAND_DISPLAY`.
-- `  open the link above in a browser on this machine`: over ssh or mosh, where nothing is opened.
-- `  open the link above in a browser (it works once, for 10 minutes)`: with `--no-open`.
+### If the browser does not open
 
-The browser is opened on a file that only you can read, under the loops directory's `pages/open/`,
-which sends it to the conversation with a second one-use key; that key is in no command line, and
-the file is removed once the browser has used it, or after a minute. On WSL the Windows browser
-reads that file as `file://wsl.localhost/<distro>/…`, which it cannot do when the loops directory's
-path holds a character Windows does not allow in a name (`\ : * ? " < > |`); then the last line says
-it could not open a browser. A browser confined by snap or flatpak
-(Ubuntu's default Firefox is one) cannot read a hidden directory such as `~/.pi`, so it shows an
-error instead: use the printed link. With no terminal (stdout piped or redirected), no key is
-printed, because a file would keep it: the link is the page's address, and the next line is
-`  pi-loops open prints a link that signs a browser in`. A conversation the page already has open
-is not started again, so pi arguments given for it are not applied, and the last line says which:
-`  this conversation was already open; --model was not applied`. Opening can wait up to 15 s for
-an older pi in that conversation to stop; after 3 s the command says
-`waiting for pi-loops to open the conversation…` on stderr, and it waits up to 30 s in all.
+- **On the same machine**, paste the printed link into the browser. This also works with `--no-open`,
+  when Linux has no display, or when the browser cannot read the launcher's temporary file.
+- **Over SSH or mosh**, the launcher prints the link without opening a browser. The default
+  address, `127.0.0.1`, belongs to the remote machine. To use the link on your computer, forward
+  the page port. For the default port, run `ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:4173:127.0.0.1:4173 user@host`
+  in a second local terminal, using your SSH login. Leave the tunnel open and paste the link
+  into your local browser. If the remote page uses a different port, use that port in both places.
+  If SSH reports that the local port is in use, choose a free port for the first port number.
+  Change the port in the browser link to match.
+- **If you redirect standard output**, `pi-loops --web` prints the page address without a sign-in key.
+  For a new browser or an expired link, use [a fresh sign-in link](#a-fresh-link-pi-loops-open-and-pi-loops-web).
+
+#### How the launcher opens a local browser
+
+The launcher opens a private file under `pages/open/` in the loops directory. The file sends the
+browser to the conversation with a second single-use key. The key stays out of the process
+arguments. The file is removed after the browser uses it or after one minute.
+
+The launcher uses `open` on macOS, `rundll32 url.dll,FileProtocolHandler` on Windows, and
+`xdg-open` on Linux. On WSL it uses `rundll32.exe` and falls back to `cmd.exe /c start` if
+`rundll32.exe` cannot start. The Windows browser must be able to read the WSL path. A Linux
+browser confined by snap or flatpak can also fail to read a hidden directory such as `~/.pi`.
+In either case, use the link printed in the terminal.
+
+An opener can exit successfully before a browser loads the page. If the launcher cannot confirm
+that the browser opened, it prints the link before reporting the result. On Linux, it gives
+`xdg-open` up to ten seconds to finish.
+
+If the conversation is already open, the page reuses it and lists any pi options it could
+not apply. If an older pi process still has the conversation open, the launcher can wait up to
+15 seconds for it to stop. After three seconds it prints a progress message on standard error.
+Once the background process is ready, the launcher waits up to 30 seconds for it to answer the page-open request.
 
 ### A fresh link: `pi-loops open` and `/pi-loops web`
 
@@ -188,7 +191,7 @@ no copy.
 
 A browser that has never been here (a different one, or after clearing cookies) gets a page saying
 so. Run `pi-loops` from a terminal on this machine and it opens a window that works from then on,
-or use the `?token=…` address it printed.
+or open the single-use sign-in link it prints.
 
 ### No token, no longer
 

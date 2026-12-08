@@ -19,7 +19,7 @@ For Chinese instructions, see [编写和检查循环任务](loops.zh-CN.md) and 
 ## Operate and troubleshoot
 
 - To handle a finding, [read and answer in the browser](loops.md#read-and-answer-in-the-browser) or [use the inbox in pi](loops.md#list-and-answer-in-pi).
-- Look up a [slash command for a pi conversation](commands.md) or a [shell command](cli.md). Shell scripts can [claim a finding](cli.md#inbox) and handle it themselves.
+- Look up a [slash command for a pi conversation](commands.md), [choose a launcher command](cli.md#open-a-conversation), or find a [shell command](cli.md). Shell scripts can [claim a finding](cli.md#inbox) and handle it themselves.
 - [Export or import a session](session-archive.md) to move a conversation and its automation.
 - Look up [configuration files and settings](configuration.md) or [set a daily budget](loops.md#what-it-costs-and-capping-it).
 - If a job misses a run or the inbox stays empty, [check the job and its run history](troubleshooting.md#jobs-and-findings). For other failures, [find the symptom](troubleshooting.md).

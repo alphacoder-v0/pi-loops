@@ -29,13 +29,13 @@ pi install npm:@alphacoder-v0/pi-loops
 
 这个任务按本机时间每天 09:00 运行。第二条命令让它现在就跑一次。结束后，用 `/cron runs todo-watch` 查看运行记录，`/cron state todo-watch` 查看笔记，`/inbox` 查看新发现。文件不变时再运行一次，预期它能从笔记里认出同一事项，不再重复报告。结果不符合预期时，可以[查看这次运行的对话记录](docs/troubleshooting.md#a-loop-finished-without-the-expected-finding)。
 
-在浏览器的 **News** 中可以直接阅读报告。需要 pi 跟进时，打开 **More actions**，选择 **Ask pi to investigate**。明确需要决定的问题和工具审批列在 **Needs you**。在 pi 会话中也可以[跟进、拒绝或撤回答复](docs/loops.zh-CN.md#在-pi-中处理收件箱)。连续失败显示在任务状态中。循环和触发器检查默认没有运行时限。要暂停示例，在 pi 里输入 `/cron disable todo-watch`。
+在 pi 里运行 `/pi-loops web` 打开浏览器，然后到项目收件箱的 **News** 中阅读报告。需要 pi 跟进时，打开 **More actions**，选择 **Ask pi to investigate**。明确需要决定的问题和工具审批列在 **Needs you**。在 pi 会话中也可以[跟进、拒绝或撤回答复](docs/loops.zh-CN.md#在-pi-中处理收件箱)。连续失败显示在任务状态中。循环和触发器检查默认没有运行时限。要暂停示例，在 pi 里输入 `/cron disable todo-watch`。
 
 ## 打开会话
 
 | 想做什么 | 在哪里操作 |
 | --- | --- |
-| 新开或继续会话 | 在终端输入 `pi-loops`。本地终端默认打开浏览器；`--tui` 打开终端界面，`--continue` 继续本目录最近的会话。 |
+| 新开或继续会话 | 在本地终端输入 `pi-loops` 打开浏览器。用 `pi-loops --continue` 继续本目录最近的会话。[终端、SSH 和脚本用法](docs/cli.md#open-a-conversation) |
 | 在浏览器打开当前会话 | 在 pi 里输入 `/pi-loops web`，打开它给出的一次性登录链接。 |
 | 让手机访问 | 从已登录的浏览器[配对新设备](docs/cli.md#from-a-phone)。 |
 | 关闭窗口后检查任务 | 在终端运行 `pi-loops status` 查看后台状态。在 pi 里用 `/cron cost` 查看今日开销。[设置每日预算](docs/loops.md#what-it-costs-and-capping-it) |
