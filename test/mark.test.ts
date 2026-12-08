@@ -58,10 +58,6 @@ test("markOn drops fields beyond lane, id and at", () => {
 	assert.deepEqual(markOn({ type: "custom_message", details: { piLoopsRow: { lane: "s1", id: "r1", at: AT, extra: true } } }), { lane: "s1", id: "r1", at: AT });
 });
 
-test("markOn reads the mark added by withMark", () => {
-	assert.deepEqual(markOn({ type: "message", message: withMark({ role: "user", content: "hello" }, mark) }), { lane: "s1", id: "r1", at: AT });
-});
-
 test("a marked entry keeps its mark through JSON persistence", () => {
 	const entry = { type: "message", message: withMark({ role: "user", content: "hello" }, mark) };
 	assert.deepEqual(markOn(JSON.parse(JSON.stringify(entry))), { lane: "s1", id: "r1", at: AT });
