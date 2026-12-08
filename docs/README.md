@@ -27,5 +27,5 @@ For Chinese instructions, see [编写和检查循环任务](loops.zh-CN.md) and 
 
 ## Integrate or understand pi-loops
 
-- [Write a recipe](recipes.md#writing-a-recipe) or [use pi-loops from another program](downstream.md). The [public contract](../CONTRACT.md) defines what an integration can depend on.
+- [Write a recipe](recipes.md#writing-a-recipe), starting with the [local recipe tutorial](recipes.md#try-a-local-recipe), or [use pi-loops from another program](downstream.md). The [public contract](../CONTRACT.md) defines what an integration can depend on.
 - Read how [a process holds a conversation's lease](design.md#1-jobs-rules-and-conversation-leases) and [a window or the background process delivers queued work](design.md#2-work-in-a-window-and-in-the-background). The [design decisions](design.md) explain the trade-offs. See [browser behaviour](web-ui-parity.md) for the actions the page supports.

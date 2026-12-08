@@ -25,3 +25,8 @@ Run pi from the checkout root because the example starts the server by relative 
 If the server stays disconnected, check its [connection diagnostics](../docs/troubleshooting.md#an-mcp-server-shows-disconnected-or-auth_failed).
 To use it outside the demo, merge its `[[server]]` block into your [MCP configuration](../docs/mcp.md#configuration)
 and use the absolute path to `mcp-notify-server.mjs`. Then [choose how to handle notifications](../docs/mcp.md#notifications--triggers).
+
+## version-watch — a local recipe
+
+See the [recipe authoring tutorial](../docs/recipes.md#try-a-local-recipe) to copy this two-file
+recipe, preview it, and create its scheduled job from pi.

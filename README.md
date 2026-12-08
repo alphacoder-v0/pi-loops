@@ -82,6 +82,7 @@ Use the [slash command reference](docs/commands.md) inside a conversation and th
 
 - [Choose an automation](docs/README.md#set-up-automation) for a schedule, a condition, a notification, or a goal. To try a local notification source, [receive a heartbeat from the example MCP server](examples/README.md).
 - [Look up settings and files](docs/configuration.md) or [diagnose a missing run or finding](docs/troubleshooting.md#jobs-and-findings).
+- [Write a local recipe](docs/recipes.md#try-a-local-recipe) to package a check for another project.
 - [Understand how scheduled work survives closing the window](docs/design.md#2-work-in-a-window-and-in-the-background) or [integrate another program](docs/downstream.md).
 - Read the [changelog](CHANGELOG.md) for release history and the [contributor instructions](https://github.com/alphacoder-v0/pi-loops/blob/main/AGENTS.md) to change pi-loops.
 

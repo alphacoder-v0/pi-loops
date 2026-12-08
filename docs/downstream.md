@@ -14,11 +14,14 @@ the rule lives, and the text that moves when one of them changes. This page is t
 
 ## 1. A recipe is a directory
 
-`recipe.toml` and the Markdown playbooks it names, side by side; `/recipe add ./dir` and
-`pi-loops recipe add ./dir` install it from a local path. What the manifest may say — every key it
-requires and every one it allows — is [CONTRACT.md](../CONTRACT.md) §2.2; what a playbook is, and
-how one is written, is one section of [recipes.md](recipes.md#writing-a-recipe). A manifest that
-breaks a rule is refused before anything is copied.
+A local recipe contains `recipe.toml` and the Markdown playbooks it names.
+To copy its files into the project, use
+`pi-loops recipe add ./dir`. A person can then enter `/recipe add ./dir` in pi and confirm to
+run any setup script and create the jobs. A manifest that fails validation stops installation
+before any files are copied.
+
+See the [two-file example](recipes.md#try-a-local-recipe) for a working directory layout and the
+[public contract](../CONTRACT.md#22-unit-formats) for the supported manifest and playbook formats.
 
 ## 2. `run_start` and `run_end` in `hooks.toml`
 

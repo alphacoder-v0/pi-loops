@@ -90,9 +90,9 @@ answered. `/recipe list` shows them in those two groups.
    a finding as its own. A claimed finding is picked up in the background by the run that reported
    it, as any claim is.
 
-`pi-loops recipe list|show|add` in a shell does step 6 and nothing after: the setup script and the
-jobs are things a person should see before they exist, and only the pi inside `/recipe add` can show
-them. It leaves the files in place and says so; `/recipe add` then finds nothing to copy.
+In a shell, `pi-loops recipe list` lists recipes, `show` previews one, and `add` copies its files
+and writes its install record. Shell `add` does not run setup or create jobs; only `/recipe add`
+inside pi can show the confirmation and create them.
 
 ## The autonomy level
 
@@ -151,9 +151,46 @@ any other — a recipe is how they were made, not what they are.
 
 ## Writing a recipe
 
-A directory with a `recipe.toml`; `/recipe add ./path/to/it` installs from a directory as readily
-as from the packaged set (no git URLs: a playbook is an instruction a model will follow unattended,
-and should be read before it is installed).
+### Try a local recipe
+
+The `version-watch` example checks a project's `VERSION` file each morning. The first valid version
+becomes the baseline. A later change produces one inbox finding with the old and new values.
+
+The [manifest](../examples/version-watch/recipe.toml) sets the job name, schedule, and tools.
+The [playbook](../examples/version-watch/watch.md) tells the loop what to read, what to remember,
+and when to report. To write your own recipe, copy these two files and change the schedule in the
+manifest or the reporting rule in the playbook.
+
+With pi-loops installed, run these commands from the checkout root to preview a copy in a temporary project.
+
+```sh
+project_dir=$(mktemp -d)
+cp -R examples/version-watch "$project_dir/version-watch"
+cd "$project_dir"
+printf '1.0.0\n' > VERSION
+pi-loops recipe show ./version-watch
+```
+
+The preview lists `watch.md` and a proposed `/cron add` line for `version-watch`.
+Start `pi` in the temporary project. Enter the following commands one at a time and confirm the installation.
+
+```text
+/recipe add ./version-watch --level report
+/cron list
+```
+
+Look for `version-watch` in the job list. The job reads the installed playbook at
+`.agents/skills/version-watch/watch.md`. If you previously ran `pi-loops recipe add ./version-watch`
+in the shell, the files are already there. Use the same `./version-watch` path in pi to create the job.
+
+When you finish, enter `/recipe remove version-watch` in pi and confirm. This removes the job and keeps
+the playbook files. See [editing, updating, and removing recipes](#editing-updating-removing) for other options.
+
+### Annotated manifest
+
+A recipe is a directory with a `recipe.toml` and the playbooks it names. `/recipe add ./path/to/it`
+installs from a directory as readily as from the packaged set (no git URLs: a playbook is an
+instruction a model will follow unattended, and should be read before it is installed).
 
 ```toml
 name = "issue-loop"                 # lowercase, digits, dashes; also the install directory
