@@ -1,8 +1,3 @@
-/**
- * One check of a project's dynamic rules: the sub-agent run, its audit rows, the findings it files,
- * the fire-once rules it disarms, the gate readings it marks as seen, its run record in the project's
- * check lane, and its promotions. What admits a check, and what is kept between checks, is the caller's.
- */
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { realpathish } from "./paths.ts";
@@ -26,32 +21,16 @@ import {
 } from "./triggers.ts";
 import { errorText } from "./error-text.ts";
 
-/** What the audit and the last check say for a check that ended with an empty reply: it did not say "no match". */
 export const EMPTY_CHECK_REPLY = "(the check's reply was empty)";
 
-/** Where a promotion / injection went: the chat of this process, the queue of the conversation that created the rule (src/requests.ts), the inbox, or nowhere because an earlier one with its key is still queued. */
 export type PromoteTarget = "chat" | "queued" | "inbox" | "collapsed";
 
-/** What the gates let through to a check: the rules whose path is there, and the stored readings (`events.jsonl` ids) that opened it. */
 export interface GateLet {
 	prechecked?: string[];
 	events?: string[];
-	/** The command readings that opened it: each rule's `seen` once the check ends without a failure. */
 	seen?: { rule: string; digest: string; at: string }[];
 }
 
-/**
- * Transcripts are kept per project, not in one directory for the machine: a shared budget meant
- * three projects polling every ten minutes exhausted it within hours, taking the evidence for
- * "why did this rule not match?" with them.
- *
- * The basename alone was not per project: `~/a/web` and `~/b/web` landed in one directory, back to
- * one shared budget of 40 — and each project's prune deleted the other's evidence. So the readable
- * basename keeps its place and a short digest of the resolved path makes it unique. Resolved the way
- * everything else here compares paths (`realpathish`), so a worktree reached through a symlink is
- * still the same project. The name is the resolved path's too: a project reached through a symlink
- * keeps its checks' transcripts where the checks of its real path keep them.
- */
 export function triggerSessionKey(cwd: string): string {
 	const real = realpathish(cwd || "unknown");
 	const base = path.basename(real).replace(/[^A-Za-z0-9._-]/g, "_") || "unknown";
@@ -59,71 +38,38 @@ export function triggerSessionKey(cwd: string): string {
 	return `triggers-${base}-${digest}`;
 }
 
-/**
- * A project's check session directory: where its checks write their transcripts, and where an answer
- * in its check lane finds them. The one source for both, from the resolved path of `cwd`.
- */
 export function checkSessionDir(jobs: Pick<JobStore, "sessionDirFor">, cwd: string): string {
 	return jobs.sessionDirFor(triggerSessionKey(cwd));
 }
 
-/**
- * The cap of a project's check, the one source for the check's own run and for the run of an answer
- * in its check lane: the longest timeout its rules name, else `runTimeoutMs` (`[triggers]
- * run_timeout_secs`); the model and thinking level of the first rule that pins a model.
- */
 export function checkCap(cwd: string, rules: readonly Pick<DynamicTriggerRule, "timeoutMs" | "model" | "thinking">[], runTimeoutMs?: number): ResolvedCap {
-	// A thinking level belongs to the model it was chosen for: both come from one rule.
 	const withModel = rules.find((r) => r.model);
 	const timeoutMs = rules.reduce((max, r) => Math.max(max, r.timeoutMs ?? 0), 0) || runTimeoutMs;
 	return resolveCap({ cwd, ...(withModel?.model ? { model: withModel.model } : {}), ...(withModel?.thinking ? { thinking: withModel.thinking } : {}), timeoutMs }, runTimeoutMs);
 }
 
-/** Check transcripts kept per project, as docs/configuration.md promises. */
 export const TRIGGER_SESSIONS_KEPT = 40;
 
-/** The engine prefixes `[Trigger <trace>] ` and injects the payload summary itself, capped. */
 export function promotionBody(trigger: Trigger, summary: string): string {
-	// Capped, never reflowed: a promoted result is often a file, a diff or test output, and rewrapping
-	// it is how a diff stops applying and a stack trace stops pointing anywhere. Truncation respects
-	// character boundaries, so the cap cannot cut a multi-byte character in half.
 	return `[Trigger ${trigger.traceId}] ${capRedacted(summary, SUMMARY_CAP_CHARS)}`;
 }
 
-/**
- * A sub-agent result promoted into the chat: `<source> fired <event>.\nResult: …`, so the chat says
- * what fired and not only what came back — a result with no cause reads as the agent talking to
- * itself. The rendered body is then capped at `SUMMARY_CAP_CHARS` characters — the same cap an audit
- * row's summary gets, and characters rather than bytes, so it cannot cut a multi-byte one in half.
- */
 export function promotionSummaryBody(trigger: Trigger, summary: string): string {
 	return capRedacted(`[Trigger ${trigger.traceId}] ${trigger.sourceLabel} fired ${trigger.eventLabel}.\nResult: ${summary}`, SUMMARY_CAP_CHARS);
 }
 
-/**
- * A promoted result no conversation can take, filed in the inbox: what both processes do when the
- * promotion falls back. A rule check decided its finding already (checkDecidedFinding), filed or
- * skipped as a repeat; a push with no rule did not, and is filed once by its run.
- */
 export async function promotionToInbox(inbox: Pick<Inbox, "appendOnce">, audit: Pick<TriggerStore, "listAudit">, content: string, trigger: { sourceLabel: string; traceId: string }, where: { cwd: string; sessionId?: string }): Promise<void> {
 	if (checkDecidedFinding(audit, trigger.traceId)) return;
 	const source = `trigger:${trigger.sourceLabel}`;
 	await inbox.appendOnce({ source, text: content.replace(/^\[Trigger [^\]]+\]\s*/, ""), run_id: trigger.traceId, job_id: trigger.sourceLabel, cwd: where.cwd, session_id: where.sessionId, lane: checkLane(where.cwd) }, { run_id: trigger.traceId, source });
 }
 
-/** Rules by the conversation that created them: one check's result goes to each of those once. */
 export function byCreator(rules: readonly DynamicTriggerRule[]): Map<string | undefined, DynamicTriggerRule[]> {
 	const out = new Map<string | undefined, DynamicTriggerRule[]>();
 	for (const r of rules) out.set(r.createdBy?.sessionId, [...(out.get(r.createdBy?.sessionId) ?? []), r]);
 	return out;
 }
 
-/**
- * The envelope fields carried on every audit row, in every state a trigger passes through. Without
- * the idempotency key on each of them, "which pushes collapsed into which" cannot be answered after
- * the fact — and that question is the whole reason the dedup window is allowed to drop anything.
- * Bounded and redacted: a key is caller-supplied text.
- */
 export function envelopeOf(trigger: Trigger): Record<string, unknown> {
 	return { idempotency_key: capRedacted(trigger.idempotencyKey, 256), replacement_policy: trigger.replacementPolicy, received_at: trigger.receivedAt };
 }
@@ -143,13 +89,10 @@ export interface CheckDeps {
 }
 
 export interface CheckInput {
-	/** Its cwd is the project. */
 	readonly trigger: Trigger;
-	/** The rules this check evaluates. */
 	readonly rules: readonly DynamicTriggerRule[];
 	readonly gates?: GateLet;
 	readonly signal: AbortSignal;
-	/** `since`: when this run's claim started. A row that is retried keeps its id, so a record of the same id from before it (an interrupted one) is another run's. */
 	readonly run: { readonly id: string; readonly row?: string; readonly cause: "check" | "push"; readonly since?: string };
 }
 
@@ -162,11 +105,9 @@ export interface CheckOutcome {
 	readonly cost: number;
 	readonly promoted: boolean;
 	readonly sessionFile?: string;
-	/** Absent for `no_rules`, and when the record could not be written. */
 	readonly record?: RunRecord;
 }
 
-/** Characters of what a check said that its run record keeps. */
 const RECORD_SUMMARY_CHARS = 200;
 
 export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<CheckOutcome> {
@@ -180,42 +121,26 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	const prompt = renderDynamicTriggerPrompt(trigger, [...rules]);
 	deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: trigger.traceId, state: "running", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, details: { rule_count: rules.length, cwd, ...(gates?.prechecked?.length ? { prechecked: gates.prechecked } : {}), ...(gates?.events?.length ? { events: gates.events } : {}), ...envelopeOf(trigger) } });
 
-	// The check runs with the model the rules were created under, not whatever the process that
-	// happens to own the timer is using (`checkCap`), and with the longest per-rule timeout.
 	const cap = checkCap(cwd, rules, deps.runTimeoutMs);
 	const model = cap.model ?? deps.session.model;
 	const thinking = cap.thinking ?? deps.session.thinking;
 	const lane = checkLane(cwd);
 	let result: RunnerResult;
 	try {
-		// The guard's seat: a dangerous call files a question in the project's check lane.
 		const guard = lane === undefined ? undefined : { lane, origin: { source: `trigger:${trigger.sourceLabel}`, run_id: trigger.traceId, cwd, who: `the check of ${path.basename(cwd) || cwd}` }, cap };
 		result = await deps.runner({ cwd, prompt, model, thinking, timeoutMs: cap.timeoutMs, signal, sessionDir: checkSessionDir(deps.jobs, cwd), hop: deps.hop + 1, parentSessionId: deps.session.sessionId, parentCwd: deps.session.cwd, kind: "trigger", traceId: trigger.traceId, ...(guard ? { guard } : {}) });
 	} catch (err: any) {
 		result = failedRun(errorText(err));
 	}
-	// Per project, not one budget for the machine: three projects polling every ten minutes used
-	// to exhaust a shared 40 within a couple of hours, taking the evidence with them. The key has
-	// to be the one the transcripts were written under, or the prune looks in a directory that
-	// does not exist and silently keeps everything.
-	// A transcript a finding points at, or an open answer resumes, is kept.
 	deps.jobs.pruneSessions(triggerSessionKey(cwd), TRIGGER_SESSIONS_KEPT, lane === undefined ? undefined : deps.inbox?.pinnedTranscripts({ lane }, checkSessionDir(deps.jobs, cwd)));
 
 	const summary = result.text.trim();
-	// A check killed by the run timeout (or aborted) has usually already *executed* the matching
-	// rule's action — posting the comment, kicking the deploy — so the matched ids in whatever it
-	// managed to say still have to disarm a fire-once rule; otherwise the next poll does it again.
 	const matchedIds = extractDynamicRuleIds(summary);
 	const matchedRules = rules.filter((r) => matchedIds.includes(r.id));
 	if (matchedRules.length) await deps.rules.markFired(matchedRules.map((r) => r.id));
 	const quiet = result.ok && matchedRules.length === 0;
 	const aborted = signal.aborted;
 	const state = aborted ? "aborted" : result.ok ? "completed" : "failed";
-	// Every match is a finding, before any promotion and before the result's row, which records what
-	// was decided (`details.inbox`): the promotion's inbox fallback and the row's dead letter read it
-	// and file nothing more (checkDecidedFinding). The text is what the check said, unedited. It is
-	// news: what a check says comes from outside, and `· waits:` in it must not make it a decision.
-	// A repeating rule that says again what its latest new finding says files nothing.
 	let inboxDecision: "filed" | "repeat" | undefined;
 	let filed = 0;
 	if (result.ok && matchedRules.length && deps.inbox) {
@@ -238,13 +163,9 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 		sourceLabel: trigger.sourceLabel,
 		eventLabel: trigger.eventLabel,
 		summary: result.ok ? summary || EMPTY_CHECK_REPLY : result.errorMessage,
-		// `matched_rule_ids` are this project's rules the check named; `named_rule_ids` is every id it
-		// wrote, a made-up one or another project's included, which only `/triggers audit` shows.
 		details: { delivery: "sub_agent", matched_rule_ids: matchedRules.map((r) => r.id), named_rule_ids: matchedIds, quiet, cost_usd: result.usage.cost, exit_code: result.exitCode, session_file: result.sessionFile, ...(inboxDecision ? { inbox: inboxDecision } : {}), ...envelopeOf(trigger) },
 	});
 	const record = lane === undefined ? undefined : writeRecord(deps, input, { lane, cwd, startedAt, result, model, aborted, filed, said: summary });
-	// A command gate's reading is `seen` only after a check that did not fail: a failed one leaves
-	// it, so the same change opens the next check again.
 	if (result.ok && !aborted)
 		for (const seen of gates?.seen ?? []) {
 			try {
@@ -257,8 +178,6 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	let promoted = false;
 	const promoteRules = matchedRules.filter((r) => r.promoteToChat);
 	if (result.ok && promoteRules.length) {
-		// One check covers every rule of the project, and two conversations in one repo each get the
-		// result of their own rules: one promotion per creating conversation.
 		for (const [forSession, group] of byCreator(promoteRules)) {
 			const target = await deps.promote(promotionSummaryBody(trigger, summary), trigger, forSession);
 			promoted ||= target !== "inbox";
@@ -270,7 +189,6 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	return { state, ok: result.ok, matchedRules, summary, ...(result.ok ? {} : { error: result.errorMessage }), cost: result.usage.cost, promoted, sessionFile: result.sessionFile, ...(record ? { record } : {}) };
 }
 
-/** The check's run record in its project's check lane, once per run id. A record that cannot be written is logged: the check itself has happened. */
 function writeRecord(deps: CheckDeps, input: CheckInput, done: { lane: string; cwd: string; startedAt: string; result: RunnerResult; model: string | undefined; aborted: boolean; filed: number; said: string }): RunRecord | undefined {
 	const { result, aborted } = done;
 	const ok = result.ok && !aborted;
@@ -310,7 +228,6 @@ function writeRecord(deps: CheckDeps, input: CheckInput, done: { lane: string; c
 	}
 }
 
-/** Bounded, display-only status of a project's latest periodic check, as `/triggers status` and the page read it. */
 export interface LastPoll {
 	at: string;
 	cwd: string;
@@ -321,11 +238,6 @@ export interface LastPoll {
 	summary: string;
 }
 
-/**
- * The newest periodic check of each project, from the run log: the last record with cause `check` in
- * each check lane. The outcome is what the check came to: `aborted`, `failed`, `matched N` (the rule
- * ids its record's summary names), `no match`, or `empty reply` for an ok check that said nothing.
- */
 export function lastChecks(records: readonly RunRecord[]): LastPoll[] {
 	const newest = new Map<string, RunRecord>();
 	for (const record of records) {

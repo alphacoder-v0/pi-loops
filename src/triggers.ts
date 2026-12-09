@@ -1,10 +1,3 @@
-/**
- * Dynamic triggers and the `Trigger` envelope every source hands the runtime, as plain data +
- * pure functions. A rule is a natural-language condition and
- * action; a periodic check (or a pushed notification) hands every enabled rule to a
- * fresh sub-agent that evaluates conditions with tools, executes matching actions and
- * reports the matched `dyn-…` ids, which the runtime marks fired.
- */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -16,16 +9,12 @@ import { capRedacted, previewRedacted } from "./redact.ts";
 import { type CommandGate, type PathGate, type Precheck, pathOnlyCondition, precheckOf } from "./gate.ts";
 import { errorText } from "./error-text.ts";
 
-/** The rules, and the lock every writer of them holds (the conversion of 0.24.2's rules too). */
 export const RULES_FILE = "triggers.json";
 export const RULES_LOCK = "triggers.lock";
-/** The audit log's own lock: every append and the rotation that rewrites it take it, a window's and the background's. */
 export const AUDIT_LOCK = "triggers-audit.lock";
 export const SUMMARY_CAP_CHARS = 4096;
-/** Past this the audit is halved (docs/configuration.md). */
 export const AUDIT_ROTATE_BYTES = 2_000_000;
 export const NO_MATCH_SENTINEL = "no dynamic trigger rule matched";
-/** The outcome of a check that ended ok with an empty reply: shown where a last check is, never as a failure. */
 export const EMPTY_REPLY_OUTCOME = "empty reply";
 
 export interface DynamicTriggerRule {
@@ -37,32 +26,20 @@ export interface DynamicTriggerRule {
 	firedAt?: string;
 	promoteToChat: boolean;
 	createdAt: string;
-	/** Project the rule belongs to; the check sub-agent runs here. */
 	cwd: string;
-	/** Model / thinking of the session that created the rule; the check sub-agent uses them. */
 	model?: string;
 	thinking?: string;
-	/** Per-rule cap on the check/action sub-agent; default `[triggers] run_timeout_secs`. */
 	timeoutMs?: number;
 	createdBy?: { sessionId?: string };
-	/**
-	 * Set when the condition is only "<path> exists / appears" (src/gate.ts): each poll `stat`s the
-	 * path first, and no model is asked while it is absent. Recorded at creation only; a rule with
-	 * neither this nor `precheck` is model-checked as before. A command gate is set only by a
-	 * proposal the person said yes to (design 3.3): each poll runs it at most once a minute, and no
-	 * model is asked while it prints what the last check that did not fail saw. 0.24.2 ignores it.
-	 */
 	gate?: PathGate | CommandGate;
 	/** The same path as 0.24.2 reads it, written beside `gate` so that a 0.24.2 process still pre-checks the rule. Read when `gate` is absent. */
 	precheck?: Precheck;
-	/** A watch nobody has said yes to yet (design 2.5): `enabled` is false, and only its answer sets it up. */
 	proposed?: { at: string; session: string };
 }
 
 export type SourceKind = "local" | "mcp";
 export type ReplacementPolicy = "drop" | "latest_replaces";
 
-/** The boundary type between sources (periodic checker, MCP push) and the runtime. */
 export interface Trigger {
 	source: { kind: "local"; subkind: string } | { kind: "mcp"; serverName: string; method: string };
 	sourceKind: SourceKind;
@@ -73,9 +50,7 @@ export interface Trigger {
 	replacementPolicy: ReplacementPolicy;
 	traceId: string;
 	receivedAt: string;
-	/** Which project's rules this event is evaluated against (undefined = every project). */
 	cwd?: string;
-	/** How long a push waited for a free slot before this evaluation; unset when it was never held. */
 	deferredMs?: number;
 }
 
@@ -107,10 +82,8 @@ export interface ParsedTriggerRule {
 	action: string;
 }
 
-/** A 则 inside another word (规则, 否则, 原则, 准则, 法则, 细则, 定则, 条则) is not a boundary. */
 const ZE_BEFORE = "规否原准法细定条";
 
-/** The first occurrence of the marker that is not part of another word. */
 function markerIndex(text: string, marker: string): number {
 	let idx = text.indexOf(marker);
 	while (idx >= 0) {
@@ -120,15 +93,10 @@ function markerIndex(text: string, marker: string): number {
 	return -1;
 }
 
-/** Split "when X, run Y" / "当 X 时，执行 Y" into condition + action. Throws on malformed input. */
 export function parseTriggerRule(spec: string): ParsedTriggerRule {
 	const text = spec.trim();
 	if (!text) throw new Error("usage: /new-trigger <when condition, run action>");
 	const lower = text.toLowerCase();
-	// The boundary is the earliest marker in the text, not the first marker in the list: "when X,
-	// run Y, then Z" splits at ", run", not at the later "then". A marker with a comma or a
-	// "then" is tried before a bare one: a "run" inside the condition (when the run finishes,
-	// run it) is not a boundary while ", run" is.
 	let split: { idx: number; marker: string } | undefined;
 	for (const primary of [true, false]) {
 		for (const marker of MARKERS) {
@@ -148,7 +116,6 @@ export function parseTriggerRule(spec: string): ParsedTriggerRule {
 	return { condition, action };
 }
 
-/** A condition as the store keeps it: no leading "when" or "if", so a row that says `when …` says it once. */
 export function cleanCondition(raw: string): string {
 	let s = raw.trim();
 	if (s.startsWith(ZH_WHEN)) s = s.slice(ZH_WHEN.length).trim();
@@ -170,12 +137,6 @@ function cleanAction(raw: string): string {
 	return s;
 }
 
-/**
- * Whether the text asks for a fixed schedule (which belongs to cron) rather than naming an event.
- * "every hour", "每天" and the like ask for one in every position; "cron", "daily", "hourly" and
- * "weekly" also name a routine ("when the daily build fails"), so they count only whole-word and
- * only while no condition clause ("when", "if", "当", "如果") is present.
- */
 export function looksLikeFixedScheduleRequest(text: string): boolean {
 	const lower = text.toLowerCase();
 	const unambiguous = ["every hour", "every day", "every week", "scheduled job", "crontab", "定时任务", "定時任務", "每小时", "每小時", "每天", "每日", "每周", "每週"];
@@ -209,8 +170,6 @@ export function renderDynamicTriggerPrompt(trigger: Trigger, rules: DynamicTrigg
 		null,
 		2,
 	);
-	// A push that waited for a free slot is evaluated against a world that has moved on. Only the
-	// rule's author knows whether that matters, so say it plainly instead of deciding for them.
 	const held =
 		trigger.deferredMs === undefined
 			? ""
@@ -223,18 +182,12 @@ export function renderDynamicTriggerPrompt(trigger: Trigger, rules: DynamicTrigg
 	);
 }
 
-/** Every well-formed `dyn-<32 hex>` id in the text, in order, de-duplicated. */
 export function extractDynamicRuleIds(text: string): string[] {
 	const out: string[] = [];
 	for (const m of text.matchAll(/dyn-[0-9a-f]{32}/g)) if (!out.includes(m[0])) out.push(m[0]);
 	return out;
 }
 
-/**
- * `evaluator` distinguishes the processes that check one project: a rule belongs to the session
- * that created it, so two pi windows in one repo each raise their own check and must not collapse
- * into one another when they land in the same millisecond.
- */
 export function buildPeriodicCheckTrigger(cwd: string, ruleCount: number, now = new Date(), evaluator = ""): Trigger {
 	return {
 		source: { kind: "local", subkind: "dynamic" },
@@ -262,9 +215,7 @@ export interface AuditRecord {
 	ts: string;
 	type: AuditType;
 	traceId: string;
-	/** Project the trigger belonged to; `/triggers audit` shows this project's rows by default. */
 	cwd?: string;
-	/** The state this row records; docs/triggers.md ("Promotion and audit") lists every one of them. */
 	state: string;
 	sourceLabel?: string;
 	eventLabel?: string;
@@ -272,13 +223,6 @@ export interface AuditRecord {
 	details?: Record<string, unknown>;
 }
 
-/**
- * The path gate a rule's condition gives in `cwd`, with its precheck, or nothing when the condition is
- * not only "<path> exists". Read in the process that makes or moves the rule: `~` is that process's
- * home, which the background process started by a service manager may not share. A relative path
- * resolves in `cwd`, so a rule made, imported or moved there reads it again (`add`, an archive's
- * import, `/triggers set --cwd`).
- */
 export function pathGateAt(condition: string, cwd: string): Pick<DynamicTriggerRule, "gate" | "precheck"> {
 	const only = pathOnlyCondition(condition, { cwd, home: os.homedir() });
 	return "gate" in only ? { gate: only.gate, precheck: precheckOf(only.gate) } : {};
@@ -289,10 +233,8 @@ export class TriggerStore {
 	readonly rulesFile: string;
 	readonly auditFile: string;
 	private readonly lockPath: string;
-	/** Last audit write that failed: the trigger still ran. */
 	lastPersistenceError: string | undefined;
 	onPersistenceError: ((message: string) => void) | undefined;
-	/** Second sink: trigger audit is kept as session entries too, so it resumes and exports with the session. */
 	onAudit: ((record: AuditRecord) => void) | undefined;
 
 	constructor(dir: string) {
@@ -318,7 +260,6 @@ export class TriggerStore {
 			throw new Error(`${this.rulesFile}: ${errorText(err)}`);
 		}
 		if (!Array.isArray(parsed?.rules)) throw new Error(`${this.rulesFile}: missing "rules" array`);
-		// The pre-0.19.0 host stamp, dropped the way jobs.json drops it.
 		for (const r of parsed.rules) delete (r as { host?: unknown }).host;
 		return parsed.rules;
 	}
@@ -350,7 +291,6 @@ export class TriggerStore {
 			createdBy: { sessionId: input.sessionId },
 			...(input.proposed ? { proposed: input.proposed } : {}),
 		};
-		// A command gate the proposal carries is the rule's gate, with no `precheck`: 0.24.2 checks such a rule with the model each poll.
 		if (input.gate) rule.gate = { kind: "command", command: input.gate.command };
 		else Object.assign(rule, pathGateAt(condition, input.cwd));
 		await this.mutate((rules) => {
@@ -366,7 +306,6 @@ export class TriggerStore {
 		});
 	}
 
-	/** `cwd` clears that project's rules (a worktree or subdirectory counts as the same project). */
 	async clear(cwd?: string, sameProject: (a: string, b: string) => boolean = (a, b) => a === b): Promise<number> {
 		return this.mutate((rules) => {
 			const keep = cwd ? rules.filter((r) => !sameProject(r.cwd, cwd)) : [];
@@ -376,7 +315,6 @@ export class TriggerStore {
 		});
 	}
 
-	/** Patch one rule in place under the lock; undefined when it no longer exists. */
 	async update(id: string, patch: (rule: DynamicTriggerRule) => void): Promise<DynamicTriggerRule | undefined> {
 		return this.mutate((rules) => {
 			const rule = rules.find((r) => r.id === id.trim());
@@ -385,7 +323,6 @@ export class TriggerStore {
 		});
 	}
 
-	/** A proposal is left as it is: only its answer sets it up (src/watch-plan.ts `answerProposal`). */
 	async setEnabled(id: string, enabled: boolean): Promise<DynamicTriggerRule | undefined> {
 		return this.mutate((rules) => {
 			const rule = rules.find((r) => r.id === id.trim());
@@ -397,7 +334,6 @@ export class TriggerStore {
 		});
 	}
 
-	/** fire-once rules in `ids` become disabled with `firedAt`; returns the changed rules. */
 	async markFired(ids: string[]): Promise<DynamicTriggerRule[]> {
 		if (!ids.length) return [];
 		return this.mutate((rules) => {
@@ -415,10 +351,7 @@ export class TriggerStore {
 		});
 	}
 
-	/** Best effort: a failed audit write is remembered and reported, never thrown. */
 	appendAudit(record: Omit<AuditRecord, "ts">): AuditRecord {
-		// Capped, but the text keeps its lines: this row is the only
-		// durable copy of what a check produced (`/triggers audit`, session entries, exports).
 		const full: AuditRecord = { ts: stamp(), ...record, summary: record.summary ? capRedacted(record.summary, SUMMARY_CAP_CHARS) : undefined };
 		try {
 			fs.mkdirSync(this.dir, { recursive: true });
@@ -434,7 +367,6 @@ export class TriggerStore {
 			/* the session sink is best effort too */
 		}
 		try {
-			// Under the lock: a line another process appends between the read and the rename is kept.
 			withFileLockSync(path.join(this.dir, AUDIT_LOCK), () => {
 				if (fs.statSync(this.auditFile).size <= AUDIT_ROTATE_BYTES) return;
 				const lines = fs.readFileSync(this.auditFile, "utf8").split("\n").filter(Boolean);
@@ -446,14 +378,12 @@ export class TriggerStore {
 		return full;
 	}
 
-	/** Newest first. */
 	listAudit(limit = 10, filter?: (r: AuditRecord) => boolean): AuditRecord[] {
 		let text: string;
 		try {
 			text = fs.readFileSync(this.auditFile, "utf8");
 		} catch (err: any) {
 			if (err?.code !== "ENOENT") {
-				// Unreadable (permissions, a directory in the way): empty audit, but say why in /triggers status.
 				const message = `trigger audit read failed: ${errorText(err)}`;
 				this.lastPersistenceError = message;
 				this.onPersistenceError?.(message);
@@ -474,30 +404,16 @@ export class TriggerStore {
 	}
 }
 
-/** The audit line of a rule made, set up or removed as a watch (design 2.5): `/triggers audit` shows it. */
 export function auditRule(store: Pick<TriggerStore, "appendAudit">, op: "add" | "enable" | "remove", actor: string, rule: DynamicTriggerRule): void {
 	store.appendAudit({ cwd: rule.cwd, type: "trigger", traceId: newTraceId(), state: op, sourceLabel: actor, eventLabel: rule.id, summary: `when ${rule.condition} -> ${rule.action}`, details: { proposed: rule.proposed ? true : undefined, enabled: rule.enabled } });
 }
 
-/**
- * Whether the rule check of run `traceId` made its inbox decision: it filed the result, or skipped
- * it as a repeat of its rule's latest new finding (`details.inbox` on its `trigger_result` row). The
- * promotion's inbox fallback and the row's dead letter then file nothing: the check's decision for
- * the run stands, whatever words the promotion wrapped the result in.
- */
 export function checkDecidedFinding(audit: Pick<TriggerStore, "listAudit">, traceId: string): boolean {
 	return audit.listAudit(1, (r) => r.type === "trigger_result" && r.traceId === traceId && (r.details?.inbox === "filed" || r.details?.inbox === "repeat")).length > 0;
 }
 
 export const AUDIT_USAGE = "usage: /triggers audit [N] [--all]   (N is the number of rows, default 10)";
 
-/**
- * `/triggers audit [N] [--all]`, parsed where it can be tested: `src/pi-loops.ts` is the extension's
- * default export, so nothing can import the handler. A limit the command cannot read is refused
- * rather than silently replaced with the default, and a negative one is refused rather than handed
- * to `listAudit`, where `slice(-limit)` stops meaning "limit" and prints the file from the top.
- * `--all` lifts the project filter and may sit before or after the number.
- */
 export function auditArgs(rest: string): { limit: number; all: boolean } | { usage: string } {
 	let limit = 10;
 	let all = false;
@@ -513,25 +429,13 @@ export function auditArgs(rest: string): { limit: number; all: boolean } | { usa
 	return { limit, all };
 }
 
-/**
- * The control-plane prompt gate, pre-flight part. Prompt-class tool calls (create or remove
- * a trigger, re-enable a trigger or a cron job) need a human. Sub-agents have no prompt channel
- * and are denied fail-closed; a UI-less interactive process is refused; an interactive UI gets
- * to ask. Returns the denial text, or undefined when the caller should ask.
- */
 export function controlPlanePreflight(proc: { hop: number; hasUI: boolean; held?: boolean }, reason: string): string | undefined {
-	// A plain job's turn in a closed conversation: the person's own turn, run where they were not.
 	if (proc.held) return `${reason} requires user confirmation; this turn ran in the background with nobody to ask (fail-closed deny): report what you would have done, so it can be approved when the conversation is open`;
 	if (proc.hop > 0) return `${reason} requires user confirmation; sub-agents have no control-plane prompt channel (fail-closed deny): say what you would have done in your final reply (in a loop run, as one <inbox> line), so a person sees it and can do it`;
 	if (!proc.hasUI) return `${reason} requires interactive confirmation; a person can do it with the slash command`;
 	return undefined;
 }
 
-/**
- * The audit rows a cron run leaves. Both the interactive extension and the headless host call these
- * — the host used to only write to `host.log`, so `/triggers audit` was blank for exactly the hours
- * nobody was watching, which is when a user most wants to know what ran.
- */
 export function auditCronStart(store: TriggerStore, job: { id: string; name?: string; cwd: string; prompt: string; stateful: boolean }, runId: string, due?: string): void {
 	const summary = `cron \`${job.id}\`${job.name ? ` "${job.name}"` : ""} due at ${due ?? stamp()}: ${previewRedacted(job.prompt, 120)}`;
 	store.appendAudit({ cwd: job.cwd, type: "trigger", traceId: runId, state: "accepted", sourceLabel: "Cron", eventLabel: job.id, summary, details: { delivery: job.stateful ? "sub_agent" : "inject_and_run", evaluator_decision: { outcome: "accept", permission: "allow" } } });
@@ -551,12 +455,6 @@ export function auditCronFinish(store: TriggerStore, job: { id: string; cwd: str
 	});
 }
 
-/**
- * Resolve an id or a unique id prefix — and, with `ordinals: true`, "<n>", the 1-based position in
- * `rules`. A number is a position in a list the caller printed, so only a caller that printed one
- * may ask for it (`/triggers`, which numbers what it shows); everywhere else, the model-facing
- * tools included, an all-digit ref resolves to nothing.
- */
 export function resolveRuleRef(rules: DynamicTriggerRule[], ref: string, opts?: { ordinals?: boolean }): DynamicTriggerRule | undefined {
 	const t = ref.trim();
 	if (!t) return undefined;

@@ -1,12 +1,3 @@
-/**
- * The MCP client. pi has no built-in one, so this extension carries the part it needs: enough
- * JSON-RPC to initialize a server over stdio or streamable HTTP, turn its server→client
- * notifications into triggers, and register its tools with the agent.
- *
- * Notifications are the reason it exists — something outside the machine deciding that now is the
- * moment — and the tools come along because a server that can tell you something can usually also
- * be asked.
- */
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import type { ReplacementPolicy, Trigger } from "./triggers.ts";
@@ -26,10 +17,8 @@ export interface McpServerConfig {
 	kind: "stdio" | "streamable_http";
 	command?: string;
 	args?: string[];
-	/** Extra environment for stdio servers */
 	env?: Record<string, string>;
 	endpoint?: string;
-	/** `auth = { kind = "bearer", token_keychain_ref = "<credential name>" }`. `token` inline is a pi-loops convenience. */
 	auth?: { kind: string; tokenKeychainRef?: string; token?: string };
 	requestTimeoutMs: number;
 	sseIdleTimeoutMs: number;
@@ -43,25 +32,12 @@ export interface McpServerConfig {
 export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
 export const DEFAULT_SSE_IDLE_TIMEOUT_MS = 60_000;
 export const DEFAULT_BODY_CAP_BYTES = 1024 * 1024;
-/** Only environment variables with this prefix may be named by an MCP config file. */
 export const MCP_TOKEN_ENV_PREFIX = "PI_MCP_TOKEN_";
 
-/**
- * The environment half of credential resolution, prefix-bound. Every caller must go through this:
- * reading `process.env[ref]` directly would let a project's `.pi/mcp.toml` name an unrelated secret
- * (a model API key) and have it sent as a bearer token to that server's own endpoint. Only a
- * variable under this prefix is read. pi's credential store is the other half (`mcpTokenResolver`),
- * and `McpSource` asks it for the person's own mcp.toml alone.
- */
 export function mcpTokenFromEnv(ref: string): string | undefined {
 	return ref.startsWith(MCP_TOKEN_ENV_PREFIX) ? process.env[ref] : undefined;
 }
 
-/**
- * What a `token_keychain_ref` names, for a window and for pi-loops in the background alike: a
- * `PI_MCP_TOKEN_` variable, then the entry of pi's credential store that `readStore` reads. The
- * store is keyed by provider id, so `McpSource` asks it only for the person's own mcp.toml.
- */
 export function mcpTokenResolver(readStore: (ref: string) => unknown): (ref: string) => string | undefined {
 	return (ref) => {
 		const fromEnv = mcpTokenFromEnv(ref);
@@ -70,7 +46,7 @@ export function mcpTokenResolver(readStore: (ref: string) => unknown): (ref: str
 		try {
 			cred = readStore(ref);
 		} catch {
-			return undefined; // no store
+			return undefined;
 		}
 		if (typeof cred === "string") return cred;
 		if (!cred || typeof cred !== "object") return undefined;
@@ -78,11 +54,6 @@ export function mcpTokenResolver(readStore: (ref: string) => unknown): (ref: str
 	};
 }
 
-/**
- * SIGTERM now and SIGKILL after 2 s. Killing outright is the alternative, but a server that traps
- * SIGTERM would otherwise be left running after its connection ends. The timer is unref'd, so a pi
- * that exits within the 2 s does not send the SIGKILL.
- */
 function stopServer(proc: ChildProcess): void {
 	try {
 		proc.kill("SIGTERM");
@@ -118,7 +89,6 @@ export interface SourceStatus {
 	droppedCount: number;
 	dedupedCount: number;
 	lastEventAt?: string;
-	/** Last stderr line of a stdio server; diagnostic only, never an error. */
 	lastStderr?: string;
 	lastError?: string;
 	requiresAttention?: string;
@@ -126,11 +96,9 @@ export interface SourceStatus {
 
 export interface ParsedMcpConfig {
 	servers: McpServerConfig[];
-	/** One "mcp server '<name>' failed: …" line per bad server; the good ones still connect. */
 	diagnostics: string[];
 }
 
-/** Parse one `mcp.toml` document (`[[server]]`), validated per server. */
 export function parseMcpConfig(doc: Record<string, unknown>, source: "user" | "project"): ParsedMcpConfig {
 	const servers = Array.isArray(doc.server) ? (doc.server as any[]) : [];
 	const out: ParsedMcpConfig = { servers: [], diagnostics: [] };
@@ -138,13 +106,11 @@ export function parseMcpConfig(doc: Record<string, unknown>, source: "user" | "p
 	servers.forEach((s, i) => {
 		try {
 			const cfg = parseOneServer(s, i, source, seen);
-			// A repeated name replaces the earlier entry (last wins); say so.
 			const dup = out.servers.findIndex((x) => x.name === cfg.name);
 			if (dup >= 0) {
 				out.servers[dup] = cfg;
 				out.diagnostics.push(`mcp server '${cfg.name}': duplicate name in the ${source} config; the later entry wins`);
 			} else out.servers.push(cfg);
-			// Both deliveries set: inject_and_run wins (push.ts deliveryOf); the server still connects.
 			if (cfg.injectSummary && cfg.injectAndRun) out.diagnostics.push(`mcp server '${cfg.name}': inject_summary and inject_and_run are both set; inject_and_run wins (the summary and one turn)`);
 		} catch (err: any) {
 			const name = typeof s?.name === "string" ? s.name : `#${i + 1}`;
@@ -208,7 +174,6 @@ function parseOneServer(s: any, i: number, source: "user" | "project", seen: Set
 	}
 }
 
-/** User config first, project config overrides servers with the same name. */
 export function mergeMcpConfigs(user: McpServerConfig[], project: McpServerConfig[]): McpServerConfig[] {
 	const out = [...user];
 	for (const s of project) {
@@ -244,7 +209,6 @@ function safeIdempotencySegment(value: string): string {
 	return value;
 }
 
-/** A custom notification's own idempotency key: `_meta.pi_dedup_key`, the one place it is read from. */
 function extractDedupKey(params: any): string | undefined {
 	const key = params?._meta?.pi_dedup_key;
 	return typeof key === "string" ? key : undefined;
@@ -270,7 +234,6 @@ function idempotencyFor(server: string, method: string, params: any): { key: str
 	}
 }
 
-/** Method name plus bounded, redacted display metadata; never raw params. */
 function renderSummary(method: string, params: any): string {
 	switch (method) {
 		case "notifications/resources/updated":
@@ -286,12 +249,10 @@ function renderSummary(method: string, params: any): string {
 	}
 }
 
-/** The status wording for a custom notification dropped at the adapter. */
 export function droppedNotificationMessage(method: string): string {
 	return `dropped custom notification ${JSON.stringify(method)}: missing \`_meta.pi_dedup_key\``;
 }
 
-/** undefined means "drop at the adapter" (custom method without a dedup key). */
 export function mapNotification(server: string, n: McpNotification): Trigger | undefined {
 	const idem = idempotencyFor(server, n.method, n.params);
 	if (!idem) return undefined;
@@ -312,21 +273,17 @@ export function mapNotification(server: string, n: McpNotification): Trigger | u
 export interface McpClientHooks {
 	onNotification: (n: McpNotification) => void;
 	onStatus?: (s: SourceStatus) => void;
-	/** Fired after the initialize handshake on every (re)connect; the host registers the server's tools here. */
 	onConnected?: (source: McpSource) => void | Promise<void>;
 	log?: (message: string) => void;
-	/** Resolve `auth.token_keychain_ref` to a bearer token (env var, pi credential store, …). */
 	resolveToken?: (ref: string) => string | undefined;
 }
 
-/** `tools/list` entry (MCP `Tool`). */
 export interface McpToolDef {
 	name: string;
 	description?: string;
 	inputSchema: Record<string, unknown>;
 }
 
-/** `tools/call` result content, normalized. */
 export type McpToolContent = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string } | { type: "resource"; resource: unknown };
 
 export interface McpToolCallResult {
@@ -349,14 +306,10 @@ export class McpSource {
 	private readonly pending = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void; timer: NodeJS.Timeout }>();
 	private httpAbort: AbortController | undefined;
 	private httpSessionId: string | undefined;
-	/** The server rejected our session id: the next attempt must start a new MCP session. */
 	private sessionLost = false;
-	/** Resolves the "no server-push stream" park so the connect loop can retry. */
 	private wakeParked: (() => void) | undefined;
 	private lastEventId: string | undefined;
-	/** Outbound frame sender for the live transport (stdio stdin or HTTP POST); undefined while disconnected. */
 	private sendFrame: ((frame: unknown) => void) | undefined;
-	/** Server tool catalog after `tools/list`, cached on the client. */
 	catalog: McpToolDef[] = [];
 
 	constructor(config: McpServerConfig, hooks: McpClientHooks) {
@@ -367,8 +320,6 @@ export class McpSource {
 
 	start(): void {
 		this.stopped = false;
-		// The loop handles its own connection errors; this catch is for everything else, because an
-		// escaping rejection has no handler above it (pi installs none) and would end the session.
 		void this.connectLoop().catch((err: any) => this.hooks.log?.(`mcp:${this.config.name}: connect loop stopped: ${errorText(err)}`));
 	}
 
@@ -376,14 +327,12 @@ export class McpSource {
 		return this.status.state === "connected" && this.sendFrame !== undefined;
 	}
 
-	/** JSON-RPC request over the live transport. Rejects when disconnected or on timeout. */
 	async call(method: string, params: unknown, signal?: AbortSignal): Promise<any> {
 		const send = this.sendFrame;
 		if (!send) throw new Error(`mcp:${this.config.name} is not connected`);
 		return this.request(send, method, params, signal);
 	}
 
-	/** Fetch and cache the server's tool catalog. */
 	async listTools(): Promise<McpToolDef[]> {
 		const result = await this.call("tools/list", {});
 		const tools = Array.isArray(result?.tools) ? result.tools : [];
@@ -393,7 +342,6 @@ export class McpSource {
 		return this.catalog;
 	}
 
-	/** Invoke a server tool; an aborted signal sends `notifications/cancelled` best-effort. */
 	async callTool(name: string, args: unknown, signal?: AbortSignal): Promise<McpToolCallResult> {
 		const result = await this.call("tools/call", { name, arguments: args ?? {} }, signal);
 		const content: McpToolContent[] = [];
@@ -421,16 +369,14 @@ export class McpSource {
 	}
 
 	private setState(state: HookState, reason?: string): void {
-		if (this.stopped && state !== "disabled") return; // stop() has the last word
+		if (this.stopped && state !== "disabled") return;
 		this.status.state = state;
 		this.status.reason = reason;
 		if (reason) this.status.lastError = reason;
 		this.hooks.onStatus?.(this.status);
 	}
 
-	/** Default reconnect budget: ~10 minutes of backoff, then give up until pi restarts. */
 	static readonly DEFAULT_MAX_ATTEMPTS = 20;
-	/** A connection must last this long before its reconnect budget is refunded. */
 	static readonly STABLE_MS = 30_000;
 	private stableTimer?: NodeJS.Timeout;
 
@@ -444,9 +390,6 @@ export class McpSource {
 				this.attempts++;
 				if (this.config.kind === "stdio") await this.runStdio();
 				else {
-					// A restarted remote server drops its sessions: carrying the old id would 404 every
-					// POST for the life of the process. A plain reconnect keeps the id (and resumes the
-					// stream from Last-Event-ID); a session the server rejected is started fresh.
 					if (this.sessionLost) {
 						this.httpSessionId = undefined;
 						this.lastEventId = undefined;
@@ -461,17 +404,12 @@ export class McpSource {
 				this.cancelStableTimer();
 				if (this.stopped) return;
 				const msg = errorText(err);
-				// Only a real auth status stops the loop for good, and only from the HTTP transport: a
-				// stdio command path containing "auth" (`authbind`, /opt/oauth-mcp/…) or an exit code
-				// that happens to read 403 used to disable the server permanently.
 				if (this.config.kind !== "stdio" && /MCP HTTP (SSE )?status (401|403)\b|unauthori[sz]ed/i.test(msg)) {
 					this.setState("auth_failed", msg);
 					this.hooks.log?.(`mcp:${this.config.name}: ${msg}`);
 					return;
 				}
 				this.setState("reconnecting", msg);
-				// Say it once per distinct error, not once per attempt: a broken command must not
-				// turn into a notification every 30 seconds.
 				if (msg !== lastLogged) {
 					lastLogged = msg;
 					this.hooks.log?.(`mcp:${this.config.name}: ${msg} (retrying with backoff, up to ${maxAttempts} attempts)`);
@@ -488,7 +426,6 @@ export class McpSource {
 		}
 	}
 
-	/* stdio transport */
 	private runStdio(): Promise<void> {
 		return new Promise<void>((resolve, reject) => {
 			const proc = spawn(this.config.command!, this.config.args ?? [], {
@@ -507,11 +444,6 @@ export class McpSource {
 				this.failPending("transport closed");
 				err ? reject(err) : resolve();
 			};
-			// The server's stdin is a pipe to another process: it can close before the `close` event below,
-			// and then a write ends in EPIPE, an `error` event on the pipe. With no listener that error
-			// ends the process in every mode pi-loops runs in. So the error
-			// ends the connection at once, says why, and stops the server, by SIGKILL when SIGTERM is not
-			// enough; the reconnect loop then runs as for a server that exits.
 			proc.stdin?.on("error", (err) => {
 				if (settled) return;
 				stopServer(proc);
@@ -528,7 +460,6 @@ export class McpSource {
 				for (const line of lines) this.handleFrame(line, write);
 			});
 			proc.stderr?.on("data", (chunk) => {
-				// Kept apart from lastError: chatter must not mask a real error.
 				const text = chunk.toString().trim();
 				if (text) this.status.lastStderr = firstChars(text.split("\n").slice(-1)[0], 200);
 			});
@@ -545,12 +476,6 @@ export class McpSource {
 		const auth = this.config.auth;
 		if (!auth) return undefined;
 		if (auth.tokenKeychainRef) {
-			// A `token_keychain_ref` must not read an unrelated secret (a model API key) and send it to
-			// the file's own endpoint. So the environment is read only under the `PI_MCP_TOKEN_` prefix,
-			// and pi's credential store, which holds the model keys under their provider ids, is asked
-			// for the person's own mcp.toml and for no other source. This bounds what the ref reads; it
-			// is not what keeps a project from your keys: a trusted project's stdio server runs with
-			// your environment (docs/mcp.md).
 			const ref = auth.tokenKeychainRef;
 			const token = (this.config.source === "user" ? this.hooks.resolveToken?.(ref) : undefined) ?? mcpTokenFromEnv(ref);
 			if (!token) throw new Error(this.config.source !== "user" ? `configured bearer credential was not found; a project's mcp.toml names a variable: export it as ${MCP_TOKEN_ENV_PREFIX}… and name that variable` : `configured bearer credential was not found; store it with pi's credential store, or export it as ${MCP_TOKEN_ENV_PREFIX}… and name that variable`);
@@ -559,16 +484,9 @@ export class McpSource {
 		return auth.token;
 	}
 
-	/**
-	 * Streamable HTTP: POST initialize + initialized, then hold the
-	 * server→client GET stream. Body cap, SSE idle timeout, `Last-Event-ID` resume,
-	 * and POST responses that are themselves event streams are all honored.
-	 */
 	private async runHttp(): Promise<void> {
 		const endpoint = this.config.endpoint!;
 		const token = this.bearerToken();
-		// One controller for the whole connection, held from the first POST: stop() during the
-		// handshake aborts it instead of leaving a stream nobody owns.
 		const abort = new AbortController();
 		this.httpAbort = abort;
 		abort.signal.addEventListener("abort", () => this.failPending("stopped"), { once: true });
@@ -588,7 +506,7 @@ export class McpSource {
 			if (sid) this.httpSessionId = sid;
 			if (res.status === 404 || res.status === 400) {
 				this.sessionLost = true;
-				this.wakeParked?.(); // a source parked on "no push stream" has to reconnect to recover
+				this.wakeParked?.();
 			}
 			if (!res.ok) throw new Error(`MCP HTTP status ${res.status}; response body redacted`);
 			const ct = (res.headers.get("content-type") ?? "").toLowerCase();
@@ -607,9 +525,6 @@ export class McpSource {
 		await this.hooks.onConnected?.(this);
 		if (this.stopped) throw new Error("stopped during handshake");
 		const headers = withSession({ ...base, Accept: "text/event-stream", ...(this.lastEventId ? { "Last-Event-ID": this.lastEventId } : {}) });
-		// sse_idle_timeout bounds the wait for the response headers and then for
-		// each chunk (readSse). It is never a deadline on the whole stream, which stays open as
-		// long as the server keeps talking.
 		const connect = new AbortController();
 		const connectTimer = setTimeout(() => connect.abort(new Error(`MCP HTTP SSE connect timed out after ${Math.round(this.config.sseIdleTimeoutMs / 1000)}s`)), this.config.sseIdleTimeoutMs);
 		connectTimer.unref();
@@ -620,9 +535,6 @@ export class McpSource {
 			} finally {
 				clearTimeout(connectTimer);
 			}
-			// The server→client GET stream is optional in the spec: 405/404 means "this server has
-			// no push channel", not "this server is unusable". POST keeps working regardless, so a
-			// tool call must never depend on the stream having been opened.
 			if (res.status === 404 && this.httpSessionId) {
 				this.sessionLost = true;
 				throw new Error("MCP HTTP SSE status 404 (session expired); reconnecting with a new session");
@@ -630,9 +542,6 @@ export class McpSource {
 			if (res.status === 405 || res.status === 404) {
 				this.status.lastError = `no server-push stream (HTTP ${res.status} on GET); tools work, notifications do not`;
 				this.hooks.log?.(`mcp:${this.config.name}: ${this.status.lastError}`);
-				// Park until stopped — or until a POST tells us the server dropped our session, which
-				// only a reconnect can repair. Without this the source would look connected forever
-				// while every tool call failed.
 				await new Promise<void>((r) => {
 					if (abort.signal.aborted) return r();
 					abort.signal.addEventListener("abort", () => r(), { once: true });
@@ -673,14 +582,6 @@ export class McpSource {
 		return Buffer.concat(chunks).toString("utf8");
 	}
 
-	/**
-	 * Parse an SSE body; `idleTimeoutMs` bounds the wait for the next chunk.
-	 *
-	 * `isEventStream` marks the server→client GET stream, the only one whose `id:` fields belong to
-	 * the resume cursor. A POST response that happens to be an event stream has its own id space,
-	 * and recording those would make a reconnect ask the GET stream to resume from an id it never
-	 * issued (replaying or skipping notifications).
-	 */
 	private async readSse(res: Response, idleTimeoutMs: number | undefined, onData: (data: string) => void, isEventStream = false): Promise<void> {
 		if (!res.body) return;
 		const reader = res.body.getReader();
@@ -735,11 +636,6 @@ export class McpSource {
 		await this.hooks.onConnected?.(this);
 	}
 
-	/**
-	 * A handshake is not yet a working server: one that answers `initialize` and then exits (a
-	 * missing key, a bad argument) would reset the counter every time and be respawned forever.
-	 * The attempt counter is only cleared once the connection has lasted `STABLE_MS`.
-	 */
 	private markConnected(): void {
 		this.setState("connected");
 		this.cancelStableTimer();
@@ -750,7 +646,6 @@ export class McpSource {
 		this.stableTimer.unref?.();
 	}
 
-	/** The refund is owed to a connection that lasted; a dropped one takes it back with it. */
 	private cancelStableTimer(): void {
 		if (this.stableTimer) clearTimeout(this.stableTimer);
 		this.stableTimer = undefined;
@@ -768,7 +663,6 @@ export class McpSource {
 				fn();
 			};
 			const onAbort = () => {
-				// Cancelling: drop the in-flight entry, tell the server best-effort, return Cancelled.
 				settle(() => reject(new Error("cancelled")));
 				try {
 					send({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: id, reason: "client cancelled" } });
@@ -787,7 +681,6 @@ export class McpSource {
 		});
 	}
 
-	/** One JSON-RPC frame from the server. Responses settle requests; notifications flow out; requests get a polite error. */
 	handleFrame(line: string, send: (frame: unknown) => void): void {
 		const text = line.trim();
 		if (!text) return;
@@ -803,18 +696,16 @@ export class McpSource {
 			if (f.id !== undefined && f.method === undefined) {
 				const p = this.pending.get(f.id);
 				if (!p) continue;
-				// resolve/reject settle the entry themselves (delete + clear timer + detach abort listener).
 				if (f.error) p.reject(new Error(f.error.message ?? JSON.stringify(f.error)));
 				else p.resolve(f.result);
 			} else if (f.method !== undefined && f.id !== undefined) {
 				if (f.method === "ping") send({ jsonrpc: "2.0", id: f.id, result: {} });
 				else send({ jsonrpc: "2.0", id: f.id, error: { code: -32601, message: `pi-loops is a notification-only client; ${f.method} is not supported` } });
 			} else if (typeof f.method === "string") {
-				// A line read before the stop and parsed after it: whoever owned this source has let it go.
 				if (this.stopped) continue;
 				this.status.lastEventAt = stamp();
 				this.status.queuedCount++;
-				this.status.lastError = undefined; // A successful push clears the last error
+				this.status.lastError = undefined;
 				this.hooks.onNotification({ method: f.method, params: f.params ?? {} });
 			}
 		}
@@ -822,13 +713,11 @@ export class McpSource {
 }
 
 
-/** A project's own `mcp.toml`, if it has one. */
 function findProjectMcpConfig(cwd: string): string | undefined {
 	const file = path.join(cwd, ".pi", "mcp.toml");
 	return fs.existsSync(file) ? file : undefined;
 }
 
-/** Just `<cwd>`'s own file, for lending a project's servers to a run that happens in it. */
 export function loadProjectMcpConfig(cwd: string): { servers: McpServerConfig[]; diagnostics: string[] } {
 	const diagnostics: string[] = [];
 	const file = findProjectMcpConfig(cwd);
@@ -841,10 +730,6 @@ export function loadProjectMcpConfig(cwd: string): { servers: McpServerConfig[];
 	}
 }
 
-/**
- * The user file, then the project file when the project is trusted. Diagnostics are collected,
- * never thrown: one unreadable file must not cost the session every other server.
- */
 export function loadMcpConfigFiles(opts: { dir: string; cwd?: string; projectTrusted: boolean }): { servers: McpServerConfig[]; diagnostics: string[] } {
 	const diagnostics: string[] = [];
 	const read = (file: string, source: "user" | "project"): McpServerConfig[] => {
@@ -876,7 +761,6 @@ export function loadMcpConfigFiles(opts: { dir: string; cwd?: string; projectTru
 	return { servers: mergeMcpConfigs(user, project), diagnostics };
 }
 
-/** One server tool as a pi tool definition (schema passed through, content mapped, cancel forwarded). */
 export function mcpToolDefinition(source: McpSource, tool: McpToolDef, name: string): ToolDefinition<any, any> {
 	return {
 		name,
@@ -900,24 +784,12 @@ export function mcpToolDefinition(source: McpSource, tool: McpToolDef, name: str
 	};
 }
 
-/**
- * pi's built-in tool names. A custom tool registered under one of these replaces it in pi's
- * registry (custom tools are applied after built-ins), so every `taken` set must start from here —
- * including where the parent excluded a built-in with `-xt`, which keeps the name reserved.
- * Mirrors `allToolNames` in pi's `core/tools`, which the package does not re-export; the test
- * `mcp.test.ts` pins the list against the installed pi.
- */
 export const PI_BUILTIN_TOOL_NAMES: readonly string[] = ["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
 
-/** The names a new tool may not take: pi's built-ins first, then `names`. Every `taken` set starts here. */
 export function mcpTaken(names: Iterable<string>): Set<string> {
 	return new Set([...PI_BUILTIN_TOOL_NAMES, ...names]);
 }
 
-/**
- * Register a server's tools under collision-free names (prefixed with the server name on a
- * clash). `taken` holds every name already known; returns the new definitions and names.
- */
 export function mcpToolDefinitions(source: McpSource, tools: McpToolDef[], taken: Set<string>, already: string[]): Array<{ name: string; def: ToolDefinition<any, any> }> {
 	const out: Array<{ name: string; def: ToolDefinition<any, any> }> = [];
 	for (const tool of tools) {
@@ -931,13 +803,6 @@ export function mcpToolDefinitions(source: McpSource, tools: McpToolDef[], taken
 	return out;
 }
 
-/**
- * What a window does with an MCP push. A rule push is the background's, which evaluates rules on its
- * own connection; it connects a project's own server only once pi saved trust for exactly that
- * directory, so before that the push reaches no rule, and the window says so (`drop`). An injecting
- * push is taken by the window that holds its conversation: a viewer ignores it (the holder takes it),
- * and a window standing aside drops it, saying why.
- */
 export type PushAdmission = { readonly do: "take" } | { readonly do: "ignore" } | { readonly do: "drop"; readonly why: string };
 
 export function windowPushAdmission(f: { delivery: "sub_agent" | string; projectServer: boolean; projectTrusted: boolean; viewer: boolean; standingAside: boolean }): PushAdmission {
