@@ -396,13 +396,13 @@ weaker, and worth converting whenever one of them breaks.
       loop whose findings were all dismissed is offered Pause, and applying it turns the loop off*;
       `test/job-tune.test.ts`.
 - [x] A loop that is on has **Pause** in its open card; a loop a person turned off has **Resume** on
-      its row and **Run once** in its open card; a proposal has neither, nor **run**: it is answered
-      on its card (#443). Resume and Pause post `POST /loops/state`, which does
+      its row and **Run once** in its open card; a proposal has neither, nor **run**: its row has
+      **Answer**, which goes to its card (#443, #465). Resume and Pause post `POST /loops/state`, which does
       what `/cron disable` and `/cron enable` do and writes a `cron_control_plane` row.
       `test/web-page.test.ts`: *a loop card offers Pause or Resume except for a proposal; each posts
       its enabled state*; *[loop-verbs] a loop row's verb follows its state: run when it is on,
-      Resume first with Run once in its body when a person turned it off, and none for a proposal
-      nobody said yes to (#443)*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
+      Resume first with Run once in its body when a person turned it off, and Answer for a proposal
+      nobody said yes to (#443, #465)*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
       enabled} pauses and resumes a loop as /cron disable and /cron enable do, behind the token*;
       `test/job-tune.test.ts`.
 - [x] A rule that waits for a path says so on its row: *waits for ~/build.done · next look 09:22 · no
