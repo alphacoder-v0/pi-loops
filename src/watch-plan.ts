@@ -1,10 +1,3 @@
-/**
- * A watch from one sentence, as a question: the plan, the card it is shown as, the dialog's title and
- * options, and the one place an answer becomes the stores' fields (`watchChoice`). `cron_create` and
- * `new_trigger` in a person's own turn write a proposal (design 2.5); every surface draws this
- * question from the record (`planOf`), and `answerProposal` is the one way an answer lands: P2 sets
- * it up, P3 removes it, each only while it is still proposed.
- */
 import { DEFAULT_TRIGGER_POLL_INTERVAL_SECS } from "./config.ts";
 import { hashId } from "./id.ts";
 import { dangerousCommandReason } from "./danger.ts";
@@ -17,7 +10,6 @@ import type { CreateJobInput } from "./tools.ts";
 import { type DynamicTriggerRule, type TriggerStore, auditRule } from "./triggers.ts";
 
 export type WatchWhere = "chat" | "inbox";
-/** What the person cannot change on the card. `stateful` and `verify` follow the answer, so nothing holds the same choice twice; `verify` here is only what the model asked for, the first option's default. */
 export type JobDraft = Omit<CreateJobInput, "stateful" | "recipe" | "proposed">;
 export interface RuleDraft {
 	condition: string;
@@ -26,34 +18,23 @@ export interface RuleDraft {
 	sessionId?: string;
 	model?: string;
 	thinking?: string;
-	/** A command gate the model proposed (design 3.3): the card shows it, and the rule carries it after a yes. */
 	gate?: { kind: "command"; command: string };
 }
 export type WatchPlan =
 	| { kind: "schedule"; job: JobDraft; where: WatchWhere }
 	| { kind: "rule"; rule: RuleDraft; where: WatchWhere; once: boolean };
 
-/** What the card shows, computed once here: the page parses no schedule. */
 export interface WatchCard {
 	kind: WatchPlan["kind"];
-	/** "every day at 09:00" for a schedule; the condition for a rule. */
 	when: string;
-	/** A schedule's next run, in local time. */
 	next?: string;
-	/** A rule: how often the background looks (`[triggers] poll_interval_secs`). */
 	looksEverySecs?: number;
-	/** The action, whole, redacted: the card is the consent, so it shows all of what would run. */
 	does: string;
-	/** A loop that asks for a checker: each finding is reviewed before it enters the inbox. */
 	verify?: boolean;
-	/** Why the unattended policy would refuse the action's command, when it would. */
 	danger?: string;
-	/** The gate's command as `gateShown` shows it, which for a gate is the command whole: what runs before each wake (design 6.3's `Checks first` row). */
 	gate?: string;
-	/** The terminal line that would do the same, whole and redacted. */
 	command: string;
 }
-/** A schedule in words, for the card's first row; an expression with no short reading is shown as it is. */
 export function scheduleWords(schedule: LoopJob["schedule"]): string {
 	if (schedule.kind !== "cron") return formatSchedule(schedule);
 	const f = schedule.expr.trim().split(/\s+/);
@@ -75,7 +56,6 @@ export function scheduleWords(schedule: LoopJob["schedule"]): string {
 const BACKTICK = String.fromCharCode(96);
 const CODE_SPAN = new RegExp(`${BACKTICK}([^${BACKTICK}]+)${BACKTICK}`, "g");
 
-/** The unattended policy's reason over the action and each `code span` in it, when there is one. */
 export function actionDanger(action: string, home?: string): string | undefined {
 	const candidates = [action, ...[...action.matchAll(CODE_SPAN)].map((m) => m[1])];
 	for (const c of candidates) {
@@ -85,20 +65,10 @@ export function actionDanger(action: string, home?: string): string | undefined 
 	return undefined;
 }
 
-/** The terminal line that would do the same, whole and redacted: one line, since that is how it would be typed. */
 const oneLine = (text: string) => redact(plainLine(text)).replace(/\s+/g, " ").trim();
-/** An action as the card shows it: redacted, each of its lines through `plainLine`; `askTitle` indents the lines after the first. */
 const shownLines = (text: string) => redact(text.split("\n").map(plainLine).join("\n"));
-/** A value as `/cron add` reads one quoted token (src/args.ts `tokenize`). */
 const quoted = (value: string) => `'${value.replace(/[\\']/g, (c) => `\\${c}`)}'`;
 
-/**
- * Every row of the card goes through `plainLine` (the gate's own through `gateShown`): a terminal
- * escape, a bidi override or a zero-width character in a condition, an action or a name would
- * otherwise repaint or hide the rows around it, the gate's among them.
- *
- * What the card says, from the plan: the schedule in words and its next run, or the condition and how often the background looks.
- */
 export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; home?: string }): WatchCard {
 	if (plan.kind === "schedule") {
 		const next = computeNext({ schedule: plan.job.schedule, createdAt: ctx.now }, ctx.now);
@@ -125,21 +95,17 @@ export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; 
 	};
 }
 
-/** The dialog's first line: how the page tells a watch question from any other select. */
 export const WATCH_ASK_HEAD = "Set up this watch?";
 export const WATCH_CANCEL = "Cancel";
 
-/** "every 10 minutes": how often the background looks, as the card says it. */
 function looksWords(secs: number): string {
 	return secs >= 120 ? `every ${Math.round(secs / 60)} minutes` : secs === 60 ? "every minute" : `every ${secs} seconds`;
 }
 
-/** The gate's row (design 6.3, M5b.4): `Looks` is how often a rule looks, so the gate's row is `Checks first`. */
 function checksFirst(command: string): [string, string] {
 	return ["Checks first", `runs \`${command}\` first; no model call while it says the same`];
 }
 
-/** The card's rows, as label and value: what a terminal's question and the page's card both show. */
 function cardRows(card: WatchCard): [string, string][] {
 	const rows: [string, string][] = [];
 	if (card.kind === "rule") {
@@ -156,16 +122,10 @@ function cardRows(card: WatchCard): [string, string][] {
 	return rows;
 }
 
-/**
- * The dialog's title: the head line, then the card's rows as `Label: value`, the same text a
- * terminal shows. A value's further lines are indented two spaces, so a line inside an action never
- * reads as a row of its own.
- */
 export function askTitle(card: WatchCard): string {
 	return [WATCH_ASK_HEAD, ...cardRows(card).map(([label, value]) => `${label}: ${value.replace(/\r?\n/g, "\n  ")}`)].join("\n");
 }
 
-/** A yes, as the card's choices: where the result goes, whether a rule fires once, whether a loop's findings are checked. */
 export type WatchChoice = { verdict: "cancel" } | { verdict: "set"; where: WatchWhere; once: boolean; checks: boolean };
 export type SetChoice = Extract<WatchChoice, { verdict: "set" }>;
 
@@ -185,35 +145,24 @@ function optionText(kind: WatchPlan["kind"], c: SetChoice): string {
 	const extra = kind === "rule" ? (c.once ? " · once" : " · every time") : c.checks ? " · with checks" : "";
 	return `Set it up · ${WHERE_WORDS[c.where]}${extra}`;
 }
-/** Every answer that sets a watch up, and what it means: the whole vocabulary, so nothing else parses. */
 const VOCABULARY = new Map<string, SetChoice>([...SCHEDULE_CHOICES.map((c) => [optionText("schedule", c), c] as const), ...RULE_CHOICES.map((c) => [optionText("rule", c), c] as const)]);
 
-/**
- * The dialog's options: one per combination of the card's choices, so the page's chips are the axes
- * of this set and Set it up sends the one option they name. The same strings every time; the plan's
- * own defaults come first, which is what a terminal's selector highlights and the page's chips start on.
- */
 export function watchOptions(plan: WatchPlan): string[] {
-	// A gate is a loop's (design 3.3): a gated schedule is not offered as a plain job of this conversation.
 	const all = plan.kind === "rule" ? RULE_CHOICES : plan.job.gate ? SCHEDULE_CHOICES.filter((c) => c.where === "inbox") : SCHEDULE_CHOICES;
 	const first = plan.kind === "rule" ? all.find((c) => c.where === plan.where && c.once === plan.once)! : all.find((c) => c.where === plan.where && c.checks === (plan.where === "inbox" && plan.job.verify === true))!;
 	return [first, ...all.filter((c) => c !== first)].map((c) => optionText(plan.kind, c)).concat(WATCH_CANCEL);
 }
 
-/** The answer pi's select gave (`undefined` for Esc, an abort or the timeout), as the card's choices. Anything outside the vocabulary is a cancel. */
 export function watchChoice(answer: string | undefined): WatchChoice {
 	return (answer !== undefined && VOCABULARY.get(answer)) || { verdict: "cancel" };
 }
 
-/** A proposed job or rule: the record its question is drawn from. */
 export type Proposal = { kind: "schedule"; job: LoopJob } | { kind: "rule"; rule: DynamicTriggerRule };
 
-/** What the question names a proposal by: a job's name, else its id; a rule's id. */
 export function proposalLabel(p: Proposal): string {
 	return p.kind === "schedule" ? (p.job.name ?? p.job.id) : p.rule.id;
 }
 
-/** The question a proposal asks, from its record alone, so it is the same on every surface, after a reload and after a restart. */
 export function planOf(p: Proposal): WatchPlan {
 	if (p.kind === "rule") {
 		const r = p.rule;
@@ -224,11 +173,9 @@ export function planOf(p: Proposal): WatchPlan {
 	return { kind: "schedule", job: { schedule: j.schedule, prompt: j.prompt, name: j.name, cwd: j.cwd, verify: j.verify, catchUp: j.catchUp, model: j.model, thinking: j.thinking, tools: j.tools, timeoutMs: j.timeoutMs, checkerModel: j.checkerModel, ...(j.gate ? { gate: j.gate } : {}) }, where: j.stateful ? "inbox" : "chat" };
 }
 
-/** A proposal as the page draws it (`GET /watch`): the terminal's rows without its Command line, and the options in the order the terminal offers them. */
 export interface ProposalCard {
 	kind: Proposal["kind"];
 	id: string;
-	/** The conversation it was proposed in, where its card is drawn and its receipt lands. */
 	session: string;
 	at: string;
 	label: string;
@@ -236,7 +183,6 @@ export interface ProposalCard {
 	options: string[];
 }
 
-/** The card of a record that is still proposed; undefined for one that is not. Every text is redacted as `askTitle`'s. */
 export function proposalCard(p: Proposal, ctx: { now: number; pollSecs: number; home?: string }): ProposalCard | undefined {
 	const record = p.kind === "schedule" ? p.job : p.rule;
 	if (!record.proposed) return undefined;
@@ -245,13 +191,6 @@ export function proposalCard(p: Proposal, ctx: { now: number; pollSecs: number; 
 	return { kind: p.kind, id: record.id, session: record.proposed.session, at: record.proposed.at, label: gateShown(proposalLabel(p)), rows, options: watchOptions(plan) };
 }
 
-/**
- * P2's one patch, applied to the record under its store's lock while `proposed` is set: the fields
- * the choice names, `enabled`, and no `proposed`. A job that becomes a loop belongs to no
- * conversation and keeps the model captured when it was proposed; one that becomes a plain job
- * belongs to the conversation it was proposed in and runs on that conversation's model. A job's
- * schedule counts from the answer, so a slot that passed while it waited is not owed.
- */
 export function proposalPatch(p: Proposal, choice: SetChoice, now: number): void {
 	if (p.kind === "rule") {
 		p.rule.fireOnce = choice.once;
@@ -269,7 +208,6 @@ export function proposalPatch(p: Proposal, choice: SetChoice, now: number): void
 		job.sessionId = job.proposed?.session;
 		delete job.model;
 		delete job.thinking;
-		// A plain job has no gate; the card of a gated watch does not offer one, so only a hand-made answer gets here.
 		delete job.gate;
 	}
 	if (stateful && choice.checks) job.verify = true;
@@ -283,12 +221,10 @@ export function proposalPatch(p: Proposal, choice: SetChoice, now: number): void
 	delete job.proposed;
 }
 
-/** The receipt's id: one per proposal, so a second writer finds it there (`appendIfAbsent`). */
 export function receiptRowId(id: string): `rcp-${string}` {
 	return hashId("rcp", `proposal | ${id}`);
 }
 
-/** What the model reads at its next turn in the conversation the watch was proposed in. */
 function receiptText(id: string, p: Proposal, choice: WatchChoice, now: number): string {
 	const head = `[Trigger ${id}] The person answered "${WATCH_ASK_HEAD}": `;
 	if (choice.verdict === "cancel") return `${head}${WATCH_CANCEL}.\nThe watch was removed and nothing runs. Do not do the action now.`;
@@ -303,7 +239,6 @@ function receiptText(id: string, p: Proposal, choice: WatchChoice, now: number):
 	return `${answered}\ncron job ${j.id}${j.name ? ` "${j.name}"` : ""} is set up: ${scheduleWords(j.schedule)}, next run ${next === undefined ? "—" : formatLocal(next)}. ${outlet}`;
 }
 
-/** The receipt row (design 2.5): an append to the proposal's conversation, with no finding and no turn. */
 export function receiptRow(p: Proposal, session: string, choice: WatchChoice, now: number, by: Row["created_by"]): UnclaimedRow {
 	const record = p.kind === "schedule" ? p.job : p.rule;
 	const id = receiptRowId(record.id);
@@ -324,20 +259,12 @@ export interface ProposalStores {
 export interface AnswerContext {
 	now(): number;
 	by: Row["created_by"];
-	/** Who answered, for the audit: `slash` in a terminal, `page` on the page. */
 	actor: "slash" | "page";
-	/** A job's audit line where this process writes it (a window's session entry, the background's audit). */
 	auditJob(op: "enable" | "remove", before: LoopJob, after: LoopJob | undefined): void;
 }
 
 const ALREADY = (was: "set up" | "cancelled"): WatchAnswered => ({ outcome: "already", was, line: `already answered: ${was}` });
 
-/**
- * P2 (a yes) or P3 (Cancel), in design 2.5's order: (a) the one write under the store's lock, which
- * applies only while `proposed` is set, then the audit line; (b) the receipt, by this process only
- * when its write applied. A second answer finds `proposed` gone (set up) or the record gone
- * (cancelled), changes nothing and writes no receipt.
- */
 export async function answerProposal(stores: ProposalStores, ref: { kind: Proposal["kind"]; id: string }, choice: WatchChoice, ctx: AnswerContext): Promise<WatchAnswered> {
 	const now = ctx.now();
 	type Applied = { before: Proposal; after?: Proposal } | "set up" | "cancelled";
@@ -377,10 +304,6 @@ export async function answerProposal(stores: ProposalStores, ref: { kind: Propos
 	return { outcome: "set", proposal: after, line: `set up: ${label} · ${when} · ${optionText(after.kind, choice).slice("Set it up · ".length)}` };
 }
 
-/**
- * `/cron enable` and `/triggers enable` on a proposal: the same question, through pi's selector, and
- * its answer. Esc, or an answer the question did not offer, leaves it proposed.
- */
 export async function askProposal(p: Proposal, select: (title: string, options: string[]) => Promise<string | undefined>, stores: ProposalStores, ctx: AnswerContext & { pollSecs: number; home?: string }): Promise<WatchAnswered | { outcome: "still"; line: string }> {
 	const plan = planOf(p);
 	const options = watchOptions(plan);

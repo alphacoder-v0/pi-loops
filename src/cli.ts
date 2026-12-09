@@ -1,13 +1,3 @@
-/**
- * `pi-loops export|import` — session archives from a command line.
- *
- * An archive is a backup and migration format, and a backup you can only drive by hand from inside
- * a running TUI cannot be put in a cron entry, a CI step, or run on a fresh machine before opening
- * anything. This dispatches before any pi session exists.
- *
- *   pi-loops export [--session <id>] [--cwd <dir>] [--output <file>] [--exclude-triggers]
- *   pi-loops import <file> [--cwd <dir>] [--activate-triggers=off|ask|on]
- */
 import { spawn, spawnSync } from "node:child_process";
 import { plural } from "./plural.ts";
 import { piPackage } from "./pi-resolver.mjs";
@@ -51,12 +41,6 @@ import { canonicalDir } from "./paths.ts";
 import { plainLine, screenText } from "./redact.ts";
 import { errorText } from "./error-text.ts";
 
-/**
- * Which front end `pi-loops` opens when you do not say. A browser is the better window when one is
- * reachable, and useless when it is not — so the rule is: a local terminal
- * gets the browser, an ssh session gets the terminal it is already looking at, and anything that is
- * not a terminal at all gets pi in whatever mode its own flags ask for.
- */
 export type UiMode = "web" | "terminal";
 
 export function resolveUiMode(input: { web: boolean; tui: boolean; interactiveTty: boolean; remoteTty: boolean }): UiMode {
@@ -66,29 +50,16 @@ export function resolveUiMode(input: { web: boolean; tui: boolean; interactiveTt
 	return input.remoteTty ? "terminal" : "web";
 }
 
-/** pi's flags that run it without drawing in a terminal: one answer, a protocol, or a listing. */
 const PI_NO_TERMINAL_FLAGS = new Set(["-p", "--print", "--mode", "--help", "-h", "--version", "-v", "--list-models", "--export"]);
 
-/**
- * The line `pi-loops` says, and exits 1 on, when it would start pi in a terminal that is not there:
- * no `--web` or `--tui`, stdin or stdout not a terminal, and nothing in pi's arguments that runs
- * without one. Started anyway, pi had nowhere to draw and exited with nothing said.
- */
 export function noTerminalRefusal(input: { web: boolean; tui: boolean; interactiveTty: boolean; piArgs: readonly string[] }): string | undefined {
 	if (input.web || input.tui || input.interactiveTty) return undefined;
 	if (input.piArgs.some((a) => PI_NO_TERMINAL_FLAGS.has(a.split("=")[0]))) return undefined;
 	return `pi-loops: there is no terminal here to open pi in; run pi-loops --web to open the page, or pi-loops -- -p "<prompt>" for one answer`;
 }
 
-/** The ones that take the next argument as their value. */
 const LAUNCH_FLAGS_WITH_VALUE = new Set(["port", "host", "allow-host", "loops-dir"]);
 
-/**
- * Split `pi-loops <flags> <rest>` into ours and pi's. Unknown flags go to pi on purpose: the point
- * of this command is that you can type what you would have typed after `pi`. With `--`, everything
- * after it is pi's, and a flag before it that is not ours is `misplaced`: it used to be dropped
- * without a word, which lost a `--session` and opened a new conversation instead.
- */
 export function splitLaunchArgs(argv: string[]): { ours: string[]; pi: string[]; misplaced: string[] } {
 	const dashdash = argv.indexOf("--");
 	const before = dashdash === -1 ? argv : argv.slice(0, dashdash);
@@ -99,7 +70,6 @@ export function splitLaunchArgs(argv: string[]): { ours: string[]; pi: string[];
 		const name = arg.startsWith("--") ? arg.slice(2).split("=")[0] : undefined;
 		if (name && LAUNCH_FLAGS.has(name)) {
 			ours.push(arg);
-			// `--loops-dir <dir>` takes a value; `--web` does not.
 			if (!arg.includes("=") && LAUNCH_FLAGS_WITH_VALUE.has(name) && before[i + 1] && !before[i + 1].startsWith("-")) ours.push(before[++i]);
 			continue;
 		}
@@ -109,14 +79,8 @@ export function splitLaunchArgs(argv: string[]): { ours: string[]; pi: string[];
 	return { ours, pi: argv.slice(dashdash + 1), misplaced: rest };
 }
 
-/** A command typed wrong: the entry point prints the message and that command's usage, and exits 2. */
 export class UsageError extends Error {}
 
-/**
- * An error as the terminal is shown it: its message, which may hold what a person typed or pasted (an
- * id, a subcommand), with every control character a screen would act on taken out (C0, C1, a bidi
- * override; screenText). Its line breaks stay.
- */
 export function shownError(err: unknown): string {
 	return screenText(errorText(err));
 }
@@ -173,13 +137,10 @@ interface ListedSession {
 	file: string;
 	cwd: string;
 	mtimeMs: number;
-	/** The header's timestamp. */
 	startedAt?: string;
-	/** `/name`, or the first thing the person said — what tells two sessions apart. */
 	title?: string;
 }
 
-/** pi keeps `<agentDir>/sessions/<encoded cwd>/<timestamp>_<uuid>.jsonl`; the header names the cwd. */
 export function listSessions(sessionsRoot: string): ListedSession[] {
 	const out: ListedSession[] = [];
 	let projects: string[];
@@ -211,7 +172,6 @@ export function listSessions(sessionsRoot: string): ListedSession[] {
 	return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 
-/** A full id or a unique prefix; with neither, the newest session of `cwd`. */
 export function pickSession(sessions: ListedSession[], opts: { id?: string; cwd: string }): ListedSession {
 	if (opts.id) {
 		const exact = sessions.find((s) => s.id === opts.id);
@@ -221,9 +181,6 @@ export function pickSession(sessions: ListedSession[], opts: { id?: string; cwd:
 		if (byPrefix.length > 1) throw new Error(`session id ${opts.id} is ambiguous (${byPrefix.length} matches)`);
 		throw new Error(`no session with id ${opts.id}`);
 	}
-	// The nearest directory's newest session: this directory's own, else the closest one above or below
-	// it, which finds the project's session from a subdirectory without reaching past it to an
-	// unrelated parent (a `/tmp` session, say) that happens to be newer.
 	const cwd = canonicalDir(opts.cwd);
 	const distance = (dir: string): number => {
 		const d = canonicalDir(dir);
@@ -232,7 +189,6 @@ export function pickSession(sessions: ListedSession[], opts: { id?: string; cwd:
 	};
 	const here = sessions.filter((s) => sameProject(s.cwd, opts.cwd));
 	if (!here.length) throw new Error(`no sessions recorded for ${opts.cwd}; pass --session <id>`);
-	// Sorting is stable, so within one distance the newest (the order `sessions` came in) stays first.
 	return [...here].sort((a, b) => distance(a.cwd) - distance(b.cwd))[0];
 }
 
@@ -242,10 +198,6 @@ interface Parsed {
 	flags: Map<string, string | true>;
 }
 
-/**
- * Flags that never take a value, so the word after them is a positional: `inbox claim --json <id>`
- * must not read the id as the value of `--json`.
- */
 const BOOLEAN_FLAGS = new Set(["all", "json", "check", "overwrite", "exclude-triggers", "help"]);
 
 export function parseCliArgs(argv: string[]): Parsed {
@@ -277,7 +229,6 @@ async function askYesNo(question: string): Promise<boolean> {
 	}
 }
 
-/** Run a child to completion, sharing this terminal, and answer with its exit code. */
 function runChild(command: string, args: string[], env?: NodeJS.ProcessEnv): Promise<number> {
 	return new Promise((resolve) => {
 		const child = spawn(command, args, { stdio: "inherit", env: env ?? process.env });
@@ -285,21 +236,16 @@ function runChild(command: string, args: string[], env?: NodeJS.ProcessEnv): Pro
 			process.stderr.write(`pi-loops: could not start ${command}: ${errorText(err)}\n`);
 			resolve(1);
 		});
-		// A signal that reaches us reaches this child too: pi in a terminal shares the terminal's
-		// process group, so Ctrl-C arrives at both. Wait for it to finish rather than exiting first and
-		// leaving a session with no terminal attached to it. The browser page's pis are not started
-		// here: they are children of pi-loops in the background.
 		child.on("exit", (code, signal) => resolve(signal ? 1 : (code ?? 0)));
 	});
 }
 
-/** pi's version, from its package.json: the archive names it as `/session-export` does, without loading pi's SDK for it. */
 function piVersionOnDisk(): string {
 	try {
 		const version: unknown = JSON.parse(fs.readFileSync(path.join(piPackage(), "package.json"), "utf8")).version;
 		return typeof version === "string" ? version : "unknown";
 	} catch {
-		return "unknown"; // no pi found where pi-loops looks: the archive says so
+		return "unknown";
 	}
 }
 
@@ -315,7 +261,6 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		return 0;
 	}
 	const { command, positional, flags } = parseCliArgs(argv);
-	// `host` is the 0.22.8 spelling of the service verbs; `stop help` asks how stop works.
 	const [verb, words] = command === "host" ? [positional[0] ?? "status", positional.slice(1)] : [command, positional];
 	if (!(SERVICE_VERBS.has(verb) && words.includes("help"))) refuseUnread(verb, words, flags);
 	const str = (name: string): string | undefined => {
@@ -327,9 +272,6 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	const cwd = path.resolve(str("cwd") ?? process.cwd());
 
 	if (command === "web" || command === "tui") return launch(argv, out);
-	// What the door tells a browser with no way in to run: the project's newest conversation, so
-	// signing in adds none, or a new one where there is none yet. The keyed link is printed with no
-	// terminal too: printing it is what this command is for.
 	if (command === "open") {
 		const named = str("loops-dir");
 		const args = [...(named ? [`--loops-dir=${named}`] : []), ...(listSessions(path.join(agentDir, "sessions")).some((s) => sameProject(s.cwd, cwd)) ? ["--continue"] : [])];
@@ -343,29 +285,21 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	if (command === "events") return eventsCommand(positional, { limit: flags.get("limit") }, loopsDir, out);
 
 	if (command === "sessions") {
-		// A count, so anything that is not a whole number ≥ 1 would reach `slice` as NaN, a
-		// negative offset or a fraction, and change what is listed without ever saying so.
 		const limitFlag = flags.get("limit");
 		if (limitFlag !== undefined && (typeof limitFlag !== "string" || !/^\d+$/.test(limitFlag) || Number(limitFlag) < 1))
 			throw new UsageError(`--limit takes a whole number of sessions ≥ 1; got ${limitFlag === true ? "nothing" : JSON.stringify(limitFlag)}`);
 		const limit = limitFlag === undefined ? 20 : Number(limitFlag);
-		// `pickSession` refuses an unknown id, and there was no way to discover one.
 		const sessions = listSessions(path.join(agentDir, "sessions"));
 		const here = flags.has("all") ? sessions : sessions.filter((s) => sameProject(s.cwd, cwd));
 		if (!here.length) {
 			out(flags.has("all") ? "no sessions recorded" : `no sessions recorded for ${cwd} (use --all)`);
 			return 1;
 		}
-		// One line a person can tell sessions apart by: short id, when it started, the automation the
-		// session has, what was first said in it. With --all the cwd sits after the id.
 		const jobs = new JobStore(loopsDir).load();
 		const rules = new TriggerStore(loopsDir).load();
 		for (const s of here.slice(0, limit)) {
 			const badge = automationBadge(s.id, jobs, rules);
 			const goal = await readWaitingGoal(s.file) ? "  [goal: waiting on you]" : "";
-			// The header is pi's raw UTC; the file mtime and the header say the same instant, so both
-			// read through the machine's clock: a UTC machine is the only one that saw the same
-			// number either way, and the page and the status line beside this one are local.
 			const started = s.startedAt !== undefined ? Date.parse(s.startedAt) : NaN;
 			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}${goal}  ${s.title ? previewText(s.title) : ""}`.trimEnd());
 		}
@@ -373,12 +307,10 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	}
 
 	if (command === "inspect") {
-		// What is in this archive, without writing anything.
 		const file = positional[0];
 		if (!file) throw new UsageError("inspect needs an archive path");
 		const info = inspectArchive(path.resolve(file));
 		out(`${plainLine(info.schema)}  exported ${plainLine(info.createdAt)}  from ${plainLine(info.sourceCwd)}`);
-		// The counts come out of the same manifest and are only numbers if it says so.
 		out(`entries=${plainLine(String(info.entryCount))} cron=${info.jobs.length} triggers=${info.rules.length} loop-state=${plainLine(String(info.loopStateCount))}`);
 		for (const j of info.jobs) out(`  cron  ${j.enabled ? "enabled " : "disabled"} ${plainLine(j.schedule)}  ${plainLine(j.prompt)}${j.gate === undefined ? "" : `  gate: ${j.gate}`}`);
 		for (const r of info.rules) out(`  rule  ${r.enabled ? "enabled " : "disabled"} when ${plainLine(r.condition)} -> ${plainLine(r.action)}${r.gate === undefined ? "" : `  gate: ${r.gate}`}`);
@@ -388,11 +320,8 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	if (command === "export") {
 		const sessions = listSessions(path.join(agentDir, "sessions"));
 		const picked = pickSession(sessions, { id: str("session"), cwd });
-		// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
 		const stores = openStores(loopsDir);
 		const jobStore = stores.jobs;
-		// The archive carries what the picked session created in its project — the one rule
-		// `/session-export` follows too, in `automationOf`.
 		const { jobs, rules } = automationOf(jobStore.load(), stores.rules.load(), picked.cwd, picked.id);
 		const states: Record<string, string> = {};
 		for (const job of jobs) {
@@ -403,7 +332,6 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		const summary = exportSession({ sessionFile: picked.file, cwd: picked.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers: flags.has("exclude-triggers"), outputPath, piVersion: piVersionOnDisk(), piLoopsVersion: PI_LOOPS_VERSION });
 		out(`exported ${picked.id} → ${outputPath}`);
 		out(`entries=${summary.entryCount} cron=${summary.hasCron ? jobs.length : 0} triggers=${summary.hasTriggers ? rules.length : 0} loop-state=${summary.loopStateCount}`);
-		// The conversion above may have paused pi-loops: this can be the first command after an upgrade.
 		sayHold(loopsDir, out);
 		return 0;
 	}
@@ -412,33 +340,24 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		const file = positional[0];
 		if (!file) throw new UsageError("import needs an archive path");
 		const mode = parseActivateMode(str("activate-triggers"));
-		// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
 		const stores = openStores(loopsDir);
 		const jobStore = stores.jobs;
 		const triggerStore = stores.rules;
-		// pi encodes a project as `--home-u-proj--` and `SessionManager.list()` reads only that one
-		// directory, with no fallback — a hand-rolled name here would restore a session pi never sees.
-		// Loaded here, not at the top: pi's SDK takes about a second, and only this verb needs it.
 		const { SessionManager } = await import("@earendil-works/pi-coding-agent");
 		const sessionDir = SessionManager.create(cwd).getSessionDir();
 		const existingJobs = jobStore.load();
 		const existingRules = triggerStore.load();
 		const summary = importSession({ archivePath: path.resolve(file), sessionDir, targetCwd: cwd, activate: mode === "on", existingJobs, existingRules, existingJobIds: new Set(existingJobs.map((j) => j.id)), existingRuleIds: new Set(existingRules.map((r) => r.id)) });
-		// With `on` the write below enables them: each gate is said before it, as the question says it on `ask`.
 		const gates = importedGateLines(summary, { jobs: summary.jobs.filter((j) => j.enabled).map((j) => j.id), rules: summary.rules.filter((r) => r.enabled).map((r) => r.id) });
 		if (gates.length) for (const line of [GATES_HEAD, ...gates]) out(line);
-		// The writes and the rollback the slash command does, in `applyImport`.
 		await applyImport(summary, jobStore, triggerStore, stores.clock);
 		const skipped = (summary.skippedJobs ?? 0) + (summary.skippedRules ?? 0);
-		// The id and the notes come out of the archive's own header, like everything `inspect` prints.
 		out(`imported ${plainLine(summary.originalSessionId)} → ${summary.sessionId}`);
 		out(`entries=${plainLine(String(summary.entryCount))} cron=${summary.jobs.length} triggers=${summary.rules.length} automation=${summary.automationEnabled ? "enabled" : "disabled"}${skipped ? ` skipped=${skipped} (already imported)` : ""}`);
 		for (const note of summary.notes ?? []) out(`note: ${plainLine(note)}`);
 		out(`session: ${summary.sessionPath}`);
-		// `ask` is the default: the same question the slash command asks, once, after the import.
-		// `askYesNo` already answers no with no terminal to ask at.
 		const enabled = await offerToEnable(summary, jobStore, triggerStore, mode === "ask" ? (question, detail) => {
-			if (process.stdin.isTTY) out(detail); // what the dialog shows above the question
+			if (process.stdin.isTTY) out(detail);
 			return askYesNo(question);
 		} : undefined);
 		if (enabled.jobs || enabled.rules) out(`enabled ${enabled.jobs} ${enabled.jobs === 1 ? "loop" : "loops"} and ${enabled.rules} ${enabled.rules === 1 ? "rule" : "rules"}`);
@@ -449,24 +368,15 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 
 	if (command === "resume") return resumeCommand(loopsDir, out);
 
-	// 0.22.8 shipped `pi-loops host status|abort|stop`: they stay spellings of the same commands.
 	if (SERVICE_VERBS.has(command) || command === "host") {
 		const code = await serviceCommand(verb, words, flags, loopsDir, out);
-		// In 0.22.8 this spelling stopped the running process and recorded nothing; a script written then
-		// should learn that it now pauses everything.
 		if (command === "host" && verb === "stop" && code === 0 && !flags.has("help") && !words.includes("help")) out("pi-loops host stop: stopped; nothing runs until `pi-loops start` (every loop, every rule, and the plain jobs of closed conversations)");
 		return code;
 	}
 
 	const asked = command && command !== "help" && command !== "--help";
 	if (asked) {
-		// Naming the command, and the version running, because the likeliest reason a subcommand is
-		// unknown is that it was added after the copy you have — which is exactly the case where
-		// printing a usage list and nothing else leaves you staring at it. An upgrade command can
-		// never be in the version that predates it.
 		out(`unknown command ${JSON.stringify(command)} (this is pi-loops v${PI_LOOPS_VERSION})`);
-		// The route has to match how this copy was installed, for the same reason `upgrade` does: a
-		// spec from the other one installs a second copy rather than replacing this one.
 		const spec = upgradeSpec(packageRoot(), manifest().name ?? "", agentDir, "<newer release>", configuredNpmSource(packageRoot(), manifest().name ?? ""));
 		out(`if you expected it, the copy you are running may be older than the command: ${spec ? `pi install ${spec}` : checkoutUpgradeHint()}`);
 		out("");
@@ -477,18 +387,8 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	return 0;
 }
 
-/** What runs loops while no pi is open, started, stopped and looked at by name. */
 const SERVICE_VERBS = new Set(["start", "stop", "restart", "status", "abort", "pair"]);
 
-/**
- * `pi-loops inbox`: `/inbox list|claim|dismiss` for a shell with no pi open, and — with `--json` —
- * for a program. The JSON is the contract in docs/downstream.md: the fields, their names and their
- * types are fixed there, and `test/downstream/inbox.sh` reads them back with jq. What is not fixed:
- * the plain text, which is for a person at a prompt. A claim here marks the finding and stops,
- * since there is no session to hand it to; the caller is the one who acts on it (YC: a claim from a
- * shell approves no command and runs nothing, and a question refuses it). A cancel takes back a yes given in pi or on the page
- * while it waits.
- */
 async function inboxCommand(positional: string[], opts: { all: boolean; json: boolean; reason?: string | true }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const fail = (why: string): number => {
 		out(opts.json ? JSON.stringify({ error: why }) : shownError(why));
@@ -497,10 +397,7 @@ async function inboxCommand(positional: string[], opts: { all: boolean; json: bo
 	try {
 		return await inboxCommandBody(positional, opts, cwd, loopsDir, out, fail);
 	} catch (err: any) {
-		// A command typed wrong is answered with its usage and exit 2, as every other command is.
 		if (err instanceof UsageError && !opts.json) throw err;
-		// A program reads one object either way: a usage mistake, an unreadable file or a lock that
-		// timed out is an `error` on stdout and exit 1 (docs/downstream.md), not a usage dump on stderr.
 		return fail(errorText(err));
 	}
 }
@@ -508,7 +405,6 @@ async function inboxCommand(positional: string[], opts: { all: boolean; json: bo
 async function inboxCommandBody(positional: string[], opts: { all: boolean; json: boolean; reason?: string | true }, cwd: string, loopsDir: string, out: (line: string) => void, fail: (why: string) => number): Promise<number> {
 	const sub = positional[0] ?? "list";
 	const inbox = new Inbox(loopsDir);
-	// A finding's line names its loop by its label, as every surface but `inbox --json` does.
 	const names = new Map(new JobStore(loopsDir).load().map((j) => [j.id, j.name]));
 	const ctx = { loopName: (id: string) => names.get(id) };
 	if (sub === "list") {
@@ -541,14 +437,8 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 		const ref = positional[1];
 		if (!ref) throw new UsageError(`inbox ${sub} needs a finding id`);
 		if (opts.reason === true) throw new UsageError("--reason needs a text (--reason=<text> when it starts with --)");
-		// An id or a prefix resolves machine-wide, as it does in /inbox, and only among what is new:
-		// a finding already claimed or dismissed is not decided twice. A number resolves to nothing
-		// here — `/inbox claim 3` is the number on a screen, and this command printed none — and the
-		// digits only pick the wording, since "no entry matching '1'" reads like a missing finding.
 		const entry = resolveInboxRef(inbox.listNew(), ref);
 		if (!entry) return fail(/^\d+$/.test(ref.trim()) ? `inbox ${sub} takes a finding id (inb-…) or a prefix of one, not a number` : `no new inbox entry matching ${JSON.stringify(ref)}`);
-		// Resolved outside the lock; the answer checks `new` again under it, so a claim racing this one
-		// (another shell, a terminal, the page) wins or loses as a whole.
 		const said = await shellAnswers(loopsDir).say(entry.id, sub === "claim" ? "yes" : "no", { by: "cli" }, sub === "dismiss" && opts.reason ? { reason: opts.reason } : {});
 		if (said.said === "nothing") {
 			const refusal = said.refusal;
@@ -561,9 +451,6 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 			out(JSON.stringify({ finding: findingJson(updated) }));
 			return 0;
 		}
-		// The caller acts on the finding, so the hand-over shows it: the finding's one line from
-		// `list`, prefixed with what was done. Once the entry is decided it leaves every CLI list,
-		// so this line is the only record the CLI gives of it.
 		const card = inboxCard(updated, ctx);
 		if (card) out(plainLine(cardLine(card, `${updated.status} ${updated.id}  `, `  (${path.basename(updated.cwd) || updated.cwd || "—"}, ${cardOrigin(card)}, ${formatLocal(Date.parse(updated.created_at))})`)));
 		else out(`${updated.status} ${updated.id}`);
@@ -572,7 +459,6 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 	throw new UsageError(`unknown inbox command ${JSON.stringify(sub)} (list | claim <id> | dismiss <id> [--reason <text>] | cancel <id>)`);
 }
 
-/** A person's word from a shell (src/answers.ts). Its `no-` row, and the removal a cancel makes, are signed by this process. */
 function shellAnswers(loopsDir: string): PersonAnswers {
 	const leases = new LeaseStore(loopsDir);
 	return personAnswers({
@@ -587,26 +473,13 @@ function shellAnswers(loopsDir: string): PersonAnswers {
 	});
 }
 
-/**
- * One finding as docs/downstream.md fixes it: the contract's fields of the entry and nothing else,
- * in their order. The inbox gives every finding with what a person may read screened and redacted
- * (`Inbox.list`). Fields are added at the end, never renamed.
- */
 function findingJson(e: InboxEntry): Record<string, unknown> {
 	const out: Record<string, unknown> = {};
 	for (const field of FINDING_FIELDS) out[field] = e[field];
-	// Added at the end, on a reply only (docs/downstream.md): the root of its thread.
 	if (e.re !== undefined) out.re = e.re;
 	return out;
 }
 
-/**
- * `pi-loops events list|replay`: list stored events, or make the rows of one event in
- * `events.jsonl` again, with ids of their own, so they run although the first ones ran. A push gets
- * a check row in each project it is checked in, a rule's gate reading a check of that rule, a loop's
- * gate reading a run of that loop (`cron-run:`, a run and not a slot). The id is looked up in the log,
- * never used as a path. Replay writes rows only: pi-loops in the background hears the lane file.
- */
 async function eventsCommand(positional: string[], opts: { limit: string | true | undefined }, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const [verb, ref] = positional;
 	if (verb !== "list" && verb !== "replay") throw new UsageError(verb === undefined ? "events needs a subcommand: list | replay <id>" : `events: unknown subcommand ${JSON.stringify(verb)}`);
@@ -646,7 +519,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	if (!event) return refuse(`no event ${plainLine(ref)} in events.jsonl`);
 	const id = event.id;
 	const shown = plainLine(id);
-	// Loaded here: the push and check modules take a third of a second, and only this verb needs them.
 	const [{ pushTrigger, replayPush }, { checkRow }] = await Promise.all([import("./push.ts"), import("./check-tick.ts")]);
 	const stores = openStores(loopsDir);
 	const by = { pid: process.pid, instance: "cli", procStart: procStart(process.pid), version: PI_LOOPS_VERSION };
@@ -661,7 +533,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	if (event.source.startsWith("mcp:")) {
 		const trigger = pushTrigger(event);
 		if (!trigger) return refuse(`event ${shown} is a push from ${source.slice("mcp:".length)} that maps to no trigger: nothing checks it`);
-		// A push that injects into a chat was never a check: a window stores only those, and mcp.toml says which servers inject.
 		const { deliveryOf } = await import("./push.ts");
 		const { loadMcpConfigFiles } = await import("./mcp.ts");
 		const server = event.source.slice("mcp:".length);
@@ -684,8 +555,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	if (!job) return refuse(`event ${shown}: ${owner.startsWith("cron-") ? "job" : "rule"} ${plainLine(owner)} is gone`);
 	const lane = job.stateful ? loopLane(job.id) : undefined;
 	if (!lane) return refuse(`event ${shown}: job ${plainLine(owner)} is not a loop`);
-	// A `cron-run:` row runs past the enabled check, the budget and the slots. A proposed loop is refused as
-	// `/cron run` refuses it; a disabled loop takes no gate reading, so its replay is refused too.
 	const name = plainLine(job.name ?? job.id);
 	if (job.proposed) return refuse(`event ${shown}: ${name} ${proposedWaits(name)}`);
 	if (!job.enabled) return refuse(`event ${shown}: ${name} is disabled — /cron enable ${name} first`);
@@ -695,12 +564,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	return said([lane]);
 }
 
-/**
- * `pi-loops recipe`: the deterministic part of `/recipe`, for a shell with no pi open. `add` copies
- * the playbooks, lists the directory in `.git/info/exclude` and writes the record — and stops there:
- * the setup script is shown to a person before it runs and the jobs are created after a
- * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
- */
 async function recipeCommand(positional: string[], opts: { level?: string; overwrite: boolean }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const sub = positional[0] ?? "list";
 	if (sub === "list") {
@@ -753,13 +616,11 @@ async function recipeCommand(positional: string[], opts: { level?: string; overw
 	throw new UsageError(`unknown recipe command ${JSON.stringify(sub)}: pi-loops recipe list | show <name|path> | add <name|path>`);
 }
 
-/** `v1.2.3` → comparable parts; anything else is not a release and is ignored. */
 function semver(tag: string): [number, number, number] | undefined {
 	const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(tag);
 	return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : undefined;
 }
 
-/** Is `candidate` a later release than `current`? Compared numerically, so v0.10.0 beats v0.9.0. */
 export function isNewerVersion(candidate: string, current: string): boolean {
 	const left = semver(candidate);
 	const right = semver(current);
@@ -770,10 +631,6 @@ export function isNewerVersion(candidate: string, current: string): boolean {
 	return false;
 }
 
-/**
- * The newest release tag in `git ls-remote --tags` output. Release tags only: a branch, an rc or a
- * `^{}` peeled entry is not something to upgrade someone to without being asked.
- */
 export function newestReleaseTag(lsRemote: string): string | undefined {
 	let best: string | undefined;
 	for (const line of lsRemote.split("\n")) {
@@ -786,16 +643,10 @@ export function newestReleaseTag(lsRemote: string): string | undefined {
 	return best;
 }
 
-/** The directory this copy of the package lives in — one above the sources. */
 function packageRoot(): string {
 	return path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 }
 
-/**
- * Where this copy came from and what it is called, so an upgrade goes back to the same place —
- * plus the `host/owner/repo` inside that URL, which is how pi spells the same repository in a
- * `git:` spec and on disk. The URL is read here and nowhere else, so the two cannot drift apart.
- */
 function manifest(): { name?: string; repositoryUrl?: string; repoPath?: string } {
 	try {
 		const pkg = JSON.parse(fs.readFileSync(path.join(packageRoot(), "package.json"), "utf8"));
@@ -807,64 +658,29 @@ function manifest(): { name?: string; repositoryUrl?: string; repoPath?: string 
 			repoPath: at ? `${at[1]}/${at[2]}/${at[3]}` : undefined,
 		};
 	} catch {
-		return {}; // installed without its package.json: nothing to ask
+		return {};
 	}
 }
 
-/**
- * Which `pi install` argument replaces *this* copy with `tag` — and `undefined` when none does.
- *
- * The one thing this must never do is offer a route the copy did not come down. `pi install` with a
- * different source does not replace anything: it adds a second package, both copies register
- * `cron_create` and the rest, and pi refuses to load the second one and exits with
- * `Tool "cron_create" conflicts with …`. Someone who installed from npm and then ran the upgrade
- * command this project ships would have done only what the README told them to.
- *
- * pi's layout answers the question, because it is where pi put the package:
- * an `npm:` package sits in a `node_modules` directory under its own name (the managed
- * `<agent dir>/npm/node_modules/<name>`, or the global one an older pi used), a `git:` package sits
- * at `<agent dir>/git/<host>/<owner>/<repo>` — which is the spec it was installed by, spelled as a
- * path — and a local checkout is in neither place. A checkout has no install to redo: it has a
- * remote, and `git pull` is its upgrade.
- */
 export function upgradeSpec(packageDir: string, packageName: string, agentDir: string, tag: string, configuredSource?: string): string | undefined {
 	if (npmInstallRoot(packageDir, packageName)) {
-		// pi skips an exact npm version when it updates packages and moves anything else, so the
-		// answer has to keep whichever of the two the install was. Pinning a bare install here would
-		// make this upgrade the last one `pi update` ever does. The moving answer is `@latest`, not the
-		// bare name: `npm install <name>` over an existing install keeps the range it saved and changes
-		// nothing, while `@latest` is what pi's own update asks npm for and is not a pin to pi. Not
-		// knowing how it was installed keeps the exact pin: it is the reading that cannot move a
-		// package somewhere it was not asked to go.
 		const configured = configuredSource === undefined ? undefined : npmSourceVersion(configuredSource, packageName);
 		if (configured !== undefined && !isExactNpmVersion(configured)) return `npm:${packageName}@latest`;
-		// Release tags are `v0.17.0`; the version npm knows the same release by is `0.17.0`.
 		return `npm:${packageName}@${tag.replace(/^v/, "")}`;
 	}
 	const rel = path.relative(path.join(agentDir, "git"), path.resolve(packageDir));
 	const parts = rel.split(path.sep);
-	// Exactly host/owner/repo under that root: deeper or shallower is not a package pi installed,
-	// and a checkout that merely happens to live under some other directory called `git` is not one
-	// either — being wrong here is what produces the second copy.
 	if (rel && !rel.startsWith("..") && parts.length === 3) return `git:${parts.join("/")}@${tag}`;
 	return undefined;
 }
 
-/** The directory `npm install` ran in (the one holding `node_modules`), if this copy is an npm install. */
 function npmInstallRoot(packageDir: string, packageName: string): string | undefined {
 	const segments = path.resolve(packageDir).split(path.sep).filter(Boolean);
-	// A scoped name is two segments on disk, so compare as many as the name has.
 	const name = packageName.split("/").filter(Boolean);
 	if (!name.length || segments.slice(-name.length).join("/") !== name.join("/") || segments[segments.length - name.length - 1] !== "node_modules") return undefined;
 	return path.join(path.parse(path.resolve(packageDir)).root, ...segments.slice(0, -name.length - 1));
 }
 
-/**
- * The version an `npm:` source gives `packageName` — `""` for none — or undefined if it names some
- * other package. The name is known, so this compares a prefix rather than parsing a spec: a project's
- * `.pi/settings.json` can come from a cloned repository, and a general spec regex backtracks
- * quadratically on an entry built for it.
- */
 function npmSourceVersion(source: string, packageName: string): string | undefined {
 	const spec = source.trim().replace(/^npm:/, "").trim();
 	if (!spec.startsWith(packageName)) return undefined;
@@ -873,16 +689,10 @@ function npmSourceVersion(source: string, packageName: string): string | undefin
 	return rest.startsWith("@") ? rest.slice(1) : undefined;
 }
 
-/** What pi counts as pinned: a valid semver, which it also accepts with a leading `v`. */
 function isExactNpmVersion(version: string): boolean {
 	return /^v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version);
 }
 
-/**
- * The `npm:` source this install is recorded under, as written. pi keeps a user install in
- * `<agent dir>/npm` and records it in `<agent dir>/settings.json`, and a project one in `.pi/npm`
- * recorded in `.pi/settings.json` — in both, the settings file sits beside the install root.
- */
 export function configuredNpmSource(packageDir: string, packageName: string): string | undefined {
 	const root = npmInstallRoot(packageDir, packageName);
 	if (!root) return undefined;
@@ -890,8 +700,6 @@ export function configuredNpmSource(packageDir: string, packageName: string): st
 	try {
 		packages = JSON.parse(fs.readFileSync(path.join(path.dirname(root), "settings.json"), "utf8"))?.packages;
 	} catch {
-		// Missing (an older pi's global install has no settings beside it) or unreadable: not knowing
-		// how this was installed is an answer `upgradeSpec` handles, not a reason to fail an upgrade.
 		return undefined;
 	}
 	if (!Array.isArray(packages)) return undefined;
@@ -902,38 +710,24 @@ export function configuredNpmSource(packageDir: string, packageName: string): st
 	return undefined;
 }
 
-/** How long `upgrade` waits for npm or git to say what the newest release is. */
 export const RELEASE_LOOKUP_TIMEOUT_MS = 20_000;
 
-/** Where to ask for the newest release, and how to read the answer as a `vN.N.N` tag. */
 export interface ReleaseLookup {
-	/** What a person reads the answer came from: `npm`, or the repository's URL. */
 	from: string;
 	command: string;
 	args: string[];
-	/** The directory to run in: an npm install's own, so npm reads the config `pi install` uses there. */
 	cwd?: string;
 	parse(stdout: string): string | undefined;
-	/** Asked instead when `command` is not on PATH: pi may run another package manager (`npmCommand`). */
 	fallback?: ReleaseLookup;
 }
 
-/**
- * The newest release is asked of the place this copy came from. An npm install asks npm, as
- * `pi update --extensions` does: such a copy never needed GitHub to install, and a machine that
- * reaches npm and not GitHub must still upgrade. A git install or a checkout asks its repository.
- */
 export function releaseLookup(packageDir: string, packageName: string, repositoryUrl: string | undefined, platform: NodeJS.Platform = process.platform): ReleaseLookup | undefined {
 	const git: ReleaseLookup | undefined = repositoryUrl ? { from: repositoryUrl, command: "git", args: ["ls-remote", "--tags", "--refs", repositoryUrl], parse: newestReleaseTag } : undefined;
-	// On Windows `npm` is `npm.cmd`, which Node runs only through a shell, and a shell that cannot find
-	// it exits 1 in the person's language rather than failing to start. Windows asks the repository,
-	// as every route did before.
 	const root = packageName && platform !== "win32" ? npmInstallRoot(packageDir, packageName) : undefined;
 	if (root) {
 		return {
 			from: "npm",
 			command: "npm",
-			// `--json`, as pi asks: the answer is a JSON string whether or not the person's npm config says `json`.
 			args: ["view", packageName, "version", "--json"],
 			cwd: root,
 			fallback: git,
@@ -942,7 +736,7 @@ export function releaseLookup(packageDir: string, packageName: string, repositor
 				try {
 					version = JSON.parse(stdout);
 				} catch {
-					return undefined; // not npm's answer
+					return undefined;
 				}
 				const tag = typeof version === "string" ? `v${version}` : "";
 				return semver(tag) ? tag : undefined;
@@ -954,10 +748,8 @@ export function releaseLookup(packageDir: string, packageName: string, repositor
 
 type LookupRun = (command: string, args: string[], opts: { encoding: "utf8"; timeout: number; cwd?: string }) => { status: number | null; stdout?: string | null; stderr?: string | null; error?: NodeJS.ErrnoException };
 
-/** Runs a lookup with a time limit: the newest release's tag, or what a person reads instead. */
 export function readLatest(lookup: ReleaseLookup, run: LookupRun = spawnSync as unknown as LookupRun): { tag: string } | { error: string } {
 	const r = run(lookup.command, lookup.args, { encoding: "utf8", timeout: RELEASE_LOOKUP_TIMEOUT_MS, cwd: lookup.cwd });
-	// `pi update --extensions` moves an npm install that is not pinned; it keeps a git install on its ref.
 	if (r.error?.code === "ETIMEDOUT") return { error: `could not reach ${lookup.from} within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again${lookup.from === "npm" ? ", or run pi update --extensions" : ""}` };
 	if (r.error?.code === "ENOENT") return lookup.fallback ? readLatest(lookup.fallback, run) : { error: `could not read the newest release from ${lookup.from}: ${lookup.command} is not on PATH` };
 	if (r.status !== 0) return { error: `could not read the newest release from ${lookup.from}: ${(r.stderr || "").trim() || r.error?.message || `${lookup.command} exited ${r.status}`}` };
@@ -965,16 +757,10 @@ export function readLatest(lookup: ReleaseLookup, run: LookupRun = spawnSync as 
 	return tag ? { tag } : { error: `no release at ${lookup.from}` };
 }
 
-/** What to tell someone whose copy is a checkout: there is nothing for `pi install` to do. */
 function checkoutUpgradeHint(): string {
 	return `git pull in ${packageRoot()}, then restart pi`;
 }
 
-/**
- * Find the newest release and install it. `pi update --extensions` deliberately does not do this —
- * it reconciles a git package to the ref you pinned — so taking a release otherwise means looking
- * up a tag by hand and retyping it, which is a thing a command should do for you.
- */
 async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const { name, repositoryUrl: repo } = manifest();
 	const lookup = releaseLookup(packageRoot(), name ?? "", repo);
@@ -991,17 +777,12 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 	out(`installed: v${PI_LOOPS_VERSION}    latest: ${latest}`);
 	if (!isNewerVersion(latest, `v${PI_LOOPS_VERSION}`)) {
 		out("already up to date");
-		// Nothing to install. pi-loops in the background can still run an older version than this copy:
-		// it started the copy and the copy did not take over, or `pi update --extensions` put the copy
-		// here and it has not looked yet. Asked now, it does not wait for its next try.
 		const background = checkOnly ? undefined : liveHostService(loopsDir)?.version;
 		if (background === undefined || !handoverOwed({ copy: copyVersion(packageRoot()), background })) return 0;
 		return restartAfterUpgrade(loopsDir, out, background);
 	}
 	const spec = upgradeSpec(packageRoot(), name ?? "", piAgentDir(), latest, configuredNpmSource(packageRoot(), name ?? ""));
 	if (!spec) {
-		// Nothing failed, so this is not an error: the newest release is out and the way to it is a
-		// pull, not an install that would leave a second copy beside the checkout.
 		out("this copy is a checkout, not something pi installed");
 		out(`upgrade it with: ${checkoutUpgradeHint()}`);
 		return 0;
@@ -1017,12 +798,6 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 	return restartAfterUpgrade(loopsDir, out);
 }
 
-/**
- * After the install: pi-loops in the background hands over to the copy on disk now
- * (src/handover.ts afterUpgrade), and this says the result. This process still runs the code from
- * before the install, so it uses only what it has already loaded. `behind`: nothing was installed,
- * and the background runs this lower version (`handoverOwed`).
- */
 async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void, behind?: string): Promise<number> {
 	const log = path.join(loopsDir, HOST_LOG);
 	const live = () => liveHostService(loopsDir);
@@ -1043,8 +818,6 @@ async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void
 				const h = res?.ok ? res.snapshot?.handover : undefined;
 				return h?.failed ? (h.why ?? `see ${HOST_LOG}`) : undefined;
 			},
-			// The way a newer window replaces an older background. It writes no stopped or started mark, and
-			// does not clear the crash budget, as a hand-over does not.
 			replaceOlder: async (version) => {
 				const res = await ensureHost({
 					dir: loopsDir,
@@ -1067,7 +840,6 @@ async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void
 			now: Date.now,
 			sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
 		},
-		// The new copy has a minute to get ready, and then the old process may let a turn in the page finish.
 		SUCCESSOR_START_MS + LEAVE_WAIT_MS + 10_000,
 	);
 	const report = upgradeReport(outcome, log, outcome.kind === "unchanged" ? 0 : openWindowPids(new LeaseStore(loopsDir)).size, behind === undefined);
@@ -1075,26 +847,19 @@ async function restartAfterUpgrade(loopsDir: string, out: (line: string) => void
 	return report.code;
 }
 
-/** The flags every subcommand reads. */
 const GLOBAL_FLAGS = new Set(["cwd", "help"]);
 
-/** The flags each subcommand reads beside the global ones; any other is refused, not ignored. */
 const VERB_FLAGS: Record<string, readonly string[]> = {
 	upgrade: ["check"], "install-launcher": ["dir"], "uninstall-launcher": ["dir"], import: ["activate-triggers"], export: ["session", "output", "exclude-triggers"],
 	sessions: ["limit", "all"], recipe: ["level", "overwrite"], inbox: ["all", "json", "reason"], start: ["foreground"], status: ["url"],
 	inspect: [], stop: [], restart: [], abort: [], pair: [], open: ["loops-dir"], events: ["limit"], resume: [],
 };
 
-/** How many words each subcommand reads after its name. */
 const VERB_POSITIONALS: Record<string, number> = {
 	upgrade: 0, "install-launcher": 0, "uninstall-launcher": 0, export: 0, sessions: 0, resume: 0, start: 0, stop: 0, restart: 0, status: 0, pair: 0, open: 0,
 	import: 1, inspect: 1, abort: 1, recipe: 2, inbox: 2, events: 2,
 };
 
-/**
- * Refuses what `verb` does not read. Ignoring it did what nobody asked: `export <path>` wrote into
- * the project, and `status --json` printed prose to a program.
- */
 function refuseUnread(verb: string, positional: readonly string[], flags: ReadonlyMap<string, unknown>): void {
 	const known = Object.hasOwn(VERB_FLAGS, verb) ? VERB_FLAGS[verb] : undefined;
 	if (!known) return;
@@ -1103,7 +868,6 @@ function refuseUnread(verb: string, positional: readonly string[], flags: Readon
 	if (extra !== undefined) throw new UsageError(`${verb}: unexpected argument ${JSON.stringify(extra)}`);
 }
 
-/** The usage for `command`: its own section of `CLI_USAGE`, or all of it. */
 export function usageFor(command: string | undefined): string {
 	const head = command !== undefined && Object.hasOwn(USAGE_SECTIONS, command) ? USAGE_SECTIONS[command] : undefined;
 	if (!head) return CLI_USAGE;
@@ -1113,18 +877,12 @@ export function usageFor(command: string | undefined): string {
 	return lines.slice(at, end === -1 ? undefined : end).join("\n");
 }
 
-/**
- * Where the launcher goes: `--dir` if given, otherwise the first of ~/.local/bin and /usr/local/bin
- * that is on PATH. One function, because the question asked before writing and the write itself
- * have to name the same directory.
- */
 export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): string | undefined {
 	if (dir) return path.resolve(dir);
 	return [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
-	// Windows names a directory without its letter case: a PATH entry and this list can differ in it.
 	return pathEnv.split(path.delimiter).filter(Boolean).some((p) => {
 		const a = path.resolve(p);
 		const b = path.resolve(dir);
@@ -1132,37 +890,20 @@ function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platfor
 	});
 }
 
-/**
- * `/pi-loops install-launcher [--dir <dir>]`: the command line's `install-launcher`, asked first,
- * because inside pi it is a click away from replacing a launcher you already have. The question
- * names the directory that will be written and nothing else. Resolves undefined when the answer
- * is no; with nowhere to write there is nothing to ask, and the refusal says why.
- */
 export async function installLauncherWithConfirm(args: string[], confirm: (title: string, body: string) => Promise<boolean>, out: (line: string) => void): Promise<number | undefined> {
 	const target = launcherTarget(slashDir(args));
 	if (!target) return installLauncher(undefined, out);
 	const reach = isOnPath(target) ? ["Afterwards `pi-loops` starts a session from any directory."] : [`${target} is not on your PATH, so \`pi-loops\` will not be found until it is.`];
 	const ok = await confirm("Put `pi-loops` on your PATH?", [`This writes a launcher into ${target}.`, "", "It is a small script that runs this package with this node.", ...reach].join("\n"));
 	if (!ok) return undefined;
-	// The absolute directory the question named, not the flag again: resolving a relative --dir a
-	// second time, after the dialog, would follow a working directory that may have moved meanwhile.
 	return installLauncher(target, out);
 }
 
-/**
- * The `--dir` of a `/pi-loops install-launcher` or `uninstall-launcher` line. No shell has expanded
- * `~` on the way here, so it is expanded now or becomes a directory named `~`.
- */
 export function slashDir(args: string[]): string | undefined {
 	const dir = launcherDirFlag(parseCliArgs(["install-launcher", ...args]).flags);
 	return dir === undefined ? undefined : expandHome(dir);
 }
 
-/**
- * The directory `--dir` names. A `--dir` with nothing after it, or with a flag after it, is an
- * error rather than no `--dir`: read as the default, `uninstall-launcher --dir` removed the
- * launcher on PATH that nobody had named.
- */
 function launcherDirFlag(flags: ReadonlyMap<string, string | true>): string | undefined {
 	const dir = flags.get("dir");
 	if (dir === undefined) return undefined;
@@ -1170,13 +911,6 @@ function launcherDirFlag(flags: ReadonlyMap<string, string | true>): string | un
 	return dir;
 }
 
-/**
- * `uninstall-launcher`: remove the launcher, and remember that it was removed so no session start
- * writes it again (`ui.json` `launcher: "declined"`, which `install-launcher` clears). Only a
- * launcher of ours that this copy keeps (`current` or `stale`) is removed. Somebody's own
- * `pi-loops`, or one of ours that runs another copy still on disk, is left as it is and the line
- * says whose it is. With nothing there, the state asked for is already the state on disk.
- */
 export function uninstallLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): number {
 	writeUiPref(defaultLoopsDir(piAgentDir()), "launcher", "declined");
 	const target = launcherTarget(dir);
@@ -1210,36 +944,17 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 	return 0;
 }
 
-/**
- * What a launcher says when no copy of this package is at any of the paths it knows. One line and
- * an exit code, because the alternative a person actually saw was Node's `Cannot find module` stack
- * trace, which names a file that is gone and nothing they can do about it. It is written into the
- * script inside single quotes, so it must contain none.
- */
 const LAUNCHER_LOST =
 	"pi-loops: the package this launcher was written for is not where it was — write the launcher again with `/pi-loops install-launcher` in pi, or `node <the directory pi installed it into>/src/cli-entry.mjs install-launcher`";
 
-/**
- * The other places this package can be, for a launcher whose recorded entry has gone: the two
- * directories `pi install` puts it in, under the agent directory the launcher is written with. They
- * are baked into the script as literal paths — the launcher looks, it does not work anything out.
- */
 function piInstallEntries(agentDir: string): string[] {
 	const { name, repoPath } = manifest();
 	const entries: string[] = [];
-	// `<agent dir>/npm/node_modules/<name>` and `<agent dir>/git/<host>/<owner>/<repo>`: the same two
-	// layouts `upgradeSpec` reads backwards to work out which route this copy came down.
 	if (name) entries.push(path.join(agentDir, "npm", "node_modules", ...name.split("/"), "src", "cli-entry.mjs"));
 	if (repoPath) entries.push(path.join(agentDir, "git", ...repoPath.split("/"), "src", "cli-entry.mjs"));
 	return entries;
 }
 
-/**
- * `pi install` puts this package under pi's managed directory rather than on your PATH, so the
- * command that is supposed to start your sessions is reachable only by absolute path. This writes
- * a small launcher into a directory that is already on your PATH, which is the smallest thing
- * that fixes it without asking you to publish or install anything else.
- */
 export async function installLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): Promise<number> {
 	const target = launcherTarget(dir);
 	if (!target) {
@@ -1262,8 +977,6 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 		out(`could not write ${file}: ${errorText(err)}`);
 		return 1;
 	}
-	// Whatever a session start was told once, this is the answer now: a launcher exists because
-	// someone asked for it, so the offer is live again if the file ever goes.
 	clearUiPref(defaultLoopsDir(piAgentDir()), "launcher");
 	clearUiPref(defaultLoopsDir(piAgentDir()), "launcherFailedIn");
 	out(`wrote ${file}`);
@@ -1272,39 +985,15 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 	return 0;
 }
 
-/**
- * The first lines of every launcher this project has written, and the only things that say a
- * `pi-loops` on someone's PATH is ours. In that position and nowhere else: a script that quotes
- * the marker further down is somebody's own, and uninstall-launcher deletes what this calls ours.
- */
 const LAUNCHER_HEADER = "#!/bin/sh\n# pi-loops launcher, written by `pi-loops install-launcher`.\n";
 
-/**
- * The Windows marker. cmd and PowerShell run no file without an extension they know (#418), so on
- * Windows the launcher is `pi-loops.cmd`, and its first lines mark it as ours the way these do.
- */
 const LAUNCHER_CMD_LINES = ["@echo off", "@rem pi-loops launcher, written by `pi-loops install-launcher`."];
 const LAUNCHER_HEADER_CMD = `${LAUNCHER_CMD_LINES.join("\r\n")}\r\n`;
 
-/** The launcher file name: a Windows shell runs `.cmd`, and runs no file without an extension. */
 export function launcherFileName(platform: NodeJS.Platform): string {
 	return platform === "win32" ? "pi-loops.cmd" : "pi-loops";
 }
 
-/**
- * The launcher, as text. The one place the script is spelled: `installLauncher` writes this, and a
- * session start compares what is on disk against it, so the two cannot drift into scripts that
- * differ by a tab and call each other stale for ever.
- *
- * A launcher rather than a symlink: it names the node that is running now, which is the one known
- * to be new enough for this code. What it survives is this package being installed again by the
- * other route — `pi install npm:` over a `git:` copy moves it, and a launcher that knew only where
- * it used to be died in Node's `Cannot find module`. So the entry it recorded is the first place it
- * looks and not the only one, and the recorded node is a path it checks rather than trusts. On a
- * copy pi installed, that recorded entry *is* one of the two it falls back to, so the duplicate is
- * dropped rather than printed twice in a file people read. On Windows the same job is a
- * `pi-loops.cmd` batch script (#418); `launcherScriptCmd` spells it.
- */
 export function launcherScript(entryDir: string, node: string, agentDir: string, platform: NodeJS.Platform = process.platform): string {
 	return platform === "win32" ? launcherScriptCmd(entryDir, node, agentDir) : launcherScriptSh(entryDir, node, agentDir);
 }
@@ -1325,19 +1014,10 @@ function launcherScriptSh(entryDir: string, node: string, agentDir: string): str
 	].join("\n");
 }
 
-/**
- * The Windows script, as CRLF batch. No delayed expansion: an argument carrying `!` would lose it.
- * Labels and `goto` carry the exit code without a parenthesised block, which would expand
- * `%errorlevel%` before the command it reads has run. A path with a `%` in it is written as `%%`:
- * cmd reads `%...%` as a variable even inside quotes, and Windows allows `%` in a user name and in
- * a directory name.
- */
 function launcherScriptCmd(entryDir: string, node: string, agentDir: string): string {
 	const entry = path.join(entryDir, "cli-entry.mjs");
 	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)];
 	const lines = [...LAUNCHER_CMD_LINES, `set "PL_NODE=${batchPath(node)}"`, `if not exist "%PL_NODE%" set "PL_NODE=node"`];
-	// Every check comes before every block: a label does not skip the line under it, so a check
-	// sitting right above its own block would run the candidate whether it is there or not.
 	candidates.forEach((candidate, at) => lines.push(`if exist "${batchPath(candidate)}" goto entry${at}`));
 	lines.push("goto lost");
 	candidates.forEach((candidate, at) => {
@@ -1347,29 +1027,18 @@ function launcherScriptCmd(entryDir: string, node: string, agentDir: string): st
 	return lines.join("\r\n");
 }
 
-/** A path in batch text: cmd reads `%...%` as a variable, so each `%` is written as `%%`. */
 function batchPath(p: string): string {
 	return p.replace(/%/g, "%%");
 }
 
-/** The reverse of `batchPath`, for reading a written launcher back. */
 function unbatchPath(p: string): string {
 	return p.replace(/%%/g, "%");
 }
 
-/** A batch `echo` reads `&`, `<`, `>`, `|` and `^` as syntax: each is written as `^` plus the character. */
 function batchText(text: string): string {
 	return text.replace(/([&<>|^])/g, "^$1");
 }
 
-/**
- * What a launcher for *this* copy is written from, so a caller needs to know none of the three. Its
- * node is the binary that runs this process, bun's too, which runs a script it is given. In a single
- * executable application that embeds node the binary runs only its own script, so the node is
- * `scriptNode`'s; when there is none that pi-loops trusts, there is no node, `why` says so, and no
- * launcher is written: one that looked node up on PATH as it runs could find the very file
- * `nodeOnPath` turned down.
- */
 export function launcherSource(runtime: Runtime = thisRuntime()): { entryDir: string; node?: string; why?: string; agentDir: string } {
 	const at = { entryDir: path.dirname(fileURLToPath(import.meta.url)), agentDir: piAgentDir() };
 	if (runtime.notNode !== "a single executable application") return { ...at, node: runtime.execPath };
@@ -1380,34 +1049,16 @@ export function launcherSource(runtime: Runtime = thisRuntime()): { entryDir: st
 	}
 }
 
-/**
- * Whether pi installed this copy, by either route. The same two locations `upgradeSpec` reads — it
- * is asked through it so the two can never disagree — and the tag is a placeholder, only the
- * yes-or-no is used. A checkout is not an install: nobody ran `pi install`, so nobody is waiting
- * for a command that was never put on their PATH.
- */
 export function installedByPi(): boolean {
 	return upgradeSpec(packageRoot(), manifest().name ?? "", piAgentDir(), "v0.0.0") !== undefined;
 }
 
 export type LauncherState = "absent" | "current" | "stale" | "other" | "foreign";
 
-/**
- * What is at `<target>/pi-loops`, as far as this copy is concerned: nothing at all (`absent`), a
- * launcher this project wrote that matches this node and this copy (`current`), one of ours that
- * this copy should rewrite (`stale`), one of ours that belongs to another copy still on disk
- * (`other`), or a file that does not open with our header — someone's own wrapper, which is not
- * ours to rewrite either (`foreign`).
- *
- * It takes the three things a launcher is written from rather than reading them, so the decision is
- * a function of its arguments and the session-start caller is a few lines.
- */
 export function launcherState(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { file: string; state: LauncherState } {
 	const file = path.join(target, launcherFileName(platform));
 	let found: string;
 	try {
-		// A link, dangling or not, a directory or a file nobody can read: this project writes none
-		// of these, so whatever is there is somebody's own, and absent means only that nothing is.
 		if (!fs.lstatSync(file).isFile()) return { file, state: "foreign" };
 		found = fs.readFileSync(file, "utf8");
 	} catch (err: any) {
@@ -1419,17 +1070,6 @@ export function launcherState(entryDir: string, node: string, agentDir: string, 
 	return { file, state: oursToRewrite(found, entryDir) ? "stale" : "other" };
 }
 
-/**
- * What a session start does about the launcher: write one with no question, rewrite one of ours,
- * or nothing. pi's own installer links `pi` into a directory on PATH and says so, and one extra
- * keystroke after `pi install` is a cost the owner counts (#180), so a write asks nothing.
- *
- * A write needs all of these: a directory on PATH (`target`), nothing named `pi-loops` there, a
- * UI to say it in, a copy that `pi install` put there (a checkout is missing nothing), no earlier
- * `uninstall-launcher` (`declined`), and no failed write into this same directory (`failedIn`).
- * The last one is so that a directory nobody can write to is not tried, and warned about, in
- * every window; a PATH that names another directory is a new attempt.
- */
 export function launcherAction(o: { target: string | undefined; state: LauncherState | undefined; hasUI: boolean; declined: boolean; failedIn: string | undefined; installedByPi: boolean }): "write" | "refresh" | "none" {
 	if (!o.target) return "none";
 	if (o.state === "stale") return "refresh";
@@ -1438,35 +1078,17 @@ export function launcherAction(o: { target: string | undefined; state: LauncherS
 	return "write";
 }
 
-/**
- * Whether a launcher of ours that no longer matches is this copy's to rewrite. Two cases, and only
- * these two: the entry it recorded is gone — the package moved, which is the reading that ends in
- * `Cannot find module` — or that entry is this copy's own, so the node or the shape of the script
- * changed under it. A launcher recording another copy that is still there belongs to that copy: an
- * install and a checkout both get opened, and two live copies each rewriting the file to point at
- * itself would trade it back and forth for ever, with a line about it every time.
- */
 function oursToRewrite(script: string, entryDir: string): boolean {
 	const recorded = launcherRecords(script).entries[0];
-	// One of ours recording nothing this can read is nobody else's either, so it is ours to fix.
 	if (recorded === undefined) return true;
 	return recorded === path.join(entryDir, "cli-entry.mjs") || !fs.existsSync(recorded);
 }
 
-/**
- * The write a session start makes: a new file in a directory that is already there, created
- * exclusively, so a path that is already there in any form, a dangling link included, fails the
- * create and is left as it is. It is quietly nothing, because the same file appearing between the
- * check and the write is somebody else's.
- */
 export function addLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { kind: "added"; file: string } | { kind: "none" } | { kind: "failed"; message: string } {
 	const file = path.join(target, launcherFileName(platform));
 	try {
-		// A directory already on your PATH, as the docs promise: PATH can name ~/.local/bin before
-		// anything has made it, and making it is for an install-launcher somebody asked for.
 		if (!fs.statSync(target).isDirectory()) return { kind: "none" };
 	} catch {
-		// Not there, or not reachable: either way there is no directory on PATH to write into.
 		return { kind: "none" };
 	}
 	let fd: number;
@@ -1481,8 +1103,6 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		if (platform !== "win32") fs.fchmodSync(fd, 0o755);
 	} catch (err: any) {
 		fs.closeSync(fd);
-		// The file is ours, made a moment ago: a half-written one would read as somebody else's
-		// from then on and never be written again, so it goes.
 		fs.rmSync(file, { force: true });
 		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
 	}
@@ -1490,24 +1110,14 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 	return { kind: "added", file };
 }
 
-/** The file, or undefined when there is nothing there to read — which is the same news. */
 function readLauncher(file: string): string | undefined {
 	try {
 		return fs.readFileSync(file, "utf8");
 	} catch {
-		// Missing, a directory, unreadable: in all three there is no launcher of ours here.
 		return undefined;
 	}
 }
 
-/**
- * Keep a launcher of ours current, and say what changed. Undefined when there is nothing to do —
- * no launcher, somebody else's, another copy's, or already this one — so this is safe to call on
- * every start.
- *
- * It writes exactly one file, and only one that is already a launcher of ours: nothing new appears
- * anywhere from a start nobody answered a question at.
- */
 export function refreshLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { message: string; ok: boolean } | undefined {
 	const { file, state } = launcherState(entryDir, node, agentDir, target, platform);
 	if (state !== "stale") return undefined;
@@ -1521,10 +1131,8 @@ export function refreshLauncher(entryDir: string, node: string, agentDir: string
 	return { ok: true, message: `refreshed the \`pi-loops\` launcher at ${file}: ${why}` };
 }
 
-/** The node and the entries a launcher records, from this script or from the one 0.22.0 wrote. */
 function launcherRecords(script: string): { node?: string; entries: string[] } {
 	const text = script.replace(/\r\n/g, "\n");
-	// A Windows script (#418): `set "PL_NODE=..."`, and one `if exist "..." goto entryN` line per entry.
 	if (text.startsWith("@echo off")) {
 		const node = /^set "PL_NODE=(.*)"$/m.exec(text)?.[1];
 		const entries = [...text.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => unbatchPath(m[1]));
@@ -1534,12 +1142,10 @@ function launcherRecords(script: string): { node?: string; entries: string[] } {
 	const node = /^node=("(?:[^"\\]|\\.)*")$/m.exec(text)?.[1];
 	const list = /^for entry in (.*); do$/m.exec(text)?.[1];
 	if (node !== undefined && list !== undefined) return { node: JSON.parse(node) as string, entries: quoted(list) };
-	// Older launchers are one `exec <node> <entry> "$@"` line and nothing else.
 	const exec = quoted(/^exec (.*)$/m.exec(text)?.[1] ?? "");
 	return { node: exec[0], entries: exec[1] ? [exec[1]] : [] };
 }
 
-/** Why a launcher of ours no longer matches — the half-sentence a person gets told. */
 function staleReason(old: string, entryDir: string, node: string): string {
 	const rec = launcherRecords(old);
 	if (rec.node === undefined && !rec.entries.length) return "this version of pi-loops writes it differently";
@@ -1548,11 +1154,6 @@ function staleReason(old: string, entryDir: string, node: string): string {
 	return "this version of pi-loops writes it differently";
 }
 
-/**
- * Start a session: the browser page, or pi itself. Both are complete pi sessions — the page's is a
- * `pi --mode rpc` that pi-loops runs in the background — so this is a choice of window, not of
- * product, and `--tui` is always there when the guess is wrong.
- */
 async function launch(argv: string[], out: (line: string) => void, cwd = process.cwd(), opts: { key?: boolean } = {}): Promise<number> {
 	const { ours, pi, misplaced } = splitLaunchArgs(argv[0] === "web" || argv[0] === "tui" ? argv.slice(1) : argv);
 	const has = (name: string) => ours.some((a) => a === `--${name}` || a.startsWith(`--${name}=`));
@@ -1573,7 +1174,6 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 	const mode = resolveUiMode({ ...asked, remoteTty: isRemoteTty() });
 	const dir = loopsDir(ours);
 	const withDefaults = applyRememberedModel(pi, readUiPrefs(dir));
-	// The extension in that terminal reads its directory from the environment, not from our flags.
 	if (mode === "terminal") {
 		const how = piInTerminal(process.env, piPackage);
 		return runChild(how.command, [...how.args, ...withDefaults], has("loops-dir") ? { ...process.env, PI_LOOPS_DIR: dir } : undefined);
@@ -1594,7 +1194,6 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 		return 1;
 	}
 
-	// Refused here, before anything starts: the page would refuse it after pi-loops was up.
 	if (target.piArgs.some((a) => a === "--api-key" || a.startsWith("--api-key="))) {
 		out(`pi-loops: ${API_KEY_REFUSAL}`);
 		return 1;
@@ -1608,15 +1207,8 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 	return opened.code;
 }
 
-/** Whether `openPage` tries a browser: `remote` is a terminal over ssh, where it never does. */
 export type PageBrowser = "yes" | "no" | "remote";
 
-/**
- * Open the page on a conversation and say so in `out`: start pi-loops in the background as `host`
- * says when it is not running, ask it for `page-open`, print the one-use link, then try the browser
- * and say what happened. `pi-loops`, `pi-loops open` and `/pi-loops web` all come here. `link` is
- * the printed address with its key, for a caller that also copies it.
- */
 export async function openPage(
 	dir: string,
 	req: { cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[] },
@@ -1625,9 +1217,6 @@ export async function openPage(
 	slowNote: () => void = () => {},
 	onLink: (link: string) => void | Promise<void> = () => {},
 ): Promise<{ code: number; link?: string }> {
-	// Asking for the page is asking for pi-loops: a stop by hand ends here, or the process it starts
-	// would find the mark and leave again. Every loop and rule resumes with it, which is said once
-	// pi-loops is up; if it does not come up, the stop stays as it was.
 	const liftedStop = readUiPrefs(dir).host === "stopped";
 	if (liftedStop) clearUiPref(dir, "host");
 	const ensured = await ensureHost({ ...how.host, onLeaveWait: () => process.stderr.write(`${RESTART_WAIT_LINE}\n`) });
@@ -1647,8 +1236,6 @@ export async function openPage(
 		out(held);
 		return { code: 1 };
 	}
-	// Asked while the page may still be binding: pi starts beside the bind, and the answer brings the
-	// address. Opening may also wait for an older pi in that conversation to stop, up to 15 s.
 	const wantOpen = how.browser === "yes";
 	const slow = setTimeout(slowNote, PAGE_OPEN_SLOW_MS);
 	const res = await askHost(dir, { op: "page-open", ...req, ...(wantOpen ? { openFile: true } : {}), ...(how.key ? { copyKey: true } : {}) }, PAGE_OPEN_WAIT_MS).finally(() => clearTimeout(slow));
@@ -1664,18 +1251,12 @@ export async function openPage(
 	if (ensured.up && ensured.pid === rec.pid) out("started pi-loops in the background");
 	out(`pi-loops: ${link}`);
 	if (how.key) await onLink(link);
-	// The browser opens on a file only this user can read, which holds the key: an argv is anyone's.
 	const openTarget = wantOpen && res.openFile ? openFileTarget(res.openFile, thisMachine()) : undefined;
 	const outcome: OpenOutcome = how.browser === "remote" ? "remote" : how.browser === "no" ? "not-asked" : openTarget ? await openOutcome(openTarget, res.openFile!) : "failed";
 	for (const line of pageOutcomeLines({ outcome, key: how.key, ignoredArgs: res.ignoredArgs })) out(line);
 	return { code: 0, ...(how.key ? { link } : {}) };
 }
 
-/**
- * What a page launch asks `ensureHost` for: a start with nothing to run, but not a start by name.
- * Under `[host] auto = false` the page and its conversations count as windows, and the process
- * leaves with the last of them.
- */
 export function pageLaunchHost(dir: string): EnsureHostOptions {
 	return {
 		dir,
@@ -1690,27 +1271,14 @@ export function pageLaunchHost(dir: string): EnsureHostOptions {
 	};
 }
 
-/** What `pi-loops` prints when opening the page ends a stop by hand. */
 export const STOP_LIFTED_LINE = "pi-loops was stopped by hand; it runs again now (loops and rules resume)";
-/** What starts pi-loops again after `pi-loops stop`. */
 const STARTS_AGAIN = "pi-loops start, /pi-loops start or pi-loops opening the page";
 
-/** How long `pi-loops` waits for pi-loops to take `page-open`. */
 export const PAGE_WAIT_MS = 10_000;
-/** `page-open` answers once a new conversation's pi has said its id: as long as the socket keeps it open, and a second for the answer. */
 const PAGE_OPEN_WAIT_MS = CONTROL_TIMEOUT_MS["page-open"] + 1_000;
-/** After this long, `pi-loops` says what it is waiting for. */
 const PAGE_OPEN_SLOW_MS = 3_000;
-/** How long `pi-loops start` waits for a start another window has under way. */
 const START_WAIT_MS = 10_000;
 
-/**
- * The record of a live pi-loops once its control socket takes connections, or undefined after `ms`
- * with no live record at all. The socket opens a moment after the record is written, before the
- * page binds; a record that already has the page's address, or why it has none, is past that. A
- * start another window has under way counts: it is waited for, not reported as a failure. A socket
- * still shut at the deadline is left for `page-open` to find not answering.
- */
 async function waitForSocket(dir: string, ms: number): Promise<HostServiceRecord | undefined> {
 	const deadline = Date.now() + ms;
 	let live: HostServiceRecord | undefined;
@@ -1725,7 +1293,6 @@ async function waitForSocket(dir: string, ms: number): Promise<HostServiceRecord
 	}
 }
 
-/** Whether something listens on the socket: connected, then closed again without a word. */
 function socketOpen(socketPath: string): Promise<boolean> {
 	return new Promise((resolve) => {
 		const socket = net.createConnection(socketPath);
@@ -1737,27 +1304,18 @@ function socketOpen(socketPath: string): Promise<boolean> {
 	});
 }
 
-/**
- * The address the page binds, as the port-held lines name it: the choice src/host.ts makes
- * (`pageBindPort`). A port chosen when it binds is not known here, and is not made up.
- */
 export function pageAddress(dir: string): string {
 	const config = loadConfig(dir);
 	const port = pagePortOf(config, dir, piAgentDir());
 	return port ? `${config.pageHost}:${port}` : `${config.pageHost} (on a free port; pi-loops status names it)`;
 }
 
-/** Why `pi-loops` opened nothing: the page's port is held. */
 export function pageWaitingLine(reason: "older-page" | "other-program", where: string): string {
 	return reason === "older-page"
 		? `pi-loops: an older pi-loops page is still open on ${where}; quit it (Ctrl-C in its terminal) and this page takes its place within 30 seconds`
 		: `pi-loops: ${where} is used by another program; set [page] port in config.toml, then pi-loops restart`;
 }
 
-/**
- * The flags 0.23 took for the page's address, refused with the config.toml lines that replace them:
- * the page outlives this command, so a flag on it would last only until the next restart.
- */
 export function pageFlagRefusal(ours: string[]): string[] | undefined {
 	const valueOf = (name: string): string | undefined => {
 		const eq = ours.find((a) => a.startsWith(`--${name}=`));
@@ -1782,11 +1340,6 @@ export function pageFlagRefusal(ours: string[]): string[] | undefined {
 	return lines.length ? lines : undefined;
 }
 
-/**
- * Which conversation the page opens: `--continue` (`-c`) and `--session <id|prefix>` name one pi
- * already has, found the way `pi-loops export` finds it and taken out of pi's arguments; without
- * either, a new one in `cwd` with the arguments as they are.
- */
 export function pageTarget(piArgs: string[], cwd: string, sessionsRoot = path.join(piAgentDir(), "sessions")): { sessionId?: string; sessionFile?: string; piArgs: string[] } | { error: string } {
 	const rest: string[] = [];
 	let id: string | undefined;
@@ -1807,36 +1360,17 @@ export function pageTarget(piArgs: string[], cwd: string, sessionsRoot = path.jo
 	}
 }
 
-/** What the browser did, as `openPage` says it on the second line. */
 export type OpenOutcome = "opened" | "unconfirmed" | "failed" | "remote" | "not-asked";
 
-/**
- * What `/pi-loops web` asks `page-open` for: the conversation it is in once pi has saved it. Before
- * the first answer (a path with no file) and under `--no-session` (no path) the page has nothing to
- * show under that id, so it asks with no id, which opens a new conversation in the project.
- */
 export function webPageRequest(here: { cwd: string; sessionId?: string; sessionFile?: string }): { cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[] } {
 	const saved = here.sessionId && here.sessionFile && fs.existsSync(here.sessionFile);
 	return saved ? { cwd: here.cwd, sessionId: here.sessionId, sessionFile: here.sessionFile, piArgs: [] } : { cwd: here.cwd, piArgs: [] };
 }
 
-/**
- * The address `pi-loops` prints: on a terminal, with a one-use key that works for `COPY_KEY_MS`.
- * Never the token: scrollback, recordings and shared screens keep what is printed, and the token is
- * a shell for as long as pi-loops runs. `key` is false when stdout is not a terminal, since a
- * redirected stdout would keep the key, except for `pi-loops open`, which is asked for exactly that
- * link. No pairing code: one armed on every launch is one any local
- * process can burn; `pi-loops pair` arms one when somebody asks.
- */
 export function pageLink(i: { url: string; copyKey?: string; key: boolean }): string {
 	return i.key && i.copyKey ? `${i.url}?open=${i.copyKey}` : i.url;
 }
 
-/**
- * An opener's exit code does not say a page loaded: rundll32 exits 0 for a target it cannot open.
- * The background process removes the launch file when the browser spends its key, so the file
- * going away is the one sign that a browser got in.
- */
 export async function keySpent(file: string, waitMs = OPEN_CONFIRM_MS, stopped: () => boolean = () => false): Promise<boolean> {
 	const until = Date.now() + waitMs;
 	while (Date.now() < until && !stopped()) {
@@ -1846,10 +1380,6 @@ export async function keySpent(file: string, waitMs = OPEN_CONFIRM_MS, stopped: 
 	return !fs.existsSync(file);
 }
 
-/**
- * The opener and the key watch run side by side: a browser that spends the key is "opened" at once,
- * even while `xdg-open` is still running; an opener that fails before the key is spent is "failed".
- */
 export async function openOutcome(target: string, file: string, open: (t: string) => Promise<boolean> = openUrl, waitMs = OPEN_CONFIRM_MS): Promise<OpenOutcome> {
 	let openerFailed = false;
 	const spent = keySpent(file, waitMs, () => openerFailed);
@@ -1861,10 +1391,8 @@ export async function openOutcome(target: string, file: string, open: (t: string
 	return (await opener) ? "unconfirmed" : "failed";
 }
 
-/** How long a launch waits for the browser to spend the key before it says it cannot tell. */
 const OPEN_CONFIRM_MS = 8_000;
 
-/** The lines after the link: what the browser did, and the pi arguments an open conversation did not take. */
 export function pageOutcomeLines(i: { outcome: OpenOutcome; key: boolean; ignoredArgs?: string[] }): string[] {
 	const once = `it works once, for ${COPY_KEY_MS / 60_000} minutes`;
 	const lines = [
@@ -1888,11 +1416,6 @@ export function pageOutcomeLines(i: { outcome: OpenOutcome; key: boolean; ignore
 	return lines;
 }
 
-/**
- * Where the data lives for this run: the flag, then the environment, then the default — the default
- * being the extension's own (`loops` under pi's agent directory, which `PI_CODING_AGENT_DIR` moves),
- * so the window reads what the session behind it writes.
- */
 export function loopsDir(ours: string[]): string {
 	const at = ours.indexOf("--loops-dir");
 	if (at !== -1 && ours[at + 1]) return ours[at + 1];
@@ -1901,14 +1424,6 @@ export function loopsDir(ours: string[]): string {
 	return defaultLoopsDir();
 }
 
-/**
- * The model you last chose, for the next session that has no opinion of its own.
- *
- * Not for a session that is being resumed — that one already has a model, and the one it was
- * having the conversation with is the right one — and not when you said which model on the command
- * line, because you just said. Everything else is a new session starting on pi's default, which is
- * how you ended up choosing the same model every morning.
- */
 export function applyRememberedModel(piArgs: string[], prefs: UiPrefs): string[] {
 	const said = (name: string) => piArgs.some((a) => a === `--${name}` || a.startsWith(`--${name}=`));
 	if (said("continue") || piArgs.includes("-c") || said("resume") || piArgs.includes("-r") || said("session") || said("session-id")) return piArgs;
@@ -1920,17 +1435,10 @@ export function applyRememberedModel(piArgs: string[], prefs: UiPrefs): string[]
 
 export type AbortTarget = { kind: "run"; runId: string } | { kind: "trace"; traceId: string } | { kind: "session"; sessionId: string } | { kind: "ambiguous"; matches: string[] };
 
-/**
- * What `pi-loops abort <ref>` names. A run id (`run-…`) and anything that matches no session are
- * the socket's: a loop run, a rule check. A session id pi-loops knows (a lease or a queue), or a
- * unique prefix of one, names that conversation's turn. The ref is typed by hand and becomes a file
- * name, so one `sessionFileName` refuses is refused before any match.
- */
 export function abortTarget(ref: string, sessions: readonly string[]): AbortTarget {
 	if (ref.startsWith("run-")) return { kind: "run", runId: ref };
 	sessionFileName(ref);
 	if (sessions.includes(ref)) return { kind: "session", sessionId: ref };
-	// A short trace id can be the start of a session id too: fewer characters name a trace, as before.
 	if (ref.length < SESSION_PREFIX_MIN) return { kind: "trace", traceId: ref };
 	const matches = [...new Set(sessions.filter((id) => id.startsWith(ref)))].sort();
 	if (matches.length === 1) return { kind: "session", sessionId: matches[0] };
@@ -1938,16 +1446,9 @@ export function abortTarget(ref: string, sessions: readonly string[]): AbortTarg
 	return { kind: "trace", traceId: ref };
 }
 
-/** How long `pi-loops abort` waits for the stop row to be read before it reports it as queued. */
 export const STOP_WAIT_MS = 5000;
-/** The shortest session prefix `pi-loops abort` resolves to a session; anything shorter is a trace id. */
 export const SESSION_PREFIX_MIN = 8;
 
-/**
- * The line `pi-loops abort` ends with for a stop row's audit state, and the exit code. `undefined`:
- * the row is still queued. `done` and `stale` are the two states a stop ends in; any other is named,
- * so a new one is never read as queued.
- */
 export function stopReport(state: string | undefined, sessionId: string): { line: string; code: number } {
 	const id8 = shortSessionId(sessionId);
 	switch (state) {
@@ -1962,11 +1463,6 @@ export function stopReport(state: string | undefined, sessionId: string): { line
 	}
 }
 
-/**
- * Stop a conversation's turn through a request row: written, rung to pi-loops in the background (a
- * window hears the file change itself), then waited for. The row leaves the file once its holder read
- * it, and the audit line says what it did; still in the file after STOP_WAIT_MS, it is queued.
- */
 async function stopThroughRow(loopsDir: string, sessionId: string, target: NonNullable<Parameters<typeof stopRow>[1]>, out: (line: string) => void): Promise<number> {
 	const requests = new RequestStore(loopsDir);
 	const row = stopRow(sessionId, target, "cli", { pid: process.pid, instance: "cli", procStart: procStart(process.pid), version: PI_LOOPS_VERSION });
@@ -1980,12 +1476,7 @@ async function stopThroughRow(loopsDir: string, sessionId: string, target: NonNu
 	return report.code;
 }
 
-/**
- * `pi-loops start | stop | restart | status | abort`: the process that runs loops and rule checks
- * while no pi is open. It is pi-loops to the person using it; "host" is the code's word for it.
- */
 async function serviceCommand(verb: string, args: string[], flags: Map<string, string | true>, loopsDir: string, out: (line: string) => void): Promise<number> {
-	// Asking how a command works must not run it: `pi-loops stop --help` stopped every loop.
 	if (flags.has("help") || args.includes("help")) {
 		const lines = CLI_USAGE.split("\n");
 		const at = lines.findIndex((line) => line.startsWith(verb === "pair" ? "pi-loops pair" : "pi-loops start | stop"));
@@ -1994,7 +1485,6 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 	}
 	const live = (): HostServiceRecord | undefined => liveHostService(loopsDir);
 	if (verb === "status" && flags.has("url")) {
-		// The token is in the URL so the page can be opened with one click; it is printed only when asked.
 		const rec = live();
 		if (!rec) {
 			out("pi-loops is not running");
@@ -2029,14 +1519,10 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 	}
 	if (verb === "start" && flags.has("foreground")) return runInForeground(loopsDir);
 	if (verb === "start") {
-		// A person asking by name: the stop mark goes, and it starts even with nothing to run yet. The
-		// "started" mark is what keeps it, under `[host] auto = false`, after the last window: also when it
-		// is already running, started by a window.
 		writeUiPref(loopsDir, "host", "started");
 		const running = live();
 		if (running) {
 			out("pi-loops is already running");
-			// A start after an upgrade converts the directory and pauses: the person is told here, not only in status.
 			sayHold(loopsDir, out);
 			return 0;
 		}
@@ -2052,7 +1538,6 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 			myVersion: PI_LOOPS_VERSION,
 		});
 		let rec = live();
-		// A window starting it at this moment is not a failure: that start is waited for.
 		if (!rec && res.action.kind === "none" && res.action.why === "starting") {
 			for (const deadline = Date.now() + START_WAIT_MS; !rec && Date.now() < deadline; rec = live()) await new Promise((r) => setTimeout(r, 100));
 		}
@@ -2074,15 +1559,10 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 		return serviceCommand("start", [], new Map(), loopsDir, out);
 	}
 	if (verb === "status") {
-		// The upgrade's pause, before anything else (src/upgrade-hold.ts).
 		sayHold(loopsDir, out);
 		const res = await askHost(loopsDir, { op: "status" });
 		if (!res) {
-			// What waits for each conversation, from the files: a live host says it in its snapshot, and
-			// a row waiting for a closed conversation is exactly what a person wants to see when it is down.
 			const queues = () => requestLines(requestQueues(new RequestStore(loopsDir), new LeaseStore(loopsDir)), Date.now());
-			// No answer is not the same as not running: one wedged on a hung MCP read still holds the
-			// record. Fall back to it, so the person gets a pid and a log to look at.
 			const rec = live();
 			if (rec) {
 				out(`pi-loops (pid ${rec.pid}) is not answering (started ${formatLocal(Date.parse(rec.startedAt))})`);
@@ -2091,18 +1571,15 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 				for (const l of queues()) out(l);
 				return 1;
 			}
-			// Why, when something keeps it from starting: each of these pauses every loop and check.
 			const spawns = readSpawnLog(loopsDir);
 			const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: hostEnv() === "off", auto: loadConfig(loopsDir).hostAuto });
 			const why = off === "stopped" ? `${BACKGROUND_OFF_WHY.stopped}; pi-loops start, or pi-loops opening the page, starts it` : off === "env-off" ? BACKGROUND_OFF_WHY["env-off"] : off === "auto-off" ? `${BACKGROUND_OFF_WHY["auto-off"]}; pi-loops start starts it` : crashPaused(spawns, Date.now()) ? `${crashPauseText(spawns, "pi-loops start")} (last: ${spawns.lastError ?? "?"})` : spawns.notBefore && Date.now() < Date.parse(spawns.notBefore) ? `it could not start (${spawns.lastError ?? `see ${HOST_LOG}`}); retrying after ${formatLocal(Date.parse(spawns.notBefore))}` : undefined;
-			// A crash within the hour, when nothing above explains it: with no window open, nobody else says it.
 			const last = why ? undefined : recentCrashReason(spawns, Date.now());
 			out(why ? `pi-loops is not running: ${why}` : `pi-loops is not running (a pi window starts it when there is work to run)${last ? ` (last: ${last})` : ""}`);
 			for (const l of queues()) out(l);
 			return 1;
 		}
 		if (!res.ok) {
-			// An error it answered with is about it, not about how this command was typed: no usage.
 			out(`pi-loops is running but could not say how it is: ${res.error}`);
 			out(`  log: ${path.join(loopsDir, HOST_LOG)}`);
 			return 1;
@@ -2133,7 +1610,6 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 			out(res.aborted ? `aborted ${ref}` : `nothing running with id ${ref}`);
 			return res.aborted ? 0 : 1;
 		}
-		// No answer, but a turn in a conversation is on the leases: the row reaches it where the socket could not.
 		const held = target.kind === "run" ? heldTurnFor(leases.list(), ref) : undefined;
 		if (held?.kind === "ambiguous") {
 			out(`${ref} is a prefix of ${held.matches.length} running turns; give more of the id:`);
@@ -2144,14 +1620,12 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 		return stopThroughRow(loopsDir, held.sessionId, { id: held.runId }, out);
 	}
 	if (verb === "stop") {
-		// Stopped by hand stays stopped: without this mark the next window's tick starts it again.
 		writeUiPref(loopsDir, "host", "stopped");
 		const rec = live();
 		if (!rec) {
 			out(`pi-loops is not running; the stop is recorded, so nothing starts it until ${STARTS_AGAIN}`);
 			return 0;
 		}
-		// How many conversations the page had open, asked before it goes: they close with it.
 		const before = await askHost(loopsDir, { op: "status" });
 		const open = before?.ok ? Number(before.snapshot?.pageOpen) || 0 : 0;
 		// Waited on, so a process too wedged to run its SIGTERM handler is killed rather than left running.
@@ -2162,19 +1636,12 @@ async function serviceCommand(verb: string, args: string[], flags: Map<string, s
 	throw new Error(`unknown command ${JSON.stringify(verb)}: pi-loops start | stop | restart | status | abort <id>`);
 }
 
-/**
- * Stop it and wait until that process has gone (its pid, and its start time against a reused pid);
- * false when it is still there after `waitMs`. A restart starts the new one only after this, and
- * waits `LEAVE_WAIT_MS`: the old process first lets a turn in the browser page finish.
- */
 export async function stopAndWait(loopsDir: string, rec: HostServiceRecord, out: (line: string) => void, how: { reason: "stop" | "restart"; waitMs?: number }): Promise<boolean> {
 	const waitMs = how.waitMs ?? LEAVE_WAIT_MS;
 	await stopService(loopsDir, rec, out, how.reason);
 	const deadline = Date.now() + waitMs;
 	while (hostServiceAlive(rec) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200));
 	if (!hostServiceAlive(rec)) return true;
-	// Still there: a process whose event loop is blocked never runs its SIGTERM handler, and a person
-	// asked for it to stop. As a window evicting a wedged one does.
 	try {
 		process.kill(rec.pid, "SIGKILL");
 	} catch {
@@ -2187,7 +1654,6 @@ export async function stopAndWait(loopsDir: string, rec: HostServiceRecord, out:
 	return !hostServiceAlive(rec);
 }
 
-/** Ask it to stop over its socket; one that does not answer gets SIGTERM, and its record is forgotten. */
 export async function stopService(loopsDir: string, rec: HostServiceRecord, out: (line: string) => void, reason: "stop" | "restart" = "stop"): Promise<void> {
 	writeUiPref(loopsDir, "host", "stopped");
 	const res = await askHost(loopsDir, { op: "stop", reason });
@@ -2204,22 +1670,11 @@ export async function stopService(loopsDir: string, rec: HostServiceRecord, out:
 	out(`pi-loops (pid ${rec.pid}) was not answering; sent SIGTERM`);
 }
 
-/**
- * `pi-loops start --foreground`: run in this terminal until stopped, for a service manager the person
- * set up (a systemd user unit, a LaunchAgent). It exits 0 when stopped, so the manager does not
- * restart it, and 78 when it cannot run here at all; during a crash-pause it waits the pause out.
- * When the process it runs leaves for a newer copy on disk (`HANDOVER_EXIT`), it starts the same
- * command line again and goes on waiting; it exits with that status itself only when that process
- * had run for less than `FOREGROUND_MIN_MS`.
- */
 function runInForeground(loopsDir: string): Promise<number> {
-	// A start like any other, as `systemctl start` is: a stop by hand lasts until the next start.
 	clearUiPref(loopsDir, "host");
 	return new Promise((resolve) => {
 		let child: ReturnType<typeof spawn>;
-		// The signals go to the child that runs now.
 		for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(signal, () => child.kill(signal));
-		/** `replaces`: the pid of the child that left for the copy on disk, which the new one says it took over from. */
 		const run = (replaces?: number) => {
 			const began = Date.now();
 			const { node, args, env } = hostCommand({ dir: loopsDir, packageDir: packageRoot(), piPackage: process.env.PI_LOOPS_PI_PACKAGE, startedBy: "the service manager that ran pi-loops start --foreground", succeeds: replaces });
@@ -2230,8 +1685,6 @@ function runInForeground(loopsDir: string): Promise<number> {
 				resolve(78);
 			});
 			child.once("exit", (code, signal) => {
-				// A newer copy is installed and ready (src/handover.ts): the same command line now runs it, and
-				// this command goes on waiting, so a service manager sees nothing.
 				if (foregroundRestarts(code, Date.now() - began)) return run(pid);
 				resolve(code ?? (signal ? 128 + (os.constants.signals[signal] ?? 0) : 1));
 			});
@@ -2240,13 +1693,11 @@ function runInForeground(loopsDir: string): Promise<number> {
 	});
 }
 
-/** The upgrade's pause, said while it holds; a pause that nothing holds any more ends first (src/upgrade-hold.ts holdSaid). */
 function sayHold(loopsDir: string, out: (line: string) => void): void {
 	const hold = holdSaid(loopsDir);
 	if (hold) out(hold);
 }
 
-/** `pi-loops resume`: the end of the upgrade's pause now, which otherwise ends by itself (src/upgrade-hold.ts). Refused while an older pi-loops still runs here. */
 export function resumeCommand(loopsDir: string, out: (line: string) => void): number {
 	const result = resumeUpgrade(loopsDir);
 	if (!result.resumed) {

@@ -1,26 +1,3 @@
-/**
- * `~/.pi/agent/loops/config.toml`:
- *
- *   allow_project_hooks = false
- *   [triggers]
- *   poll_interval_secs = 600
- *   run_timeout_secs = 900        # optional cap on a check/action sub-agent
- *   [cron]
- *   catch_up = true               # fire the tick a loop missed while the host was not running (false wins over --catchup)
- *   max_concurrent_runs = 3       # sub-agents in flight at once — loop runs and trigger checks share it
- *   [hooks]
- *   mode = "sync"                 # sync = awaited inline; async = queued off the turn
- *   [host]
- *   auto = true                   # a pi window starts the always-on host when there is automation to run
- *   [limits]
- *   daily_budget_usd = 5.0        # stop dispatching once today's automation has cost this much (0 = no cap)
- *   [danger]
- *   allow = ["rm -rf /var/cache/x"]  # command prefixes an unattended run may use anyway
- *   [page]
- *   port = 4173                   # the browser page's port; unset, the default loops directory gets 4173 and any other a free port
- *   host = "127.0.0.1"            # anything but loopback puts the page on the local network, unencrypted
- *   allow_host = ["box.example"]  # names the page answers to besides loopback and a tailnet's
- */
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -34,26 +11,16 @@ export interface LoopsConfig {
 	cronCatchUp: boolean;
 	maxConcurrentRuns: number;
 	hooksMode: "sync" | "async";
-	/** Let a pi window start the always-on host when there is a loop, a rule or a push server to run. */
 	hostAuto: boolean;
-	/** Stop dispatching once automation has spent this much today (local time). 0 = no cap. */
 	dailyBudgetUsd: number;
-	/** Command prefixes an unattended run may use despite the dangerous-command gate. */
 	allowCommands: string[];
-	/** The browser page: its port, the address it binds, the extra names it answers to. */
 	pagePort: number;
-	/** Whether `[page] port` was set in the file: then every loops directory uses it (`pageBindPort`). */
 	pagePortSet: boolean;
 	pageHost: string;
 	pageAllowHosts: string[];
 	errors: string[];
 }
 
-/**
- * The loops directory pi-loops uses when nobody moved it: `loops` under pi's agent directory, even
- * when `PI_LOOPS_DIR` points elsewhere. Only that one gets the host's fixed page port and a login
- * unit; a moved directory is a test run or a second setup.
- */
 export function homeLoopsDir(agentDir: string): string {
 	return path.join(agentDir, "loops");
 }
@@ -63,17 +30,11 @@ export function defaultLoopsDir(agentDir?: string): string {
 	return path.join(agentDir ?? piAgentDir(), "loops");
 }
 
-/**
- * pi's agent directory, by pi's rule (its `getAgentDir`): `PI_CODING_AGENT_DIR` with a leading `~`
- * expanded, else `~/.pi/agent`. Here so that `pi-loops` does not load pi's SDK, about a second, for
- * a path; test/store.test.ts holds it to the SDK's answer.
- */
 export function piAgentDir(): string {
 	const env = process.env.PI_CODING_AGENT_DIR;
 	return env ? expandHome(env) : path.join(os.homedir(), ".pi", "agent");
 }
 
-/** A leading `~` (alone or before `/`) as the home directory: a path no shell expanded on its way here. */
 export function expandHome(p: string): string {
 	return p.replace(/^~(?=$|\/)/, os.homedir());
 }
@@ -82,26 +43,15 @@ export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
 export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
 export const DEFAULT_PAGE_PORT = 4173;
 
-/** Whether the page bound to `host` is reached from this machine alone. */
 export function pageOnLoopback(host: string): boolean {
 	return host === "127.0.0.1" || host === "::1" || host === "localhost";
 }
 
-/**
- * The address this machine reaches the page at, bound to `host` on `port`: a wildcard bind (`0.0.0.0`,
- * `::`) and `localhost` on 127.0.0.1, any other address as itself, an IPv6 one in brackets.
- */
 export function pageLocalUrl(host: string, port: number): string {
 	const at = host === "0.0.0.0" || host === "::" || host === "localhost" ? "127.0.0.1" : host;
 	return `http://${at.includes(":") ? `[${at}]` : at}:${port}/`;
 }
 
-/**
- * The port the browser page binds. `PI_LOOPS_PAGE_PORT` (0 to 65535) wins; then `[page] port` when the
- * file sets it, for any loops directory; unset, the default loops directory gets the fixed port a
- * bookmark can rely on and any other directory (a test run, a second setup) a free one, so two never
- * fight over one.
- */
 export function pageBindPort(config: Pick<LoopsConfig, "pagePort" | "pagePortSet">, where: { defaultDir: boolean; env?: string }): number {
 	const env = Number(where.env);
 	if (where.env && Number.isInteger(env) && env >= 0 && env <= 65535) return env;
@@ -109,26 +59,15 @@ export function pageBindPort(config: Pick<LoopsConfig, "pagePort" | "pagePortSet
 	return where.defaultDir ? config.pagePort : 0;
 }
 
-/** `pageBindPort` for the loops directory `dir`, with this process's `PI_LOOPS_PAGE_PORT`: what pi-loops binds and what `pi-loops` says it binds. */
 export function pagePortOf(config: Pick<LoopsConfig, "pagePort" | "pagePortSet">, dir: string, agentDir: string): number {
 	return pageBindPort(config, { defaultDir: path.resolve(dir) === path.resolve(homeLoopsDir(agentDir)), env: process.env.PI_LOOPS_PAGE_PORT });
 }
 
-/**
- * An on/off environment override, read the way a person would write one: `PI_<NAME>=1` or `=true`,
- * either case. One reader for all of them, so a spelling that works in one place works everywhere.
- * Anything that is not `1` or `true` is off, so a typo fails closed.
- */
 export function envFlag(name: string): boolean {
 	const value = process.env[`PI_${name}`];
 	return value === "1" || value?.toLowerCase() === "true";
 }
 
-/**
- * `PI_LOOPS_HOST`, one variable with two meanings, read here only. `off` (any case): this process
- * never starts pi-loops in the background. `on` (`1` or `true`, as `envFlag` reads them): a `pi -p`
- * run makes sure pi-loops runs in the background, as a window does. Unset or anything else: neither.
- */
 export function hostEnv(): "off" | "on" | undefined {
 	if (process.env.PI_LOOPS_HOST?.toLowerCase() === "off") return "off";
 	return envFlag("LOOPS_HOST") ? "on" : undefined;
@@ -173,7 +112,6 @@ export function loadConfig(dir: string): LoopsConfig {
 			if (typeof ho.auto === "boolean") cfg.hostAuto = ho.auto;
 			else cfg.errors.push(`[host] auto: ignoring an invalid value in ${file}: must be true or false`);
 		}
-		// [engine] held one key, retired in 0.24.3: the table is read and each key in it ignored, with a line.
 		const en = doc.engine as any;
 		if (en && typeof en === "object") {
 			for (const key of Object.keys(en)) cfg.errors.push(`[engine] ${key}: no longer a setting in 0.24.3; a scheduled turn that wants a dangerous command asks you in /inbox. Remove the line from ${file}`);

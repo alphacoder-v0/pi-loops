@@ -1,10 +1,3 @@
-/**
- * A small TOML subset parser — enough for `mcp.toml`, `hooks.toml`
- * and `config.toml`: comments, `[table]`, `[[array.of.tables]]`, dotted table
- * headers, `key = value` with basic/literal strings, integers, floats, booleans,
- * single-line arrays of scalars and one level of inline tables. Anything fancier
- * (multi-line strings, dates, nested inline tables) throws with a line number.
- */
 
 export type TomlValue = string | number | boolean | TomlValue[] | TomlTable;
 export interface TomlTable {
@@ -26,7 +19,6 @@ class Parser {
 	peek(): string {
 		return this.text[this.pos] ?? "";
 	}
-	/** Consume `ch` or fail saying where it was expected: the one way a missing `=` is reported. */
 	expect(ch: string, what: string): void {
 		if (this.peek() !== ch) this.fail(`expected ${ch} ${what}`);
 		this.pos++;
@@ -59,7 +51,7 @@ class Parser {
 	}
 
 	parseBasicString(): string {
-		this.pos++; // opening quote
+		this.pos++;
 		let out = "";
 		for (;;) {
 			if (this.eof()) this.fail("unterminated string");
@@ -148,7 +140,6 @@ class Parser {
 		return m[0];
 	}
 
-	/** `a.b.c` → ["a","b","c"] (quoted segments allowed). */
 	parseDottedKey(): string[] {
 		const parts = [this.parseKey()];
 		this.skipWs();
@@ -167,7 +158,6 @@ class Parser {
 }
 
 function stripComment(line: string): string {
-	// Remove a trailing comment that is not inside a string.
 	let inBasic = false;
 	let inLiteral = false;
 	for (let i = 0; i < line.length; i++) {

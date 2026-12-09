@@ -1,17 +1,3 @@
-/**
- * Argument parsing for `/cron add`:
- *
- *   /cron add [--stateful|--loop] [--inject] [--name <n>] [--cwd <dir>] [--model <m>] [--thinking <lvl>]
- *             [--tools a,b] [--timeout <dur>] [--catchup|--no-catchup] [--verify] [--checker-model <m>]
- *             [--gate '<command>'] <schedule> <prompt…>
- *
- * `--loop` is `--stateful` said the way the docs say it; `--inject` is the default (a plain job)
- * said out loud, which is what a person reaches for when they are undoing a `--stateful` they typed.
- *
- * <schedule> is one quoted token ("0 9 * * *"), five bare cron tokens, an @alias,
- * or `every <dur>` / `in <dur>` / `at <ISO>`. Everything after it is the prompt,
- * taken verbatim from the original string (so quotes inside the prompt survive).
- */
 import { normalizeScheduleAlias, parseDuration, parseSchedule, type Schedule } from "./schedule.ts";
 import { requireThinkingLevel } from "./thinking.ts";
 
@@ -51,7 +37,6 @@ export interface AddArgs {
 	schedule: Schedule;
 	scheduleText: string;
 	prompt: string;
-	/** --stateful turns the job into a loop (sub-agent + notes + inbox); default is inject-and-run. */
 	stateful: boolean;
 	name?: string;
 	cwd?: string;
@@ -59,28 +44,14 @@ export interface AddArgs {
 	thinking?: string;
 	tools?: string[];
 	timeoutMs?: number;
-	/** undefined = default for the job kind (stateful: on, inject: off). */
 	catchUp?: boolean;
 	verify: boolean;
 	checkerModel?: string;
-	/** A loop's gate (design 3.3): one command looked at before each run; no model call while it prints the same. */
 	gate?: string;
 }
 
 const VALUE_FLAGS = new Set(["--name", "--cwd", "--model", "--thinking", "--tools", "--timeout", "--checker-model", "--gate"]);
 
-/**
- * The usage line for `/cron add`, printed by the errors below — one line, because it arrives as a
- * notification and a line that wraps is read by nobody. Every flag the parser accepts is written
- * down in the block at the top of this file and in `/cron help`; two are on this line, and they are
- * the two that decide *what kind of job this is*: `--stateful` (a loop with notes and an /inbox,
- * instead of a prompt injected into this chat) and `--verify` (a checker reviews its findings), and
- * they are also the two `/cron set` cannot change afterwards. Everything else — `--name --cwd
- * --model --thinking --tools --timeout --catchup|--no-catchup --checker-model` — tunes a job whose
- * shape is already decided (`/cron set` takes `--cwd` to move it in place), and `--loop` / `--inject` are `--stateful` and its absence said out
- * loud, so listing them here would be four spellings of one choice. `test/args.test.ts` holds that
- * split to the parser.
- */
 export const CRON_ADD_USAGE = 'usage: /cron add [--stateful] [--verify] "<minute hour dom month dow>" <prompt>; more flags: /cron help';
 
 export function parseAddArgs(input: string, now: number = Date.now()): AddArgs {
@@ -94,7 +65,7 @@ export function parseAddArgs(input: string, now: number = Date.now()): AddArgs {
 		else if (flag === "--catchup") out.catchUp = true;
 		else if (flag === "--verify") {
 			out.verify = true;
-			out.stateful = true; // a checker only makes sense for loop findings
+			out.stateful = true;
 		}
 		else if (flag === "--stateful" || flag === "--loop") out.stateful = true;
 		else if (VALUE_FLAGS.has(flag)) {
@@ -110,7 +81,7 @@ export function parseAddArgs(input: string, now: number = Date.now()): AddArgs {
 			else if (flag === "--checker-model") out.checkerModel = val;
 			else if (flag === "--gate") {
 				out.gate = val;
-				out.stateful = true; // a gate holds a loop's runs; a plain job's turn is not gated
+				out.stateful = true;
 			}
 		} else throw new Error(`unknown flag ${flag}`);
 		idx++;
@@ -136,7 +107,6 @@ export function parseAddArgs(input: string, now: number = Date.now()): AddArgs {
 	return { ...out, schedule, scheduleText, prompt } as AddArgs;
 }
 
-/** Split "<subcommand> <rest>" */
 export function splitCommand(input: string): { sub: string; rest: string } {
 	const trimmed = input.trim();
 	const m = /^(\S+)\s*([\s\S]*)$/.exec(trimmed);
@@ -146,35 +116,22 @@ export function splitCommand(input: string): { sub: string; rest: string } {
 
 export interface SetArgs {
 	ref: string;
-	/** `null` = clear the pin (use the running session's value from now on). */
 	model?: string | null;
-	/** The directory to move the job or rule to; resolved by the caller against the session's project. */
 	cwd?: string;
 	thinking?: string | null;
 	timeoutMs?: number | null;
 	name?: string | null;
-	/** Jobs only: the tools its turns run with; `null` clears the list. */
 	tools?: string[] | null;
-	/** Jobs only: the new prompt, verbatim. A loop's notes live under its id, so rewording it here keeps them. */
 	prompt?: string;
-	/** Jobs only: already parsed, so a typo is rejected before it can be stored. */
 	schedule?: Schedule;
-	/** Jobs only: `--wake -` removes what a loop set for itself with `wake_me` (its follow-up and its quiet). */
 	wake?: null;
-	/** Loops only: `--gate '<command>'` sets the loop's gate, `--gate -` removes it. */
 	gate?: string | null;
 }
 
 export interface SetOptions {
-	/** `/cron set` only: a job has a prompt and a schedule, a trigger rule has neither. */
 	job?: boolean;
 }
 
-/**
- * `/cron set <id> …` and `/triggers set <id> …`: change what a job or rule runs with after it was
- * created (re-reading the parent session's model every run is the alternative; here a pin is explicit and editable).
- * `--model -` (or `current`) removes the pin.
- */
 export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 	const usage = `usage: /cron|/triggers set <id> [--model <provider/id>|-] [--thinking <level>|-] [--timeout <dur>|-] [--name <n>|-] [--cwd <dir>]${opts.job ? ' [--tools a,b|-] [--prompt "<text>"] [--schedule "<expr>"] [--wake -] [--gate \'<command>\'|-]' : ""}`;
 	const tokens = tokenize(input);
@@ -183,8 +140,6 @@ export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 	for (let i = 0; i < tokens.length; i++) {
 		const t = tokens[i].value;
 		if (!t.startsWith("--")) {
-			// A prompt or a schedule with spaces has to be one quoted token; unquoted, its second word
-			// arrives here looking like a second job ref, and the bare usage line does not explain that.
 			if (out.ref && (out.prompt !== undefined || out.schedule !== undefined)) throw new Error(`quote a value that contains spaces: --prompt "check the CI and report only what changed"`);
 			if (out.ref) throw new Error(usage);
 			out.ref = t;
@@ -203,30 +158,19 @@ export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 		else if (t === "--thinking") out.thinking = clear ? null : requireThinkingLevel(val);
 		else if (t === "--timeout") out.timeoutMs = clear ? null : parseDuration(val);
 		else if (t === "--name") out.name = clear ? null : val;
-		// A plain job's `--tools` was inert in 0.22 and caps its turns since 0.23: `-` is how such a job
-		// is uncapped without remove-and-re-add. A rule has no tools of its own.
 		else if (opts.job && t === "--tools") out.tools = clear ? null : val.split(",").map((s) => s.trim()).filter(Boolean);
-		// A wake is the loop's to set (`wake_me`); a person can only take it away.
 		else if (opts.job && t === "--wake") {
 			if (val !== "-") throw new Error("--wake takes - : it removes the wake a loop set for itself (a loop sets one with wake_me)");
 			out.wake = null;
 		}
-		// A gate is a person's to set (design 3.3); `-` unquoted removes it, as `-` clears a pin.
 		else if (opts.job && t === "--gate") out.gate = val === "-" && !arg.quoted ? null : val;
-		// Rewording a loop or moving it to another hour used to mean remove-and-re-add, which mints a
-		// new id — and the notes a stateful loop has been accumulating live at `state/<id>.md`.
 		else if (opts.job && (t === "--prompt" || t === "--schedule")) {
-			// `-` clears a *pin*, and there is nothing to fall back to here: a job always has a prompt
-			// and a schedule. Refusing beats erasing the prompt of a working loop; a quoted "-" is still
-			// available to anyone who really means that text.
 			if (clear && !arg.quoted) throw new Error(`${t} cannot be cleared: every job has one (quote the value to pass it literally)`);
 			if (t === "--prompt") {
 				if (!val.trim()) throw new Error("--prompt cannot be empty");
 				out.prompt = val;
 			} else {
 				const schedule = parseSchedule(val);
-				// A one-shot is spent the moment the job has any fired/due stamp, and the scheduler
-				// deletes a `once` job after it runs — with the notes this edit exists to preserve.
 				if (schedule.kind === "once") throw new Error("--schedule takes a recurring schedule (5-field cron, an alias, or `every <dur>`); `/cron run <id>` fires this job once");
 				out.schedule = schedule;
 			}
@@ -237,14 +181,6 @@ export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 	return out;
 }
 
-/**
- * The finding `/inbox claim|dismiss|open` names, and a dismiss's reason. A claim or an open takes the
- * whole argument as the ref, less its first `--all`, which lists every project. A dismiss takes its
- * first word as the ref and the rest as why (`/inbox dismiss 3 that file is generated`), and `--all`
- * counts only before the reason starts (`dismiss --all 3 …`, `dismiss 3 --all …`): a reason that
- * mentions `--all` in passing must not re-number the list the person is looking at and dismiss
- * another project's finding.
- */
 export function parseInboxTarget(sub: "claim" | "dismiss" | "open", rest: string): { target: string; reason: string; machineWide: boolean } {
 	const ALL = /(^|\s)--all(\s|$)/;
 	if (sub !== "dismiss") return { target: rest.replace(ALL, " ").trim(), reason: "", machineWide: ALL.test(rest) };
@@ -259,11 +195,6 @@ export function parseInboxTarget(sub: "claim" | "dismiss" | "open", rest: string
 	return { target, reason: words.join(" "), machineWide };
 }
 
-/**
- * What `/cron trace [job] [k] [checker]` names: the job (all words but the last when there are two
- * or more), the k-th latest run (1 when only the job or nothing is given; NaN when the last word is no
- * number, which the caller refuses), and whether the checker's run is wanted.
- */
 export function parseTraceArgs(rest: string): { ref: string; k: number; checker: boolean } {
 	const parts = rest.split(/\s+/).filter(Boolean);
 	const checker = parts[parts.length - 1]?.toLowerCase() === "checker";

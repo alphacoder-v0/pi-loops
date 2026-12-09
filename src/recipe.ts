@@ -1,14 +1,3 @@
-/**
- * Recipes: a packaged way of running a project on loops (`CONTEXT.md` has the vocabulary,
- * `docs/design.md` §15–18 the decisions).
- *
- * Everything `/recipe` decides is here, as functions that take state and return the change; the
- * command handler in `pi-loops.ts` reads arguments, asks the person, writes the store and prints.
- * Nothing in this module touches `jobs.json` or the UI. The one rule that matters most: a
- * manifest's `[[job]]` is checked by building the `/cron add` line it stands for and handing that
- * to `parseAddArgs` — the same parser, the same refusals — so a recipe can never create a job a
- * person could not have typed.
- */
 import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -27,43 +16,27 @@ export type AutonomyLevel = (typeof AUTONOMY_LEVELS)[number];
 
 export interface RecipeJob {
 	name: string;
-	/** The schedule text exactly as `/cron add` would take it. */
 	schedule: string;
-	/** The playbook this job's runs read, relative to the recipe directory. */
 	playbook: string;
-	/** Optional `/cron add` flags. Absent = the flag is not passed. */
 	verify?: boolean;
 	timeout?: string;
 	thinking?: string;
 	tools?: string[];
-	/** Prompt override; the default is the pointer sentence built by `promptFor`. */
 	prompt?: string;
-	/** The loop's gate (`--gate`, design 3.3): one command looked at before each run; no model call while it prints the same. */
 	gate?: string;
 }
 
 export interface RecipeManifest {
 	name: string;
 	summary: string;
-	/** One sentence of at most twelve words: what the loop does, as a starter card shows it. */
 	line?: string;
 	needsTracker: boolean;
 	levels: AutonomyLevel[];
-	/**
-	 * Where the recipe sits in `/recipe list`: a `starter` reads and files findings and is the
-	 * one to install first; an `advanced` one writes somewhere — a worktree, a pull request, a
-	 * tracker — and wants the playbooks read before the level question is answered.
-	 */
 	tier: RecipeTier;
-	/** One sentence each, for `/recipe show`: the situations this recipe is for. */
 	usefulWhen: string[];
-	/** What the project must have for a run to work, checked before the install (`PREFLIGHT_CHECKS`). */
 	needs: PreflightCheck[];
-	/** The same, for `propose` and `act` — the levels whose runs push, open pull requests, or write. */
 	needsPropose: PreflightCheck[];
-	/** A script run once per project, with confirmation, before the jobs exist. */
 	setup?: string;
-	/** Files copied beside the playbooks (templates a playbook tells the run to create from). */
 	files: string[];
 	budgetHintUsd?: number;
 	jobs: RecipeJob[];
@@ -71,61 +44,39 @@ export interface RecipeManifest {
 
 export interface Recipe {
 	manifest: RecipeManifest;
-	/** Absolute path of the directory `recipe.toml` was read from. */
 	dir: string;
 }
 
-/** What `/recipe add` leaves beside the playbooks so `list`, `remove` and `update` know what happened. */
 export interface InstallRecord {
 	recipe: string;
-	/** The pi-loops version whose packaged files were installed. */
 	version: string;
 	level: AutonomyLevel;
 	installedAt: string;
-	/** Relative names of every file written (playbooks and extra files), for `update`. */
 	files: string[];
-	/** Where the files came from: a packaged recipe by name, or a path. */
 	source: string;
 }
 
-/**
- * The checks a manifest may ask for before the install (`needs`, `needs_propose`). Each is one
- * deterministic look at the project — a command on the PATH, a file, a remote — and none blocks:
- * the point is that "the first sign of credentials that do not work should not be an empty inbox
- * tomorrow morning" (README), so the confirmation says it tonight instead.
- */
 export const PREFLIGHT_CHECKS = ["gh", "git-remote", "ci-workflows", "lockfile", "tracker-github"] as const;
 export type PreflightCheck = (typeof PREFLIGHT_CHECKS)[number];
 
 export const RECIPE_TIERS = ["starter", "advanced"] as const;
 export type RecipeTier = (typeof RECIPE_TIERS)[number];
-/**
- * Who owns the loops an install creates. pi writes a conversation's session file only once it holds
- * a user or assistant message, and `/recipe add` is neither (a starter's Add in a new page
- * conversation is the usual case): a loop named after that conversation would name one that never
- * exists. Such an install's loops belong to the project instead, with no creating conversation.
- */
 export function installScope(sessionFile: string | undefined, exists: (p: string) => boolean = fs.existsSync): { projectOwned?: true } {
 	return sessionFile && exists(sessionFile) ? {} : { projectOwned: true };
 }
 
-/** The order an empty project is offered the starters in; one not named here comes after, by name. */
 export const STARTER_ORDER = ["daily-digest", "pr-watch", "changelog-draft"] as const;
-/** How many starters an empty project is offered. */
 export const STARTERS_SHOWN = 3;
 
-/** A starter as the page offers it: `Add` installs it with `--level report`, so it reads only. */
 export interface Starter {
 	name: string;
 	summary: string;
-	/** The card's one line: the manifest's `line`, or its summary when it has none. */
 	line: string;
 	readsOnly: boolean;
 	needsTracker: boolean;
 	budgetHintUsd?: number;
 }
 
-/** The starters an empty project is offered: `starter` recipes that have a `report` level, in `STARTER_ORDER`. */
 export function starters(recipes: readonly Recipe[]): Starter[] {
 	const rank = (name: string) => {
 		const at = (STARTER_ORDER as readonly string[]).indexOf(name);
@@ -141,14 +92,11 @@ export function starters(recipes: readonly Recipe[]): Starter[] {
 
 export const MANIFEST_FILE = "recipe.toml";
 export const RECORD_FILE = ".recipe.json";
-/** Where a recipe's files land in a project, relative to the project root. */
 export const INSTALL_ROOT = path.join(".agents", "skills");
-/** A setup script longer than this cannot be shown whole in a confirmation, so it is not run at all. */
 export const MAX_SETUP_SHOWN = 6000;
 
 const NAME_RE = /^[a-z][a-z0-9-]{0,63}$/;
 
-/** A packaged recipe name, and the only thing `/recipe update|remove <name>` accept as a name. */
 export function isRecipeName(s: string): boolean {
 	return NAME_RE.test(s);
 }
@@ -178,16 +126,10 @@ function strList(t: TomlTable, key: string, where: string): string[] | undefined
 	return v as string[];
 }
 
-/** The sentence a recipe job's prompt is, unless the manifest says otherwise. */
 export function promptFor(job: RecipeJob, installDir: string): string {
 	return job.prompt ?? `Read ${path.join(installDir, job.playbook)} and do what it says for this repository.`;
 }
 
-/**
- * The `/cron add` line a recipe job stands for. Building the text and parsing it back is not
- * indirection for its own sake: it is what makes "a recipe can only do what a person could type"
- * true, and it is the line `/recipe add` shows before asking for a yes.
- */
 export function addLineFor(job: RecipeJob, installDir: string): string {
 	const q = (s: string) => (/[\s"]/.test(s) ? `"${s.replace(/"/g, '\\"')}"` : s);
 	const parts = ["--stateful", "--name", q(job.name)];
@@ -195,13 +137,11 @@ export function addLineFor(job: RecipeJob, installDir: string): string {
 	if (job.timeout) parts.push("--timeout", q(job.timeout));
 	if (job.thinking) parts.push("--thinking", q(job.thinking));
 	if (job.tools?.length) parts.push("--tools", q(job.tools.join(",")));
-	// Always quoted, with its backslashes kept: a command is read back as one token, as a person would type it.
 	if (job.gate !== undefined) parts.push("--gate", `"${job.gate.replace(/[\\"]/g, (c) => `\\${c}`)}"`);
 	parts.push(q(job.schedule), promptFor(job, installDir));
 	return parts.join(" ");
 }
 
-/** The arguments `/cron add` would have parsed from that line; throws exactly what it would. */
 export function addArgsFor(job: RecipeJob, installDir: string, now: number = Date.now()): AddArgs {
 	return parseAddArgs(addLineFor(job, installDir), now);
 }
@@ -220,8 +160,6 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 		if (!(AUTONOMY_LEVELS as readonly string[]).includes(l)) throw new Error(`${where}: unknown level "${l}" (levels are ${AUTONOMY_LEVELS.join(", ")})`);
 		levels.push(l as AutonomyLevel);
 	}
-	// Declared order is not trusted: the wizard defaults to the lowest, and "lowest" is a fact
-	// about the vocabulary, not about how someone typed the list.
 	levels.sort((a, b) => AUTONOMY_LEVELS.indexOf(a) - AUTONOMY_LEVELS.indexOf(b));
 	const setup = str(doc, "setup", where);
 	if (setup !== undefined && !safeRelative(setup)) throw new Error(`${where}: setup must be a file inside the recipe directory`);
@@ -264,11 +202,9 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 		if (seen.has(job.name)) throw new Error(`${jw}: job name "${job.name}" is used twice`);
 		seen.add(job.name);
 		if (!safeRelative(job.playbook) || !job.playbook.endsWith(".md")) throw new Error(`${jw}: playbook must be a .md file inside the recipe directory`);
-		// The one validation that matters: what /cron add would say.
 		try {
 			const parsed = addArgsFor(job, path.join(INSTALL_ROOT, name), opts.now);
 			if (parsed.schedule.kind === "once") throw new Error("a recipe job must recur (`in`/`at` schedules fire once and are then removed)");
-			// What createLoopJob refuses at creation, refused here, so a manifest is bad before it is installed.
 			const t = opts.now ?? Date.now();
 			if (parsed.schedule.kind === "cron" && computeNext({ schedule: parsed.schedule, createdAt: t }, t) === undefined) throw new Error(`${formatSchedule(parsed.schedule)} has no next run`);
 			const gateWhy = parsed.gate === undefined ? undefined : gateCommandWhy(parsed.gate);
@@ -281,14 +217,12 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 	return { name, summary, line, needsTracker: bool(doc, "needs_tracker", where) ?? false, levels, tier: tierRaw as RecipeTier, usefulWhen, needs, needsPropose, setup, files, budgetHintUsd: budget as number | undefined, jobs };
 }
 
-/** Relative, inside the directory, and a single file: no `..`, no absolute path, no trailing slash. */
 function safeRelative(p: string): boolean {
 	if (!p || path.isAbsolute(p) || p.endsWith("/")) return false;
 	const norm = path.posix.normalize(p);
 	return !norm.startsWith("../") && norm !== ".." && !norm.startsWith("/");
 }
 
-/** `/recipe add <ref> [--level <l>]` and `pi-loops recipe add`: which word is the recipe, which the level. */
 export function parseAddWords(words: string[]): { ref?: string; level?: string } {
 	let ref: string | undefined;
 	let level: string | undefined;
@@ -308,7 +242,6 @@ export function parseAddWords(words: string[]): { ref?: string; level?: string }
 }
 
 
-/** The recipes shipped with this package. */
 export function packagedRecipesDir(): string {
 	return path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "recipes");
 }
@@ -329,7 +262,6 @@ export function loadRecipe(dir: string, now?: number): Recipe {
 	return { manifest, dir: path.resolve(dir) };
 }
 
-/** Every file `install` writes: each job's playbook once, then the extra files. */
 export function playbookFiles(manifest: RecipeManifest): string[] {
 	const out: string[] = [];
 	for (const j of manifest.jobs) if (!out.includes(j.playbook)) out.push(j.playbook);
@@ -337,10 +269,6 @@ export function playbookFiles(manifest: RecipeManifest): string[] {
 	return out;
 }
 
-/**
- * `/recipe add <ref>`: a name is looked up among the packaged recipes; anything with a slash or
- * a dot is a directory. A directory is taken as typed (relative to `cwd`), never searched for.
- */
 export function resolveRecipeRef(ref: string, opts: { packaged?: string; cwd: string }): { dir: string; source: string } {
 	const packaged = opts.packaged ?? packagedRecipesDir();
 	if (NAME_RE.test(ref)) {
@@ -371,16 +299,10 @@ export function listRecipes(packaged: string = packagedRecipesDir()): Recipe[] {
 }
 
 
-// Spaces and tabs only: `\s` would swallow the newlines after the line and drag the next line up.
 const LEVEL_LINE = /^Autonomy:[ \t]*(\S+)[ \t]*$/m;
 
-/**
- * The installed level is the first line of the playbook body: `Autonomy: propose`. Text the
- * model reads and a person edits; the wizard writes it, and `update` keeps it.
- */
 export function setLevelLine(text: string, level: AutonomyLevel): string {
 	if (LEVEL_LINE.test(text)) return text.replace(LEVEL_LINE, `Autonomy: ${level}`);
-	// No line yet: after the frontmatter if there is one, else at the top.
 	const fm = text.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
 	if (fm) return `${fm[0]}\nAutonomy: ${level}\n${text.slice(fm[0].length).replace(/^\r?\n/, "")}`;
 	return `Autonomy: ${level}\n\n${text}`;
@@ -392,12 +314,6 @@ export function readLevelLine(text: string): AutonomyLevel | undefined {
 	return l && (AUTONOMY_LEVELS as readonly string[]).includes(l) ? (l as AutonomyLevel) : undefined;
 }
 
-/**
- * What a playbook forbids, for `/recipe show` and the install confirmation: the non-empty lines
- * under every `## Never…` heading (`## Never`, `## Never bump`), up to the next `## ` heading.
- * The section is the packaged recipes' convention for the safety envelope of a run, and the one
- * place a person can read it before the playbook is installed and followed unattended.
- */
 export function neverSection(text: string): string[] {
 	const out: string[] = [];
 	let inside = false;
@@ -412,13 +328,6 @@ export function neverSection(text: string): string[] {
 }
 
 
-/**
- * Which checks apply to an install of `manifest` at `level`: the declared ones, `needs_propose`
- * above `report`, and — for a recipe that reads the tracker — `gh` when the tracker description
- * uses it. That last rule is what keeps a local Markdown tracker out of it: its description has
- * no `gh` in it, so nothing is asked for that the project was never going to use. Returned in
- * `PREFLIGHT_CHECKS` order, each once.
- */
 export function preflightChecks(manifest: RecipeManifest, level: AutonomyLevel, trackerText: string | undefined): PreflightCheck[] {
 	const wanted = new Set<PreflightCheck>(manifest.needs);
 	if (level !== "report") for (const c of manifest.needsPropose) wanted.add(c);
@@ -428,19 +337,12 @@ export function preflightChecks(manifest: RecipeManifest, level: AutonomyLevel, 
 
 export interface PreflightLine {
 	check: PreflightCheck;
-	/** true = there; false = not there; undefined = could not tell (a timeout, an unreadable file). */
 	ok: boolean | undefined;
-	/** What was found, and for a miss what it means for the runs. */
 	detail: string;
 }
 
 const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "go.sum", "Gemfile.lock", "composer.lock"];
 
-/**
- * Runs the checks against `project`. Never throws: a check that cannot run says so in its line.
- * The commands run off the turn (`gh auth status` reaches the network), so a slow one holds the
- * confirmation, not the whole window.
- */
 export async function runPreflight(checks: PreflightCheck[], project: string, opts: { env?: NodeJS.ProcessEnv } = {}): Promise<PreflightLine[]> {
 	const env = opts.env ?? process.env;
 	const run = (file: string, args: string[]): Promise<{ code: number | "missing" | "timeout"; out: string }> =>
@@ -503,7 +405,6 @@ export async function runPreflight(checks: PreflightCheck[], project: string, op
 	return lines;
 }
 
-/** The lines the confirmation and `show` print: one per check, or one line when every check passed. */
 export function renderPreflight(lines: PreflightLine[]): string[] {
 	if (!lines.length) return [];
 	if (lines.every((l) => l.ok)) return ["  all checks pass"];
@@ -512,13 +413,9 @@ export function renderPreflight(lines: PreflightLine[]): string[] {
 
 
 export interface InstallPlan {
-	/** Absolute path the files go to. */
 	targetDir: string;
-	/** Files that would be written, relative to targetDir. */
 	files: string[];
-	/** Files at targetDir that already exist and differ from what would be written. */
 	changed: string[];
-	/** The `/cron add` line per job, with the project-relative playbook path. */
 	addLines: string[];
 	record?: InstallRecord;
 }
@@ -527,7 +424,6 @@ export function installDirFor(projectDir: string, recipeName: string): string {
 	return path.join(projectDir, INSTALL_ROOT, recipeName);
 }
 
-/** What would be written and created, computed without writing anything. */
 export function planInstall(recipe: Recipe, projectDir: string, level: AutonomyLevel): InstallPlan {
 	const targetDir = installDirFor(projectDir, recipe.manifest.name);
 	const files = playbookFiles(recipe.manifest);
@@ -540,16 +436,11 @@ export function planInstall(recipe: Recipe, projectDir: string, level: AutonomyL
 	return { targetDir, files, changed, addLines: recipe.manifest.jobs.map((j) => addLineFor(j, rel)), record: readRecord(targetDir) };
 }
 
-/** The packaged file as it is installed: playbooks get the level line, other files are copied as they are. */
 function renderFile(recipe: Recipe, f: string, level: AutonomyLevel): string {
 	const text = fs.readFileSync(path.join(recipe.dir, f), "utf8");
 	return isPlaybook(recipe, f) ? setLevelLine(text, level) : text;
 }
 
-/**
- * Does the installed copy differ from what would be written, other than in the level line? The
- * level line is the wizard's, not the person's: reinstalling at another level is not an edit.
- */
 function editedBeyondLevel(existing: string, rendered: string, level: AutonomyLevel, isPlaybook: boolean): boolean {
 	return (isPlaybook ? setLevelLine(existing, level) : existing) !== rendered;
 }
@@ -558,18 +449,12 @@ function isPlaybook(recipe: Recipe, f: string): boolean {
 	return f.endsWith(".md") && recipe.manifest.jobs.some((j) => j.playbook === f);
 }
 
-/** The untouched copy `update` merges against: under `.orig/`, so `cp -r` of a subdirectory carries no debris. */
 function origPath(targetDir: string, f: string): string {
 	const p = path.join(targetDir, ".orig", f);
 	fs.mkdirSync(path.dirname(p), { recursive: true });
 	return p;
 }
 
-/**
- * Refuse to write through a symlink. `.agents/skills/` is a committed directory in many
- * repositories, so a clone can ship `.agents/skills/<name>` — or one of the files inside — as a
- * link to anywhere; every write here must land inside the project's own tree.
- */
 function refuseSymlinks(projectDir: string, targetDir: string, files: string[]): void {
 	const root = fs.realpathSync(projectDir);
 	const check = (p: string) => {
@@ -580,7 +465,6 @@ function refuseSymlinks(projectDir: string, targetDir: string, files: string[]):
 			throw e;
 		}
 	};
-	// Every existing ancestor from the project down to the install directory, then every destination.
 	const rel = path.relative(projectDir, targetDir).split(path.sep);
 	for (let i = 1; i <= rel.length; i++) check(path.join(projectDir, ...rel.slice(0, i)));
 	const dests = files.flatMap((f) => [path.join(targetDir, f), path.join(targetDir, ".orig", f), ...f.split("/").slice(0, -1).map((_, i, parts) => path.join(targetDir, ...parts.slice(0, i + 1)))]);
@@ -591,11 +475,6 @@ function refuseSymlinks(projectDir: string, targetDir: string, files: string[]):
 	}
 }
 
-/**
- * Write the files and the untouched copies `update` merges against. Existing files are
- * overwritten only when `overwrite` says so — `planInstall().changed` is what the wizard shows
- * before asking.
- */
 export function installFiles(recipe: Recipe, projectDir: string, level: AutonomyLevel, opts: { overwrite: boolean; source: string }): InstallRecord {
 	const targetDir = installDirFor(projectDir, recipe.manifest.name);
 	const files = playbookFiles(recipe.manifest);
@@ -608,8 +487,6 @@ export function installFiles(recipe: Recipe, projectDir: string, level: Autonomy
 		if (fs.existsSync(dest) && !opts.overwrite) {
 			const existing = fs.readFileSync(dest, "utf8");
 			if (editedBeyondLevel(existing, content, level, isPlaybook(recipe, f))) {
-				// Kept as edited — but the level line is the wizard's, so it still moves, in the copy and
-				// in the base the next update merges against.
 				if (isPlaybook(recipe, f)) {
 					const relevelled = setLevelLine(existing, level);
 					if (relevelled !== existing) fs.writeFileSync(dest, relevelled);
@@ -623,8 +500,6 @@ export function installFiles(recipe: Recipe, projectDir: string, level: Autonomy
 		fs.writeFileSync(origPath(targetDir, f), content);
 	}
 	if (recipe.manifest.setup) {
-		// The setup script is copied too, so what ran is what is there to read afterwards — and its
-		// untouched copy is kept the way a playbook's is, so `--purge` can tell an edit from the original.
 		const dest = path.join(targetDir, recipe.manifest.setup);
 		fs.mkdirSync(path.dirname(dest), { recursive: true });
 		fs.copyFileSync(path.join(recipe.dir, recipe.manifest.setup), dest);
@@ -635,10 +510,6 @@ export function installFiles(recipe: Recipe, projectDir: string, level: Autonomy
 	return record;
 }
 
-/**
- * The record is a file in a directory a clone can ship, so nothing in it is trusted: the name must
- * be a recipe name, the level one of ours, the source a packaged name or an absolute path.
- */
 export function readRecord(targetDir: string): InstallRecord | undefined {
 	try {
 		const r = JSON.parse(fs.readFileSync(path.join(targetDir, RECORD_FILE), "utf8")) as Partial<InstallRecord>;
@@ -652,19 +523,11 @@ export function readRecord(targetDir: string): InstallRecord | undefined {
 	}
 }
 
-/** `update` and `remove` name a recipe; anything else is a path, and paths do not go under `.agents/skills`. */
 export function requireRecipeName(name: string): string {
 	if (!NAME_RE.test(name)) throw new Error(`"${name}" is not a recipe name (lowercase letters, digits, dashes)`);
 	return name;
 }
 
-/**
- * `--purge`: only what the install wrote — a recorded file or the setup script, and each only while
- * it still matches its untouched copy, plus the untouched copies and the record — then the directory
- * if that emptied it. A file the person edited, or one with no `.orig` to compare against, is kept
- * and named. `.agents/skills/<name>/` may also hold a project's own files, and those are not ours to
- * delete.
- */
 export function purgeInstall(targetDir: string, record: InstallRecord, setup?: string): { removed: string[]; kept: string[] } {
 	const removed: string[] = [];
 	const kept: string[] = [];
@@ -675,7 +538,7 @@ export function purgeInstall(targetDir: string, record: InstallRecord, setup?: s
 		try {
 			untouched = fs.readFileSync(path.join(targetDir, ".orig", f)).equals(fs.readFileSync(dest));
 		} catch {
-			untouched = false; // no untouched copy: leave the file alone
+			untouched = false;
 		}
 		if (untouched) {
 			fs.rmSync(dest, { force: true });
@@ -686,24 +549,22 @@ export function purgeInstall(targetDir: string, record: InstallRecord, setup?: s
 	}
 	fs.rmSync(path.join(targetDir, ".orig"), { recursive: true, force: true });
 	fs.rmSync(path.join(targetDir, RECORD_FILE), { force: true });
-	// Empty subdirectories the files lived in, deepest first, then the directory itself.
 	const dirs = [...new Set([...record.files, ...(setup ? [setup] : [])].map((f) => path.dirname(f)).filter((d) => d !== "."))].sort((a, b) => b.length - a.length);
 	for (const d of dirs) {
 		try {
 			fs.rmdirSync(path.join(targetDir, d));
 		} catch {
-			// not empty, or already gone: either way, not ours
+			/* not empty, or already gone: either way, not ours */
 		}
 	}
 	try {
 		fs.rmdirSync(targetDir);
 	} catch {
-		// something else lives here; leave it
+		/* something else lives here; leave it */
 	}
 	return { removed, kept };
 }
 
-/** Every recipe installed in a project: the directories under `.agents/skills/` that carry a record. */
 export function installedRecipes(projectDir: string): InstallRecord[] {
 	const root = path.join(projectDir, INSTALL_ROOT);
 	let names: string[];
@@ -720,14 +581,8 @@ export function installedRecipes(projectDir: string): InstallRecord[] {
 	return out;
 }
 
-/** The project's tracker description: written with the person by `/recipe add`, and kept out of the repository too. */
 export const TRACKER_FILE = path.join("docs", "agents", "issue-tracker.md");
 
-/**
- * Keep the install out of the project's history without touching its `.gitignore`:
- * `.git/info/exclude` is git's own place for a rule that belongs to this clone. Returns what it
- * did, so the wizard can say it. Not a repository → nothing to exclude from.
- */
 export function ensureExcluded(projectDir: string, rel: string, kind: "dir" | "file" = "dir"): "added" | "present" | "no-git" {
 	const gitDir = resolveGitDir(projectDir);
 	if (!gitDir) return "no-git";
@@ -737,7 +592,7 @@ export function ensureExcluded(projectDir: string, rel: string, kind: "dir" | "f
 	try {
 		text = fs.readFileSync(file, "utf8");
 	} catch {
-		// absent: git does not create it until something writes it
+		/* absent: git does not create it until something writes it */
 	}
 	if (text.split(/\r?\n/).some((l) => l.trim() === line)) return "present";
 	fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -745,7 +600,6 @@ export function ensureExcluded(projectDir: string, rel: string, kind: "dir" | "f
 	return "added";
 }
 
-/** `.git` may be a directory or, in a worktree, a file pointing at one. */
 function resolveGitDir(projectDir: string): string | undefined {
 	const dot = path.join(projectDir, ".git");
 	try {
@@ -755,13 +609,11 @@ function resolveGitDir(projectDir: string): string | undefined {
 		if (!m) return undefined;
 		const target = path.resolve(projectDir, m[1].trim());
 		if (!fs.existsSync(target)) return undefined;
-		// A linked worktree's gitdir is <main>/.git/worktrees/<name>, and git reads info/exclude
-		// through the *common* dir, never from there: a rule written beside the worktree is ignored.
 		try {
 			const common = fs.readFileSync(path.join(target, "commondir"), "utf8").trim();
 			if (common) return path.resolve(target, common);
 		} catch {
-			// no commondir: an ordinary gitdir file (a submodule), which is its own common dir
+			/* no commondir: an ordinary gitdir file (a submodule), which is its own common dir */
 		}
 		return target;
 	} catch {
@@ -771,22 +623,12 @@ function resolveGitDir(projectDir: string): string | undefined {
 
 
 export interface UpdateResult {
-	/** Files identical to what is installed: nothing to do. */
 	unchanged: string[];
-	/** Files the person had not edited, or whose edits merged cleanly: written. */
 	updated: string[];
-	/** Files with overlapping edits: the installed copy is not written; the merge with markers is at `mergePath`. */
 	conflicts: Array<{ file: string; mergePath: string; basePath: string; packagedPath: string }>;
-	/** Files without an `.orig` (installed by hand, or by an older build): left alone. */
 	noBase: string[];
 }
 
-/**
- * Three-way merge of the installed copy against the packaged one, with the untouched copy from
- * install time as the base. Silent when the person changed nothing; a file with conflicts is not
- * written — the caller hands it to the session, because markers in a playbook are text the next
- * run would follow.
- */
 export function updateFiles(recipe: Recipe, projectDir: string, level: AutonomyLevel, opts: { git?: string } = {}): UpdateResult {
 	const targetDir = installDirFor(projectDir, recipe.manifest.name);
 	const out: UpdateResult = { unchanged: [], updated: [], conflicts: [], noBase: [] };
@@ -815,21 +657,17 @@ export function updateFiles(recipe: Recipe, projectDir: string, level: AutonomyL
 			continue;
 		}
 		if (ours === base) {
-			// Not edited by hand: take the new version outright.
 			fs.writeFileSync(dest, theirs);
 			fs.writeFileSync(origPath(targetDir, f), theirs);
 			out.updated.push(f);
 			continue;
 		}
 		if (base === theirs) {
-			// Edited by hand, package unchanged: nothing to merge.
 			out.unchanged.push(f);
 			continue;
 		}
 		const merged = mergeThreeWay(base, ours, theirs, opts.git);
 		if (merged.conflicts) {
-			// Written beside the untouched copy, never over the playbook: markers in a playbook are
-			// text the next run would follow, and a prompt is not a place to keep a file.
 			const mergePath = `${origPath(targetDir, f)}.merge`;
 			fs.writeFileSync(mergePath, merged.text);
 			out.conflicts.push({ file: f, mergePath, basePath: origPath(targetDir, f), packagedPath: path.join(recipe.dir, f) });
@@ -848,7 +686,6 @@ export function updateFiles(recipe: Recipe, projectDir: string, level: AutonomyL
 	return out;
 }
 
-/** `git merge-file -p`: exit status is the number of conflicts, 0 for a clean merge. */
 export function mergeThreeWay(base: string, ours: string, theirs: string, git = "git"): { text: string; conflicts: boolean } {
 	const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pi-loops-merge-"));
 	try {
@@ -863,7 +700,6 @@ export function mergeThreeWay(base: string, ours: string, theirs: string, git = 
 			return { text, conflicts: false };
 		} catch (e) {
 			const err = e as { status?: number | null; stdout?: string; message?: string };
-			// A positive status is a conflict count and stdout still holds the merged text with markers.
 			if (typeof err.status === "number" && err.status > 0 && typeof err.stdout === "string") return { text: err.stdout, conflicts: true };
 			throw new Error(`git merge-file failed: ${errorText(e)}`);
 		}
@@ -872,7 +708,6 @@ export function mergeThreeWay(base: string, ours: string, theirs: string, git = 
 	}
 }
 
-/** Which autonomy level `/recipe add` installs: the one `--level` names (refused when the recipe has no such level), the recipe's only level, or `ask` the person. */
 export function chooseLevel(manifest: Pick<RecipeManifest, "name" | "levels">, flag: string | undefined): AutonomyLevel | "ask" {
 	if (flag) {
 		if (!manifest.levels.includes(flag as AutonomyLevel)) throw new Error(`${manifest.name} supports ${manifest.levels.join(", ")}, not "${flag}"`);
@@ -881,11 +716,6 @@ export function chooseLevel(manifest: Pick<RecipeManifest, "name" | "levels">, f
 	return manifest.levels.length === 1 ? manifest.levels[0] : "ask";
 }
 
-/**
- * The jobs already on this machine whose names a recipe's jobs would take, and what `/recipe add`
- * says about them: each, where it came from, and the removal to make first. A name is how a job is
- * referred to, so a recipe never installs a second job of a name in use. `where` labels a project.
- */
 export function nameClashes<J extends { name?: string; recipe?: string; cwd: string }>(manifest: Pick<RecipeManifest, "name" | "jobs">, existing: readonly J[], ref: string, where: (cwd: string) => string): { clash: J[]; title: string; lines: string[] } {
 	const clash = manifest.jobs.map((j) => existing.find((e) => e.name === j.name)).filter((e): e is J => !!e);
 	return {
