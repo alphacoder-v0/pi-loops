@@ -1131,16 +1131,16 @@ weaker, and worth converting whenever one of them breaks.
       something waits at home. The rail's **Inbox** goes home and is lit there only. The rail's
       **Conversation**, under it, goes back to this conversation in one click, even one with no row
       yet, and is lit in Chat (#452). A page opened with no pane in its address starts in the
-      conversation and goes home the first time the inbox draws with something new, unless the
-      person has already picked a pane, clicked or typed. A row, + New and redirects open on Chat.
+      conversation and stays there: the page never moves by itself, and the rail's Inbox dot says
+      that something new waits (#452). A row, + New and redirects open on Chat.
       Journey J6 follows the rail both ways. `test/web-page.test.ts`: *[home] a wider window opens
-      on the conversation and goes home when the inbox has something new; the rail's Inbox goes home
-      and a row comes back (#434)*; *[desk-chat] the rail's Conversation goes back to this
-      conversation from home, and a page a person has touched stays where it is (#452)*.
+      on the conversation and stays there when the inbox has something new; the rail's Inbox goes
+      home and a row comes back (#434, #452)*; *[desk-chat] the rail's Conversation goes back to
+      this conversation from home, and the page never moves by itself (#452)*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before. An address with no pane opens
-      the conversation, where a first run shows the starters, and goes to Inbox when it has
-      something new, as on a wider window (#435). A row, + New and redirects open on Chat. Moving conversations preserves the
+      the conversation, where a first run shows the starters, and stays there when the inbox has
+      something new; the Inbox tab's dot says it, as on a wider window (#435, #452). A row, + New and redirects open on Chat. Moving conversations preserves the
       pane hash. Returning to Inbox follows the first surviving visible card, including findings that
       arrived while away. Tapping the active Inbox tab goes to the top without adding another history
       entry. The Inbox tab carries the rail's dot (above), the one
@@ -1148,7 +1148,8 @@ weaker, and worth converting whenever one of them breaks.
       and, unless you had scrolled up, shows the newest message. `test/web-page.test.ts`: *on a phone
       one pane shows at a time, picked by the Inbox, Chat and Loops tabs, and a row opens on Chat*;
       *[phone-home] a phone with no pane in its address opens on the conversation, where a first
-      run's starters are, and goes home when the inbox has something new (#435)*;
+      run's starters are, and stays there when the inbox has something new: the dot says it (#435,
+      #452)*;
       *on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and
       follows the feed's bottom*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks

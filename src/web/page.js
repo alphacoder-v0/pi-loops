@@ -3081,7 +3081,6 @@ let loopFilter;
 function showLoopFindings(j) {
   loopFilter = { id: str(j.id), name: str(j.label || j.name || j.id) };
   if (document.body.dataset.pane !== "inbox") {
-    homeUndecided = false;
     if (history.pushState) history.pushState(null, "", "#inbox");
     showPane("inbox");
   }
@@ -3688,12 +3687,6 @@ function drawInboxAttention() {
     $(id).setAttribute("aria-label", label);
   }
   $("railList").title = label;
-  // A window opened with no pane named starts in the conversation; the first time the inbox draws
-  // with something new, it goes home instead, unless the person has already chosen or typed (#434).
-  if (homeUndecided) {
-    homeUndecided = false;
-    if (attention && !$("input").value) showPane("inbox");
-  }
 }
 
 /** A run's transcript, read-only: the lines the server folded and redacted, as text. */
@@ -4081,7 +4074,6 @@ function focusInboxList() {
 
 // The rail's Conversation is the way back to this conversation from home, even one with no row yet (#452).
 $("railChat").onclick = () => {
-  homeUndecided = false;
   if (document.body.dataset.pane !== "chat") {
     if (history.pushState) history.pushState(null, "", "#chat");
     showPane("chat");
@@ -4091,7 +4083,6 @@ $("railChat").onclick = () => {
 
 // The rail's Inbox is the way home from a conversation (#434), as the tab is on a phone.
 $("railList").onclick = () => {
-  homeUndecided = false;
   if (document.body.dataset.pane !== "inbox") {
     if (history.pushState) history.pushState(null, "", "#inbox");
     showPane("inbox");
@@ -4226,7 +4217,6 @@ function openLoopCard(id) {
   const key = "job:" + id;
   openCards.add(key);
   if (phone() && document.body.dataset.pane !== "loops") {
-    homeUndecided = false;
     if (history.pushState) history.pushState(null, "", "#loops");
     showPane("loops");
   }
@@ -4575,10 +4565,8 @@ $("notifyMe").addEventListener("click", async () => {
 });
 drawNotifyToggle();
 
-/** Which pane shows: the address says; with no word from it, the conversation, until the inbox draws with something new. */
+/** Which pane shows: the address says; with no word from it, the conversation. The page never moves by itself (#452). */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
-/** Whether the page may still go home by itself: set where the first pane is chosen, below. */
-var homeUndecided = false;
 let savedInboxPosition;
 function showPane(pane) {
   // No pane named: the conversation, where a first run's starters are (#435).
@@ -4617,20 +4605,16 @@ for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
     // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
-    homeUndecided = false;
     const samePane = document.body.dataset.pane === k;
     if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
     showPane(k);
     if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
-// A page opens on the conversation, where a first run shows what a loop is, and goes home at the
-// inbox's first draw when something there is new (`homeUndecided`), at every width (#434, #435).
-homeUndecided = !location.hash;
-// A person who has clicked or typed has started where they are: the page does not move them (#452).
-for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => { homeUndecided = false; }, true);
+// A page opens on the conversation, where a first run shows what a loop is. It stays there: the Inbox
+// dot says that something new waits at home (#452).
 showPane((location.hash || "").slice(1));
-if (window.addEventListener) window.addEventListener("popstate", () => { homeUndecided = false; showPane((location.hash || "").slice(1)); });
+if (window.addEventListener) window.addEventListener("popstate", () => { showPane((location.hash || "").slice(1)); });
 
 /**
  * The sentence is a chat message ('Watch for: …'), queued and cancellable like any other. The model
@@ -4688,7 +4672,6 @@ function showProposal(key) {
   const pane = here ? "chat" : there ? "inbox" : undefined;
   if (!pane) return;
   if (document.body.dataset.pane !== pane) {
-    homeUndecided = false;
     if (history.pushState) history.pushState(null, "", "#" + pane);
     showPane(pane);
   }

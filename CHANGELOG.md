@@ -7,6 +7,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- A page opened with no pane in its address stays on the conversation. Before, it moved home by
+  itself the first time the inbox had something new. The Inbox dot still says that something waits
+  (#452).
+
 - A watch proposed in another conversation of the project waits in the page's inbox under Needs
   you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation
   that proposed it drew a card, and Loops showed an inert `proposed` row. A proposed loop or rule in

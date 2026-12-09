@@ -3637,7 +3637,7 @@ test("on a phone, Chat shown after the page loaded on another pane fits the comp
 	dom.dispose();
 });
 
-test("[phone-home] a phone with no pane in its address opens on the conversation, where a first run's starters are, and goes home when the inbox has something new (#435)", { timeout: 20_000 }, async () => {
+test("[phone-home] a phone with no pane in its address opens on the conversation, where a first run's starters are, and stays there when the inbox has something new: the dot says it (#435, #452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const phoneMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
 	const empty = stubDom({ ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [], starters: STARTERS } });
@@ -3657,8 +3657,8 @@ test("[phone-home] a phone with no pane in its address opens on the conversation
 	await new Function(pageScript())();
 	await news.started();
 	await settled();
-	assert.equal(g.document.body.dataset.pane, "inbox", "something new: home");
-	assert.equal(g.document.getElementById("tabInbox").className, "on");
+	assert.equal(g.document.body.dataset.pane, "chat", "something new: the page does not move by itself");
+	assert.equal(g.document.getElementById("tabDot").hidden, false, "the Inbox tab's dot says it");
 	news.dispose();
 });
 
@@ -7496,12 +7496,13 @@ test("[find-results] a new search replaces the last one's results, the count say
 	dom.dispose();
 });
 
-test("[home] a wider window opens on the conversation and goes home when the inbox has something new; the rail's Inbox goes home and a row comes back (#434)", { timeout: 20_000 }, async () => {
+test("[home] a wider window opens on the conversation and stays there when the inbox has something new; the rail's Inbox goes home and a row comes back (#434, #452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	{
 		const { dom } = await inboxPage();
 		await settled();
-		assert.equal(g.document.body.dataset.pane, "inbox", "something new: the page opens home");
+		assert.equal(g.document.body.dataset.pane, "chat", "something new: the page does not move by itself");
+		assert.equal(g.document.getElementById("railDot").hidden, false, "the rail's Inbox dot says it");
 		dom.dispose();
 	}
 	{
@@ -7569,7 +7570,7 @@ test("[paused-note] loops that cannot run are said at the top of the inbox and l
 	assert.equal(textOf(note), "Loops and checks are paused: pi-loops is not running. Start it with pi-loops start in a terminal.");
 	assert.equal(g.document.getElementById("tabDot").hidden, false, "the Inbox tab's dot says so from Chat");
 	assert.equal(g.document.getElementById("tabInbox")._attrs["aria-label"], "Inbox, needs attention");
-	assert.equal(g.document.body.dataset.pane, "inbox", "a page opened with no pane named goes home to say it");
+	assert.equal(g.document.body.dataset.pane, "chat", "a page opened with no pane named stays where it opened (#452)");
 	paused.dispose();
 	const stopped = stubDom({ ...STATE, automation: { ...STATE.automation, hostPid: undefined, paused: "pi-loops is stopped — /pi-loops start" } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } });
 	await new Function(pageScript())();
@@ -7666,27 +7667,23 @@ test("[loop-findings] a loop row's findings count leads home to that loop's find
 	assert.match(home, /body\[data-pane=inbox\] \.icard \.ib\.clamp:not\(\.open\)\{display:block;-webkit-line-clamp:unset;overflow:visible\}/, "at home on a wider window a finding is read whole");
 });
 
-test("[desk-chat] the rail's Conversation goes back to this conversation from home, and a page a person has touched stays where it is (#452)", { timeout: 20_000 }, async () => {
+test("[desk-chat] the rail's Conversation goes back to this conversation from home, and the page never moves by itself (#452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	assert.match(PAGE, /<button type="button" id="railList"[\s\S]*?<\/button>\s*<button type="button" id="railChat" title="Conversation" aria-label="Conversation">/, "Inbox, then the conversation, then Loops");
 	{
 		const { dom } = await inboxPage();
 		await settled();
-		assert.equal(g.document.body.dataset.pane, "inbox", "something new: the page opens home");
+		assert.equal(g.document.body.dataset.pane, "chat", "something new: the page stays where it opened");
 		const pushed: string[] = [];
 		g.history.pushState = (_s: unknown, _t: string, url: string) => void pushed.push(url);
+		g.document.getElementById("railList").onclick();
+		assert.equal(g.document.body.dataset.pane, "inbox", "the person goes home");
 		g.document.getElementById("railChat").onclick();
 		assert.equal(g.document.body.dataset.pane, "chat", "one click back to the conversation");
-		assert.deepEqual(pushed, ["#chat"], "Back returns home");
-		dom.dispose();
-	}
-	{
-		const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": INBOX });
-		await new Function(pageScript())();
-		g.document._on.pointerdown();
-		await dom.started();
+		assert.deepEqual(pushed, ["#inbox", "#chat"], "Back returns home");
+		dom.source().onmessage({ data: JSON.stringify({ type: "agent_end" }) });
 		await settled();
-		assert.equal(g.document.body.dataset.pane, "chat", "a click before the inbox drew: the page stays in the conversation");
+		assert.equal(g.document.body.dataset.pane, "chat", "a later draw of the inbox does not move the page either");
 		dom.dispose();
 	}
 });

@@ -86,6 +86,12 @@ export async function run(ctx) {
 	fs.writeFileSync(hold, `${JSON.stringify({ at: new Date().toISOString() })}\n`);
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	// The page stays in Chat; the Inbox tab's dot says it, and the person goes to Inbox (#452).
+	await ctx.waitFor("the Inbox tab's dot, in Chat", () => {
+		const now = page(`{ pane: document.body.dataset.pane, dot: !document.getElementById("tabDot").hidden }`);
+		return { ok: now.pane === "chat" && now.dot, last: now };
+	}, 30000);
+	ctx.browser("click", "#tabInbox");
 	const said = await ctx.waitFor("the paused line at the top of the phone's inbox", () => {
 		const now = page(`(() => { const n = document.getElementById("pausedNote"); const r = n.getBoundingClientRect(); return { pane: document.body.dataset.pane, text: n.hidden ? "" : n.textContent, h: r.height, w: r.width, dot: !document.getElementById("tabDot").hidden, first: n.parentElement.firstElementChild === n, resume: !!n.querySelector("button") }; })()`);
 		return { ok: now.pane === "inbox" && now.text.startsWith("pi-loops is paused after the upgrade") && now.h > 0 && now.dot && now.resume, last: now, value: now };

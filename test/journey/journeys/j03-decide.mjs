@@ -67,7 +67,7 @@ export async function run(ctx) {
 	const watchLines = () => ctx.browser("eval", `(() => { window.__lines = []; const last = new Map(); const seen = () => { for (const c of document.querySelectorAll("[data-inb]")) { const t = c.querySelector(".cstat")?.textContent; if (t && last.get(c.dataset.inb) !== t) { last.set(c.dataset.inb, t); window.__lines.push([c.dataset.inb, t]); } } }; new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, characterData: true }); return true; })()`);
 	const linesOf = (cardId) => page(`(window.__lines ?? []).filter((l) => l[0] === ${JSON.stringify(cardId)}).map((l) => l[1])`);
 
-	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#inbox`);
 	const listed = await ctx.waitFor("three cards, decisions first", () => {
 		const now = cards();
 		return { ok: now.length === 3, last: now, value: now };
