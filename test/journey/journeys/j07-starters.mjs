@@ -38,6 +38,9 @@ export async function run(ctx) {
 	}, 30000);
 	if (phone.columns.split(" ").length !== 1 || phone.card < 300 || phone.input < 250) throw new Error(`the phone's first run is not one column at its width: ${JSON.stringify(phone)}`);
 	shot("phone-first-run.png");
+	// The phone's header names Steps and keeps it, ⋯ and the title on one row inside the window (#446).
+	const head = page(`(() => { const h = document.querySelector("header"), e = document.getElementById("expand"), m = document.getElementById("more"), r = (x) => x.getBoundingClientRect(); return { steps: e.textContent, stepsRight: r(e).right, moreRight: r(m).right, mid: [e, m, h.querySelector("b")].map((x) => r(x).top + r(x).height / 2), overflow: h.scrollWidth - h.clientWidth }; })()`);
+	if (!/steps$/.test(head.steps) || head.overflow > 0 || head.moreRight > 390 || Math.max(...head.mid) - Math.min(...head.mid) > 2) throw new Error(`the phone's header is not one labelled row: ${JSON.stringify(head)}`);
 	ctx.browser("set", "viewport", "1280", "633");
 
 	// 2. Add changelog-draft: the wizard's one question, the install confirmation, as this page's dialog.
