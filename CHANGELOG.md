@@ -5,6 +5,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-09
+
 ### Changed
 
 - A loop row on the page says "no findings in the last 12 runs", not "quiet ×12", which the page
