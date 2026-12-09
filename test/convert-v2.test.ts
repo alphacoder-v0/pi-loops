@@ -14,7 +14,6 @@ import { RequestStore } from "../src/requests.ts";
 import { clockStore } from "../src/clock.ts";
 import { openStores } from "../src/stores.ts";
 
-/** A loops directory as an older version left it: the retired files, and files that stay. */
 function seeded(): { dir: string; kept: Record<string, string> } {
 	const dir = tmp("pi-loops-convert-");
 	fs.writeFileSync(path.join(dir, "next-runs.json"), '{"at":"then","next":{}}\n');
@@ -22,7 +21,6 @@ function seeded(): { dir: string; kept: Record<string, string> } {
 	fs.mkdirSync(path.join(dir, "presence"));
 	fs.writeFileSync(path.join(dir, "presence", "box-41-w22.json"), '{"pid":41}\n');
 	fs.writeFileSync(path.join(dir, "dedup.json"), '{"mcp:ci:42":{"at":1,"traceId":"t"}}\n');
-	// Names that only look like a retired one stay, with the stores.
 	const kept: Record<string, string> = {
 		"jobs.json": '{"version":3,"jobs":[]}\n',
 		"inbox.jsonl": '{"id":"f-1"}\n',
@@ -106,7 +104,6 @@ test("a window converts what 0.24.2 left as it loads: its jobs.json is version 3
 	}
 });
 
-/** A `version: 2` jobs.json as 0.24.2 wrote it. */
 function writeV2(dir: string, jobs: Record<string, unknown>[]): string {
 	const text = `${JSON.stringify({ version: 2, jobs }, null, 2)}\n`;
 	fs.writeFileSync(path.join(dir, "jobs.json"), text);
@@ -129,7 +126,6 @@ test("[convert-steps] A version 2 jobs.json: each cursor into clock.json, the te
 	assert.equal(upgradeHeld(dir), true, "the upgrade's pause holds");
 	assert.equal(new JobStore(dir).load()[0].id, "cron-convert");
 	assert.match(said.join("\n"), /version 2 converted to version 3 \(1 job\(s\)\); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here/);
-	// The second start finds version 3 and writes nothing.
 	const before = [fs.readFileSync(path.join(dir, "jobs.json"), "utf8"), fs.readFileSync(path.join(dir, "clock.json"), "utf8")];
 	assert.deepEqual(convertStores(dir), { removed: [], jobs: 0, gates: 0, held: false });
 	assert.deepEqual([fs.readFileSync(path.join(dir, "jobs.json"), "utf8"), fs.readFileSync(path.join(dir, "clock.json"), "utf8")], before);
@@ -167,7 +163,6 @@ test("[convert-crash] A start that stopped before version 3 is finished by the n
 	const slot = new Date(Date.now() - 60_000).toISOString();
 	const text = writeV2(dir, [v2Loop(dir, { runCount: 4, lastDueAt: slot, owedSlot: slot })]);
 	convertStores(dir);
-	// The version 2 file is back as it was before step 5, with a stale cursor a partial attempt left.
 	fs.writeFileSync(path.join(dir, "jobs.json"), text);
 	fs.writeFileSync(path.join(dir, "clock.json"), JSON.stringify({ v: 1, jobs: { "cron-convert": { runs: 1 } } }));
 	fs.rmSync(path.join(dir, HOLD_FILE));
@@ -179,7 +174,6 @@ test("[convert-crash] A start that stopped before version 3 is finished by the n
 test("[convert-live] A run marker whose process lives gets one line: that older process still runs it, and its record will come.", () => {
 	const dir = tmp("pi-loops-convert-");
 	const slot = new Date(Date.now() - 60_000).toISOString();
-	// A pid that is alive: this process's parent, which is not this process.
 	writeV2(dir, [v2Loop(dir, { id: "cron-dead", lastDueAt: slot, running: { runId: "dead-run", pid: 2_000_000_000, startedAt: slot } }), v2Loop(dir, { id: "cron-live", lastDueAt: slot, running: { runId: "live-run", pid: process.ppid, startedAt: new Date().toISOString() } }), v2Loop(dir, { id: "cron-reboot", lastDueAt: slot, running: { runId: "reboot-run", pid: process.ppid, startedAt: "2000-01-01T00:00:00.000Z" } })]);
 	const said: string[] = [];
 	convertStores(dir, (line) => void said.push(line));
@@ -278,7 +272,7 @@ test("convertStores removes a retired name that is a link, and leaves what the l
 	const dir = tmp("pi-loops-convert-");
 	const elsewhere = tmp("pi-loops-elsewhere-");
 	fs.writeFileSync(path.join(elsewhere, "keep.txt"), "not ours\n");
-	fs.writeFileSync(path.join(dir, "jobs.json"), '{"version":3,"jobs":[]}\n'); // this version wrote it: no pause, so presence/ goes
+	fs.writeFileSync(path.join(dir, "jobs.json"), '{"version":3,"jobs":[]}\n');
 	fs.symlinkSync(elsewhere, path.join(dir, "presence"));
 	assert.deepEqual(convertStores(dir).removed, ["presence"]);
 	assert.equal(fs.readFileSync(path.join(elsewhere, "keep.txt"), "utf8"), "not ours\n");
@@ -286,11 +280,10 @@ test("convertStores removes a retired name that is a link, and leaves what the l
 
 test("convertStores reports a file it cannot remove, goes on to the next, and does not throw.", { skip: process.getuid?.() === 0 ? "root removes anything" : false }, () => {
 	const dir = tmp("pi-loops-convert-");
-	fs.writeFileSync(path.join(dir, "jobs.json"), '{"version":3,"jobs":[]}\n'); // this version wrote it: no pause, so presence/ goes
+	fs.writeFileSync(path.join(dir, "jobs.json"), '{"version":3,"jobs":[]}\n');
 	fs.mkdirSync(path.join(dir, "presence"));
 	fs.writeFileSync(path.join(dir, "presence", "box-41-w22.json"), "{}\n");
 	fs.writeFileSync(path.join(dir, "scheduler.json"), "{}\n");
-	// A directory that cannot be written to keeps its entries.
 	fs.chmodSync(path.join(dir, "presence"), 0o500);
 	const said: string[] = [];
 	try {
@@ -303,24 +296,20 @@ test("convertStores reports a file it cannot remove, goes on to the next, and do
 	assert.match(removal[0], /^could not remove presence, which an older version left: /);
 });
 
-/* A row that 0.24.2 queued for a claim (source `inbox:<finding>`), converted at start: K1 and K2 of PROTOCOL (test/answer-protocol.ts). */
 
 const CONV = "01a1dce4-8ad1-77c0-89b0-475ccfeaf683";
 const HANDED = `inb-${"a".repeat(32)}`;
 const OPEN = `inb-${"b".repeat(32)}`;
 const LOST = `inb-${"c".repeat(32)}`;
 
-/** A finding that 0.24.2 claimed: `claimed` with `claimed_by`, and no answer. */
 function oldClaimedFinding(id: string, cwd: string): Record<string, unknown> {
 	return { id, created_at: "2026-11-01T09:00:00.000+00:00", status: "claimed", kind: "checkpoint", source: "cron:watch", run_id: `run-${id.slice(4)}`, cwd, text: "decide this", verified: null, dismiss_reason: null, job_id: "cron-watch", claimed_by: "terminal" };
 }
 
-/** The version 2 line of the row 0.24.2's `/inbox claim` queued in a conversation. */
 function oldClaimRow(finding: string, cwd: string, handed: boolean): Record<string, unknown> {
 	return { v: 2, session_id: CONV, id: `claim-${finding.slice(4, 12)}`, kind: "input", source: `inbox:${finding}`, mode: "attended", wake: "turn", payload: { text: `[Trigger claim] ${finding}`, cwd }, created_by: { pid: 2_000_000_000, instance: "w", version: "0.24.2" }, created_at: "2026-11-01T09:01:00.000+00:00", attempts: 0, ...(handed ? { handed_at: "2026-11-01T09:01:01.000+00:00" } : {}) };
 }
 
-/** A loops directory 0.24.2 left with one claim row per finding of `rows`, and `findings` in its inbox. */
 function claimDir(rows: Array<{ finding: string; handed: boolean }>, findings: string[]): string {
 	const dir = tmp("pi-loops-convert-");
 	fs.writeFileSync(path.join(dir, "inbox.jsonl"), findings.map((id) => `${JSON.stringify(oldClaimedFinding(id, dir))}\n`).join(""));
@@ -332,11 +321,6 @@ function claimDir(rows: Array<{ finding: string; handed: boolean }>, findings: s
 
 class Stopped extends Error {}
 
-/**
- * The stores of `dir` for `convertClaimRows`, each durable write logged with the locks held at it
- * (as test/ask.test.ts logs them), and a process that stops just after write `stopAfter`: from then on
- * every write throws before it is made.
- */
 function loggedStores(dir: string, stopAfter = Infinity): { stores: ClaimRowStores; log: Array<{ write: ProtocolWrite["write"]; lock: ProtocolWrite["lock"] }> } {
 	const inbox = new Inbox(dir);
 	const requests = new RequestStore(dir);
@@ -447,7 +431,6 @@ test("[K2] A claim row 0.24.2 had not handed over opens its finding again and le
 
 test("[K2] A finding a person answered after the row's finding was opened again is not opened a second time", () => {
 	const dir = claimDir([{ finding: OPEN, handed: false }], []);
-	// A stop after K2 left the row; then a person said yes from this version before the next start.
 	const yes = { ...oldClaimedFinding(OPEN, dir), answered_by: "terminal", answer: { state: "pending", at: "2026-11-01T09:05:00.000+00:00" } };
 	fs.writeFileSync(path.join(dir, "inbox.jsonl"), `${JSON.stringify(yes)}\n`);
 	assert.deepEqual(convertClaimRows(loggedStores(dir).stores, () => {}), { handed: 0, reopened: 0 });
@@ -472,7 +455,6 @@ test("[fifo-session-file] the conversion reads a conversation's file only when i
 	assert.deepEqual(JSON.parse(child.stdout), { removed: [], jobs: 1, gates: 0, held: true }, "it returned");
 });
 
-/** A rule as triggers.json holds it, on or off. */
 const rule = (id: string, enabled: boolean, cwd: string) => ({ id, condition: "c", action: "a", enabled, fireOnce: false, promoteToChat: false, createdAt: "2026-01-05T08:00:00.000Z", cwd });
 
 test("[upgrade-hold] A directory an older version worked in is converted with each job and rule as it was, and paused once; a directory only this version wrote is not.", () => {
@@ -484,7 +466,6 @@ test("[upgrade-hold] A directory an older version worked in is converted with ea
 	assert.deepEqual(new TriggerStore(dir).load().map((r) => [r.id, r.enabled]), [["rule-on", true], ["rule-off", false]], "rules are not touched");
 	assert.equal(upgradeHeld(dir), true);
 	assert.deepEqual(resumeUpgrade(dir), { resumed: true, held: true });
-	// An older window still open writes a file only an older version writes: nothing pauses again.
 	fs.writeFileSync(path.join(dir, "dedup.json"), "{}\n");
 	assert.equal(convertStores(dir).held, false, "not a second time: jobs.json is version 3");
 	assert.equal(upgradeHeld(dir), false);
@@ -543,7 +524,6 @@ test("[upgrade-hold] The start that converts ends the pause at once when no olde
 	const older = tmp("pi-loops-convert-");
 	writeV2(older, [v2Loop(older)]);
 	fs.mkdirSync(path.join(older, "presence"));
-	// pi-loops 0.22 running here: this test's own pid stands for its process.
 	fs.writeFileSync(path.join(older, "presence", "box-w22.json"), JSON.stringify({ pid: process.pid, host: os.hostname(), heartbeatAt: new Date().toISOString() }));
 	const heard: string[] = [];
 	openStores(older, (line) => void heard.push(line));

@@ -11,21 +11,11 @@ import { fromV2, type V2Job } from "../src/store.ts";
 import { dayTime } from "../src/clock.ts";
 import { type ListedJob, listedJob, runHistory } from "../src/job-status.ts";
 
-/**
- * docs/loops.md:319-323 prints the two lines `/cron` shows for a job, and :146-150 names the
- * `[session … — resume it to run]` and `[orphan: cwd missing]` markers. Those lines are the
- * behaviour, so each marker and column gets asserted here — a test that only reads the parts
- * (`job-signal.ts`, `job-owner.ts`) cannot see one go from the line a person reads.
- */
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-09-15T09:00:00.000+08:00");
 const HOME = "/home/dev";
 const SESSION = "01a09fef-2222";
 
-/**
- * The jobs here are written as a version 2 file held them, and converted as a start converts them
- * (src/store.ts `fromV2`): the definition for jobs.json, the cursor for clock.json.
- */
 const linesFor = (jobs: V2Job[], opts: Partial<Parameters<typeof jobLines>[1]> = {}) =>
 	jobLines(jobs.map((j) => fromV2(j).job), { clock: Object.fromEntries(jobs.map((j) => [j.id, fromV2(j).clock])), runs: [], inbox: [], requests: () => [], view: { sessionId: SESSION, holdsOwn: true, holderOf: () => undefined }, now: NOW, home: HOME, cwdExists: () => true, showCwd: false, ...opts });
 
@@ -44,7 +34,6 @@ const job = (over: Partial<V2Job> = {}): V2Job => ({
 	...over,
 });
 
-/** A job as the panel gets it: listed, with no rows and no run log. */
 const shown = (j: V2Job): ListedJob => { const { job: definition, clock } = fromV2(j); return listedJob(definition, clock, [], undefined); };
 
 const run = (daysAgo: number, findings: number): RunRecord => {
@@ -68,8 +57,6 @@ const entry = (daysAgo: number, over: Partial<InboxEntry> = {}): InboxEntry => (
 });
 
 test("a loop's lines: the markers, the action, and the 30-day counts", () => {
-	// Six findings in the window (two runs' worth), a quiet streak of four, and six dismissals of
-	// which four carry a reason — the example in docs/loops.md:319-323.
 	const runs = [run(20, 3), run(15, 3), run(5, 0), run(3, 0), run(2, 0), run(1, 0)];
 	const inbox = [entry(20, { dismiss_reason: "noise" }), entry(20, { dismiss_reason: "noise" }), entry(20, { dismiss_reason: "noise" }), entry(20, { dismiss_reason: "noise" }), entry(20), entry(20)];
 	const [head, action, meta] = linesFor([job()], { runs, inbox, showCwd: true });
@@ -90,14 +77,12 @@ test("a plain job of a session another window holds says where it is open, with 
 	assert.match(meta, /^    next \d{4}-\d{2}-\d{2} \d{2}:\d{2}/, "it will run, in that window");
 });
 
-/** The job's prompt as the row its conversation holds, queued `ageMs` before NOW. */
 const queuedRow = (jobId: string, ageMs: number) => plainJobRow({ id: jobId, sessionId: SESSION, prompt: "check the repo issues", cwd: "/home/dev/code/acme-api", model: undefined, thinking: undefined }, `run-${jobId}`, `cron:${jobId}`, "", { pid: 1, instance: "w", version: "0" }, NOW - ageMs);
 
 test("a plain job whose prompt is queued says so, with how long", () => {
 	const plain = job({ stateful: false, catchUp: false, sessionId: SESSION, runCount: 0 });
 	const [head] = linesFor([plain], { requests: (id) => (id === SESSION ? [queuedRow(plain.id, 3 * 60_000)] : []) });
 	assert.equal(head, ' 1. cron-b91def87 "pr-watch"  */15 * * * *  [queued 3m]');
-	// A hand-over that failed: the row waits out its backoff, and the line says until when.
 	const until = stamp(NOW + 4 * 60_000);
 	const [backing] = linesFor([plain], { requests: () => [{ ...queuedRow(plain.id, 90_000), not_before: until, attempts: 1 }] });
 	assert.equal(backing, ` 1. cron-b91def87 "pr-watch"  */15 * * * *  [queued 1m — backing off until ${until}]`);
@@ -107,9 +92,7 @@ test("a job with nothing queued looks as before", () => {
 	const plain = job({ stateful: false, catchUp: false, sessionId: SESSION, runCount: 0 });
 	const before = linesFor([plain]);
 	assert.equal(before[0], ' 1. cron-b91def87 "pr-watch"  */15 * * * *');
-	// Another job's row in the same conversation is not this job's prompt.
 	assert.deepEqual(linesFor([plain], { requests: () => [queuedRow("cron-other", 60_000)] }), before);
-	// A loop has no queue to wait in.
 	assert.doesNotMatch(linesFor([job()], { requests: () => [queuedRow("cron-b91def87", 60_000)] })[0], /queued/);
 });
 
@@ -118,7 +101,6 @@ test("a plain job whose row a run has claimed says running with the run's id, an
 	const claimed = { ...queuedRow(plain.id, 60_000), run: { id: "run-claimed", pid: 4242, started_at: new Date(NOW - 30_000).toISOString() } };
 	const [head] = linesFor([plain], { requests: (id) => (id === SESSION ? [claimed] : []) });
 	assert.equal(head, ' 1. cron-b91def87 "pr-watch"  */15 * * * *  running run-claimed');
-	// Another job's claim in the same conversation is not this job's run.
 	const other = { ...queuedRow("cron-other", 60_000), run: claimed.run };
 	assert.equal(linesFor([plain], { requests: () => [other] })[0], ' 1. cron-b91def87 "pr-watch"  */15 * * * *');
 });
@@ -144,7 +126,6 @@ test("/cron marks only what differs from a job's default, and the path only acro
 });
 
 test("the last line is the last error, or when it last fired", () => {
-	// A version 2 lastError is the clock's note after the conversion (src/convert-v2.ts), and says so (design 6.8).
 	const error = linesFor([job({ lastError: "boom" })]);
 	assert.equal(error.at(-1), "    note: boom");
 	const fired = linesFor([job({ lastFiredAt: "2026-09-15T08:00:00.000+08:00" })]);
@@ -183,7 +164,6 @@ test("/cron queue lists what waits, numbered in the order it runs, with its sour
 	const result = { ...plainJobRow(plain, "t-1", "cron:cron-a", "", address.createdBy, QUEUE_NOW - 300_000), id: "t-1", source: "rule:local:dynamic" as const, mode: "none" as const, wake: "append" as const, payload: { text: "[Trigger t-1] rule fired: CI is red", cwd: "/p" } };
 	const you = personRow("p-1", "and then push it", undefined, address, QUEUE_NOW - 5_000);
 	const lines = queueLines([result, clock, claim, you], { now: QUEUE_NOW, jobName: (id) => (id === "cron-a" ? "ci-watch" : undefined), inFlight: new Set(["t-1"]) });
-	// The engine's order: the result keeps its place, then what the person typed, then the clock's row.
 	assert.deepEqual(lines.map((l) => l.split("\n")[0]), [
 		" 1. rule local:dy · 5m · handed to pi · t-1",
 		" 2. recipe daily · 30s · waits for pi to be idle · " + claim.id,
@@ -194,7 +174,6 @@ test("/cron queue lists what waits, numbered in the order it runs, with its sour
 	assert.deepEqual(queueLines([], { now: QUEUE_NOW, jobName: () => undefined, inFlight: new Set() }), ["(nothing is queued for this conversation)"]);
 	const backoff = { ...clock, attempts: 1, last_error: "pi did not start a turn for it", not_before: "2026-06-01T12:11:00Z" };
 	assert.match(queueLines([backoff], { now: QUEUE_NOW, jobName: () => undefined, inFlight: new Set() })[0], /backing off: pi did not start a turn for it/);
-	// /cron queue cancel <n|id>: the listing's numbers, an id, or a prefix that names one row.
 	const rows = [result, clock, claim, you];
 	assert.equal(pickQueued(rows, "2")?.id, claim.id);
 	assert.equal(pickQueued(rows, "4")?.id, clock.id);
@@ -288,7 +267,6 @@ test("[6.8] [kept-cron-list-fields] /cron says a failing loop's last failure, ho
 	const queued = { ...plainJobRow({ ...definition, sessionId: undefined }, "row-q", `cron:${id}`, "", { pid: 1, instance: "x", version: "0" }, since), lane: `@${id}`, waiting: "deferred: 3 sub-agent(s) already in flight (max 3)" };
 	const waits = linesFor([job({ id })], { requests: (lane) => (lane === `@${id}` ? [queued as any] : []) });
 	assert.ok(waits.includes(`    queued since ${hhmm(since)}: deferred: 3 sub-agent(s) already in flight (max 3)`), waits.join("\n"));
-	// cron_list gives the model the same facts as fields, with stamps.
 	const listed = (runs: RunRecord[], rows: any[] = [], clock = fromV2(job({ id })).clock) => listedJob(definition, clock, rows, runHistory(runs).get(id));
 	const next = NOW + 15 * 60_000;
 	assert.equal(statusField(statusWord(listed([1, 2, 3, 4, 5, 6, 7].map(failed)), NOW, next)!, NOW), `last_error: 401 Unauthorized (7 in a row; next try ${stamp(failedAt + 6 * 3_600_000)})`);

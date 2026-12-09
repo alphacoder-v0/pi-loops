@@ -10,7 +10,6 @@ import { triggerSessionKey } from "../src/check-run.ts";
 const conversations = ["s1", "01a1dce4-8ad1-77c0-89b0-475ccfeaf683", "A", "a.b_c-d", "a".repeat(128)];
 const loops = ["@cron-0123456789abcdef0123456789abcdef", "@cron-a", `@cron-${"a".repeat(123)}`];
 const checks = ["@check-piz-1a2b3c4d", "@check-a"];
-/** Ids that are no lane: each could leave `requests/`, or names a kind this version does not have. */
 const refused = [
 	"", " ", " s1", "s1 ", ".", "..", ".hidden", "-x", "_x", "a/b", "a\\b", "a..b", "a\0b", "a\nb", "é", "a".repeat(129),
 	"@", "@@cron-a", "@cron", "@cron-", "@check", "@check-", "@wake-a", "@x", "@cron-a/b", "@cron-a\\b", "@cron-..", "@cron-a..b", "@cron-a\0", "@cron-a b",
@@ -76,7 +75,6 @@ test("a project's check lane is @check-, its directory's name and a digest of it
 	assert.equal(checkLane(one), checkLane(one), "stable for a project");
 	assert.equal(checkLane(one), `@check-${triggerSessionKey(one).slice("triggers-".length)}`, "the key of the project's check transcripts, without its prefix");
 	assert.equal(checkLane(""), undefined, "a rule with no project has no check lane");
-	// Whatever the directory is called, the lane is one the grammar takes.
 	for (const name of ["a b", "..", "a..b", "é", ".hidden", "x".repeat(250), "@cron-x"]) {
 		const lane = checkLane(path.join(a, name));
 		assert.equal(parseLane(lane!)?.kind, "check", `${name} -> ${lane}`);

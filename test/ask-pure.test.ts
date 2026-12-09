@@ -54,7 +54,6 @@ const SELF: Row["created_by"] = { pid: 4242, instance: "test", version: "0.24.3"
 const LOOP = "@cron-a1";
 const CHECK = "@check-proj-1a2b3c4d";
 const CONV = "01a1dce4-8ad1-77c0-89b0-475ccfeaf683";
-/** pi's session id of the run that asked, and the finding Q1 filed for its call. */
 const SID = "0199aaaa-0000-7000-8000-000000000001";
 const ID = askFindingId(askId(SID, "call-1"));
 const CLAIM: AnswerClaim = { id: "run-1", pid: 4242, started_at: AT };
@@ -84,7 +83,6 @@ const ARMS: Record<Exclude<AnswerFrom, "none">, Answer> = {
 };
 const FROM: readonly (AnswerFrom | "unreadable")[] = ["none", "pending", "started", "done", "unfinished", "not_run", "unreadable"];
 
-/** A finding at `state`: `new` with no answer for `none`, else a real yes with that answer. */
 const atState = (state: AnswerFrom | "unreadable", over: Partial<Finding> = {}): Finding => at(state, over);
 function at(state: AnswerFrom | "unreadable", over: Partial<Finding> = {}): Finding {
 	if (state === "none") return question(over);
@@ -95,7 +93,6 @@ function at(state: AnswerFrom | "unreadable", over: Partial<Finding> = {}): Find
 const isWrite = (made: AnswerWrite | StepRefusal): made is AnswerWrite => !("refused" in made);
 const ctx = { at: LATER, lane: LOOP };
 
-/** The row of the table holds: only its `from` is accepted, the state written is one of its `to`, and its news comes with it. */
 function holdsRow<K extends AnswerStepId>(step: K, input: StepInput[K]): AnswerWrite {
 	const rule = ANSWER_STEPS[step];
 	let accepted: AnswerWrite | undefined;
@@ -404,7 +401,6 @@ test("[deleted-conversation-blocked-lane] the deleted conversation applies while
 });
 
 test("[H1] repairRows puts back a missing row for pending and started, and nothing else", () => {
-	// Findings of a run, not questions: a question is answered on its own finding only (see [copied-ask]).
 	const at = (state: AnswerFrom | "unreadable", over: Partial<Finding> = {}): Finding => atState(state, { ask: undefined, ...over });
 	const open = [
 		at("pending", { id: `inb-${"1".repeat(32)}` }),
@@ -526,7 +522,6 @@ test("[copied-ask] a question is answered only on the finding Q1 filed", () => {
 });
 
 test("[copied-ask] a copy of a question under another id is E1 in every state, whatever the inbox holds, and gets no row from H1", () => {
-	// A cancel once filed its successor under this id; no exception is left for it.
 	const successorId = findingId(`${ID} | again`);
 	const cancelled = question({ status: "claimed", answered_by: "terminal", claimed_by: CONV, answer: { state: "cancelled", at: AT } as unknown as Answer });
 	const withInbox = (inbox: Finding[]): MeetFacts => Object.assign(facts(), { inbox });

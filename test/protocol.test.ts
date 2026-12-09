@@ -10,7 +10,6 @@ test("tag extraction: present, absent, truncated, capped", () => {
 	assert.equal(extractTagBlock("no tags here", "loop-state"), undefined);
 	assert.equal(extractTagBlock("x <loop-state>cut off", "loop-state"), undefined);
 	assert.deepEqual(parseRunOutput("<inbox></inbox><inbox>  real </inbox>").findings, [{ kind: "news", text: "real" }]);
-	// last loop-state wins
 	assert.equal(extractTagBlock("<loop-state>old</loop-state> <loop-state>new</loop-state>", "loop-state"), "new");
 });
 
@@ -24,7 +23,6 @@ test("parseRunOutput caps the findings and counts drops; the notes are not cappe
 	assert.deepEqual(quiet.findings, []);
 	assert.equal(quiet.state, "baseline: 3");
 	assert.equal(parseRunOutput("").state, undefined);
-	// multi-line finding collapses to one line
 	assert.deepEqual(parseRunOutput("<inbox>a\n  b</inbox>").findings, [{ text: "a b", kind: "news" }]);
 });
 
@@ -73,14 +71,9 @@ test("checker prompt and verdict parsing (maker/checker)", async () => {
 });
 
 test("a loop is told how to write a time, because the clock its notes are read on may have changed", () => {
-	// The notes this prompt asks for hold watermarks, and a watermark is a time the model writes in
-	// whatever shape it likes. A job with no `host` runs on any machine sharing the $HOME — which
-	// `/cron set <ref> --host -` asks for — so run N can write "checked up to 20:00" in Shanghai and
-	// run N+1 read it in New York.
 	const p = composeLoopPrompt("check the issues", undefined, { name: "issues", runAt: "2026-09-11 20:37 +08:00" });
 	assert.match(p, /current run started 2026-09-11 20:37 \+08:00/, "the run time carries its offset");
 	assert.match(p, /write any time in your notes with its offset/, "and the notes are asked for the same");
-	// The protocol block is quoted verbatim; the addition lives in the line above it, which is ours.
 	assert.match(p, /^Output protocol \(mandatory\):$/m);
 	assert.match(p, /- End your reply with <loop-state>notes for the next run<\/loop-state>/);
 });

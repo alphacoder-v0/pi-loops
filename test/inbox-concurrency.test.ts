@@ -12,7 +12,6 @@ import { RequestStore } from "../src/requests.ts";
 import { JobStore } from "../src/store.ts";
 import { TriggerStore } from "../src/triggers.ts";
 
-/** `/inbox clear --all`: every new finding dismissed in one rewrite, through the surfaces' one writer. */
 function clearAll(dir: string, inbox: Inbox): Promise<unknown> {
 	const answers = personAnswers({ inbox, requests: new RequestStore(dir), jobs: new JobStore(dir), audit: new TriggerStore(dir), sessionFile: () => undefined, self: () => ({ pid: process.pid, instance: "test", version: "0" }), now: Date.now, log: () => undefined });
 	return answers.clear(undefined, { by: "terminal", session: "s" });
@@ -23,7 +22,6 @@ test("a finding appended while another process rewrites the inbox is not lost", 
 	const inbox = new Inbox(dir);
 	for (let i = 0; i < 40; i++) await inbox.append({ source: "cron:seed", text: `seed ${i}`, run_id: "r", job_id: "j", cwd: dir });
 
-	// A second process appends while this one dismisses everything (read-modify-rewrite).
 	const script = `
 	import { Inbox } from ${JSON.stringify(path.resolve("src/inbox.ts"))};
 	const inbox = new Inbox(${JSON.stringify(dir)});
@@ -38,7 +36,6 @@ test("a finding appended while another process rewrites the inbox is not lost", 
 	let appended = "";
 	child.stdout.on("data", (d) => (appended += d));
 	const exited = new Promise<number>((r) => child.on("exit", (c) => r(c ?? -1)));
-	// Rewrite the whole file repeatedly while the child appends to it.
 	for (let i = 0; i < 25; i++) {
 		await clearAll(dir, inbox);
 		await new Promise((r) => setTimeout(r, 10));
@@ -55,10 +52,8 @@ test("a finding appended while another process rewrites the inbox is not lost", 
 test("a leftover lock never blocks the event loop", async () => {
 	const dir = tmp("pi-loops-inbox-lock-");
 	const inbox = new Inbox(dir);
-	// A lock directory left behind by a process that was killed while holding it.
 	const lock = path.join(dir, "inbox.lock");
 	fs.mkdirSync(lock, { recursive: true });
-	// Make the lock almost stale (the default staleMs is 10 s), so the wait is about 600 ms.
 	const almostStale = (Date.now() - 10_000 + 600) / 1000;
 	fs.utimesSync(lock, almostStale, almostStale);
 
@@ -80,7 +75,6 @@ test("the inbox is rotated past 1 MB, keeping every new finding", async () => {
 	const dir = tmp("pi-loops-rotate-");
 	const inbox = new Inbox(dir);
 	const filler = "x".repeat(400);
-	// Triaged history is what rotation is allowed to drop; unread findings never are.
 	let appended = 0;
 	for (let round = 0; round < 3; round++) {
 		for (let i = 0; i < 900; i++, appended++) await inbox.append({ source: "cron:old", text: `${filler} ${round}-${i}`, run_id: "r", job_id: "j", cwd: dir });
@@ -107,7 +101,6 @@ test("[rotation] rotation keeps an open answer, an unreadable one and a no that 
 	const ask = { kind: "call", id: `ask-${"b".repeat(32)}`, lane: "@cron-abc", session_file: "/s/a.jsonl", title: "t", call: { tool: "bash", tool_call_id: "c", command: "rm -rf /tmp/x", input_sha256: "a".repeat(64), reason: "r" }, created_at: ago(30) };
 	const claim = { id: "ans-1", pid: 1, started_at: ago(30) };
 	const f = (n: string, over: Record<string, unknown>): Record<string, unknown> => ({ id: findingId(n), created_at: ago(30), status: "claimed", kind: "news", source: "cron:x", run_id: "r", cwd: dir, text: n, verified: null, dismiss_reason: null, answered_by: "page", ...over });
-	// The oldest lines: what rotation reaches first.
 	const special = [
 		f("pending", { answer: { state: "pending", at: ago(30) }, later: 1 }),
 		f("started", { answer: { state: "started", run: claim, at: ago(30) } }),

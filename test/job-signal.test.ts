@@ -14,7 +14,7 @@ const entry = (daysAgo: number, status: InboxEntry["status"], over: Partial<Inbo
 
 test("a loop's signal: findings in the window, what became of them, and the quiet streak at the tail", () => {
 	const runs = [
-		run(40, 3), // outside the window: not counted, but part of the streak's history
+		run(40, 3),
 		run(20, 2),
 		run(10, 0, { ok: false, error: "boom" }),
 		run(5, 1),
@@ -23,11 +23,11 @@ test("a loop's signal: findings in the window, what became of them, and the quie
 		run(1, 0, { ok: false, error: "boom" }),
 	];
 	const inbox = [
-		entry(40, "claimed"), // outside the window
+		entry(40, "claimed"),
 		entry(20, "claimed"),
 		entry(20, "dismissed", { dismiss_reason: "noise" }),
 		entry(5, "dismissed"),
-		entry(5, "new", { job_id: "other" }), // another loop's
+		entry(5, "new", { job_id: "other" }),
 	];
 	const s = loopSignal("j", runs, inbox, now - 30 * DAY);
 	assert.deepEqual(s, { runs: 6, findings: 3, claimed: 1, dismissed: 2, dismissedWithReason: 1, quiet: 3 });
@@ -39,7 +39,6 @@ test("the streak is counted from the newest run whatever the window, and a findi
 	const runs = [run(50, 0), run(45, 0), run(40, 0), run(35, 0), run(2, 0)];
 	assert.equal(loopSignal("j", runs, [], now - 30 * DAY).quiet, 5, "five empty runs, four of them older than the window");
 	assert.equal(loopSignal("j", [...runs, run(1, 1)], [], now - 30 * DAY).quiet, 0);
-	// Given out of order, the newest still decides.
 	assert.equal(loopSignal("j", [run(1, 0), run(3, 2), run(2, 0)], [], now - 30 * DAY).quiet, 2);
 	assert.equal(loopSignal("j", [], [], 0).quiet, 0);
 });

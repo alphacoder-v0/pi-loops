@@ -8,11 +8,8 @@ import { modeOf, personRow } from "../src/engine.ts";
 import { repairRows } from "../src/ask.ts";
 
 test("each conversation's queue has its own lock, and a requests.lock an older version left is nobody's", () => {
-	// One `requests.lock` for every session meant a rewrite of one session's file (or a lock left by
-	// a dead process) held every writer of every other session, event loop blocked, for the stale wait.
 	const dir = tmp();
 	const store = new RequestStore(dir);
-	// Session a's lock, held by this live process: a's writers wait, b's must not.
 	fs.mkdirSync(path.join(dir, "requests", "a.lock"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "requests", "a.lock", "owner"), `${process.pid}.-.deadbeef0000`);
 	fs.mkdirSync(path.join(dir, "requests.lock"), { recursive: true });
@@ -73,7 +70,6 @@ test("an append that fails leaves no image file behind", () => {
 	const store = new RequestStore(tmp());
 	const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
 	const row = personRow("p1", "look", [image], { sessionId: "s", cwd: "/p", createdBy: { pid: 1, instance: "web", version: "0" } });
-	// A directory where the queue file should be: the append throws after the image was written.
 	fs.mkdirSync(store.file("s"), { recursive: true });
 	assert.throws(() => store.append(row, [image]));
 	assert.equal(fs.existsSync(store.imageFile("s", "p1")), false, "the image file was taken back with the failed append");
@@ -110,19 +106,16 @@ test("a person row's image bytes live beside the queue, and the row carries thei
 	assert.deepEqual(listed.payload?.images, [imageRef(image), { ...imageRef(image), mimeType: "image/jpeg" }], "the row names its images by digest");
 	assert.deepEqual(store.images(listed), [image, { ...image, mimeType: "image/jpeg" }], "the bytes come back from the file beside it");
 	assert.deepEqual(store.images(store.list("s")[1]), [], "a row without images has none to read");
-	// Bytes that are not the row's are refused, not sent as the person's.
 	fs.writeFileSync(store.imageFile("s", "p1"), JSON.stringify([{ ...image, data: "AAAA" }, image]));
 	assert.throws(() => store.images(listed), /not the ones it was written with/);
 	fs.rmSync(store.imageFile("s", "p1"));
 	assert.throws(() => store.images(listed), /cannot be read/);
-	// The file goes with the row, and only the row's.
 	store.append(p1, [image, { ...image, mimeType: "image/jpeg" }]);
 	store.remove("s", ["p2"]);
 	assert.equal(fs.existsSync(store.imageFile("s", "p1")), true);
 	store.remove("s", ["p1"]);
 	assert.equal(fs.existsSync(store.imageFile("s", "p1")), false);
 	assert.deepEqual(store.sessions(), [], "an image file is not a session either");
-	// A row whose images are not digests is not this version's to act on.
 	assert.equal(parseRow(JSON.stringify(row("x", { payload: { text: "t", cwd: "/", images: [{ type: "image", data: "AAAA", mimeType: "image/png" }] as any } }))), undefined);
 });
 
@@ -152,7 +145,6 @@ test("[v2-read-as-v3] a v2 line this version does not change keeps its bytes thr
 	const store = new RequestStore(tmp());
 	fs.mkdirSync(path.dirname(store.file("s1")), { recursive: true });
 	fs.writeFileSync(store.file("s1"), `${v2Line}\n${JSON.stringify(row("r2", { lane: "s1" }))}\n`);
-	// Each kind of rewrite: a claim of another row, a patch of it, a refused removal, a removal.
 	assert.equal(store.claim("s1", "r2", { id: "run-9", pid: 1, started_at: "2026-11-01T00:00:00.000+00:00" }), true);
 	assert.equal(fs.readFileSync(store.file("s1"), "utf8").split("\n")[0], v2Line, "after another row was claimed");
 	assert.equal(store.update("s1", "r2", { attempts: 1 }), true);
@@ -167,7 +159,6 @@ test("[v2-read-as-v3] a v2 row this version patches stays a version 2 line: the 
 	const store = new RequestStore(tmp());
 	fs.mkdirSync(path.dirname(store.file("s1")), { recursive: true });
 	fs.writeFileSync(store.file("s1"), `${v2Line}\n`);
-	// Every field a drain patches: a failure, a backoff, a hand-over stamp, the producer leaving.
 	assert.equal(store.update("s1", "r1", { attempts: 1, last_error: "boom", not_before: "2026-11-01T00:01:00.000+00:00", handed_at: "2026-11-01T00:00:30.000+00:00" }), true);
 	const written = JSON.parse(fs.readFileSync(store.file("s1"), "utf8"));
 	assert.deepEqual([written.v, written.session_id, Object.hasOwn(written, "lane")], [2, "s1", false], "as 0.24.2 reads a line: version 2, with session_id");
@@ -175,7 +166,6 @@ test("[v2-read-as-v3] a v2 row this version patches stays a version 2 line: the 
 	const { attempts: _a, last_error: _e, not_before: _n, handed_at: _h, ...rest } = written;
 	const { attempts: _b, ...original } = JSON.parse(v2Line);
 	assert.deepEqual(rest, original, "every other field is as 0.24.2 wrote it");
-	// This version reads it as it reads any version 2 line, and a second patch keeps it version 2.
 	assert.deepEqual([store.list("s1")[0].lane, store.list("s1")[0].attempts], ["s1", 1]);
 	store.update("s1", "r1", { attempts: 2 });
 	assert.equal(JSON.parse(fs.readFileSync(store.file("s1"), "utf8")).v, 2);
@@ -203,7 +193,6 @@ test("a v3 line without a lane, and a v2 line without a session_id, are kept and
 	const store = new RequestStore(tmp());
 	const { lane: _, ...withoutLane } = row("r1", { lane: "s1" });
 	const { session_id: __, ...withoutSessionId } = { ...JSON.parse(v2Line) };
-	// A version reads its own field only: a version 3 line that names its queue as version 2 did is not read, nor the reverse.
 	const lines = [JSON.stringify(withoutLane), JSON.stringify(withoutSessionId), JSON.stringify({ ...withoutLane, session_id: "s1" }), JSON.stringify({ ...withoutSessionId, lane: "s1" })];
 	fs.mkdirSync(path.dirname(store.file("s1")), { recursive: true });
 	fs.writeFileSync(store.file("s1"), `${lines.join("\n")}\n`);
@@ -267,12 +256,10 @@ test("a row whose fields are not the shape the engine reads is skipped, not thro
 	assert.equal(parseRow(JSON.stringify({ ...row("1"), payload: { text: "t", cwd: "/", events: "x" } })), undefined);
 	assert.equal(parseRow(JSON.stringify({ ...row("1"), payload: { text: "t", cwd: "/", events: [1] } })), undefined);
 	assert.deepEqual(parseRow(JSON.stringify({ ...row("1"), payload: { text: "t", cwd: "/", events: ["evt-1"] } }))?.payload?.events, ["evt-1"]);
-	// The engine reads the producer of every local row: one without it would throw in each drain.
 	const { created_by: _, ...noProducer } = row("1");
 	assert.equal(parseRow(JSON.stringify(noProducer)), undefined);
 	assert.equal(parseRow(JSON.stringify({ ...row("1"), created_by: { pid: "1", instance: "w", version: "0" } })), undefined);
 	assert.equal(parseRow(JSON.stringify({ ...row("1"), created_by: { pid: 1, instance: "w", version: "0", left: 0 } })), undefined);
-	// A row's mark names when it was queued: one with no stamp could never be proved, and would run until it is a dead letter.
 	const { created_at: _at, ...noStamp } = row("1");
 	assert.equal(parseRow(JSON.stringify(noStamp)), undefined);
 	assert.equal(parseRow(JSON.stringify({ ...row("1"), created_at: 5 })), undefined);
@@ -337,7 +324,6 @@ test("a line whose claim is damaged is kept and not listed: a broken claim is no
 	const store = new RequestStore(tmp());
 	fs.mkdirSync(path.dirname(store.file("s1")), { recursive: true });
 	const lines = [{ run: "x" }, { run: { id: "r", pid: "1", started_at: "t" } }, { run: { id: "r", pid: 1 } }, { run: { pid: 1, started_at: "t" } }, { run: null }].map((over) => JSON.stringify({ ...row("d", { lane: "s1" }), ...over }));
-	// A version 2 line never has a claim: one that does is not a claimed row an older version would also read as free.
 	lines.push(JSON.stringify({ ...JSON.parse(v2Line), id: "d", run: { id: "r", pid: 1, started_at: "2026-11-01T00:00:00.000+00:00" } }));
 	fs.writeFileSync(store.file("s1"), `${lines.join("\n")}\n`);
 	assert.deepEqual(store.list("s1"), []);

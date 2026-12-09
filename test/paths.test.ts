@@ -30,8 +30,6 @@ test("a path that does not exist yet still resolves under its symlinked parent",
 	assert.equal(realpathish(unborn), path.join(project, "worktrees", "not-created-yet"));
 	assert.equal(realpathish(link), project, "and an existing path is resolved as before");
 
-	// The two callers used to disagree about exactly this pair, one of them answering "a different
-	// project" for a directory the other placed inside it.
 	assert.equal(withinProject(project, unborn), true);
 	assert.equal(isInsideDir(project, unborn), true);
 	assert.equal(withinProject(project, path.join(real, "elsewhere", "x")), false, "a sibling is still outside");

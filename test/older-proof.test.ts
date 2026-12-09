@@ -1,4 +1,3 @@
-// A row of a version 2 line, queued by 0.24.2, keeps the text proof of that version; a row of this version has its mark only. From the Gates review of PR 261.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { landed, plainJobRow, personRow, proofOf } from "../src/engine.ts";

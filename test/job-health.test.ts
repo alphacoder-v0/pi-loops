@@ -27,14 +27,11 @@ test("the failing summary names the worst loop and counts the rest", () => {
 	const jobs = [job({ id: "a", name: "check-issues", streak: 7 }), job({ id: "b", streak: 3 })];
 	assert.equal(failingSummary(jobs), "2 loops failing (check-issues ×7)");
 	assert.equal(failingSummary([job({ id: "a" })]), undefined, "nothing failing says nothing at all");
-	// A name long enough to push the badge off the line is cut, not wrapped.
 	const long = failingSummary([job({ id: "a", name: "nightly-dependency-audit-for-every-workspace", streak: 5 })]);
 	assert.equal(long, "1 loop failing (nightly-dependency-audi… ×5)");
 });
 
 test("a rule is marked failing in /triggers rules once its project's checks are being backed off, and not before", () => {
-	// The poll holds a project's checks back from FAILING_AFTER failures on; the listing
-	// used to read the same as a healthy rule's while its checks were backed off.
 	assert.equal(FAILING_AFTER, 3);
 	const lane = checkLane("/p")!;
 	const streak = (n: number) => new Map([[lane, { streak: n }]]);

@@ -16,7 +16,6 @@ test("[status-runs-loop] Loop runs keep the highest successful or failed ordinal
 	const history = runHistory([record({ runId: "a", ok: true, ordinal: 2 }), record({ runId: "b", ok: false, ordinal: 7 }), record({ runId: "c", aborted: true, ordinal: 9 })]).get("cron-job");
 	assert.equal(jobStatus(job(), { runs: 8 }, [], history, Date.parse(at)).runs, 8);
 	assert.equal(jobStatus(job(), { runs: 0 }, [], history, Date.parse(at)).runs, 7);
-	// 0.24.2 counted no run a person stopped (it returned before runCount++).
 	const stopped = runHistory([record({ runId: "a", ok: true, ordinal: 2 }), record({ runId: "d", aborted: true, stoppedBy: "person", ordinal: 3 })]).get("cron-job");
 	assert.equal(jobStatus(job(), { runs: 0 }, [], stopped, Date.parse(at)).runs, 2, "a person's stop is not a run");
 });
@@ -58,11 +57,9 @@ test("[status-disabled] Main's five disabled reasons map to codes, and disabled 
 	for (const [lastError, code] of reasons) assert.equal(fromV2({ ...v2, lastError }).job.disabled?.code, code, lastError);
 });
 
-// A loop as the lists show it: the fields main wrote, derived from rows, the run log and the cursor.
 const T = (minutes: number) => new Date(Date.parse(at) + minutes * 60_000).toISOString();
 const v2 = (over: Partial<V2Job> = {}): V2Job => ({ id: "cron-job", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "work", cwd: "/", enabled: true, catchUp: true, createdAt: at, runCount: 0, skippedOverlap: 0, ...over });
 const claimed = (startedAt: string, over: Partial<Row> = {}): Row => ({ ...row(over), run: { id: "run-1", pid: 7, started_at: startedAt } } as Row);
-/** A version 2 job converted as a start converts it (`fromV2`), then listed. */
 const shown = (job: V2Job, rows: Row[], records: RunRecord[], opts: { live?: boolean; cwd?: boolean; now?: number } = {}) =>
 	listedJob(fromV2(job).job, fromV2(job).clock, rows, runHistory(records).get(job.id), () => opts.live ?? true);
 
@@ -128,7 +125,6 @@ test("A list of every job's runs leaves a project's checks out; a job's own list
 });
 
 test("[listed-failure-kept] A loop's failure stays its last error when a later clock note is written; the note shows only with no failure (#229).", () => {
-	// A missed-slot note written after a 401 took its place, so the person did not see why the loop failed.
 	const failedAt = T(2);
 	const note = { at: T(3), text: "missed 2026-01-02 03:07 while pi-loops was not running (catch-up disabled)" };
 	const history = runHistory([record({ error: "401 Unauthorized", finishedAt: failedAt })]).get("cron-job");

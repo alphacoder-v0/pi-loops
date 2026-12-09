@@ -1,9 +1,3 @@
-/**
- * src/session-head.ts `laneTranscript`: which file of a lane's own directory is the transcript of a
- * session id. Only a regular file, matched by the id in its header. A FIFO, a symlink, a directory,
- * a file whose header names another id, and an id two files name are no transcript. A FIFO must not
- * block the process: a test that opened one for reading would never end.
- */
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -35,7 +29,6 @@ test("[lane-transcript] a FIFO, a symlink to another lane's or a conversation's 
 	execFileSync("mkfifo", [path.join(lane, `fifo_${OTHER_LANE}.jsonl`)]);
 	fs.mkdirSync(path.join(lane, `dir_${CONV}.jsonl`));
 	transcript(path.join(lane, `dir_${CONV}.jsonl`, `inside_${CONV}.jsonl`), CONV);
-	// Named for the conversation, and its header says another id: the header decides.
 	transcript(path.join(lane, `named_${CONV}.jsonl`), "0199dddd-0000-7000-8000-0000000000d1");
 
 	assert.equal(laneTranscript(lane, OWN), own, "the lane's own regular file, by its header");
@@ -58,7 +51,6 @@ test("[lane-transcript-name] in a loop's directory of many sessions, only the fi
 	const others = Array.from({ length: 40 }, (_, i) => `0199eeee-0000-7000-8000-${String(i).padStart(12, "0")}`);
 	for (const id of others) transcript(path.join(dir, `2026-11-20T01-00-00-000Z_${id}.jsonl`), id);
 	const own = transcript(path.join(dir, `2026-11-20T02-00-00-000Z_${OWN}.jsonl`), OWN);
-	// A copy under a name pi never gives: the header alone would make the id name two files.
 	transcript(path.join(dir, "copied.jsonl"), OWN);
 	const opened: string[] = [];
 	const realOpen = fsDefault.openSync;

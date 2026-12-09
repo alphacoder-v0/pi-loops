@@ -6,7 +6,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { EventLog } from "../src/events.ts";
 
-/** A child process that appends `count` events to `dir` through its own EventLog, and exits 0. */
 function appender(dir: string, name: string, count: number, maxBytes: number): Promise<number> {
 	const file = path.join(dir, `${name}.ts`);
 	fs.writeFileSync(
@@ -25,7 +24,7 @@ const lines = (file: string): string[] => fs.readFileSync(file, "utf8").split("\
 test("[event-log] an appended event is found by get and since, with its source, receiver and time", () => {
 	const dir = tmp("pi-loops-events-");
 	const log = new EventLog(dir, "window");
-	const before = Date.now() - 1000; // stamp() keeps milliseconds; a second of slack is for nothing else
+	const before = Date.now() - 1000;
 	const a = log.append("mcp:github", '{"method":"x"}');
 	const b = log.append("gate:job-1", "reading");
 	assert.match(a.id, /^evt-[0-9a-f]{32}$/);
@@ -65,7 +64,6 @@ test("[event-log] an append waits while another process holds events.lock", asyn
 
 test("[event-log] two processes appending at once across a rotation lose no line", async () => {
 	const dir = tmp("pi-loops-events-race-");
-	// About 170 bytes a line, 300 lines: one rotation at 40 KB, and both generations hold them all.
 	const maxBytes = 40_000;
 	const [x, y] = await Promise.all([appender(dir, "one", 150, maxBytes), appender(dir, "two", 150, maxBytes)]);
 	assert.equal(x, 0);
@@ -103,7 +101,6 @@ test("[event-rotate] a third generation drops the oldest", () => {
 	const dir = tmp("pi-loops-events-third-");
 	const log = new EventLog(dir, "background", { maxBytes: 1000 });
 	const all = Array.from({ length: 9 }, (_, i) => log.append("mcp:s", `${i}`.repeat(300)));
-	// A line is about 465 bytes, so a file holds two: nine events fill five files, and only the last two are kept.
 	assert.deepEqual(
 		fs.readdirSync(dir).filter((f) => f.startsWith("events.") && f.endsWith(".jsonl")).sort(),
 		["events.1.jsonl", "events.jsonl"],
@@ -120,7 +117,7 @@ test("[event-log] a torn last line is skipped, and the next append starts a line
 	const file = path.join(dir, "events.jsonl");
 	const log = new EventLog(dir, "background");
 	const whole = log.append("mcp:s", "whole");
-	fs.appendFileSync(file, '{"id":"evt-torn","received_at":"2026-'); // a crash in the middle of an append
+	fs.appendFileSync(file, '{"id":"evt-torn","received_at":"2026-');
 	assert.deepEqual(log.since(0), [whole], "read without throwing");
 	const after = log.append("mcp:s", "after");
 	assert.deepEqual(log.since(0), [whole, after], "the event after the torn line is whole");

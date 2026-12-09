@@ -1,10 +1,3 @@
-/**
- * What the resume of an answered question stands on (design section 10, stage 5.0), against pi's
- * real SDK and the stand-in model of test/downstream/fake-model.mjs: a run whose `bash` call a
- * `tool_call` handler blocks ends normally and leaves the call and an error result for it in its
- * session file, with the arguments the handler saw; and that file reopens with
- * `SessionManager.open` and takes a second prompt whose request carries the first turn.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -155,7 +148,6 @@ test("[reopen-probe] a resumed run opens the same transcript with the transcript
 	const cwd = path.join(root, "proj");
 	const sessionDir = path.join(root, "sessions");
 	fs.mkdirSync(cwd, { recursive: true });
-	// `| eval` with nothing to evaluate does nothing; the policy still asks about it.
 	const asked = "echo granted | eval";
 	const model = await standIn(root, [
 		{ match: "PROMPT-ONE", tool: "bash", args: { command: asked } },
@@ -172,7 +164,7 @@ test("[reopen-probe] a resumed run opens the same transcript with the transcript
 		const grant = { finding: finding.id, ask: finding.ask!.id, call: finding.ask!.call } as unknown as Grant;
 		assert.equal(grant.call.input_sha256, inputHash({ command: asked }));
 
-		dropParentModel(); // only the transcript can name a model now
+		dropParentModel();
 		const before = lines(model.requests).length;
 		const resumed = await runner({ cwd, prompt: "PROMPT-TWO a person said yes", timeoutMs: 20_000, hop: 1, kind: "loop", resume: { file, sessionId: first.sessionId! }, guard: seed(cwd, grant) });
 		assert.equal(resumed.ok, true, resumed.errorMessage ?? "");

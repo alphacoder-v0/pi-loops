@@ -200,9 +200,6 @@ test("an idle conversation's lease can be deleted, a live holder's cannot", () =
 });
 
 test("a window whose copy is behind the file stands aside: it keeps the lease, and fires and delivers nothing until bound again", () => {
-	// A viewer that takes over after the holder quit has the conversation as it was when it opened.
-	// Its turns would branch off that old entry and leave the holder's turns on a dead branch. Giving
-	// the lease back instead would let the background process write into a file open in this window.
 	const dir = tmp();
 	const file = path.join(dir, "s.jsonl");
 	fs.writeFileSync(file, "{}\n");
@@ -236,7 +233,6 @@ test("the open pi windows are the live terminal holders of leases, not presence 
 });
 
 test("a conversation is closed when nobody alive holds it and its file is there; a live holder, an unknown file or a missing file is not closed", () => {
-	// The one question every dispatch of the background process asks before it takes a conversation.
 	const dir = tmp("pi-loops-lease-");
 	fs.mkdirSync(path.join(dir, "leases"), { recursive: true });
 	const file = path.join(dir, "conversation.jsonl");
@@ -321,7 +317,6 @@ test("a tui window viewing the page mid-turn takes the conversation on its first
 });
 
 test("a page's pi stays mid-turn from agent_start to agent_settled and through a compaction, in pi's own event order", () => {
-	// Through the binding the extension calls (`markEvent`), read back from the lease on disk.
 	const marks = (events: string[]) => {
 		const store = new LeaseStore(tmp(), probe());
 		const page = new LeaseBinding(store, "page", () => ({ kind: "terminal", pid: 30, procStart: "start", mode: "rpc", page: true, turns: true, pushServers: [] }), probe());
@@ -331,10 +326,8 @@ test("a page's pi stays mid-turn from agent_start to agent_settled and through a
 			return store.read("s")?.holder?.turnSince;
 		});
 	};
-	// A run that pi retries or continues after agent_end: compaction, then agent.continue(), then settled.
 	const run = ["agent_start", "agent_end", "session_before_compact", "session_compact", "agent_start", "agent_end", "agent_settled"];
 	assert.deepEqual(marks(run), [...Array(6).fill("2026-01-01T00:00:00.000Z"), undefined], "marked from the first agent_start until agent_settled, never cleared by agent_end or by a compaction inside the run");
-	// Compaction before the prompt runs before agent_start; /compact runs with no run at all.
 	assert.deepEqual(marks(["session_before_compact", "session_compact", "agent_start", "agent_end", "agent_settled"]).slice(0, 2), ["2026-01-01T00:00:00.000Z", undefined]);
 	assert.deepEqual(marks(["session_before_compact", "session_compact_failed"]), ["2026-01-01T00:00:00.000Z", undefined], "a compaction that failed or was cancelled ends the mark too");
 	assert.deepEqual(marks(["agent_start", "turn_end", "message_end"]), Array(3).fill("2026-01-01T00:00:00.000Z"), "an event that is not a turn event changes nothing");
@@ -354,12 +347,10 @@ test("a page holder is a live window like any other: holderAlive and openWindowP
 });
 
 test("the page's pi and a terminal say on their lease that they mark it (the page child's claim is the page's; which events mark it, [mark-turn-run] runs)", () => {
-	// The page child's claim is read from the environment the page sets: its source is pinned.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /const pageChild = claimPageChild\(\);/, "the page-child claim, read once and kept across the factory's re-runs (src/page-children.ts)");
 	assert.match(source, /new LeaseBinding\([^\n]*\.\.\.\(pageChild \? \{ page: true as const \} : \{\}\)/, "page: true on the holder");
 	assert.match(source, /new LeaseBinding\([^\n]*\.\.\.\(pageChild \|\| leaseMode === "tui" \? \{ turns: true as const \} : \{\}\)/, "turns: true on a holder that writes them");
-	// Which events mark the lease is held by running them ([mark-turn-run]).
 });
 
 test("a terminal's turnSince changes no takeover: another window still views a live terminal", () => {
@@ -437,7 +428,6 @@ test("[fact-before-send] a hold gives no receipt once another holder took the le
 	const page = pageBinding(store);
 	page.bind("s");
 	assert.notEqual(page.hold("2026-01-01T00:00:01.000Z"), undefined);
-	// The page's pi died, as far as the lease can tell, and a terminal took the conversation.
 	assert.equal(terminal(store).bind("s").outcome, "acquired");
 	assert.equal(page.hold("2026-01-01T00:00:02.000Z"), undefined, "the hold was on already: no write, and the lease is read");
 	page.letGo();
@@ -511,7 +501,6 @@ test("[stand-aside-run] a window whose copy of the conversation is behind the fi
 	const ext = await loadExtension({
 		mode: "tui",
 		beforeStart: (sm) => {
-			// This window read the conversation; another process wrote one more entry after it did.
 			sm.appendCustomEntry("note", { n: 1 });
 			sm.appendMessage({ role: "user", content: "hello", timestamp: Date.now() } as never);
 			const file = sm.getSessionFile()!;
@@ -519,7 +508,6 @@ test("[stand-aside-run] a window whose copy of the conversation is behind the fi
 		},
 	});
 	try {
-		// A terminal says it after the history has drawn (afterHistory: a second later).
 		await new Promise((resolve) => setTimeout(resolve, 1_200));
 		assert.match(ext.text(), /this window shows an older copy of this conversation/, ext.text());
 		const before = ext.entries.length;

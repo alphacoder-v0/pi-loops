@@ -17,7 +17,6 @@ const JOB = "cron-0123456789abcdef0123456789abcdef";
 const BY = { pid: 1, instance: "bg", version: "0" };
 const note = (key: string) => JSON.stringify({ method: "ci/build", params: { _meta: { pi_dedup_key: key, pi_summary: "build red" } } });
 
-/** A loops directory and the CLI pointed at it, as a shell would run `pi-loops`. */
 function shell() {
 	const root = tmp("pi-loops-replay-");
 	const dir = path.join(root, "loops");
@@ -39,7 +38,6 @@ function shell() {
 	};
 	const replay = async (id: string) => {
 		const result = await run(["events", "replay", id]);
-		// Two replays in one millisecond would derive one id.
 		await new Promise((resolve) => setTimeout(resolve, 2));
 		return result;
 	};
@@ -103,7 +101,6 @@ test("[events-replay] an unknown id, an event that is no push or gate reading, a
 	const goneRule = s.events.append("gate:dyn-0123456789abcdef0123456789abcdef", "reading");
 	const goneJob = s.events.append(`gate:${JOB}`, "reading");
 	fs.appendFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify({ id: "evt-hand", received_at: stamp(Date.now()), source: "file:notes", receiver: { pid: 1, kind: "background" }, raw: "x" })}\n`);
-	// A push a window stored is one it put in its chat; so is one from a server mcp.toml says injects.
 	const injected = new EventLog(s.dir, "window").append("mcp:ci", note("k2"));
 	fs.writeFileSync(path.join(s.dir, "mcp.toml"), `[[server]]\nname = "feed"\nkind = "stdio"\ncommand = "true"\ninject_summary = true\n`);
 	const fed = s.events.append("mcp:feed", note("k3"));
@@ -215,7 +212,6 @@ test("[events-replay] an exact id wins over a prefix it shares; blank is a usage
 	const s = shell();
 	const record = (id: string, seq: number) => ({ id, received_at: stamp(Date.now()), seq, source: "mcp:ci", receiver: { pid: 1, kind: "background" }, raw: note(id) });
 	fs.writeFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify(record("evt-a", 1))}\n`);
-	// One event: a blank ref would match it as a prefix of everything, and replay it (a model call).
 	await assert.rejects(s.run(["events", "replay", " "]), (err: unknown) => err instanceof UsageError && err.message === "events replay needs an event id");
 	fs.appendFileSync(path.join(s.dir, "events.jsonl"), `${JSON.stringify(record("evt-ab", 2))}\n${JSON.stringify(record("evt-ac\u001b]0;pwn\u0007", 3))}\n`);
 	const exact = await s.run(["events", "replay", "evt-a"]);

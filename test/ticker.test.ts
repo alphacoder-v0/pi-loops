@@ -35,8 +35,6 @@ test("stop prevents the next rider and waits for the rider already running.", as
 });
 
 test("[ticker-riders] The host's riders keep main's order, and a process that leaves writes no heartbeat after it", async () => {
-	// The upgrade's pause is looked at first, so that a tick that ends it runs the clock and the lanes too
-	// (src/upgrade-hold.ts watchHold). Then the order of main's everyTick (src/host.ts): still named, auto-leave, the two sweeps, the page's bind, the heartbeat, the channel's heal.
 	assert.deepEqual(HOST_RIDERS, ["hold", "still-named", "auto-leave", "conversation-sweep", "page-sweep", "page-bind", "heartbeat", "channel-heal"]);
 	assert.deepEqual(RUNTIME_RIDERS, ["stray-leases", "closed-conversations", "rule-checks", "removed-jobs", "dead-sessions", "clock", "answers", "check-lanes", "loop-lanes", "notices"]);
 	const seen: string[] = [];
@@ -44,7 +42,6 @@ test("[ticker-riders] The host's riders keep main's order, and a process that le
 		names: HOST_RIDERS,
 		riders: {
 			hold: () => { seen.push("hold"); },
-			// The record names another process: the background leaves, and its shutdown stops the ticker first.
 			"still-named": () => { seen.push("still-named"); void ticker.stop(); },
 			"auto-leave": () => { seen.push("auto-leave"); },
 			"conversation-sweep": () => { seen.push("conversation-sweep"); },
@@ -60,8 +57,6 @@ test("[ticker-riders] The host's riders keep main's order, and a process that le
 });
 
 test("[ticker-riders] the look at the copy on disk is the last rider of a tick, after every rider that starts a run", () => {
-	// It counts the runs in flight before it starts the newer copy (src/handover.ts decideHandover, `busy`).
-	// A rider after it would start a run that the count did not see, and the hand-over would cut that run.
 	const at = (name: (typeof BACKGROUND_RIDERS)[number]) => BACKGROUND_RIDERS.indexOf(name);
 	assert.equal(HANDOVER_RIDER, "newer-copy");
 	for (const starts of ["closed-conversations", "rule-checks", "clock", "answers", "check-lanes", "loop-lanes"] as const) assert.ok(at("newer-copy") > at(starts), `newer-copy runs after ${starts}`);

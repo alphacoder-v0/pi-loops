@@ -25,7 +25,6 @@ test("looksLikeFixedScheduleRequest", () => {
 	assert.ok(looksLikeFixedScheduleRequest("daily"));
 	assert.ok(looksLikeFixedScheduleRequest("run the tests weekly"));
 	assert.ok(!looksLikeFixedScheduleRequest("when the file appears"));
-	// A schedule word that names a routine is an event, not a schedule request.
 	assert.ok(!looksLikeFixedScheduleRequest("when the daily build fails"));
 	assert.ok(!looksLikeFixedScheduleRequest("when the weekly release ships"));
 	assert.ok(!looksLikeFixedScheduleRequest("when the cron file changes"));
@@ -47,8 +46,6 @@ test("auditArgs accepts [N] [--all] and refuses a limit it cannot read", () => {
 	assert.deepEqual(auditArgs("--all"), { limit: 10, all: true });
 	assert.deepEqual(auditArgs("5 --all"), { limit: 5, all: true });
 	assert.deepEqual(auditArgs("--all 5"), { limit: 5, all: true });
-	// Not quietly 10 (`NaN || 10`), and not handed to `listAudit`: `slice(-5)` printed the file
-	// from the top and a trailing `x` was dropped. Every one of these is now the usage line.
 	for (const bad of ["alll", "-5", "0", "25x", "abc", "5 8"])
 		assert.deepEqual(auditArgs(bad), { usage: AUDIT_USAGE }, bad);
 });
@@ -112,7 +109,6 @@ test("clearing this project's rules uses the same project predicate the preview 
 	for (const cwd of [root, sub, other]) await store.add({ condition: `c ${cwd}`, action: "a", cwd });
 	const same = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
-	// What the approval card counts must be what `clear` removes.
 	const previewed = store.load().filter((r) => same(r.cwd, root)).length;
 	assert.equal(previewed, 2, "the project root and its subdirectory");
 	assert.equal(await store.clear(root, same), previewed, "and exactly that many go");

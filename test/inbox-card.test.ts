@@ -152,7 +152,6 @@ test("every invisible character a variation or filler hides is taken out, and an
 	];
 	for (const [name, points] of cases) for (const p of points) assert.equal(screenText(`a${String.fromCodePoint(p)}b`), "ab", `${name}: U+${p.toString(16).toUpperCase()}`);
 	assert.equal(screenText("ok \u2764\ufe0f \u2764\ufe0e"), "ok \u2764\ufe0f \u2764\ufe0e", "U+FE0F and U+FE0E choose how an emoji is drawn");
-	// Joiners and ideographic variation selectors are part of ordinary text, a typed dismiss reason included.
 	for (const text of ["\u{1f468}\u200d\u{1f469}\u200d\u{1f467} family", "\u{1f3f3}\ufe0f\u200d\u{1f308} flag", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0915\u094d\u200c\u0937", "\u845b\u{e0100}\u98fe"]) assert.equal(screenText(text), text, JSON.stringify(text));
 });
 

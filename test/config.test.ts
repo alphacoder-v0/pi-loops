@@ -115,7 +115,6 @@ test("a jobs.json from a newer pi-loops is refused, not silently downgraded", as
 	fs.writeFileSync(path.join(dir, "jobs.json"), JSON.stringify({ version: JOBS_FILE_VERSION + 1, jobs: [{ id: "cron-x", futureField: true }] }));
 	const store = new JobStore(dir);
 	assert.throws(() => store.load(), /written by a newer pi-loops/);
-	// The file is left exactly as it was, so the newer build still reads it.
 	const raw = JSON.parse(fs.readFileSync(path.join(dir, "jobs.json"), "utf8"));
 	assert.equal(raw.version, JOBS_FILE_VERSION + 1);
 	assert.equal(raw.jobs[0].futureField, true);

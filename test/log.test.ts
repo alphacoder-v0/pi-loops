@@ -18,14 +18,12 @@ test("diagnostics survive the window they were printed in", () => {
 	assert.match(lines[0], /^\d{4}-\d\d-\d\dT/, "each line is timestamped");
 	assert.ok(fs.existsSync(log.file), log.file);
 
-	// Secrets never reach the file.
 	log.warn("mcp hub: bearer sk-abcdefghijklmnopqrstuvwxyz012345 rejected");
 	assert.equal(log.tail(1)[0].includes("sk-abcdefghijklmnopqrstuvwxyz012345"), false);
 });
 
 test("the log is rotated and old processes' logs are pruned", () => {
 	const dir = tmp("pi-loops-log2-");
-	// pids that no longer exist, so pruning is free to take them; low numbers like 1 are init.
 	const dead = [4_100_001, 4_100_002, 4_100_003, 4_100_004, 4_100_005, 4_100_006, 4_100_007];
 	const log = new LoopsLog(dir, `pi-${dead[0]}.log`);
 	const filler = "y".repeat(500);
@@ -34,8 +32,6 @@ test("the log is rotated and old processes' logs are pruned", () => {
 	assert.match(log.tail(1)[0], /4999/, "and the newest line is still there");
 
 	for (const n of dead.slice(1)) new LoopsLog(dir, `pi-${n}.log`).info("x");
-	// The oldest log of all, but its process is this one — a host that has been up for days is
-	// exactly the log someone goes looking for.
 	new LoopsLog(dir, `pi-${process.pid}.log`).info("x");
 	fs.utimesSync(path.join(dir, "logs", `pi-${process.pid}.log`), 0, 0);
 	pruneLogs(dir, 3);
@@ -45,15 +41,12 @@ test("the log is rotated and old processes' logs are pruned", () => {
 });
 
 test("a log that is one enormous line still shrinks, and no single message can write one", () => {
-	// `slice(-Math.floor(1 / 2))` is `slice(-0)`, which is the whole array: a file over the limit in a
-	// single line was rewritten identical forever, so every later write paid a 2 MB read and write.
 	const dir = tmp("pi-loops-log4-");
 	const file = path.join(dir, "one-line.log");
 	fs.writeFileSync(file, `${"z".repeat(3_000_000)}\n`);
 	rotateInPlace(file);
 	assert.ok(fs.statSync(file).size < MAX_LOG_BYTES, `rotated to ${fs.statSync(file).size} bytes`);
 
-	// And the message that could produce such a line is capped on the way in.
 	const log = new LoopsLog(dir, "pi-2.log");
 	log.warn(`sub-agent said: ${"w".repeat(50_000)}`);
 	const line = log.tail(1)[0];
@@ -65,7 +58,7 @@ test("a log directory that cannot be written is not itself a problem", () => {
 	const dir = tmp("pi-loops-log3-");
 	fs.writeFileSync(path.join(dir, "logs"), "not a directory");
 	const log = new LoopsLog(dir, "pi-1.log");
-	log.warn("this cannot be written anywhere"); // must not throw
+	log.warn("this cannot be written anywhere");
 	assert.deepEqual(log.tail(), []);
 });
 

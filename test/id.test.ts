@@ -29,9 +29,6 @@ test("isId accepts only a whole lowercase id for the requested prefix", () => {
 	]) assert.equal(isId("inb", value), false);
 });
 
-// Each id below is stored, and compared with the one a later run or another version derives: a
-// changed separator or order runs a slot twice, replays a push as a new row, or asks a person again.
-// The values were made by 0.24.7 (37080af), before src/id.ts.
 test("[id-seeds] every derived id is the one 0.24.7 made from the same input", async () => {
 	const { plainRunId, goalRunId, requestFingerprint } = await import("../src/engine.ts");
 	const { askId, answerRowId } = await import("../src/ask.ts");

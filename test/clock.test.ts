@@ -249,7 +249,6 @@ test("[collapse-slot] A collapse whose target row left before T2 does not move t
 	const [decision] = decideTick({ ...tick, view });
 	assert.equal(decision.do, "collapse");
 	if (decision.do !== "collapse") return;
-	// The row is not in the store: it ran and left between the tick's read and T2.
 	const outcome = commitSlot(writeSlot(decision, deps), deps);
 	assert.equal(outcome.t2, "missing");
 	assert.notEqual(outcome.t3, "moved", "the slot is not spent on a row that is gone");
@@ -263,7 +262,6 @@ test("[T3-cursor] A slot that is not later than the cursor is not decided again:
 	assert.equal(first.do, "row");
 	if (first.do !== "row") return;
 	assert.equal(cursorMove(first).fired, undefined);
-	// The cursor stands on the slot and fired is unmoved, as after a loop's collapse.
 	const clock = file({ [loop.id]: { slot: first.slot, runs: 0 } });
 	const [again] = decideTick({ ...tick, clock });
 	assert.deepEqual(again, { do: "pass", job: loop.id, why: "not-due" });
@@ -352,7 +350,6 @@ test("decideRunNow queues a plain run for its closed conversation and refuses qu
 	assert.equal(decideRunNow(plain, undefined, [row("queued", "s")], host, now).refused, "already has its prompt queued in this conversation");
 	const running = { ...row("running", "s"), run: { id: "running", pid: 1, started_at: stamp(now) } } as Row;
 	assert.equal(decideRunNow(plain, undefined, [running], host, now).refused, "is already running");
-	// While pi-loops is paused nothing runs the closed conversation's turn: the refusal names the pause.
 	const paused = decideRunNow(plain, undefined, [], { ...host, view: { ...host.view, hostPaused: "pi-loops is stopped — /pi-loops start" } }, now);
 	assert.equal("refused" in paused && paused.refused, "is paused: pi-loops is stopped — /pi-loops start");
 });
@@ -484,7 +481,6 @@ test("[wake-collapse] a follow-up that comes due while a slot's row is queued ad
 	applyTick(decisions, deps, now);
 	assert.deepEqual(requests.list("@cron-job").map((r) => [r.id, r.payload?.woken]), [[queued.id, ["look at #12"]]]);
 	assert.equal(clock.read().jobs["cron-job"].followup, undefined);
-	// The same tick decides a slot's row and the follow-up: the note goes on the slot's row.
 	const fresh = stores(tmp());
 	fresh.clock.setFollowup("cron-job", { at: stamp(now - 1_000), note: "both", set_by: "run-a" }, false, now - 600_000);
 	const both = decideTick(loopTick(fresh.clock.read()));
@@ -515,10 +511,6 @@ test("[wake-me] a disabled or proposed loop's follow-up waits, and a wake the fi
 	assert.deepEqual(validEntry({ slot: stamp(now), runs: 2, followup: { at: "never" }, quietUntil: stamp(now) }), { slot: stamp(now), runs: 2 });
 });
 
-/**
- * A gated loop in the background's tick: the real job store, clock, request store, events.jsonl and
- * lookCommand. `order` records the event's append and the row's write; `looks` each look's tick.
- */
 async function gatedLoop(command: string, fail: { store?: boolean; write?: boolean } = {}) {
 	const dir = tmp();
 	const jobs = new JobStore(dir);
@@ -529,7 +521,6 @@ async function gatedLoop(command: string, fail: { store?: boolean; write?: boole
 	const looks: number[] = [];
 	const append = requests.appendIfAbsent.bind(requests);
 	let at = now;
-	// One for the world, as the background has one for the process.
 	const sources = gateSources({
 		look: (c, cwd) => { looks.push(at); return lookCommand(c, { cwd }); },
 		store: (source, raw) => { if (fail.store) throw new Error("disk full"); order.push("event"); return events.append(source, raw).id; },
@@ -567,7 +558,6 @@ test("[gate-held-count] a loop's reading that the last gated run saw holds the s
 	await w.tick(now);
 	const [first] = w.rows();
 	const [event] = w.events.since(0);
-	// The gated run ends without a failure: its closing writes the reading it was woken by as seen.
 	w.requests.remove("@cron-job", [first.id]);
 	w.clock.closeRun("cron-job", { seen: { digest: commandDigest(0, "3 open\n"), at: event.received_at } });
 	const slotBefore = w.clock.read().jobs["cron-job"].slot!;
@@ -579,13 +569,11 @@ test("[gate-held-count] a loop's reading that the last gated run saw holds the s
 	assert.equal(w.gate()?.seen?.at, event.received_at);
 	await w.tick(now + 120_000);
 	assert.equal(w.gate()?.looks, 2);
-	// A look inside the last minute: the slot waits for the next tick, and nothing is looked at.
 	w.clock.noteLook("cron-job", { at: stamp(now + 170_000), digest: commandDigest(0, "3 open\n") });
 	const looked = w.looks.length;
 	await w.tick(now + 180_000);
 	assert.equal(w.looks.length, looked, "no second look in a minute");
 	assert.deepEqual(w.rows(), []);
-	// The output changes: the next look wakes the loop, stored first; the count stays until seen changes.
 	fs.writeFileSync(path.join(w.dir, "state.txt"), "4 open\n");
 	await w.tick(now + 240_000);
 	assert.equal(w.rows().length, 1, "a changed reading writes the row");
@@ -594,7 +582,6 @@ test("[gate-held-count] a loop's reading that the last gated run saw holds the s
 	const [, changed] = w.events.since(0);
 	w.clock.closeRun("cron-job", { seen: { digest: commandDigest(0, "4 open\n"), at: changed.received_at } });
 	assert.equal(w.gate()?.looks, 0, "a new seen starts the count again");
-	// The run of the change is over: the next look reads what it saw and holds, so the change woke the loop once.
 	w.requests.remove("@cron-job", w.rows().map((r) => r.id));
 	await w.tick(now + 300_000);
 	assert.deepEqual(w.rows(), [], "the new reading holds the next slot");
@@ -634,7 +621,6 @@ test("a loop's gate entry in clock.json that this build does not read is dropped
 });
 
 test("[gate-held-count] a look whose time could not be written still counts for its minute: the next tick does not look again", async () => {
-	// The reading is not stored either, so the slot stays due and every tick would look if nothing held it.
 	const w = await gatedLoop("echo 1", { store: true, write: true });
 	await w.tick(now);
 	assert.deepEqual([w.looks.length, w.rows().length, w.gate()?.last], [1, 0, undefined], "looked once; nothing written");
@@ -669,7 +655,6 @@ test("[slot-due] the slot a job is due for counts from a live claim's fire and n
 	const plain = { id: "cron-plain", stateful: false, schedule: { kind: "every", ms: 3_600_000 } as const, createdAt: "2026-03-04T08:00:00.000Z" } as never;
 	const lastFired = stamp(now - 2 * 3_600_000);
 	assert.equal(slotDue(plain, { fired: lastFired, runs: 3 } as never, [], now), now, "the latest slot of its hours, more than an hour after it last fired");
-	// A turn started 10 minutes ago and still running: the background used to count from the cursor alone and take a conversation the clock then refused.
 	const claimed = { id: "r", kind: "input", lane: "s1", source: "cron:cron-plain", collapse_key: "cron:cron-plain", run: { id: "r", pid: 1, started_at: stamp(now - 600_000) } } as never;
 	assert.equal(slotDue(plain, { fired: lastFired, runs: 3 } as never, [claimed], now), undefined, "a claim's fire is the last fire: not due");
 	assert.equal(slotDue(plain, { slot: stamp(now), fired: lastFired, runs: 3 } as never, [], now), undefined, "the cursor already stands on that slot");

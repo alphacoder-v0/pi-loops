@@ -1,4 +1,3 @@
-/** The model-facing tools' words for a proposed watch (design 6.3): the lists, and the switches a proposal refuses. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";

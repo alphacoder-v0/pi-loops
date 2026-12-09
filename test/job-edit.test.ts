@@ -11,7 +11,6 @@ import { fromV2, type V2Job } from "../src/store.ts";
 
 const NOON = Date.parse("2026-09-09T12:00:00Z");
 
-/** A job as a version 2 file held it; `edit` and `next` hand its definition and its cursor over, as the store and clock.json hold them now. */
 function job(over: Partial<V2Job> = {}): V2Job {
 	return {
 		id: "cron-a", schedule: { kind: "cron", expr: "0 9 * * *" }, stateful: true, prompt: "check the issues",
@@ -49,12 +48,8 @@ test("a cwd edit changes only the directory and the same directory is a no-op", 
 });
 
 test("changing a cron expression starts its clock at the edit, not retroactively", () => {
-	// A cron job owes every slot matched since its last slot. Moving a daily job to */5 at noon would
-	// otherwise owe a run immediately, for a slot that only existed once the expression changed.
 	const before = job({ lastDueAt: new Date(NOON - 3 * 3_600_000).toISOString() });
 	const applied = edit(before, { schedule: parseSchedule("*/5 * * * *", NOON) }, ctx());
-	// The instant, not its spelling: stamps carry this machine's offset now, so a test that compares
-	// the string passes in UTC and fails in every other timezone a person might run it in.
 	assert.equal(Date.parse(applied.slot!), NOON, "the clock restarts at the edit");
 	assert.deepEqual(Object.keys(applied.patch), ["schedule"], "the definition holds no cursor");
 	assert.equal(applied.nextRun.kind, "at", "not due at once");
@@ -62,8 +57,6 @@ test("changing a cron expression starts its clock at the edit, not retroactively
 });
 
 test("an `every` job that is already overdue says so instead of promising a later time", () => {
-	// `every 30m` is measured from its last fire, which is real bookkeeping and is not rewritten: one
-	// that last ran an hour ago genuinely is overdue, and the confirmation must not claim otherwise.
 	const before = job({ schedule: { kind: "every", ms: 3_600_000 }, lastFiredAt: new Date(NOON - 3_600_000).toISOString() });
 	const applied = edit(before, { schedule: parseSchedule("every 30m", NOON) }, ctx());
 	assert.deepEqual(Object.keys(applied.patch), ["schedule"], "the last fire is untouched: only the slot is reset");
@@ -79,8 +72,6 @@ test("a job cannot be turned into a one-shot: running one deletes it, and its no
 });
 
 test("the patch carries only what changed, so a run that started meanwhile is not erased", () => {
-	// `JobStore.update` re-reads under a lock. A whole job built from a stale copy would wipe the
-	// `running` marker a tick set in between; a patch cannot.
 	const applied = edit(job(), { prompt: "check the issues, briefly" }, ctx());
 	assert.deepEqual(Object.keys(applied.patch), ["prompt"]);
 	assert.equal("running" in applied.patch, false);
@@ -88,8 +79,6 @@ test("the patch carries only what changed, so a run that started meanwhile is no
 });
 
 test("--tools - clears a plain job's list, and the patch says what the turns were capped to", () => {
-	// A plain job made in 0.22 with --tools never used the list; its turns are capped to it since
-	// 0.23, and this is the one way to uncap them without remove-and-re-add.
 	const applied = edit(job({ stateful: false, tools: ["read", "grep"] }), { tools: null }, ctx());
 	assert.deepEqual(applied.patch, { tools: undefined });
 	assert.deepEqual(applied.changed, ["tools changed from read,grep to (none)"]);
@@ -104,7 +93,6 @@ test("a name has to stay usable as a reference, and a prompt has to fit", () => 
 	assert.throws(() => edit(job(), { name: "my job" }, ctx({ others })), /1-40 chars/);
 	assert.throws(() => edit(job(), { prompt: "" }, ctx()), /cannot be empty/);
 	assert.throws(() => edit(job(), { prompt: "x".repeat(9000) }, ctx()), /exceeds 8192 bytes/);
-	// Clearing an optional field is not the same as leaving it alone.
 	assert.deepEqual(edit(job({ model: "p/m" }), { model: null }, ctx()).patch, { model: undefined });
 });
 
@@ -115,10 +103,8 @@ test("the same prompt is stored without claiming it changed", () => {
 });
 
 test("a disabled job reports no next run, whatever its schedule says", () => {
-	// Even one that is owed a run right now: it is disabled, so nothing is going to happen.
 	assert.deepEqual(next(job({ enabled: false }), NOON), { kind: "disabled" });
 	assert.equal(next(job(), NOON).kind, "due", "the same job enabled is owed the slots it never ran");
-	// Caught up, so the answer is a time rather than "now".
 	assert.equal(next(job({ lastDueAt: new Date(NOON - 3 * 3_600_000).toISOString() }), NOON).kind, "at");
 });
 

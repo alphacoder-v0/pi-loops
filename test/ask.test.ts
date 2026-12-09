@@ -1,13 +1,3 @@
-/**
- * src/answers.ts against the stores, and the `PROTOCOL` harness. Each transition's durable writes are
- * logged with the lock held at each and compared with `PROTOCOL` of test/answer-protocol.ts. Then the process is
- * stopped after each prefix of those writes, a new process takes over with the same stores, and its
- * next ticks, drains and closings run until nothing moves. The final state is checked each time.
- *
- * A stop is a `Crash` thrown just after a write lands; from then on every write of the dead process
- * throws before it is made, so a catch on the way out cannot write more. No model runs: a run of an
- * answer is a stand-in that writes the record its runner would.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -29,7 +19,6 @@ const LOOP = "@cron-a1";
 const CONV = "01a1dce4-8ad1-77c0-89b0-475ccfeaf683";
 const CHECK = "@check-proj-1a2b3c4d";
 const PERSON = { by: "terminal", session: CONV } as const;
-/** pi's session id of a loop's or a check's run that asked. */
 const SID = "0199aaaa-0000-7000-8000-0000000000a1";
 const NOW = Date.parse("2026-11-20T02:00:00.000Z");
 const COMMAND = "git push --force origin main";
@@ -43,7 +32,6 @@ class Crash extends Error {
 
 type Logged = { write: ProtocolWrite["write"]; lock: ProtocolWrite["lock"] };
 
-/** The stores of one loops directory, the process that runs on them now, and what the harness saw. */
 interface World {
 	dir: string;
 	cwd: string;
@@ -52,21 +40,15 @@ interface World {
 	jobs: JobStore;
 	audit: TriggerStore;
 	log: Logged[];
-	/** The process stops after this many logged writes. */
 	stopAfter: number;
 	dead: boolean;
-	/** A write of this kind fails once, before it is made, in a living process. */
 	failNext?: ProtocolWrite["write"];
 	inboxHeld: boolean;
 	sections: number;
 	runEnds: RunRecord[];
-	/** Runs started, by finding: a yes is run at most once. */
 	starts: Map<string, number>;
-	/** A conversation's session file, as its lease names it. */
 	conversations: Map<string, string>;
-	/** Pids of other processes that are alive. */
 	alive: Set<number>;
-	/** Why E4 waits beside a disabled loop, when the test says so. */
 	block?: string;
 	proc: Proc;
 	answers: Answers;
@@ -90,7 +72,6 @@ function durable<T>(w: World, write: Logged["write"], lock: Logged["lock"], make
 	return result;
 }
 
-/** The stand-in executor of one process: a run list, and a claim that goes through the logged store. */
 class Proc implements AnswerExecutor {
 	readonly pid: number;
 	readonly runs = new Set<string>();
@@ -124,7 +105,7 @@ function readEntries(file: string): readonly unknown[] | undefined {
 	try {
 		text = fs.readFileSync(file, "utf8");
 	} catch {
-		return undefined; // the file is gone
+		return undefined;
 	}
 	return text.split("\n").filter(Boolean).map((line) => JSON.parse(line) as unknown);
 }
@@ -178,7 +159,6 @@ function wrap(w: World): AnswersDeps {
 	};
 }
 
-/** A new process on the same stores: nothing of the dead one's memory, its run list or its pid. */
 function restart(w: World): void {
 	w.dead = false;
 	w.stopAfter = Infinity;
@@ -219,7 +199,6 @@ async function world(): Promise<World> {
 	return w;
 }
 
-/** A transcript that holds `call`, blocked: the call and an error result. `spoil` takes one of them away or changes it. */
 function writeTranscript(file: string, call: Call, spoil?: "no-call" | "another-tool" | "another-input" | "no-error-result", id = SID): void {
 	const lines: unknown[] = [{ type: "session", id }];
 	if (spoil !== "no-call") {
@@ -232,7 +211,6 @@ function writeTranscript(file: string, call: Call, spoil?: "no-call" | "another-
 	fs.writeFileSync(file, `${lines.map((l) => JSON.stringify(l)).join("\n")}\n`);
 }
 
-/** A question from a run in `lane`, filed as Q1 files it. */
 async function ask(w: World, lane: "loop" | "conversation" | "check", opts: { spoil?: Parameters<typeof writeTranscript>[2]; outside?: boolean } = {}): Promise<Finding> {
 	const laneId = lane === "loop" ? LOOP : lane === "conversation" ? CONV : CHECK;
 	let file: string;
@@ -243,7 +221,6 @@ async function ask(w: World, lane: "loop" | "conversation" | "check", opts: { sp
 		file = path.join(w.dir, "conversations", `${CONV}.jsonl`);
 		w.conversations.set(CONV, file);
 	}
-	// pi's session id of the run that asked: a conversation's own id in its lane.
 	const sessionId = lane === "conversation" ? CONV : SID;
 	writeTranscript(file, CALL, opts.spoil, sessionId);
 	const origin = { source: lane === "loop" ? `cron:${JOB}` : lane, run_id: "r0", cwd: w.cwd, ...(lane === "loop" ? { job_id: JOB } : {}), who: "the loop" };
@@ -251,7 +228,6 @@ async function ask(w: World, lane: "loop" | "conversation" | "check", opts: { sp
 	return w.inbox.fileOnce(entry, id);
 }
 
-/** A finding that is no question, from the loop. */
 async function news(w: World, over: Partial<NewFinding> = {}): Promise<Finding> {
 	return w.inbox.append({ source: `cron:${JOB}`, run_id: "r0", cwd: w.cwd, text: "The nightly build is red since the last merge", job_id: JOB, lane: LOOP, ...over });
 }
@@ -260,7 +236,6 @@ const find = (w: World, id: string): Finding | undefined => w.inbox.list().find(
 const answerRows = (w: World): Row[] => [...w.requests.sessions(), ...w.requests.lanes().map((l) => l.id)].flatMap((lane) => w.requests.list(lane).filter((r) => r.id.startsWith("ans-")));
 const audits = (w: World): Array<{ state: string; traceId: string }> => (fs.existsSync(w.audit.auditFile) ? fs.readFileSync(w.audit.auditFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 
-/** The stand-in of an answer's run: it ends ok, makes the granted call when it has a grant, and closes. */
 async function run(w: World, start: AnswerStart, how: { ok?: boolean; grantUsed?: boolean; aborted?: boolean } = {}, at = NOW): Promise<void> {
 	w.starts.set(start.finding.id, (w.starts.get(start.finding.id) ?? 0) + 1);
 	const record: RunRecord = {
@@ -285,9 +260,7 @@ async function run(w: World, start: AnswerStart, how: { ok?: boolean; grantUsed?
 	w.proc.release(start.row.run.id);
 }
 
-/** The next ticks and drains of the process that runs now, until nothing moves: H1, then every `ans-` row met, and a run started by E4 run and closed. */
 async function settle(w: World): Promise<void> {
-	// The clock moves only to the end of a backoff: a later tick finds the row F1 held until then.
 	let at = NOW;
 	for (let round = 0; round < 12; round++) {
 		let moved = (await w.answers.repair(() => true, at)).length > 0;
@@ -307,7 +280,6 @@ async function settle(w: World): Promise<void> {
 
 const COMPANION = { done: undefined, unfinished: "outcome", not_run: "not-run" } as const;
 
-/** What holds after every settle: a yes run once, one record per run, a final state with its one companion, no row beside a final answer, a row beside an open one. */
 function invariants(w: World): void {
 	for (const [id, n] of w.starts) assert.equal(n, 1, `the yes to ${id} ran ${n} times`);
 	const runs = w.jobs.listRuns(undefined, Number.MAX_SAFE_INTEGER).map((r) => r.runId);
@@ -330,12 +302,6 @@ function invariants(w: World): void {
 
 const want = (writes: readonly ProtocolWrite[]): Logged[] => writes.map(({ write, lock }) => ({ write, lock }));
 
-/**
- * The crash table of one transition. `setup` makes the stores as they are before it; `act` is the
- * transition; its log must be `writes`. `after` is what the living process does next (it runs the
- * answer it started). Then a stop after each prefix, a new process, its drains; `final` checks the
- * state with `stop` the number of writes made before the stop (undefined: no stop).
- */
 async function crashTable<T>(opts: { setup: () => Promise<World>; act: (w: World) => Promise<T>; writes: readonly ProtocolWrite[]; after?: (w: World, out: T) => Promise<void>; stopped?: (w: World, stop: number) => void; final: (w: World, stop: number | undefined) => void }): Promise<void> {
 	const writes = want(opts.writes);
 	const w = await opts.setup();
@@ -363,13 +329,11 @@ async function crashTable<T>(opts: { setup: () => Promise<World>; act: (w: World
 	}
 }
 
-/** A yes to `finding`, made and queued before the transition under test. */
 async function yes(w: World, finding: Finding): Promise<void> {
 	const said = await w.answers.say(finding.id, "yes", PERSON);
 	assert.equal(said.said, "Y1");
 }
 
-/** A yes, met and started by the process, with no run behind it yet. */
 async function started(w: World, finding: Finding): Promise<AnswerStart> {
 	await yes(w, finding);
 	const met = await w.answers.meet(parseLane(LOOP)!, answerRowId(finding.id), w.proc, NOW);
@@ -474,7 +438,6 @@ test("[N1] a no to a conversation's question dismisses it and writes the no- row
 			assert.equal(got.status, "dismissed");
 			assert.equal(got.dismiss_reason, "not on main");
 			assert.equal(got.answer, undefined);
-			// A stop between N1a and N1b leaves the conversation untold; the no holds on the finding.
 			assert.equal(w.requests.list(CONV).some((r) => r.id === noRowId(f.id)), stop !== 1);
 		},
 	});
@@ -651,7 +614,6 @@ test("[E4] the claim, then started; the living process runs it once; a stop afte
 		final: (w, stop) => {
 			const a = find(w, f.id)?.answer;
 			if (stop === 2) {
-				// The yes is spent at E4b: the process that died ran nothing, and the transcript proves it.
 				assert.equal(a?.state, "unfinished");
 				assert.equal(a?.state === "unfinished" && a.ending, "The command was not run.");
 				assert.equal(w.starts.size, 0);
@@ -688,7 +650,6 @@ test("[E4] a yes to a loop that is off waits, and goes on once the loop is enabl
 });
 
 test("[W1] a live claim beside pending, started or a final answer writes nothing", async () => {
-	// pending: another live process claimed it and has not written started yet.
 	const w = await world();
 	const f = await news(w);
 	await yes(w, f);
@@ -698,7 +659,6 @@ test("[W1] a live claim beside pending, started or a final answer writes nothing
 	assert.deepEqual(await meetRow(w, f), { met: "W1" });
 	assert.deepEqual(w.log, want(PROTOCOL.W1));
 
-	// started: this process runs it.
 	const v = await world();
 	const g = await news(v);
 	await started(v, g);
@@ -706,7 +666,6 @@ test("[W1] a live claim beside pending, started or a final answer writes nothing
 	assert.deepEqual(await meetRow(v, g), { met: "W1" });
 	assert.deepEqual(v.log, []);
 
-	// final: the run closed C1 to C3 and has not removed its row yet.
 	const u = await world();
 	const h = await news(u);
 	const start = await started(u, h);
@@ -748,7 +707,6 @@ test("[F1] a dead claim beside pending is cleared with one attempt; a throw at E
 		},
 	});
 
-	// E4b throws in a living process: the run leaves the list, the claim stays, the next meet counts F1.
 	const w = await world();
 	const g = await ask(w, "loop");
 	await yes(w, g);
@@ -760,13 +718,11 @@ test("[F1] a dead claim beside pending is cleared with one attempt; a throw at E
 	assert.equal(w.requests.list(LOOP)[0].attempts, 1);
 	assert.equal(w.requests.list(LOOP)[0].run, undefined);
 
-	// Three stops between E4a and E4b: the third F1 is F1-dead.
 	const deadTable = async (): Promise<World> => {
 		const v = await claimedThenStopped();
 		for (let i = 1; i < 3; i++) {
 			assert.deepEqual(await meetRow(v, f), { met: "F1", attempts: i });
 			v.stopAfter = v.log.length + 1;
-			// The tick after F1's backoff claims the row again, and the process stops again.
 			const until = Date.parse(v.requests.list(LOOP)[0].not_before!);
 			await v.answers.meet(parseLane(LOOP)!, answerRowId(f.id), v.proc, until).catch((err: unknown) => {
 				if (!(err instanceof Crash)) throw err;
@@ -788,7 +744,6 @@ test("[F1] a dead claim beside pending is cleared with one attempt; a throw at E
 	});
 });
 
-/** A started answer whose process stopped after E4b: the row has a dead claim. */
 async function startedThenStopped(make: (w: World) => Promise<Finding>): Promise<{ w: World; f: Finding }> {
 	const w = await world();
 	const f = await make(w);
@@ -826,7 +781,6 @@ test("[F2] a dead claim beside started closes C1 to C4 with an interrupted recor
 });
 
 test("[F3] a dead claim beside a final answer: run_end only for an answer with a claim, then the row leaves", async () => {
-	// done: the run closed C1 to C3 and its process stopped before C4.
 	let f!: Finding;
 	await crashTable({
 		setup: async () => {
@@ -850,11 +804,9 @@ test("[F3] a dead claim beside a final answer: run_end only for an answer with a
 		},
 	});
 
-	// not_run by F1-dead, whose process stopped before the row left: no claim on the answer, no run_end.
 	const w = await world();
 	const g = await news(w);
 	await yes(w, g);
-	// Each claim after the first is made by the tick after F1's backoff.
 	let t = NOW;
 	const meetAt = (): Promise<MeetOutcome> => w.answers.meet(parseLane(LOOP)!, answerRowId(g.id), w.proc, t);
 	for (let i = 0; i < 3; i++) {
@@ -880,7 +832,6 @@ test("[F3] a dead claim beside a final answer: run_end only for an answer with a
 	assert.equal(w.runEnds.length, 0);
 });
 
-/** The closing table, C1 to C4, from the living process that ran the answer. */
 async function closingTable(check: (w: World, f: Finding, stop: number | undefined) => void, how: Parameters<typeof run>[2] = {}): Promise<void> {
 	let f!: Finding;
 	let start!: AnswerStart;
@@ -927,7 +878,6 @@ test("[C3] done needs grant_used; an unused grant is unfinished with the ending 
 		assert.ok(find(w, besideId(f.id, "outcome"))?.text.endsWith("The command was not run."));
 	}, { grantUsed: false });
 
-	// The transcript holds the prompt: the command may have run.
 	const w = await world();
 	const f = await ask(w, "loop");
 	const start = await started(w, f);
@@ -936,7 +886,6 @@ test("[C3] done needs grant_used; an unused grant is unfinished with the ending 
 	const a = find(w, f.id)?.answer;
 	assert.equal(a?.state === "unfinished" && a.ending, "The command may or may not have run.");
 
-	// A second closing writes no finding.
 	w.log = [];
 	const again = await w.answers.close(start.row, NOW);
 	assert.equal(again.state, "unfinished");
@@ -998,7 +947,6 @@ test("[V1] [V2] a cancel reopens its finding; a stop after each write leaves no 
 			const w = await world();
 			f = await ask(w, "loop");
 			await yes(w, f);
-			// Two starts that did not get to E4b: the row keeps a dead claim and two attempts.
 			w.requests.claim(LOOP, answerRowId(f.id), { id: "run-dead", pid: 999_999, started_at: stamp(NOW) } as Listed);
 			w.requests.update(LOOP, answerRowId(f.id), { attempts: 2 });
 			return w;
@@ -1036,7 +984,6 @@ test("[V1] [Y1] a yes, a cancel, then a second yes on the same finding: one find
 	const open = find(w, f.id)!;
 	assert.deepEqual([open.status, open.answer, open.answered_by, open.claimed_by], ["new", undefined, undefined, undefined]);
 	assert.equal(answerRows(w).length, 0);
-	// The first yes's row, appended late: its Y1b came after the cancel.
 	w.requests.appendIfAbsent(answerRow({ ...open, status: "claimed", answered_by: "page", claimed_by: other }, LOOP, stamp(NOW), w.wrapped.self()));
 	assert.equal((await w.answers.say(f.id, "yes", PERSON)).said, "Y1");
 	assert.deepEqual(await meetRow(w, f), { met: "E1", exit: "stale" }, "the first yes's row is not the second's");
@@ -1070,7 +1017,6 @@ test("[H1] a lost row comes back for pending and started, also after the job is 
 		final: (w) => assert.equal(find(w, f.id)?.answer?.state, "done"),
 	});
 
-	// started: the row comes back with the claim its finding records, and F2 closes it.
 	const { w, f: g } = await startedThenStopped((x) => ask(x, "loop"));
 	fs.rmSync(path.join(w.dir, "requests"), { recursive: true, force: true });
 	const claim = find(w, g.id)?.answer;
@@ -1080,14 +1026,12 @@ test("[H1] a lost row comes back for pending and started, also after the job is 
 	assert.equal(find(w, g.id)?.answer?.state, "unfinished");
 	invariants(w);
 
-	// A process that does not execute the lane appends nothing.
 	const u = await world();
 	const h = await news(u);
 	await yes(u, h);
 	u.requests.remove(LOOP, [answerRowId(h.id)]);
 	assert.deepEqual(await u.answers.repair((lane) => lane.kind !== "loop", NOW), []);
 
-	// Nothing open, the inbox unchanged: the second tick reads nothing.
 	const q = await world();
 	await news(q);
 	await q.answers.repair(() => true, NOW);
@@ -1146,7 +1090,6 @@ test("[removed-job] one write; the queued answer meets E2; the running one in th
 			durable(w, "jobs", "jobs", () => undefined, () => true);
 		},
 		writes: PROTOCOL["removed-job"],
-		// The living process stops the run of the removed loop (the rider of M5a.7), which closes it.
 		after: (w) => run(w, start, { aborted: true }),
 		final: (w) => {
 			const q = find(w, queued.id)?.answer;
@@ -1157,7 +1100,6 @@ test("[removed-job] one write; the queued answer meets E2; the running one in th
 	});
 });
 
-/** Rewrites the line of finding `id` in `inbox.jsonl` by hand, as a person or another writer can. */
 function handEdit(w: World, id: string, edit: (line: Record<string, unknown>) => void): void {
 	const lines = fs.readFileSync(w.inbox.file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
 	for (const line of lines) if (line.id === id) edit(line);
@@ -1168,7 +1110,6 @@ test("[lane-transcript] a question whose session is only a FIFO, a symlink, a di
 	const cases = ["symlink", "fifo", "directory", "another-header", "named-fifo"] as const;
 	for (const kind of cases) {
 		const w = await world();
-		// The proving transcript is outside the lane's directory: only the entry below could lead to it.
 		const f = await ask(w, "loop", { outside: true });
 		const lane = w.jobs.sessionDirFor(JOB);
 		const entry = path.join(lane, `${SID}.jsonl`);
@@ -1176,7 +1117,6 @@ test("[lane-transcript] a question whose session is only a FIFO, a symlink, a di
 		if (kind === "fifo" || kind === "named-fifo") execFileSync("mkfifo", [entry]);
 		if (kind === "directory") fs.mkdirSync(entry);
 		if (kind === "another-header") writeTranscript(entry, CALL, undefined, "0199ffff-0000-7000-8000-0000000000f1");
-		// A finding written by hand: an older version's question that names the FIFO as its session file.
 		if (kind === "named-fifo") handEdit(w, f.id, (line) => {
 			const ask = line.ask as Record<string, unknown>;
 			delete ask.session_id;
@@ -1241,7 +1181,6 @@ test("[own-transcript] a yes to a conversation's finding resumes that conversati
 	};
 	assert.equal((await startOf(elsewhere)).resume, undefined, "another conversation's id resumes nothing");
 	assert.deepEqual((await startOf(inHere)).resume, { file: own, sessionId: CONV }, "the conversation's own id resumes its own file");
-	// The lease names the other conversation's file: a finding that names that conversation still resumes nothing in this lane.
 	w.conversations.set(CONV, other);
 	const named = await news(w, { lane: CONV, job_id: undefined, text: "a third", transcript_id: OTHER });
 	await yes(w, named);
@@ -1290,7 +1229,6 @@ test("[scene e-no-lock] section E reads pending, a cancel lands, the first yes's
 	const real = w.wrapped.inbox.section;
 	let open!: () => void;
 	const gate = new Promise<void>((resolve) => (open = resolve));
-	// The next section waits: the executor has read the finding before inbox.lock and not yet taken it.
 	w.wrapped.inbox.section = (<T>(fn: (tx: InboxSection) => Sync<T>): Promise<T> => {
 		w.wrapped.inbox.section = real;
 		return gate.then(() => real(fn));
@@ -1312,7 +1250,6 @@ test("[scene c3-no-call-check] the session file is deleted after the prompt and 
 	const file = path.join(w.jobs.sessionDirFor(JOB), `t1_${SID}.jsonl`);
 	fs.appendFileSync(file, `${JSON.stringify({ type: "message", message: { role: "user", content: [{ type: "text", text: `[Trigger ${start.row.id}] run it` }] } })}\n`);
 	fs.rmSync(file);
-	// The run appends after the file was deleted: the file is back with its header, no call and no prompt.
 	fs.writeFileSync(file, `${JSON.stringify({ type: "session", id: SID })}\n${JSON.stringify({ type: "message", message: { role: "assistant", content: [{ type: "text", text: "done" }] } })}\n`);
 	await run(w, start, { aborted: true });
 	const a = find(w, f.id)?.answer;

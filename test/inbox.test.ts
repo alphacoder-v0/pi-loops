@@ -16,7 +16,6 @@ import { RequestStore } from "../src/requests.ts";
 import { JobStore } from "../src/store.ts";
 import { TriggerStore } from "../src/triggers.ts";
 
-/** A person's word over the inbox of `dir`: the one writer every surface claims and dismisses through. */
 function answersOver(inbox: Inbox): PersonAnswers {
 	const dir = path.dirname(inbox.file);
 	return personAnswers({ inbox, requests: new RequestStore(dir), jobs: new JobStore(dir), audit: new TriggerStore(dir), sessionFile: () => undefined, self: () => ({ pid: process.pid, instance: "test", version: "0" }), now: Date.now, log: () => undefined });
@@ -34,7 +33,6 @@ test("listNew puts checkpoints first and keeps file order inside each group; lis
 	assert.deepEqual(inbox.listNew().map((e) => e.kind), ["checkpoint", "checkpoint", "news", "news"]);
 	assert.equal(inbox.newCount(), 4);
 	assert.equal(inbox.decisionCount(), 2);
-	// Claimed and dismissed entries leave the triage order but keep their kind in the history.
 	await answersOver(inbox).say(inbox.listNew()[0].id, "yes", { by: "cli" });
 	assert.equal(inbox.decisionCount(), 1);
 	assert.equal(inbox.list().find((e) => e.status === "claimed")?.kind, "checkpoint");
@@ -46,7 +44,6 @@ test("list(keep) picks by the stored fields and screens what it keeps as list() 
 	const base = { source: "cron:demo", run_id: "r", cwd: "/p" };
 	await inbox.append({ ...base, job_id: "cron-a", text: "token=abcdefghijklmnop leaked" });
 	await inbox.append({ ...base, job_id: "cron-b", text: "other loop" });
-	// A line written by hand: its stored text is not on one line.
 	fs.appendFileSync(path.join(dir, "inbox.jsonl"), JSON.stringify({ id: findingId("hand"), created_at: "2026-01-01T00:00:00Z", status: "new", source: "cron:demo", run_id: "r", cwd: "/p", job_id: "cron-a", text: "two\nlines" }) + "\n");
 	const kept = inbox.list((f) => f.job_id === "cron-a");
 	assert.deepEqual(kept, inbox.list().filter((f) => f.job_id === "cron-a"));
@@ -82,11 +79,9 @@ test("a loop's finding names the session that created the loop and its transcrip
 test("resolveInboxRef takes a number only from a caller that printed a numbered list", () => {
 	const entry = (id: string): InboxEntry => ({ id, created_at: "2026-09-16T09:00:00.000+08:00", status: "new", kind: "news", source: "cron:demo", run_id: "run-1", cwd: "/p", text: id, verified: null, dismiss_reason: null });
 	const entries = [entry("inb-aa11"), entry("inb-aa22"), entry("inb-bb33")];
-	// The default is the contract's rule: a finding is named by its id, never by a number.
 	assert.equal(resolveInboxRef(entries, "1"), undefined);
 	assert.equal(resolveInboxRef(entries, "1", { ordinals: false }), undefined);
 	assert.equal(resolveInboxRef(entries, "1", { ordinals: true })?.id, "inb-aa11", "the position in the list the caller printed");
-	// An id and a unique prefix resolve either way; an ambiguous prefix resolves to nothing.
 	assert.equal(resolveInboxRef(entries, "inb-bb33")?.id, "inb-bb33");
 	assert.equal(resolveInboxRef(entries, "inb-bb33", { ordinals: true })?.id, "inb-bb33");
 	assert.equal(resolveInboxRef(entries, "inb-b")?.id, "inb-bb33");
@@ -221,7 +216,6 @@ test("[fileOnce] filing twice under one id leaves one finding and returns the fi
 	const first = await inbox.fileOnce(once, id);
 	const second = await inbox.fileOnce({ ...once, text: "another text" }, id);
 	assert.deepEqual([first.id, first.text, first.status], [id, "the first text", "new"]);
-	// As lines: the first call returns what it built, the second what it read, and an absent key reads as undefined.
 	const line = (e: InboxEntry) => JSON.parse(JSON.stringify(e));
 	assert.deepEqual(line(second), line(first), "the second caller gets the finding that is there");
 	assert.deepEqual(inbox.list().map((e) => [e.id, e.text]), [[id, "the first text"]]);
@@ -231,7 +225,6 @@ test("[fileOnce] two calls that wait for the lock together leave one finding: ea
 	const dir = tmp("pi-loops-inbox-");
 	const inbox = new Inbox(dir);
 	const id = findingId("dead | r2");
-	// Somebody holds the inbox lock (a triage rewrite): both callers are waiting before either looks.
 	const lock = path.join(dir, "inbox.lock");
 	fs.mkdirSync(lock, { recursive: true });
 	const both = Promise.all([inbox.fileOnce({ ...once, text: "a" }, id), inbox.fileOnce({ ...once, text: "b" }, id)]);
@@ -317,7 +310,6 @@ const CALL = { tool: "bash", tool_call_id: "call-1", command: "git push --force 
 const ASK = { kind: "call", id: `ask-${"b".repeat(32)}`, lane: "@cron-abc", session_id: "0199aaaa-0000-7000-8000-0000000000a1", title: "nightly asks to run a command", call: CALL, created_at: AT };
 const CLAIM = { id: "ans-1", pid: 1, started_at: AT };
 
-/** The lines a rewrite must keep as they are: a pending answer, an answer a newer version wrote, an ask of another shape, and fields nobody here reads. */
 const KEPT = [
 	{ id: findingId("kept-1"), created_at: AT, status: "claimed", kind: "checkpoint", source: "cron:x", run_id: "r", cwd: "/p", text: "kept one", verified: null, dismiss_reason: null, claimed_by: "s1", ask: ASK, answered_by: "page", answer: { state: "pending", at: AT }, later: { nested: [1, "two"] } },
 	{ id: findingId("kept-2"), created_at: AT, status: "claimed", kind: "news", source: "cron:x", run_id: "r", cwd: "/p", text: "kept two", verified: null, dismiss_reason: null, ask: { kind: "repo", url: "x" }, answered_by: "pager", answer: { state: "later", at: AT, extra: 1 }, later: "z" },
@@ -464,11 +456,9 @@ test("[lock] UNDER_INBOX_LOCK is five seconds", () => {
 	assert.deepEqual(UNDER_INBOX_LOCK, { timeoutMs: 5_000 });
 });
 
-/** A secret every redactor knows, and words that hold it, terminal escapes and 2000 characters. */
 const SECRET = "sk-ant-api03-" + "a".repeat(40);
 const dirty = (label: string): string => `${label} \u001b[2J\u001b]0;owned\u0007 ${SECRET} \u001b[31m${"y".repeat(2000)}`;
 const DIRTY_ID = findingId("dirty");
-/** A line written by hand: its keys in another order and spaced, so only a byte-for-byte copy keeps it. */
 const DIRTY = {
 	text: dirty("text"),
 	id: DIRTY_ID,
@@ -502,7 +492,6 @@ test("[screen] a finding is read with its words as the card shows them, and its 
 	seedDirty(inbox);
 	const [finding] = inbox.list();
 	for (const [field, value] of Object.entries(DIRTY_WORDS(finding))) {
-		// A cwd is an identity, not words: a reader gets it as stored, and a surface that shows it screens it.
 		if (field === "cwd") assert.equal(value, DIRTY.cwd, "cwd");
 		else {
 			assertClean(field, value);
@@ -529,14 +518,12 @@ test("[screen] a rewrite keeps a line it does not change byte for byte, and one 
 	dirtyLineThere("section.write on another finding");
 	assert.equal((await answersOver(inbox).clear((f) => f.id === third.id, { by: "terminal", session: "s" })).length, 1);
 	dirtyLineThere("a clear");
-	// Past the rotation size, the oldest half of the triaged findings goes and the rest is rewritten.
 	const filler = Array.from({ length: Math.ceil(INBOX_ROTATE_BYTES / 500) }, (_, i) => JSON.stringify({ ...other, id: findingId(`filler-${i}`), status: "dismissed", text: "z".repeat(400) }));
 	fs.appendFileSync(inbox.file, `${filler.join("\n")}\n`);
 	const before = fs.statSync(inbox.file).size;
 	await inbox.append({ source: "cron:x", run_id: "r", cwd: "/p", text: "one more" });
 	assert.ok(fs.statSync(inbox.file).size < before, "the inbox rotated");
 	dirtyLineThere("a rotation");
-	// A change of its own status: the fields the change set are new, every other word is as stored.
 	await inbox.section((tx) => tx.write(answerStep("N1", tx.find(DIRTY_ID), { to: "none", by: "terminal" }, { at: AT, lane: undefined }) as AnswerWrite));
 	const line = fs.readFileSync(inbox.file, "utf8").split("\n").map((l) => (l ? JSON.parse(l) : undefined)).find((l) => l?.id === DIRTY_ID);
 	assert.equal(line.status, "dismissed");

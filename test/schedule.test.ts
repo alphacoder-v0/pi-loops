@@ -21,11 +21,9 @@ test("parseSchedule forms", () => {
 	const now = local(2026, 9, 8, 10, 0);
 	assert.deepEqual(parseSchedule("in 10m", now), { kind: "once", at: now + 600_000 });
 	assert.equal(parseSchedule("at 2026-09-08T18:00").kind, "once");
-	// The minimum every interval is 1m: below it the job is refused at creation, not disabled by the first tick.
 	assert.throws(() => parseSchedule("every 30s"), /the minimum every interval is 1m/);
 	assert.throws(() => parseSchedule("every 59s"), /the minimum every interval is 1m/);
 	assert.deepEqual(parseSchedule("every 1m"), { kind: "every", ms: 60_000 });
-	// A one-shot is unbounded: `in 30s` still parses.
 	assert.deepEqual(parseSchedule("in 30s", now), { kind: "once", at: now + 30_000 });
 	assert.throws(() => parseSchedule("0 9 * *"), /invalid schedule/);
 	assert.throws(() => parseSchedule("61 9 * * *"), /invalid cron field `61`: value 61 out of range 0-59/);
@@ -48,9 +46,7 @@ test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
 
 test("cron dom/dow OR semantics like vixie cron", () => {
 	const both = parseCron("0 0 1 * mon");
-	// 2026-09-01 is a Tuesday, matches by dom
 	assert.ok(cronMatches(both, new Date(2026, 8, 1, 0, 0)));
-	// 2026-09-07 is a Monday, matches by dow
 	assert.ok(cronMatches(both, new Date(2026, 8, 7, 0, 0)));
 	assert.ok(!cronMatches(both, new Date(2026, 8, 2, 0, 0)));
 	const domOnly = parseCron("0 0 1 * *");
@@ -62,13 +58,10 @@ test("cronNextAfter does not return the current minute; cronLatestBetween honors
 	const at9 = local(2026, 9, 8, 9, 0, 30);
 	assert.equal(cronNextAfter(f, at9), local(2026, 9, 9, 9, 0));
 	assert.equal(cronLatestBetween(f, local(2026, 9, 7, 12, 0), local(2026, 9, 8, 9, 5)), local(2026, 9, 8, 9, 0));
-	// created after 09:00 today → nothing owed yet
 	assert.equal(cronLatestBetween(f, at9, local(2026, 9, 8, 9, 5)), undefined);
 });
 
 test("an expression that parses but never matches is answered at once, not walked minute by minute", () => {
-	// "0 0 30 2 *" is February 30th: five years of lookahead a minute at a time is 2.6 million
-	// iterations, and the leader paid for them on every 30s tick, in every window, in every scan.
 	const never = parseCron("0 0 30 2 *");
 	const started = performance.now();
 	assert.equal(cronNextAfter(never, local(2026, 9, 8, 12, 0)), undefined);
@@ -76,17 +69,13 @@ test("an expression that parses but never matches is answered at once, not walke
 	const elapsed = performance.now() - started;
 	assert.ok(elapsed < 50, `both scans should be well under 50ms, took ${elapsed.toFixed(0)}ms`);
 
-	// Skipping whole days must not skip a match: vixie's dom/dow OR rule still decides the day.
 	const orSemantics = parseCron("30 6 1,15 * mon");
 	assert.equal(cronNextAfter(orSemantics, local(2026, 9, 8, 12, 0)), local(2026, 9, 14, 6, 30), "the next Monday, not the 15th");
 	assert.equal(cronLatestBetween(orSemantics, local(2026, 9, 1, 0, 0), local(2026, 9, 8, 12, 0)), local(2026, 9, 7, 6, 30));
-	// And a February-29th job finds the next leap year rather than giving up.
 	assert.equal(cronNextAfter(parseCron("0 0 29 2 *"), local(2026, 9, 8, 12, 0)), local(2028, 2, 29, 0, 0));
 });
 
 test("skipping by the day finds exactly what a minute-by-minute walk finds", () => {
-	// The guarantee the day-skip rests on, checked against the thing it replaced rather than against
-	// hand-written expectations — including over a DST transition, where local midnight can move.
 	const from = local(2026, 3, 1, 0, 0);
 	const to = local(2026, 5, 1, 0, 0);
 	const bruteNext = (fields: ReturnType<typeof parseCron>, after: number) => {
@@ -97,7 +86,6 @@ test("skipping by the day finds exactly what a minute-by-minute walk finds", () 
 		const fields = parseCron(expr);
 		for (let at = from; at < to; at += 17 * 3_600_000 + 13 * 60_000) {
 			const brute = bruteNext(fields, at);
-			// The brute force only looks as far as `to`, so compare only where it found something.
 			if (brute !== undefined) assert.equal(cronNextAfter(fields, at), brute, `${expr} after ${new Date(at).toISOString()}`);
 		}
 	}
@@ -106,12 +94,9 @@ test("skipping by the day finds exactly what a minute-by-minute walk finds", () 
 test("computeDue collapses missed cron ticks into one", () => {
 	const schedule = parseSchedule("0 9 * * *");
 	const createdAt = local(2026, 9, 1, 8, 0);
-	// offline for a week: owes exactly the latest 09:00
 	const now = local(2026, 9, 8, 12, 0);
 	assert.equal(computeDue({ schedule, createdAt }, now), local(2026, 9, 8, 9, 0));
-	// after recording lastDueAt, nothing more is owed
 	assert.equal(computeDue({ schedule, createdAt, due: local(2026, 9, 8, 9, 0) }, now), undefined);
-	// next day
 	assert.equal(computeDue({ schedule, createdAt, due: local(2026, 9, 8, 9, 0) }, local(2026, 9, 9, 9, 0, 20)), local(2026, 9, 9, 9, 0));
 });
 
@@ -120,15 +105,12 @@ test("computeDue for every/once", () => {
 	const createdAt = local(2026, 9, 8, 10, 0);
 	assert.equal(computeDue({ schedule: every, createdAt }, createdAt + 29 * 60_000), undefined);
 	assert.equal(computeDue({ schedule: every, createdAt }, createdAt + 31 * 60_000), createdAt + 30 * 60_000);
-	// offline for 5h → one due (latest multiple)
 	assert.equal(computeDue({ schedule: every, createdAt }, createdAt + 5 * 3_600_000 + 1), createdAt + 10 * 1_800_000);
 	assert.equal(computeDue({ schedule: every, createdAt, fired: createdAt + 5 * 3_600_000 }, createdAt + 5 * 3_600_000 + 1), undefined);
 	const once = parseSchedule("in 10m", createdAt);
 	assert.equal(computeDue({ schedule: once, createdAt }, createdAt + 9 * 60_000), undefined);
 	assert.equal(computeDue({ schedule: once, createdAt }, createdAt + 11 * 60_000), createdAt + 10 * 60_000);
 	assert.equal(computeDue({ schedule: once, createdAt, fired: createdAt + 11 * 60_000 }, createdAt + 20 * 60_000), undefined);
-	// A one-shot the scheduler acted on but did not fire (catch-up declined) has spent its slot too;
-	// rolling both stamps back is how a crashed or failed run gets it back.
 	assert.equal(computeDue({ schedule: once, createdAt, due: createdAt + 10 * 60_000 }, createdAt + 20 * 60_000), undefined);
 	assert.equal(computeDue({ schedule: once, createdAt }, createdAt + 20 * 60_000), createdAt + 10 * 60_000);
 	assert.equal(computeNext({ schedule: every, createdAt }, createdAt + 31 * 60_000), createdAt + 60 * 60_000);
@@ -177,11 +159,9 @@ test("nextRunStamp returns undefined for unusable jobs and ignores enabled", () 
 });
 
 test("nextRunStamp gives no time, and does not throw, when the next time is past what a date can hold", () => {
-	// `every 100000000d` is a valid interval. Its next run has no stamp, and the page asks for every job's.
 	const now = local(2026, 11, 2, 8, 0);
 	assert.equal(nextRunStamp({ schedule: { kind: "every", ms: 8.64e18 }, createdAt: stamp(now) }, now), undefined);
 	assert.equal(nextRunStamp({ schedule: { kind: "once", at: 9e15 }, createdAt: stamp(now) }, now), undefined);
-	// `stamp` moves a time by the zone's offset first, so the last day of all has no stamp in some zones.
 	assert.equal(nextRunStamp({ schedule: { kind: "once", at: 8.64e15 }, createdAt: stamp(now) }, now), undefined);
 	assert.equal(nextRunStamp({ schedule: { kind: "once", at: 8.64e15 - 3_600_000 }, createdAt: stamp(now) }, now), undefined, "also in a zone far ahead of UTC");
 	const lastWithOne = 8.64e15 - 2 * 86_400_000;
@@ -196,7 +176,6 @@ test("the next run of an every job is worked out, not walked: a start two thousa
 	assert.ok(Date.now() - began < 100, "no walk through a thousand million minutes");
 	assert.ok(next > now && next - now <= 60_000, "the first step after now");
 	assert.equal((next - createdAt) % 60_000, 0, "and it is a whole number of steps from the start");
-	// A base that is ahead of now (a clock that was wrong) gives its first step, as before.
 	assert.equal(computeNext({ schedule: { kind: "every", ms: 60_000 }, createdAt: now + 5_000 }, now), now + 65_000);
 });
 
@@ -213,14 +192,10 @@ test("schedule aliases: hourly/daily/weekly, english phrases, chinese", () => {
 
 test("a stamp from the future does not wedge the clock forever", () => {
 	const now = Date.now();
-	const future = now + 30 * 86_400_000; // a wrong clock, later corrected by NTP
-	// cron: `since > now` used to make cronLatestBetween return undefined for 30 days.
+	const future = now + 30 * 86_400_000;
 	const daily = { kind: "cron", expr: "0 9 * * *" } as const;
 	assert.notEqual(computeDue({ schedule: daily, createdAt: now - 86_400_000, due: future }, now), undefined, "a daily job still fires");
-	// every: `now - base < ms` was true for the whole window.
 	assert.notEqual(computeDue({ schedule: { kind: "every", ms: 60_000 }, createdAt: now - 120_000, fired: future }, now), undefined);
-	// A createdAt in the future is discarded too: the job is treated as created now, so it waits one
-	// interval rather than being stuck for 30 days.
 	assert.notEqual(computeDue({ schedule: { kind: "every", ms: 60_000 }, createdAt: future }, now), undefined, "due once, then it runs from its own real stamps");
 
 	assert.equal(clampFuture(future, now), undefined, "a future stamp is not evidence about the past");
@@ -229,26 +204,19 @@ test("a stamp from the future does not wedge the clock forever", () => {
 	assert.equal(clampFuture(undefined, now), undefined);
 	assert.equal(clampFuture(Number.NaN, now), undefined);
 
-	// A one-shot is the exception: dropping its future stamps would make it owe its single slot all
-	// over again, and `run this at 3pm` is not a thing to run twice. runCount says it already went.
 	const once = { kind: "once", at: now - 600_000 } as const;
 	assert.equal(computeDue({ schedule: once, createdAt: now - 900_000, fired: future }, now), undefined, "already ran, whatever the clock says");
 	assert.equal(computeDue({ schedule: once, createdAt: now - 900_000, due: future }, now), undefined, "a slot the scheduler declined is spent too");
-	// The retry a failed one-shot gets clears both stamps on purpose, and must still come due.
 	assert.notEqual(computeDue({ schedule: once, createdAt: now - 900_000 }, now), undefined, "the deliberate retry is not blocked");
 });
 
 test("a stamp is this machine's time, carrying the offset that makes it an instant", () => {
-	// Everything pi-loops writes goes through this: cron expressions are matched against this
-	// machine's clock, and a file whose timestamps are eight hours from the screen describing them
-	// is a file nobody can read against what they just did.
 	const at = Date.UTC(2026, 8, 11, 12, 37, 59, 405);
 	const s = stamp(at);
 	assert.equal(Date.parse(s), at, "the instant survives the spelling");
 	assert.match(s, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/, "and says which clock it came off");
 	assert.equal(s.slice(0, 19), new Date(at).toLocaleString("sv-SE").replace(" ", "T"), "the wall clock is the local one");
 
-	// What was written before this convention — and by pi — still reads back the same.
 	assert.equal(Date.parse("2026-09-11T12:37:59.405Z"), at, "a UTC stamp is still an instant");
 	const mixed = ["2026-09-11T12:37:59.405Z", stamp(at + 1000)].sort((a, b) => Date.parse(a) - Date.parse(b));
 	assert.equal(Date.parse(mixed[0]), at, "and the two spellings order by moment, not by text");

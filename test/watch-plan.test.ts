@@ -28,8 +28,6 @@ test("planCard says a schedule in words with its next run, and a rule with how o
 	assert.equal(rule.looksEverySecs, 600);
 	assert.equal(rule.next, undefined);
 	assert.equal(rule.command, "/new-trigger when ~/build.done appears, run cargo test and show me the result");
-	// new_trigger stores the condition cleaned of one leading "when", so the line puts that word back
-	// and reads back as the same rule: a condition that still starts with "when" keeps it.
 	for (const condition of ["a PR of mine gets a review", "when-ready.txt appears", "when the tests pass"]) {
 		const line = planCard(rulePlan({ rule: { condition, action: "run cargo test", cwd: "/p" } }), { now: NOW, pollSecs: 600 }).command;
 		assert.equal(parseTriggerRule(line.replace(/^\/new-trigger /, "")).condition, condition, line);
@@ -37,7 +35,6 @@ test("planCard says a schedule in words with its next run, and a rule with how o
 });
 
 test("the card shows the whole action and condition, redacted, and says when a loop is checked", () => {
-	// Cut to 400 characters without a word, the card consented to less than the loop would run.
 	const long = `${"look at every open issue, ".repeat(40)}and report`;
 	const card = planCard(schedulePlan({ job: { schedule: { kind: "every", ms: 60_000 }, prompt: long, cwd: "/p", verify: true } }), { now: NOW, pollSecs: 600 });
 	assert.equal(card.does, long, "whole");
@@ -102,7 +99,6 @@ test("watchChoice is the one place an answer becomes the card's choices, and any
 	assert.deepEqual(watchChoice("Set it up · inbox · once"), { verdict: "set", where: "inbox", once: true, checks: false });
 	assert.deepEqual(watchChoice("Set it up · inbox · every time"), { verdict: "set", where: "inbox", once: false, checks: false });
 	for (const other of ["Cancel", undefined, "", "Set it up", "Set it up · this conversation · with checks", "set it up · inbox", "Set it up · inbox ", "yes"]) assert.deepEqual(watchChoice(other), { verdict: "cancel" }, JSON.stringify(other));
-	// Every option offered is an answer watchChoice reads, for both kinds and every default.
 	for (const plan of [schedulePlan(), schedulePlan({ where: "chat" }), rulePlan(), rulePlan({ where: "inbox", once: false })])
 		for (const o of watchOptions(plan)) assert.equal(watchChoice(o).verdict, o === "Cancel" ? "cancel" : "set", o);
 });

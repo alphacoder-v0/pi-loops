@@ -8,7 +8,6 @@ import type { LoopJob, RunningMarker } from "../src/store.ts";
 
 const now = Date.parse("2026-11-05T09:07:00Z");
 const job = (over: Partial<LoopJob> = {}): LoopJob => ({ id: "cron-aaaaaaaa", schedule: { kind: "every", ms: 15 * 60_000 }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-10-01T00:00:00Z", runCount: 40, skippedOverlap: 0, ...over });
-/** The loop as the page lists it: its definition and a status with no run, or `run`. */
 const shown = (j: LoopJob, run?: RunningMarker): ListedJob => ({ ...j, status: { runs: j.runCount, collapsed: 0, streak: 0, ...(run ? { run } : {}) } }) as unknown as ListedJob;
 const signal = (over: Partial<LoopSignal> = {}): LoopSignal => ({ runs: 40, findings: 0, claimed: 0, dismissed: 0, dismissedWithReason: 0, quiet: 0, ...over });
 const ctx = { now, maxPromptBytes: 8192, checkName: () => undefined, others: [] };
@@ -39,7 +38,6 @@ test("no suggestion for a disabled, plain, one-shot or running loop, or one the 
 	assert.equal(suggestTune(shown(job({ schedule: { kind: "once", at: now + 60_000 } })), quiet, now), undefined);
 	assert.equal(suggestTune(shown(job(), { runId: "run-x", pid: 1, host: "h", startedAt: "t" }), quiet, now), undefined);
 	assert.equal(suggestTune(shown(job({ tuneKept: "slower:cron-aaaaaaaa:every 15m" })), quiet, now), undefined);
-	// Kept under another schedule: the key changed with it, so the suggestion is new.
 	assert.equal(suggestTune(shown(job({ tuneKept: "slower:cron-aaaaaaaa:every 10m" })), quiet, now)?.kind, "slower");
 });
 

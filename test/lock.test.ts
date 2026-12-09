@@ -8,8 +8,6 @@ import { withFileLock } from "../src/lock.ts";
 test("a lock path that exists for mkdir and not for stat times out instead of spinning", async () => {
 	const dir = tmp("pi-loops-lock-");
 	const lockPath = path.join(dir, "store.lock");
-	// A dangling symlink: mkdir says EEXIST, stat says ENOENT. Neither the stale check nor the
-	// sleep used to be reached, so this used to burn a core until the process was killed.
 	fs.symlinkSync(path.join(dir, "nothing-here"), lockPath);
 	const startedAt = Date.now();
 	await assert.rejects(() => withFileLock(lockPath, () => "never runs", { timeoutMs: 120, staleMs: 60 }), /timed out waiting for lock/);
@@ -72,8 +70,6 @@ test("[audit-lock] an audit row waits for triggers-audit.lock, which another pro
 	const rules = new TriggerStore(dir);
 	const lock = path.join(dir, AUDIT_LOCK);
 	fs.mkdirSync(lock);
-	// Another process holds the lock for 400 ms, then lets it go. The append and the rotation after it
-	// both take it inside one appendAudit, so from outside this sees that the call waits, not which half.
 	const other = spawn("sh", ["-c", `sleep 0.4; rm -rf "${lock}"`], { stdio: "ignore" });
 	const started = Date.now();
 	rules.appendAudit({ state: "fired", condition: "c" } as never);

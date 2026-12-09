@@ -131,7 +131,6 @@ test("[scene-followup-T2] A tick writes a follow-up's row and dies before it tak
 		const woke = tick.find((d) => d.do === "followup");
 		assert.ok(woke && woke.do === "followup" && woke.write === "row", "the first tick writes the follow-up's row");
 		if (!woke || woke.do !== "followup" || woke.write !== "row") return;
-		// T2, then the process dies: the follow-up is still in clock.json.
 		assert.equal(requests.appendIfAbsent(woke.row), true);
 		assert.equal(clock.read().jobs[job.id].followup?.id, woke.followup.id);
 		let spent: Set<string> | undefined;
@@ -161,7 +160,6 @@ test("[wake-collapse] A follow-up joins a queued slot row and the tick dies befo
 		assert.ok(slot.do === "row" && woke?.do === "followup" && woke.write === "onto" && woke.onto === slot.row.id, "the follow-up joins the slot's row");
 		if (slot.do !== "row" || woke?.do !== "followup" || woke.write !== "onto") return;
 		assert.equal(commitSlot(writeSlot(slot, { requests: stores.requests }), { clock: stores.clock, heldEpoch: () => 1 }).t3, "moved");
-		// T2 of the follow-up, then the process dies: the follow-up is still in clock.json.
 		assert.equal(writeFollowup(woke, stores), "added");
 		assert.equal(stores.clock.read().jobs[job.id].followup?.id, woke.followup.id);
 		const started = base + 65_000;
@@ -205,7 +203,6 @@ test("[collapse-once] A slot collapses onto a going run, and that run closes and
 		assert.equal(commitSlot(writeSlot(first, stores), { clock: stores.clock, heldEpoch: () => 1 }).t3, "moved");
 		const started = base + 5_000;
 		assert.equal(stores.requests.claim(lane, first.row.id, { id: first.row.id, pid: self.pid, started_at: stamp(started) } as never), true);
-		// The run closes on the row as it claimed it, as runLoop does: a collapse while it goes is not on this copy.
 		const claimed = stores.requests.list(lane)[0] as ClaimedRow;
 		stores.clock.setFollowup(job.id, { at: stamp(base + 60_000), note: "look again", set_by: first.row.id }, false, started);
 		const [slot, woke] = tick(base + 70_000);
@@ -257,7 +254,6 @@ test("[wake-collapse] Two tickers decide one follow-up from different reads: the
 	assert.equal(writeFollowup(fresh, { requests, clock }), "added");
 	assert.equal(writeFollowup(stale, { requests, clock }), "there");
 	assert.deepEqual(requests.list(lane).map((row) => [row.id, row.payload?.woken_ids]), [[slot.row.id, [fresh.followup.id]]], "one row carries the follow-up");
-	// The slot's row runs and its closing takes the follow-up; the slow ticker's T2 comes after.
 	requests.remove(lane, [slot.row.id]);
 	clock.closeRun(job.id, { fired: stamp(base + 61_000), followups: [fresh.followup.id] });
 	assert.equal(clock.read().jobs[job.id].followup, undefined);

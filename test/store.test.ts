@@ -50,13 +50,10 @@ test("job store round trip, update, remove keeps state unless purged", async () 
 	assert.equal(resolveJobRef(store.load(), "2"), undefined, "a number is a position in a list, so only a caller that printed one gets it");
 	assert.equal(resolveJobRef(store.load(), "2", { ordinals: true })?.id, b.id);
 	assert.equal(resolveJobRef(store.load(), "a")?.id, a.id);
-	// Ids are random, so build the prefixes from them: a prefix only a has, and one both have.
 	let n = 8;
 	while (b.id.startsWith(a.id.slice(0, n))) n++;
 	assert.equal(resolveJobRef(store.load(), a.id.slice(0, n))?.id, a.id, "a prefix of one id is that job");
 	assert.equal(resolveJobRef(store.load(), "cron-"), undefined, "a prefix of two ids is neither");
-	// Removing keeps the notes: remove-and-re-add is how a schedule or prompt is changed, and a
-	// stateful loop's accumulated state is the thing that makes it able to report only what changed.
 	await store.remove(a.id);
 	assert.ok(fs.existsSync(store.statePath(a.id)), "the loop state survives a plain remove");
 	assert.deepEqual(store.orphanStates().map((o) => o.id), [a.id], "and is listed as orphaned");
@@ -112,7 +109,6 @@ test("orphanStates lists a job that left only transcripts, and purgeState remove
 
 test("a pass that changes nothing writes nothing, and an empty store creates no file at all", async () => {
 	const store = new JobStore(tmp("pi-loops-test-"));
-	// What the scheduler does on every 30s tick, in every open pi window.
 	await store.mutate((jobs) => ({ jobs, result: undefined }));
 	assert.equal(fs.existsSync(store.jobsFile), false, "an idle store must not accrete a sidecar file");
 	const a = await store.add(job({ name: "a" }));
@@ -173,8 +169,6 @@ test("run log appends take the rotation lock, so a rotation elsewhere cannot dro
 	const dir = tmp("pi-loops-test-");
 	const store = new JobStore(dir);
 	const record: RunRecord = { runId: "r-waited", jobId: "j", stateful: true, cwd: "/", pid: 1, startedAt: "a", finishedAt: "b", ok: true, findings: 0, droppedFindings: 0, stateUpdated: false };
-	// Another process is mid-rotation: it read the file and is about to rewrite it. An append that
-	// walks in now is lost, so it has to wait. The lock is aged so it goes stale ~200ms from here.
 	const lock = path.join(dir, "runs.lock");
 	fs.mkdirSync(lock);
 	const held = new Date(Date.now() - 9_800);
@@ -185,7 +179,6 @@ test("run log appends take the rotation lock, so a rotation elsewhere cannot dro
 	assert.deepEqual(store.listRuns().map((r) => r.runId), ["r-waited"]);
 });
 
-/** A person's word over `inbox`'s directory: the writer every surface claims and dismisses through (src/answers.ts). */
 function answersOver(inbox: Inbox) {
 	const dir = path.dirname(inbox.file);
 	return personAnswers({ inbox, requests: new RequestStore(dir), jobs: new JobStore(dir), audit: new TriggerStore(dir), sessionFile: () => undefined, self: () => ({ pid: process.pid, instance: "test", version: "0" }), now: Date.now, log: () => undefined });
@@ -219,8 +212,6 @@ test("findings are scoped to a project: what /inbox lists, what a number resolve
 	const here = path.join(root, "repo-a");
 	const sub = path.join(here, "src");
 	const there = path.join(root, "repo-b");
-	// pi-loops' own test for "the same project" — a worktree, a symlink or a subdirectory of the
-	// project root all belong to a job that names the root.
 	const sameProject = (a: string, b: string) => withinProject(b, a) || withinProject(a, b);
 	const inbox = new Inbox(tmp("pi-loops-test-"));
 	const elsewhere = await inbox.append({ source: "loop:b", text: "b's finding", run_id: "r", job_id: "j-b", cwd: there });
@@ -229,8 +220,6 @@ test("findings are scoped to a project: what /inbox lists, what a number resolve
 
 	const listed = inProject(inbox.listNew(), here, sameProject);
 	assert.deepEqual(listed.map((e) => e.id), [mine.id, homeless.id], "this project's findings, plus one that belongs to no project");
-	// The numbers on screen are the numbers `/inbox claim <n>` resolves — the whole point of the
-	// scoping: claiming #1 must not run another repository's finding in this directory.
 	assert.equal(resolveInboxRef(listed, "1", { ordinals: true })?.id, mine.id);
 	assert.equal(resolveInboxRef(inbox.listNew(), elsewhere.id.slice(0, 8))?.id, elsewhere.id, "an id still resolves machine-wide");
 
@@ -272,12 +261,9 @@ test("a line of inbox.jsonl is the finding of the contract, and the two older sh
 	assert.equal(raw.run_id, "run-1");
 	assert.equal(raw.kind, "news");
 	assert.equal(raw.dismiss_reason, null);
-	// pi-loops' own fields follow on the same line; the contract does not ask for them.
 	assert.equal(raw.session_id, "s1");
 	assert.equal(raw.job_id, "cron-1");
 	assert.equal(raw.verified_reason, "checked");
-	// A line from pi-loops ≤ 0.1.2 (camelCase), and one in the shape written until 0.21.0 (`trace_id`,
-	// optional keys left out) — both read, with the defaults the missing keys stand for.
 	fs.appendFileSync(inbox.file, `${JSON.stringify({ id: "inb-00000000000000000000000000000001", createdAt: "2026-09-08T00:00:00.000Z", source: "loop:y", text: "legacy", runId: "r0", jobId: "j0", cwd: "/q", status: "new", claimedBy: "s0" })}\n`);
 	fs.appendFileSync(inbox.file, `${JSON.stringify({ id: "inb-00000000000000000000000000000021", created_at: "2026-09-15T00:00:00.000Z", source: "loop:z", text: "from 0.21.0", trace_id: "r1", session_id: null, status: "new", job_id: "j1", cwd: "/r" })}\n`);
 	const all = inbox.list();
@@ -309,27 +295,18 @@ test("sessionExists scans pi's sessions root; removeWhere drops jobs with their 
 	assert.equal(sessionExists(root, "abc-123"), true);
 	assert.equal(sessionExists(root, "nope"), false);
 	assert.equal(sessionExists(path.join(root, "missing"), "abc-123"), false);
-	// A session started from the browser front end is created by asking pi to switch to a path that
-	// does not exist yet, and the id pi mints for it cannot be known in time to put in the name. The
-	// header says what it is; believing the name parked every inject-and-run job in one of those,
-	// and `/cron gc` deletes what this parks.
 	fs.writeFileSync(
 		path.join(root, "--home-x-proj--", "2026-09-09T00-01-00-000Z_11111111-2222-4333-8444-555555555555.jsonl"),
 		`${JSON.stringify({ type: "session", version: 3, id: "minted-by-pi", timestamp: "t", cwd: "/home/x/proj" })}\n`,
 	);
 	assert.equal(sessionExists(root, "minted-by-pi"), true, "the header is the authority, not the file name");
 	assert.equal(sessionExists(root, "11111111-2222-4333-8444-555555555555"), true, "and the name still answers on its own");
-	// A link is not a session file pi wrote: its header is not read, wherever it points.
 	const elsewhere = path.join(tmp("pi-loops-elsewhere-"), "s.jsonl");
 	fs.writeFileSync(elsewhere, `${JSON.stringify({ type: "session", version: 3, id: "behind-a-link", timestamp: "t", cwd: "/home/x/proj" })}\n`);
 	fs.symlinkSync(elsewhere, path.join(root, "--home-x-proj--", "2026-09-09T00-02-00-000Z_link.jsonl"));
 	assert.equal(sessionExists(root, "behind-a-link"), false, "a link's header is not read");
-	// A first line longer than the old 4 KB read, and than 16 KB: read as far as the conversation list reads it.
 	fs.writeFileSync(path.join(root, "--home-x-proj--", "2026-09-09T00-03-00-000Z_unnamed.jsonl"), `${JSON.stringify({ type: "session", version: 3, id: "a-long-head", timestamp: "t", cwd: `/home/x/${"p".repeat(20_000)}` })}\n`);
 	assert.equal(sessionExists(root, "a-long-head"), true, "a long first line still names its session");
-	// Nothing in the directory claims to be this one, by either route — and saying so means reading
-	// every file in it, which is where a fifo named like a session hangs `openSync` for ever. This
-	// scan runs on the scheduler's leader tick; it does not get to block.
 	if (process.platform !== "win32") {
 		spawnSync("mkfifo", [path.join(root, "--home-x-proj--", "afifo.jsonl")]);
 		fs.mkdirSync(path.join(root, "--home-x-proj--", "adirectory.jsonl"), { recursive: true });
@@ -384,18 +361,14 @@ test("an empty jobs.json is damage, not an empty store, and the last good copy i
 	});
 	assert.ok(fs.existsSync(path.join(dir, "jobs.json.bak")), "a good copy is kept alongside");
 
-	// A torn write / external truncation leaves the file empty.
 	fs.writeFileSync(path.join(dir, "jobs.json"), "");
 	assert.throws(() => store.load(), /is empty; restore it/, "an empty file must not read as 'no jobs'");
-	// …and the next tick must not be able to overwrite it with an empty store.
 	await assert.rejects(store.mutate((jobs) => ({ jobs, result: undefined })), /is empty/);
 	assert.match(fs.readFileSync(path.join(dir, "jobs.json.bak"), "utf8"), /irreplaceable/, "the job is still recoverable");
 
-	// Restoring the backup brings it back.
 	fs.copyFileSync(path.join(dir, "jobs.json.bak"), path.join(dir, "jobs.json"));
 	assert.equal(store.load()[0].id, "cron-keepme");
 
-	// A machine that never had jobs still reads as empty and creates nothing.
 	const fresh = new JobStore(tmp("pi-loops-fresh-"));
 	assert.deepEqual(fresh.load(), []);
 	await fresh.mutate((jobs) => ({ jobs, result: undefined }));
@@ -446,8 +419,6 @@ test("a run stamped with nonsense does not count against today's budget forever"
 		startedAt: "not a date", finishedAt: "not a date", ok: true, findings: 0, droppedFindings: 0, stateUpdated: false,
 		usage: { input: 1, output: 1, cost: 99, turns: 1 },
 	} as any);
-	// Date.parse of that is NaN, and `NaN < since` is false — so a plain comparison would let this
-	// one record sit above any cap for the rest of time and pause every job.
 	assert.equal(store.spend(Date.now() - 3_600_000).total, 0);
 	assert.equal(store.spend(Date.now() - 3_600_000).runs, 0);
 });
@@ -459,12 +430,9 @@ test("what rotation drops still counts toward the day's spend", () => {
 	const rec = (n: number) => ({
 		runId: `run-${n}`, jobId: "cron-a", stateful: true, cwd: dir, pid: 1,
 		startedAt: now, finishedAt: now, ok: true, findings: 0, droppedFindings: 0, stateUpdated: false,
-		// A wide `notes` field is what actually makes the log cross 1 MB in a handful of records.
 		notes: "x".repeat(4_000), usage: { input: 1, output: 1, cost: 0.01, turns: 1 },
 	});
 	const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
-	// Rotation halves the file as soon as it passes 1 MB, so the size never climbs past that —
-	// what says it happened is the log holding fewer records than were appended.
 	let n = 0;
 	let kept = 0;
 	while (n < 2_000) {
@@ -478,7 +446,6 @@ test("what rotation drops still counts toward the day's spend", () => {
 	const spend = store.spend(midnight.getTime());
 	assert.ok(spend.rotated > 0, "the dropped records were folded into a ledger rotation cannot eat");
 	assert.ok(Math.abs(spend.total - n * 0.01) < 1e-6, `${spend.total} still adds up to all ${n} runs`);
-	// Yesterday's folded total must not leak into a window that starts today.
 	assert.equal(store.spend(Date.now() + 86_400_000).total, 0);
 });
 
@@ -487,7 +454,6 @@ test("a holder that overran the stale window does not delete the next holder's l
 	const lock = path.join(dir, "x.lock");
 	const order: string[] = [];
 
-	// A holds the lock far longer than staleMs, so B breaks it and takes over.
 	const a = withFileLock(lock, async () => {
 		order.push("a-in");
 		await new Promise((r) => setTimeout(r, 400));
@@ -497,7 +463,6 @@ test("a holder that overran the stale window does not delete the next holder's l
 	const b = withFileLock(lock, async () => {
 		order.push("b-in");
 		await new Promise((r) => setTimeout(r, 400));
-		// While B works, A finishes and its `finally` runs. It must not remove B's lock.
 		assert.ok(fs.existsSync(lock), "B still holds a lock when A releases");
 		order.push("b-out");
 	}, { staleMs: 50, timeoutMs: 2000 });

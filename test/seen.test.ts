@@ -11,7 +11,6 @@ const ago = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const run = (over: Record<string, unknown> = {}) => ({ runId: "r", jobId: "j", stateful: true, cwd: "/", pid: 1, startedAt: ago(2), finishedAt: ago(1), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, ...over }) as any;
 let n = 0;
 const finding = (over: Record<string, unknown> = {}) => ({ id: `inb-${(++n).toString(16).padStart(32, "0")}`, created_at: ago(1), status: "new", source: "cron:x", text: "t", run_id: "r", job_id: "j", cwd: "/", verified: null, dismiss_reason: null, ...over }) as any;
-/** Two projects on disk, one with a subdirectory: matching resolves real paths. */
 function projects() {
 	const p = tmp("pi-loops-away-p-");
 	const q = tmp("pi-loops-away-q-");
@@ -26,7 +25,6 @@ const counts = (s: AwaySummary) => ({ runs: s.runs, failedRuns: s.failedRuns, fi
 test("a recipe-created loop's finding is counted in its project, from any conversation there", () => {
 	const { p, dir } = projects();
 	markProjectSeen(dir, p, ago(10), NOW);
-	// The recipe's loop was installed from conversation A; the finding names A, as the scheduler files it.
 	const findings = [finding({ source: "cron:pr-watch", cwd: p, session_id: "A" }), finding({ cwd: p })];
 	const s = away(dir, p, [run({ cwd: p, forSession: "A" })], findings, "B");
 	assert.deepEqual(counts(s), { runs: 1, failedRuns: 0, findings: 2, decisions: 0, fromThisConversation: 0 });
@@ -54,7 +52,6 @@ test("Mark all seen clears the project and its subdirectories, not another proje
 	assert.deepEqual(counts(away(dir, q, runs, findings)), { runs: 1, failedRuns: 0, findings: 1, decisions: 0, fromThisConversation: 0 });
 	markProjectSeen(dir, ALL_PROJECTS, at, NOW);
 	assert.equal(away(dir, q, runs, findings).findings, 0);
-	// A look from the subdirectory is a key of its own, and still clears the project it is in.
 	const { p: p2, sub: sub2, dir: dir2 } = projects();
 	markProjectSeen(dir2, sub2, ago(0), NOW);
 	assert.equal(away(dir2, p2, [run({ cwd: p2 })], []).runs, 0, "/repo/sub's cursor counts for /repo");
@@ -140,7 +137,6 @@ test("failures, stops, decisions, cost, a finding with no cwd, a handled finding
 		finding({ cwd: "" }),
 		finding({ cwd: p, status: "dismissed" }),
 		finding({ cwd: q }),
-		// One rule check filed for two conversations: one result.
 		finding({ cwd: p, source: "trigger:local:dynamic", run_id: "trace-1", session_id: "me" }),
 		finding({ cwd: p, source: "trigger:local:dynamic", run_id: "trace-1", session_id: "other" }),
 	];
@@ -149,8 +145,6 @@ test("failures, stops, decisions, cost, a finding with no cwd, a handled finding
 	assert.equal(s.costUsd, 0.41);
 	same(s.since, ago(10));
 	same(s.asOf, ago(0));
-	// A record stamped a little ahead of the clock: counted once its time has come, so asOf (now) is a
-	// time the page's POST /inbox/seen takes, and the mark clears exactly what the card counted.
 	const ahead = [run({ cwd: p, finishedAt: ago(-0.01) })];
 	const early = away(dir, p, ahead, [finding({ cwd: p, created_at: ago(-0.01) })]);
 	same(early.asOf, ago(0));
@@ -181,7 +175,6 @@ test("the terminal line has the specified forms, and says nothing at zero", () =
 	assert.equal(awayLine(zero), undefined);
 });
 
-/** `since`, `now` as local wall-clock times, and the words: what both copies of `sinceWords` must say. */
 const SINCE_CASES: Array<[string, string, string]> = [
 	["2026-03-10T09:14", "2026-03-10T18:00", "09:14"],
 	["2026-03-09T23:10", "2026-03-10T00:30", "yesterday 23:10"],
@@ -191,11 +184,9 @@ const SINCE_CASES: Array<[string, string, string]> = [
 	["2026-03-03T08:00", "2026-03-10T08:00", "Mar 3 08:00"],
 	["2025-12-31T23:10", "2026-01-01T00:20", "yesterday 23:10"],
 	["2025-12-20T23:10", "2026-01-02T00:20", "Dec 20 2025 23:10"],
-	// The nights the clocks change in New York (Mar 8, Nov 1) and none in Shanghai: still one day.
 	["2026-03-07T23:30", "2026-03-08T23:30", "yesterday 23:30"],
 	["2026-10-31T23:30", "2026-11-01T23:30", "yesterday 23:30"],
 ];
-/** A local wall-clock time in the current TZ, as an instant. */
 const wall = (s: string) => new Date(s).getTime();
 
 test("since words across midnight, in local time, in two time zones", () => {
@@ -215,7 +206,6 @@ test("projectsSince keeps each project with activity, per project, and nothing w
 	const { p, q, dir } = projects();
 	markProjectSeen(dir, p, ago(10), NOW);
 	markProjectSeen(dir, q, ago(10), NOW);
-	// A run in a subdirectory is the project's, as the project's counts count it.
 	const runs = [run({ cwd: p, ok: false }), run({ cwd: path.join(p, "sub") }), run({ cwd: q })];
 	const findings = [finding({ cwd: q })];
 	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs, findings, now: NOW, projects: [p, "/none", p] }), [{ cwd: p, runs: 2, failed: 1, findings: 0 }]);
@@ -227,7 +217,6 @@ test("projectsSince keeps a project with only a finding, and nothing outside the
 	const { p, dir } = projects();
 	markProjectSeen(dir, p, ago(10), NOW);
 	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs: [], findings: [finding({ cwd: p })], now: NOW, projects: [p] }), [{ cwd: p, runs: 0, failed: 0, findings: 1 }]);
-	// The look came after: nothing is new.
 	markProjectSeen(dir, p, ago(0.1), NOW);
 	assert.deepEqual(projectsSince({ seen: readSeen(dir), runs: [run({ cwd: p })], findings: [finding({ cwd: p })], now: NOW, projects: [p] }), []);
 });
