@@ -63,6 +63,7 @@ ${css}</style>
     <div class="lrow"><select id="project" title="Project" aria-label="Project"></select>
       <details id="projectActions" class="project-actions" hidden><summary>Project actions</summary><div id="projectActionsBody"></div></details></div>
     <div class="lrow"><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
+    <button type="button" id="loopsSummary" class="loops-summary" aria-controls="loops" aria-expanded="false" hidden></button>
   </div>
   <div class="lscroll" id="lscroll">
     <p id="pausedNote" class="lnote paused" role="status" hidden></p>
