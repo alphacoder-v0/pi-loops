@@ -749,17 +749,19 @@ weaker, and worth converting whenever one of them breaks.
       button; shut, it takes no Tab stop and casts no shadow; on a phone (760 px and less) it is the
       Loops tab. `test/web-page.test.ts`: *between 761 and 1100 px a shut drawer takes no Tab stop and
       casts no shadow*.
-- [x] The header stays on one row. The title gives way with an ellipsis, then the model picker; it
-      wraps only when neither can give up more width. ⋯ holds exactly what the header leaves out, moved
-      and not copied. On a desk, **Settings** (Theme, Notifications, Add a device) is behind ⋯ at
-      every width; below 1000 px of conversation the cost and **Conversation**'s Reload, Save and
-      Share join it, and Find, Undo, Compact and Resume stay in the header. ⋯ opens a dropdown under
+- [x] The header stays on one row. The title gives way with an ellipsis; it wraps only when it can
+      give up no more width. ⋯ holds exactly what the header leaves out, moved and not copied. The
+      header keeps the title, **Steps**, **Find** and the status (#434). The model and thinking
+      pickers, Reload, Undo, Save, Share, Compact and Resume (**Conversation**) and Theme,
+      Notifications and Add a device (**Settings**) are behind ⋯ at every width, and below 1000 px
+      of conversation the cost joins them. ⋯ opens a dropdown under
       it. Esc or a click outside closes it and returns focus to ⋯. On a phone (760 px and less), ⋯
       opens a sheet from the bottom with the pickers, the cost and every action. **Steps** keeps
       its label on a desk and shows only its arrow on a phone. The title's tooltip has the whole
       title and the id. The header has the page's paper, so the feed scrolls out under its edge.
       `test/web-page.test.ts`: *[header] one row: the title gives way first, the header wraps only
-      when it cannot*; *[header] on a desk ⋯ holds only what the header leaves out, and gives it back
+      when it cannot*; *[header] the header keeps the title, steps, Find and the status; the
+      pickers, Undo, Compact, Resume and the rest are behind ⋯ at every width (#434)*; *[header] on a desk ⋯ holds only what the header leaves out, and gives it back
       in order*; *[header] on a phone ⋯ is a sheet with the pickers, the cost and every action*;
       *[header] on a desk the dropdown hangs under ⋯, right-aligned to it*; *[header] the menu is a popover: Esc and a click outside close it, and no id line or close button is left*;
       *[header] the title's tooltip is the whole title and the id; untitled, the id alone*;
