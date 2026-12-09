@@ -23,6 +23,7 @@ import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitComm
 import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
 import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, parseDecision, pauseFor, goalWaitingLine, settledTurn, transcriptFromMessages, goalCommand } from "./goal.ts";
 import { sameProject } from "./paths.ts";
+import { runShellScript } from "./platform.ts";
 import { isExactlyTrusted, sessionTrustCovers, windowTrusted, projectTrustState, trustClause } from "./trust.ts";
 import { HookRunner, type HookEventData, messageKind, messageSummary, resultSummary, truncateSummary } from "./hooks.ts";
 import { failingSummary, ruleFailureMark } from "./job-health.ts";
@@ -40,7 +41,6 @@ import { FRESH_RUNS_READ, burstLine, checkerLines, cronRunsLines, freshRuns, pan
 import { type ShareMessage, renderShare, shareSummary, shareableMessages } from "./share.ts";
 import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, launcherAction, launcherSource, launcherState, launcherTarget, openPage, pageLaunchHost, refreshLauncher, slashDir, stopAndWait, stopService, uninstallLauncher, webPageRequest } from "./cli.ts";
 import { copyText, isRemoteTty } from "./browser-open.ts";
-import { execFile } from "node:child_process";
 import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
 import { applyJobEdit, editLines, movedCwd } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
@@ -2539,15 +2539,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		].join("\n");
 	}
 
-	function runSetupScript(script: string, cwd: string): Promise<{ code: number; output: string }> {
-		return new Promise((resolve) => {
-			execFile("sh", [script], { cwd, timeout: 120_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
-				const code = err && typeof (err as { code?: unknown }).code === "number" ? ((err as { code: number }).code as number) : err ? 1 : 0;
-				resolve({ code, output: `${stdout}${stderr ? `\n${stderr}` : ""}`.trim() });
-			});
-		});
-	}
-
 	/**
 	 * `/recipe add`, as a function, because it runs twice when a tracker description has to be
 	 * written first: once from the command, and once more on its own when the file the agent was
@@ -2635,7 +2626,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		const trackerExcluded = m.needsTracker ? ensureExcluded(project, TRACKER_FILE, "file") : undefined;
 		lines.push(excluded === "no-git" ? "  not a git repository: nothing to exclude" : `  .git/info/exclude: ${excluded === "added" ? "added" : "already listed"}${trackerExcluded ? `, ${TRACKER_FILE} ${trackerExcluded === "added" ? "added" : "already listed"}` : ""}`);
 		if (m.setup) {
-			const r = await runSetupScript(path.join(plan.targetDir, m.setup), project);
+			const r = await runShellScript(path.join(plan.targetDir, m.setup), project);
 			const out = capRedacted(r.output, 2000).split("\n").map((l) => `    ${l}`);
 			if (r.code !== 0) {
 				show(ctx, `setup script ${m.setup} failed (exit ${r.code}); no jobs were created`, [...lines, `  ${m.setup}:`, ...out, "", `  the files are in place — fix what it needs and run /recipe add ${ref} again`]);

@@ -350,9 +350,11 @@ How a look works:
 - An archive's gates are shown before anything runs them: `pi-loops inspect` shows each loop's and
   rule's gate, and `pi-loops import` prints each gate it brings before it enables anything, with
   `--activate-triggers=on` as in the question it asks.
-- When a slot comes due, pi-loops runs the command in the loop's directory, with `sh -c`, stdin
-  closed, a timeout of 5 seconds, and the first 4000 characters of its output. It runs the policy
-  first, as for every unattended command. When the look ends, its whole process group is killed, so
+- When a slot comes due, pi-loops runs the command in the loop's directory, in the shell pi's bash tool
+  uses (bash, or Git Bash on Windows; see [hooks](hooks.md#the-shell)), with stdin closed, a timeout of 5 seconds, and the first 4000 characters of its output. It runs the policy
+  first, as for every unattended command. A gate cannot hold syntax that only bash runs and the
+  policy does not read through: a `$'…'` quote, a brace expansion such as `{a,b}`, a process
+  substitution such as `<(…)`, or a here-string (`<<<`). The same text in quotes is text. When the look ends, its whole process group is killed, so
   a command that the shell left running in the background does not outlive the look. It looks at
   most once a minute for each loop, also when the time of the last look could not be written to
   `clock.json`. A slot that comes due while a run of the loop is queued or going is counted onto

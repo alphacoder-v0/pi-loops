@@ -20,7 +20,8 @@ import { loadConfig, pageLocalUrl, pageOnLoopback, defaultLoopsDir, pagePortOf }
 import { nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
 import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostChannel, stopRunFrom, type HandoverAnswer, type HostChannelHandlers } from "./host-control-channel.ts";
 import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
-import { ChildPool, piCommand } from "./page-children.ts";
+import { ChildPool } from "./page-children.ts";
+import { piCommand } from "./platform.ts";
 import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
 import { piPackage } from "./pi-resolver.mjs";
 import { RequestStore } from "./requests.ts";

@@ -14,6 +14,7 @@ import * as path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { PERSON_SEND_GRACE_MS } from "./engine.ts";
 import { entriesReadable as fileEntriesReadable } from "./held-read.ts";
+import { OWN_GROUP } from "./platform.ts";
 import { DELIVERY_JOB_ID, holderAlive, type ProcessProbe, procStart, type SessionLease, sessionFileName, systemProbe } from "./lease.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { redact } from "./redact.ts";
@@ -923,19 +924,6 @@ export function decideOpen(
 	return { kind: "start" };
 }
 
-/**
- * How to run pi as a child: `PI_BIN` when it is set, else this Node with pi's own `bin.pi`. Never a
- * `pi` found on PATH: a LaunchAgent's PATH is `/usr/bin:/bin`. `piPackage` is src/pi-resolver.mjs's.
- */
-export function piCommand(env: NodeJS.ProcessEnv, piPackage: () => string): { command: string; args: string[] } {
-	if (env.PI_BIN) return { command: env.PI_BIN, args: [] };
-	const dir = piPackage();
-	const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-	const bin = typeof manifest.bin === "string" ? manifest.bin : manifest.bin?.pi;
-	if (typeof bin !== "string") throw new Error(`${dir}/package.json names no bin.pi`);
-	return { command: process.execPath, args: [path.join(dir, bin)] };
-}
-
 export interface ChildPoolOptions {
 	/** The loops directory: `pages/` and `pages.lock` live in it. */
 	dir: string;
@@ -1118,7 +1106,7 @@ export class ChildPool {
 		// and pi in rpc mode has no SIGINT handler, so it died before anyone could ask it to quit. pi
 		// handles SIGTERM as `/quit`, which is the only signal this side sends it. Windows keeps the
 		// arrangement it had: `detached` there is a new console window, not a new group.
-		const pi = spawn(command, argv, { cwd: how.cwd, env: { ...this.opts.env, PI_LOOPS_PAGE_CHILD: "1" }, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32" });
+		const pi = spawn(command, argv, { cwd: how.cwd, env: { ...this.opts.env, PI_LOOPS_PAGE_CHILD: "1" }, stdio: ["pipe", "pipe", "pipe"], ...OWN_GROUP });
 		const child = await new Promise<PageChild>((resolve, reject) => {
 			const failed = (err: Error) => {
 				const line = `could not start pi: ${err.message}; set PI_BIN to pi's path, or PATH in the LaunchAgent that starts pi-loops`;

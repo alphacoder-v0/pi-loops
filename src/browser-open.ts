@@ -90,7 +90,7 @@ function tryOpener(o: Opener, env: NodeJS.ProcessEnv, waitMs: number): Promise<b
 	return new Promise((resolve) => {
 		let child: ReturnType<typeof spawn>;
 		try {
-			child = spawn(o.cmd, o.args, { stdio: "ignore", detached: true, cwd: o.cwd, env });
+			child = spawn(o.cmd, o.args, { stdio: "ignore", detached: true, cwd: o.cwd, env, windowsHide: true });
 		} catch {
 			resolve(false); // the next opener, or the printed link
 			return;
@@ -146,7 +146,7 @@ function runCopy(c: CopyCommand, text: string, env: NodeJS.ProcessEnv): Promise<
 		let child: ReturnType<typeof spawn>;
 		try {
 			// xclip and xsel stay behind to own the selection; "exit" is the command that answered.
-			child = spawn(c.cmd, c.args, { stdio: ["pipe", "ignore", "ignore"], cwd: c.cwd, env });
+			child = spawn(c.cmd, c.args, { stdio: ["pipe", "ignore", "ignore"], cwd: c.cwd, env, windowsHide: true });
 		} catch {
 			resolve(false); // the next command
 			return;

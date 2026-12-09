@@ -494,6 +494,7 @@ export class McpSource {
 			const proc = spawn(this.config.command!, this.config.args ?? [], {
 				stdio: ["pipe", "pipe", "pipe"],
 				env: { ...process.env, ...(this.config.env ?? {}) },
+				windowsHide: true,
 			});
 			this.proc = proc;
 			let buffer = "";

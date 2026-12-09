@@ -146,7 +146,7 @@ export function thisRuntime(versions: { bun?: string } = process.versions as { b
 
 /** What `node --version` prints for `file`. */
 function nodeVersionOf(file: string): string {
-	return execFileSync(file, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, cwd: os.homedir() }).trim();
+	return execFileSync(file, ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10_000, cwd: os.homedir(), windowsHide: true }).trim();
 }
 
 /**
@@ -194,6 +194,7 @@ export function spawnHost(opts: SpawnHostOptions): number {
 	const log = fs.openSync(path.join(opts.dir, HOST_LOG), "a");
 	const child = spawn(node, args, {
 		detached: true,
+		windowsHide: true,
 		stdio: ["ignore", log, log],
 		cwd: os.homedir(),
 		env,

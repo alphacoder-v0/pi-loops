@@ -19,7 +19,7 @@ event = "turn_end"
 webhook = "https://example.com/hooks"
 ```
 
-- Commands run through `sh -c` with `PI_*` variables (`HOOK_EVENT`, `HOOK_PAYLOAD`
+- Commands run in the shell pi's bash tool uses (see [The shell](#the-shell)) with `PI_*` variables (`HOOK_EVENT`, `HOOK_PAYLOAD`
   → path of a JSON file, `SESSION_ID`, `CWD`, `MODEL_PROVIDER`, `MODEL_ID`, `THINKING_LEVEL`,
   `MESSAGE_KIND`, `ASSISTANT_EVENT`, `TOOL_CALL_ID`, `TOOL_NAME`, `TOOL_IS_ERROR`,
   `COMPACTION_TRIGGER`, `COMPACTION_TOKENS_BEFORE`, `COMPACTION_FAILED`), set only when they have
@@ -130,3 +130,23 @@ request if the token is empty or absent.
 event = "turn_end"
 command = 'if [ -n "$PI_LOOPS_WEBHOOK_TOKEN" ]; then printf "Authorization: Bearer %s\n" "$PI_LOOPS_WEBHOOK_TOKEN" | curl --fail --silent --show-error --output /dev/null --header @- --header "Content-Type: application/json" --data-binary @"$PI_HOOK_PAYLOAD" https://example.com/hooks; fi'
 ```
+
+## The shell
+
+pi-loops runs a hook command, a gate command and a recipe's setup script in the shell pi's bash
+tool uses. A setup script is given to that shell as a file, so `$0` is the script. pi chooses the
+shell, with its exported `getShellConfig`:
+
+- Linux and macOS: `/bin/bash`, else `bash` on PATH, else `sh`.
+- Windows: Git Bash. pi looks in the usual Git for Windows install directories, then for the Git
+  Bash of the `git` on PATH, then for any `bash.exe` on PATH.
+- The `shellPath` in pi's global `settings.json` comes first on every system. pi-loops reads it for
+  each command, so a change applies to the next one. A project's settings cannot choose the shell
+  for pi-loops, even in a project that pi trusts.
+
+The environment is the one pi-loops runs with, plus the `PI_*` variables above for a hook. pi's
+bash tool also puts pi's own `bin` directory on PATH; pi-loops does not.
+
+On Windows, write a command in bash syntax, not `cmd` syntax. If pi finds no bash, the command
+does not start. A gate records pi's message, which names the places it searched; a hook with
+`on_failure = "warn"` shows the start of it.

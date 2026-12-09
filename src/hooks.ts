@@ -6,7 +6,6 @@
  *   ~/.pi/agent/loops/hooks.toml      user hooks (top-level `allow_project_hooks = true` opts project hooks in)
  *   <project>/.pi/hooks.toml          project hooks (ignored unless allowed)
  */
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -16,6 +15,7 @@ import type { LoopJob, RunRecord } from "./store.ts";
 import { parseToml } from "./toml.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { MAX_LOG_LINE_CHARS } from "./log.ts";
+import { endTree, shellSpawn, spawnShell } from "./platform.ts";
 import { errorText } from "./error-text.ts";
 
 /**
@@ -352,7 +352,7 @@ export class HookRunner {
 		}
 	}
 
-	private runCommand(h: HookConfig, payload: HookPayload, payloadFile: string, signal?: AbortSignal): Promise<void> {
+	private async runCommand(h: HookConfig, payload: HookPayload, payloadFile: string, signal?: AbortSignal): Promise<void> {
 		const vars: Record<string, string | null | undefined> = {
 			HOOK_EVENT: payload.event,
 			HOOK_PAYLOAD: payloadFile,
@@ -383,11 +383,12 @@ export class HookRunner {
 			if (value == null) continue;
 			env[`PI_${key}`] = value;
 		}
-		const isWin = process.platform === "win32";
+		// The shell pi's bash tool uses: bash on Linux and macOS, Git Bash on Windows (src/platform.ts).
+		const how = await shellSpawn(h.command!, env);
 		return new Promise<void>((resolve, reject) => {
-			// Own process group (setsid equivalent) so a timeout kills the whole tree, not just `sh`.
+			// Own process group (setsid equivalent) so a timeout kills the whole tree, not just the shell.
 			// stdout is piped only when there is somewhere to put it; otherwise it goes to /dev/null as before.
-			const proc = spawn(isWin ? "cmd" : "sh", [isWin ? "/C" : "-c", h.command!], { cwd: this.resolveCwd(h), env, stdio: ["ignore", this.opts.log ? "pipe" : "ignore", "pipe"], detached: !isWin });
+			const proc = spawnShell(how, this.resolveCwd(h), { stdout: this.opts.log ? "pipe" : "ignore", stderr: "pipe" });
 			const stderr = new BoundedText(MAX_OUTPUT_CHARS);
 			proc.stderr?.on("data", (d: Buffer) => stderr.push(d));
 			// What the hook itself printed. Bounded: a hook that prints a megabyte would otherwise put
@@ -400,14 +401,7 @@ export class HookRunner {
 				const capped = stdout.overflowed || chars.length > MAX_OUTPUT_CHARS;
 				this.opts.log?.(`hook ${h.source} ${h.event}${h.tool ? ` (tool=${h.tool})` : ""}: ${capped ? `${chars.slice(0, MAX_OUTPUT_CHARS).join("")}… (output truncated)` : chars.join("")}`);
 			};
-			const killTree = () => {
-				try {
-					if (!isWin && proc.pid) process.kill(-proc.pid, "SIGKILL");
-					else proc.kill("SIGKILL");
-				} catch {
-					/* already gone */
-				}
-			};
+			const killTree = () => endTree(proc);
 			let done = false;
 			const finish = (err?: Error) => {
 				if (done) return;

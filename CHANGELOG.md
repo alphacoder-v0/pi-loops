@@ -5,7 +5,26 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Hook commands, gate commands and recipe setup scripts run in the shell pi's bash tool uses, found
+  by pi's `getShellConfig`. On Linux and macOS that is bash instead of `sh` (dash on Debian and
+  Ubuntu). On Windows it is Git Bash instead of `cmd`, so write those commands in bash syntax
+  there. The `shellPath` in pi's global settings chooses the shell, as it does for pi.
+- A gate command cannot hold syntax that only bash runs and the dangerous-command policy does not
+  read through: a `$'…'` quote, a brace expansion, a process substitution or a here-string. The same
+  text in quotes is text. Such a gate is refused where it is set and where it runs.
+- A recipe setup script that runs past its 2 minutes now ends with everything it started. Before,
+  a command it left in the background kept running. A setup script that ends by itself can still
+  leave a service running, if the service sends its output elsewhere: one that keeps the script's
+  output open holds the setup until its timeout.
+
 ### Fixed
+
+- On Windows, `pi-loops --tui` and `pi-loops upgrade` start pi. Before, they spawned `pi`, which
+  Node cannot run there without a shell because npm installs it as `pi.cmd`.
+- On Windows, the background, the page's conversations, MCP servers, hooks and gates start without
+  opening a console window.
 
 - The page's today line no longer says "all ok" while the daily budget has paused dispatching. It
   says "dispatching is paused until tomorrow", and the opened row of a run the budget stopped

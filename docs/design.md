@@ -911,6 +911,40 @@ ownership is a prefix, and a name someone else bound fails at connect instead), 
 and macOS only, so this branch is verified by hand on Windows. `--import` takes the register file as
 a `file://` URL on every platform for the same reason: a raw `C:\…` path is the scheme `c:`.
 
+### 33. Follow pi on each operating system
+
+pi-loops does not choose its own answer to what differs between Linux, macOS and Windows where pi
+already has one. A hook command, a gate command and a recipe's setup script run in the shell pi's
+bash tool uses: pi's exported `getShellConfig`, with the `shellPath` from pi's global settings. That
+is bash on Linux and macOS and Git Bash on Windows. pi-loops passes a command the way pi does,
+including in an environment variable for Git Bash, whose argv parser cuts long commands, and gives
+a setup script to the shell as a file. A project's settings never choose the shell: a cloned
+repository can carry them. `src/platform.ts` holds what depends on the system to run a command:
+the shell, ending a process tree (a process group, or System32's `taskkill /T` on Windows), and how
+to start pi (pi's `bin.pi` with this Node on Windows, where `pi` is `pi.cmd`). Other modules do not
+test `process.platform` to run a shell command or to end one.
+
+A gate is refused when it holds syntax only bash runs (`$'…'`, a brace expansion, a process
+substitution, a here-string; `bashOnlySyntax` in `src/danger.ts`). The dangerous-command policy
+does not read a command through these, and under `sh` they did not run, so a gate written with one
+could pass the policy and run what it hides once gates ran in bash.
+
+The cost:
+
+- A command that relied on `sh` (dash on Debian and Ubuntu) or on `cmd` syntax on Windows now runs
+  in bash.
+- On Windows, a machine with no Git Bash and no `bash.exe` cannot run hooks or gates. pi's own bash
+  tool cannot run there either.
+- The first command in a process loads pi's SDK, about a second, to find the shell. pi-loops in the
+  background and a pi window have it loaded already.
+- A gate that used one of those bash-only forms is refused, also on macOS, where `sh` was bash
+  already.
+- The policy for an unattended tool call, which pi runs in bash too, does not refuse those forms.
+- Other code that depends on the system stays where it is: the process start time in
+  `src/lease.ts` (`/proc` on Linux, `ps` on macOS), the process queries in `src/host-control.ts`
+  (`/proc`, then `ps`), the launcher directory in `src/cli.ts`, and the browser opener and the
+  clipboard in `src/browser-open.ts`. Each already gives "unknown" or an answer for each system.
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It
