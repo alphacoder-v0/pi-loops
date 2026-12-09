@@ -1003,6 +1003,12 @@ weaker, and worth converting whenever one of them breaks.
       message empties the conversation and puts the message back in the composer*; *undo puts the
       withdrawn message in the composer of the conversation pi forked into, and leaves no draft in
       the one it left*.
+- [x] Find shows the results of one search at a time in the feed: a new search replaces the last
+      one's, and closing the bar, with the Find button or Escape, takes them away. The count says
+      when it shows fewer hits than it found: `50+ hits, first 20 shown` (the server stops at 50).
+      A hit is not a link to its message: Find also searches abandoned branches, which the feed
+      does not show. `test/web-page.test.ts`: *[find-results] a new search replaces the last one's
+      results, the count says what is shown, and Escape closes the bar (#431)*.
 - [x] Compaction says what it did — what the context was and what it became, and what the summary
       cost — and what it keeps can be steered: `/compact keep the API shapes`, as in the terminal.
       A line that reports neither is a line asking to be taken on faith.

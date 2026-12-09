@@ -1954,24 +1954,47 @@ $("composer").onsubmit = async (e) => {
 };
 $("stop").onclick = () => api("/abort", {});
 
+// The rows of the last search: a new search replaces them, and closing the bar takes them away.
+let findRows = [];
+function clearFind() {
+  for (const el of findRows) el.remove();
+  findRows = [];
+}
 $("find").onclick = () => {
   const bar = $("findbar");
   bar.hidden = !bar.hidden;
   if (!bar.hidden) $("findq").focus();
+  else closeFind();
 };
+function closeFind() {
+  $("findbar").hidden = true;
+  $("findn").textContent = "";
+  clearFind();
+}
 let findTimer;
+const FIND_SHOWN = 20;
+const FIND_MAX = 50; // the server stops at this many hits
 $("findq").oninput = () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(async () => {
     const q = $("findq").value.trim();
-    if (q.length < 2) { $("findn").textContent = ""; return; }
+    if (q.length < 2) { $("findn").textContent = ""; clearFind(); return; }
     const r = await api("/find", { q });
+    if ($("findq").value.trim() !== q) return; // a newer search is on its way
     const hits = r.hits || [];
-    $("findn").textContent = plural(hits.length, "hit");
+    const count = hits.length >= FIND_MAX ? FIND_MAX + "+ hits" : plural(hits.length, "hit");
+    $("findn").textContent = hits.length > FIND_SHOWN ? count + ", first " + FIND_SHOWN + " shown" : count;
+    clearFind();
     // Results go into the feed rather than a separate pane: it is where you were already reading.
-    row("notice", "", "find: " + q);
-    for (const h of hits.slice(0, 20)) row("hit", h.role + " · " + clock(h.when), "…" + h.excerpt + "…");
+    // row() gives back the text of a row; the row is its parent.
+    findRows.push(row("notice", "", "find: " + q).parentElement);
+    for (const h of hits.slice(0, FIND_SHOWN)) findRows.push(row("hit", h.role + " · " + clock(h.when), "…" + h.excerpt + "…").parentElement);
   }, 250);
+};
+$("findq").onkeydown = (e) => {
+  if (e.key !== "Escape") return;
+  e.preventDefault();
+  closeFind();
 };
 $("undo").onclick = async () => {
   const from = SESSION;
