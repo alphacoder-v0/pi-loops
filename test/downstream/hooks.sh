@@ -1,6 +1,4 @@
 #!/bin/sh
-# docs/downstream.md §2: a run_start and a run_end rule in hooks.toml fire around a scheduled run,
-# with the named PI_RUN_* variables and a JSON payload; a rule that fails does not fail the run.
 . "$(dirname "$0")/lib.sh"
 fresh_home
 

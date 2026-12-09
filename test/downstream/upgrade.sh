@@ -1,18 +1,4 @@
 #!/bin/sh
-# A loops directory that 0.24.2 left, started from the outside: its jobs.json is version 2 with a
-# loop three runs in, and no run log (it may have been removed), so the count lives only in the file.
-# Not one of docs/downstream.md's three: the files read here are private. It is here because it is
-# checked as a person meets it, with `pi-loops` and jq. It has two parts (owner decision, 2026-11-29):
-#
-# 1. Nothing older runs here. The start converts the directory and does not pause: the first
-#    `status` does not say the pause, and the loop runs with no command. The definition, the file
-#    before and the count of runs are kept, so the run after the upgrade is the fourth. It also holds
-#    two claims 0.24.2 queued in a conversation: the one pi had before the upgrade stays claimed, and
-#    the one it never had is new again.
-# 2. pi-loops 0.22 still runs here (a stand-in process that writes its presence entry as 0.22 does).
-#    The start converts the directory and pauses pi-loops, because that pi would run the loop beside
-#    this one, and says so with its pid. The pause ends by itself once the older one is gone, with no
-#    command, and the loop runs.
 . "$(dirname "$0")/lib.sh"
 fresh_home
 
@@ -20,8 +6,6 @@ HANDED="inb-$(printf 'a%.0s' $(seq 32))"
 UNHANDED="inb-$(printf 'b%.0s' $(seq 32))"
 SESSION="01a1dce4-8ad1-77c0-89b0-475ccfeaf683"
 
-# `seed_v2 <run_end file>`: what 0.24.2 left in $PI_LOOPS_DIR, and a hook that copies a run's
-# run_end payload to <run_end file>.
 seed_v2() {
 	mkdir -p "$PI_LOOPS_DIR"
 	cat > "$PI_LOOPS_DIR/jobs.json" <<JSON
@@ -43,7 +27,6 @@ command = 'cp "\$PI_HOOK_PAYLOAD" "$1"'
 TOML
 }
 
-# `await_conversion`: wait until the start has written jobs.json version 3, and a little longer.
 await_conversion() {
 	i=0
 	while [ "$(jq -c .version "$PI_LOOPS_DIR/jobs.json" 2>/dev/null)" != 3 ]; do [ "$i" -ge 100 ] && break; sleep 0.2; i=$((i + 1)); done
@@ -88,8 +71,6 @@ expect_eq "the new findings of the two claims" "$($PI_LOOPS inbox list --all --j
 echo "part 2: pi-loops 0.22 still runs here"
 export PI_LOOPS_DIR="$ROOT/loops-older"
 seed_v2 "$ROOT/run_end.older.json"
-# pi-loops 0.22, as its presence entry says: its own pid, this machine, a heartbeat every 10 s. It
-# leaves by itself after 5 minutes, so a check that fails does not leave it behind.
 node -e '
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const dir = path.join(process.env.PI_LOOPS_DIR, "presence");

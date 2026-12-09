@@ -1,7 +1,4 @@
 #!/bin/sh
-# docs/downstream.md §1: a directory with a recipe.toml and its playbooks is a recipe. The
-# manifest in the document, as written, installs; its playbooks land in .agents/skills/<name>/ with
-# the level written in; a manifest that breaks a rule is refused with nothing copied.
 . "$(dirname "$0")/lib.sh"
 fresh_home
 

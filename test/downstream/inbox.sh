@@ -1,7 +1,4 @@
 #!/bin/sh
-# docs/downstream.md §3: `pi-loops inbox list|claim|dismiss --json` with no pi open. The findings
-# come from a real run (the stand-in model files two), so the shape read here is the shape a run
-# produces, and its run_id is the one the run_end hook saw.
 . "$(dirname "$0")/lib.sh"
 fresh_home
 
