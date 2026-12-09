@@ -5,6 +5,13 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On the page, Find shows only the results of the last search, and closing the find bar, with the
+  Find button or Escape, removes them. Before, every search added its results to the conversation
+  and they stayed there. The count says when not all hits are shown, as in
+  `50+ hits, first 20 shown`; before, it said `30 hits` and showed 20 (#431).
+
 ## [0.25.2] - 2026-12-09
 
 ### Changed
