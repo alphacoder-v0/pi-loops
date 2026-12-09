@@ -730,11 +730,12 @@ weaker, and worth converting whenever one of them breaks.
       words, ahead as well as behind*; *the page's since words are src/seen.ts's, across midnight,
       in two time zones*.
 - [x] Runtime: MCP servers and their state, hook count and events, tool count, last poll, snapshot
-      age and version, while the project has a loop or a rule. A project with neither shows *No loops
-      in this project yet.* and a secondary **+ Watch for…** there instead, the list's words for the
-      same box, which it opens. Whether pi-loops is running is
-      the status bar's. `test/web-page.test.ts`: *a project with no loop shows one way to add one in
-      the Loops pane, and no runtime counters*.
+      age and version, while the project has a loop or a rule. A project with neither has no Loops
+      rail, no rail button for it and no phone Loops tab (#434): the list's **+ Watch for…** and the
+      starters are the ways to add one, and an address that names the Loops pane opens Inbox. Whether
+      pi-loops is running is the status bar's. `test/web-page.test.ts`: *[no-loops] a project with no
+      loop has no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to
+      add one (#434)*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
       `test/web-page.test.ts`: *a count in the panel leads to the list behind it*.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
@@ -1267,13 +1268,14 @@ weaker, and worth converting whenever one of them breaks.
 - **A starter's meta line (`reads only`, the budget in words, "asks you to describe your tracker
   first") and the "or describe a loop" link.** `reads only` was true of every starter; the cost is
   a chip by the name; the wizard asks for the tracker when it needs it; and the one box that
-  describes a loop is *Watch for…*, opened by `+ Watch for…` above the list, by the same words in
-  the empty Loops pane, and by *Describe your own…* in the first run.
+  describes a loop is *Watch for…*, opened by `+ Watch for…` above the list and by *Describe your
+  own…* in the first run.
 - **+ Add a loop, a primary button in the empty Loops pane, and a primary Add on each starter.** One
   action had two names (+ Add a loop opened the box titled *Watch for…*), and a first run offered
-  four primary-looking ways in at once. The Loops pane now says *+ Watch for…*, and a starter's Add
-  is secondary. `test/web-page.test.ts`: *a project with no loop shows one way to add one in the
-  Loops pane, and no runtime counters*; *[first run] an empty conversation in a project with no loop
+  four primary-looking ways in at once. A project with no loop now has no Loops pane at all (#434),
+  and a starter's Add is secondary. `test/web-page.test.ts`: *[no-loops] a project with no loop has
+  no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to add one
+  (#434)*; *[first run] an empty conversation in a project with no loop
   shows what a loop is, the starters and Describe your own…, in the conversation's place*.
 - **A dim `not said` under a decision, the meta line on every card, and a greyed Open the run.** A row
   shows only when the loop gave it a value, and Open the run shows only when there is a run to see.
