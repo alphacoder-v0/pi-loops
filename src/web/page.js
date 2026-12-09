@@ -1543,6 +1543,8 @@ function renderSidebar(s) {
     // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
     // list's + Watch for… and the starters are where a loop is made.
     document.body.dataset.loops = none ? "none" : "some";
+    loopCounts = { loops: a.jobs.length, rules: a.rules.length };
+    drawLoopsSummary();
     if (none && document.body.dataset.pane === "loops") showPane("inbox");
     const slots = [...box.querySelectorAll("[data-loopx]")];
     for (const j of a.jobs) {
@@ -2521,7 +2523,44 @@ function applyPanel(hidden) {
   $("drawer").setAttribute("aria-expanded", String(!hidden));
 }
 let panelHidden = remembered("panel", "shown") === "hidden";
+// At home the rail starts put away, said in one line, so the inbox is what is read (#467); its own
+// choice is remembered apart from the conversation's.
+let homePanelHidden = remembered("homePanel", "hidden") === "hidden";
 applyPanel(panelHidden);
+const atHome = () => document.body.dataset.pane === "inbox";
+const narrowDesk = () => !!(window.matchMedia && window.matchMedia("(max-width:1100px)").matches);
+/** The rail as the pane that shows wants it: home's choice at home, the conversation's elsewhere. */
+function applyPanelHere() {
+  applyPanel(atHome() ? homePanelHidden : panelHidden);
+  drawLoopsSummary();
+}
+/** Show the loops from home: the drawer on a narrower window, the rail (remembered) on a wide one. */
+function showLoopsRail() {
+  if (narrowDesk()) return setDrawer(true);
+  if (atHome() && homePanelHidden) {
+    homePanelHidden = false;
+    remember("homePanel", "shown");
+  }
+  applyPanelHere();
+}
+let loopCounts = { loops: 0, rules: 0 };
+/** Home's one line for a rail that is put away: how many loops and rules, and how many fail (#467). */
+function drawLoopsSummary() {
+  const el = $("loopsSummary");
+  const some = loopCounts.loops + loopCounts.rules > 0;
+  el.hidden = !(atHome() && some && (homePanelHidden || narrowDesk()));
+  if (el.hidden) return;
+  el.innerHTML = "";
+  const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+  const parts = [];
+  if (loopCounts.loops) parts.push(plural(loopCounts.loops, "loop"));
+  if (loopCounts.rules) parts.push(plural(loopCounts.rules, "rule"));
+  el.append(spanOf("", parts.join(" · ")));
+  if (failingHere.length) el.append(spanOf("bad", " · " + failingHere.length + " failing"));
+  el.append(spanOf("chev", " ▸"));
+  el.title = "Show the loops";
+}
+$("loopsSummary").onclick = () => showLoopsRail();
 /** Open or shut, in one place, so the scrim can never disagree with the drawer. */
 function setDrawer(open) {
   side.classList.toggle("open", open);
@@ -2546,9 +2585,14 @@ $("drawer").onclick = (e) => {
     setDrawer(!side.classList.contains("open"));
     return;
   }
-  panelHidden = !panelHidden;
-  applyPanel(panelHidden);
-  remember("panel", panelHidden ? "hidden" : "shown");
+  if (atHome()) {
+    homePanelHidden = !homePanelHidden;
+    remember("homePanel", homePanelHidden ? "hidden" : "shown");
+  } else {
+    panelHidden = !panelHidden;
+    remember("panel", panelHidden ? "hidden" : "shown");
+  }
+  applyPanelHere();
 };
 // Tapping the conversation puts the drawer away too, for the sliver of it the drawer leaves. A file
 // link has no address until it is clicked: its key is good for one load.
@@ -4229,6 +4273,8 @@ function openLoopCard(id) {
     homeUndecided = false;
     if (history.pushState) history.pushState(null, "", "#loops");
     showPane("loops");
+  } else if (!phone()) {
+    showLoopsRail();
   }
   const card = [...$("auto").querySelectorAll("details[data-key]")].find((d) => d.dataset.key === key);
   if (!card) return;
@@ -4596,6 +4642,7 @@ function showPane(pane) {
   // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
   $("railList").classList.toggle("on", p === "inbox");
   $("railChat").classList.toggle("on", p === "chat");
+  applyPanelHere();
   if (switchingOnPhone && previous && p === "inbox") {
     const position = savedInboxPosition;
     savedInboxPosition = undefined;

@@ -7,6 +7,11 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- At home on a wider window, the Loops rail starts put away behind one line, such as
+  `3 loops · 1 failing`. Select it, or the rail's Loops button, to open the rail; home remembers the
+  choice apart from the conversation's. Failing loops, pauses and proposals already reach the inbox,
+  so the rail no longer competes with it (#467).
+
 - A watch proposed in another conversation of the project waits in the page's inbox under Needs
   you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation
   that proposed it drew a card, and Loops showed an inert `proposed` row. A proposed loop or rule in
