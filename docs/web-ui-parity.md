@@ -770,7 +770,8 @@ weaker, and worth converting whenever one of them breaks.
       of conversation the cost joins them. ⋯ opens a dropdown under
       it. Esc or a click outside closes it and returns focus to ⋯. On a phone (760 px and less), ⋯
       opens a sheet from the bottom with the pickers, the cost and every action. **Steps** keeps
-      its label on a desk and shows only its arrow on a phone. The title's tooltip has the whole
+      its label at every width, a phone included, and the title gives way to it (#446). Journey J7
+      checks the phone's header: one row, Steps named, nothing past the window. The title's tooltip has the whole
       title and the id. The header has the page's paper, so the feed scrolls out under its edge.
       `test/web-page.test.ts`: *[header] one row: the title gives way first, the header wraps only
       when it cannot*; *[header] the header keeps the title, steps, Find and the status; the

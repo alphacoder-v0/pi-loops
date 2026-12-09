@@ -837,7 +837,6 @@ function setAllWork(open) {
   remember("work", open ? "open" : "closed");
   for (const d of feed.querySelectorAll?.("details.work") ?? []) d.open = open;
   const b = $("expand");
-  // The word is its own span, so a phone, short of room for the title, can show the arrow alone.
   b.textContent = open ? "▾" : "▸";
   b.append(textEl("span", "lbl", " steps"));
 }

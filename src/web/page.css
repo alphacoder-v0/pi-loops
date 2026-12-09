@@ -632,9 +632,8 @@ header>#model,header>#thinking{display:none}
   #menuBody .mgrp button,#menuBody .mgrp select{min-height:44px}
   #menuBody .mgrp h4{font-size:var(--fs-md);color:var(--ink)}
   .grow>#actions{display:none}
-  /* The title has the header: the pickers are in the ⋯ sheet, and steps shows its arrow alone. */
+  /* The title gives way: the pickers are in the ⋯ sheet, and Steps keeps its word (#446). */
   header>#model,header>#thinking{display:none}
-  #expand .lbl{display:none}
   /* A thumb needs 44px: the arrow alone and ⋯ were 28 and 35 wide. */
   header .grow button{min-width:44px;min-height:44px}
   body,body:has(#loops.hidden),body[data-loops=none]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(52px + env(safe-area-inset-bottom))}

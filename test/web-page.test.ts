@@ -1263,7 +1263,7 @@ test("[header] one row: the title gives way first, the header wraps only when it
 	assert.match(narrow, /\.grow>#cost\{display:none\}/);
 	assert.doesNotMatch(narrow, /#expand \.lbl\{display:none\}/, "Steps keeps its label in a narrow desktop conversation");
 	const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-	assert.match(phone, /#expand \.lbl\{display:none\}/, "the phone has room for the arrow");
+	assert.doesNotMatch(phone, /#expand \.lbl\{display:none\}/, "a phone's header names Steps too, not an arrow alone (#446)");
 	assert.match(narrow, /main:has\(#stop:not\(\[hidden\]\)\) #status\{display:none\}/);
 	const tablet = /@media \(max-width:900px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.doesNotMatch(tablet, /flex-wrap:nowrap/);
