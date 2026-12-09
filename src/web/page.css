@@ -53,6 +53,9 @@ html[data-theme=dark]{
 body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-columns:56px 300px minmax(0,1fr) 290px;grid-template-rows:minmax(0,1fr) 30px;overflow:hidden;background:var(--bg);color:var(--ink);font:var(--fs-md)/1.62 var(--font-ui);-webkit-font-smoothing:antialiased}
 /* The loops rail given back to the conversation (the rail's Loops button, remembered). */
 body:has(#loops.hidden){grid-template-columns:56px 300px minmax(0,1fr)}
+/* A project with no loop and no rule has no Loops rail, no button for it and no phone tab (#434). */
+body[data-loops=none]{grid-template-columns:56px 300px minmax(0,1fr)}
+body[data-loops=none] #loops,body[data-loops=none] #drawer,body[data-loops=none] #tabLoops{display:none}
 /* Home (#434): what needs you and what is new is the page's reading column, at the conversation's
    measure, and the conversation waits one click away. In a conversation, the list column holds the
    conversations only, and the rail's Inbox dot says when something new is waiting at home. A phone
@@ -400,7 +403,6 @@ img.shot{max-width:100%;max-height:26em;height:auto;border:1px solid var(--line)
 #loops.hidden{display:none}
 #loops>div{padding:14px 12px 6px}
 #loops>details{padding:8px 12px}
-#addLoop{width:100%;min-height:36px}
 #auto>p.notice{margin:0 0 9px}
 #loops h2,#loops>details>summary{font-size:var(--fs-md);font-weight:650;color:var(--ink);margin:0 0 9px;letter-spacing:0;text-transform:none}
 #loops>details>summary{cursor:pointer;margin:0;padding:4px 0}

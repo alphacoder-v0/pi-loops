@@ -7066,23 +7066,26 @@ test("the header is opaque, and on a phone it is one row", () => {
 	assert.doesNotMatch(phone, /header>b\{[^}]*flex:1 1 100%/, "the title has no row of its own");
 });
 
-test("a project with no loop shows one way to add one in the Loops pane, and no runtime counters", { timeout: 20_000 }, async () => {
+test("[no-loops] a project with no loop has no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to add one (#434)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	const dom = await startPage({ ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } }, { "/conversations": listAnswer(ROWS) });
-	const auto = g.document.getElementById("auto");
-	assert.equal(textOf(auto), "No loops in this project yet. + Watch for…");
-	assert.equal(auto.children[0].tag, "p");
-	assert.equal(auto.children[0].className, "notice");
-	const add = buttonIn(auto, "+ Watch for…");
-	assert.equal(add.className, "", "secondary: the same words as the list's + Watch for…, which is not primary either");
+	const dom = stubDom({ ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS) });
+	g.location.hash = "#loops";
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	assert.equal(g.document.body.dataset.loops, "none");
+	assert.equal(g.document.body.dataset.pane, "inbox", "an address that named the Loops pane goes to Inbox");
+	assert.equal(textOf(g.document.getElementById("auto")), "", "no empty pane with a second + Watch for…");
 	assert.equal(g.document.getElementById("runtimeBox").hidden, true, "hooks, tools and mcp counts are not what an empty pane is for");
-	add.onclick();
-	assert.equal(g.document.getElementById("watch").open, true, "it opens the Watch for… box");
+	g.location.hash = "";
 	dom.dispose();
 	const one = await startPage(STATE, { "/conversations": listAnswer(ROWS) });
-	assert.equal(buttonIn(g.document.getElementById("auto"), "+ Watch for…"), undefined, "a project with a loop lists it instead");
+	assert.equal(g.document.body.dataset.loops, "some", "a project with a loop shows its rail");
 	assert.equal(g.document.getElementById("runtimeBox").hidden, false);
 	one.dispose();
+	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	assert.match(css, /body\[data-loops=none\] #loops,body\[data-loops=none\] #drawer,body\[data-loops=none\] #tabLoops\{display:none\}/);
+	assert.match(css, /body\[data-loops=none\]\{grid-template-columns:56px 300px minmax\(0,1fr\)\}/, "the conversation takes the rail's room");
 });
 
 test("the page's text comes in four sizes, each named once on the root", () => {
