@@ -6402,7 +6402,7 @@ test("a loop row shows its 30-day signal and one suggestion; Keep and the sugges
 	const suggestion = { kind: "slower", key: "slower:cron-aaaaaaaa:every 15m", label: "Run hourly instead" };
 	const dom = await startPage(loopState({ signal: { findings30d: 6, claimed30d: 0, dismissed30d: 6, quietStreak: 12 }, suggestion }), { "/loops/tune": { ok: true, kept: true } });
 	try {
-		assert.equal(allUnder(loopSlot()).find((e: any) => /^signal/.test(e.className))?._text, "6 findings in 30 days · 6 dismissed · quiet ×12", "only the parts that are not zero");
+		assert.equal(allUnder(loopSlot()).find((e: any) => /^signal/.test(e.className))?._text, "6 findings in 30 days · 6 dismissed · no findings in the last 12 runs", "only the parts that are not zero");
 		assert.ok(buttonIn(loopSlot(), "Run hourly instead"));
 		press(buttonIn(loopSlot(), "Keep"));
 		await settled();
@@ -6578,7 +6578,7 @@ test("right after Apply the row's next run and the note say one time, in one for
 		assert.ok(html.includes(`next ${shown}`), `the row's next run is the applied one: ${html.slice(0, 400)}`);
 		const note = allUnder(loopSlot()).find((e: any) => e.className === "signal note");
 		assert.equal(note?._text, `now every 1h · next ${shown}`, "the note says the same time the same way");
-		assert.ok(allUnder(loopSlot()).some((e: any) => e.className === "signal" && e._text === "quiet ×12"), "on its own line, apart from the signal");
+		assert.ok(allUnder(loopSlot()).some((e: any) => e.className === "signal" && e._text === "no findings in the last 12 runs"), "on its own line, apart from the signal");
 		assert.match(pageStyle().rest, /\.loopx \.note\{border-top:1px solid var\(--line\)/);
 	} finally {
 		dom.dispose();
@@ -6610,7 +6610,7 @@ test("a loop row's next run is the one in its state: a suggestion's answer does 
 	}
 });
 
-test("a loop row's signal line and its note each take their own line, so the note never runs on after 'quiet ×N'", () => {
+test("a loop row's signal line and its note each take their own line, so the note never runs on after the quiet runs", () => {
 	// The loop rows in the side panel are not inside a flex column, so a span would run on inline.
 	const html = PAGE;
 	assert.match(html, /\.loopx \.signal\{display:block[;}]/);
@@ -6691,7 +6691,7 @@ test("a Loops row says each thing once: no prompt peek for a named loop, no quie
 		assert.match(job, /<pre class="full">watch the open PRs<\/pre>/);
 		assert.doesNotMatch(job, /\bid cron-|cwd \/home\/u\/api/, "the copy button has the id, the project select the cwd");
 		assert.match(job, /<div class="m">last fired /);
-		assert.equal(allUnder(loopSlot()).some((e: any) => /quiet ×/.test(e._text ?? "")), false, "a failing loop's empty runs are its error, said once");
+		assert.equal(allUnder(loopSlot()).some((e: any) => /no findings in the last/.test(e._text ?? "")), false, "a failing loop's empty runs are its error, said once");
 		const rules = html.slice(html.indexOf('data-key="rule:'));
 		assert.match(rules, /<b>~\/build\.done appears<\/b><span class="m">once<\/span>/, "the rule's title is what it waits for");
 		assert.doesNotMatch(rules.slice(0, rules.indexOf('data-key="rule:dyn-2')), /when ~\/build\.done appears/, "and it is not said again");
