@@ -5,6 +5,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.25.2] - 2026-12-09
+
 ### Changed
 
 - Hook commands, gate commands and recipe setup scripts run in the shell pi's bash tool uses, found
@@ -13,7 +15,8 @@ All notable changes to pi-loops are documented here. The format follows
   there. The `shellPath` in pi's global settings chooses the shell, as it does for pi.
 - A gate command cannot hold syntax that only bash runs and the dangerous-command policy does not
   read through: a `$'…'` quote, a brace expansion, a process substitution or a here-string. The same
-  text in quotes is text, unless the command holds a `$(…)` or backticks. Such a gate is refused where it is set and where it runs.
+  text in quotes is text, unless the command holds a `$(…)` or backticks. Such a gate is refused
+  where it is set and where it runs.
 - An unattended tool call whose command holds one of those four forms, read as for a gate, asks
   you first, as a refused command does, also when it is harmless, such as `diff <(sort a) <(sort b)`.
   Before, `{rm,-rf,~}`, `$'rm' -rf ~`, `cat <(rm -rf ~)` and `bash <<< 'rm -rf ~'` ran past the
@@ -29,7 +32,6 @@ All notable changes to pi-loops are documented here. The format follows
   Node cannot run there without a shell because npm installs it as `pi.cmd`.
 - On Windows, the background, the page's conversations, MCP servers, hooks and gates start without
   opening a console window.
-
 - The page's today line no longer says "all ok" while the daily budget has paused dispatching. It
   says "dispatching is paused until tomorrow", and the opened row of a run the budget stopped
   gives the reason, as `/cron runs` does. Before, the page showed the pause nowhere (#422).
@@ -40,9 +42,9 @@ All notable changes to pi-loops are documented here. The format follows
   `pi-loops`, `status`, `stop`, `pair`, `abort` and the page's open-conversation request work there.
   Before, it tried a filesystem socket, which Node refuses on Windows, so a healthy host answered
   nothing.
-- `npm run check:docs` works on Windows: a link in `AGENTS.md` is compared as a POSIX path, so
-  `git ls-files` (forward slashes) finds it. Before, `path.normalize` made the target a backslash
-  path and every link was reported as untracked.
+- `npm run check:docs` checks the relative links in every tracked Markdown file, not only in
+  `AGENTS.md`, and compares them as POSIX paths, so it works on Windows. Before, `path.normalize`
+  made a target a backslash path there, and every link was reported as untracked.
 
 ## [0.25.1] - 2026-12-08
 
