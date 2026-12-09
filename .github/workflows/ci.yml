@@ -1,7 +1,5 @@
 name: ci
 
-# pi-loops is installed straight from this repository (`pi install git:…`), so a broken main is a
-# broken install for whoever runs that next. Everything here is what `npm run ci` runs locally.
 
 on:
   push:
@@ -9,8 +7,6 @@ on:
   pull_request:
     branches: [main]
 
-# Read only: this workflow publishes nothing, and an automated or outside change to main must not
-# be able to write to the repository through it.
 permissions:
   contents: read
 
@@ -18,24 +14,21 @@ jobs:
   check:
     name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # Run Linux and macOS because file locks, sockets, /proc, signals, and path lengths differ.
     strategy:
       fail-fast: false
-      # The extension runs wherever pi runs, and the parts most likely to differ are the ones this
-      # project leans on hardest: file locks, unix sockets, /proc, signals, path lengths.
       matrix:
         os: [ubuntu-latest, macos-latest]
     steps:
-      # Third-party actions are pinned by commit, so a moved tag cannot change what runs here.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Pin third-party actions by commit so a moved tag cannot change what runs here.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: "24"
 
-      # The extension is type-checked against the real pi it will run inside, and the tests load
-      # pi's own SDK, so pi is a build dependency here even though the package has no dependencies.
       - name: install pi
         run: npm i -g @earendil-works/pi-coding-agent
 
@@ -43,18 +36,11 @@ jobs:
 
       - run: npm run lint
 
-      # The .mjs files are not type-checked and the page inside src/web.mjs is a string, so parsing
-      # them is the only thing standing between a stray backtick and a front end that will not load.
       - run: npm run check:scripts
 
-      # Nothing else here reads a README, which is how 0.17.0 shipped with an install line that
-      # answered 404: the tag was cut green. This reads every document's install commands back
-      # against package.json — the route, the pinned tag, the repository and the package name.
       - run: npm run check:docs
 
-      # No provider credentials, on purpose. The suite is offline by construction — sub-agents run
-      # through test/fake-runner.ts — and this is what makes that a fact rather than an intention:
-      # a test that ever reaches a real provider fails here instead of quietly spending money.
+      # Clear provider credentials and use a temporary loops directory so tests cannot spend money or touch real state.
       - name: test
         env:
           ANTHROPIC_API_KEY: ""
@@ -72,16 +58,10 @@ jobs:
           AWS_BEARER_TOKEN_BEDROCK: ""
           GOOGLE_VERTEX_ACCESS_TOKEN: ""
           CODEX_AUTH_TOKEN: ""
-          # The loops directory is machine-global; a test that forgets to isolate itself would
-          # otherwise write into the runner's real one.
           PI_LOOPS_DIR: ${{ runner.temp }}/pi-loops-ci
-          # The time budget of test/budget.json is this machine's; a hosted runner has another
-          # speed, so here the times are printed and only a failed test fails the step.
           TEST_BUDGET: report
         run: npm test
 
-      # The tests that start pi-loops itself or boot a real pi (test/slow/), with the same cleared
-      # credentials, loops directory and budget mode as the step above.
       - name: test:slow
         env:
           ANTHROPIC_API_KEY: ""
@@ -103,12 +83,6 @@ jobs:
           TEST_BUDGET: report
         run: npm run test:slow
 
-      # docs/downstream.md, held to its word from the outside: sh and jq driving `pi-loops` as a
-      # command, a loop run in the headless host against a loopback stand-in for the model. Both
-      # runners have jq; nothing here reaches a provider either.
       - run: npm run check:downstream
 
-      # CONTRACT.md, held to its word: a second implementation over the interface, writes with no
-      # process running, each deterministic rule through two unrelated implementations, all private
-      # state deleted, and the size of the contract itself. Both runners have python3 for tomllib.
       - run: npm run check:contract
