@@ -1096,10 +1096,14 @@ weaker, and worth converting whenever one of them breaks.
       says its line with **Resume pi-loops**. pi-loops not running while a loop or rule in this
       project is on says *Loops and checks are paused:* and the reason, which names the way back
       (*/pi-loops start*), or *Start it with pi-loops start in a terminal.* The status bar, Chat's
-      line and Loops keep the detail. Journey J7 opens a phone during the upgrade's pause.
+      line and Loops keep the detail. While the page cannot reach pi-loops, the same place says
+      *pi-loops stopped or cannot be reached. Reconnecting… Actions are off until it answers.*,
+      beside the card buttons it turns off, and the line goes when pi-loops answers (#455).
+      Journey J7 opens a phone during the upgrade's pause, then stops pi-loops under it.
       `test/web-page.test.ts`: *[paused-note] loops that cannot run are said at the top of the
       inbox and light its dot, on a phone too; nothing is said with no loop on or with pi-loops
-      running (#437)*.
+      running (#437)*; *while pi-loops does not answer the page says so once, keeps what it had
+      and turns off what posts to it; it comes back without a reload*.
 - [x] A wider window has the same Inbox and Chat panes, side by side with the rail and the Loops
       rail (#434). Inbox is home: the list takes the conversation's place, at the conversation's
       measure, with Needs you and News first and their cards at the conversation's text size. In
