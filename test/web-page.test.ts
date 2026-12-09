@@ -7314,3 +7314,41 @@ test("/sessions lists each session with the page's own time words and its first 
 	g.fetch = realFetch;
 	dom.dispose();
 });
+
+test("[find-results] a new search replaces the last one's results, the count says what is shown, and Escape closes the bar (#431)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const dom = stubDom(STATE, { messages: [] });
+	const realFetch = g.fetch;
+	const hits = (n: number, word: string) => Array.from({ length: n }, (_, i) => ({ role: "user", when: Date.now(), excerpt: `${word} ${i}` }));
+	g.fetch = async (url: unknown, opts: any) => {
+		if (String(url).includes("/find")) {
+			const q = JSON.parse(opts.body).q;
+			return { json: async () => ({ hits: q === "many" ? hits(50, "many") : hits(2, "few") }) };
+		}
+		return realFetch(url, opts);
+	};
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = g.document;
+	const feedRows = (cls: string) => doc.getElementById("feed").children.filter((c: any) => String(c.className).split(" ").includes(cls));
+	const search = async (q: string) => {
+		doc.getElementById("findq").value = q;
+		doc.getElementById("findq").oninput();
+		await new Promise((r) => setTimeout(r, 300));
+		await settled();
+	};
+	doc.getElementById("find").onclick();
+	await search("many");
+	assert.equal(feedRows("hit").length, 20);
+	assert.equal(doc.getElementById("findn").textContent, "50+ hits, first 20 shown", "the server stops at 50 and the page shows 20");
+	await search("few");
+	assert.equal(feedRows("hit").length, 2, "the last search's rows are gone");
+	assert.equal(feedRows("notice").length, 1, "one search, one heading");
+	assert.equal(doc.getElementById("findn").textContent, "2 hits");
+	doc.getElementById("findq").onkeydown({ key: "Escape", preventDefault() {} });
+	assert.equal(doc.getElementById("findbar").hidden, true, "Escape closes the bar");
+	assert.equal(feedRows("hit").length + feedRows("notice").length, 0, "closing the bar takes its results away");
+	assert.equal(doc.getElementById("findn").textContent, "", "and its count");
+	g.fetch = realFetch;
+	dom.dispose();
+});
