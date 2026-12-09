@@ -3552,6 +3552,7 @@ test("phone Inbox keeps the first surviving visible card in place when a finding
 	const dom = stubDom(STATE, { messages: [] }, new Map(), answers);
 	const g = globalThis as any;
 	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	g.location.hash = "#inbox"; // the person is reading the Inbox, scrolled down
 	try {
 		await new Function(pageScript())();
 		await dom.started();
@@ -3629,16 +3630,29 @@ test("on a phone, Chat shown after the page loaded on another pane fits the comp
 	dom.dispose();
 });
 
-test("a phone without a pane hash opens Inbox", { timeout: 20_000 }, async () => {
-	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS) });
+test("[phone-home] a phone with no pane in its address opens on the conversation, where a first run's starters are, and goes home when the inbox has something new (#435)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	const phoneMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	const empty = stubDom({ ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [], starters: STARTERS } });
+	g.matchMedia = phoneMedia;
 	g.location.hash = "";
 	await new Function(pageScript())();
-	await dom.started();
-	assert.equal(g.document.body.dataset.pane, "inbox");
+	await empty.started();
+	await settled();
+	assert.equal(g.document.body.dataset.pane, "chat", "nothing new: the conversation, not a blank Inbox");
+	assert.equal(g.document.getElementById("tabChat").className, "on");
+	assert.equal(g.document.getElementById("firstRun").hidden, false, "the first run is in the pane that shows");
+	assert.equal(g.document.getElementById("startersSlot").parentElement, g.document.getElementById("firstRun"), "one element, in the first run, not copied into the list");
+	empty.dispose();
+	const news = stubDom(STATE, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [DECISION_CARD] } });
+	g.matchMedia = phoneMedia;
+	g.location.hash = "";
+	await new Function(pageScript())();
+	await news.started();
+	await settled();
+	assert.equal(g.document.body.dataset.pane, "inbox", "something new: home");
 	assert.equal(g.document.getElementById("tabInbox").className, "on");
-	dom.dispose();
+	news.dispose();
 });
 
 test("the status bar says whether pi-loops runs", { timeout: 20_000 }, async () => {

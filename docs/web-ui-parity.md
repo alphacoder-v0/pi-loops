@@ -1079,14 +1079,17 @@ weaker, and worth converting whenever one of them breaks.
       the conversation and goes home when the inbox has something new; the rail's Inbox goes home
       and a row comes back (#434)*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
-      the pane is in the address, so Back returns to the one before, and an address with no pane
-      defaults to Inbox. A row, + New and redirects open on Chat. Moving conversations preserves the
+      the pane is in the address, so Back returns to the one before. An address with no pane opens
+      the conversation, where a first run shows the starters, and goes to Inbox when it has
+      something new, as on a wider window (#435). A row, + New and redirects open on Chat. Moving conversations preserves the
       pane hash. Returning to Inbox follows the first surviving visible card, including findings that
       arrived while away. Tapping the active Inbox tab goes to the top without adding another history
       entry. The Inbox tab carries the rail's dot (above), the one
       sign of the inbox in the other panes. Chat shown after another pane fits the composer to its draft
       and, unless you had scrolled up, shows the newest message. `test/web-page.test.ts`: *on a phone
       one pane shows at a time, picked by the Inbox, Chat and Loops tabs, and a row opens on Chat*;
+      *[phone-home] a phone with no pane in its address opens on the conversation, where a first
+      run's starters are, and goes home when the inbox has something new (#435)*;
       *on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and
       follows the feed's bottom*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks

@@ -23,6 +23,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- On a phone, a first run showed a nearly blank Inbox while the loop starters stayed hidden in
+  Chat. A page with no pane in its address now opens on the conversation at every width, and goes
+  to Inbox when it has something new (#435).
 - On the page, Find shows only the results of the last search, and closing the find bar, with the
   Find button or Escape, removes them. Before, every search added its results to the conversation
   and they stayed there. The count says when not all hits are shown, as in
