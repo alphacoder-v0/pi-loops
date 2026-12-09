@@ -4147,13 +4147,14 @@ function drawFrame(s) {
   host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : a.paused ? "loops and checks are paused: " + plain(str(a.paused)) : "pi-loops is not running"));
   // Loops that cannot run are said where the person looks first, the inbox, and not only in a line a
   // phone hides outside Chat or Loops (#437): the upgrade's pause with its Resume, or pi-loops not
-  // running while a loop or rule here is on (the server says so only then).
+  // running while a loop or rule here is on (the server says so only then). A lost connection is
+  // said there too, beside the buttons it turns off (#455).
   const note = $("pausedNote");
-  const why = down ? "" : hold ? plain(hold) : a.paused ? "Loops and checks are paused: " + plain(str(a.paused)) + (str(a.paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
+  const why = down ? DOWN_LINE + " Actions are off until it answers." : hold ? plain(hold) : a.paused ? "Loops and checks are paused: " + plain(str(a.paused)) + (str(a.paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
   note.hidden = !why;
   note.innerHTML = "";
   if (why) note.append(spanOf("", why));
-  if (hold) {
+  if (hold && !down) {
     const resume = document.createElement("button");
     resume.type = "button";
     resume.className = "sm";
