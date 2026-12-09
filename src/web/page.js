@@ -1429,7 +1429,8 @@ function drawLoopRow(slot, j) {
     num(g.claimed30d) ? num(g.claimed30d) + " claimed" : "",
     num(g.dismissed30d) ? num(g.dismissed30d) + " dismissed" : "",
     // A failing loop's empty runs are its errors, which the red line already says.
-    num(g.quietStreak) >= 3 && !j.lastError ? "quiet ×" + num(g.quietStreak) : "",
+    // Said in words, not as the terminal's `quiet ×N` mark, which a page reader cannot look up (#459).
+    num(g.quietStreak) >= 3 && !j.lastError ? "no findings in the last " + num(g.quietStreak) + " runs" : "",
   ].filter(Boolean).join(" · ") : "";
   if (said && g && num(g.findings30d)) {
     // A line that counts findings leads to the list behind it: home, to this loop's findings (#442).
