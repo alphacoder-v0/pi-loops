@@ -3935,7 +3935,7 @@ test("a question's card shows its command whole, as written, in a field of its o
 	assert.deepEqual([code.className, code._text], ["icmd", command], "whole, as written");
 	assert.equal(find(card, (e) => e.tag === "b")._text, "nightly asks to run a command", "the headline is who asks, not a command");
 	const shown = texts(card);
-	for (const label of ["Why it asks", "git push --force on main/master", "The run continued without this action."]) assert.ok(shown.includes(label), `${label} in ${shown.join("|")}`);
+	for (const label of ["Why it asks", "git push --force on main/master", "The run continued without this action. Yes runs this command once, as written."]) assert.ok(shown.includes(label), `${label} in ${shown.join("|")}`);
 	for (const label of ["Waiting on", "nightly went on without it", "If you don't", "it stays undone"]) assert.ok(!shown.includes(label), `tool approval omits ${label}: ${shown.join("|")}`);
 	assert.ok(!shown.includes("your review"), "no clause cut from the command");
 	assert.match(PAGE, /\.icard \.icmd\{[^}]*font-family:var\(--font-mono\)/, "drawn in the page's monospace face");
@@ -3955,6 +3955,30 @@ test("[6.1] a question's card reads as design 6.1: who asks, the command under i
 	assert.equal(button(question, "Yes, do it"), undefined, "a question's yes runs the one command");
 	assert.ok(button(decision, "Yes, do it"), "a decision that is no question keeps Yes, do it (design 6.2)");
 	dom.dispose();
+});
+
+test("[risky] a tool approval that waits is marked Risky command and listed before newer ordinary decisions; Yes stays one click (#466)", { timeout: 20_000 }, async () => {
+	const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+	const approval = { ...DECISION_CARD, id: "inb-" + "a".repeat(32), createdAt: at(30), headline: "nightly asks to run a command", question: { tool: "bash", command: "git push --force-with-lease origin main", reason: "git push --force on main/master" } };
+	const older = { ...DECISION_CARD, id: "inb-" + "b".repeat(32), createdAt: at(60), headline: "label issue #12" };
+	const newer = { ...DECISION_CARD, id: "inb-" + "c".repeat(32), createdAt: at(1), headline: "label issue #14 ready-for-agent" };
+	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [newer, approval, older] } });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	try {
+		const cards = doc.getElementById("needsSlot").children.filter((c: any) => c.tag === "article");
+		assert.deepEqual(cards.map((c: any) => [c.dataset.inb, c.className]), [[approval.id, "icard decision risky"], [newer.id, "icard decision"], [older.id, "icard decision"]], "the approval first, though a newer recommendation waits; the rest newest first");
+		const head = cards[0].children.find((c: any) => c.className === "ih");
+		assert.deepEqual(head.children.map((c: any) => c._text).slice(0, 3), ["⚑", "Risky command", "nightly asks to run a command"], "marked before the text");
+		assert.ok(!treeText(cards[1]).includes("Risky command"), "an ordinary decision is not marked");
+		const yes = cards[0].children.find((c: any) => c.className === "acts")?.children.find((b: any) => b._text === "Yes, run it once");
+		assert.ok(yes, "Yes, run it once is on the card");
+		await clickOn(dom, cards[0], yes);
+		assert.deepEqual(dom.calls.filter((c: any) => c.url === "/inbox/claim").map((c: any) => c.body?.id), [approval.id], "one click claims it: no second step");
+	} finally {
+		dom.dispose();
+	}
 });
 
 test("[thread] a news finding with re is drawn right under its root's card, in the root's group, once; one whose root is not listed is a card of its own", { timeout: 20_000 }, async () => {
