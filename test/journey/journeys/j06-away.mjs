@@ -124,7 +124,13 @@ export async function run(ctx) {
 	// A finding after the mark: one finding, and no run counted again.
 	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${finding(4, { created_at: new Date().toISOString(), session_id: "conversation-b", source: "cron:pr-watch", job_id: B, text: "PR #8 has a conflict" })}\n`);
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
-	// Opened with something new, the page is home by itself.
+	// Opened with something new, the page stays where it opened and lights the rail's Inbox dot; the
+	// person goes home (#452).
+	await ctx.waitFor("the Inbox dot, in the conversation", () => {
+		const now = page(`{ pane: document.body.dataset.pane, dot: !document.getElementById("railDot").hidden }`);
+		return { ok: now.pane === "chat" && now.dot, last: now };
+	}, 30000);
+	ctx.browser("click", "#railList");
 	const fresh = await ctx.waitFor("the one new line, at home", () => {
 		const now = lines();
 		return { ok: page(`document.body.dataset.pane`) === "inbox" && now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
