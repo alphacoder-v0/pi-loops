@@ -4425,14 +4425,14 @@ $("notifyMe").addEventListener("click", async () => {
 });
 drawNotifyToggle();
 
-/** Which pane shows: the address says; with no word from it, Inbox on a phone and the conversation on a wider window. */
+/** Which pane shows: the address says; with no word from it, the conversation, until the inbox draws with something new. */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
 /** Whether the page may still go home by itself: set where the first pane is chosen, below. */
 var homeUndecided = false;
 let savedInboxPosition;
 function showPane(pane) {
-  // No pane named: Inbox on a phone, the conversation on a wider window.
-  const p = PANES[pane] ? pane : phone() ? "inbox" : "chat";
+  // No pane named: the conversation, where a first run's starters are (#435).
+  const p = PANES[pane] ? pane : "chat";
   const previous = document.body.dataset.pane;
   const switchingOnPhone = previous !== p && phone();
   if (switchingOnPhone && previous === "inbox") {
@@ -4471,9 +4471,9 @@ for (const [k, el] of Object.entries(PANES)) {
     if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
-// A phone opens on Inbox. A wider window opens on the conversation, and goes home at the inbox's
-// first draw when something there is new (`homeUndecided`).
-homeUndecided = !location.hash && !phone();
+// A page opens on the conversation, where a first run shows what a loop is, and goes home at the
+// inbox's first draw when something there is new (`homeUndecided`), at every width (#434, #435).
+homeUndecided = !location.hash;
 showPane((location.hash || "").slice(1));
 if (window.addEventListener) window.addEventListener("popstate", () => { homeUndecided = false; showPane((location.hash || "").slice(1)); });
 
