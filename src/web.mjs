@@ -65,6 +65,7 @@ ${css}</style>
   </div>
   <div class="lscroll" id="lscroll">
     <p id="pausedNote" class="lnote paused" role="status" hidden></p>
+    <p id="loopFilter" class="lnote" hidden></p>
     <div id="needsSlot"></div>
     <div id="cardsSlot"></div>
     <div id="convs"></div>

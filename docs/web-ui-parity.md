@@ -429,7 +429,8 @@ weaker, and worth converting whenever one of them breaks.
       with the same words*; *the list shows this project's conversations under a Conversations
       heading, grouped Today and Earlier when both are there, with the open one marked, and each row
       is its address*.
-- [x] A news card whose text is longer than 180 characters shows a three-line preview. A native
+- [x] A news card whose text is longer than 180 characters shows a three-line preview, except at
+      home on a wider window, where it has the conversation's measure and is read whole (#442). A native
       **Read more** control appears only when the preview clips; **Show less** closes it. The open
       state and focus survive a list redraw, and a resize that hides the control moves focus to the
       card. The paragraph stays selectable and is not a keyboard stop. A decision's rows and a
@@ -744,7 +745,12 @@ weaker, and worth converting whenever one of them breaks.
       loop has no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to
       add one (#434)*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
-      `test/web-page.test.ts`: *a count in the panel leads to the list behind it*.
+      A loop row's line that counts its findings (*2 findings in 30 days*) goes home to that loop's
+      findings in the inbox, under *pr-watch's findings in this inbox* and **Show all**; leaving
+      home ends that view (#442). Journey J6 follows it.
+      `test/web-page.test.ts`: *a count in the panel leads to the list behind it*; *[loop-findings]
+      a loop row's findings count leads home to that loop's findings in the inbox, and Show all puts
+      the rest back (#442)*.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
       `test/web-page.test.ts`: *the Loops pane shows Goal only while a goal is set, and has no This
       conversation section*.
