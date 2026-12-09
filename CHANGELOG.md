@@ -16,6 +16,8 @@ All notable changes to pi-loops are documented here. The format follows
 - A project with no loop and no rule has no Loops rail, no rail button for it and no Loops tab on a
   phone. Before, an empty rail said "No loops in this project yet." beside a second + Watch for…;
   the list's + Watch for… and the starters stay (#434).
+- The conversation's header keeps its title, Steps, Find and its status. The model and thinking
+  pickers, Undo, Compact and Resume are behind ⋯ on a desk too, with Reload, Save and Share (#434).
 
 ### Fixed
 
