@@ -63,4 +63,16 @@ export async function run(ctx) {
 	fs.writeFileSync(text, terminal);
 	ctx.addEvidence(screenshot);
 	ctx.addEvidence(text);
+
+	// ⋯ holds the pickers on a desk: the thinking picker says what it sets, not a bare "off" (#441).
+	ctx.browser("click", "#more");
+	const menu = await ctx.waitFor("the menu with the thinking picker", () => {
+		const now = JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify((() => { const t = document.getElementById("thinking"); return { inMenu: !!t.closest("#menu"), shown: t.selectedOptions[0]?.textContent ?? "", name: t.getAttribute("aria-label"), visible: t.getBoundingClientRect().width > 0 }; })())`).trim()));
+		return { ok: now.inMenu && now.visible && now.shown.startsWith("Thinking: ") && now.name === "Thinking level", last: now, value: now };
+	}, 30000);
+	const menuShot = path.join(ctx.dir, "menu.png");
+	ctx.browser("screenshot", menuShot);
+	ctx.addEvidence(menuShot);
+	ctx.browser("press", "Escape");
+	if (!menu.shown) throw new Error("the thinking picker shows nothing");
 }

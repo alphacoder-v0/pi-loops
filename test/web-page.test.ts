@@ -7478,3 +7478,14 @@ test("[paused-note] loops that cannot run are said at the top of the inbox and l
 	assert.equal(g.document.getElementById("tabDot").hidden, true);
 	running.dispose();
 });
+
+test("[thinking-label] the thinking picker names what it sets in each option and in a fixed accessible name, as the model picker does (#441)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const dom = await startPage({ ...STATE, thinkingLevels: ["off", "low", "high"], thinkingLevel: "off" }, { "/conversations": listAnswer(ROWS) });
+	const picker = g.document.getElementById("thinking");
+	assert.deepEqual(picker.children.map((o: any) => [o.textContent, o.value]), [["Thinking: off", "off"], ["Thinking: low", "low"], ["Thinking: high", "high"]], "the shown text names the setting; the value pi is sent stays the level");
+	assert.equal(picker.value, "off");
+	dom.dispose();
+	assert.match(PAGE, /<select id="thinking" aria-label="Thinking level"/, "a screen reader hears the setting, whatever its value");
+	assert.match(PAGE, /<select id="model" aria-label="Model"/);
+});
