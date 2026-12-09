@@ -290,22 +290,67 @@ function readQuotes(s: string, quoted: (head: string, q: string, body: string) =
  * The first of four bash-only forms in `command`, named for a person, or undefined: a `$'…'` quote, a brace expansion (`{rm,-rf,~}`, `{1..3}`), a process substitution
  * (`<(…)`, `>(…)`) or a here-string (`<<<`). The rules here do not read a command through these, so
  * a command that holds one can hide what it runs. Other bash-only syntax (`[[ ]]`, `${x@P}`, an
- * arithmetic subscript) is not named here. Only text outside quotes counts: `jq '{a,b}'` is
- * text. Quotes are read by `readQuotes`. One pass.
+ * arithmetic subscript) is not named here. Text in quotes does not count, `jq '{a,b}'`, unless the
+ * command substitutes a command (`$(…)` or backticks): what those hold is read with its own quotes,
+ * so then all of the command counts, quotes too. Quotes are read by `readQuotes`.
  */
 export function bashOnlySyntax(command: string): string | undefined {
+	// bash drops a backslash and a line break before it reads words, `<\⏎(` is `<(`, but not after an escaped backslash: `\\⏎` ends a line.
+	const joined = command.replace(/(?<!\\)((?:\\\\)*)\\\r?\n/g, "$1");
 	let ansi = false;
-	const { out } = readQuotes(command, (head) => {
+	const { out } = readQuotes(joined, (head) => {
 		if (head.startsWith("$")) ansi = true;
 		return "Q";
 	});
-	if (ansi) return "a $'…' quote";
+	const read = /`|\$\(/.test(joined) ? joined : out;
+	if (ansi || /(?<!\$)\$'/.test(read)) return "a $'…' quote";
 	// A backslash escapes the next character outside quotes: `\{a,b}` is text.
-	const bare = out.replace(/\\./g, "E");
-	if (/(?<!\$)\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}/.test(bare)) return "a brace expansion";
+	const bare = read.replace(/\\./g, "E");
+	if (braceExpansion(bare)) return "a brace expansion";
 	if (/[<>]\(/.test(bare)) return "a process substitution";
 	if (bare.includes("<<<")) return "a here-string";
 	return undefined;
+}
+
+/** The longest `{…}` read as a word; a longer one counts as a brace expansion. It bounds each scan, so a command takes at most its length times this. */
+const BRACE_SCAN_MAX = 4096;
+
+/**
+ * Whether `text` holds a brace expansion: a `{` not after `$`, then a `,` or `..` outside any inner
+ * `{…}`, `(…)` or backticks, then its `}`, with no blank outside them. A part may be `${HOME}` or
+ * `$(echo a b)`. A `{` whose word runs past `BRACE_SCAN_MAX` counts too.
+ */
+function braceExpansion(text: string): boolean {
+	for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i + 1)) {
+		if (text[i - 1] === "$") continue;
+		let braces = 0, parens = 0, tick = false, list = false;
+		for (let j = i + 1; ; j++) {
+			if (j >= text.length) break;
+			if (j - i > BRACE_SCAN_MAX) return true;
+			const c = text[j];
+			if (c === "`") tick = !tick;
+			else if (tick) continue;
+			else if (c === "(") parens++;
+			else if (c === ")") parens = Math.max(0, parens - 1);
+			else if (parens > 0) continue;
+			else if (c === "'" || c === '"') {
+				// A quoted part is one piece of the word, `{a,'b c'}`, whatever it holds.
+				const close = text.indexOf(c, j + 1);
+				if (close < 0) break;
+				j = close;
+			}
+			else if (/\s/.test(c)) break;
+			else if (c === "{") braces++;
+			else if (c === "}") {
+				if (braces === 0) {
+					if (list) return true;
+					break;
+				}
+				braces--;
+			} else if (braces === 0 && (c === "," || (c === "." && text[j + 1] === "."))) list = true;
+		}
+	}
+	return false;
 }
 
 /**
@@ -538,6 +583,11 @@ export const OWN_FILES = "reads or writes pi-loops' own files";
 
 /** Why a command of one line that ends inside a quote is asked about (`quoteLeftOpen`): the rules above cannot read it with confidence. */
 export const UNREADABLE = "the command's quoting is ambiguous, so it cannot be read safely";
+
+/** Why a command with syntax only bash runs needs a person: the rules here do not read through it (`bashOnlySyntax`). */
+export function bashOnlyReason(what: string): string {
+	return `the command holds ${what}, which these rules cannot read through`;
+}
 
 /** Why a command whose verb after `pi-loops` the shell rewrites is asked about (`piLoopsWordRewritten`). */
 export const REWRITTEN = "a verb after pi-loops is spelled so the shell rewrites it, so the command cannot be read";
@@ -1186,5 +1236,9 @@ export function dangerousCommandReason(command: string, home: string = process.e
 	if (piLoopsWordRewritten(flat)) return REWRITTEN;
 	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) return OWN_FILES;
 	if (writesGitSetup(flat)) return GIT_SETUP;
-	return rmRecursiveForceOnDangerousTarget(scanned, home || undefined) ?? (quoteLeftOpen(command) ? UNREADABLE : undefined);
+	const rm = rmRecursiveForceOnDangerousTarget(scanned, home || undefined);
+	if (rm || quoteLeftOpen(command)) return rm ?? UNREADABLE;
+	// pi runs a tool call's command in bash, where these hide what runs from every rule above (#429).
+	const bashOnly = context === "tool-call" ? bashOnlySyntax(command) : undefined;
+	return bashOnly ? bashOnlyReason(bashOnly) : undefined;
 }

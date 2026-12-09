@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { GIT_SETUP, OWN_FILES, UNREADABLE, dangerousCommandReason, gitSettingRunsProgram, gitSetupPathReason, pathToolReason } from "../src/danger.ts";
+import { GIT_SETUP, OWN_FILES, UNREADABLE, bashOnlyReason, dangerousCommandReason, gitSettingRunsProgram, gitSetupPathReason, pathToolReason } from "../src/danger.ts";
 import { openFileDir } from "../src/open-file.ts";
 import { tmp } from "./tmp.ts";
 
@@ -1058,6 +1058,7 @@ test("[policy-dollar-dollar] a `$'…'` that holds a backslash is asked about: s
 	assert.equal(reasonOf("echo $'a b\\'; pi-loops stop; echo \"'\"'\"'\\'"), UNREADABLE);
 	assert.equal(reasonOf("echo $'it\\'s'"), UNREADABLE);
 	assert.equal(reasonOf("echo $'plain'"), undefined);
+	assert.equal(dangerousCommandReason("echo $'plain'", "/home/u", [], undefined, "linux", "tool-call"), bashOnlyReason("a $'…' quote"), "a tool call's `$'…'` is asked about: bash-only syntax (#429)");
 	assert.equal(reasonOf("echo $$'a\\'"), undefined, "`$$` then a plain quote is read alike by both");
 });
 
@@ -1130,4 +1131,57 @@ test("[launch-route] a pi-loops call is a launch when pi-loops reads the policy'
 	const ANSWERS = "answers for a person";
 	for (const c of ["pi-loops -v --web", "pi-loops --version --tui", "pi-loops -v --model x"]) assert.equal(dangerousCommandReason(c, HOME), ANSWERS, c);
 	for (const c of ["pi-loops -v", "pi-loops --version", "pi-loops -h --web", "pi-loops --help"]) assert.equal(dangerousCommandReason(c, HOME), undefined, c);
+});
+
+test("[policy-bash-only] an unattended tool call that holds syntax only bash runs is asked about: the rules do not read through it (#429)", () => {
+	const toolCall = (command: string, allow: string[] = []) => dangerousCommandReason(command, "/home/u", allow, undefined, "linux", "tool-call");
+	const asked = {
+		"$'rm' -rf ~": "a $'…' quote",
+		"{rm,-rf,~}": "a brace expansion",
+		"touch file{1..3}": "a brace expansion",
+		"cat <(rm -rf ~)": "a process substitution",
+		"diff <(sort a) <(sort b)": "a process substitution",
+		"bash <<< 'rm -rf ~'": "a here-string",
+		// A double-quoted command substitution runs what it holds.
+		'echo "$({rm,-rf,~})"': "a brace expansion",
+		"echo \"`{rm,-rf,~}`\"": "a brace expansion",
+		'echo "$(cat <(rm -rf ~))"': "a process substitution",
+		"echo \"$(bash <<< 'rm -rf ~')\"": "a here-string",
+		"echo \"$($'rm' -rf ~)\"": "a $'…' quote",
+		// bash drops a backslash and a line break before it reads words.
+		"cat <\\\n(rm -rf ~)": "a process substitution",
+		"{rm,-rf,~\\\n}": "a brace expansion",
+		"bash <<\\\n< 'rm -rf ~'": "a here-string",
+		// A part of a brace expansion may be a parameter expansion.
+		"{rm,-rf,${HOME}}": "a brace expansion",
+		"{rm,-rf,$(echo ~)}": "a brace expansion",
+		"{rm,-rf,`echo ~ x`}": "a brace expansion",
+		// `\\` is a backslash: the line break after it ends the line.
+		"echo \\\\\n{rm,-rf,~}": "a brace expansion",
+		"echo \\\\\ncat <(rm -rf ~)": "a process substitution",
+		// A `$(…)` holds its own quotes: a `"` in it does not end the outer string.
+		'echo "$(: "" ; {rm,-rf,~})"': "a brace expansion",
+		'echo "$(: "" ; cat <(rm -rf ~))"': "a process substitution",
+		'echo "$(: "" ; bash <<< "rm -rf ~")"': "a here-string",
+		// A quoted part of a brace expansion is one piece, also when the command is read with its quotes.
+		"{rm,-rf,~,'a b'}; echo $(true)": "a brace expansion",
+		"{rm,-rf,~,'('}; echo $(true)": "a brace expansion",
+		"{rm,-rf,~,'{'}; echo $(true)": "a brace expansion",
+		'{rm,-rf,~,"a b"} `true`': "a brace expansion",
+	};
+	for (const [command, what] of Object.entries(asked)) assert.equal(toolCall(command), bashOnlyReason(what), command);
+	// A gate's caller, and a watch card reading a prompt, are not tool calls: the words are text there.
+	assert.equal(dangerousCommandReason("Check open PRs in repos {web,api}", "/home/u", [], undefined, "linux", "gate"), undefined);
+	// The same text in quotes is text, and `[danger] allow` still lets a person's own command through.
+	for (const command of ["jq '{a: .x, b: .y}' f.json", "gh pr list --json number,title", `echo "{a,b}" "<(x)"`, "echo \\{a,b}", "echo ${HOME} ${v,,}", "awk '{print $1, $2}' x", "cat <<EOF", "find . -exec ls {} \\;"]) {
+		assert.equal(toolCall(command), undefined, command);
+	}
+	assert.equal(toolCall("diff <(sort a) <(sort b)", ["diff <(sort a) <(sort b)"]), undefined, "an allowlisted command is not asked about");
+	// A refusal the rules name comes first.
+	assert.equal(toolCall("rm -rf ~ {a,b}"), toolCall("rm -rf ~"));
+	// A long command is read in bounded time, and a word of braces too long to read counts as one.
+	const started = performance.now();
+	for (const filler of [",", ".", "{", "a"]) toolCall(`echo {${filler.repeat(64_000)}{`);
+	assert.ok(performance.now() - started < 1000, `four 64 kB commands took ${Math.round(performance.now() - started)} ms`);
+	assert.equal(toolCall(`echo {${"a".repeat(5000)}}`), bashOnlyReason("a brace expansion"));
 });

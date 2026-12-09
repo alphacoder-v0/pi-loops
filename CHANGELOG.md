@@ -13,7 +13,11 @@ All notable changes to pi-loops are documented here. The format follows
   there. The `shellPath` in pi's global settings chooses the shell, as it does for pi.
 - A gate command cannot hold syntax that only bash runs and the dangerous-command policy does not
   read through: a `$'…'` quote, a brace expansion, a process substitution or a here-string. The same
-  text in quotes is text. Such a gate is refused where it is set and where it runs.
+  text in quotes is text, unless the command holds a `$(…)` or backticks. Such a gate is refused where it is set and where it runs.
+- An unattended tool call whose command holds one of those four forms, read as for a gate, asks
+  you first, as a refused command does, also when it is harmless, such as `diff <(sort a) <(sort b)`.
+  Before, `{rm,-rf,~}`, `$'rm' -rf ~`, `cat <(rm -rf ~)` and `bash <<< 'rm -rf ~'` ran past the
+  policy, because pi runs a tool call in bash (#429).
 - A recipe setup script that runs past its 2 minutes now ends with everything it started. Before,
   a command it left in the background kept running. A setup script that ends by itself can still
   leave a service running, if the service sends its output elsewhere: one that keeps the script's

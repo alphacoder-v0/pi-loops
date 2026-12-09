@@ -354,7 +354,7 @@ How a look works:
   uses (bash, or Git Bash on Windows; see [hooks](hooks.md#the-shell)), with stdin closed, a timeout of 5 seconds, and the first 4000 characters of its output. It runs the policy
   first, as for every unattended command. A gate cannot hold syntax that only bash runs and the
   policy does not read through: a `$'…'` quote, a brace expansion such as `{a,b}`, a process
-  substitution such as `<(…)`, or a here-string (`<<<`). The same text in quotes is text. When the look ends, its whole process group is killed, so
+  substitution such as `<(…)`, or a here-string (`<<<`). Text in quotes does not count, unless the command holds a `$(…)` or backticks: then its quoted text counts too. When the look ends, its whole process group is killed, so
   a command that the shell left running in the background does not outlive the look. It looks at
   most once a minute for each loop, also when the time of the last look could not be written to
   `clock.json`. A slot that comes due while a run of the loop is queued or going is counted onto
@@ -927,6 +927,16 @@ device, `mkfs`, `chmod 777 /`, shutdown/reboot/halt/poweroff anywhere in the com
 `stop` or `restart` as a command (after `env`, `npx`, a path or `sh -c` too, and with a verb the shell
 expands, `pi-loops $V`; `git add -A && git commit -m "pi-loops: stop retrying"` only mentions it). The model is told
 why and can do the safe part.
+
+pi runs a tool call's command in bash, and these rules do not read through four forms that only
+bash runs: a `$'…'` quote, a brace expansion such as `{a,b}` or `{1..3}`, a process substitution
+such as `<(…)`, and a here-string (`<<<`). A command that holds one needs a person, as a refused
+command does, even when it is harmless, such as `diff <(sort a) <(sort b)`. Text in quotes does not
+count, so `jq '{a,b}'` runs, unless the command holds a `$(…)` or backticks: what those run has
+quotes of its own, so then the quoted text counts too, and `echo "$({rm,-rf,~})"` needs a person.
+A backslash at the end of a line does not split a form. As for any refused command, one that a
+card cannot show as written, such as one of several lines or over 300 characters, is refused
+without a question. `[danger] allow` lets a command you name through.
 
 A simple documentation search such as `rg sudo docs` can proceed. If the guard cannot read
 a command's quoting or determine a rewritten verb, it returns the reason to the run. It files

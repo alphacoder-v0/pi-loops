@@ -25,7 +25,7 @@ export default [
 	},
 	{
 		id: "04", title: "a brace expansion is not seen", file: "src/danger.ts",
-		find: "(?:,|\\.\\.)", replace: "(?:\\.\\.)",
+		find: "(c === \",\" || (c === ", replace: "((c === ",
 		commands: [named("test/gate.test.ts", "\\[gate-bash-only\\]")],
 	},
 	{
@@ -57,6 +57,56 @@ export default [
 		id: "10", title: "a split character is broken", file: "src/platform.ts",
 		find: "\t\t\tchild[name].setEncoding(\"utf8\");\n", replace: "",
 		commands: [platform("a setup script's output keeps a character")],
+	},
+	{
+		id: "12", title: "a tool call with bash-only syntax runs unasked", file: "src/danger.ts",
+		find: "return bashOnly ? bashOnlyReason(bashOnly) : undefined;", replace: "return undefined;",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "13", title: "a line continuation splits a bash-only form", file: "src/danger.ts",
+		find: "const joined = command.replace(/(?<!\\\\)((?:\\\\\\\\)*)\\\\\\r?\\n/g, \"$1\");", replace: "const joined = command;",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "14", title: "a command substitution in double quotes hides a bash-only form", file: "src/danger.ts",
+		find: "const read = /`|\\$\\(/.test(joined) ? joined : out;", replace: "const read = out;",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "15", title: "a command substitution inside a brace expansion hides it", file: "src/danger.ts",
+		find: "else if (c === \"(\") parens++;", replace: "else if (c === \"\\u0000\") parens++;",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "16", title: "plain text outside a tool call reads as bash-only syntax", file: "src/danger.ts",
+		find: "const bashOnly = context === \"tool-call\" ? bashOnlySyntax(command) : undefined;", replace: "const bashOnly = bashOnlySyntax(command);",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "17", title: "a $'…' inside a command substitution is not seen", file: "src/danger.ts",
+		find: "if (ansi || /(?<!\\$)\\$'/.test(read)) return", replace: "if (ansi) return",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "18", title: "a bash-only tool call is refused, not asked", file: "src/guard.ts",
+		find: "if (reason === UNREADABLE || reason === REWRITTEN) return", replace: "if (reason === UNREADABLE || reason === REWRITTEN || reason?.startsWith(\"the command holds\")) return",
+		commands: [named("test/guard.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "19", title: "an escaped backslash before a line break joins the lines", file: "src/danger.ts",
+		find: "const joined = command.replace(/(?<!\\\\)((?:\\\\\\\\)*)\\\\\\r?\\n/g, \"$1\");", replace: "const joined = command.replace(/\\\\\\r?\\n/g, \"\");",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "20", title: "a word of braces too long to read is not a brace expansion", file: "src/danger.ts",
+		find: "if (j - i > BRACE_SCAN_MAX) return true;", replace: "if (j - i > BRACE_SCAN_MAX) return false;",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
+	},
+	{
+		id: "21", title: "a quoted part with a blank hides a brace expansion", file: "src/danger.ts",
+		find: "else if (c === \"'\" || c === '\"') {", replace: "else if (false) {",
+		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]"), named("test/gate.test.ts", "\\[gate-bash-only\\]")],
 	},
 	{
 		id: "11", title: "Windows kills an ended child's pid", file: "src/platform.ts",
