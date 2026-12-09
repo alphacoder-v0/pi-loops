@@ -1,17 +1,3 @@
-/**
- * A simulated lane that pi-loops in the background runs: a loop's queue, its rows claimed by a run
- * (`row.run`), the run ending in every way a run ends, and the process dying at any step, also
- * between two writes of a drain. The real `drain`, `RequestStore` and `Inbox` do the work.
- *
- * What is simulated, because nothing in `src/` does it yet: the executor that starts a run. Its
- * `turn` claims the row with `RequestStore.claim` and remembers the run; a run's end writes the run
- * record and nothing else. The engine closes the run at the next drain. So this holds the engine's
- * rules for a claimed row to their word before an executor is built on them.
- *
- * What is left out: hooks, the run's own findings and notes, the clock's cursor, stops while a run
- * is going (the record of a stopped run is written as the run's end), and a second process alive
- * at the same time (one background process holds the directory).
- */
 import assert from "node:assert/strict";
 import { type EngineSinks, type Executor, DEAD_AFTER_ATTEMPTS, drain, proofOf } from "../../src/engine.ts";
 import { findingId } from "../../src/protocol.ts";
@@ -25,7 +11,6 @@ export const LANE = "@cron-0123456789abcdef0123456789abcdef";
 const JOB = LANE.slice(1);
 export const START = Date.parse("2026-06-01T12:00:00Z");
 
-/** How a simulated run ends. `cut-off` is the process dying with the run going: no record is written. */
 export type End = "ok" | "failed" | "stopped" | "aborted";
 type Run = { id: string; rowId: string; pid: number; end?: End | "cut-off" };
 type Proc = { pid: number; alive: boolean; running?: Run };
@@ -35,11 +20,9 @@ class Crash extends Error {}
 export interface Outcome {
 	steps: string[];
 	violation?: string;
-	/** What happened at least once: a generator that stopped reaching a thing checks nothing about it. */
 	seen: Set<string>;
 }
 
-/** One schedule of `steps` steps from `random`, in the loops directory `dir`. Stops at the first violation. */
 export async function play(dir: string, random: Random, steps: number): Promise<Outcome> {
 	const real = new RequestStore(dir);
 	const inbox = new Inbox(dir);
@@ -53,9 +36,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	let now = START;
 	let pids = 100;
 	let proc: Proc = { pid: ++pids, alive: true };
-	/** Durable writes left before the process dies; Infinity when no crash is planned. */
 	let fuse = Infinity;
-	/** The process died during this drain: a dead process writes nothing more, whatever its code goes on to try. */
 	let crashed = false;
 	const alive = (): void => {
 		if (crashed) throw new Crash();
@@ -75,7 +56,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const runsOf = (rowId: string): Run[] => runs.filter((r) => r.rowId === rowId);
 	const liveClaims = (): string[] => real.list(LANE).flatMap((row) => (row.run && proc.alive && proc.running?.id === row.run.id ? [row.id] : []));
 
-	// The store the engine writes through: each write can be the last thing the process does.
 	const store: RequestStore = Object.create(real);
 	store.update = (lane, id, patch) => {
 		alive();
@@ -92,7 +72,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		real.remove(lane, ids);
 		wrote();
 	};
-	/** Why row `id` may leave now, read before it is removed; a violation when nothing accounts for it. */
 	function account(id: string): string {
 		const last = runsOf(id).at(-1);
 		const audited = (state: string) => audits.some((a) => a.traceId === id && a.state === state);
@@ -126,7 +105,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			},
 			listAudit: () => [],
 		},
-		// The closing's writes: the record of a run whose process died, into the same run log. This lane names no job.
 		ledger: {
 			load: () => [],
 			disable: async () => undefined,
@@ -173,12 +151,10 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			if (err instanceof Crash) return "the process dies in the middle";
 			throw err;
 		} finally {
-			// The engine catches what a hand-over throws and goes on; a process that died did not.
 			if (crashed) return "the process dies in the middle";
 		}
 	}
 
-	/** After every step: what is true of the queue whatever happened. */
 	function check(): void {
 		const rows = real.list(LANE);
 		const claimed = rows.filter((row) => row.run);
@@ -245,8 +221,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		}
 		check();
 	}
-	// The end of the schedule: a process that lives, and time enough for every backoff, settle the queue.
-	// One run at a time: each row needs a drain to start and one to leave, and a backoff may come between.
 	for (let i = 0; i < 4 * slots.length + 12 && !out.violation && (i < 2 || real.list(LANE).length > 0); i++) {
 		if (!proc.alive) proc = { pid: ++pids, alive: true };
 		if (proc.running) {

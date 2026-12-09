@@ -1,10 +1,3 @@
-/**
- * A schedule: the list of things that happen to a world, drawn from one seed, and the code that
- * makes each of them happen. A step is a kind and three numbers, read against the world as it is
- * when the step runs ("the second live process", "the third queued row"), so the list is a function
- * of the seed alone, and a step can be taken out of it without changing what the others mean. That
- * is what lets a failing schedule be cut down to the steps that matter.
- */
 import { personAnswers } from "../../src/answers.ts";
 import { type DrainResult, cancelRow, conversationHas, enqueue, goalRow, personRow, plainJobRow, plainRunId, requestFingerprint, ringProduced, ruleResultRow, stopRow } from "../../src/engine.ts";
 import type { Row } from "../../src/requests.ts";
@@ -24,25 +17,18 @@ export interface Step {
 
 export interface Plan {
 	seed: number;
-	/** One conversation or two; for each, whether its second process is a viewer window or the background process, whether it runs from the start, and the mode of each window's pi. */
 	seconds: Array<{ kind: Process["kind"]; running: boolean; modes: [Mode, Mode] }>;
 	steps: Step[];
-	/** The numbers the restart that ends the schedule draws its crashes from. */
 	closing: number[];
-	/** Whether a message pi writes takes a millisecond (test/sim/world.ts, `World.ticks`). */
 	ticks: boolean;
-	/** Whether another extension rewrites every user message (`World.rewrites`): one world in four. */
 	rewrites: boolean;
 }
 
 const WEIGHTS: ReadonlyArray<readonly [Kind, number]> = [["produce", 25], ["drain", 30], ["pi", 20], ["clock", 9], ["process", 6], ["inbox", 5], ["lease", 2], ["setting", 2], ["delete", 1]];
-/** A hand-over that is over at once, the ring wait, the grace after a hand-over, and the three backoffs (src/engine.ts). */
 const WAITS_MS = [300, 2_000, 10_000, 60_000, 5 * 60_000, 30 * 60_000];
-/** Longer than any wait the engine has: after this, nothing is held back by the clock. */
 const PAST_EVERY_WAIT_MS = 31 * 60_000;
 const CWD = "/p";
 const PAGE = { pid: PAGE_PID, instance: "page", version: "sim" };
-/** `pi-loops abort` and its like: a process that wrote its row and is gone. */
 const CLI = { pid: 1, instance: "cli", version: "sim" };
 
 export function plan(seed: number, steps: number): Plan {
@@ -50,16 +36,13 @@ export function plan(seed: number, steps: number): Plan {
 	const kinds = Array.from({ length: 1 + (next() % 2) }, () => ({ kind: pick<Process["kind"]>(["window", "background"], next()), running: next() % 2 === 0 }));
 	const drawn = Array.from({ length: steps }, () => ({ kind: weighted(WEIGHTS, next()), a: next(), b: next(), c: next() }));
 	const closing = Array.from({ length: 6 }, next);
-	// Two windows on one conversation are the page's pi and a terminal, either of them first: the one pair between which the lease moves while both live.
 	const modes = (): [Mode, Mode] => (next() % 2 === 0 ? ["rpc", "tui"] : ["tui", "rpc"]);
 	const seconds = kinds.map((second) => ({ ...second, modes: modes() }));
-	// Drawn last, so that a seed's steps are the ones it always had.
 	return { seed, seconds, steps: drawn, closing, ticks: next() % 2 === 0, rewrites: next() % 4 === 0 };
 }
 
 const signedBy = (proc: Process | undefined): Row["created_by"] => (proc ? { pid: proc.pid, instance: proc.name, version: "sim" } : CLI);
 
-/** A person's word over the world's inbox, from `proc` or a shell. The world has no loop, so a yes has no lane and runs nothing. */
 const answersOf = (world: World, proc: Process | undefined) => personAnswers({ inbox: world.inbox, requests: world.store, jobs: { load: () => [] }, audit: world.audit, sessionFile: () => undefined, self: () => signedBy(proc), now: () => world.clock, log: () => undefined });
 const seconds = (ms: number): string => (ms < 1_000 ? `${ms} ms` : ms < 60_000 ? `${ms / 1_000} s` : `${ms / 60_000} min`);
 const names = (world: World, ids: readonly string[]): string => ids.map((id) => label(world, id)).join(", ");
@@ -70,13 +53,11 @@ function outcome(world: World, out: DrainResult | undefined): string {
 	return parts.filter(Boolean).join("; ") || "nothing to do";
 }
 
-/** A row that arrives having failed already, in a life before the schedule: its attempts are counted as that history. */
 function arrives(row: Row, c: number): Row {
 	const before = (c >>> 8) % 6 === 0 ? 1 + ((c >>> 12) % 2) : 0;
 	return before ? { ...row, attempts: before } : row;
 }
 
-/** A producer appends one row to `conversation`'s queue. */
 function produce(world: World, conversation: Conversation, b: number, c: number): string {
 	const at = world.clock;
 	const n = ++world.made;
@@ -93,7 +74,6 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 		case 0:
 		case 1:
 		case 2: {
-			// The clock: a slot's id is derived, so the same slot written again is the same row.
 			const job = pick(["j1", "j1", "j2"], c);
 			const key = `${to}/${job}`;
 			const slot = (c >>> 4) % 4 === 0 && world.lastSlot.has(key) ? world.lastSlot.get(key)! : n;
@@ -133,7 +113,6 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 		case 8: {
 			const id = `person-${n}`;
 			world.labels.set(id, `person#${n}`);
-			// One message in four says what the last one said: the stamp of its hand-over is all that tells the two apart.
 			const again = (c >>> 6) % 4 === 0 ? world.lastWords.get(to) : undefined;
 			const row = personRow(id, again ?? `the person says ${n}.`, undefined, { sessionId: to, cwd: CWD, createdBy: PAGE }, at);
 			world.lastWords.set(to, row.payload!.text);
@@ -145,7 +124,6 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 		case 9: {
 			const id = `stop-${n}`;
 			world.labels.set(id, `stop#${n}`);
-			// A stop is for something that runs or is about to: half of those that name a row name one pi already holds.
 			const inputs = queued();
 			const handed = inputs.filter((row) => everyProcess(world).some((p) => held(p).some((copy) => copy.rowId === row.id)));
 			const target: NonNullable<Row["target"]> = c % 3 === 0 || !inputs.length ? { current: true, started_before: stamp(at) } : { id: pick(handed.length && (c >>> 2) % 2 === 0 ? handed : inputs, c >>> 3).id };
@@ -154,7 +132,6 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 			return `stop#${n} is queued for ${to}, naming ${"id" in target ? label(world, target.id) : "the turn running now"}`;
 		}
 		default: {
-			// One cancel in eight is the page's "clear queue", where the page's pi is on the conversation: every input row, and pi's own queue.
 			if (b % 12 === 11 && c % 4 === 0) {
 				let k = 0;
 				const cancels = clearQueue(world, conversation, (target) => {
@@ -177,12 +154,6 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 	}
 }
 
-/**
- * A loop's run files a finding, or two people decide one finding at once. A claim is a person's yes
- * (src/answers.ts): made in a window, it marks the finding under the inbox lock once the finding is
- * found new, and queues nothing in the conversation, since an answer runs in its lane in the
- * background. A dismiss is a no from a shell.
- */
 async function inbox(world: World, b: number, c: number): Promise<string> {
 	const n = ++world.made;
 	const findings = world.inbox.list();
@@ -208,16 +179,10 @@ async function inbox(world: World, b: number, c: number): Promise<string> {
 	return `finding ${index + 1} (${entry.status}) gets ${says[0]} and ${says[1]} at once: ${ok} ok`;
 }
 
-/**
- * How many writes a process makes before it dies, from one number: any count up to eleven, which is
- * past a third dead letter of one drain, the low counts more often, since most drains write little.
- */
 const writesBeforeACrash = (n: number): number => (n >>> 4) % (2 + (n % 11));
 
-/** What goes wrong in a drain, drawn from one number: in four drains of ten, nothing. */
 function faultOf(c: number): { fault: Fault; says: string } {
 	const nth = 1 + ((c >>> 4) % 3);
-	// A crash can fall before any write of the drain; between any two of its rows the lease can leave, or another window's pi can write.
 	if (c % 10 === 0) return { fault: { crashAfter: writesBeforeACrash(c >>> 4) }, says: `, and may die before write ${1 + writesBeforeACrash(c >>> 4)}` };
 	if (c % 10 === 1) return { fault: { leaseLeavesAfter: nth }, says: `, and may lose the lease after row ${nth}` };
 	if (c % 10 === 2) return { fault: { handOverThrows: true }, says: ", and pi throws at every hand-over" };
@@ -225,7 +190,6 @@ function faultOf(c: number): { fault: Fault; says: string } {
 	return { fault: {}, says: "" };
 }
 
-/** One drain by `process`, said in a line. The background process first takes a conversation nobody alive holds, as it does for a closed one. */
 async function drains(world: World, proc: Process, tick: boolean, fault: Fault = {}, says = ""): Promise<string> {
 	const conversation = proc.conversation;
 	if (proc.kind === "background" && leaseMayMove(conversation, proc) && !conversation.holder?.alive) moveLease(conversation, proc);
@@ -233,7 +197,6 @@ async function drains(world: World, proc: Process, tick: boolean, fault: Fault =
 	return `${who(proc)}${conversation.holder === proc ? " (holder)" : ""} drains${tick ? " on a tick" : ""}${says}: ${outcome(world, out)}`;
 }
 
-/** A process starts in slot `index` of `conversation`. */
 function open(world: World, conversation: Conversation, index: number): string {
 	const proc = start(world, conversation, index % conversation.slots.length);
 	return `${who(proc)} starts${conversation.holder === proc ? " and takes the lease" : ", without the lease"}`;
@@ -241,7 +204,6 @@ function open(world: World, conversation: Conversation, index: number): string {
 
 const PI_SAYS: Record<PiMove, string> = { start: "starts the turn it was handed", write: "writes the turn's message", settle: "settles", esc: "is stopped and settles", refuse: "refuses what it was handed, silently", type: "runs a message the person typed", enter: "runs what the person sent from the editor, where a stop had put it", typeBehind: "is sent a message by the person while its turn runs", otherSends: "is sent a message by another extension", otherRejected: "refuses a message another extension sent with no deliverAs while its turn runs", steer: "is steered by the person, who pressed Enter while its turn runs" };
 
-/** Make `step` happen in `world`, and say what happened in one line. */
 export async function apply(world: World, step: Step): Promise<string> {
 	const conversation = pick(world.conversations, step.a);
 	const { b, c } = step;
@@ -263,7 +225,6 @@ export async function apply(world: World, step: Step): Promise<string> {
 			}
 			const processes = live(conversation);
 			if (!processes.length) return open(world, conversation, b);
-			// The holder twice as often as the other: a viewer's drain finds only its own rows.
 			return drains(world, pick(conversation.holder?.alive ? [conversation.holder, ...processes] : processes, b), (c >>> 8) % 2 === 0, fault, says);
 		}
 		case "pi": {
@@ -271,8 +232,6 @@ export async function apply(world: World, step: Step): Promise<string> {
 			if (!windows.length) return conversation.deleted ? `${conversation.id} is gone: no pi runs` : open(world, conversation, 0);
 			const proc = pick(windows, b);
 			const moves = piMoves(proc);
-			// An idle pi with nothing handed to it: the person types one time in three, and otherwise
-			// the window's tick comes round, or pi would run the person's turns most of the time.
 			if (moves.length === 1 && moves[0] === "type" && c % 3 !== 0) return drains(world, proc, true);
 			const move = pick(moves, c);
 			if (move === "type" && proc.pi.editor.text !== "") {
@@ -302,7 +261,6 @@ export async function apply(world: World, step: Step): Promise<string> {
 			const taker = processes.length ? pick(processes, b) : undefined;
 			if (!taker || !leaseMayMove(conversation, taker)) return `${conversation.id}: the lease stays where it is`;
 			moveLease(conversation, taker);
-			// A process that takes a conversation drains it at once, while the one it took it from may still be at work.
 			const { fault, says } = faultOf(c);
 			return `the lease of ${conversation.id} goes to ${taker.name}; ${await drains(world, taker, true, fault, says)}`;
 		}
@@ -331,14 +289,6 @@ export async function apply(world: World, step: Step): Promise<string> {
 
 export const AFTER_RESTART = "I6 after every process is killed and started again, what was owed is delivered or reported";
 
-/**
- * I6, done: kill every process, start one window per conversation from the files alone, and let it
- * work with a pi that takes every turn, a clock past every wait and job j1 enabled. A crash can
- * fall here too, after any write of the first drains (`numbers` say where); the window then starts
- * again. Every row then ends by a named exit. What may stay: a person's message pi refused, which
- * keeps its error for the page to take back. `check` runs after each conversation's restart, over
- * everything that happened in it; false stops the run. Returns the rows left over.
- */
 async function killEveryProcessAndFinish(world: World, numbers: readonly number[], check: () => boolean): Promise<string[]> {
 	for (const proc of everyProcess(world)) if (proc.alive) kill(world, proc);
 	world.jobs.get("j1")!.enabled = true;
@@ -350,7 +300,6 @@ async function killEveryProcessAndFinish(world: World, numbers: readonly number[
 	};
 	for (const conversation of world.conversations) {
 		const owed = () => world.store.list(conversation.id).filter((row) => !(row.source === "person" && row.last_error !== undefined));
-		// One set of facts for the conversation's whole restart: the checks read them once, after it.
 		world.facts = noFacts();
 		let rows = owed();
 		if (conversation.deleted) {
@@ -372,21 +321,14 @@ async function killEveryProcessAndFinish(world: World, numbers: readonly number[
 }
 
 export interface Run {
-	/** The page's "clear queue" steps drawn, and the cancels they wrote: a full run must reach the path. */
 	clears: { drawn: number; cancels: number };
-	/** One line per step, as it happened. */
 	lines: string[];
 	violation?: Violation & { step: number | "end" };
-	/** What the checks today's engine is known to fail found first, by check. */
 	known: Record<string, { step: number | "end"; message: string }>;
 	crashes: number;
 	coverage: Coverage;
 }
 
-/**
- * Run `plan` in a new world under `dir`, checking every invariant after every step and after the
- * restart that ends it. A check `KNOWN` names does not end the run, unless it is the one to `enforce`.
- */
 export async function run(plan: Plan, dir: string, time: Timers, enforce?: string): Promise<Run> {
 	const world = createWorld(dir, time, plan.seconds, { ticks: plan.ticks, rewrites: plan.rewrites });
 	const checker = createChecker(world, enforce);
@@ -414,7 +356,6 @@ export async function run(plan: Plan, dir: string, time: Timers, enforce?: strin
 	try {
 		const left = await killEveryProcessAndFinish(world, plan.closing, () => (violation = check("end")) === undefined);
 		if (!violation && left.length) violation = { invariant: AFTER_RESTART, message: `still queued, neither delivered nor reported: ${left.join(", ")}` };
-		// Once more with nothing new to look at, for what can only be said when the schedule is over.
 		world.facts = noFacts();
 		violation ??= check("end", true);
 	} catch (err: any) {

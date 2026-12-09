@@ -1,15 +1,3 @@
-/**
- * A seeded simulation of a closed conversation whose plain job pi-loops in the background runs
- * (test/sim/held.ts): rows a run claims, prompts that are written or not, runs that end in every
- * way, a window that takes the conversation, and a process that dies at any write, against the real
- * request engine, the real closing and the real settle table.
- *
- *   SIM_SEED       the first seed (default 1; schedule n runs seed SIM_SEED + n)
- *   SIM_SCHEDULES  how many schedules (default 400)
- *   SIM_STEPS      steps in each (default 70)
- *
- * A failure names its seed and prints its steps; `SIM_SEED=<seed> SIM_SCHEDULES=1` runs it alone.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inWorld, simDisk } from "./sim/disk.ts";

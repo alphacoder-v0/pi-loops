@@ -1,15 +1,3 @@
-/**
- * A seeded simulation of the schedule clock: tickers decide slots, interleave T2 and T3, crash,
- * and drain rows through claims and loop settlement. The real clock, request store, proof, history,
- * status and settlement rules do the work.
- *
- * What is simulated: time, ticker processes, one conversation lease, the run of a claimed row, and
- * in one world in two the follow-up a loop's going run sets (`wake_me`): its row, or its note on a
- * queued row, and a crash between that write and the follow-up's removal.
- *
- * What is left out: hooks, findings, budgets, slot caps, gates and a window's pi. A window delivers
- * a plain row by writing its mark at once.
- */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { claimable, landed, plainRunId, proofOf, type EngineSinks } from "../../src/engine.ts";
@@ -26,11 +14,9 @@ import { jobCounts, jobStatus, runHistory, type JobHistory } from "../../src/job
 import { JobStore, type LoopJob, type RunRecord } from "../../src/store.ts";
 import { type Random, weighted } from "./prng.ts";
 
-/** A decision a ticker read and has not finished writing: a slot's T2 and T3, or a follow-up's. */
 export type Pending = { decision: SpendDecision; written?: SlotWritten; t2?: undefined } | { decision: FollowupDecision; written?: undefined; t2?: FollowupT2 };
 export interface Ticker { readonly pid: number; readonly kind: "background" | "window"; alive: boolean; startedAt: number; pending: Pending[] }
 export interface SlotLedger { ids: Set<string>; appends: number; spent: number; commits: number; fires: number; collapses: number; exit?: "delivered" | "stopped" | "parked" | "dead" | "cancelled" }
-/** A follow-up a run set (`wake_me`), keyed by its id: the rows a tick put it in. Its runs are read from the records. */
 export interface FollowupLedger { readonly job: string; readonly rows: Set<string>; replaced?: true }
 export interface ClockWorld { now: number; readonly jobs: readonly LoopJob[]; readonly tickers: Ticker[]; lease: { holder?: number; epoch: number }; readonly records: RunRecord[]; readonly entries: unknown[]; readonly ledger: Map<string, SlotLedger>; readonly followups: Map<string, FollowupLedger> }
 export type ClockStep = { readonly do: "tick"; readonly ticker: number } | { readonly do: "write"; readonly ticker: number } | { readonly do: "die" | "start"; readonly ticker: number } | { readonly do: "drain"; readonly lane: LaneId } | { readonly do: "end"; readonly lane: LaneId; readonly how: RunEnd["how"]; readonly dies?: number } | { readonly do: "deliver" } | { readonly do: "lease"; readonly to: number | undefined } | { readonly do: "cancel"; readonly lane: LaneId } | { readonly do: "forget" } | { readonly do: "newer" } | { readonly do: "advance"; readonly ms: number } | { readonly do: "wake"; readonly lane: LaneId; readonly ms: number; readonly quiet: boolean };
@@ -45,7 +31,6 @@ const JOBS: readonly LoopJob[] = [
 const lanes = JOBS.map((job) => job.stateful ? loopLane(job.id) : job.sessionId!) as LaneId[];
 const keyOf = (job: string, slot: string): string => `${job}|${slot}`;
 
-/** Return the first violated I1 sentence, naming its job and slot. */
 export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly Row[]>): string | undefined {
 	const allRows = [...queues.values()].flat();
 	const internal = world as ClockWorld & { clock: Clock; subject: SimClockSubject; forgotten: boolean; newer: boolean };
@@ -56,7 +41,6 @@ export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly 
 		if (entry.spent > 1) return `${say("the slot was spent more than once")}: ${entry.spent} spends; ${world.records.filter((record) => record.jobId === job && record.runId === plainRunId(job, slot)).map((record) => `${runEnd(record).how}@${record.startedAt}`).join(", ")}`;
 		if (!internal.forgotten && entry.commits > 1) return say("the cursor committed more than once");
 		if (entry.collapses > 1) return say("the collapse was counted more than once");
-		// After clock.json was deleted a slot may be decided and fired again (CONTRACT check 4).
 		if (!internal.forgotten && entry.fires > 1) return say("the plain job fired more than once");
 		const rowId = plainRunId(job, slot);
 		const row = allRows.find((item) => item.id === rowId);
@@ -85,7 +69,6 @@ export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly 
 	return undefined;
 }
 
-// The simulator keeps an in-memory mirror only to make checkI1 inspect actual store writes.
 export function clockJsonSubject(dir: string): SimClockSubject {
 	const file = path.join(dir, "clock.json");
 	const clock = new ClockStore({ file, lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
@@ -114,11 +97,8 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 	const world = { now: Date.parse("2026-06-01T12:00:00Z"), jobs: JOBS, tickers: [], lease: { epoch: 1 }, records: [], entries: [], ledger: new Map(), followups: new Map(), clock, subject, forgotten: false, newer: false } as ClockWorld & { clock: Clock; subject: SimClockSubject; forgotten: boolean; newer: boolean };
 	const out: ClockOutcome = { steps: [], seen: new Set() };
 	let nextPid = 100;
-	// In one world in three a second process ticks the loops too: pi-loops in the background that stalled and resumed beside the one that took its place (design, the table T1 to T3: two processes that tick at once).
 	const twoBackgrounds = random() % 3 === 0;
-	// The person's catch-up setting: off in half the worlds, so a slot missed while no ticker ran is skipped.
 	const catchUp = random() % 2 === 0;
-	// In one world in two the loops' runs set follow-ups (`wake_me`). In those worlds clock.json is not deleted (that drops the follow-up) or replaced by a newer version (that stops every tick).
 	const wakes = random() % 2 === 0;
 	const woke = new Set<string>();
 	for (let i = 0; i < 3; i++) world.tickers.push({ pid: ++nextPid, kind: i === 0 || (i === 1 && twoBackgrounds) ? "background" : "window", alive: true, startedAt: world.now, pending: [] });
@@ -160,17 +140,14 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 		});
 		out.steps.push(`ticker ${ticker.pid} reads ${selected.size} due job(s)`);
 	};
-	// In half the worlds one ticker is slow: it read and decided, and its writes come late, as a process that stalls between its read and its writes does. A copy of a slot that ran meanwhile comes only from such a read.
 	const slow = random() % 2 === 0 ? 0 : -1;
 	const cursorOf = new Map<string, string>();
 	const draw = (): ClockStep => {
 		const live = world.tickers.filter((ticker) => ticker.alive);
 		const ticker = world.tickers[random() % world.tickers.length];
 		const stalls = world.tickers.indexOf(ticker) === slow && ticker.pending.length > 0;
-		// A drain runs when a lane has rows, and a run ends where one has a claim: most steps go to such a lane, a few to any.
 		const busy = lanes.filter((l) => requests.list(l).length > 0);
 		const claimed = lanes.slice(0, 2).filter((l) => requests.list(l).some((row) => row.run));
-		// A run calls wake_me once.
 		const waking = claimed.filter((l) => requests.list(l).some((row) => row.run && !woke.has(row.run.id)));
 		const lane = busy.length && random() % 4 !== 0 ? busy[random() % busy.length] : lanes[random() % lanes.length];
 		const loop = claimed.length && random() % 4 !== 0 ? claimed[random() % claimed.length] : lanes.slice(0, 2)[random() % 2];
@@ -224,7 +201,6 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 						const result = commitSlot(next.written, store);
 						const item = ledger(next.decision.job, next.decision.slot);
 						if (result.t3 === "moved") {
-							// The cursor only goes forward: a move back would decide a spent slot again (unless clock.json was deleted).
 							const before = cursorOf.get(next.decision.job);
 							if (before !== undefined && Date.parse(next.decision.slot) < Date.parse(before) && !world.forgotten) fail(`job ${next.decision.job}, slot ${next.decision.slot}: the cursor moved back from ${before}`);
 							cursorOf.set(next.decision.job, next.decision.slot);
@@ -250,7 +226,6 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 				case "newer": subject.newer?.(); out.steps.push("clock.json is replaced by a newer version"); world.newer = true; out.seen.add("clock newer"); break;
 				case "advance": world.now += step.ms; break;
 				case "wake": {
-					// The loop's going run calls wake_me: a second call replaces the first.
 					const running = requests.list(step.lane).find((row) => row.run);
 					const job = JOBS.find((item) => loopLane(item.id) === step.lane);
 					if (!running?.run || !job) break;
@@ -285,7 +260,6 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 		if (dies === undefined) {
 			try { await closeLoopRun(row, closeDeps, world.now, record); }
 			catch (error) { if (!(error instanceof ClockNewer)) throw error; }
-			// The exit the real closing wrote, as the cut path below marks it: a loop's row parked at its third interrupted attempt is one.
 			const last = plan[plan.length - 1];
 			if (last.write === "row" && !requests.list(row.lane).some((item) => item.id === row.id)) { if (last.fate.do === "leave") markExit(row.id, last.fate.exit); else if (last.fate.do === "dead") markExit(row.id, "dead"); }
 			out.seen.add(`end ${how}`);

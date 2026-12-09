@@ -1,11 +1,3 @@
-/**
- * A seeded simulation of the clock and I1 through tickers, crashes, row runs, loop settlement and
- * the follow-ups a loop's run sets.
- *
- *   SIM_SEED       first seed (default 1; schedule n runs seed SIM_SEED + n)
- *   SIM_SCHEDULES  schedules to run (default 400)
- *   SIM_STEPS      steps per schedule (default 100)
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inWorld, simDisk } from "./sim/disk.ts";

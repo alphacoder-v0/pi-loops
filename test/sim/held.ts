@@ -1,18 +1,3 @@
-/**
- * A simulated closed conversation whose plain job pi-loops in the background runs: the clock queues
- * a slot's row, a run claims it, writes its prompt into the conversation or not, and ends in every
- * way a held turn ends; a window takes the conversation at any step and gives it back; the
- * background process dies at any step, also between two writes of a drain or of a closing. The real
- * `drain`, `closeRun`, `settle`, `RunList`, `RequestStore` and `Inbox` do the work.
- *
- * What is simulated: the two executors. The background's `turn` claims the row through the real
- * `RunList`; its run's end builds the record and calls the real closing, with or without the
- * lease. The window's `turn` writes the prompt at once, as an idle pi does.
- *
- * What is left out: the lease file itself (who holds the conversation is one variable), stops
- * that arrive as rows (a stopped run is written as the run's end), a rule's results in the same
- * queue, a one-shot, and a window that dies.
- */
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { type EngineSinks, type Executor, closeRun, drain, plainRunId, proofOf } from "../../src/engine.ts";
@@ -30,7 +15,6 @@ export const SESSION = "held-conversation";
 const JOB = "cron-0123456789abcdef0123456789abcdef";
 export const START = Date.parse("2026-06-01T12:00:00Z");
 
-/** How a simulated run ends in its own process. `cut-off` is the process dying with the run going. */
 type End = "ok" | "failed" | "stopped" | "handed-back";
 type Run = { rowId: string; pid: number; startedAt: string; wrote: boolean; end?: End | "cut-off" };
 type Proc = { pid: number; alive: boolean; running?: Run; list: RunList };
@@ -50,7 +34,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const records: RunRecord[] = [];
 	const entries: unknown[] = [];
 	const runs: Run[] = [];
-	/** Every row the clock or a closing queued, in order. */
 	const known: string[] = [];
 	const gone = new Map<string, string>();
 	const job: Record<string, any> = { id: JOB, sessionId: SESSION, prompt: "go", cwd: "/p", schedule: { kind: "every", ms: 60_000 }, enabled: true, stateful: false };
@@ -60,7 +43,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	let now = START;
 	let pids = 100;
 	let proc: Proc = { pid: ++pids, alive: true, list: new RunList() };
-	/** Who holds the conversation: the background takes it when nobody does, a window takes it from anybody. */
 	let holder: "background" | "window" | undefined;
 	let fuse = Infinity;
 	let crashed = false;
@@ -83,17 +65,13 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const prompts = (id: string): number => entries.filter((e: any) => e.message.content.startsWith(`[Trigger ${id}] `)).length;
 	const runsOf = (rowId: string): Run[] => runs.filter((r) => r.rowId === rowId);
 	const liveClaims = (): string[] => real.list(SESSION).flatMap((row) => (row.run && proc.alive && proc.running?.rowId === row.id ? [row.id] : []));
-	// A held turn writes its prompt with no extension of ours loaded: the prefix, no mark. A window
-	// writes the row's mark into the entry of the message pi writes for it (src/mark.ts).
 	const write = (id: string, markedAt?: string): void => void entries.push({ type: "message", timestamp: stamp(now), message: { role: "user", content: `[Trigger ${id}] go`, ...(markedAt ? { piLoopsRow: { lane: SESSION, id, at: markedAt } } : {}) } });
 	const proof = () => proofOf(SESSION, () => entries, () => records);
 
-	/** Why row `id` may leave now, read before it is removed; a violation when nothing accounts for it. */
 	function account(id: string): string {
 		const audited = (state: string) => audits.some((a) => a.traceId === id && a.state === state);
 		if (prompts(id) > 0) return "delivered";
 		const last = runsOf(id).at(-1);
-		// A run that ended spends its slot, written or not: its record is in the run log.
 		if ((last?.end === "ok" || last?.end === "failed") && records.some((r) => r.runId === id && r.startedAt === last.startedAt)) return "delivered";
 		if (last?.end === "stopped" && audited("stopped")) return "stopped";
 		const letter = inbox.list().filter((e) => e.run_id === id);
@@ -102,7 +80,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		return "unaccounted";
 	}
 
-	/** The store, with or without the fuse: each write of the background can be the last thing its process does. */
 	const storeFor = (fused: boolean): RequestStore => {
 		const before = () => void (fused && alive());
 		const after = () => void (fused && wrote());
@@ -197,7 +174,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			try {
 				claimed = me.list.claim(background.store, row, { pid: me.pid, procStart: undefined }, { jobId: JOB, label: "held", promptPreview: "go", ctrl: new AbortController() }, at);
 			} catch (err) {
-				// The process died as it wrote the claim: the claim is on disk, and it is a run that was cut off before it began.
 				const left = real.list(SESSION).find((r) => r.id === row.id)?.run;
 				if (err instanceof Crash && left) runs.push({ rowId: row.id, pid: me.pid, startedAt: left.started_at, wrote: false, end: "cut-off" });
 				throw err;
@@ -215,7 +191,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	const windowExecutor: Executor = {
 		holds: () => holder === "window",
 		proof,
-		// The rule of a lease's holder: a claim is live while the process that made it is.
 		view: () => ({ kind: "window", blocked: () => undefined, claimLive: (row) => proc.alive && proc.pid === row.run.pid, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => true }),
 		turn: (row) => {
 			const live = liveClaims();
@@ -231,7 +206,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 
 	const said = (r: { delivered: string[]; removed: string[]; failed: string[]; dead: string[] }): string => [r.delivered.length && `started ${r.delivered.join(" ")}`, r.removed.length && `removed ${r.removed.join(" ")}`, r.failed.length && `failed ${r.failed.join(" ")}`, r.dead.length && `dead ${r.dead.join(" ")}`].filter(Boolean).join("; ") || "nothing to do";
 
-	/** One piece of the background's work that can be cut off by its death. */
 	async function guarded(work: () => Promise<string>): Promise<string> {
 		crashed = false;
 		try {
@@ -248,7 +222,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		if (holder === undefined) holder = "background";
 		return guarded(async () => said(await drain(SESSION, background.store, backgroundExecutor(me), now, background.sinks, { tick: true })));
 	};
-	/** The end of a run in the process that ran it: its record, handed to the closing, with or without the lease. */
 	const endRun = (end: End): Promise<string> => {
 		const me = proc;
 		const run = me.running!;
@@ -273,24 +246,19 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		const rows = real.list(SESSION);
 		if (liveClaims().length > 1) fail(`two rows have a run going: ${liveClaims().join(", ")}`);
 		for (const id of known) if (prompts(id) > 1) fail(`the prompt of ${id} is in the conversation ${prompts(id)} times: it was answered twice`);
-		// I4: a run has one record, also after its process was killed.
 		const byClaim = new Map<string, number>();
 		for (const record of records) byClaim.set(`${record.runId} ${record.startedAt}`, (byClaim.get(`${record.runId} ${record.startedAt}`) ?? 0) + 1);
 		for (const [claim, n] of byClaim) if (n > 1) fail(`the run ${claim} has ${n} records`);
 		if (records.length > runs.length) fail(`${records.length} records for ${runs.length} runs`);
-		// I8: a failed run spends its slot; attempts count only a run whose process died before its prompt was written.
 		for (const row of rows) {
 			const cutOff = runsOf(row.id).filter((r) => !r.wrote && r.end === "cut-off").length;
 			if (row.attempts > cutOff) fail(`${row.id} has ${row.attempts} attempt(s) and only ${cutOff} of its runs were cut off before the prompt: a failure, a stop or a hand-back counted`);
 			if (runsOf(row.id).some((r) => r.end === "ok" || r.end === "failed") && !row.run) fail(`${row.id} is queued again after a run of it ended: a run that ended spends its slot`);
 		}
-		// A closing writes nothing on the job but its disable: every count is the run log's.
 		const { enabled: _enabled, disabled, ...rest } = job;
 		if (!isDeepStrictEqual({ ...rest, enabled: true }, definition)) fail(`a closing wrote on the job: ${JSON.stringify(job)}`);
-		// The job is turned off only when the run log has the interrupted runs in a row that say so.
 		const interruptedInARow = records.reduce((acc, r) => { const end = runEnd(r).how; const run = end === "interrupted" ? acc.run + 1 : end === "handed-back" ? acc.run : 0; return { run, most: Math.max(acc.most, run) }; }, { run: 0, most: 0 }).most;
 		if (disabled && interruptedInARow < INTERRUPTIONS_BEFORE_PARKING) fail(`the job was turned off (${disabled.why}) and the run log has ${interruptedInARow} interrupted run(s) in a row`);
-		// A successor follows a run that was handed back with its prompt written, and nothing else; one each.
 		for (const id of known) {
 			if (id.startsWith("slot-")) continue;
 			const before = known.find((k) => plainRunId(JOB, `after ${k}`) === id);
@@ -298,9 +266,7 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			if (!handedBack || prompts(before!) === 0) fail(`${id} was queued and no run that was handed back with its prompt written is before it`);
 		}
 		if (new Set(known).size !== known.length) fail("a row was queued twice under one id");
-		// And the other way: a run that was handed back with its prompt written, whose row is gone, has its successor.
 		for (const record of records) {
-			// Written by that run itself: a row that was owed and that a window then ran has its prompt from the window.
 			const wroteIt = runs.some((r) => r.rowId === record.runId && r.startedAt === record.startedAt && r.wrote);
 			if (!record.aborted || record.stoppedBy || !wroteIt || rows.some((r) => r.id === record.runId)) continue;
 			if (!known.includes(plainRunId(JOB, `after ${record.runId}`))) fail(`${record.runId} was handed back with its prompt written and left with no successor: the prompt is never asked again`);
@@ -357,7 +323,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			case "end":
 			case "end and crash": {
 				const run = proc.running!;
-				// A turn whose conversation was taken ends as handed back; a turn that succeeds has written its prompt.
 				let end: End = holder !== "background" ? "handed-back" : weighted<End>([["ok", 4], ["failed", 3], ["stopped", 2], ["handed-back", 2]], random());
 				if (end === "ok" && !run.wrote) {
 					write(run.rowId);
@@ -405,7 +370,6 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		}
 		check();
 	}
-	// The end of the schedule: the window leaves, a process lives, every run is let to end, and time passes for every backoff.
 	if (holder === "window") holder = undefined;
 	for (let i = 0; i < 6 * known.length + 16 && !out.violation && (i < 2 || real.list(SESSION).length > 0 || proc.running); i++) {
 		now += 6 * 3_600_000;

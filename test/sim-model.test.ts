@@ -1,13 +1,3 @@
-/**
- * The simulated pi of test/sim/world.ts, held to what a real pi was measured to do, in scenes
- * written out step by step. The seeded schedules of test/sim.test.ts reach each of these by chance,
- * some of them in one seed of a thousand; here each is reached every time, and a model that says
- * something else of pi fails by name.
- *
- * The measurements are of pi 1.2.0 (.docs/redesign-0243/signatures/M3b-probes.md; the probe each
- * scene stands on is in its comment). A fact of pi that world.ts states and no scene here holds is
- * a fact nobody checks: a mutant of it passes every schedule.
- */
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -20,7 +10,6 @@ import { type Mode, EPOCH, PAGE_PID, REWRITTEN, advance, auditedExits, clearQueu
 const CWD = "/p";
 const TYPED_KEPT = "what the person typed stays in the editor until they send it";
 
-/** One conversation with one window, its pi in `mode`, and every check of the simulation after every step. */
 function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: EPOCH });
 	const fsync = fs.fsyncSync;
@@ -35,7 +24,6 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 	const conversation = world.conversations[0];
 	const window = conversation.slots[0].process!;
 	const checker = createChecker(world);
-	/** One step: what it did is checked as a step of a schedule is, and a known defect is not a failure here. */
 	const step = async <T>(act: () => T | Promise<T>): Promise<T> => {
 		world.facts = noFacts();
 		const result = await act();
@@ -47,7 +35,6 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 		window,
 		step,
 		checker,
-		/** The clock queues a slot of job `id`; returns the row's id. */
 		job: (id: string, slot: number): Promise<string> =>
 			step(() => {
 				const run = plainRunId(id, `c0:${slot}`);
@@ -55,11 +42,8 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 				enqueue(world.store, plainJobRow({ id, sessionId: "c0", prompt: `run ${id}, slot ${slot}.`, cwd: CWD }, run, `cron:${id}`, "", { pid: window.pid, instance: window.name, version: "sim" }, world.clock), (queued) => conversationHas(conversation.entries, queued));
 				return run;
 			}),
-		/** Row `id` is handed to the window's pi outside the engine, which hands an idle pi one prompt of ours at a time: two prompts behind one run, as a version before marks could leave them. */
 		outside: (id: string): Promise<void> => step(() => handOverOutside(world, window, world.store.list("c0").find((row) => row.id === id)!)),
-		/** The window drains; returns the names of the rows it handed over. */
 		drains: (): Promise<string[]> => step(async () => (await drainAs(world, window, false))!.delivered.map((id) => label(world, id))),
-		/** The page queues a message of the person and rings the window. */
 		person: (n: number): Promise<void> =>
 			step(() => {
 				world.labels.set(`person-${n}`, `person#${n}`);
@@ -68,13 +52,11 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 				ringProduced(world.store.list("c0"), row.id, requestFingerprint(row), (queued) => window.window!.produced(queued));
 				advance(world, 1000);
 			}),
-		/** A rule's result is queued: a custom message, which starts no turn. */
 		rule: (n: number): Promise<void> =>
 			step(() => {
 				world.labels.set(`rule-${n}`, `rule#${n}`);
 				world.store.append(ruleResultRow("c0", `[Trigger rule-${n}] rule result ${n}.`, { traceId: `rule-${n}`, sourceLabel: "r1", cwd: CWD }, { pid: window.pid, instance: window.name, version: "sim" }, world.clock));
 			}),
-		/** A stop is queued: for row `id`, or with `"running"` for the turn that runs now. */
 		stop: (n: number, id: string): Promise<void> =>
 			step(() => {
 				world.labels.set(`stop-${n}`, `stop#${n}`);
@@ -82,7 +64,6 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 				const target = id === "running" ? { current: true as const, started_before: new Date(world.clock + 1000).toISOString() } : { id };
 				world.store.append({ ...stopRow("c0", target, "cli", { pid: 1, instance: "cli", version: "sim" }, world.clock), id: `stop-${n}` });
 			}),
-		/** The page clears the queue: a cancel for every input row, and pi's queue emptied. Returns the number of cancels. */
 		clear: (): Promise<number> =>
 			step(() => {
 				let n = 0;
@@ -95,11 +76,9 @@ function scene(t: TestContext, mode: Mode, opts: { rewrites?: boolean } = {}) {
 				});
 				return cancels?.length ?? -1;
 			}),
-		/** The names of what the page's pi keeps, in order. */
 		kept: (): string[] => window.pi.kept.map((item) => label(world, item.copy!.rowId)),
 		copyOf: (rowId: string) => world.copies.find((copy) => copy.rowId === rowId)!,
 		pi: (move: Parameters<typeof piMove>[2]): Promise<void> => step(() => piMove(world, window, move)),
-		/** The text of every message in the conversation, in the order pi wrote them. */
 		texts: (): string[] => conversation.entries.map((entry) => (entry.type === "message" ? entry.message.content[0].text : entry.content)),
 	};
 }
@@ -109,13 +88,11 @@ test("after the page's Stop the simulated pi starts no run for what it kept, and
 	await s.job("j1", 1);
 	assert.deepEqual(await s.drains(), ["j1#1"]);
 	await s.outside(await s.job("j2", 2));
-	// A run begins before pi takes up either prompt: both are queued behind it. Then the page's Stop.
 	await s.pi("type");
 	await s.pi("esc");
 	assert.deepEqual(s.kept(), ["j1#1", "j2#2"]);
 	assert.ok(!piMoves(s.window).includes("start") && !piMoves(s.window).includes("refuse"), "pi starts no run for what a stop left, and refuses none of it");
 	assert.ok(!piMoves(s.window).includes("enter"), "an empty editor has nothing to send");
-	// The page queues a message of the person, and the window hands it to the idle pi.
 	await s.person(9);
 	assert.deepEqual(await s.drains(), ["person#9"]);
 	const before = s.texts().length;
@@ -129,7 +106,6 @@ test("after the page's Stop the simulated pi starts no run for what it kept, and
 	assert.deepEqual(s.window.pi.kept, []);
 });
 
-// G2, P12: the queued user messages go into the editor; a queued turn of ours is a custom message, and is dropped.
 for (const rewrites of [false, true]) {
 	test(`after Esc in a terminal the editor is one text: the queued user messages, then what the person types, and none of our turns; Enter sends all of it${rewrites ? ", each as another extension rewrote it" : ""}`, async (t) => {
 		const s = scene(t, "tui", { rewrites });
@@ -148,7 +124,6 @@ for (const rewrites of [false, true]) {
 		assert.deepEqual(s.window.pi.queue, [], "a stop in a terminal clears pi's queue");
 		assert.deepEqual([s.copyOf(one).state, s.copyOf(two).state], ["dropped", "dropped"], "our turns are dropped");
 		assert.equal(s.window.pi.editor.text, theirs, "the window changes nothing in the editor");
-		// The person types into the editor that holds those messages: no message, and their words come last.
 		await s.pi("type");
 		const [typed] = s.window.pi.editor.typed;
 		assert.equal(s.window.pi.editor.text, `${theirs}\n\n${typed}`);
@@ -160,7 +135,6 @@ for (const rewrites of [false, true]) {
 	});
 }
 
-// G2 (ctx.ui): an extension reads and sets the editor's one text.
 test("an extension reads and sets the editor's one text, and Enter sends what it left there", async (t) => {
 	const s = scene(t, "tui");
 	await s.pi("type");
@@ -191,7 +165,6 @@ test("an extension that empties the editor loses what the person typed, and the 
 	assert.equal(s.checker.check().violation?.invariant, TYPED_KEPT);
 });
 
-// G2 (VIA=esc TYPED=...): the queued texts stand before what the editor holds.
 test("a second stop in a terminal puts its texts before what the editor holds", async (t) => {
 	const s = scene(t, "tui");
 	await s.pi("type");
@@ -201,7 +174,6 @@ test("a second stop in a terminal puts its texts before what the editor holds", 
 	const [typed] = s.window.pi.editor.typed;
 	const held = s.window.pi.editor.text;
 	assert.match(held, new RegExp(`^another extension says #\\d+\\.\n\n${typed.replace(".", "\\.")}$`));
-	// A second run, started by another extension's message, with another queued behind it, and Esc.
 	await s.pi("otherSends");
 	assert.equal(s.window.pi.running, true);
 	await s.pi("otherSends");
@@ -210,7 +182,6 @@ test("a second stop in a terminal puts its texts before what the editor holds", 
 	assert.equal(s.window.pi.editor.afterStop, `${queued}\n\n${held}`);
 });
 
-// G2 (VIA=ctx): a custom follow-up is dropped by a stop in a terminal and is not in the editor.
 test("a stop in a terminal drops a custom follow-up and puts only user messages into the editor", async (t) => {
 	const s = scene(t, "tui");
 	await s.pi("type");
@@ -224,7 +195,6 @@ test("a stop in a terminal drops a custom follow-up and puts only user messages 
 	assert.equal(s.copyOf("rule-10").state, "dropped");
 });
 
-// P12: Esc in a terminal with a turn of ours queued behind the run.
 test("a stop in a terminal drops a queued turn of ours without a word: it is not in the editor, and the window offers its row again", async (t) => {
 	const s = scene(t, "tui");
 	const one = await s.job("j1", 1);
@@ -243,7 +213,6 @@ test("a stop in a terminal drops a queued turn of ours without a word: it is not
 	assert.equal(s.world.copies.filter((copy) => copy.rowId === one && copy.state === "written").length, 1);
 });
 
-// G4: what the page's Stop left is written before a follow-up queued in the next run.
 test("the run after the page's Stop writes what pi kept before its own follow-ups", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
@@ -266,7 +235,6 @@ test("the run after the page's Stop writes what pi kept before its own follow-up
 	assert.equal(written[2], "[Trigger rule-10] rule result 10.", "the follow-up of the new run comes last");
 });
 
-// G3: `ctx.abort()` asked at the `message_start` of a follow-up. Pi writes that message and stops there.
 for (const mode of ["rpc", "tui"] as const) {
 	test(`a follow-up that a stop named is written and aborted as it starts, and what waits behind it is ${mode === "rpc" ? "kept by the page's pi" : "dropped by a terminal's"}`, async (t) => {
 		const s = scene(t, mode);
@@ -274,7 +242,6 @@ for (const mode of ["rpc", "tui"] as const) {
 		await s.drains();
 		const two = await s.job("j2", 2);
 		await s.outside(two);
-		// A run begins with both prompts queued behind it, and a stop names the first of them.
 		await s.pi("type");
 		await s.stop(3, one);
 		await s.drains();
@@ -294,7 +261,6 @@ for (const mode of ["rpc", "tui"] as const) {
 	});
 }
 
-// P2, P3, G1: `ctx.hasPendingMessages()` and rpc's `pendingMessageCount`.
 test("hasPendingMessages is true for the user messages pi holds behind a turn, and for nothing else", async (t) => {
 	const s = scene(t, "rpc");
 	const pending = () => s.window.ctx!.hasPendingMessages();
@@ -317,7 +283,6 @@ test("hasPendingMessages is true for the user messages pi holds behind a turn, a
 	assert.equal(pending(), false, "a custom follow-up that pi kept is not counted");
 });
 
-// P17 (CASE=stop): a turn of ours behind a run, and kept by the page's Stop, is never pending.
 test("hasPendingMessages never counts a turn of ours: not behind a run, and not kept by the page's Stop", async (t) => {
 	const s = scene(t, "rpc");
 	const pending = () => s.window.ctx!.hasPendingMessages();
@@ -334,7 +299,6 @@ test("hasPendingMessages never counts a turn of ours: not behind a run, and not 
 	assert.equal(s.copyOf(one).state, "held");
 });
 
-// P3: after a stop in a terminal nothing is pending.
 test("after a stop in a terminal hasPendingMessages is false", async (t) => {
 	const s = scene(t, "tui");
 	await s.pi("type");
@@ -344,7 +308,6 @@ test("after a stop in a terminal hasPendingMessages is false", async (t) => {
 	assert.equal(s.window.ctx!.hasPendingMessages(), false);
 });
 
-// G1: pi emits `message_start` and `message_end` for a custom message, with the role `custom`.
 test("a custom message has its two events, and they do not say it is a user message", async (t) => {
 	const s = scene(t, "rpc");
 	const roles: string[] = [];
@@ -360,7 +323,6 @@ test("a custom message has its two events, and they do not say it is a user mess
 	assert.deepEqual(roles, ["custom"]);
 });
 
-// P18: pi persists the custom message a `message_end` handler gives back, with the details it gives.
 test("pi writes a custom message with the details its message_end handler gave back", async (t) => {
 	const s = scene(t, "rpc");
 	const window = s.window.window!;
@@ -371,7 +333,6 @@ test("pi writes a custom message with the details its message_end handler gave b
 	assert.equal(entry.type === "custom_message" ? (entry.details as { replaced?: boolean }).replaced : undefined, true);
 });
 
-// P2 (VIA=ctx), g5: an abort asked before the settle. A stop row names the turn that runs, the window asks pi to abort it.
 test("a stop row that names the running turn ends it with what waits behind it kept, as the page's Stop does", async (t) => {
 	const s = scene(t, "rpc");
 	const one = await s.job("j1", 1);
@@ -388,7 +349,6 @@ test("a stop row that names the running turn ends it with what waits behind it k
 	assert.equal(s.world.copies.filter((copy) => copy.rowId === one && copy.state === "written").length, 1);
 });
 
-// G3, then a run with no stop: the abort is over with the run that it ended.
 for (const mode of ["rpc", "tui"] as const) {
 	test(`an abort ends with its run: the next run in ${mode === "rpc" ? "the page's pi" : "a terminal"} writes its follow-ups`, async (t) => {
 		const s = scene(t, mode);
@@ -412,7 +372,6 @@ for (const mode of ["rpc", "tui"] as const) {
 	});
 }
 
-// g10: a second Stop in the page's pi while it keeps messages.
 test("a second Stop in the page's pi writes nothing and keeps everything, the new follow-up behind what was kept", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
@@ -441,7 +400,6 @@ test("a second Stop in the page's pi writes nothing and keeps everything, the ne
 	assert.equal(written[3], "[Trigger rule-10] rule result 10.");
 });
 
-// P11: a custom message that asks for a turn reaches the idle pi while it keeps prompts. It starts the run, and what pi kept is written behind it.
 test("a custom message can start the run that writes what the page's pi kept", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
@@ -450,7 +408,6 @@ test("a custom message can start the run that writes what the page's pi kept", a
 	await s.pi("type");
 	await s.pi("esc");
 	assert.deepEqual(s.kept(), ["j1#1", "j2#2"]);
-	// The window took pi for busy and sent the result as a follow-up that asks for a turn; pi had settled by then.
 	await s.rule(10);
 	await s.step(() => s.window.window!.append(s.world.store.list("c0").find((row) => row.id === "rule-10")!, true));
 	assert.deepEqual(piMoves(s.window).filter((move) => move === "start").length, 3, "a message that asks for a turn starts a run");
@@ -464,7 +421,6 @@ test("a custom message can start the run that writes what the page's pi kept", a
 	assert.equal(written.length, 3);
 });
 
-// g9: a message the person sends to the page's pi while a turn runs. No row of ours is involved.
 test("a message the person sends behind a running turn in the page is a follow-up of no row, and the Stop keeps it", async (t) => {
 	const s = scene(t, "rpc");
 	await s.pi("type");
@@ -491,7 +447,6 @@ test("in a terminal the person cannot queue a message behind a turn: Enter durin
 	assert.ok(piMoves(s.window).includes("otherSends"));
 });
 
-// P6 (other-sends), G2: another extension's own sendUserMessage.
 for (const mode of ["rpc", "tui"] as const) {
 	test(`another extension's message is a follow-up of no row; a stop ${mode === "rpc" ? "in the page's pi keeps it" : "in a terminal puts it into the editor"}`, async (t) => {
 		const s = scene(t, mode);
@@ -521,7 +476,6 @@ test("another extension's message to an idle pi starts the run, and a prompt of 
 	assert.match(s.texts().at(-1)!, /run j1, slot 1\.$/);
 });
 
-// P10: rpc `clear_queue`, as the page's "clear queue" sends it after its cancels.
 test("the page's clear queue during a turn takes the follow-ups out of pi, custom ones too, and the run writes none of them", async (t) => {
 	const s = scene(t, "rpc");
 	const one = await s.job("j1", 1);
@@ -569,7 +523,6 @@ test("the page's clear queue does not take a prompt that an idle pi is about to 
 	assert.equal(s.copyOf(one).state, "held");
 });
 
-/** The window's `inputSeen`, counted: every input, and the person's (any source but `extension`), for the scenes that pin whose an input is. */
 function counted(window: object) {
 	const w = window as { inputSeen: (input: { source: string; text: string }, at: number) => void };
 	const counts = { person: 0, input: 0 };
@@ -582,13 +535,11 @@ function counted(window: object) {
 	return counts;
 }
 
-// g9 (source rpc), P6 and g11 (source extension): whose an input is.
 test("the person's message behind a turn in the page is their submission, and another extension's is not, to a busy pi or an idle one", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
 	await s.drains();
 	const counts = counted(s.window.window!);
-	// `messageStarted` restarts the grace too, so an input is counted as "at least one more".
 	let inputs = counts.input;
 	await s.pi("otherSends");
 	assert.equal(counts.person, 0, "another extension's message to an idle pi is no submission of the person");
@@ -603,7 +554,6 @@ test("the person's message behind a turn in the page is their submission, and an
 	assert.ok(counts.input > inputs, "and the window is told of its input");
 });
 
-// g11, g14: another extension can send to an idle pi that holds a prompt of ours unstarted, and theirs goes first.
 test("another extension's message is a move the schedules can draw for an idle pi that holds a prompt of ours", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
@@ -612,7 +562,6 @@ test("another extension's message is a move the schedules can draw for an idle p
 	assert.ok(!piMoves(s.window).includes("otherRejected"), "with no run on, pi takes a message sent with no deliverAs");
 });
 
-// P10, g12: the page's "clear queue" is the page's: a terminal's pi has none.
 test("the page's clear queue reaches the page's pi only: a terminal's pi keeps its follow-ups", async (t) => {
 	const s = scene(t, "tui");
 	await s.job("j1", 1);
@@ -625,7 +574,6 @@ test("the page's clear queue reaches the page's pi only: a terminal's pi keeps i
 	assert.equal(s.window.pi.queue.length, 2);
 });
 
-// g13: Enter during a run in a terminal steers.
 test("a steer in a terminal is the person's submission, goes ahead of the follow-ups, and Esc puts it first into the editor as their words", async (t) => {
 	const s = scene(t, "tui");
 	await s.job("j1", 1);
@@ -659,7 +607,6 @@ test("a steer that pi takes is written right after the current turn, before the 
 	assert.match(written[1], /run j1, slot 1\.$/);
 });
 
-// g16: two steers keep the order the person sent them, behind the steers and ahead of the follow-ups.
 test("two steers are written in the order the person sent them, before the follow-ups", async (t) => {
 	const s = scene(t, "tui");
 	await s.job("j1", 1);
@@ -676,7 +623,6 @@ test("two steers are written in the order the person sent them, before the follo
 	assert.match(written[2], /run j1, slot 1\.$/);
 });
 
-// g16: the follow-up a steer overtook was another extension's.
 test("a steer goes ahead of another extension's follow-up too", async (t) => {
 	const s = scene(t, "tui");
 	await s.pi("type");
@@ -689,7 +635,6 @@ test("a steer goes ahead of another extension's follow-up too", async (t) => {
 	assert.match(written[1], /another extension says #/);
 });
 
-// g16: Enter during a run sends the editor's whole text as the steer, and empties the editor.
 test("a steer with text in the editor is that text, and the editor is empty; no prompt of ours is ever in it", async (t) => {
 	const s = scene(t, "tui");
 	const one = await s.job("j1", 1);
@@ -699,7 +644,7 @@ test("a steer with text in the editor is that text, and the editor is empty; no 
 	await s.pi("esc");
 	const words = s.window.pi.editor.text;
 	assert.match(words, /^steered #[0-9]+\.$/, "the person's steer is back in the editor; our prompt is out of it");
-	await s.drains(); // the window takes j1 for dropped and hands it over again
+	await s.drains();
 	await s.pi("start");
 	assert.ok(s.window.pi.current, "pi is in the turn's first message");
 	assert.ok(piMoves(s.window).includes("steer"), "the person can press Enter while pi has not written the turn's message yet");
@@ -723,7 +668,7 @@ test("a steer that carried the editor goes back into it at Esc: the person's wor
 	await s.pi("esc");
 	const typed = [...s.window.pi.editor.typed];
 	const words = s.window.pi.editor.text;
-	await s.pi("otherSends"); // a run starts with another extension's message
+	await s.pi("otherSends");
 	await s.pi("steer");
 	assert.equal(s.window.pi.editor.text, "");
 	await s.pi("esc");
@@ -731,7 +676,6 @@ test("a steer that carried the editor goes back into it at Esc: the person's wor
 	assert.deepEqual(s.window.pi.editor.typed, typed, "as the person's words");
 });
 
-// The page sends a message during a run as a follow-up, or as a steer (src/page-server.ts, rpc `prompt` with `streamingBehavior`).
 test("in the page's pi the person's message during a run is a follow-up or a steer, and a steer is written before the follow-ups", async (t) => {
 	const s = scene(t, "rpc");
 	await s.pi("type");
@@ -746,7 +690,6 @@ test("in the page's pi the person's message during a run is a follow-up or a ste
 	assert.match(written[1], /typed behind #/);
 });
 
-// g11 (ours first, no deliverAs): pi refuses another extension's send during a run, after its input.
 test("another extension's message sent with no deliverAs during a run is an input and no message", async (t) => {
 	const s = scene(t, "rpc");
 	await s.pi("type");
@@ -776,7 +719,6 @@ test("a turn that a stop named while a terminal's pi held it unstarted, and that
 	const s = scene(t, "tui");
 	const run = await s.job("j1", 1);
 	assert.deepEqual(await s.drains(), ["j1#1"]);
-	// A run begins before pi takes the prompt up, and a stop names the prompt's row while it is queued behind that run.
 	await s.pi("type");
 	await s.step(() => {
 		s.world.labels.set("stop-1", "stop#1");
@@ -790,7 +732,6 @@ test("a turn that a stop named while a terminal's pi held it unstarted, and that
 	await s.drains();
 	assert.deepEqual(s.world.store.list("c0").map((row) => label(s.world, row.id)), []);
 	assert.equal(auditedExits(s.world, run)[0], "cancelled");
-	// Past every backoff: nothing is left to hand over.
 	await s.step(() => advance(s.world, 3_600_000));
 	assert.deepEqual(await s.drains(), []);
 	assert.equal(s.world.copies.filter((copy) => copy.rowId === run).length, 1, "the row was handed over once");
@@ -798,7 +739,6 @@ test("a turn that a stop named while a terminal's pi held it unstarted, and that
 
 const CAP_IS_THE_ROWS = "a tool call in a turn a pi-loops custom message started is decided with that row's cap";
 
-// S1, P8, P13: what pi does with a turn row's custom message, beside an extension that rewrites and watches every input.
 test("a turn of ours reaches pi as a custom message: no input event, its words as sent beside a rewriting extension, and its row and cap at message_start", async (t) => {
 	const s = scene(t, "rpc", { rewrites: true });
 	const counts = counted(s.window.window!);
@@ -817,7 +757,6 @@ test("a turn of ours reaches pi as a custom message: no input event, its words a
 	assert.deepEqual(s.texts(), [`[Trigger ${one}] run j1, slot 1.`], "no input handler saw it to rewrite it");
 	assert.deepEqual(started.map((m) => [m.role, m.customType, m.details?.piLoopsRow?.id, m.details?.cap?.id, m.details?.cap?.mode]), [["custom", "pi-loops:turn", one, one, "unattended"]]);
 	assert.equal(s.copyOf(one).markedAs, one, "and pi persists the details: the entry carries the row's mark");
-	// The control: the person's own page message is a user message, rewritten, and the window does not know it by its words.
 	await s.pi("settle");
 	await s.person(2);
 	await s.drains();
@@ -828,7 +767,6 @@ test("a turn of ours reaches pi as a custom message: no input event, its words a
 	assert.equal(s.copyOf("person-2").markLess, true);
 });
 
-// S2 of the structural review, against P5: pi refuses a user message without a word, and never a custom message that asks for a turn.
 test("an idle pi can refuse the person's page message without a word, and never a turn of ours", async (t) => {
 	const s = scene(t, "rpc");
 	await s.job("j1", 1);
@@ -841,7 +779,6 @@ test("an idle pi can refuse the person's page message without a word, and never 
 	assert.ok(piMoves(s.window).includes("refuse"), "a user message can be refused before any run");
 });
 
-// Decision 23: no ring reaches a terminal. A window in a terminal that is rung all the same hands no user message.
 test("a person row a terminal was rung for goes as a custom message, uncapped: a stop puts nothing of ours into the editor", async (t) => {
 	const s = scene(t, "tui");
 	await s.person(1);
@@ -869,7 +806,6 @@ test("the world asks whose turn it is after a turn's message and before the next
 	piMove(s.world, s.window, "write");
 	assert.deepEqual(s.world.facts.toolCalls.map((call) => [call.copy.rowId, call.decidedWith]), [[one, { kind: "row", id: one, mode: "unattended" }]]);
 	assert.equal(s.checker.check().violation, undefined);
-	// A window that takes the turn for the person's: the check names it at the turn's last tool call.
 	s.window.window!.currentTurn = () => ({ kind: "person" });
 	s.world.facts = noFacts();
 	piMove(s.world, s.window, "settle");
@@ -888,7 +824,6 @@ test("the world asks whose turn it is after another extension's message that pi 
 	const behind = s.world.facts.toolCalls.filter((call) => call.after !== undefined);
 	assert.deepEqual(behind.map((call) => [call.copy.rowId, call.after, call.decidedWith]), [[one, "another extension's message", { kind: "row", id: one, mode: "unattended" }]]);
 	assert.equal(s.checker.check().violation, undefined);
-	// The person's message behind the turn may lift its cap: nothing is asked of what follows it.
 	await s.job("j2", 2);
 	await s.drains();
 	await s.pi("type");

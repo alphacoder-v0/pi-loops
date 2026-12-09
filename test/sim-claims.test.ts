@@ -1,13 +1,3 @@
-/**
- * A seeded simulation of a lane the background runs (test/sim/claims.ts): rows a run claims, runs
- * that end in every way, and a process that dies at any step, against the real request engine.
- *
- *   SIM_SEED       the first seed (default 1; schedule n runs seed SIM_SEED + n)
- *   SIM_SCHEDULES  how many schedules (default 400)
- *   SIM_STEPS      steps in each (default 40)
- *
- * A failure names its seed and prints its steps; `SIM_SEED=<seed> SIM_SCHEDULES=1` runs it alone.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inWorld, simDisk } from "./sim/disk.ts";

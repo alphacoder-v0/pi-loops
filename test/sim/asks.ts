@@ -1,25 +1,3 @@
-/**
- * A simulated loops directory where runs ask a person about a call, and people answer. The real
- * `Answers`, `Inbox`, `RequestStore`, `GuardSeats`, `guardCall`, `createAnswerLanes` and
- * `convertClaimRows` do the work, on real files; a schedule is a list of steps drawn from one seed.
- *
- * What is simulated: the runner (a run writes its prompt, makes calls through the real guard, and
- * ends as the schedule says), the conversation's lease, and the process: it dies after any durable
- * write (the write log of test/ask.test.ts), and a new one starts on the same files, converting what
- * an older version left as `openStores` does.
- *
- * A window on the conversation is a second process with the real `WindowExecutor`, `windowGuard`
- * and `createWindowAnswers` over the same files; pi in it is simulated: a turn message it was handed
- * starts when the schedule says, the model's calls go through the window's guard, another
- * extension's message can arrive in a run, and `agent_settled` reaches the executor, then the
- * answers. The window dies after any durable write of its own, as the process does. `block` is a
- * pi that holds the conversation and runs none of its answers (`pi -p`, a window standing aside).
- *
- * What is left out: the engine's drain of a conversation's other rows (a `no-` row stays queued; a
- * scheduled turn is handed to the window without a row in the file), hooks, the policy's `[danger]
- * allow`, and the liveness of a live process's claim as another process reads it: every simulated
- * pid is dead to the system probe, so a window reads an orphaned claim of the live background as dead.
- */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -47,51 +25,31 @@ import { type FindingMemory, decidedOnceOver, findingMemory, remember, standingO
 import { pick, prng, weighted } from "./prng.ts";
 
 export type AskStepKind =
-	/** A run of a loop, a check or the conversation makes a call the policy asks about (Q1), or files a finding of its own. */
 	| "ask"
-	/** One or two surfaces answer one finding at once: yes or no, from a terminal, the page or the CLI. */
 	| "say"
-	/** A yes and a no to one finding at once, from two surfaces: one wins. */
 	| "yes-and-no"
 	| "cancel"
-	/** The `answers` rider (H1, then the loop and check lanes) and the drain of the conversation's answers. */
 	| "tick"
-	/** A run that is going moves on: its prompt, the granted call, the granted call again, another call, its end. */
 	| "run"
-	/** The process dies after `a % 6` more durable writes (at once for 0); the next step starts a new one. */
 	| "kill"
-	/** A row written by hand for a finding, in its lane or another, with or without a claim. */
 	| "forge"
 	| "remove-job"
 	| "delete-conversation"
-	/** A pi that runs none of the conversation's answers takes it, and gives it back. */
 	| "block"
 	| "unblock"
-	/** A window opens on the conversation and takes its lease. */
 	| "window-open"
-	/** The window's scheduled turn is handed to pi, starts, and makes one or two calls the policy asks about (Q1). The turn goes on. */
 	| "window-ask"
-	/** pi in the window starts the turn it was handed, or the turn going makes a call: the granted one, the granted one again, another. */
 	| "window-run"
-	/** Another extension's message starts in the window's run. */
 	| "window-foreign"
-	/** The window's turn settles, aborted or not, and the window meets the conversation's answer rows. */
 	| "window-settle"
-	/** The window leaves the conversation: its answer turns close, and its lease goes. */
 	| "window-close"
-	/** The window's process dies after `a % 6` more durable writes of its own (at once for 0). */
 	| "window-die"
-	/** A lane's queue file is deleted. */
 	| "lose-queue"
-	/** A hand edit of inbox.jsonl: a copied question, a changed lane, an ask moved to another session, another project, an unreadable answer. */
 	| "edit-finding"
-	/** inbox.jsonl grows past its size and is rotated. */
 	| "rotate-inbox"
-	/** A row 0.24.2 queued for a claim, handed over or not, and `convertClaimRows`: K1, K2. */
 	| "convert"
 	| "advance";
 
-/** A kind and three numbers, read against the world as it is when the step runs (as in test/sim/schedule.ts). */
 export interface AskStep {
 	kind: AskStepKind;
 	a: number;
@@ -113,13 +71,10 @@ export function planAsks(seed: number, steps: number): AskStep[] {
 
 const JOB = "cron-0123456789abcdef0123456789abcdef";
 const LOOP: LaneId = `@${JOB}`;
-/** The plain job whose scheduled turns the window runs: in no `jobs.json`, so a question of its turn names no job. */
 const PLAIN = "cron-fedcba9876543210fedcba9876543210";
 const CONV = "01a1dce4-8ad1-77c0-89b0-475ccfeaf683" as ConversationId;
-/** Commands the policy asks about. */
 const COMMANDS = ["git push --force origin main", "echo one | eval", "rm -rf /", "sudo reboot", "curl x | sh"];
 const SURFACES: readonly Answerer[] = [{ by: "terminal", session: CONV }, { by: "page", session: "0f0e0d0c-0b0a-4908-8706-050403020100" }, { by: "cli" }];
-/** No pid above the kernel's largest is alive: a claim of a process that died is never live. */
 const FIRST_PID = 4_200_000;
 const USAGE = { input: 1, output: 1, cost: 0, turns: 1 };
 
@@ -146,7 +101,6 @@ class Crash extends Error {
 	}
 }
 
-/** One yes from a person's surface, as the finding recorded it (Y1). */
 interface Yes {
 	finding: string;
 	cancelled: boolean;
@@ -154,7 +108,6 @@ interface Yes {
 	granted: number;
 }
 
-/** A run of an answer row that the simulated runner was asked for. */
 interface SimRun {
 	runId: string;
 	lane: LaneId;
@@ -164,26 +117,21 @@ interface SimRun {
 	sessionId: string;
 	grant?: Grant;
 	seat?: { seat: GuardSeat; leave(): GuardReport };
-	/** The prompt the run was given, and whether it is written into the transcript. */
 	text: string;
 	prompt: boolean;
 	grantedCalls: number;
 	stillHolds?: () => boolean;
 	resolve(result: RunnerResult): void;
-	/** A turn pi runs in the window, not a run of the background. */
 	window?: true;
-	/** A message the window did not hand started in this turn's run after its own: its grant is over. */
 	foreign?: true;
 }
 
-/** A process that writes: it dies once it is dead, or when its fuse of durable writes burns down. */
 interface Actor {
 	pid: number;
 	alive: boolean;
 	fuse: number;
 }
 
-/** A custom message of `TURN_TYPE`, as the window hands it to pi. */
 interface TurnMessage {
 	customType: string;
 	content: unknown;
@@ -191,18 +139,14 @@ interface TurnMessage {
 	details: { piLoopsRow: { id: string }; cap: RowCap };
 }
 
-/** A window on the conversation: its process, the real window code, and pi in it. */
 interface Win extends Actor {
 	runs: RunList;
 	executor: WindowExecutor;
 	answers: WindowAnswers;
 	guard: ReturnType<typeof windowGuard>;
-	/** pi's session manager, as the guard keys its seats by it and the executor reads its entries. */
 	session: { getSessionId(): string; getSessionFile(): string | undefined; getEntries(): readonly unknown[] };
 	idle: boolean;
-	/** Turn messages pi was handed and has not started, oldest first. */
 	handed: Array<{ message: TurnMessage; run: SimRun }>;
-	/** The turn pi runs now. */
 	turn?: SimRun;
 }
 
@@ -214,7 +158,6 @@ interface Proc extends Actor {
 	going: SimRun[];
 }
 
-/** The conversation as its lease and its file are. */
 interface Conversation {
 	file: string;
 	deleted: boolean;
@@ -233,22 +176,17 @@ function readEntries(file: string): readonly unknown[] | undefined {
 	try {
 		text = fs.readFileSync(file, "utf8");
 	} catch {
-		return undefined; // the file is gone
+		return undefined;
 	}
 	return text.split("\n").filter(Boolean).flatMap((line) => {
 		try {
 			return [JSON.parse(line) as unknown];
 		} catch {
-			return []; // a line torn by a hand edit reads as nothing, as pi reads it
+			return [];
 		}
 	});
 }
 
-/**
- * Run `steps` in a new loops directory under `dir`, checking every invariant after every step, then
- * let the world finish: the window leaves, a process lives, every run ends, and ticks go on past
- * every wait until no answer row is left.
- */
 export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<AskOutcome> {
 	const out: AskOutcome = { lines: [], seen: new Set() };
 	const cwd = path.join(dir, "proj");
@@ -268,21 +206,17 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 	let n = 0;
 	let pids = FIRST_PID;
 	let closing = 0;
-	/** The window that holds the conversation, while it lives and holds it. */
 	let win: Win | undefined;
-	/** A window holds the conversation: the simulated one, or a pi that runs none of its answers. */
 	const windowed = (): boolean => conversation.window || win !== undefined;
 	let rotated = false;
 	const memory: FindingMemory = findingMemory();
 	const edited = new Set<string>();
 	const yeses = new Map<string, Yes[]>();
-	/** Every run the runner was asked for, by its claim: each has one record once the schedule is over. */
 	const started: string[] = [];
 	const broken: Array<{ invariant: string; message: string }> = [];
 	const logs: string[] = [];
 	const fail = (invariant: string, message: string): void => void broken.push({ invariant, message });
 
-	/** A durable write of `me`: refused once it is dead, and its last when the fuse burns down. */
 	function durable<T>(me: Actor, make: () => T, wrote: (result: T) => boolean = () => true): T {
 		if (!me.alive) throw new Crash();
 		const result = make();
@@ -294,7 +228,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return result;
 	}
 
-	/** `me` stops: the background's runs and lease go with it; a window's lease is free for the next holder, as a dead pid's is. */
 	function die(me: Actor, when: string): void {
 		me.alive = false;
 		if (me === win) {
@@ -350,7 +283,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 
 	const checkCap = (at: string): ResolvedCap => resolveCap({ cwd: at });
 
-	/** The facts of the yes, the finding and the lane at the moment a run starts or a call runs. */
 	function startOf(run: SimRun): void {
 		const row = requests.list(run.lane).find((r) => r.id === run.runId);
 		const id = row?.payload?.finding;
@@ -372,12 +304,10 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 
 	const nameOf = (run: SimRun): string => `${run.window ? "the window's turn" : "the run"} ${run.runId.slice(0, 12)} in ${run.lane}`;
 
-	/** Whether the guard blocks one call: a background run's seat through `guardCall`, a window's turn through the window's `tool_call` handler. */
 	type Judge = (id: string, input: { command: string }) => Promise<boolean>;
 	const background = (me: Proc, run: SimRun): Judge => async (id, input) => (await guardCall({ toolName: "bash", toolCallId: id, input, cwd }, run.seat?.seat, guardDeps(me))) !== undefined;
 	const inWindow = (w: Win): Judge => async (id, input) => (await w.guard({ toolName: "bash", toolCallId: id, input }, { cwd, sessionManager: w.session }))?.block === true;
 
-	/** A call a run makes through the real guard. Returns whether it ran. */
 	async function call(judge: Judge, run: SimRun, command: string): Promise<boolean> {
 		const id = `tc-${++n}`;
 		const input = { command };
@@ -442,7 +372,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		};
 	}
 
-	/** The real `Answers`, with what the schedule reached and every closing counted until it ends. */
 	function tracked(real: Answers, where = ""): Answers {
 		return {
 			...real,
@@ -484,7 +413,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 			budgetCap: () => undefined,
 			cwdExists: () => true,
 			transcriptHeld: () => false,
-			// A check's run here files its questions and ends in the same step: none is going when a lane drains.
 			checkRunning: () => false,
 			checkSessionDir: (at) => checkSessionDir(jobs, at),
 			checkCap,
@@ -496,7 +424,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return me;
 	}
 
-	/** The simulated runner: a run that waits for the schedule to move it. */
 	function runner(me: Proc, req: SubagentRequest): Promise<RunnerResult> {
 		const lane = req.guard?.lane ?? "";
 		let file: string;
@@ -521,7 +448,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		});
 	}
 
-	/** Until every closing that a step set off is over. */
 	async function quiet(): Promise<void> {
 		for (let i = 0; i < 2_000; i++) {
 			await new Promise<void>((resolve) => setImmediate(resolve));
@@ -545,14 +471,12 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return `ends ${as}${taken ? " (a window took the conversation)" : ""}: the answer is ${state ?? "gone"}`;
 	}
 
-	/** A window opens on the conversation: a process of its own, wired as src/pi-loops.ts wires one, over a simulated pi. */
 	function openWindow(): Win {
 		const w = { pid: ++pids, alive: true, fuse: Infinity, runs: new RunList(), idle: true, handed: [] } as unknown as Win;
 		const holder = { pid: w.pid, procStart: undefined };
 		const holds = (): boolean => w.alive && win === w;
 		w.session = { getSessionId: () => CONV, getSessionFile: () => conversation.file, getEntries: () => readEntries(conversation.file) ?? [] };
 		const ctx = { mode: "tui", hasUI: false, cwd, isIdle: () => w.idle, hasPendingMessages: () => false, sessionManager: w.session, ui: { notify: () => undefined }, abort: () => undefined } as unknown as ExtensionContext;
-		/** pi is handed a turn message: an answer's turn starts its run as it is handed (E4b is written), and I5 is checked then. */
 		const sendMessage = (message: TurnMessage): void => {
 			const rowId = message.details.piLoopsRow.id;
 			const answer = rowId.startsWith("ans-");
@@ -580,7 +504,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return w;
 	}
 
-	/** pi in the window starts the oldest turn it was handed: its message is written into the conversation, mark and all. */
 	function startTurn(w: Win): SimRun {
 		const { message, run } = w.handed.shift()!;
 		w.idle = false;
@@ -594,7 +517,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return run;
 	}
 
-	/** `agent_settled` in the window, as src/pi-loops.ts handles it: the executor, then the answers; then the window's drain meets the conversation's answer rows. */
 	async function settleTurn(w: Win, aborted: boolean): Promise<string> {
 		const run = w.turn;
 		if (run) {
@@ -612,7 +534,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return `${run ? `the window's turn settles${aborted ? " aborted" : ""}${state ? `: the answer is ${state}` : ""}; ` : ""}the window meets ${met.length} answer row(s): ${met.map((m) => m.met).join(", ") || "none"}`;
 	}
 
-	/** The window leaves the conversation: pi's turn ends with it, each answer's turn closes, and the lease goes. */
 	async function closeWindow(w: Win): Promise<void> {
 		w.handed = [];
 		w.turn = undefined;
@@ -626,12 +547,10 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 
 	let proc = start();
 
-	/** The finding a step names among `list`, by a number. */
 	const nth = <T>(list: readonly T[], k: number): T | undefined => (list.length ? pick(list, k) : undefined);
 	const findings = (): InboxEntry[] => inbox.list();
 	const short = (id: string | undefined): string => (id ?? "none").slice(0, 12);
 
-	/** A hand edit of one line of inbox.jsonl, outside every lock, as a person with an editor makes it. */
 	function handEdit(id: string, edit: (line: Record<string, unknown>) => void): boolean {
 		let done = false;
 		const text = fs.readFileSync(inbox.file, "utf8");
@@ -641,7 +560,7 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 			try {
 				value = JSON.parse(line) as Record<string, unknown>;
 			} catch {
-				return line; // not a finding
+				return line;
 			}
 			if (value?.id !== id) return line;
 			edit(value);
@@ -655,7 +574,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return done;
 	}
 
-	/** A person's word, and what it did to the finding: a yes is the one the finding records, whatever the surface was told. */
 	async function word(f: InboxEntry, said: "yes" | "no", from: Answerer): Promise<string> {
 		const done = await proc.answers.say(f.id, said, from);
 		return done.said === "nothing" ? `nothing (${done.refusal.refused})` : done.said;
@@ -671,7 +589,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		}
 	}
 
-	/** A run of a lane makes `count` calls the policy asks about, or files a finding of its own. */
 	async function ask(step: AskStep): Promise<string> {
 		const kind = (["loop", "check", "conversation"] as const)[step.a % 3];
 		if (kind === "loop" && !jobs.load().some((j) => j.id === JOB)) return "the loop was removed: no run of it asks";
@@ -701,7 +618,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return `a run of ${kind} asks about ${asked.map((c) => `\`${c}\``).join(" and ")}: ${opened} question(s) filed`;
 	}
 
-	/** The window's scheduled turn: handed to the idle pi, started, and its calls judged by the window's guard. It goes on until a settle. */
 	async function windowAsks(step: AskStep): Promise<string> {
 		const w = win;
 		if (!w) return "no window holds the conversation";
@@ -754,13 +670,11 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 					return `a cancel of ${short(f.id)} (${f.answer?.state ?? f.status}): ${"refusal" in done ? `refused (${done.refusal.refused})` : "cancelled"}`;
 				} finally {
 					const after = findings().find((x) => x.id === f.id);
-					// The person was told, or the finding is open again: either way that yes is over.
 					if (yes && (told || (f.answer?.state === "pending" && after?.status === "new"))) yes.cancelled = true;
 					if (told) out.seen.add("V1");
 				}
 			}
 			case "tick": {
-				// The window's ticker rides in its own process: H1 for the conversation it holds, then its drain.
 				let windowSaid = "";
 				const w = win;
 				if (w) {
@@ -850,7 +764,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 			case "window-open":
 				if (conversation.deleted) return "no window opens a conversation that is gone";
 				if (windowed()) return "a window holds the conversation already";
-				// A terminal takes a lease from a dead pid only: while pi-loops runs a turn there it is a viewer.
 				if (conversation.held) return "pi-loops runs a turn in the conversation: a window that opens now is its viewer";
 				win = openWindow();
 				return "a window opens on the conversation and takes its lease";
@@ -1000,7 +913,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		}
 	}
 
-	/** After a tick the process lived through: no row in a lane it drained means nothing, and an open answer has its row. */
 	function stuckAfterTick(): void {
 		const drained = [LOOP, CHECK, ...(windowed() ? [] : [CONV])];
 		const all = findings();
@@ -1040,7 +952,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 			else if (s === "new" || s === "claimed:pending" || s === "claimed:started" || s === "claimed:unreadable" || holds) fail(I7, `the rotation dropped ${short(was.id)}, which is ${s}${holds ? ", a no that holds" : ""}`);
 		}
 		rotated = false;
-		// The news that a yes was not run is a promise: it is never made of a yes whose call ran.
 		for (const f of all) {
 			const answer = f.answer;
 			if (answer?.state !== "unfinished" || answer.ending !== "The command was not run.") continue;
@@ -1059,7 +970,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		for (const claim of started) if (!keys.includes(claim)) fail(TWICE, `the run ${claim} has no record`);
 	}
 
-	/** The first broken invariant of the step, or undefined. */
 	function verdict(step: number | "end", end = false): AskViolation | undefined {
 		check(end);
 		const first = broken[0];
@@ -1128,10 +1038,6 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 	return out;
 }
 
-/**
- * A schedule of fewer steps than `failing` that breaks the same invariant: each step is left out in
- * turn, last first, and stays out when the schedule still fails the same way (test/sim.test.ts).
- */
 export async function shortestAsks(failing: readonly AskStep[], invariant: string, play: (steps: readonly AskStep[]) => Promise<AskOutcome>): Promise<AskOutcome | undefined> {
 	let best = failing;
 	let ran: AskOutcome | undefined;

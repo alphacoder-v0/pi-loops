@@ -1,17 +1,3 @@
-/**
- * A seeded simulation of the request engine: random schedules of what happens to a conversation's
- * queue (rows appended, drains, pi's turns, crashes, restarts, the lease moving, a file deleted),
- * run against the real `drain`, `RequestStore` and `Inbox`, with the invariants of
- * test/sim/invariants.ts checked after every step. test/sim/world.ts says what is simulated.
- *
- *   SIM_SEED       the first seed (default 1; schedule n runs seed SIM_SEED + n)
- *   SIM_SCHEDULES  how many schedules (default 400)
- *   SIM_STEPS      steps in each (default 40)
- *
- * With none of the three set, the seeds of `PINNED` run after the 400, and the run must reach every
- * item of `MUST_REACH`. A failure names its seed; `SIM_SEED=<seed> SIM_SCHEDULES=1` runs that schedule
- * alone and prints it.
- */
 import { type TestContext, test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -31,46 +17,15 @@ function setting(name: string, fallback: number): number {
 const FIRST_SEED = setting("SIM_SEED", 1);
 const SCHEDULES = setting("SIM_SCHEDULES", 400);
 const STEPS = setting("SIM_STEPS", 40);
-/** The run nobody chose seeds or steps for: it adds the pinned seeds and checks that it reached every item. */
 const DEFAULT_RUN = ["SIM_SEED", "SIM_SCHEDULES", "SIM_STEPS"].every((name) => !process.env[name]);
-/**
- * Seeds after the first 400 that a default run adds, each for one of two reasons.
- *
- * It is the first seed to reach an item of `MUST_REACH`, found by one run of `SIM_SCHEDULES=2700`,
- * whose diagnostic names the first seed of each item. A change to what a seed draws
- * (test/sim/schedule.ts) can move them: when a default run misses an item, run 2700 again and pin
- * the first seeds it names. The run of 2026-11-29 reached every item by seed 57, so none is pinned
- * for this reason.
- *
- * Or it fails for a defect that seeds 1 to 400 pass with (measured 2026-11-29, each defect put into
- * a copy of src/):
- *
- *   954   `decideDrain` (src/engine.ts) does not abort the running row that a stop names; the seed
- *         fails "a stop and a cancel do what they name".
- *   2360  `messageEnded` (src/window-executor.ts) never marks the message of an aborted turn; the
- *         seed fails "an aborted message proves no row of the same id queued after it".
- *
- * A change to test/sim/schedule.ts moves these too: put each defect back, run 2700, and pin the
- * first seed that fails.
- */
 const PINNED: readonly number[] = [954, 2360];
-/** The exits a full run must have taken at least once each: a generator that stopped reaching one checks nothing about it. */
 const EXITS = ["delivered", "dead", "cancelled", "stale", "refused", "job-removed", "done"];
-/** What a run must reach: every exit, the page's clear with its cancels, a crash, a finding decided twice, a tool call asked about in a turn a pi-loops custom message started. */
 const MUST_REACH = [...EXITS.map((exit) => `exit ${exit}`), "a clear with cancels", "a crash", "a finding decided twice", "a call asked about in a pi-loops turn"];
-/** The first seed of this run that showed each known defect: the main test finds them, the `todo` tests show them. */
 const firstSeedOf = new Map<string, number>();
 
 type Play = (p: Plan, enforce?: string) => Promise<Run>;
 
-/**
- * What a simulated run needs from the test it is in: a clock that only the schedule moves, a disk
- * that does not sync, and a directory. Returns `play`, which runs one plan in a world of its own.
- * `keep` leaves a failed schedule's files for whoever reads the failure (test/tmp.ts keeps the
- * directory of a failed test); without it everything is removed when the test ends.
- */
 function simulator(t: TestContext, keep: boolean): Play {
-	// Nothing here waits: the engine's clock, its stamps and the inbox lock's sleep all read these mocks.
 	t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: EPOCH });
 	const root = simDisk(t, "pi-loops-sim-", keep);
 	const time = { setTime: (ms: number) => t.mock.timers.setTime(ms), tick: (ms: number) => t.mock.timers.tick(ms) };
@@ -83,11 +38,6 @@ function simulator(t: TestContext, keep: boolean): Play {
 	};
 }
 
-/**
- * A schedule of fewer steps than `failing` that breaks the same invariant: each step is left out in
- * turn, last first, and stays out when the schedule still fails the same way, until a whole pass
- * takes none out. Not always the least there is, but short enough to read.
- */
 async function shortest(failing: Plan, invariant: string, play: (p: Plan) => Promise<Run>): Promise<Run | undefined> {
 	let best = failing;
 	let ran: Run | undefined;
@@ -107,10 +57,6 @@ async function shortest(failing: Plan, invariant: string, play: (p: Plan) => Pro
 
 const worldOf = (p: Plan): string => p.seconds.map((second, index) => `c${index}: a window (${second.modes[0]}) and ${second.kind === "window" ? `a second window (${second.modes[1]})` : "the background process"}${second.running ? "" : ", not started"}`).join("; ") + (p.ticks ? "; a message takes a millisecond" : "; the clock stands still inside a step") + (p.rewrites ? "; another extension rewrites every message" : "");
 
-/**
- * What a failure says: the seed, the step, the invariant, the schedule as it ran, and a shorter one
- * that fails the same way. `whole: false` leaves the schedule as it ran to the seed, which runs it again.
- */
 async function failure(planned: Plan, ran: Run, play: (p: Plan) => Promise<Run>, whole = true): Promise<string> {
 	const { step, invariant, message } = ran.violation!;
 	const short = await shortest(planned, invariant, play);
@@ -135,7 +81,6 @@ test("the request engine keeps its invariants through seeded schedules of append
 	let cappedCalls = 0;
 	let firstBeside: number | undefined;
 	const exits: Record<string, number> = {};
-	/** The first seed that reached each item a run must reach: a generator that stopped reaching one checks nothing about it. */
 	const reached = new Map<string, number>();
 	const seeds = [...Array.from({ length: SCHEDULES }, (_, n) => FIRST_SEED + n), ...(DEFAULT_RUN ? PINNED : [])];
 	for (const seed of seeds) {
@@ -174,12 +119,8 @@ test("the request engine keeps its invariants through seeded schedules of append
 	}
 });
 
-// A check today's engine fails is not left out in silence: it runs here under `todo`, on the first
-// seed of the run above that broke it, so the output shows the defect with a seed and a schedule,
-// and shows the day that seed breaks it no more.
 for (const [invariant, known] of Object.entries(KNOWN)) {
 	test(`known defect: ${invariant}`, { todo: known.defect }, async (t) => {
-		// A run of chosen seeds shows what those seeds show; the usual run falls back on the seed the defect was found with.
 		const seed = firstSeedOf.get(invariant) ?? (process.env.SIM_SEED ? undefined : known.seed);
 		if (seed === undefined) return;
 		const play = simulator(t, false);
