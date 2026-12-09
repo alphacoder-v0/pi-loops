@@ -1432,7 +1432,13 @@ function drawLoopRow(slot, j) {
     // A failing loop's empty runs are its errors, which the red line already says.
     num(g.quietStreak) >= 3 && !j.lastError ? "quiet ×" + num(g.quietStreak) : "",
   ].filter(Boolean).join(" · ") : "";
-  if (said) slot.append(textEl("span", "signal", said));
+  if (said && g && num(g.findings30d)) {
+    // A line that counts findings leads to the list behind it: home, to this loop's findings (#442).
+    const link = textEl("button", "signal count", said);
+    link.type = "button";
+    link.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showLoopFindings(j); };
+    slot.append(link);
+  } else if (said) slot.append(textEl("span", "signal", said));
   const told = tuneNote.get(j.id);
   if (told) { slot.append(textEl("span", "signal note", told)); tuneNote.delete(j.id); }
   else if (j.suggestion && j.suggestion.key) {
@@ -3054,6 +3060,18 @@ let newsOpen = false;
 const NEWS_SHOWN = 5;
 /** Whether Handled shows its settled cards: closed on each load, kept across redraws. */
 let handledOpen = false;
+/** One loop's findings, from its row's count (#442): the cards of other loops are put aside until Show all. */
+let loopFilter;
+function showLoopFindings(j) {
+  loopFilter = { id: str(j.id), name: str(j.label || j.name || j.id) };
+  if (document.body.dataset.pane !== "inbox") {
+    homeUndecided = false;
+    if (history.pushState) history.pushState(null, "", "#inbox");
+    showPane("inbox");
+  }
+  drawInbox();
+  $("lscroll").scrollTop = 0;
+}
 /** The news cards whose long text is shown whole, by finding id, so a redraw keeps them open. */
 const openBodies = new Set();
 const CLAMP_CHARS = 180;
@@ -3442,6 +3460,19 @@ function submitForm(c, parts) {
   inboxAct(c, parts, "dismiss", reasonOf(formOf(c.id).choice, str(parts.field.value).trim())).catch(() => {});
 }
 
+/** The line that says the inbox shows one loop's findings, with the way back to all of them. */
+function drawLoopFilter() {
+  const note = $("loopFilter");
+  note.hidden = !loopFilter;
+  note.innerHTML = "";
+  if (!loopFilter) return;
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "sm";
+  all.textContent = "Show all";
+  all.onclick = () => { loopFilter = undefined; drawInbox(); };
+  note.append(spanOf("", loopFilter.name + "'s findings in this inbox"), all);
+}
 /** The inbox, above the conversations: what needs you, then news, then what was handled. */
 function drawInbox(nextFocus) {
   const needs = $("needsSlot");
@@ -3457,14 +3488,16 @@ function drawInbox(nextFocus) {
   $("cardsSlot").innerHTML = "";
   seenLines = 0;
   if (!a) { drawProjectActions(); drawInboxAttention(); return; }
-  const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string");
+  const only = (c) => !loopFilter || c.loop?.id === loopFilter.id;
+  const cards = a.cards.filter((c) => c && typeof c === "object" && typeof c.id === "string" && only(c));
+  drawLoopFilter();
   drawProjectActions(a);
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
   for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
   // A thread (src/inbox-card.ts threads): a card with `re` is drawn right under its root's card,
   // wherever the root is listed; one whose root is not listed, or is itself a reply, stands alone.
-  const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string");
+  const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string" && only(c));
   const byId = new Map([...handledAll, ...cards].map((c) => [c.id, c]));
   const rootOf = (c) => {
     const root = typeof c.re === "string" && c.re !== c.id ? byId.get(c.re) : undefined;
@@ -4465,6 +4498,8 @@ function showPane(pane) {
     savedInboxPosition = { selection: listSelection, scrollTop: list.scrollTop, cards: visibleInboxCards(list) };
   }
   document.body.dataset.pane = p;
+  // One loop's findings is a look from its count, not a mode: leaving home ends it.
+  if (p !== "inbox" && loopFilter) { loopFilter = undefined; drawInbox(); }
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
   // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
   $("railList").classList.toggle("on", p === "inbox");

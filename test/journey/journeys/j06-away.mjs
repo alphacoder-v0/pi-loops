@@ -57,7 +57,7 @@ export async function run(ctx) {
 		const at = new Date(Date.parse(cursor) - n * 60_000).toISOString();
 		return run(10 + n, { jobId: C, ok: false, error: "probe failed", startedAt: at, finishedAt: at });
 	});
-	fs.writeFileSync(path.join(loops, "runs.jsonl"), [...pastFailures, run(0, { finishedAt: new Date(Date.parse(cursor) - 60_000).toISOString() }), run(1, { ok: false, error: "boom" }), run(2, {}), run(3, { jobId: B, forSession: "conversation-b" }), run(4, { jobId: B, forSession: "conversation-b" })].join("\n") + "\n");
+	fs.writeFileSync(path.join(loops, "runs.jsonl"), [...pastFailures, run(0, { finishedAt: new Date(Date.parse(cursor) - 60_000).toISOString() }), run(1, { ok: false, error: "boom" }), run(2, {}), run(3, { jobId: B, forSession: "conversation-b", findings: 2 }), run(4, { jobId: B, forSession: "conversation-b" })].join("\n") + "\n");
 	const finding = (n, over) => JSON.stringify({ id: `inb-${hex(0xb0 + n)}`, created_at: after(20), status: "new", kind: "news", source: "cron:away-a", run_id: "seeded-1", cwd: project, text: `finding ${n}`, verified: null, dismiss_reason: null, job_id: A, session_id: mine, ...over });
 	fs.writeFileSync(path.join(loops, "inbox.jsonl"), [
 		finding(1, {}),
@@ -136,6 +136,20 @@ export async function run(ctx) {
 	// A loop a person turned off offers Resume on its row, not run (#443).
 	const verbs = page(`Object.fromEntries([...document.querySelectorAll("#auto details.job")].map((d) => [d.querySelector("summary b").textContent, [...d.querySelector("summary").querySelectorAll("button")].map((b) => b.textContent).filter((t) => t === "run" || t === "Resume")]))`);
 	if (JSON.stringify(verbs["pr-watch"]) !== '["Resume"]' || JSON.stringify(verbs["stalled-watch"]) !== '["run"]') throw new Error(`a loop row's verb does not follow its state: ${JSON.stringify(verbs)}`);
+	// A loop row's findings count leads home to that loop's findings (#442).
+	const link = `[...document.querySelectorAll("#auto button.signal.count")].find((b) => b.closest("details").querySelector("summary b").textContent === "pr-watch")`;
+	if (!page(`!!${link}`)) throw new Error(`no findings count on pr-watch's row: ${page(`document.getElementById("auto").textContent`)}`);
+	ctx.browser("eval", `${link}.click()`);
+	const filtered = await ctx.waitFor("pr-watch's findings, with Show all", () => {
+		const now = page(`{ pane: document.body.dataset.pane, note: document.getElementById("loopFilter").hidden ? "" : document.getElementById("loopFilter").textContent, cards: [...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => c.textContent) }`);
+		return { ok: now.pane === "inbox" && now.note.startsWith("pr-watch's findings in this inbox") && now.cards.length > 0 && now.cards.every((t) => t.includes("pr-watch")), last: now, value: now };
+	}, 30000);
+	shot("loop-findings.png");
+	ctx.browser("eval", `document.querySelector("#loopFilter button").click()`);
+	await ctx.waitFor("every finding back after Show all", () => {
+		const now = page(`{ note: document.getElementById("loopFilter").hidden, count: document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]").length }`);
+		return { ok: now.note && now.count > filtered.cards.length, last: now };
+	}, 30000);
 
 	// The new line stays in view on a phone, with the first new card after it.
 	ctx.browser("set", "viewport", "390", "844");
