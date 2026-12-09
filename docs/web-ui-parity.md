@@ -819,7 +819,7 @@ weaker, and worth converting whenever one of them breaks.
       card, and nothing is sent*.
 - [x] A proposal of this conversation is one card, drawn from its record (`GET /watch`): in the box
       when it appeared while the box reads the sentence that made it, else in the transcript. A
-      proposal of another conversation is not drawn here. The card has the inbox question's
+      proposal of another conversation is not drawn in this transcript. The card has the inbox question's
       grammar: the ⚑ flag, the headline *Set up this watch?*, its age, and the rows the terminal
       shows without its Command line: when it runs and its next run, or what it waits for and how
       often the background looks; what it does; and the policy's reason when the action is one the
@@ -843,6 +843,16 @@ weaker, and worth converting whenever one of them breaks.
       `test/page-server.test.ts`: *POST /watch/answer takes the checks /inbox/claim takes*, */ui-response
       carries a select's chosen option to pi, and no watch route is under /c/<session>/*;
       `test/proposal.test.ts`: *[P3] Cancel removes the record only while proposed is set*.
+- [x] A proposal of another conversation in the inbox's project waits under **Needs you** as the
+      same card, with *Proposed in another conversation* under its headline, and lights the Inbox
+      dot. `GET /watch?session=…&cwd=…`, scoped as `GET /inbox` is, says of each card whether its
+      watch is in that project (`here`). This conversation's proposals stay in its transcript only,
+      so no proposal has two cards that wait. Its answer is the same `POST /watch/answer`, and its
+      receipt goes to the conversation that proposed it. An answered card stays a minute as its
+      receipt. A proposed loop or rule in Loops has **Answer**, which goes to its card: in the
+      transcript for this conversation's, in the inbox for another's (#465).
+      `test/web-page.test.ts`: *[inbox-proposals]*; `test/page-server.test.ts`: *GET /watch lists
+      each proposal*; J8 answers the terminal's proposal from the page's inbox at 1280 and 390 px.
 - [x] After an answer the card is its receipt: the rows as text, no buttons, and one status line:
       *Set up · inbox* (the chosen option's words), *Cancelled. Nothing runs.*, or, when another
       surface answered first, *already answered: set up* or *already answered: cancelled*. A card

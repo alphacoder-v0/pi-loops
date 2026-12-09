@@ -7,8 +7,8 @@ const page = (pattern) => ({
 export default [
 	{
 		id: "01", title: "a failure creates a Needs you section", file: "src/web/page.js",
-		find: 'if (decisions.length) group("Needs you");',
-		replace: 'if (decisions.length || a.failing?.length) group("Needs you");',
+		find: 'if (decisions.length || proposals.length) group("Needs you");',
+		replace: 'if (decisions.length || proposals.length || a.failing?.length) group("Needs you");',
 		commands: [page("^a failing loop stays visible")],
 	},
 	{

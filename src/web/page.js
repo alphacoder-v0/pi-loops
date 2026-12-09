@@ -1468,11 +1468,12 @@ function renderSidebar(s) {
       const named = typeof j.name === "string" && j.name !== "";
       const fired = [j.fired ? "last fired " + safeText(clock(j.fired)) : "", j.collapsed ? "skipped overlaps " + num(j.collapsed) : ""].filter(Boolean).join(" · ");
       // The row's one verb follows the loop's state (#443): run when it is on; Resume when a person
-      // turned it off, with Run once second in the body; none for a proposal, answered on its card.
+      // turned it off, with Run once second in the body; Answer for a proposal, which goes to its card (#465).
       const proposed = !j.enabled && !!(j.proposed || proposedKeys.has("schedule:" + str(j.id)));
       const off = down ? " disabled" : "";
       const verb = j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
-        : proposed ? "" : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
+        : proposed ? '<button data-answer="schedule:' + safeText(j.id) + '">Answer</button>'
+        : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
       html += '<details class="card job' + (j.enabled ? "" : " off") + '" data-key="job:' + safeText(j.id) + '">' +
         '<summary><span class="t"><span class="nm"><b>' + safeText(j.label || j.name || j.id) + "</b>" +
         '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : proposed ? " · proposed" : " · disabled") +
@@ -1504,8 +1505,11 @@ function renderSidebar(s) {
       // The condition is the rule's name: what it waits for. Cut in the title, whole in the body.
       const when = str(r.condition);
       const cut = clipChars(when, 80);
+      const ruleProposed = !r.enabled && !!(r.proposed || proposedKeys.has("rule:" + str(r.id)));
       html += '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + safeText(r.id) + '">' +
-        '<summary><span class="t"><b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : r.proposed || proposedKeys.has("rule:" + str(r.id)) ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span></span>" +
+        // A proposal's Answer sits beside the name as a loop's verb does, so it does not squeeze the name.
+        '<summary><span class="t">' + (ruleProposed ? '<span class="nm">' : "") + '<b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span>" +
+        (ruleProposed ? '</span><button data-answer="rule:' + safeText(r.id) + '">Answer</button>' : "") + "</span>" +
         (r.look ? '<span class="m looks" data-rulelook="' + safeText(r.id) + '"></span>' : "") +
         "</summary>" +
         '<div class="body">' +
@@ -1563,6 +1567,10 @@ function renderSidebar(s) {
       // not a way to open the prompt.
       e.preventDefault(); e.stopPropagation();
       api("/trigger/immediate", { id: b.dataset.run });
+    }));
+    box.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      showProposal(b.dataset.answer);
     }));
     box.querySelectorAll("[data-state]").forEach((b) => (b.onclick = (e) => {
       e.preventDefault(); e.stopPropagation();
@@ -3557,9 +3565,11 @@ function drawInbox(nextFocus) {
     slot.append(inboxCardEl(c, d && d.line, !!(d && d.open)));
     addReplies(c);
   };
-  if (decisions.length) group("Needs you");
+  const proposals = loopFilter ? [] : inboxProposalRecs();
+  if (decisions.length || proposals.length) group("Needs you");
   const d0 = decisions.findIndex(threadNew);
   decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
+  for (const rec of proposals) slot.append(rec.card);
   slot = $("cardsSlot");
   if (news.length) group("News");
   const n0 = news.findIndex(threadNew);
@@ -4638,6 +4648,46 @@ function readsLikeNow(sentence) {
 /** The proposals of this conversation that GET /watch listed last. */
 let proposalsHere = [];
 /**
+ * The proposals of other conversations in the inbox's project (#465), and their cards by key: a
+ * proposal waits for a person as a decision does, so the inbox lists it under Needs you. This
+ * conversation's own stay in its transcript, so no proposal has two cards that wait. An answered
+ * card stays a minute as its receipt; the answer's receipt goes to the conversation that proposed it.
+ */
+let proposalsElsewhere = [];
+const inboxProposals = new Map();
+const PROPOSAL_RECEIPT_MS = 60000;
+function inboxProposalRecs() {
+  const listed = new Set(proposalsElsewhere.map(proposalKey));
+  for (const [key, rec] of inboxProposals) {
+    if (listed.has(key) || rec.posting) continue;
+    if (!rec.line || Date.now() - (rec.settledAt || 0) > PROPOSAL_RECEIPT_MS) inboxProposals.delete(key);
+  }
+  for (const p of proposalsElsewhere) {
+    const key = proposalKey(p);
+    if (inboxProposals.has(key)) continue;
+    const rec = { p, card: undefined, row: undefined, modal: false, line: "", posting: false, stat: undefined, buttons: [], acts: [] };
+    rec.card = proposalCardEl(rec);
+    rec.card.insertBefore(textEl("div", "im", "Proposed in another conversation"), rec.card.children[1] ?? null);
+    inboxProposals.set(key, rec);
+  }
+  return [...inboxProposals.values()].sort((x, y) => Date.parse(str(y.p.at)) - Date.parse(str(x.p.at)));
+}
+/** A Loops row's Answer: the proposal's card, in the conversation or in the inbox, in view. */
+function showProposal(key) {
+  const here = proposalCards.get(key);
+  const there = inboxProposals.get(key);
+  const pane = here ? "chat" : there ? "inbox" : undefined;
+  if (!pane) return;
+  if (document.body.dataset.pane !== pane) {
+    homeUndecided = false;
+    if (history.pushState) history.pushState(null, "", "#" + pane);
+    showPane(pane);
+  }
+  const card = (here || there).card;
+  if (here?.modal && !watchDialog().open) watchToFeed(here);
+  if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
+}
+/**
  * Every proposal card drawn, by kind and id: the card, the transcript row it is in (or whether it
  * is in the box), and, once it was answered here, the line it shows as a receipt until a reload.
  */
@@ -4786,14 +4836,25 @@ function watchResult(message) {
 async function refreshWatch() {
   if (!TOKEN) await tokenReady;
   let body;
+  const selection = listSelection;
+  // Scoped as the inbox is: each card says whether its watch is in the inbox's project.
+  const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
   try {
-    body = await fetch("/watch", { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
+    body = await fetch("/watch" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
     return; // the list says the server is not answering; the cards drawn stay
   }
   if (!body || !Array.isArray(body.proposals)) return;
   const valid = body.proposals.filter((p) => p && typeof p === "object" && (p.kind === "schedule" || p.kind === "rule") && typeof p.id === "string");
   proposalsHere = valid.filter((p) => p.session === SESSION);
+  // An answer asked for another project than the one shown now is not drawn; one asked by the
+  // conversation alone is its project's, which the list shows until a person picks another.
+  if (selection.cwd === undefined || selection.cwd === listSelection.cwd) {
+    const elsewhere = valid.filter((p) => p.session !== SESSION && p.here === true);
+    const was = proposalsElsewhere.map(proposalKey).join(" ");
+    proposalsElsewhere = elsewhere;
+    if (inboxAnswer && was !== elsewhere.map(proposalKey).join(" ")) drawInbox();
+  }
   const keys = new Set(valid.map(proposalKey));
   const changed = keys.size !== proposedKeys.size || [...keys].some((k) => !proposedKeys.has(k));
   proposedKeys = keys;
@@ -4897,6 +4958,7 @@ async function watchAnswer(rec, value) {
  */
 function watchSettle(rec, line, created) {
   rec.line = line;
+  rec.settledAt = Date.now();
   for (const el of rec.acts) el.remove();
   rec.stat.textContent = line;
   rec.card.classList.add("done");

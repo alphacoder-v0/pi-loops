@@ -2246,11 +2246,26 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return [...jobStore.load().filter((j) => j.proposed).map((job): Proposal => ({ kind: "schedule", job })), ...audit.load().filter((r) => r.proposed).map((rule): Proposal => ({ kind: "rule", rule }))];
 	}
 
-	/** `GET /watch`: every proposal as its card (src/watch-plan.ts `proposalCard`). A file read: it starts no pi. */
-	function watchListing(): { status: number; body: Record<string, unknown> } {
+	/**
+	 * `GET /watch`: every proposal as its card (src/watch-plan.ts `proposalCard`). A file read: it starts
+	 * no pi. Asked with `cwd` or `session`, scoped as `GET /inbox` is, each card says whether its watch
+	 * is in that project (`here`): the inbox lists another conversation's proposals there (#465).
+	 */
+	function watchListing(cwdAsked: string | null = null, sessionAsked: string | null = null): { status: number; body: Record<string, unknown> } {
+		if (cwdAsked && !knownProject(cwdAsked)) return { status: 404, body: { error: "no such project" } };
 		const ctx = { now: Date.now(), pollSecs: loadConfig(LOOPS_DIR).triggerPollIntervalSecs, home: process.env.HOME };
 		try {
-			return { status: 200, body: { proposals: proposals().flatMap((p) => proposalCard(p, ctx) ?? []) } };
+			const session = sessionAsked ? idFrom(sessionAsked) : undefined;
+			const cwd = cwdAsked || (session ? (leaseOf(session)?.cwd ?? conversationThere(session)?.cwd) : undefined) || undefined;
+			const asked = cwdAsked !== null || sessionAsked !== null;
+			const cards = proposals().flatMap((p) => {
+				const card = proposalCard(p, ctx);
+				if (!card) return [];
+				if (!asked) return [card];
+				const at = p.kind === "schedule" ? p.job.cwd : p.rule.cwd;
+				return [{ ...card, here: !!cwd && typeof at === "string" && at !== "" && sameProject(at, cwd) }];
+			});
+			return { status: 200, body: { proposals: cards } };
 		} catch (err: any) {
 			// The store's own words stay in the log: they name paths on this machine.
 			opts.log(`pi-loops web: watch: ${err?.stack ?? errorText(err)}`);
@@ -2748,7 +2763,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				// A proposed watch (design 2.5): global like the inbox, since the page draws each card in the
 				// conversation it was proposed in, and answering one must not start this page's pi.
 				if (!prefixed && url.pathname === "/watch" && req.method === "GET") {
-					const listed = watchListing();
+					const listed = watchListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
 					return void json(res, listed.body, listed.status);
 				}
 				if (!prefixed && url.pathname === "/watch/answer" && req.method === "POST") {

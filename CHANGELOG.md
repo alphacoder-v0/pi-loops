@@ -5,6 +5,13 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- A watch proposed in another conversation of the project waits in the page's inbox under Needs
+  you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation
+  that proposed it drew a card, and Loops showed an inert `proposed` row. A proposed loop or rule in
+  Loops now has Answer, which goes to its card (#465).
+
 ### Fixed
 
 - A loop that failed run after run, enough for the scheduler to back it off, was said only on its
