@@ -780,11 +780,14 @@ weaker, and worth converting whenever one of them breaks.
 - [x] At home on a wider window the rail starts put away, so the inbox is what is read (#467). One
       line under + Watch for… and + New counts the loops and rules and the failing loops (*3 loops ·
       1 failing ▸*); a click on it, the rail's Loops button or **Open the loop** opens the rail, and
-      home remembers that apart from the conversation's choice. Up to 1100 px the line opens the
-      drawer; a phone has the Loops tab and no line. Journey J6 opens and closes it.
+      home remembers that apart from the conversation's choice. Up to 1100 px the line and **Open the
+      loop** open the drawer, **Open the loop** at its card with the focus on it, and the rail's Loops
+      button says the drawer is open only while it is (#474); a phone has the Loops tab and no line.
+      Journey J6 opens and closes it, and opens a failing loop at 1024 px.
       `test/web-page.test.ts`: *[home-rail] at home the Loops rail starts put away behind one line
       that counts the loops and the failing ones; the line or the rail button opens it, remembered
-      apart from the conversation's (#467)*.
+      apart from the conversation's (#467)*; *[narrow-open-loop] between 761 and 1100 px Open the loop
+      opens the drawer, and the rail button says the drawer is open only while it is (#474)*.
 - [x] The header stays on one row. The title gives way with an ellipsis; it wraps only when it can
       give up no more width. ⋯ holds exactly what the header leaves out, moved and not copied. The
       header keeps the title, **Steps**, **Find** and the status (#434). The model and thinking

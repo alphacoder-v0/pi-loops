@@ -204,6 +204,23 @@ export async function run(ctx) {
 	ctx.browser("click", "#tabInbox");
 	await ctx.waitFor("the inbox again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox", last: page(`document.body.dataset.pane`) }), 30000);
 
+	// Between 761 and 1100 px the rail is a drawer: Open the loop opens it at that card and takes the
+	// focus there, and the rail button says the drawer is open only while it is (#474).
+	ctx.browser("set", "viewport", "1024", "800");
+	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
+	await ctx.waitFor("the failing line at 1024 px", () => ({ ok: page(`!document.getElementById("failingNote").hidden && document.getElementById("drawer").getAttribute("aria-expanded") === "false"`), last: page(`document.getElementById("drawer").getAttribute("aria-expanded")`) }), 30000);
+	ctx.browser("click", "#failingNote button");
+	const drawer = await ctx.waitFor("the drawer open at the failing loop", () => {
+		const now = page(`(() => { const d = document.getElementById("loops"); const c = document.querySelector('#auto details[data-key="job:${C}"]'); const r = c?.getBoundingClientRect(); return { open: d.classList.contains("open"), visible: getComputedStyle(d).visibility === "visible", card: !!c?.open, inView: !!r && r.top >= 0 && r.bottom <= innerHeight + 1, focus: !!c && c.contains(document.activeElement), expanded: document.getElementById("drawer").getAttribute("aria-expanded") }; })()`);
+		return { ok: now.open && now.visible && now.card && now.inView && now.focus && now.expanded === "true", last: now, value: now };
+	}, 10000);
+	shot("narrow-open-loop.png");
+	ctx.browser("click", "#scrim");
+	await ctx.waitFor("the drawer shut", () => ({ ok: page(`!document.getElementById("loops").classList.contains("open") && document.getElementById("drawer").getAttribute("aria-expanded") === "false"`), last: drawer }), 10000);
+	ctx.browser("set", "viewport", "390", "844");
+	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
+	await ctx.waitFor("the phone's inbox again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox" && page(`!!document.querySelector("#cardsSlot [data-inb]")`), last: page(`document.body.dataset.pane`) }), 30000);
+
 	const scrollFindings = Array.from({ length: 12 }, (_, i) => finding(i + 10, {
 		created_at: new Date(Date.now() - (12 - i) * 1000).toISOString(),
 		text: `scroll finding ${i + 10}`,

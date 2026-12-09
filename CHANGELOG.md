@@ -14,7 +14,6 @@ All notable changes to pi-loops are documented here. The format follows
   `3 loops · 1 failing`. Select it, or the rail's Loops button, to open the rail; home remembers the
   choice apart from the conversation's. Failing loops, pauses and proposals already reach the inbox,
   so the rail no longer competes with it (#467).
-
 - A watch proposed in another conversation of the project waits in the page's inbox under Needs
   you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation
   that proposed it drew a card, and Loops showed an inert `proposed` row. A proposed loop or rule in
@@ -25,6 +24,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- Between 761 and 1100 px, Open the loop on a failing loop's line opened the card inside the shut
+  Loops drawer, so nothing seemed to happen. It now opens the drawer at that card and moves the focus
+  there. The rail's Loops button no longer says the drawer is open while it is shut (#474).
 - A loop that failed run after run, enough for the scheduler to back it off, was said only on its
   row in Loops: an inbox with no card read as all clear. The inbox now says it at its top, with the
   loop's last error and Open the loop, and lights the Inbox dot and the tab title. A single failed

@@ -7701,6 +7701,33 @@ test("[home-rail] at home the Loops rail starts put away behind one line that co
 	}
 });
 
+test("[narrow-open-loop] between 761 and 1100 px Open the loop opens the drawer, and the rail button says the drawer is open only while it is (#474)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], failing: 3, lastError: "exit 1" }] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": INBOX });
+	g.matchMedia = (q: string) => ({ matches: /max-width:1100px/.test(q), addEventListener() {} });
+	g.localStorage.setItem("homePanel", "shown");
+	g.location.hash = "#inbox";
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	const doc = g.document;
+	const expanded = () => doc.getElementById("drawer")._attrs["aria-expanded"];
+	try {
+		assert.equal(expanded(), "false", "the drawer is shut, whatever the wide column's remembered choice");
+		const note = doc.getElementById("failingNote");
+		const open = note.children[0].children.find((c: any) => c.tag === "button");
+		open.onclick();
+		assert.equal(expanded(), "true", "Open the loop opens the drawer");
+		assert.equal(doc.getElementById("scrim").hidden, false, "with its scrim");
+		doc.getElementById("scrim").onclick();
+		assert.equal(expanded(), "false");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
 test("[desk-chat] the rail's Conversation goes back to this conversation from home, and the page never moves by itself (#452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	assert.match(PAGE, /<button type="button" id="railList"[\s\S]*?<\/button>\s*<button type="button" id="railChat" title="Conversation" aria-label="Conversation">/, "Inbox, then the conversation, then Loops");
