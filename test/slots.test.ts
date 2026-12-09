@@ -35,9 +35,7 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 
 test("a loop run and a trigger check share one limit: together they exhaust max_concurrent_runs = 2", async () => {
 	const dir = fs.realpathSync(tmp("pi-loops-slots-"));
-	// What the user configured: two sub-agents at once, of whatever kind.
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 2\n");
-	// Every sub-agent, a loop's run or a rule's check, is held until the end of the test.
 	const calls: SubagentRequest[] = [];
 	const held: Array<() => void> = [];
 	const runner = async (req: SubagentRequest): Promise<RunnerResult> => {
@@ -58,14 +56,12 @@ test("a loop run and a trigger check share one limit: together they exhaust max_
 		await host.riders["check-lanes"](Date.now(), facts);
 		await until(() => calls.length === 2 && host.slotCount().inUse === 2, "the periodic check took the second slot");
 
-		// The loop's refusal: its row waits, and says why, until a slot is free.
 		const starved = await host.stores.jobs.add(makeJob(dir, { id: "cron-0123456789abcdef0123456789abcd02", name: "starved" }));
 		await tick();
 		const waiting = host.stores.requests.list(`@${starved.id}`).filter((row) => !row.run);
 		assert.deepEqual(waiting.map((row) => row.waiting), ["deferred: 2 sub-agent(s) already in flight (max 2)"]);
 		assert.equal(calls.length, 2, "and no third sub-agent started");
 
-		// A check lane's refusal: another project's check row waits in its lane, unclaimed, until a slot is free.
 		const other = path.join(dir, "other");
 		fs.mkdirSync(other);
 		await host.stores.rules.add({ condition: "c", action: "a", cwd: other, fireOnce: false });
@@ -74,7 +70,6 @@ test("a loop run and a trigger check share one limit: together they exhaust max_
 		assert.deepEqual(otherRows.map((row) => row.run), [undefined], "the other project's check row waits");
 		assert.equal(calls.length, 2, "and it started no sub-agent");
 
-		// Both sides hand their slot back when their sub-agent returns.
 		for (const release of held.splice(0)) release();
 		await until(() => host.slotCount().inUse === 0, "the run and the check released their slots");
 	} finally {
@@ -89,13 +84,10 @@ test("work the user asked for directly is never refused a slot, so the count can
 	assert.ok(run, "the first sub-agent gets the only slot");
 	assert.equal(slots.acquire(), undefined, "the second is refused");
 
-	// `/cron run` and the /goal evaluator: counted, never refused. This is where `4 of 3 slots in
-	// use` comes from.
 	const evaluator = slots.occupy();
 	assert.equal(slots.inUseCount, 2);
 	assert.equal(slots.free, 0, "an overrun leaves no free slots, it does not go negative");
 
-	// The release sites are `finally` blocks that can run on more than one path.
 	evaluator.release();
 	evaluator.release();
 	assert.equal(slots.inUseCount, 1, "releasing twice frees one slot, not two");

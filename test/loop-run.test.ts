@@ -197,7 +197,6 @@ test("[kept-last-fired] a loop's fired stamp is its claim start, including cron-
 const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "downstream", "fake-model.mjs");
 const PUSH = "git push --force origin main";
 
-/** The real runner with the guard's seats over `inbox`, against the stand-in model, which asks for `PUSH` on a prompt with PROMPT-ONE unless `script` says otherwise. */
 async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string; finish?: string; maxTokens?: number; beforeTools?: () => Promise<void> } = {}) {
 	const portFile = path.join(dir, "port");
 	const modelLog = path.join(dir, "model.jsonl");
@@ -340,7 +339,6 @@ test("[M5a.8d] a loop run whose model writes into the loops directory by a relat
 	}
 });
 
-/** One run of `job` through `runLoop` with a runner that answers `reply` (or does `act` first), from a fresh row. */
 async function oneRun(f: ReturnType<typeof setup>, job: LoopJob, id: string, reply: string | ((request: SubagentRequest) => { ok: boolean; text: string; timedOut?: boolean })): Promise<{ prompt: string; record: RunRecord }> {
 	const row: UnclaimedRow = { v: 3, id, lane: `@${job.id}`, kind: "input", source: `cron:${job.id}`, mode: "unattended", wake: "turn", payload: { text: "x", cwd: job.cwd }, created_at: stamp(now), created_by: f.createdBy, attempts: 0 };
 	f.stores.requests.append(row);
@@ -420,7 +418,6 @@ test("[repeat-rule] a loop run's finding with the words of a new finding of the 
 test("[reported] a finding whose job_id was edited by hand is the loop's when every reader reads it as the loop's id", async () => {
 	const f = setup();
 	const job = await f.stores.jobs.add(makeJob({ name: "watch" })) as LoopJob;
-	// A space before the id: every surface screens it to the loop's id, so the loop's prompt counts it too.
 	fs.appendFileSync(path.join(f.dir, "inbox.jsonl"), JSON.stringify({ id: findingId("hand-edited"), created_at: new Date().toISOString(), status: "new", source: "cron:watch", run_id: "r", cwd: "/p", job_id: ` ${job.id}`, text: "edited by hand" }) + "\n");
 	assert.equal(f.stores.inbox.list().find((e) => e.text === "edited by hand")?.job_id, job.id);
 	const { prompt } = await oneRun(f, job, "run-00000000000000000000000000000001", "<loop-state>s</loop-state>");
@@ -451,7 +448,6 @@ test("[own-notes-dir] through the seated guard, a loop run writes a file in its 
 	const other = makeJob({ id: "cron-fedcba9876543210fedcba9876543210", cwd, prompt: "PROMPT-OTHER keep notes", name: "other" });
 	const index = makeJob({ id: "cron-00000000000000000000000000000abc", cwd, prompt: "PROMPT-INDEX keep notes", name: "index" });
 	const ownFile = path.join(stores.jobs.notesDir(own.id), "prs.md");
-	// The other loop's run climbs out of its own notes directory into this one's.
 	const planted = `${stores.jobs.notesDir(other.id)}${path.sep}..${path.sep}${own.id}${path.sep}planted.md`;
 	const { real, modelLog, fake } = await standIn(dir, "<loop-state>see prs.md</loop-state>", stores.inbox, { loopsDir: dir, script: [
 		{ match: "PROMPT-OWN", tool: "write", args: { path: ownFile, content: "PR #12: red since 11-12\n" } },
@@ -499,7 +495,6 @@ test("[wake-me] a run its follow-up started reads [woken] and is recorded as one
 	assert.match(prompt, /\n\[woken\] \(why this run started\)\nyou asked to be woken: check CI on #12\n\[\/woken\]\n\n\[loop-state\]/);
 	assert.deepEqual([f.finished[0].jobId, f.finished[0].cause, f.finished[0].woken], [job.id, "wake", ["check CI on #12"]]);
 	assert.deepEqual(f.stores.requests.list(row.lane), [], "the row is closed");
-	// A process that died mid-run: its closing records the follow-up run all the same, so wake_me counts it.
 	const dead = { ...row, id: "fu-00000000000000000000000000000002", run: { id: "fu-00000000000000000000000000000002", pid: 99999999, procStart: "dead", started_at: stamp(now) } } as ClaimedRow;
 	const record = ensureRecord(dead, f.deps, now);
 	assert.deepEqual([record.jobId, record.interrupted, record.cause, record.woken], [job.id, true, "wake", ["check CI on #12"]]);
@@ -528,7 +523,6 @@ test("[wake-me] wake_me is offered in a loop's run whatever the job's --tools sa
 		assert.ok(followup && Date.parse(followup.at) >= before + 20 * 60_000 - 1_000 && Date.parse(followup.at) <= Date.now() + 20 * 60_000, "20 minutes from the call");
 		const results = bodies.flatMap((body) => body.messages.filter((m: any) => m.role === "tool").map((m: any) => String(m.content)));
 		assert.ok(results.some((text) => /^set: this loop wakes at .+ \("check CI on #12"\)\. Its next scheduled run is .+\.$/.test(text)), `the model reads design 6.6's words: ${results.join(" | ")}`);
-		// A check's run, a checker's and a conversation's turn are not a loop's run: no wake_me.
 		const other = await real({ cwd, prompt: "PROMPT-NONE list nothing", timeoutMs: 20_000, hop: 1, kind: "checker", jobId: job.id, runId: "r" });
 		assert.equal(other.ok, true);
 		const last = JSON.parse(fs.readFileSync(modelLog, "utf8").trim().split("\n").at(-1)!);
@@ -620,7 +614,6 @@ for (const [scene, maxTokens, tool] of [["below its output limit, which pi takes
 		const f = setup();
 		const cwd = path.join(f.dir, "proj");
 		fs.mkdirSync(cwd, { recursive: true });
-		// The stand-in says 5 output tokens: under a limit of 5 the cut is not one pi asks again about.
 		const { real, modelLog, fake } = await standIn(f.dir, "<inbox>main is behind</inbox><loop-state>seen PR", f.stores.inbox, { finish: "length", ...(maxTokens ? { maxTokens } : {}), script: tool ? [{ match: "PROMPT-TOOL", tool: "bash", args: { command: "true" } }] : [] });
 		try {
 			const job = await f.stores.jobs.add(makeJob({ cwd, name: "watch", prompt: "PROMPT-TOOL check changes" })) as LoopJob;

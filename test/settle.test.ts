@@ -13,7 +13,6 @@ const record = (fields: Partial<RunRecord> = {}): RunRecord => ({
 const job = (fields: Partial<Pick<LoopJob, "name" | "schedule" | "enabled">> = {}) => ({
 	id: "cron-j", schedule: { kind: "every" as const, ms: 60_000 }, enabled: true, ...fields,
 });
-/** The run log after the closing's record: one failure in a row, one interrupted run. */
 const counts = { streak: 1, interrupted: 1 };
 const ends = [
 	runEnd(record({ ok: true })),
@@ -44,7 +43,6 @@ test("runEnd follows the record flags in order and supplies missing errors.", ()
 
 const cells: { how: string; written: boolean; result: { row: Record<string, unknown> } }[] = [
 	{ how: "succeeded", written: true, result: { row: { do: "leave", exit: "delivered" } } },
-	// A run that ended spends its slot whether or not its prompt was written: its record is in the run log.
 	{ how: "succeeded", written: false, result: { row: { do: "leave", exit: "delivered" } } },
 	{ how: "failed", written: true, result: { row: { do: "leave", exit: "delivered" } } },
 	{ how: "failed", written: false, result: { row: { do: "leave", exit: "delivered" } } },
@@ -163,17 +161,12 @@ test("A job whose turn stops its process again and again is turned off at the th
 		assert.equal(settle(job({ name: "nightly" }), runEnd(cut(1)), written, countsAfter([cut(1)])).disable, undefined, "the first: counted, and the job stays on");
 		assert.equal(settle(job({ name: "nightly" }), runEnd(cut(2)), written, countsAfter([cut(1), cut(2)])).disable, undefined);
 		const third = settle(job({ name: "nightly" }), runEnd(cut(3)), written, countsAfter([cut(1), cut(2), cut(3)]));
-		// The command names the job by its id: two jobs can have one name.
 		assert.equal(third.disable?.why, "parked: its last 3 runs were interrupted before they finished (the process running them stopped each time; see host.log) — /cron enable cron-j to try again");
-		// The row's result is the cell's, parked or not.
 		assert.deepEqual(third.row, written ? { do: "leave", exit: "delivered" } : { do: "retry", why: INTERRUPTED });
 	}
-	// A turn that ended, or that a person stopped, clears the count.
 	for (const ended of [record({ runId: "ok", jobId: "cron-j", ok: true, finishedAt: "2026-01-02T03:02:30.000Z" }), record({ runId: "bad", jobId: "cron-j", error: "broken", finishedAt: "2026-01-02T03:02:30.000Z" }), record({ runId: "stop", jobId: "cron-j", aborted: true, stoppedBy: "person", finishedAt: "2026-01-02T03:02:30.000Z" })]) {
 		assert.equal(countsAfter([cut(1), cut(2), ended, cut(3)]).interrupted, 1, runEnd(ended).how);
 	}
-	// A hand-back counts nothing, so the count stands.
 	assert.equal(countsAfter([cut(1), cut(2), record({ runId: "back", jobId: "cron-j", aborted: true, finishedAt: "2026-01-02T03:02:30.000Z" }), cut(3)]).interrupted, 3);
-	// An enable after the second clears the two before it, as main's enable cleared the count.
 	assert.equal(countsAfter([cut(1), cut(2), cut(3)], "2026-01-02T03:02:30.000Z").interrupted, 1);
 });

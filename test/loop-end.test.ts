@@ -1,5 +1,3 @@
-// The end of a loop's run, held to what main does at the end of one: the slot runs once whatever the
-// closing cannot read, the transcripts are pruned, and a crash is retried at once and parks quietly.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -32,7 +30,6 @@ async function tick(host: Host, now: number, logs: string[] = []): Promise<void>
 	await host.drain(2000);
 }
 const loop = (dir: string, t0: number, ms: number, extra: Record<string, unknown> = {}) => ({ id: ID, schedule: { kind: "every", ms }, stateful: true, prompt: "look", cwd: dir, enabled: true, catchUp: true, createdAt: new Date(t0 - ms - 30_000).toISOString(), runCount: 0, skippedOverlap: 0, ...extra });
-/** The process running a claim has exited: its pid is one that has. */
 function orphan(host: Host): void {
 	const lane = loopLane(ID)!;
 	const dead = spawnSync("true").pid!;

@@ -14,9 +14,6 @@ import { runEnd } from "../src/settle.ts";
 import type { RunRecord } from "../src/store.ts";
 
 test("a row removed between the drain's read and its hand-over is not handed over: the stamp that found no row says so", async () => {
-	// The page's send-here takes a message out of the queue and sends it over rpc. A drain that had
-	// already read the row used to stamp it (a no-op on a row that is gone) and hand it over anyway,
-	// so the message was answered twice. The stamp's result is the check now.
 	const { store, sinks } = world();
 	store.append(personRow("p1", "hello", undefined, { sessionId: "s", cwd: "/p", createdBy: page }, T0 - 20_000));
 	let views = 0;
@@ -25,7 +22,6 @@ test("a row removed between the drain's read and its hand-over is not handed ove
 		holds: () => true,
 		proof: () => ({ has: () => false, older: () => false, heldRunWrote: () => false, ran: () => undefined }),
 		view: () => {
-			// The second view is the re-check just before the hand-over: the page removes the row now.
 			if (++views === 2) store.remove("s", ["p1"]);
 			return { kind: "window", blocked: () => undefined, claimLive: () => false, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => true };
 		},
@@ -94,10 +90,6 @@ function world(dir = tmp()) {
 	return { dir, store, inbox, audit, sinks };
 }
 
-/**
- * An executor whose `append` writes the id into the conversation at once, as an idle chat or the
- * background process does, unless `deliver` says otherwise.
- */
 function fakeExecutor(opts: { holds?: () => boolean; idle?: boolean; deliver?: (row: Row, written: Set<string>) => void } = {}) {
 	const written = new Set<string>();
 	const given: string[] = [];
@@ -156,7 +148,6 @@ test("[cleared-own-row] a window that does not hold the conversation applies the
 	const goal = goalRow("go on", { condition: "c", iterations: 1, updatedAt: "t" }, { sessionId: "s", cwd: "/", createdBy: by }, T0);
 	store.append(goal);
 	store.append(row("held"));
-	// The page's "clear queue": a cancel for every input row, then pi lets go of what it held.
 	const own = cancelRow("s", { id: goal.id }, "person", by, T0);
 	const other = cancelRow("s", { id: "held" }, "person", by, T0);
 	store.append(own);
@@ -181,7 +172,6 @@ test("[cleared-own-row] a stop or a cancel of a goal row of another live window 
 			...fakeExecutor({ holds: () => holds, deliver: () => assert.fail("nothing is delivered") }).executor,
 			view: () => ({
 				kind: "window", blocked: () => undefined, claimLive: () => false, producerAlive: () => true,
-				// The window's pi runs the goal's turn for a stop, and holds it unstarted for a cancel.
 				idle: holds || kind === "cancel", inFlight: new Set(holds || kind === "stop" ? [] : [goal.id]),
 				running: holds || kind === "cancel" ? undefined : { requestId: goal.id, startedAt: "2026-06-01T11:59:00Z" },
 				mine: (r: Row) => (r.created_by.pid === by.pid) !== holds,
@@ -194,7 +184,6 @@ test("[cleared-own-row] a stop or a cancel of a goal row of another live window 
 		const window = await drain("s", store, executor(false), T0, sinks);
 		return { holder: label(holder.removed), window: label(window.removed), told, left: label(store.list("s").map((r) => r.id)) };
 	};
-	// The stop is delivered; the goal's row leaves through its turn's end.
 	assert.deepEqual(await run("stop"), { holder: [], window: ["stop"], told: ["window: abort"], left: ["goal"] });
 	assert.deepEqual(await run("cancel"), { holder: [], window: ["cancel", "goal"], told: ["window: abort the goal when started"], left: [] });
 });
@@ -234,7 +223,6 @@ test("conversationHas checks user and custom messages and ignores other entries"
 test("a delivery leaves the queue only once it is in the conversation, and is not handed over twice meanwhile", async () => {
 	const { store, sinks } = world();
 	store.append(row("1"));
-	// A busy chat: pi queues the follow-up in memory and writes it later.
 	const fake = fakeExecutor({ deliver: (d) => void fake.inFlight.add(d.id) });
 	await drain("s", store, fake.executor, T0, sinks);
 	assert.deepEqual(store.list("s").map((d) => d.id), ["1"], "kept: a window that quits now must not lose it");
@@ -247,8 +235,6 @@ test("a delivery leaves the queue only once it is in the conversation, and is no
 });
 
 test("a holder that loses the conversation mid-drain stops: the rest wait for whoever holds it now", async () => {
-	// Checked once at the start, the holder kept writing after a window had taken the conversation,
-	// and the same rule result could reach it twice.
 	const { store, sinks } = world();
 	for (const id of ["1", "2", "3"]) store.append(row(id));
 	let held = true;
@@ -266,12 +252,10 @@ test("a follow-up pi dropped (Esc) is offered again once pi has settled, not hel
 	const sent: Array<{ content: unknown; options: unknown }> = [];
 	const pi = { sendMessage: (message: { content: unknown }, options: unknown) => void sent.push({ content: message.content, options }) };
 	const ctx = { isIdle: () => idle, mode: "tui", sessionManager: { getEntries: () => entries } } as any;
-	// The request file as the extension wires it: what the window gave pi is remembered while its row is there.
 	const executor = new WindowExecutor(pi, { here: () => ({ sessionId: "s", holds: true }), hold: () => true, letGo: () => undefined }, () => ctx, { pid: 1 }, () => true, () => store.list("s"), undefined, () => []);
 	for (let i = 0; i < 6; i++) await drain("s", store, executor, T0, sinks);
 	assert.deepEqual(sent, [{ content: "[Trigger 1] hello", options: { triggerTurn: true, deliverAs: "followUp" } }], "a busy chat gets it once, as a follow-up that wakes the agent");
 	assert.deepEqual(store.list("s").map((d) => d.id), ["1"], "and it stays in the file until pi writes it");
-	// pi settled and "1" is not in the conversation: Esc cleared the queue it was in.
 	idle = true;
 	assert.deepEqual(executor.settled(true), ["1"]);
 	await drain("s", store, executor, T0, sinks);
@@ -365,10 +349,8 @@ const none: Proof = { has: () => false, older: () => false, heldRunWrote: () => 
 const jobs = { exists: () => true, enabled: () => true, goalActive: () => true };
 
 test("a row wider than its source is refused, audited and removed, never run or left waiting", async () => {
-	// A plain job's row with `attended` written into the file: the clock's row gets `unattended`.
 	const widened = row("w1", { wake: "turn", source: "cron:j", mode: "attended", payload: { text: "[Trigger w1] hello", cwd: "/" } });
 	assert.deepEqual(decideDrain("conversation", [widened], none, jobs, view(), T0), [{ do: "exit", row: widened, exit: "refused" }]);
-	// The rule is equality, so a narrower row is refused too: the executor runs a row only as its source.
 	const narrowed = row("n1", { wake: "turn", source: "recipe:daily", mode: "unattended", payload: { text: "[Trigger n1] hello", cwd: "/" } });
 	assert.deepEqual(decideDrain("conversation", [narrowed], none, jobs, view(), T0), [{ do: "exit", row: narrowed, exit: "refused" }]);
 	const result = row("r1", { mode: "attended" });
@@ -378,7 +360,6 @@ test("a row wider than its source is refused, audited and removed, never run or 
 		{ do: "exit", row: widened, exit: "refused" },
 		{ do: "turn", row: honest },
 	], "the refused row blocks nothing behind it");
-	// Through the engine: gone from the file, and the audit says why.
 	const { store, audit, sinks } = world();
 	store.append(widened);
 	const fake = fakeExecutor({ deliver: () => assert.fail("a refused row was delivered") });
@@ -396,7 +377,6 @@ test("an attended row never runs in the background process; it waits for a windo
 	const claim = recipeRow("look at this", "inb-1", "tracker", { sessionId: "s", cwd: "/", createdBy: { pid: 99, instance: "w", version: "0" } }, T0);
 	const goal = goalRow("go on", { condition: "c", iterations: 1, updatedAt: "t" }, { sessionId: "s", cwd: "/", createdBy: { pid: 99, instance: "w", version: "0" } }, T0);
 	const person = row("p1", { wake: "turn", source: "person", mode: "attended", payload: { text: "hi", cwd: "/" } });
-	// Their producers are gone, so nothing but the ceiling keeps them from this executor.
 	for (const attended of [claim, goal, person]) assert.deepEqual(decideDrain("conversation", [attended], none, jobs, held({ producerAlive: () => false }), T0), [{ do: "wait", row: attended, why: "attended rows wait for a window" }], attended.source);
 	const cron = row("c1", { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: "[Trigger c1] hello", cwd: "/" } });
 	assert.deepEqual(decideDrain("conversation", [cron], none, jobs, held(), T0), [{ do: "turn", row: cron }], "an unattended row is under the ceiling");
@@ -406,7 +386,6 @@ test("an attended row never runs in the background process; it waits for a windo
 });
 
 test("a claim 0.24.2 queued (source inbox:) waits for the conversion in every executor, holds nothing, and a person can still take it out", async () => {
-	// A row of 0.24.2, read back as this version reads every line: its source is in no RequestSource now.
 	const old = row("claim-1", { source: "inbox:inb-1" as Row["source"], mode: "attended", wake: "turn", payload: { text: "[Trigger claim-1] look into it", cwd: "/" } });
 	const cron = row("c1", { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: "[Trigger c1] hello", cwd: "/" } });
 	assert.equal(isOldClaim(old), true);
@@ -416,14 +395,12 @@ test("a claim 0.24.2 queued (source inbox:) waits for the conversion in every ex
 	for (const v of [view(), view({ producerAlive: () => false }), held]) {
 		assert.deepEqual(decideDrain("conversation", [old, cron], none, jobs, v, T0), [{ do: "wait", row: old, why: OLD_CLAIM_WAITS }, { do: "turn", row: cron }], "it waits, and the turn behind it starts");
 	}
-	// Through the engine: never handed to pi, no attempt counted, still in the file.
 	const { store, sinks } = world();
 	store.append(old as UnclaimedRow);
 	const w = fakeWindowPi(true);
 	const out = await drain("s", store, w.executor, T0, sinks);
 	assert.deepEqual([out.delivered, out.removed, out.waiting, w.sent], [[], [], ["claim-1"], []]);
 	assert.equal(store.list("s")[0].attempts, 0);
-	// A cancel from the queue's ✕ still takes it out.
 	const cancel = row("x1", { kind: "cancel", source: "person", target: { id: "claim-1" } });
 	assert.deepEqual(decideDrain("conversation", [old, cancel], none, jobs, view(), T0), [{ do: "exit", row: old, exit: "cancelled" }, { do: "exit", row: cancel, exit: "delivered" }]);
 });
@@ -475,12 +452,10 @@ test("decideDrain: one lane, oldest first; a row that cannot go now blocks nothi
 });
 
 test("two drains that overlap hand a row over once", async () => {
-	// The tick, the bell and a promotion each drain; one awaiting a dead letter let another hand the
-	// same row over, and the first handed it over again when it resumed.
 	const { store, sinks } = world();
 	store.append(row("dead", { attempts: DEAD_AFTER_ATTEMPTS }));
 	store.append(row("x"));
-	const fake = fakeExecutor({ deliver: (d) => fake.inFlight.add(d.id) }); // pi holds it as a follow-up
+	const fake = fakeExecutor({ deliver: (d) => fake.inFlight.add(d.id) });
 	await Promise.all([drain("s", store, fake.executor, T0, sinks), drain("s", store, fake.executor, T0, sinks)]);
 	assert.deepEqual(fake.given, ["x"], "handed to pi once");
 });
@@ -504,7 +479,6 @@ test("two drains that overlap write a dead letter once", async () => {
 });
 
 test("a rule's dead letter is the inbox finding a rule's result always was", async () => {
-	// The since-you-looked count and /inbox open tell results from runs by `trigger:` and job_id.
 	const { store, sinks, inbox } = world();
 	store.append(row("r", { attempts: DEAD_AFTER_ATTEMPTS, source: "rule:local:dynamic" }));
 	await drain("s", store, fakeExecutor().executor, T0, sinks);
@@ -514,7 +488,6 @@ test("a rule's dead letter is the inbox finding a rule's result always was", asy
 
 test("a rule's dead letter files nothing when the check of that run decided its finding, a repeat included", async () => {
 	const { store, sinks, inbox, audit } = world();
-	// The check of run "r" skipped filing: what it said repeats the latest new finding of its rule.
 	audit.appendAudit({ cwd: "/", type: "trigger_result", traceId: "r", state: "completed", sourceLabel: "local:dynamic", eventLabel: "dynamic periodic check", summary: "matched dyn-1. hello", details: { matched_rule_ids: ["dyn-1"], inbox: "repeat" } });
 	store.append(row("r", { attempts: DEAD_AFTER_ATTEMPTS, source: "rule:local:dynamic" }));
 	await drain("s", store, fakeExecutor().executor, T0, sinks);
@@ -526,7 +499,6 @@ test("a rule's dead letter files nothing when the check of that run decided its 
 });
 
 test("promotionTarget: the creating conversation while a window holds it, else the project's open window, else the closed creating one, else the inbox", () => {
-	// Owner decision 2026-11-02: the project's open window, with the creating conversation first. Every branch, with the view as a window or the background process reads it.
 	const view = (o: { open?: string[]; known?: string[]; windows?: Array<{ sessionId: string; pid: number }> } = {}) => ({
 		open: (id: string) => (o.open ?? []).includes(id),
 		known: (id: string) => (o.known ?? []).includes(id),
@@ -564,14 +536,6 @@ test("promotionView reads the leases: a live terminal that delivers is an open w
 	assert.deepEqual(promotionView(leases, undefined).openInProject(), [], "a rule with no project reaches no window by project");
 });
 
-/**
- * A window over a fake pi: `sent` is every turn that reached pi (a custom message of `pi-loops:turn`
- * through `sendMessage`, or the person's own page message through `sendUserMessage`), `appended`
- * what else reached `sendMessage`, `entries` the conversation, `notices` the system lines. `self` is
- * the process the window is (pid 1 unless said), `holds` whether it has the lease, `alive` whether a
- * row's producer is.
- */
-/** `rows` is the request file as the extension wires it: what this window produced is remembered only while the row is there. */
 function fakeWindowPi(idle: boolean, opts: { holds?: boolean; self?: Producer; alive?: (row: Row) => boolean; mode?: string; rows?: () => Row[]; images?: (row: Row) => ImageContent[] } = {}) {
 	const sent: Array<{ text: string; options: unknown }> = [];
 	const appended: Array<{ content: unknown; options: unknown }> = [];
@@ -584,12 +548,6 @@ function fakeWindowPi(idle: boolean, opts: { holds?: boolean; self?: Producer; a
 	const executor = new WindowExecutor(pi, { here: () => ({ sessionId: "s", holds: opts.holds ?? true }), hold: () => true, letGo: () => undefined }, () => ctx, opts.self ?? { pid: 1 }, opts.alive ?? (() => true), opts.rows ?? (() => handed), opts.images, () => [], SAME_SIZE);
 	const turn = executor.turn.bind(executor);
 	executor.turn = (row, now) => { handed.push(row); return turn(row, now); };
-	/**
-	 * Pi writes a message with `text` at `at`, as a real pi does: `message_start`, then `message_end`,
-	 * then the entry. A turn the window sent as a custom message with these words is written as that
-	 * message, its details in the entry. Anything else is a user message, and what `message_end`
-	 * answers (the message with a row's mark, when it is the person's own page message) is what pi persists.
-	 */
 	const writes = (text: string, at = Date.now()): void => {
 		const held = turns.findIndex((turn) => turn.content === text);
 		if (held >= 0) return writesTurn(executor, entries, turns.splice(held, 1)[0], at);
@@ -597,29 +555,22 @@ function fakeWindowPi(idle: boolean, opts: { holds?: boolean; self?: Producer; a
 		executor.messageStarted(message, at);
 		entries.push({ type: "message", timestamp: new Date(at).toISOString(), message: executor.messageEnded(message, at)?.message ?? message });
 	};
-	/** The person sends `text` in this window at `at`: pi's `input`, then the message pi writes for it. */
 	const types = (text: string, at = Date.now()): void => {
 		executor.inputSeen({ source: "interactive", text }, at);
 		writes(text, at);
 	};
-	/** Pi starts the custom turn the window sent with `text`, and does not write it yet. */
 	const starts = (text: string, at = Date.now()): void => executor.messageStarted({ role: "custom", ...turns.find((turn) => turn.content === text)! }, at);
 	return { sent, appended, notices, entries, ctx, executor, writes, types, turns, starts };
 }
-/** A resizer that finds every image within pi's limits. */
 const SAME_SIZE = { resizeImage: async (bytes: Uint8Array, mimeType: string) => ({ data: Buffer.from(bytes).toString("base64"), mimeType, originalWidth: 1, originalHeight: 1, width: 1, height: 1, wasResized: false }), formatDimensionNote: () => undefined };
-/** A turn row's custom message, as the window gives it to `pi.sendMessage`. */
 type CustomTurn = { customType: string; content: unknown; display: boolean; details: { piLoopsRow: { lane: string; id: string; at: string }; cap: { mode: string } } };
-/** What every custom turn is sent with. */
 const TURN_OPTIONS = { triggerTurn: true, deliverAs: "followUp" };
-/** Pi starts, ends and persists a custom turn the window sent. */
 function writesTurn(executor: WindowExecutor, entries: unknown[], turn: CustomTurn, at: number): void {
 	executor.messageStarted({ role: "custom", ...turn }, at);
 	const ended = executor.messageEnded({ role: "custom", ...turn }, at)?.message as CustomTurn | undefined;
 	entries.push({ type: "custom_message", timestamp: new Date(at).toISOString(), ...turn, details: ended?.details ?? turn.details });
 }
 const turnRow = (id: string) => row(id, { source: "cron:j", mode: "unattended", wake: "turn", collapse_key: "cron:j" });
-/** A user message pi wrote at `at`: what proves a text-proved row (a person's, a claim's) once it is at or after the hand-over stamp. */
 const userEntry = (text: string, at: number) => ({ type: "message", timestamp: new Date(at).toISOString(), message: { role: "user", content: [{ type: "text", text }] } });
 
 test("nothing is handed to pi while a turn runs", async () => {
@@ -645,9 +596,6 @@ test("nothing is handed to pi while a turn runs", async () => {
 });
 
 test("after Esc, queued turn rows run once pi is idle, as messages queued in a chat do", async () => {
-	// Owner decision 2026-11-02: Esc and Stop stop the current turn only, as in 0.22.8. 0.24 used to
-	// hold the clock's rows a minute after a stop, and the person's until they typed; the queue is
-	// visible and cancellable instead (`/cron queue`, the page's ✕).
 	const { store, sinks } = world();
 	store.append(turnRow("t1"));
 	store.append(row("a1"));
@@ -729,7 +677,6 @@ test("enqueue: a second row with a queued collapse key is not written; one with 
 	assert.equal(store.list("s").length, 5);
 });
 
-/** `handOver`'s dependencies over a store and a window: the real executor, a drain through it. */
 function handOverDeps(store: RequestStore, w: ReturnType<typeof fakeWindowPi>, sinks: EngineSinks, at = T0) {
 	return { store, delivered: (row: Row) => w.executor.proof("s").has(row), produced: (row: Row) => w.executor.produced(row), drain: () => drain("s", store, w.executor, at, sinks) };
 }
@@ -745,7 +692,6 @@ test("a hand-off while pi is busy prints the queued line; typed after Esc it run
 	assert.deepEqual([again.written, again.line], [false, undefined], "a second hand-off of the same recipe collapses and says nothing more");
 	assert.deepEqual(store.list("s").map((r) => r.id), [row.id], "the first row is still the only one");
 
-	// After Esc nothing is held: a claim typed then still takes the lane before the clock's row.
 	const held = fakeWindowPi(true);
 	held.executor.agentStarted(T0 - 5_000);
 	held.executor.agentEnded();
@@ -761,9 +707,6 @@ test("a hand-off while pi is busy prints the queued line; typed after Esc it run
 });
 
 test("a claim, a recipe hand-off, /new-trigger and a goal continuation carry their row's prefix, and the mark of the message pi writes is the proof", async () => {
-	// Owner decision 2026-11-16: words pi-loops writes carry `[Trigger <id>]`, so a wrapped prompt is
-	// known; only the person's message goes in their words alone. A row of these sources queued by an
-	// earlier version has no prefix, so it is not required of them (`carriesPrefix`).
 	for (const source of ["cron:j", "cron-run:j", "rule:x", "push:gh"] as const) assert.equal(carriesPrefix(source), true, source);
 	for (const source of ["recipe:r", "new-trigger", "goal", "person"] as const) assert.equal(carriesPrefix(source), false, source);
 	const { store, sinks } = world();
@@ -774,7 +717,6 @@ test("a claim, a recipe hand-off, /new-trigger and a goal continuation carry the
 	let out = await drain("s", store, w.executor, T0, sinks);
 	assert.deepEqual([out.delivered, w.sent.map((s) => s.text)], [[claim.id], [`[Trigger ${claim.id}] Finding: disk is full`]], "the row's prefix before the words pi-loops wrote");
 	assert.equal(typeof store.list("s")[0].handed_at, "string", "stamped under the lock before the hand-over");
-	// A message with the same words that is already in the conversation carries no mark and proves nothing; the one pi writes for it does.
 	w.entries.push(userEntry(claim.payload!.text, T0 - 60_000));
 	out = await drain("s", store, w.executor, T0 + 1_000, sinks);
 	assert.deepEqual([out.removed, out.waiting], [[], [claim.id]], "an earlier message with the same words is not this claim's");
@@ -822,7 +764,6 @@ test("a goal row is stale once the goal is cleared", async () => {
 	assert.deepEqual(audit.listAudit(10).filter((r) => r.traceId === g.id).map((r) => r.state), ["stale"]);
 });
 
-/** The rows the person types in the window with pid 11, and the clock's for the job. */
 const by = (pid: number) => ({ ...to, createdBy: { pid, instance: `w${pid}`, procStart: `start-${pid}`, version: "0" } });
 
 test("a claim typed in a viewer window runs there, not in the holder", async () => {
@@ -837,20 +778,17 @@ test("a claim typed in a viewer window runs there, not in the holder", async () 
 	assert.equal(viewer.executor.holds("s"), false);
 	const mine = await drain("s", store, viewer.executor, T0, sinks);
 	assert.deepEqual([viewer.sent.map((s) => s.text), mine.delivered], [[claim.payload!.text], [claim.id]], "the viewer runs its own claim without the lease");
-	// A row of somebody else's is not the viewer's to touch: a cron row waits for the holder.
 	const cron = turnRow("t1");
 	store.append(cron);
 	viewer.writes(claim.payload!.text, T0 + 1_000);
 	const again = await drain("s", store, viewer.executor, T0, sinks);
 	assert.deepEqual([again.delivered, again.removed, again.waiting], [[], [claim.id], []], "the viewer finishes its claim and does not see the cron row");
 	assert.deepEqual(store.list("s").map((r) => r.id), [cron.id]);
-	// The same process in `pi -p`: no lease is ever taken there, and its own claim still runs there.
 	const print = fakeWindowPi(true, { holds: false, self: { pid: 11, procStart: "start-11" }, mode: "print" });
 	const other = recipeRow("fix", "inb-2", "tracker", by(11), T0);
 	enqueue(store, other);
 	await drain("s", store, print.executor, T0, sinks);
 	assert.deepEqual(print.sent.map((s) => s.text), [other.payload!.text]);
-	// A producer whose pid was recycled is not the producer.
 	const recycled = fakeWindowPi(true, { holds: false, self: { pid: 11, procStart: "start-later" } });
 	assert.equal(recycled.executor.view("s").mine(claim), false);
 	for (const r of [claim, other]) assert.equal(isLocal(r), true);
@@ -915,7 +853,6 @@ test("a push collapsed onto a queued one is audited as collapsed", async () => {
 	assert.equal(handOverTarget(true, { delivered: ["p1"] }, "p1"), "chat");
 	assert.equal(handOverTarget(true, { delivered: [] }, "p1"), "queued");
 	assert.equal(handOverTarget(true, undefined, "p1"), "queued");
-	// Another store on the same directory, the way a second process sees it.
 	const twin = new RequestStore(store.dir);
 	assert.equal(twin.appendIfAbsent(pushRunRow("[Trigger p3] issue", trigger("p3"), to, T0 + 2), { collapse: true }), false);
 	assert.equal(twin.appendIfAbsent(pushRunRow("[Trigger p3] issue", trigger("p3"), to, T0 + 2)), true, "without collapse only the id is checked");
@@ -973,7 +910,6 @@ test("a local row whose producer moved to another conversation is run by the hol
 	assert.deepEqual(holder.sent, [], "this process is alive and on the conversation: the row is its");
 	const producer = fakeWindowPi(true, { holds: false, self: me });
 	assert.equal(producer.executor.view("s").mine(claim), true);
-	// This process typed /new: still alive, bound elsewhere. It leaves its queued rows to the holder.
 	assert.deepEqual(releaseLocalRows(store, "s", me, () => false, T0), [claim.id]);
 	assert.deepEqual(releaseLocalRows(store, "s", me, () => false, T0), [], "marked once");
 	const left = store.list("s")[0];
@@ -1016,12 +952,10 @@ test("a window leaving a conversation removes a local row it already ran there i
 	const waiting = newTriggerRow("make a rule", { ...to, createdBy: { ...me, instance: "w", version: "0" } }, Date.now());
 	enqueue(store, ran);
 	enqueue(store, waiting);
-	// The claim's turn started here and its message is in this window's conversation; the holder's copy need not show it yet.
 	assert.deepEqual(releaseLocalRows(store, "s", me, (row) => row.id === ran.id, T0), [waiting.id]);
 	assert.deepEqual(store.list("s").map((row) => [row.id, row.created_by.left !== undefined]), [[waiting.id, true]], "the claim is gone, not handed to the holder to run again");
 });
 
-/** A seeded generator (mulberry32), so a failing run is the same run again. */
 function seeded(seed: number): () => number {
 	let a = seed >>> 0;
 	return () => {
@@ -1034,11 +968,6 @@ function seeded(seed: number): () => number {
 }
 const sleep = (ms: number) => delay(ms);
 
-/**
- * Five conversations, two producers, a bell that loses or repeats rings, an executor that is pi: a
- * row handed to it is written after a while, or dropped (Esc) once the agent has settled, so the
- * next drain offers it again. The tick is the floor.
- */
 async function doorbellWorld(dropProbability: number, seed: number) {
 	const { store, sinks } = world();
 	const rand = seeded(seed);
@@ -1063,9 +992,7 @@ async function doorbellWorld(dropProbability: number, seed: number) {
 			const handedAt = Date.now();
 			const dropped = rand() < 0.3;
 			setTimeout(() => {
-				inFlight.get(sid)!.delete(r.id); // agent_settled: pi wrote it, or dropped it
-				// Measured, not the nominal delay: a timer held back by the drains' synchronous file work
-				// (every rewrite is fsynced) is the executor's time, not the engine's.
+				inFlight.get(sid)!.delete(r.id);
 				executorMs.set(r.id, (executorMs.get(r.id) ?? 0) + (Date.now() - handedAt));
 				if (dropped) return;
 				written.get(sid)!.set(r.id, (written.get(sid)!.get(r.id) ?? 0) + 1);
@@ -1084,9 +1011,6 @@ async function doorbellWorld(dropProbability: number, seed: number) {
 		const repeats = 1 + Math.floor(rand() * 10);
 		for (let i = 0; i < repeats; i++) if (rand() >= dropProbability) drainNow(sid).catch((err) => failures.push(err));
 	};
-	// When each tick came and how long its drains ran (every rewrite is fsynced): the tick after an
-	// enqueue starts within one span of it and hands the row over before its drains end, so a bound
-	// in ticks has to be in this run's ticks.
 	const tickAt: number[] = [Date.now()];
 	let tickBusy = 0;
 	const tick = setInterval(() => {
@@ -1136,8 +1060,6 @@ test("a lost or duplicated doorbell only changes timing", async () => {
 		}
 		assert.deepEqual(w.store.sessions(), [], `${label}: every row left the files`);
 		if (dropProbability < 1) continue;
-		// Every bell lost: the tick alone carries each row, so it is handed over by the tick after its
-		// enqueue, and again by the tick after each drop, plus what the executor took.
 		for (const [id, at] of w.landedAt) {
 			const bound = w.offers.get(id)! * (w.tickSpan + w.tickBusy) + w.executorMs.get(id)!;
 			assert.ok(at - w.enqueuedAt.get(id)! <= bound, `${label}: ${id} took ${at - w.enqueuedAt.get(id)!} ms, bound ${bound} (${w.offers.get(id)} offer(s), tick span ${w.tickSpan} ms, busy ${w.tickBusy} ms, executor ${w.executorMs.get(id)} ms)`);
@@ -1149,11 +1071,9 @@ test("a lost or duplicated doorbell only changes timing: the holder killed betwe
 	const { store, sinks } = world();
 	store.append(row("x"));
 	let aAlive = true;
-	// Window A hands the row to its pi and dies before pi writes it: the row stays in the file.
 	const a = fakeExecutor({ holds: () => aAlive, deliver: (d) => (a.inFlight.add(d.id), void (aAlive = false)) });
 	const first = await drain("s", store, a.executor, T0, sinks);
 	assert.deepEqual([first.delivered, first.removed, store.list("s").map((r) => r.id)], [["x"], [], ["x"]]);
-	// Window B now holds the conversation: its pi has nothing in flight, the conversation has no x.
 	const b = fakeExecutor();
 	await drain("s", store, b.executor, T0, sinks);
 	await drain("s", store, b.executor, T0, sinks);
@@ -1166,7 +1086,6 @@ test("a stale stop is a no-op and never stops the next turn", async () => {
 	const { store, sinks, audit } = world();
 	const w = fakeWindowPi(false);
 	w.executor.agentStarted(T0);
-	// Asked while that turn ran; read only after it ended and the next one began.
 	const stop = stopRow("s", { current: true, started_before: stamp(T0 + 5_000) }, "cli", { pid: 1, instance: "cli", version: "0" }, T0 + 5_000);
 	store.append(stop);
 	w.executor.agentEnded();
@@ -1175,7 +1094,6 @@ test("a stale stop is a no-op and never stops the next turn", async () => {
 	assert.equal(w.ctx.aborts, 0, "the next turn is not stopped");
 	assert.deepEqual([out.removed, store.list("s")], [[stop.id], []]);
 	assert.equal(audit.listAudit(1, (r) => r.type === "request" && r.traceId === stop.id)[0]?.state, "stale");
-	// The same stop, read while the turn it was asked about still runs, stops that turn.
 	const w2 = fakeWindowPi(false);
 	w2.executor.agentStarted(T0);
 	store.append(stop);
@@ -1185,10 +1103,8 @@ test("a stale stop is a no-op and never stops the next turn", async () => {
 });
 
 test("started_before compares times, not strings", () => {
-	// 20:00+09:00 is 11:00Z: before 11:30Z as a time, after it as a string.
 	const early = row("s4", { kind: "stop", source: "cli", target: { current: true, started_before: "2026-06-01T11:30:00Z" } });
 	assert.deepEqual(decideDrain("conversation", [early], none, jobs, view({ running: { startedAt: "2026-06-01T20:00:00+09:00" } }), T0), [{ do: "abort", stop: early }, { do: "exit", row: early, exit: "delivered" }]);
-	// 03:00-09:00 is 12:00Z: after 11:30Z as a time, before it as a string.
 	const late = row("s5", { kind: "stop", source: "cli", target: { current: true, started_before: "2026-06-01T11:30:00Z" } });
 	assert.deepEqual(decideDrain("conversation", [late], none, jobs, view({ running: { startedAt: "2026-06-01T03:00:00-09:00" } }), T0), [{ do: "exit", row: late, exit: "stale" }]);
 });
@@ -1258,8 +1174,6 @@ test("a stop for a conversation that is gone is stale, not a finding", async () 
 });
 
 test("a plain job's dead letter says why it was not delivered, before the prompt", async () => {
-	// The finding used to be the job's prompt alone: the reason went to the audit, and `/inbox claim`
-	// on it re-ran the prompt with nobody told it had failed.
 	const { store, sinks, inbox } = world();
 	store.append(turnRow("gone"));
 	await bury("s", store, sinks, "its conversation is gone");
@@ -1272,14 +1186,12 @@ test("a plain job's dead letter says why it was not delivered, before the prompt
 	]);
 });
 
-/** A window over a fake pi with the request file in a variable: `rows` is what the file holds now. */
 function windowOver(opts: { hold?: () => boolean; throws?: () => boolean; mode?: "tui" | "rpc" } = {}) {
 	const state = { rows: [] as Row[], sent: [] as string[], appended: [] as unknown[], aborts: 0 };
 	const ctx = { mode: opts.mode ?? "tui", hasUI: false, isIdle: () => true, hasPendingMessages: () => false, abort: () => void state.aborts++, sessionManager: { getEntries: () => [] }, ui: { notify: () => undefined } } as any;
 	const pi = { sendMessage: (message: unknown) => void state.appended.push(message), sendUserMessage: (text: string) => { if (opts.throws?.()) throw new Error("no model selected"); state.sent.push(text); } };
 	const executor = new WindowExecutor(pi, { here: () => ({ sessionId: "s", holds: true }), hold: opts.hold ?? (() => true), letGo: () => undefined }, () => ctx, { pid: 1 }, () => true, () => state.rows, undefined, () => []);
 	const ends = (text: string) => executor.messageEnded({ role: "user", content: text });
-	/** The page queued a message of the person and rang this window for it. */
 	const rung = (id: string, text: string): UnclaimedRow => {
 		const made = personRow(id, text, undefined, { sessionId: "s", cwd: "/p", createdBy: { pid: 4242, instance: "page", version: "0" } }, T0);
 		state.rows = [...state.rows, made];
@@ -1315,7 +1227,7 @@ test("a settle after a drain took the row out owes it no exit: the same row queu
 	w.state.rows = [t1];
 	w.executor.turn(t1, T0);
 	w.executor.abortWhenStarted("t1");
-	w.state.rows = []; // the drain that asked for the abort took the row out; no look since
+	w.state.rows = [];
 	w.executor.agentStarted(T0 + 1);
 	assert.deepEqual(w.executor.settled(true), [], "Esc: nothing is gone for a row that left");
 	w.state.rows = [t1];
@@ -1327,7 +1239,7 @@ test("a person's page message pi was judged to have refused stays after its row 
 	const p1 = w.rung("p1", "hello");
 	w.executor.turn(p1, T0);
 	w.executor.refused("p1");
-	w.state.rows = []; // the page took it back
+	w.state.rows = [];
 	w.executor.view("s");
 	w.executor.agentStarted(T0 + 1);
 	w.executor.messageStarted({ role: "user", content: "hello" }, T0 + 2);
@@ -1351,8 +1263,8 @@ test("Enter during a run in a terminal is a steer, written before what waits: a 
 	const w = fakeWindowPi(false);
 	const goal = row("g1", { source: "goal", mode: "attended", wake: "turn", payload: { text: "keep going", cwd: "/" } });
 	w.executor.agentStarted(T0);
-	w.executor.messageStarted({ role: "user", content: "the run's own first message" }, T0); // the person's run, say
-	w.executor.turn(goal, T0 + 1); // queued behind the run
+	w.executor.messageStarted({ role: "user", content: "the run's own first message" }, T0);
+	w.executor.turn(goal, T0 + 1);
 	w.executor.inputSeen({ source: "interactive", text: "and check the logs", streamingBehavior: "steer" }, T0 + 2);
 	w.executor.messageStarted({ role: "user", content: "[rewritten] keep going" }, T0 + 3);
 	assert.equal(w.executor.messageEnded({ role: "user", content: "[rewritten] keep going" }), undefined, "the steer could be it: no mark for the goal's row");
@@ -1363,8 +1275,8 @@ test("a rewritten message with no prefix gets no mark while someone else's input
 		const w = fakeWindowPi(false);
 		const goal = row("g1", { source: "goal", mode: "attended", wake: "turn", payload: { text: "keep going", cwd: "/" } });
 		w.executor.agentStarted(T0);
-		w.executor.messageStarted({ role: "user", content: "the run's own first message" }, T0); // the person's run, say
-		w.executor.turn(goal, T0 + 1); // queued behind the run
+		w.executor.messageStarted({ role: "user", content: "the run's own first message" }, T0);
+		w.executor.turn(goal, T0 + 1);
 		w.executor.inputSeen({ source, text: "and check the logs", streamingBehavior: behind }, T0 + 2);
 		w.executor.messageStarted({ role: "user", content: "[rewritten] keep going" }, T0 + 3);
 		return w.executor.messageEnded({ role: "user", content: "[rewritten] keep going" });
@@ -1378,7 +1290,7 @@ test("a steer waiting as pi writes a refused prompt of ours late takes the messa
 	const w = fakeWindowPi(true, { mode: "rpc" });
 	const claim = row("c1", { source: "recipe:r", mode: "attended", wake: "turn", payload: { text: "address finding 1.", cwd: "/" } });
 	w.executor.turn(claim, T0);
-	w.executor.refused("c1"); // the grace passed; pi sends it late
+	w.executor.refused("c1");
 	w.executor.agentStarted(T0 + 1);
 	w.executor.inputSeen({ source: "rpc", text: "and the logs", streamingBehavior: "steer" }, T0 + 2);
 	w.executor.messageStarted({ role: "user", content: "[rewritten] address finding 1." }, T0 + 3);
@@ -1389,9 +1301,9 @@ test("an input pi refuses during a run (sent with no delivery) leaves nothing th
 	const w = windowOver({ mode: "rpc" });
 	const p1 = w.rung("p1", "keep going");
 	w.executor.turn(p1, T0);
-	w.executor.inputSeen({ source: "extension", text: "keep going" }, T0); // the echo of our own send
+	w.executor.inputSeen({ source: "extension", text: "keep going" }, T0);
 	w.executor.agentStarted(T0 + 1);
-	w.executor.inputSeen({ source: "extension", text: "keep going" }, T0 + 2); // another extension, in the very same words: pi throws, already processing
+	w.executor.inputSeen({ source: "extension", text: "keep going" }, T0 + 2);
 	w.executor.messageStarted({ role: "user", content: "keep going" }, T0 + 3);
 	assert.ok(w.ends("keep going"), "the person's message is marked: no waiting input of someone else took it");
 });
@@ -1413,12 +1325,12 @@ test("a follow-up of someone else that pi no longer holds (pi idle with nothing 
 	const w = windowOver({ mode: "rpc" });
 	w.executor.agentStarted(T0);
 	w.executor.inputSeen({ source: "extension", text: "another extension says hi", streamingBehavior: "followUp" }, T0 + 1);
-	w.executor.agentEnded(); // the page cleared pi's queue: nothing pending, and pi idle
+	w.executor.agentEnded();
 	w.executor.view("s");
-	w.executor.inputSeen({ source: "interactive", text: "typed" }, T0 + 2); // the person types into the idle pi
+	w.executor.inputSeen({ source: "interactive", text: "typed" }, T0 + 2);
 	w.executor.agentStarted(T0 + 2);
 	w.executor.messageStarted({ role: "user", content: "typed" }, T0 + 2);
-	const p1 = w.rung("p1", "another extension says hi"); // the person's page message, in the words the cleared follow-up had
+	const p1 = w.rung("p1", "another extension says hi");
 	w.executor.turn(p1, T0 + 3);
 	w.executor.messageStarted({ role: "user", content: "another extension says hi" }, T0 + 4);
 	assert.ok(w.ends("another extension says hi"), "the person's message is marked");
@@ -1428,7 +1340,7 @@ test("an append that cannot write the hold first sends nothing: lease-lost", () 
 	const w = windowOver({ hold: () => false });
 	const r = row("r1");
 	w.state.rows = [r];
-	w.executor.agentStarted(T0); // a follow-up during a run takes the hold
+	w.executor.agentStarted(T0);
 	assert.equal(w.executor.append(r, true), "lease-lost");
 	assert.deepEqual(w.state.appended, []);
 });
@@ -1450,7 +1362,6 @@ test("a stop for a row pi dropped removes it instead of starting it again", asyn
 	assert.equal(w.sent.length, 1, "handed to pi");
 	store.append(stopRow("s", { id: "t1" }, "cli", { pid: 1, instance: "cli", version: "0" }, T0));
 	await drain("s", store, w.executor, T0 + 1_000, sinks);
-	// A run started and Esc stopped it before its first message: pi dropped t1 without starting it.
 	w.executor.agentStarted(T0 + 1_500);
 	assert.deepEqual(w.executor.settled(true), ["t1"]);
 	const out = await drain("s", store, w.executor, T0 + 2_000, sinks);
@@ -1466,10 +1377,6 @@ const page = { pid: 4242, instance: "page", version: "0" };
 const fromPage = (id: string, text: string, at: number) => personRow(id, text, undefined, { sessionId: "s", cwd: "/p", createdBy: page }, at);
 
 test("a person row of version 2 is done once a user message with its text follows its hand-over stamp, and pi's image note does not hide it", async () => {
-	// pi appends a note to the text when it resizes or converts an image ("\n\n[Image: original …]"),
-	// so the message starts with the row's text and need not equal it. The proof is read against
-	// `handed_at`, the stamp the drain writes under the lock just before the hand-over: a "look" from
-	// an hour ago, or from before the stamp, proves nothing, and a row never handed over is never done.
 	const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
 	const row = { ...personRow("p1", "look", [image], { sessionId: "s", cwd: "/p", createdBy: page }, T0), line: 2 as const };
 	const note = "look\n\n[Image: original 2880x1800, displayed at 2000x1250. Multiply coordinates by 1.44 to map to original image.]";
@@ -1481,8 +1388,6 @@ test("a person row of version 2 is done once a user message with its text follow
 	entries.push(userEntry(note, T0 + 2_000));
 	assert.equal(landed(handed, conv), true, "pi's note after the text is still this message");
 	assert.equal(landed({ ...row, handed_at: stamp(T0 + 3_000) }, conv), false, "and never a message older than the stamp");
-	// Through the drain, as a row of this version (the store writes no version 2 line): the stamp is
-	// written as the row is handed over, and the message pi writes, with its mark and pi's note, removes it.
 	const { store, sinks, audit } = world();
 	store.append(row, [image]);
 	const w = fakeWindowPi(true, { mode: "rpc", rows: () => store.list("s"), images: (r) => store.images(r) });
@@ -1508,8 +1413,6 @@ test("two identical messages are both sent and each is proved by its own entry",
 	w.executor.produced(second);
 	await drain("s", store, w.executor, T0 + 2_000, sinks);
 	assert.deepEqual(w.sent.map((m) => m.text), ["yes"], "one lane: the first goes");
-	// pi still reports idle (it defers a prompt sent while it emits agent_settled): the first is in
-	// flight, and holds the lane until its message is in the conversation.
 	let out = await drain("s", store, w.executor, T0 + 2_200, sinks);
 	assert.deepEqual([w.sent.length, out.waiting], [1, ["p1", "p2"]], "a turn pi holds and has not written is the lane's");
 	w.writes("yes", T0 + 2_500);
@@ -1527,7 +1430,6 @@ test("a person row whose page is gone is not sent", async () => {
 	const { store, sinks } = world();
 	store.append(fromPage("p1", "are you there", T0));
 	const w = fakeWindowPi(true, { alive: () => false, rows: () => store.list("s") });
-	// Long past the wait for a ring: a dead page rings for nothing.
 	const out = await drain("s", store, w.executor, T0 + 60_000, sinks);
 	assert.deepEqual([w.sent, out.waiting], [[], ["p1"]], "no page to answer: it waits in the file");
 	assert.equal(store.list("s").length, 1);
@@ -1537,9 +1439,6 @@ test("a person row whose page is gone is not sent", async () => {
 });
 
 test("a person row waits for the page's ring, and goes capped once the wait is over", async () => {
-	// The page appends, then rings; the file watcher fires on the append. Handed over at once, the
-	// row would start before the ring that vouches for it, and the person's own message would ask
-	// before `rm -rf`.
 	const { store, sinks } = world();
 	const row = fromPage("p1", "hello", T0);
 	store.append(row);
@@ -1569,14 +1468,10 @@ test("a person row goes to pi as the person's message, images with it, and a per
 	w.executor.produced(row);
 	await drain("s", store, w.executor, T0, sinks);
 	assert.deepEqual(w.sent, [{ text: [{ type: "text", text: "look" }, image], options: { deliverAs: "followUp" } }], "the person's row first, as pi's own prompt takes it, the bytes read from beside the queue");
-	// A row of this version is proved by its mark only, also one with no text.
 	const current = { ...personRow("p2", "", [image], { sessionId: "s", cwd: "/p", createdBy: page }, T0), handed_at: stamp(T0 + 100) };
 	const noteEntry = userEntry("\n\n[Image: original 2880x1800, displayed at 2000x1250. Multiply coordinates by 1.44 to map to original image.]", T0 + 200);
 	assert.equal(landed(current, proofOf("s", () => [noteEntry], () => [])), false, "a message with no mark is not this row's");
 	assert.equal(landed(current, proofOf("s", () => [{ ...noteEntry, message: withMark(noteEntry.message, markFor(current)) }], () => [])), true, "the message with its mark is");
-	// A row of a version 2 line, queued before marks, with no text, is proved by a message with no
-	// text of its own once pi's image notes are stripped, and by nothing else: not a cron turn, not
-	// words the person typed in the terminal.
 	const imageOnly = { ...current, line: 2 as const };
 	assert.equal(landed(imageOnly, proofOf("s", () => [], () => [])), false);
 	assert.equal(landed(imageOnly, proofOf("s", () => [userEntry("[Trigger abc] run the nightly check", T0 + 200)], () => [])), false, "a cron turn is not the person's image");
@@ -1590,7 +1485,6 @@ test("a person row goes to pi as the person's message, images with it, and a per
 	const out = await drain("s", alone.store, w2.executor, T0 + PERSON_RING_WAIT_MS, alone.sinks);
 	assert.deepEqual([out.dead, w2.sent.length], [[], 1], "an image alone is a message, not a dead letter");
 	assert.deepEqual([w2.sent[0].text, w2.sent[0].options, w2.turns[0].details.cap.mode], [[{ type: "text", text: "" }, image], TURN_OPTIONS, "unattended"], "nobody rang for it: a custom message, capped, its image resized by the window before the send");
-	// The bytes swapped under the row: the hand-over fails with the reason on the row, and nothing is sent as the person's.
 	const swapped = world();
 	const sw = personRow("p3", "look", [image], { sessionId: "s", cwd: "/p", createdBy: page }, T0);
 	swapped.store.append(sw, [image]);
@@ -1624,7 +1518,6 @@ test("a person row pi refused gets last_error once pi stayed idle past the grace
 	assert.deepEqual([out.waiting, w.sent.length], [["p1"], 1], "and it is not sent again: the page takes it back");
 	assert.equal(w.executor.view("s").inFlight.has("p1"), false);
 
-	// A slow first token is not a refusal: pi started a run before the grace passed.
 	const slow = world();
 	const slowRow = fromPage("p2", "slow", T0);
 	slow.store.append(slowRow);
@@ -1640,8 +1533,6 @@ test("a person row pi refused gets last_error once pi stayed idle past the grace
 	out = await drain("s", slow.store, w2.executor, T0 + 31_000, slow.sinks);
 	assert.deepEqual([out.removed, slow.store.list("s")], [["p2"], []], "landed late, done");
 
-	// pi busy with no run of ours started (a compaction began as the row was handed over): not idle,
-	// so not refused yet; it is judged once pi is idle again.
 	const busy = world();
 	const busyRow = fromPage("p3", "busy", T0);
 	busy.store.append(busyRow);
@@ -1652,9 +1543,6 @@ test("a person row pi refused gets last_error once pi stayed idle past the grace
 	out = await drain("s", busy.store, w3.executor, T0 + 30_000, busy.sinks, { tick: true });
 	assert.deepEqual([out.failed, out.waiting], [[], ["p3"]], "pi is doing something: not a refusal");
 
-	// A run that started after the hand-over (the person's own, from the terminal) took pi's queue
-	// with our row in it: between its agent_end and agent_settled pi is idle, and that is not a
-	// refusal either. If Esc dropped the row, settled() offers it again.
 	const taken = world();
 	const takenRow = fromPage("p4", "taken", T0);
 	taken.store.append(takenRow);
@@ -1671,8 +1559,6 @@ test("a person row pi refused gets last_error once pi stayed idle past the grace
 });
 
 test("after Stop, the person's queued rows run once pi is idle, oldest first, one lane", async () => {
-	// Owner decision 2026-11-02: Stop stops the current turn only, as Esc does in the terminal. What
-	// the person queued is theirs to cancel from the queue (the page's ✕), not held until they type.
 	const { store, sinks } = world();
 	const first = fromPage("p1", "first", T0);
 	store.append(first);
@@ -1690,7 +1576,6 @@ test("after Stop, the person's queued rows run once pi is idle, oldest first, on
 	w.writes("first", T0 + 4_000);
 	out = await drain("s", store, w.executor, T0 + 5_000, sinks);
 	assert.deepEqual([w.sent.map((s) => s.text), out.removed, out.delivered], [["first", "second"], ["p1"], ["p2"]]);
-	// The person's row and the clock's queued together after a Stop: the person's first, nothing held.
 	const both = world();
 	both.store.append(turnRow("t1"));
 	both.store.append(fromPage("p3", "mine", T0));
@@ -1702,9 +1587,6 @@ test("after Stop, the person's queued rows run once pi is idle, oldest first, on
 });
 
 test("a terminal holder hands a page's row over when the ring wait ends, with no tick", { timeout: 20_000 }, async () => {
-	// Owner decision O2: the ring goes to the page's pi, so a terminal that holds the session is
-	// rung for nothing, and its next tick is up to 30 s away. The drain that waits for a ring says
-	// when the wait ends; one timer per session drains then.
 	const { store, sinks } = world();
 	const now = Date.now();
 	store.append(fromPage("p1", "from the page", now));
@@ -1713,7 +1595,6 @@ test("a terminal holder hands a page's row over when the ring wait ends, with no
 	const out = await drain("s", store, w.executor, now, sinks);
 	assert.deepEqual([w.sent, out.waiting, out.retryAt], [[], ["p1"], now + PERSON_RING_WAIT_MS], "waiting, and says until when");
 	let fired = 0;
-	// What the retried drain came to: it failed on a loaded runner once and the reason was dropped here.
 	const results: string[] = [];
 	const again = () => {
 		fired++;
@@ -1723,11 +1604,9 @@ test("a terminal holder hands a page's row over when the ring wait ends, with no
 		);
 	};
 	armRetry(timers, "s", 10, again);
-	// The margin src/pi-loops.ts gives it: a timer may fire a millisecond before Date.now() reaches
-	// retryAt, and a drain then still sees the ring wait running and hands nothing over.
 	armRetry(timers, "s", out.retryAt! - Date.now() + 50, again);
 	assert.equal(timers.size, 1, "one timer per session");
-	const deadline = now + PERSON_RING_WAIT_MS + 8_000; // a loaded CI runner's timers, not a tick: there is none here
+	const deadline = now + PERSON_RING_WAIT_MS + 8_000;
 	while (!w.sent.length && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
 	assert.deepEqual(w.sent.map((s) => s.text), ["from the page"], `handed over within the ring wait plus a margin, with no tick; fired ${fired}, ${results.join("; ") || "no drain finished"}`);
 	assert.deepEqual([fired, timers.size], [1, 0], "the second arm replaced the first, which never fired; the timer is gone");
@@ -1741,7 +1620,6 @@ test("ringProduced believes a row only while the file still says what the ring s
 	assert.equal(ringProduced([], "p1", requestFingerprint(row), (r) => void produced.push(r.id)), false, "a row that is gone");
 	assert.deepEqual(produced, ["p1"]);
 	assert.match(requestFingerprint(row), /^[0-9a-f]{32}$/, "one word on a command line");
-	// The images are part of what was said: a swapped image is another message.
 	const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
 	const withImage = personRow("p1", "describe this", [image], { sessionId: "s", cwd: "/p", createdBy: page }, T0);
 	const swapped = personRow("p1", "describe this", [{ ...image, data: "BBBB" }], { sessionId: "s", cwd: "/p", createdBy: page }, T0);
@@ -1751,9 +1629,6 @@ test("ringProduced believes a row only while the file still says what the ring s
 });
 
 test("a hand-over stamp is the moment of the stamp, not the moment the drain was asked for", async () => {
-	// Drains queue behind one another. The first here has a dead letter to write, which awaits the
-	// inbox; the second was asked for at T0 and runs once the first is done. A message the person
-	// typed in between must not prove the row the second one stamps.
 	const { store, inbox, audit } = world();
 	const slow: EngineSinks = { jobs: { exists: () => true, enabled: () => true, goalActive: () => true }, inbox: { append: async (entry) => { await new Promise((r) => setTimeout(r, 300)); return inbox.append(entry); }, appendOnce: async (entry, key) => { await new Promise((r) => setTimeout(r, 300)); return inbox.appendOnce(entry, key); } } as any, audit };
 	store.append(row("dead", { attempts: 3 }));
@@ -1772,7 +1647,6 @@ test("a hand-over stamp is the moment of the stamp, not the moment the drain was
 
 const plainBy = { pid: 1, instance: "w", version: "0" };
 const plainJob = (over: { tools?: string[]; builtinTools?: string[] } = {}) => ({ id: "j1", sessionId: "s", prompt: "check CI", cwd: "/p", model: undefined, thinking: undefined, tools: undefined, builtinTools: undefined, ...over });
-/** A window whose executor reads the request file, as the extension's does, so what the file no longer holds is forgotten with it. */
 function windowOn(store: RequestStore, idle = true, mode: "tui" | "rpc" = "tui") {
 	const sent: Array<{ text: string; options: unknown }> = [];
 	const appended: Array<{ content: unknown; options: unknown }> = [];
@@ -1781,7 +1655,6 @@ function windowOn(store: RequestStore, idle = true, mode: "tui" | "rpc" = "tui")
 	const turns: CustomTurn[] = [];
 	const pi = { sendMessage: (m: CustomTurn, options: unknown) => void (m.customType === TURN_TYPE ? (turns.push(m), sent.push({ text: m.content as string, options })) : appended.push({ content: m.content, options })), sendUserMessage: (text: string, options: unknown) => void sent.push({ text, options }) };
 	const executor = new WindowExecutor(pi, { here: () => ({ sessionId: "s", holds: true }), hold: () => true, letGo: () => undefined }, () => ctx, { pid: 1 }, () => true, () => store.list("s"), undefined, () => []);
-	/** Pi writes the custom turn the window sent with `text`. */
 	const writes = (text: string, at = Date.now()): void => writesTurn(executor, entries, turns.splice(turns.findIndex((turn) => turn.content === text), 1)[0], at);
 	return { sent, appended, entries, ctx, executor, turns, writes };
 }
@@ -1794,7 +1667,6 @@ test("a damaged jobs.json costs only the rows that name a job: the person's mess
 	store.append(page);
 	store.append(clock);
 	store.append(row("tr-1", { created_at: stamp(T0 + 2) }));
-	// jobs.json is empty (a torn write) or from a newer pi-loops: JobStore.load() throws from every lookup.
 	const broken: EngineSinks = { jobs: { exists: () => { throw new Error("jobs.json is empty; restore it from jobs.json.bak"); }, enabled: () => true, goalActive: () => true }, inbox: { appendOnce: async () => undefined, fileOnce: async () => undefined } as any, audit };
 	const w = windowOn(store);
 	const out = await drain("s", store, w.executor, T0 + 5_000, broken);
@@ -1818,7 +1690,6 @@ test("a disabled job's queued prompt waits until the job is enabled again; /cron
 	enabled = true;
 	out = await drain("s", store, w.executor, T0 + 1, sinks);
 	assert.deepEqual(out.delivered, [parked.id], "enabled again: it runs");
-	// pi runs it and writes its prompt, with its mark: an idle pi gets one prompt of ours at a time.
 	w.executor.agentStarted(T0 + 1);
 	const message = { role: "user", content: w.sent[0].text };
 	w.executor.messageStarted(message, T0 + 1);
@@ -1851,10 +1722,10 @@ test("after Esc, /cron run's row takes the lane before the clock's row, and noth
 	store.append(asked);
 	const w = windowOn(store);
 	w.executor.agentStarted(T0 + 1_000);
-	w.executor.agentEnded(); // Esc
+	w.executor.agentEnded();
 	w.executor.settled();
 	assert.equal(typedByPerson("cron-run:j1"), true);
-	w.executor.produced(asked); // what the scheduler's onRowWritten hook does for the row /cron run wrote
+	w.executor.produced(asked);
 	const out = await drain("s", store, w.executor, T0 + 31_000, sinks);
 	assert.deepEqual([out.delivered, out.waiting], [[asked.id], [clock.id]], "typed by the person: theirs goes first; the clock's waits for the lane, not for a minute");
 	assert.deepEqual(w.sent.map((s) => s.text), [asked.payload!.text]);
@@ -1863,7 +1734,6 @@ test("after Esc, /cron run's row takes the lane before the clock's row, and noth
 test("the background process leaves a goal continuation a quitting window left for a window", () => {
 	const now = Date.now();
 	const left = goalRow("[goal] keep going", { condition: "tests pass", iterations: 2, updatedAt: stamp(now) }, { sessionId: "s", cwd: "/x", createdBy: { ...plainBy, left: stamp(now) } }, now);
-	// heldView in src/host-runtime.ts, and its sinks: goalActive is always false there.
 	const host: ExecutorView = { kind: "held", blocked: (r) => (r.wake === "turn" ? "turn rows wait for a window" : undefined), claimLive: () => false, idle: true, inFlight: new Set(), producerAlive: () => true, mine: () => false };
 	assert.deepEqual(decideDrain("conversation", [left], proofOf("s", () => [], () => []), { exists: () => true, enabled: () => true, goalActive: () => false }, host, now).map((a) => a.do), ["wait"]);
 });
@@ -1880,8 +1750,6 @@ test("a prompt runs once, under its row's cap, beside an extension that rewrites
 		const out = await drain("s", store, w.executor, at, sinks);
 		if (!out.delivered.length) continue;
 		turns++;
-		// pi runs the turn. Another extension's `input` handler prepends a note to every user message;
-		// the turn is a custom message, which pi gives to no `input` handler: it is written as it was sent.
 		w.executor.agentStarted(at + 1);
 		w.writes(w.sent.at(-1)!.text, at + 2);
 		caps.push(w.executor.currentTurn());
@@ -1902,7 +1770,7 @@ test("the person's page message is judged refused only after the grace has passe
 	const w = windowOn(store, true, "rpc");
 	w.executor.produced(person);
 	assert.deepEqual((await drain("s", store, w.executor, T0, sinks)).delivered, [id]);
-	w.executor.inputSeen({ source: "extension", text: "look" }, T0 + 8_000); // pi emitted `input` for our prompt: it is in its pre-run phase
+	w.executor.inputSeen({ source: "extension", text: "look" }, T0 + 8_000);
 	let out = await drain("s", store, w.executor, T0 + 8_000 + PERSON_SEND_GRACE_MS - 1, sinks, { tick: true });
 	assert.deepEqual([out.failed, out.waiting], [[], [id]], "past the grace since the hand-over, not since the input");
 	out = await drain("s", store, w.executor, T0 + 8_000 + PERSON_SEND_GRACE_MS, sinks, { tick: true });
@@ -1911,7 +1779,6 @@ test("the person's page message is judged refused only after the grace has passe
 	assert.deepEqual([left.attempts, left.last_error], [1, "pi did not start a turn for it"], "it keeps its error for the page to take back");
 	assert.equal(w.executor.view("s").inFlight.has(id), false);
 	assert.equal(PERSON_SEND_GRACE_MS, 10_000, "pi's pre-run phase after its input event (other input handlers, the credential check) is what is left to cover");
-	// The clock's prompt goes as a custom message: pi starts its run or says why not, so no tick judges it.
 	const clock = world();
 	const run = plainRunId("j1", "2026-06-01T12:00:00Z");
 	clock.store.append(plainJobRow(plainJob(), run, "cron:j1", "", plainBy, T0));
@@ -1931,7 +1798,6 @@ test("what this window produced is forgotten with the row: an id that left the f
 	assert.equal(w.executor.view("s").believed!(r), true);
 	store.remove("s", ["p1"]);
 	w.executor.view("s");
-	// The only way to see the entry go: a window open for weeks must not keep one per slot it ever produced.
 	store.append(r);
 	assert.equal(w.executor.view("s").believed!(r), false);
 });
@@ -1944,26 +1810,21 @@ test("a dead letter's text is read back as why and the prompt, so a claim asks f
 });
 
 test("a turn that sorts first is not handed to an idle pi that holds another prompt of ours unstarted (#245)", () => {
-	// The goal's continuation is with an idle pi that no run has taken up (`inFlightSince`): it has the lane. The person's message
-	// sorts before it (`queueOrder`), so it was decided before the lane was known to be taken.
 	const held = row("g1", { source: "goal", mode: "attended", wake: "turn", payload: { text: "keep going", cwd: "/" }, handed_at: "2026-01-01T00:00:00Z" });
 	const person = row("p1", { source: "person", mode: "attended", wake: "turn", payload: { text: "hello", cwd: "/" } });
 	for (const fileOrder of [[held, person], [person, held]]) {
 		const actions = decideDrain("conversation", fileOrder, none, jobs, view({ inFlight: new Set(["g1"]), inFlightSince: new Map([["g1", T0]]) }), T0);
 		assert.deepEqual(actions.map((a) => [a.do, "row" in a ? a.row.id : "", "why" in a ? a.why : ""]), [["wait", "p1", "pi is busy"], ["wait", "g1", "handed to pi, not yet in the conversation"]]);
 	}
-	// An append row beside it is still written, and wakes the agent only when it comes after the held turn, as before.
 	const result = row("r1");
 	assert.deepEqual(decideDrain("conversation", [result, held], none, jobs, view({ inFlight: new Set(["g1"]), inFlightSince: new Map([["g1", T0]]) }), T0).map((a) => [a.do, "row" in a ? a.row.id : "", "wakeAgent" in a ? a.wakeAgent : ""]), [["append", "r1", false], ["wait", "g1", ""]]);
 	assert.deepEqual(decideDrain("conversation", [held, result], none, jobs, view({ inFlight: new Set(["g1"]), inFlightSince: new Map([["g1", T0]]) }), T0).map((a) => [a.do, "row" in a ? a.row.id : "", "wakeAgent" in a ? a.wakeAgent : ""]), [["wait", "g1", ""], ["append", "r1", true]]);
 });
 
 
-/** A turn row a background run has claimed: a plain job's slot, its prompt not written yet. */
 const claimedRow = (id: string, over: Partial<UnclaimedRow> = {}): ClaimedRow => ({ ...row(id, { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, ...over }), run: { id: `run-${id}`, pid: 4242, started_at: "2026-06-01T11:59:00Z" } });
 const proofThat = (over: Partial<Proof>): Proof => ({ ...none, ...over });
 const gone = { claimLive: () => false };
-/** The run record of the claim that `claimedRow` and `claimIn` make: its run id and its start. */
 const recordOf = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({ runId: `run-${id}`, jobId: "j", stateful: false, cwd: "/p", pid: 4242, startedAt: "2026-06-01T11:59:00Z", finishedAt: "2026-06-01T12:00:00Z", ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, ...over });
 const ENDED = recordOf("c1");
 const FAILED = recordOf("c1", { ok: false, error: "boom" });
@@ -1984,9 +1845,7 @@ test("[2.1-1] a row whose run is still going waits as running and has the lane, 
 			assert.equal(by.a3.do, "append", "a result is still written");
 		}
 	}
-	// A held turn's prompt is in the conversation while its run is still going: the row waits for the run, it is not delivered yet.
 	assert.deepEqual(decideDrain("conversation", [running], proofThat({ has: () => true, ran: () => runEnd(ENDED) }), jobs, view({ claimLive: () => true }), T0), [{ do: "wait", row: running, why: "running" }]);
-	// An append after the running row wakes the agent; one before it does not, as with a turn pi holds.
 	assert.deepEqual(decideDrain("conversation", [running, result], none, jobs, view({ claimLive: () => true }), T0)[1], { do: "append", row: result, wakeAgent: true });
 	assert.deepEqual(decideDrain("conversation", [result, running], none, jobs, view({ claimLive: () => true }), T0)[0], { do: "append", row: result, wakeAgent: false });
 });
@@ -1998,12 +1857,10 @@ test("[2.1-2] a row whose run's process is gone gets one action, the closing of 
 			assert.deepEqual(decideDrain("conversation", [row], proofThat({ ran: () => end, has: () => written }), jobs, view(gone), T0), [{ do: "close", row }], `${end?.how} ${written}`);
 		}
 	}
-	// A row that is past its attempts, has no text, or names a job that is gone is still closed first.
 	for (const over of [{ attempts: 5 }, { payload: { text: "", cwd: "/p" } }]) assert.equal(decideDrain("conversation", [claimedRow("c1", over)], none, jobs, view(gone), T0)[0].do, "close");
 	assert.equal(decideDrain("conversation", [claimedRow("c1")], none, { ...jobs, exists: () => false }, view(gone), T0)[0].do, "close");
 });
 
-/** An executor that must hand nothing over: nothing is alive, and a hand-over throws. */
 function closingExecutor(proof: Partial<Proof> = {}): Executor {
 	const never = () => {
 		throw new Error("a row was handed over");
@@ -2011,7 +1868,6 @@ function closingExecutor(proof: Partial<Proof> = {}): Executor {
 	return { holds: () => true, proof: () => proofThat(proof), view: () => view(gone), append: never, turn: never, abort: () => undefined, abortWhenStarted: () => undefined, refused: () => undefined };
 }
 
-/** A world whose closing can write: a run log, and the jobs the rows name (`j`, a recurring plain job; `null` for a job that is gone). */
 function closingWorld(job: Record<string, unknown> | null = { id: "j", sessionId: "s", prompt: "go", cwd: "/p", schedule: { kind: "every", ms: 60_000 }, enabled: true, stateful: false }) {
 	const w = world();
 	const runs: RunRecord[] = [];
@@ -2034,20 +1890,16 @@ function closingWorld(job: Record<string, unknown> | null = { id: "j", sessionId
 	};
 	w.sinks.counts = (id: string) => jobCounts(runHistory(runs).get(id), undefined);
 	w.sinks.self = () => ({ pid: 7, instance: "test", version: "0" });
-	/** The prompt of row `id`, as the runner writes it into the conversation. */
-	/** Pi wrote the prompt of row `id`: with its mark when a window gave it pi (`marked`), with none when a held turn of the background did. */
 	const written = (id: string, marked = false) => {
 		const message = { role: "user", content: `[Trigger ${id}] go` };
 		const queued = w.store.list("s").find((r) => r.id === id);
 		entries.push({ type: "message", timestamp: "2026-06-01T11:59:30Z", message: marked && queued ? withMark(message, markFor(queued)) : message });
 	};
-	/** An executor for a queue with claimed rows: nothing is alive, and it must hand nothing over. Its proof is the real one, over this world's conversation and run log. */
 	const never = () => {
 		throw new Error("a claimed row was handed over");
 	};
 	const executor: Executor = { holds: () => true, proof: () => proofOf("s", () => entries, () => runs), view: () => view(gone), append: never, turn: never, abort: () => undefined, abortWhenStarted: () => undefined, refused: () => undefined };
 	const requestAudit = () => w.audit.listAudit(10, (r) => r.type === "request").map((r) => [r.state, r.traceId]);
-	/** The job as the lists show it: its failures, last error and last completion are the run log's. */
 	const status = () => listedJob(jobsList[0] as any, undefined, [], runHistory(runs).get("j")).status;
 	return { ...w, runs, jobsList, entries, log, written, executor, requestAudit, status, job: () => jobsList[0] as any };
 }
@@ -2066,8 +1918,6 @@ test("[2.1-3] [ended-by-record] a closed run that ended, or whose prompt is in t
 		assert.deepEqual([w.store.list("s").filter((r) => r.id === "c1"), out.removed, out.failed], [[], ["c1"], []], `${record ? runEnd(record).how : "no record"}`);
 		assert.deepEqual(w.requestAudit(), [], "a delivered input's record is its session");
 	}
-	// The run ended, and its prompt is not in the conversation: the slot is spent all the same. The
-	// record is in the run log, and a failure is the job's; the row is not tried again.
 	for (const record of [ENDED, FAILED]) {
 		const w = closingWorld();
 		claimIn(w.store, "c1", { attempts: 1 });
@@ -2075,7 +1925,6 @@ test("[2.1-3] [ended-by-record] a closed run that ended, or whose prompt is in t
 		const out = await drain("s", w.store, w.executor, T0, w.sinks);
 		assert.deepEqual([w.store.list("s"), out.removed, out.failed, w.requestAudit(), w.status().streak], [[], ["c1"], [], [], record.ok ? 0 : 1], runEnd(record).how);
 	}
-	// A run that did not end is delivered only by its prompt: stopped, handed back and cut off each keep the row or exit otherwise.
 	for (const record of [STOPPED, HANDED_BACK, undefined]) {
 		const w = closingWorld();
 		claimIn(w.store, "c1");
@@ -2084,7 +1933,6 @@ test("[2.1-3] [ended-by-record] a closed run that ended, or whose prompt is in t
 		assert.deepEqual(out.removed.length + w.store.list("s").length, 1);
 		assert.notDeepEqual([out.removed, w.requestAudit()], [["c1"], []], `${record ? runEnd(record).how : "no record"}: not a delivery`);
 	}
-	// A lane whose session is new each time has no conversation to look in: there the record of a run that ended proves the row.
 	const lane = `@cron-${"0".repeat(32)}`;
 	for (const [record, leaves] of [[ENDED, true], [FAILED, true], [HANDED_BACK, false]] as const) {
 		const loop = closingWorld();
@@ -2126,7 +1974,6 @@ test("[settle-successor] a run that was handed back with its prompt written is d
 	claimIn(w.store, "c1");
 	w.runs.push(HANDED_BACK);
 	w.written("c1");
-	// The successor is written while the row still has its claim: a process that stops between the two leaves the claim, and the closing runs again.
 	const append = w.store.appendIfAbsent.bind(w.store);
 	const claimedAtAppend: unknown[] = [];
 	w.store.appendIfAbsent = (...args) => {
@@ -2138,11 +1985,9 @@ test("[settle-successor] a run that was handed back with its prompt written is d
 	const next = plainRunId("j", "after c1");
 	const [successor] = w.store.list("s");
 	assert.deepEqual([w.store.list("s").length, successor.id, successor.source, successor.run, successor.attempts, successor.collapse_key, successor.payload?.text, successor.created_by.pid], [1, next, "cron:j", undefined, 0, "cron:j", `[Trigger ${next}] go`, 7]);
-	// The process stopped after the successor and before the row left: the row is still claimed, and the closing runs again.
 	claimIn(w.store, "c1");
 	await drain("s", w.store, w.executor, T0, w.sinks);
 	assert.deepEqual(w.store.list("s").map((r) => r.id), [next], "one successor, and the row is gone");
-	// A job that is gone has no successor.
 	const gone2 = closingWorld(null);
 	claimIn(gone2.store, "c1");
 	gone2.runs.push(HANDED_BACK);
@@ -2161,13 +2006,11 @@ test("[2.1-6] [R5] a claim whose process is gone and that has no record gets an 
 	assert.deepEqual([first.failed, first.dead], [["c1"], []]);
 	assert.deepEqual(w.requestAudit(), [["failed", "c1"]]);
 	assert.deepEqual([w.status().streak, w.sinks.counts("j").interrupted, w.job().enabled], [0, 1, true], "a process that died is no failure of the job: it is one interruption");
-	// The prompt was written before the process died: the row is delivered, and nothing is asked again.
 	const there = closingWorld();
 	claimIn(there.store, "c1");
 	there.written("c1");
 	const out = await drain("s", there.store, there.executor, T0, there.sinks);
 	assert.deepEqual([there.store.list("s"), out.removed, out.failed, there.runs.map((r) => r.interrupted)], [[], ["c1"], [], [true]]);
-	// Two attempts already: this failure is the third.
 	const again = closingWorld();
 	claimIn(again.store, "c2", { attempts: 2 });
 	const third = await drain("s", again.store, again.executor, T0, again.sinks);
@@ -2200,17 +2043,14 @@ test("[R3] the closing writes the record, then the row; the row keeps its claim 
 	claimIn(w.store, "c1");
 	w.written("c1");
 	const [claimed] = w.store.list("s") as ClaimedRow[];
-	// A run that ended in this process hands its record to the closing, which is the one writer of it.
 	const closed = await closeRun(w.store, w.sinks, claimed, w.executor.proof("s"), T0, FAILED);
 	assert.deepEqual(w.log, ["record, the row claimed"], "a failure writes no job: the run log counts it");
 	assert.deepEqual(w.runs, [FAILED]);
 	assert.deepEqual([closed.end.how, closed.outcome, closed.settlement.row, w.status().streak, w.status().error], ["failed", "removed", { do: "leave", exit: "delivered" }, 1, "boom"]);
 	assert.deepEqual(w.store.list("s"), []);
-	// The closing runs again after a stop between the record's write and the row's: no second record, and the failure is counted once.
 	claimIn(w.store, "c1");
 	const again = await closeRun(w.store, w.sinks, w.store.list("s")[0] as ClaimedRow, w.executor.proof("s"), T0, FAILED);
 	assert.deepEqual([w.runs.length, w.status().streak, again.outcome], [1, 1, "removed"]);
-	// The run log cannot be written: the job and the row are as they were, and the next closing starts again.
 	const stuck = closingWorld();
 	claimIn(stuck.store, "c1");
 	stuck.sinks.ledger.appendRun = () => {
@@ -2236,14 +2076,11 @@ test("[settle-one-shot] the closing asks a failed one-shot again with a successo
 test("[claim-record] a record belongs to its claim: the record of a row's first run does not close its second run", async () => {
 	const w = closingWorld();
 	claimIn(w.store, "c1");
-	// The first run of this row was handed back a minute before this claim was made.
 	w.runs.push(recordOf("c1", { ok: false, aborted: true, startedAt: "2026-06-01T11:58:00Z", finishedAt: "2026-06-01T11:58:30Z" }));
 	const [claimed] = w.store.list("s");
 	assert.equal(w.executor.proof("s").ran(claimed), undefined);
 	const out = await drain("s", w.store, w.executor, T0, w.sinks);
-	// Read as the first run's record, the row would stay owed for ever with no attempt counted.
 	assert.deepEqual([out.failed, w.store.list("s")[0].attempts, w.runs.length, w.runs[1].interrupted], [["c1"], 1, 2, true]);
-	// A record that started with the claim is the claim's.
 	assert.deepEqual(proofOf("s", () => [], () => [recordOf("c1", { ok: false, aborted: true })]).ran(claimed), { how: "handed-back", at: "2026-06-01T12:00:00Z" });
 });
 
@@ -2251,7 +2088,6 @@ test("[claim-record] a record belongs to its claim: the record of a row's first 
 test("[exit-delivered] [exit-cancelled] [exit-stale] [exit-refused] [exit-job-removed] every exit but the dead letter removes its row and leaves its own audit state", async () => {
 	const turn = (id: string, over: Partial<UnclaimedRow> = {}) => row(id, { wake: "turn", source: "cron:j", mode: "unattended", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, ...over });
 	const cases: Array<{ rows: UnclaimedRow[]; proof?: Partial<Proof>; jobs?: Partial<typeof jobs>; states: Array<[string, string]> }> = [
-		// A delivered input leaves no line; the cancel that did its job leaves `done`.
 		{ rows: [row("d1")], proof: { has: (r) => r.id === "d1" }, states: [] },
 		{ rows: [turn("q1"), cancelRow("s", { id: "q1" }, "cli", page)], states: [["cancelled", "q1"], ["done", ""]] },
 		{ rows: [cancelRow("s", { id: "nothing" }, "cli", page)], states: [["stale", ""]] },
@@ -2276,7 +2112,6 @@ test("[exit-dead] [R6] a dead letter is the finding, then the audit line, then t
 	const { store, audit, inbox } = world();
 	const dead = row("x1", { wake: "turn", source: "cron:j", mode: "unattended", attempts: 3, last_error: "boom", payload: { text: "[Trigger x1] go", cwd: "/p" } });
 	store.append(dead);
-	// The first drain stops between the audit line and the removal: the audit sink throws after it wrote.
 	const order: string[] = [];
 	let crash = true;
 	const sinks: EngineSinks = {
@@ -2309,7 +2144,6 @@ test("[blocked] a row its executor holds back waits with the executor's own reas
 	const blocked = (r: UnclaimedRow) => (r.wake === "turn" ? "turn rows wait for a window" : undefined);
 	assert.deepEqual(decideDrain("conversation", [result, turn], none, jobs, view({ blocked }), T0), [{ do: "append", row: result, wakeAgent: false }, { do: "wait", row: turn, why: "turn rows wait for a window" }]);
 	assert.deepEqual(decideDrain("conversation", [result], none, jobs, view({ blocked: () => "a turn of pi-loops is writing this conversation" }), T0), [{ do: "wait", row: result, why: "a turn of pi-loops is writing this conversation" }]);
-	// Through the drain: nothing reaches the executor, and the row stays.
 	const { store, sinks } = world();
 	store.append(result);
 	const out = await drain("s", store, { ...closingExecutor(), view: () => view({ blocked: () => "held back" }) }, T0, sinks);
@@ -2325,7 +2159,6 @@ test("[mode-by-lane] a row in a loop's lane or a check's lane is unattended what
 		assert.equal(modeOf(lane, "cancel", "cli"), "none");
 	}
 	assert.equal(modeOf("conversation", "input", "cron-run:j", "turn"), "attended", "in a conversation a run a person asked for is theirs");
-	// The engine recomputes the mode with the lane it is draining: the same row is run in a loop's lane and refused in a conversation.
 	const asked = row("m1", { lane: "@cron-j", wake: "turn", source: "cron-run:j", mode: "unattended", payload: { text: "[Trigger m1] go", cwd: "/p" } });
 	assert.deepEqual(decideDrain("loop", [asked], none, jobs, view(), T0), [{ do: "turn", row: asked }]);
 	assert.deepEqual(decideDrain("conversation", [asked], none, jobs, view(), T0), [{ do: "exit", row: asked, exit: "refused" }]);
@@ -2343,7 +2176,6 @@ test("a proof reads what a claim's run came to from the run records: the newest 
 	assert.equal(ran([record({ ok: false, aborted: true })]), "handed-back");
 	assert.equal(ran([record({ ok: false, interrupted: true })]), "interrupted");
 	assert.equal(ran([record({ ok: false, aborted: true }), record({})]), "succeeded", "the newest record of the run");
-	// A row with no claim: nothing to ask, and the run log is not read.
 	let read = 0;
 	const lazy = proofOf("s", () => [], () => (read++, [record({ runId: "t9" })]));
 	assert.equal(lazy.ran(row("t9")), undefined);
@@ -2357,7 +2189,6 @@ test("a claim is alive while its process is, by the rule of a lease's holder: th
 	assert.equal(claimAlive(claimed, probe(true, "100")), true);
 	assert.equal(claimAlive(claimed, probe(false, "100")), false, "its process is gone");
 	assert.equal(claimAlive(claimed, probe(true, "999")), false, "the pid was given to another process");
-	// With no start time to compare, a claim made before this machine started is another process's.
 	const { procStart: _, ...run } = claimed.run;
 	const booted = (at: string) => ({ alive: () => true, startTime: () => "100", bootedAt: () => Date.parse(at) });
 	assert.equal(claimAlive({ ...claimed, run }, booted("2026-06-01T12:05:00Z")), false, "claimed six minutes before the boot");
@@ -2385,8 +2216,6 @@ test("[exit-cancelled] a cancel or a stop does not take a claimed row out of its
 });
 
 test("a drain has something to do when it would close a run or take a row out, and nothing when every row waits", () => {
-	// The background reads a quiet queue again only when a decision would change something: a claim
-	// whose process died must count, or it is never closed.
 	const claimed = claimedRow("c1");
 	const plain = row("p1");
 	assert.equal(changesSomething([{ do: "close", row: claimed }]), true);
@@ -2406,11 +2235,9 @@ test("a window decides a claimed row as the background does: it holds nothing ba
 	const executor = new WindowExecutor({ sendMessage: () => undefined, sendUserMessage: () => undefined } as any, { here: () => ({ sessionId: "s", holds: true }), hold: () => true, letGo: () => undefined }, () => ctx, { pid: 1 }, () => true, () => store.list("s"), () => [], () => records as any);
 	const view = executor.view("s");
 	assert.equal(view.blocked(row("b1")), undefined, "a window holds no row back for a reason of its own");
-	// Claimed a moment ago by this process: a claim older than the machine's start is a process of before the reboot.
 	const mine = { ...claimedRow("c1"), run: { id: "run-c1", pid: process.pid, started_at: new Date().toISOString() } };
 	const dead = { ...claimedRow("c2"), run: { id: "run-c2", pid: 999_999_999, started_at: "2026-06-01T11:59:00Z" } };
 	assert.deepEqual([view.claimLive(mine), view.claimLive(dead)], [true, false]);
-	// A run the background left with a record: the window reads what it came to, and does not count a stop or an abort as a failure.
 	assert.equal(executor.proof("s").ran(dead), undefined, "no record yet");
 	records.push(recordOf("c2", { pid: 999_999_999, ok: false, aborted: true }));
 	assert.equal(executor.proof("s").ran(dead)?.how, "handed-back");
@@ -2424,7 +2251,6 @@ test("[R6] a dead letter names the queue it came from: a conversation's has its 
 	const loop = "@cron-0123456789abcdef0123456789abcdef";
 	store.append(row("x-loop", { lane: loop, wake: "turn", source: "cron:cron-0123456789abcdef0123456789abcdef", mode: "unattended", attempts: 3, last_error: "boom", payload: { text: "[Trigger x-loop] go", cwd: "/p" } }));
 	store.append(row("x-conv", { lane: "s", wake: "turn", source: "cron:j", mode: "unattended", attempts: 3, last_error: "boom", payload: { text: "[Trigger x-conv] go", cwd: "/p" } }));
-	// The same row id in two queues: each has its own dead letter.
 	store.append(row("x-loop", { lane: "s", wake: "turn", source: "cron:j", mode: "unattended", attempts: 3, last_error: "boom", payload: { text: "[Trigger x-loop] go", cwd: "/p" } }));
 	store.append(row("x-rule", { lane: "s", payload: { text: "a rule's result with no prefix", cwd: "/p" } }));
 	await drain(loop, store, closingExecutor(), T0, sinks);
@@ -2457,12 +2283,10 @@ test("the run a plain job is in is its marker, else the claim of its row; a row 
 	assert.equal(jobQueued("j", [other, mine]), true, "a claimed row is queued");
 	assert.equal(jobQueued("j", [free as UnclaimedRow]), true);
 	assert.equal(jobQueued("j", [{ ...(free as UnclaimedRow), kind: "stop" }]), false, "only an input is a prompt");
-	// A row that a run has claimed is running, not waiting: the listing says `running`, not `[queued]`.
 	assert.equal(queuedPrompt({ id: "j", status: {} }, [mine], T0), undefined);
 	assert.notEqual(queuedPrompt({ id: "j", status: {} }, [free as UnclaimedRow], T0), undefined);
 });
 
-/** A plain job's turn row, as the clock writes it. */
 const slotRow = (id: string): UnclaimedRow => row(id, { wake: "turn", source: "cron:j", mode: "unattended", collapse_key: "cron:j", payload: { text: `[Trigger ${id}] go`, cwd: "/p" } });
 
 test("a hand-over that throws counts one attempt, and none for a row that has a claim by then: the closing of its run counts it, once", async () => {
@@ -2488,8 +2312,6 @@ test("a hand-over that throws counts one attempt, and none for a row that has a 
 test("the drain does not remove a row that a run has claimed, though its prompt is written: it leaves through its closing only", async () => {
 	const w = closingWorld();
 	w.store.append(slotRow("t1"));
-	// The claim, then the prompt in the conversation with its mark, before the drain looks again:
-	// the proof alone says the row landed, so only the claim keeps it.
 	const executor: Executor = {
 		...w.executor,
 		view: () => view({ claimLive: () => true }),
@@ -2500,7 +2322,6 @@ test("the drain does not remove a row that a run has claimed, though its prompt 
 	};
 	const out = await drain("s", w.store, executor, T0, w.sinks);
 	assert.deepEqual([w.store.list("s").map((r) => [r.id, r.run?.id]), out.delivered, out.removed], [[["t1", "run-t1"]], ["t1"], []]);
-	// With no claim the same row is removed at once, as a window's append is.
 	const free = closingWorld();
 	free.store.append(slotRow("t1"));
 	const out2 = await drain("s", free.store, { ...free.executor, view: () => view(), turn: (r) => free.written(r.id, true) }, T0, free.sinks);
@@ -2540,7 +2361,6 @@ test("the held turns a window lists are the claims on plain jobs' rows whose pro
 	];
 	const alive = (row: ClaimedRow) => row.id !== "r-d";
 	assert.deepEqual(heldTurns(jobsList, rowsOf, alive), [{ jobId: "a", run: claim("a", "r-a").run }]);
-	// By default a claim is alive by the rule of a lease's holder: these claims are of a pid that is not there.
 	assert.deepEqual(heldTurns(jobsList, rowsOf), []);
 });
 
@@ -2567,8 +2387,8 @@ test("a turn pi holds behind a run keeps its row's cap when its row leaves the f
 	const w = fakeWindowPi(false, { rows: () => rows });
 	w.executor.agentStarted(T0);
 	w.executor.messageStarted({ role: "user", content: "the person's message" }, T0);
-	w.executor.turn(row, T0 + 1); // pi is busy: queued behind the person's run
-	rows = []; // the row left the file (a /goal clear, say)
+	w.executor.turn(row, T0 + 1);
+	rows = [];
 	w.executor.view("s");
 	w.starts(row.payload!.text, T0 + 2);
 	assert.deepEqual(w.executor.currentTurn(), { kind: "row", id: row.id, mode: "unattended" }, "the row's own cap, not the person's");
@@ -2576,14 +2396,14 @@ test("a turn pi holds behind a run keeps its row's cap when its row leaves the f
 
 test("an older version's row its words proved while pi held its turn keeps its cap for that turn (final-state check A, F6)", () => {
 	const made = newTriggerRow("continue", { sessionId: "s", cwd: "/p", createdBy: { pid: 99, instance: "w", version: "0" } }, T0);
-	const row = { ...made, line: 2, payload: { ...made.payload!, text: "continue" } } as unknown as Row; // 0.24.2 queued it with no prefix
+	const row = { ...made, line: 2, payload: { ...made.payload!, text: "continue" } } as unknown as Row;
 	let rows: Row[] = [row];
 	const w = fakeWindowPi(false, { rows: () => rows, alive: () => false });
 	w.executor.agentStarted(T0);
 	w.executor.messageStarted({ role: "user", content: "the person's message" }, T0);
 	w.executor.turn(row, T0 + 1);
 	rows = [{ ...row, handed_at: stamp(T0 + 1) } as Row];
-	w.entries.push(userEntry("continue the migration plan", T0 + 2)); // the person's words prove it by the older proof
+	w.entries.push(userEntry("continue the migration plan", T0 + 2));
 	w.executor.view("s");
 	w.starts("continue", T0 + 3);
 	assert.deepEqual(w.executor.currentTurn(), { kind: "row", id: row.id, mode: "unattended" }, "the row's own cap, not the person's");
@@ -2606,12 +2426,10 @@ test("[T2-ran] a slot appended again after its row ran and left is proved by the
 	const attended = { ...again, mode: "attended" as const };
 	assert.equal(landed(attended, proofOf("s", () => [], () => (read++, [record({})]))), false, "a row no run can claim is not proved by a record");
 	assert.equal(read, 0, "and the run log is not read for it");
-	// An archive imported as another conversation keeps the job's id, so the same slot id is queued there: the run in the first conversation does not prove it.
 	assert.equal(proved([record({ sessionId: "s" })]), true, "a held turn of this conversation proves it");
 	assert.equal(proved([record({ sessionId: "another-conversation" })]), false, "a run in another conversation does not");
 });
 
-/** An `ans-` row of a yes and a `no-` row of a no, as src/ask.ts writes them. */
 const ANS = `ans-${"a".repeat(32)}`;
 const NO = `no-${"b".repeat(32)}`;
 const answerOf = (over: Partial<UnclaimedRow> = {}): UnclaimedRow => row(ANS, { source: "answer", mode: "unattended", wake: "turn", payload: { text: `[Trigger ${ANS}] go`, cwd: "/p", finding: `inb-${"a".repeat(32)}` }, ...over });
@@ -2677,7 +2495,6 @@ test("[fifo-session-file] a session file that is not a regular file holds no ent
 	const dir = tmp();
 	const fifo = path.join(dir, "s.jsonl");
 	assert.equal(spawnSync("mkfifo", [fifo]).status, 0, "mkfifo");
-	// In a child: a read that blocks on the FIFO blocks the whole process, so the test cannot time it out from inside.
 	const repo = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
 	const script = `import(${JSON.stringify(path.join(repo, "src/engine.ts"))}).then((m) => { process.stdout.write(JSON.stringify(m.sessionFileEntries(${JSON.stringify(fifo)}))); process.exit(0); })`;
 	const child = spawnSync(process.execPath, ["--import", path.join(repo, "src/register-pi.mjs"), "--input-type=module", "-e", script], { encoding: "utf8", timeout: 15_000, env: { ...process.env, PI_LOOPS_HOST: "off" } });
@@ -2699,7 +2516,6 @@ test("[upgrade-hold] while the upgrade's pause holds, every job's row waits, /cr
 	assert.deepEqual(why?.do === "wait" ? why.why : why?.do, "pi-loops is paused after the upgrade: it ends by itself once no older pi-loops runs here", "the reason says how the pause ends, and names no command: pi-loops resume refuses while an older pi-loops runs");
 	const asked = plainJobRow(plainJob(), "run-asked-by-a-person", "cron-run:j1", "", plainBy, T0 + 2);
 	assert.equal(decideDrain("conversation", [asked], proofOf("s", () => [], () => []), sinks.jobs, w.executor.view("s"), T0).find((a) => a.row?.id === asked.id)?.do, "wait", "/cron run's row waits too");
-	// What runs in the window the person looks at goes: a command they typed there, their goal's continuation.
 	const to = { sessionId: "s", cwd: "/p", createdBy: plainBy };
 	for (const typed of [newTriggerRow("make a rule", to, T0), goalRow("keep going", { condition: "done", iterations: 1, updatedAt: stamp(T0) }, to, T0)]) {
 		const action = decideDrain("conversation", [typed], proofOf("s", () => [], () => []), sinks.jobs, w.executor.view("s"), T0).find((a) => a.row?.id === typed.id);

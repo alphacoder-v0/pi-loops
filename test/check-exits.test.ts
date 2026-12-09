@@ -6,16 +6,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// What runs the checks is checked by nothing else: a runner that exits 0 after a failure makes
-// every check under it green. Each runner here runs on files of this test's own, so nothing of this
-// repository is run, and a stand-in takes the place of what is slow (a journey, a load average).
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 type Ended = { code: number | null; signal: NodeJS.Signals | null; out: string };
 
-/** One command to its end, and a way to wait for a line of its output while it runs. */
 function start(command: string, args: string[], cwd: string, env: Record<string, string> = {}) {
-	// Run from inside a test, `node:test` in the child would otherwise report to this test's runner.
 	const { NODE_TEST_CONTEXT: _, ...clean } = process.env;
 	const child = spawn(command, args, { cwd, env: { ...clean, ...env }, stdio: ["ignore", "pipe", "pipe"] });
 	let out = "";
@@ -33,7 +28,6 @@ function start(command: string, args: string[], cwd: string, env: Record<string,
 }
 
 
-/** A directory `scripts/test.mjs` runs in: it loads ./src/register-pi.mjs, which is empty here. */
 function suite(budget: object): string {
 	const dir = tmp("pi-loops-check-exits-");
 	fs.mkdirSync(path.join(dir, "src"));
@@ -42,7 +36,6 @@ function suite(budget: object): string {
 	fs.writeFileSync(path.join(dir, "pass.test.mjs"), 'import { test } from "node:test";\ntest("passes", () => {});\n');
 	fs.writeFileSync(path.join(dir, "fail.test.mjs"), 'import { test } from "node:test";\ntest("fails", () => { throw new Error("no"); });\n');
 	fs.writeFileSync(path.join(dir, "long.test.mjs"), 'import { test } from "node:test";\ntest("takes its time", () => new Promise((r) => setTimeout(r, 300)));\n');
-	// A machine with a load average of a million for each core, for the run that imports it first.
 	fs.writeFileSync(path.join(dir, "loaded.mjs"), 'import os from "node:os";\nimport { syncBuiltinESMExports } from "node:module";\nos.loadavg = () => [1e6 * os.availableParallelism(), 0, 0];\nsyncBuiltinESMExports();\n');
 	return dir;
 }
@@ -64,7 +57,6 @@ test("[test-exit] scripts/test.mjs exits 1 when a test fails, in report mode too
 });
 
 test("[test-budget] scripts/test.mjs exits 1 when a test is over its budget and 0 in report mode; a loaded machine has a larger limit.", async () => {
-	// 1 ms for a test that waits 300 ms: over on any machine whose load factor is under 300.
 	const dir = suite({ testMs: 1 });
 	const [enforced, reported, loaded] = await Promise.all([
 		runTests(dir, ["long.test.mjs"]),
@@ -114,8 +106,6 @@ test("[side-by-side-exit] side_by_side returns non-zero when one check fails, an
 });
 
 
-// lanes.mjs beside a stand-in `run.mjs`: it exits with the largest EXIT_<id> of its journeys, or,
-// with HOLD set, waits for a signal as the real one does and exits 130 at SIGINT or SIGTERM.
 const RUN = `const ids = process.argv.slice(2).filter((arg) => /^J\\d+$/.test(arg));
 if (process.env.HOLD) {
 	for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => { console.log(\`stopped \${ids.join(" ")} by \${signal}\`); process.exit(130); });
@@ -173,7 +163,6 @@ test("[journey-out] run.mjs refuses a default output directory that another user
 	fs.mkdirSync(path.join(linked, "real"), { mode: 0o700 });
 	fs.symlinkSync(path.join(linked, "real"), path.join(linked, name));
 	for (const [label, dir] of [["group-writable", wide], ["symlink", linked]] as const) {
-		// PATH has node only: a runner that went past the check fails at once instead of booting a journey.
 		const ended = await start(process.execPath, ["test/journey/run.mjs", "J1"], ROOT, { TMPDIR: dir, PATH: path.dirname(process.execPath) }).ended;
 		assert.equal(ended.code, 2, `${label}: ${ended.out}`);
 		assert.match(ended.out, /is not a directory that only this user can use/, label);

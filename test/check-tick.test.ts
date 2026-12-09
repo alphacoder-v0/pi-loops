@@ -24,7 +24,6 @@ const USAGE = { input: 1, output: 1, cost: 0, turns: 1 };
 const BY = { pid: process.pid, instance: "test", version: "0" };
 const FACTS = { startedAt: 0, tickMs: 30_000 };
 
-/** A runner that matches whatever rules the prompt contains, so checks of two projects differ. */
 function matchingRunner(before?: (req: SubagentRequest) => void | Promise<void>) {
 	const calls: SubagentRequest[] = [];
 	const run = async (req: SubagentRequest): Promise<RunnerResult> => {
@@ -35,10 +34,6 @@ function matchingRunner(before?: (req: SubagentRequest) => void | Promise<void>)
 	return Object.assign(run, { calls });
 }
 
-/**
- * pi-loops in the background over a fresh directory. `look` runs the `rule-checks` rider alone (the
- * rows it writes); `poll` runs it, then the `check-lanes` rider, and waits for the checks it started.
- */
 function scene(t: TestContext, over: { runner?: SubagentRunner; pollSecs?: number; dir?: string } = {}) {
 	const dir = over.dir ?? fs.realpathSync(tmp("pi-loops-check-tick-"));
 	fs.writeFileSync(path.join(dir, "config.toml"), `[triggers]\npoll_interval_secs = ${over.pollSecs ?? 1}\n`);
@@ -188,18 +183,14 @@ test("periodic check: matched fire-once rule is disabled, promote_to_chat rule p
 	assert.equal(rules.find((r) => r.id === b.id)?.enabled, true, "repeat rule stays");
 	const promoted = s.host.stores.requests.list("held");
 	assert.equal(promoted.length, 1, "the promotion is queued for the conversation that created the rule");
-	// The promoted body names the cause, not only the result: the chat says what fired.
 	assert.match(promoted[0].payload?.text ?? "", /^\[Trigger [^\]]+\] local:dynamic fired dynamic periodic check\.\nResult: matched dyn-/);
 	const audit = s.host.stores.rules.listAudit(10, (r) => r.traceId === records[0].row);
 	assert.deepEqual(audit.map((r) => `${r.type}:${r.state}`), ["trigger_promotion:promoted", "trigger_result:completed", "trigger_result:running", "trigger:accepted"]);
-	// The envelope is persisted on every state a trigger passes through, so
-	// "which pushes collapsed into which" stays answerable from the audit alone.
 	const keys = [...new Set(audit.map((r) => (r.details as any).idempotency_key))];
 	assert.equal(keys.length, 1, `every row of one trigger carries the same idempotency key, got ${JSON.stringify(keys)}`);
 	assert.ok((keys[0] as string).startsWith(`local:dynamic:${project}`), keys[0] as string);
 	assert.ok(audit.every((r) => (r.details as any).replacement_policy === "drop" && (r.details as any).received_at));
 	assert.ok(records[0].sessionFile && fs.existsSync(records[0].sessionFile), "check transcript kept");
-	// Interval not elapsed → no second check
 	await s.poll(100);
 	assert.equal(s.host.stores.jobs.allRuns().filter((r) => r.jobId === checkLane(project)).length, 1);
 });
@@ -212,13 +203,11 @@ test("a rule can be checked now, without waiting for its poll slot", async (t) =
 	assert.equal(s.runner.calls.length, 1);
 	await s.poll(100);
 	assert.equal(s.runner.calls.length, 1, "the slot is claimed: a second tick checks nothing");
-	// What `/triggers run` writes: a row for that rule's project with that rule only.
 	s.host.stores.requests.append(checkRow(project, [rule.id], BY, Date.now()));
 	await s.host.riders["check-lanes"](Date.now(), FACTS);
 	await s.host.drain(5000);
 	assert.equal(s.runner.calls.length, 2, "checked now regardless of the poll interval");
 	assert.ok(s.runner.calls[1].prompt.includes(rule.id));
-	// It is a real check, so it is audited like one rather than being invisible.
 	assert.equal(s.audit("completed").length, 2);
 	assert.deepEqual(s.rows(project), []);
 });
@@ -231,7 +220,7 @@ test("the host checks every rule; the promotion reaches the creating session's h
 	for (const id of ["s1", "s2"]) leases.acquire(id, { kind: "terminal", pid: process.pid, instance: id, acquiredAt: new Date().toISOString(), pushServers: [] });
 	const a = await s.host.stores.rules.add({ condition: "a", action: "x", cwd: repo, sessionId: "s1", promoteToChat: true, fireOnce: false });
 	const b = await s.host.stores.rules.add({ condition: "b", action: "y", cwd: repo, sessionId: "s2", promoteToChat: true, fireOnce: false });
-	const c = await s.host.stores.rules.add({ condition: "c", action: "z", cwd: other, promoteToChat: true, fireOnce: false }); // made from a shell: no creating session
+	const c = await s.host.stores.rules.add({ condition: "c", action: "z", cwd: other, promoteToChat: true, fireOnce: false });
 	await s.poll();
 	assert.deepEqual(s.runner.calls.map((r) => r.cwd).sort(), [repo, other].sort(), "one check per project, every rule, whoever has a window open");
 	assert.deepEqual(s.host.stores.requests.list("s1").map((r) => r.payload?.text?.includes(a.id)), [true], "one promotion for s1");
@@ -239,7 +228,6 @@ test("the host checks every rule; the promotion reaches the creating session's h
 	const audit = s.host.stores.rules.listAudit(50, (r) => r.type === "trigger_promotion");
 	for (const rule of [a, b, c]) assert.ok(audit.some((r) => (r.details as any).rule_ids?.join() === rule.id), `${rule.id} audited with its own rules`);
 	assert.equal(audit.find((r) => (r.details as any).rule_ids?.join() === c.id)?.state, "redirected", "no creating conversation: the inbox");
-	// The poll ledger: a second tick inside the interval checks nothing.
 	const before = s.runner.calls.length;
 	await s.poll(100);
 	assert.equal(s.runner.calls.length, before);
@@ -268,7 +256,6 @@ test("rules whose project is gone are disabled instead of polling and billing fo
 	await s.poll();
 	assert.equal(s.host.stores.rules.load().find((r) => r.id === gone.id)!.enabled, false, "the rule for the missing checkout is disabled");
 	assert.match(s.host.stores.rules.listAudit(5).map((a) => `${a.state} ${a.summary ?? ""}`).join("\n"), /disabled.*no longer exists/);
-	// The line names the way out: the command that moves the rule, then the one that turns it on (#301).
 	assert.ok(s.logs.some((l) => l.includes(`no longer exists (/triggers set ${gone.id} --cwd <dir> moves one, then /triggers enable ${gone.id}; or restore the directory)`)), s.logs.join("\n"));
 	assert.ok(s.runner.calls.every((c) => c.cwd !== doomed), "and no sub-agent was started in it");
 	assert.ok(s.runner.calls.some((c) => c.cwd === alive), "the live project still gets its check");
@@ -276,7 +263,7 @@ test("rules whose project is gone are disabled instead of polling and billing fo
 
 test("a persistence failure in the periodic part never rejects the tick: an audit that cannot be written is logged, the look is still counted", async () => {
 	const dir = fs.realpathSync(tmp("pi-loops-check-tick-"));
-	fs.mkdirSync(path.join(dir, "triggers-audit.jsonl")); // appendFileSync → EISDIR
+	fs.mkdirSync(path.join(dir, "triggers-audit.jsonl"));
 	const project = path.join(dir, "proj");
 	fs.mkdirSync(project);
 	const stores = openStores(dir);

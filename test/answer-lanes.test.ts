@@ -1,9 +1,3 @@
-/**
- * The answer lanes of pi-loops in the background (src/answer-lanes.ts): a person's yes to a finding
- * of a loop or a check runs once, in the run that asked, through the real `Answers`, stores and
- * `RunList` of `createHostRuntime`. The first two scenes run pi's real SDK against the stand-in
- * model of test/downstream/fake-model.mjs; the others script the runner.
- */
 import { holdUpgrade, resumeUpgrade } from "../src/upgrade-hold.ts";
 import { PAUSED_WHY } from "../src/run-list.ts";
 import { test } from "node:test";
@@ -37,12 +31,10 @@ const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "d
 const JOB = "cron-0123456789abcdef0123456789abcdef";
 const LANE = `@${JOB}`;
 const PERSON: Answerer = { by: "terminal", session: "0f0e0d0c-0b0a-4908-8706-050403020100" };
-/** The policy asks about `| eval`; the redirect leaves one line in the project for each time it runs. */
 const CMD = "echo ran >> marker.txt | eval";
 const USAGE = { input: 1, output: 1, cost: 0.01, turns: 1 };
 const lines = (file: string): any[] => fs.readFileSync(file, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 
-/** pi-loops in the background over a fresh loops directory, with `runner`. `tick` runs every rider of one tick, in order, at `now`. */
 function world(makeRunner: (inbox: ReturnType<typeof openStores>["inbox"]) => SubagentRunner, opts: { config?: string; isProjectTrusted?: (cwd: string) => boolean; sessionsRoot?: (dir: string) => string } = {}) {
 	const dir = tmp("pi-loops-answer-lanes-");
 	const cwd = path.join(dir, "proj");
@@ -59,10 +51,8 @@ function world(makeRunner: (inbox: ReturnType<typeof openStores>["inbox"]) => Su
 	return { dir, cwd, stores, host, logs, tick, find, answerRecords };
 }
 
-/** A loop of the project whose slot is not due: it fired a moment ago, and fires again in an hour. */
 const loopJob = (cwd: string, over: Partial<LoopJob> = {}): LoopJob => ({ id: JOB, schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "PROMPT-ONE ship the release", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), runCount: 0, skippedOverlap: 0, ...over }) as LoopJob;
 
-/** The real runner with the guard's seats over `inbox`, against the stand-in model, and an extension that asks again once the granted call ran. */
 async function standIn(dir: string, inbox: Parameters<Parameters<typeof world>[0]>[0]) {
 	const portFile = path.join(dir, "port");
 	const modelLog = path.join(dir, "model.jsonl");
@@ -79,7 +69,6 @@ async function standIn(dir: string, inbox: Parameters<Parameters<typeof world>[0
 	const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json") });
 	const model = modelRuntime.getModel("fake", "fake-model");
 	assert.ok(model, "the stand-in model is registered");
-	// After a bash call that ran, the model is told once more to run it: the same call, in the same run.
 	const again = path.join(dir, "again.ts");
 	fs.writeFileSync(again, `export default function (pi: any) { let sent = false; pi.on("tool_result", (event: any) => { if (event.toolName === "bash" && !event.isError && !sent) { sent = true; pi.sendUserMessage("PROMPT-AGAIN run it once more", { deliverAs: "steer" }); } }); }\n`);
 	const real = createInProcessRunner({
@@ -96,7 +85,6 @@ async function standIn(dir: string, inbox: Parameters<Parameters<typeof world>[0
 	return { real, fake, modelLog };
 }
 
-/** The bash results of `file` after the message that holds `marker`, in order: whether each is an error, and its text. */
 function bashResultsAfter(file: string, marker: string): Array<{ error: boolean; text: string }> {
 	const messages = lines(file).filter((e) => e.type === "message").map((e) => e.message);
 	const from = messages.findIndex((m) => m.role === "user" && JSON.stringify(m.content).includes(marker));
@@ -155,7 +143,6 @@ test("[answer-check] a yes to a check's question resumes the check's transcript 
 	try {
 		const lane = checkLane(w.cwd)!;
 		const sessionDir = w.stores.jobs.sessionDirFor(triggerSessionKey(w.cwd));
-		// What a rule check's request is (src/check-run.ts `runCheck`): its project's check lane and session directory.
 		const asked = await model.real({ cwd: w.cwd, prompt: "PROMPT-ONE check the release", timeoutMs: 20_000, sessionDir, hop: 1, kind: "trigger", traceId: "trace-1", guard: { lane, origin: { source: "trigger:release-rule", run_id: "trace-1", cwd: w.cwd, who: "the check of proj" }, cap: resolveCap({ cwd: w.cwd }, 20_000) } });
 		assert.equal(asked.ok, true, asked.errorMessage ?? "");
 		const question = w.stores.inbox.list().find((f) => f.ask)!;
@@ -180,7 +167,6 @@ test("[answer-check] a yes to a check's question resumes the check's transcript 
 	}
 });
 
-/** A runner that ends an answer's run when `release` is called or its signal aborts, and any other run at once. */
 function scripted() {
 	const calls: SubagentRequest[] = [];
 	const waiting: Array<() => void> = [];
@@ -198,7 +184,6 @@ function scripted() {
 	return { runner, calls, release: () => waiting.splice(0).forEach((end) => end()), answerCalls: () => calls.filter((req) => req.prompt.includes("[Trigger ans-")) };
 }
 
-/** A news finding of the loop, and a person's yes to it. */
 async function yesTo(w: ReturnType<typeof world>, text: string): Promise<InboxEntry> {
 	const finding = await w.stores.inbox.append({ source: "cron:release", text, run_id: `run-${text}`, job_id: JOB, cwd: w.cwd, kind: "news", lane: LANE });
 	const said = await w.host.answers.say(finding.id, "yes", PERSON);
@@ -206,7 +191,6 @@ async function yesTo(w: ReturnType<typeof world>, text: string): Promise<InboxEn
 	return finding;
 }
 
-/** A scheduled row of the loop, due now, as the clock writes it. */
 function dueRow(w: ReturnType<typeof world>, at: number): string {
 	const slot = stamp(at - 30_000);
 	const row = plainJobRow(loopJob(w.cwd) as any, plainRunId(JOB, slot), `cron:${JOB}`, "", { pid: process.pid, instance: "test", version: "0" } as any, at - 30_000);
@@ -320,7 +304,6 @@ test("[answer-orphan] a claim of this process whose run left the list holds no l
 		const finding = await yesTo(w, "the build is red");
 		const rowId = answerRowId(finding.id);
 		const t0 = Date.now();
-		// E4a was written and E4b threw: the claim is this process's, and its run is in no list.
 		w.stores.requests.update(LANE, rowId, { run: { id: rowId, pid: process.pid, started_at: stamp(t0 - 60_000), ...(procStart(process.pid) ? { procStart: procStart(process.pid) } : {}) } } as any);
 		const slotRow = dueRow(w, t0);
 		await w.host.loops.drain(parseLane(LANE) as any, t0);
@@ -351,7 +334,6 @@ test("[answer-backoff] F1's backoff holds the yes: a tick before not_before star
 		const finding = await yesTo(w, "the build is red");
 		const rowId = answerRowId(finding.id);
 		const t0 = Date.now();
-		// E4a was written and E4b threw: the claim is this process's, and its run is in no list.
 		w.stores.requests.update(LANE, rowId, { run: { id: rowId, pid: process.pid, started_at: stamp(t0 - 60_000), ...(procStart(process.pid) ? { procStart: procStart(process.pid) } : {}) } } as any);
 		await w.tick(t0);
 		const row = w.stores.requests.list(LANE).find((r) => r.id === rowId)!;
@@ -392,7 +374,6 @@ test("[answer-claim-recheck] a run of the loop that starts between the read befo
 		await w.stores.jobs.add(loopJob(w.cwd));
 		const finding = await yesTo(w, "the build is red");
 		const rowId = answerRowId(finding.id);
-		// inbox.lock is held: the drain reads the lane, finds nothing that holds it, and waits for the lock.
 		let drained: Promise<unknown> | undefined;
 		await withFileLock(path.join(w.dir, "inbox.lock"), async () => {
 			drained = w.host.answerLanes.drain(parseLane(LANE)!, Date.now());
@@ -434,7 +415,6 @@ test("[answer-check-running] a yes to a check's finding waits while a check of i
 		const rule = await w.stores.rules.add({ condition: "the deploy is stuck", action: "say so", cwd: w.cwd, fireOnce: false });
 		const finding = await w.stores.inbox.append({ source: "trigger:deploy-rule", text: "the deploy is stuck", run_id: "trace-1", cwd: w.cwd, kind: "news", lane });
 		assert.equal((await w.host.answers.say(finding.id, "yes", PERSON)).said, "Y1");
-		// A check of the project is a claimed row of its check lane, as a poll or `/triggers run` writes it.
 		w.stores.requests.appendIfAbsent(checkRow(w.cwd, [rule.id], { pid: process.pid, instance: "test", version: "0" }, Date.now()));
 		await w.host.riders["check-lanes"](Date.now(), { startedAt: 0, tickMs: 30_000 });
 		await started;
@@ -480,7 +460,6 @@ test("[answer-orphan-clock] the clock reads a claim of this process whose answer
 		const finding = await yesTo(w, "the build is red");
 		const rowId = answerRowId(finding.id);
 		w.stores.requests.update(LANE, rowId, { run: { id: rowId, pid: process.pid, started_at: stamp(t0 - 30_000), ...(procStart(process.pid) ? { procStart: procStart(process.pid) } : {}) } } as any);
-		// A live claim's start is the loop's last fire: read as live, this one would put the slot due at t0 + 30s.
 		await w.host.riders.clock(t0, { startedAt: 0, tickMs: 30_000 });
 		const rows = w.stores.requests.list(LANE) as any[];
 		const answer = rows.find((r) => r.id === rowId);
@@ -491,7 +470,6 @@ test("[answer-orphan-clock] the clock reads a claim of this process whose answer
 	}
 });
 
-/** E4a and E4b of `finding`'s yes, written for a process that died right after: its claim names a pid that is not there. */
 async function startedByDeadProcess(w: ReturnType<typeof world>, finding: InboxEntry, laneId: string): Promise<string> {
 	const scratch = new RunList();
 	const dead = { pid: 2 ** 22 + 17, procStart: "gone" };
@@ -531,7 +509,6 @@ test("[answer-f2-hooks] a loop's answer that a restarted process closes as F2 fi
 	}
 });
 
-/** A question of the loop's run `sid`, filed as Q1 files it with `cap`, and its transcript in the loop's session directory proving the blocked call. */
 async function questionOf(w: ReturnType<typeof world>, sid: string, cap: ResolvedCap): Promise<InboxEntry> {
 	const call: Call = { tool: "bash", tool_call_id: "call-1", command: CMD, input_sha256: inputHash({ command: CMD }), reason: "eval" };
 	const file = path.join(w.stores.jobs.sessionDirFor(JOB), `${sid}.jsonl`);
@@ -583,7 +560,6 @@ test("[answer-run-end] run_end after a restart with a record whose jobId is not 
 		await w.stores.jobs.add(loopJob(w.cwd, { id: "cron-ffffffffffffffffffffffffffffffff", name: "other" }));
 		const rowId = await startedByDeadProcess(w, await yesTo(w, "the build is red"), LANE);
 		const run = w.stores.requests.list(LANE).find((r) => r.id === rowId)!.run!;
-		// The run log names the run of this lane's row under another loop's id.
 		w.stores.jobs.appendRun({ runId: run.id, jobId: "cron-ffffffffffffffffffffffffffffffff", jobName: "other", stateful: true, cwd: w.cwd, pid: run.pid, startedAt: run.started_at, finishedAt: stamp(Date.now()), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, cause: "answer" } as RunRecord);
 
 		await w.tick();
@@ -671,7 +647,6 @@ test("[removed-job-hooks] run_end of an answer whose loop was removed loads no p
 	}
 });
 
-/** A conversation of the project that nobody has open: its file in the project's session directory, last written ten minutes ago, and its lease with no holder. */
 function closedConversation(w: ReturnType<typeof world>): { sessionId: string; file: string } {
 	const sm = SessionManager.create(w.cwd, path.join(w.dir, "conversations"));
 	sm.appendModelChange("fake", "fake-model");
@@ -688,9 +663,7 @@ const aged = (file: string): void => {
 	const old = new Date(Date.now() - 10 * 60_000);
 	fs.utimesSync(file, old, old);
 };
-/** A plain job of the conversation whose slot is due now. */
 const plainJob = (sessionId: string, cwd: string): LoopJob => ({ id: "cron-fedcba9876543210fedcba9876543210", name: "remind", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "PROMPT-ONE remind me to ship", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now() - 3_700_000), runCount: 0, skippedOverlap: 0 }) as LoopJob;
-/** A news finding filed for the conversation, and a person's yes to it. */
 async function yesInConversation(w: ReturnType<typeof world>, sessionId: string, text: string): Promise<InboxEntry> {
 	const finding = await w.stores.inbox.append({ source: "cron:remind", text, run_id: `run-${text}`, cwd: w.cwd, kind: "news", lane: sessionId });
 	const said = await w.host.answers.say(finding.id, "yes", PERSON);
@@ -754,7 +727,6 @@ test("[answer-conversation-window] while a window holds the conversation, its an
 		assert.deepEqual(w.stores.requests.list(sessionId).map((r) => [r.id, r.run, r.waiting]), [[rowId, undefined, undefined]], "the row is the window's to wait on");
 		assert.equal(w.find(finding.id)!.answer?.state, "pending");
 
-		// The window wrote the conversation and let go of it a moment ago.
 		window.release();
 		fs.utimesSync(file, new Date(), new Date());
 		await w.tick();
@@ -825,7 +797,6 @@ test("[answer-conversation-no-lease] a yes in a conversation whose lease was swe
 	}
 });
 
-/** What a person does to a conversation between the lease and pi's open: deletes its file, or puts another session's file in its place. */
 function spoilConversation(how: "deleted" | "replaced", file: string, w: ReturnType<typeof world>): string | undefined {
 	fs.rmSync(file);
 	if (how === "deleted") return undefined;

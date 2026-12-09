@@ -1,8 +1,3 @@
-/**
- * A proposed watch (design 2.5, 6.3): P1 the create tools propose, P2 Set it up, P3 Cancel, and the
- * second answer that finds the first already landed. Each transition is checked write by write, with
- * a stop after each (the crash column of design 2.5's table).
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -113,7 +108,6 @@ test("[P1] in a person's own turn in a pi with no UI (pi -p) nobody could answer
 	assert.match(String(rule.content[0].text), new RegExp(`^created dynamic trigger ${r.id}\\ncondition: ~/build.done appears\\naction: run cargo test\\nfire_once: true\\npromote_to_chat: false\\n`), "the confirm said yes: the rule is made");
 	assert.deepEqual([r.enabled, r.proposed], [true, undefined]);
 
-	// The window's own confirm, which a pi with no UI refuses: the rule is not made, as on 0.24.2.
 	const refusing = world();
 	const host: ToolHost = { ...refusing.host, confirmTool: (ctx, req, hop) => confirmControlPlane(ctx, req, hop, { kind: "person" }) };
 	const refused = await automationTools({ hop: 0, actor: "tool" }, host).find((t) => t.name === "new_trigger")!.execute("i", { condition: "c", action: "a" }, undefined, undefined, NO_UI);
@@ -166,7 +160,6 @@ test("[gate-person-only] a gate is accepted only where the call proposes: the ca
 	const NO_UI = { hasUI: false } as any;
 	const noUi = world();
 	const tools = automationTools({ hop: 0, actor: "tool" }, noUi.host);
-	// A rule's refusal names the proposal, the one way a rule gets a gate: `/cron set` cannot set one.
 	for (const [name, args, words] of [["cron_create", { schedule: "every 10m", action: "look", stateful: true, gate: GATE }, GATE_NEEDS_PERSON], ["new_trigger", { condition: "c", action: "a", gate: GATE }, RULE_GATE_NEEDS_PERSON]] as const) {
 		const out = await tools.find((t) => t.name === name)!.execute("i", args, undefined, undefined, NO_UI);
 		assert.deepEqual([out.isError, String(out.content[0].text)], [true, words], `${name} with no UI creates at once, so a gate is refused`);
@@ -183,14 +176,12 @@ test("[gate-person-only] a gate is accepted only where the call proposes: the ca
 });
 
 test("[P2] Set it up writes in order: the patch while proposed is set, the audit line enable, then the receipt; a stop after each leaves what the table says", async () => {
-	// A stop after the patch: an enabled job, no audit line and no receipt.
 	const a = world();
 	await a.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [ja] = a.stores.jobs.load();
 	await assert.rejects(answerProposal(a.stores, { kind: "schedule", id: ja.id }, watchChoice("Set it up · inbox"), a.ctx({ auditJob: () => { throw new Error("stop"); } })), /stop/);
 	assert.deepEqual([job(a, ja.id)?.enabled, job(a, ja.id)?.proposed], [true, undefined]);
 	assert.deepEqual(a.receipts(), [], "the model is not told");
-	// A stop after the audit line: the same, with the line.
 	const b = world();
 	await b.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [jb] = b.stores.jobs.load();
@@ -202,7 +193,6 @@ test("[P2] Set it up writes in order: the patch while proposed is set, the audit
 	const again = await answerProposal(b.stores, { kind: "schedule", id: jb.id }, watchChoice("Set it up · inbox"), b.ctx());
 	assert.equal(again.line, "already answered: set up", "a retry finds it answered");
 	assert.deepEqual(b.receipts(), [], "and writes no receipt: a missing one costs one line");
-	// The whole transition, with the choice's fields: a loop proposal set up in this conversation.
 	const c = world();
 	await c.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [jc] = c.stores.jobs.load();
@@ -214,7 +204,6 @@ test("[P2] Set it up writes in order: the patch while proposed is set, the audit
 	assert.equal(receipt.id, receiptRowId(jc.id));
 	assert.deepEqual([receipt.lane, receipt.kind, receipt.source, receipt.mode, receipt.wake], ["s", "input", "answer", "none", "append"]);
 	assert.match(receipt.payload!.text, new RegExp(`^\\[Trigger ${receipt.id}\\] The person answered "Set up this watch\\?": Set it up · this conversation\\.\\ncron job ${jc.id} "pr-watch" is set up: every 10m, next run [^.]+\\. Its result appears in this conversation\\.$`));
-	// With checks: a loop with a checker; and a rule's choice is fire_once and promote_to_chat.
 	await c.call("cron_create", { schedule: "every 1h", action: "look", name: "checked", stateful: false });
 	const checked = c.stores.jobs.load().find((j) => j.name === "checked")!;
 	await answerProposal(c.stores, { kind: "schedule", id: checked.id }, watchChoice("Set it up · inbox · with checks"), c.ctx());
@@ -251,7 +240,6 @@ test("[P3] Cancel removes the record only while proposed is set, then the audit 
 	assert.deepEqual(c.audits, [`add ${jc.id}`, `remove ${jc.id}`]);
 	const [receipt] = c.receipts();
 	assert.equal(receipt.payload!.text, `[Trigger ${receiptRowId(jc.id)}] The person answered "Set up this watch?": Cancel.\nThe watch was removed and nothing runs. Do not do the action now.`);
-	// P3 applies only to a proposal: an enabled job's id is not removed by a Cancel.
 	await c.stores.jobs.add({ ...jc, id: "cron-live", name: "live", enabled: true, proposed: undefined });
 	const late = await answerProposal(c.stores, { kind: "schedule", id: "cron-live" }, watchChoice("Cancel"), c.ctx());
 	assert.equal(late.line, "already answered: set up");
@@ -260,7 +248,7 @@ test("[P3] Cancel removes the record only while proposed is set, then the audit 
 
 test("an answer's line names the proposal as its card does: redacted, so a secret in a name is not handed back", async () => {
 	const w = world();
-	const name = "sk-abcdefghijklmnopqrstuvwxyz012"; // within the 40 characters a name may have
+	const name = "sk-abcdefghijklmnopqrstuvwxyz012";
 	for (const answer of ["Set it up · inbox", "Cancel"]) {
 		await w.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: answer === "Cancel" ? `${name}-b` : name });
 		const id = w.stores.jobs.load().find((j) => j.proposed)!.id;

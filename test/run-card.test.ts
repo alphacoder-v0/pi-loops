@@ -79,7 +79,6 @@ test("the panel lists the project's latest loop runs, never a plain job's turn o
 });
 
 test("a run in UTC time read after a cursor in local offset time is fresh once, by the instant, and the cursor it gives back finds nothing", () => {
-	// 10:00-07:00 is 17:00Z. As text, 16:00Z sorts after it, and a restart carded it again.
 	const cursor = "2026-11-05T10:00:00.000-07:00";
 	const before = record({ ok: false, finishedAt: "2026-11-05T16:00:00.000Z" });
 	const after = record({ ok: false, finishedAt: "2026-11-05T17:30:00.000Z" });
@@ -92,12 +91,11 @@ test("a run in UTC time read after a cursor in local offset time is fresh once, 
 });
 
 test("a daylight-saving change does not re-card a run or miss one", () => {
-	// Clocks go back at 02:00-07:00 to 01:00-08:00.
-	const lateSummer = record({ finishedAt: "2026-11-01T01:40:00.000-07:00" }); // 08:40Z
-	const cursor = "2026-11-01T01:20:00.000-08:00"; // 09:20Z: after it, though it sorts before it as text
+	const lateSummer = record({ finishedAt: "2026-11-01T01:40:00.000-07:00" });
+	const cursor = "2026-11-01T01:20:00.000-08:00";
 	assert.deepEqual(freshRuns([lateSummer], cursor).fresh, [], "not carded again");
-	const winter = record({ finishedAt: "2026-11-01T01:10:00.000-08:00" }); // 09:10Z
-	const summerCursor = "2026-11-01T01:50:00.000-07:00"; // 08:50Z: before it, though it sorts after it as text
+	const winter = record({ finishedAt: "2026-11-01T01:10:00.000-08:00" });
+	const summerCursor = "2026-11-01T01:50:00.000-07:00";
 	const got = freshRuns([winter], summerCursor);
 	assert.deepEqual(got.fresh, [winter], "not missed");
 	assert.deepEqual(freshRuns([winter], got.cursor).fresh, []);
@@ -121,8 +119,6 @@ test("only a loop's runs are fresh: a plain job's turn is not", () => {
 });
 
 test("a run a person asked for cards whatever its run number; a scheduled one keeps the first-three rule", () => {
-	// `/cron run` (or the page's run button) on a loop past its third run said only "running … in the
-	// background" and nothing after it. 0.22.8 showed the result.
 	const asked = { sessionId: "conv-b" };
 	assert.equal(runCardFor(record({ ordinal: 4, requestedBy: asked })), "card", "run 4, asked for");
 	assert.equal(runCardFor(record({ ordinal: 400, requestedBy: asked })), "card");

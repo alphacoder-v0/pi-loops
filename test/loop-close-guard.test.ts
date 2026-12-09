@@ -14,7 +14,6 @@ const job = (cwd: string, t0: number, ms: number) => ({ id: ID, schedule: { kind
 
 function host(dir: string, runner: (req: any) => Promise<any>, logs: string[]) {
 	const h = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), mcpTools: () => [], log: (line) => void logs.push(line), runner: runner as any });
-	// As src/ticker.ts does: a rider that throws is logged and the others still run.
 	const tick = async (now: number) => {
 		for (const name of RUNTIME_RIDERS) {
 			try { await h.riders[name](now, { startedAt: 0, tickMs: 30_000 }); }

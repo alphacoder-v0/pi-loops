@@ -14,7 +14,6 @@ import { RequestStore } from "../src/requests.ts";
 const USAGE = { input: 1, output: 1, cost: 0.01, turns: 1 };
 const BY = { pid: process.pid, instance: "test", version: "0" };
 
-/** pi-loops in the background with one project that has a rule, and a runner that answers `text`. */
 async function scene(over: { budget?: number; runner?: (req: any) => Promise<any> } = {}) {
 	const dir = tmp("pi-loops-check-lanes-");
 	const project = path.join(dir, "project");
@@ -31,14 +30,12 @@ async function scene(over: { budget?: number; runner?: (req: any) => Promise<any
 	const events = new EventLog(dir, "background");
 	const requests = new RequestStore(dir);
 	const lane = checkLane(project)!;
-	/** A push stored raw and derived into the project's check lane, as M8.3a-2 does at arrival. */
 	const push = (key = "k1") => {
 		const event = events.append("mcp:ci", JSON.stringify({ method: "ci/build", params: { _meta: { pi_dedup_key: key, pi_summary: "build red" } } }));
 		const decision = writePush(requests, { event, key, policy: "drop", label: "ci / build", sourceLabel: "mcp:ci", project, earlier: [], done: () => false, createdBy: BY, now: Date.now() });
 		assert.equal(decision.kind, "queued");
 		return { event, rowId: pushRowId(event.id, project) };
 	};
-	/** The check lanes' rider alone: the periodic check of `rule-checks` would call the model too. */
 	const tick = async () => {
 		await host.riders["check-lanes"](Date.now(), { startedAt: 0, tickMs: 30_000 });
 		await host.drain(5000);

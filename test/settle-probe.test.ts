@@ -1,12 +1,3 @@
-/**
- * The fact of pi that design stage 5d rests on: an extension's `agent_settled` handler can open
- * `ctx.ui.select` in pi's interactive terminal, and the person's answer reaches the handler.
- *
- * Real pi runs in a pseudo-terminal (test/journey/terminal.mjs) against the stand-in model, with a
- * temporary HOME, agent dir and loops dir. Each turn that settles opens the probe's selector; three
- * turns answer it with Enter, with Down and Enter, and with Esc. It skips where pi or python3 is not
- * on PATH. Measured against pi 1.2.0: Esc resolves the selector with undefined.
- */
 import assert from "node:assert/strict";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import * as fs from "node:fs";
@@ -32,7 +23,6 @@ const skip = process.platform === "win32" ? "the probe drives pi through a unix 
 	: !python ? "python3 is not on PATH (test/journey/terminal.py drives the pseudo-terminal)"
 	: false;
 
-// "warning", not "info": pi draws every info line from its latest message, so a redraw would show the last answer three times.
 const PROBE = `export default function (pi) {
 	pi.on("agent_settled", async (_e, ctx) => {
 		let a;
@@ -80,7 +70,6 @@ test("[settle-probe] an agent_settled handler opens a selector in pi's terminal,
 		fs.writeFileSync(path.join(dirs.agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
 		term = openTerminal({ dir: path.join(root, "terminal"), command: [pi!, "--no-session", "--no-extensions", "-e", probe, "--model", "fake/fake-model"], cwd: dirs.project, env });
 
-		// The selector takes the editor's slot: its title, the options with the cursor on the first, and its key hint.
 		const selectorOpen = () => /\n settle probe\n+ → one\n+   two\n+ ↑↓ navigate/.test(`\n${term!.screen()}`);
 		const turn = async (message: string, keys: string, answer: string) => {
 			const answers = count(answer);
@@ -98,7 +87,6 @@ test("[settle-probe] an agent_settled handler opens a selector in pi's terminal,
 		const first = await turn("first probe turn", "\r", "Warning: settle probe answered: one");
 		assert.match(first, /pong from the stand-in/);
 		await turn("second probe turn", "\x1b[B\r", "Warning: settle probe answered: two");
-		// A lone ESC is told from the start of a sequence by a pause; Esc gives undefined in pi 1.2.0.
 		const third = await turn("third probe turn", "\x1b", "Warning: settle probe answered: undefined");
 		assert.doesNotMatch(third, /settle probe rejected/);
 	} finally {

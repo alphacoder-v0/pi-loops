@@ -29,15 +29,13 @@ function fixture() {
 		session: () => ({ sessionId: "s", cwd: mine }),
 		createJob: (input, scope) => createLoopJob(host, input, scope),
 		cronControlAudit: () => "audit-1",
-		confirmTool: async () => undefined, // hop 0 with a user present: approvals granted
+		confirmTool: async () => undefined,
 		refreshBadge: () => undefined,
 	};
 	return { dir, mine, other, stores, host };
 }
 
 test("a cron expression that parses but never matches is refused at creation, the way /cron set refuses it", async () => {
-	// "0 0 30 2 *" is February 30th. Stored, the job simply goes quiet — and every scan for its next
-	// run walks five years of minutes on the leader's tick (test/schedule.test.ts).
 	const f = fixture();
 	try {
 		await assert.rejects(
@@ -72,8 +70,6 @@ test("a recipe installed in a conversation pi has not saved makes a project-owne
 });
 
 test("checkJobInput refuses what createLoopJob refuses, and creates nothing", async () => {
-	// A plan has to be refused for the same reasons a create is, or a card is drawn for a job that
-	// the click then cannot make. The checks live in one function, run by both.
 	const f = fixture();
 	try {
 		const session = { sessionId: "s", cwd: f.mine };
@@ -108,9 +104,6 @@ test("a loop made without a name gets one from its prompt, and says it", async (
 });
 
 test("with no session project a job's cwd must be absolute: a relative one has nothing to resolve against", async () => {
-	// The headless host and `--no-session` have no cwd of their own, and the host's process cwd is
-	// $HOME — so resolving `cwd: "code/piz"` there silently pinned the job to a real, unrelated
-	// project. Only an absolute directory says what was meant.
 	const f = fixture();
 	const nowhere: ToolHost = { ...f.host, session: () => ({ sessionId: "s", cwd: "" }) };
 	try {
@@ -180,14 +173,11 @@ test("a sub-agent cannot remove a cron job, and another project's job needs its 
 	const f = fixture();
 	try {
 		await f.stores.jobs.add({ id: "cron-other", name: "nightly", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "p", cwd: f.other, enabled: true, catchUp: true, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0 });
-		// hop 0 (a user is present): a name that belongs to another project still resolves, but only
-		// because the tool falls back to an exact-id match — a bare name of another project does not.
 		const atHop0 = automationTools({ hop: 0, actor: "tool" }, f.host).find((t) => t.name === "cron_remove")!;
 		const byName = await atHop0.execute("i", { ref: "nightly" }, undefined, undefined, ctx);
 		assert.equal(byName.isError, true, "another project's job is not reachable by name");
 		assert.equal(f.stores.jobs.load().length, 1);
 
-		// A sub-agent is not offered the tool: nobody can approve a removal in an unattended run.
 		assert.equal(automationTools({ hop: 1, actor: "sub-agent" }, f.host).find((t) => t.name === "cron_remove"), undefined);
 	} finally {
 	}
@@ -201,26 +191,19 @@ test("cron_remove's description promises only the deletion the store performs", 
 		const transcript = path.join(f.stores.jobs.sessionDirFor(job.id), "run-1.jsonl");
 		fs.writeFileSync(transcript, "{}\n");
 
-		// One call, one question: the dialog is the confirmation, not a preview call before it.
 		const asked: string[] = [];
 		const remove = automationTools({ hop: 0, actor: "tool" }, { ...f.host, confirmTool: async (c, req, hop) => (asked.push(req.label), f.host.confirmTool(c, req, hop)) }).find((t) => t.name === "cron_remove")!;
 		await remove.execute("i", { ref: job.id }, undefined, undefined, ctx);
 		assert.equal(f.stores.jobs.load().length, 0, "the job is gone");
 		assert.deepEqual(asked, [`remove cron job "${job.name}"`], "after one question, naming the loop as a person knows it");
 		assert.equal("confirm" in (remove.parameters as any).properties, false, "and there is no preview step to call first");
-		// The tool passes no `purge`, so both of these outlive it — `/cron gc --purge` is what clears them.
 		assert.ok(fs.existsSync(f.stores.jobs.statePath(job.id)), "the loop's notes are still on disk");
 		assert.ok(fs.existsSync(transcript), "and so is its transcript");
 
-		// This description is what the model repeats to the user in the sentence before it asks them to
-		// confirm. It used to end "Removal also deletes the job's saved notes and transcripts", which
-		// both frightens someone who wants the notes and misleads someone who wants them gone.
 		assert.doesNotMatch(remove.description, /also deletes the job's saved notes/);
 		assert.match(remove.description, /notes and run transcripts are kept/, "it says what removal keeps");
 		assert.match(remove.description, /\/cron gc --purge/, "and names the command that does clear them");
 
-		// And the answer the user actually reads says the same, with the path in `details` where a tool
-		// puts a path — the slash command has always said this, and the tool used to leave it out.
 		const answer = await remove.execute("i", { ref: job.id }, undefined, undefined, ctx);
 		assert.equal((answer.details as any)?.removed_count, 0, "the job is already gone by now");
 		const second = await createLoopJob(f.host, { schedule: { kind: "every", ms: 60_000 }, prompt: "p", stateful: true, cwd: f.mine });
@@ -228,7 +211,6 @@ test("cron_remove's description promises only the deletion the store performs", 
 		assert.match(out.content[0].text, /its loop state and run transcripts are kept; \/cron gc --purge clears them/);
 		assert.equal((out.details as any).state_path, f.stores.jobs.statePath(second.id));
 
-		// A plain job has neither, so it is not told about notes it never had.
 		const plain = await createLoopJob(f.host, { schedule: { kind: "every", ms: 60_000 }, prompt: "p", stateful: false, cwd: f.mine });
 		const plainOut = await remove.execute("i", { ref: plain.id }, undefined, undefined, ctx);
 		assert.doesNotMatch(plainOut.content[0].text, /loop state/);
@@ -252,7 +234,6 @@ test("a sub-agent cannot ask for the machine-wide view, and cannot disable anoth
 		const trigList = sub.find((t) => t.name === "list_triggers")!;
 		assert.doesNotMatch(String((await trigList.execute("i", { all_projects: true }, undefined, undefined, ctx)).content[0].text), /other project condition/);
 
-		// Disabling another project's automation is a control-plane action, so it is refused too.
 		const setCron = sub.find((t) => t.name === "set_cron_job_state")!;
 		assert.equal((await setCron.execute("i", { ref: "cron-elsewhere", enabled: false }, undefined, undefined, ctx)).isError, true);
 		assert.equal(f.stores.jobs.load().find((j) => j.id === "cron-elsewhere")!.enabled, true);
@@ -260,8 +241,6 @@ test("a sub-agent cannot ask for the machine-wide view, and cannot disable anoth
 		assert.equal((await setTrig.execute("i", { id: rule.id, enabled: false }, undefined, undefined, ctx)).isError, true);
 		assert.equal(f.stores.rules.load().find((r) => r.id === rule.id)!.enabled, true);
 
-		// Ordinals never resolve in the model-facing tools: the model's list is not the user's. This
-		// project has one job and one rule, so "1" is a position that would resolve if it were taken.
 		await f.stores.jobs.add({ id: "cron-mine", schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: "p", cwd: f.mine, enabled: true, catchUp: true, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0 });
 		const mineRule = await f.stores.rules.add({ condition: "this project condition", action: "a", cwd: f.mine });
 		const atHop0 = automationTools({ hop: 0, actor: "tool" }, f.host);
@@ -287,7 +266,6 @@ test("an id the tools cannot find, or a step they refuse, ends with what to do n
 		assert.equal(await text("remove_trigger", { id: "dyn-x" }), "no dynamic trigger rule with id 'dyn-x'; list_triggers shows the ids");
 		assert.equal(await text("set_trigger_state", { id: "dyn-x", enabled: false }), "no dynamic trigger rule with id 'dyn-x'; list_triggers shows the ids");
 
-		// A refusal is the gate's own sentence: no slash command after it, and none for a disable.
 		const job = await createLoopJob(f.host, { schedule: { kind: "every", ms: 60_000 }, prompt: "p", stateful: true, cwd: f.other });
 		const sub = automationTools({ hop: 1, actor: "sub-agent" }, { ...f.host, confirmTool: async () => "denied: nobody can approve this" });
 		for (const enabled of [true, false]) {
@@ -335,7 +313,6 @@ test("cron_list says how many runs in a row a loop has failed, so a playbook nee
 		const base = { schedule: { kind: "cron", expr: "0 9 * * *" } as const, stateful: true, prompt: "p", cwd: f.mine, enabled: true, catchUp: false, createdAt: new Date().toISOString(), runCount: 3, skippedOverlap: 0 };
 		await f.stores.jobs.add({ ...base, id: "cron-failing", name: "failing" });
 		await f.stores.jobs.add({ ...base, id: "cron-fine", name: "fine" });
-		// A loop's streak is the failed runs at the end of its run log.
 		for (const n of [1, 2]) f.stores.jobs.appendRun({ runId: `run-fail-${n}`, jobId: "cron-failing", stateful: true, cwd: f.mine, pid: 1, startedAt: new Date(Date.now() - (3 - n) * 60_000).toISOString(), finishedAt: new Date(Date.now() - (3 - n) * 60_000).toISOString(), ok: false, error: "boom", findings: 0, droppedFindings: 0, stateUpdated: false });
 		const cronList = automationTools({ hop: 0, actor: "tool" }, f.host).find((t) => t.name === "cron_list")!;
 		const listed = await cronList.execute("i", {}, undefined, undefined, ctx);
@@ -371,14 +348,6 @@ test("cron_list promises no next run for a plain job of a session that is not op
 	}
 });
 
-/**
- * A removal is the one thing no command can undo, so the two faces of it must agree on what a bare
- * name reaches. `cron_remove` resolves a name in this project and asks for an exact id to reach any
- * other (`resolveJobRefScoped`, pinned above); `/cron remove` shares a `pick` helper with `/cron
- * run` and the rest, and that helper resolves a name machine-wide. A name this project does not
- * have used to delete another checkout's job and report it in the same words as any other removal.
- * The slash command's own arm has no test harness, so its source is the thing pinned.
- */
 test("/cron remove resolves a reference the way cron_remove does, not the way /cron run does", async () => {
 	const { resolveCronRef, removedLine } = await import("../src/tools.ts");
 	const here = "/work/here";
@@ -395,9 +364,6 @@ test("/cron remove resolves a reference the way cron_remove does, not the way /c
 });
 
 test("a job keeps the chat's built-in tools as its declared tools, borrows no trust, and a plain job is not pinned to a model", async () => {
-	// Loops run in the background, which has no `--tools` of its own: a loop made in
-	// `pi --tools read,ls` got bash, edit and write there. And the background never takes a
-	// window's trust: a loop loads a project's resources only on pi's saved trust for that directory.
 	const f = fixture();
 	try {
 		const session = { sessionId: "s", cwd: f.mine, model: "p/m", thinking: "high", trusted: true, builtinTools: ["read", "ls"] };
@@ -410,7 +376,6 @@ test("a job keeps the chat's built-in tools as its declared tools, borrows no tr
 		assert.equal(plain.model, undefined, "a plain job uses its conversation's model when it fires");
 		const named = await createLoopJob(host, { schedule: { kind: "every", ms: 60_000 }, prompt: "p", stateful: true, tools: ["read"] });
 		assert.deepEqual([named.tools, named.builtinTools], [["read"], undefined], "an explicit list wins");
-		// It may narrow, never widen: a built-in tool the chat (or the run making it) lacks is dropped.
 		const narrowed = await createLoopJob(host, { schedule: { kind: "every", ms: 60_000 }, prompt: "p", stateful: true, tools: ["bash", "read", "mcp_hub_search"] });
 		assert.deepEqual(narrowed.tools, ["read", "mcp_hub_search"]);
 	} finally {
@@ -418,14 +383,11 @@ test("a job keeps the chat's built-in tools as its declared tools, borrows no tr
 });
 
 test("cron_create says so while nothing runs in the background, as cron_list does, where it creates at once", async () => {
-	// The model was told "next run … Findings will appear in /inbox" for a loop that a crash-pause
-	// would not run, and told the person it was set up.
 	const dir = tmp("pi-loops-scope-");
 	const mine = path.join(dir, "mine");
 	fs.mkdirSync(mine);
 	const reason = "pi-loops is stopped — /pi-loops start";
 	const stores = openStores(dir);
-	// A scheduled turn: there `cron_create` creates at once (design 2.5); in a person's own turn it proposes, and a proposal runs nowhere until its yes.
 	const host: ToolHost = { stores, owner: () => ({ sessionId: "s", holdsOwn: true, holderOf: () => process.pid, hostPaused: reason }), rules: stores.rules, pollSecs: () => 600, session: () => ({ sessionId: "s", cwd: mine }), createJob: (input, scope) => createLoopJob(host, input, scope), cronControlAudit: () => "audit-1", confirmTool: async () => undefined, refreshBadge: () => undefined, scheduledTurn: () => true };
 	try {
 		const tools = automationTools({ hop: 0, actor: "tool" }, host);
@@ -438,18 +400,14 @@ test("cron_create says so while nothing runs in the background, as cron_list doe
 });
 
 test("cron_create tells the model a plain job's turns are capped, in the guard's own words: a command or built-in tool outside the cap is refused, an MCP server's tool runs (design 6.9)", async () => {
-	// The agent said "it will run at 9" without knowing that the run will stop and ask, or refuse,
-	// before a dangerous command or a tool outside the chat's built-ins.
 	const f = fixture();
 	try {
 		const session = { sessionId: "s", cwd: f.mine, builtinTools: ["read", "bash"] };
-		// A scheduled turn creates at once; a person's own turn proposes (test/proposal.test.ts).
 		const host: ToolHost = { ...f.host, session: () => session, createJob: (input, scope) => createLoopJob(host, input, scope), scheduledTurn: () => true };
 		const plain = await automationTools({ hop: 0, actor: "tool" }, host).find((t) => t.name === "cron_create")!.execute("i", { schedule: "every 5m", action: "ping" }, undefined, undefined, ctx);
 		const words = capWords({ builtinTools: ["read", "bash"] }).model;
 		assert.ok(String(plain.content[0].text).includes(`Its turns run with this chat's built-in tools (read, bash) under the dangerous-command guard. ${words} In the background they also run without this window's -e extensions or flags.`), "the guard's own words, for a cap of built-in tools");
 		assert.ok(words.includes("A command outside the list or another built-in tool outside it is refused. pi-loops' other tools, and a tool of another extension or an MCP server, run."), "a tool of an MCP server is not limited by built-in tools");
-		// The skill is what the model reads before it ever calls the tool: the same sentence, with no list.
 		const skill = fs.readFileSync(path.join(process.cwd(), "skills", "pi-loops", "SKILL.md"), "utf8");
 		assert.ok(skill.includes(`Its turns run with the chat's built-in tools under the dangerous-command guard. ${words} In the background they also run without this window's -e extensions or flags`), "SKILL.md says the same");
 	} finally {
@@ -462,7 +420,6 @@ test("cron_list reports a queued prompt", async () => {
 		const base = { schedule: { kind: "cron", expr: "0 9 * * *" } as const, stateful: false, prompt: "p", cwd: f.mine, enabled: true, catchUp: false, createdAt: new Date().toISOString(), runCount: 0, skippedOverlap: 0, sessionId: "s" };
 		await f.stores.jobs.add({ ...base, id: "cron-waiting", name: "waiting" });
 		await f.stores.jobs.add({ ...base, id: "cron-idle", name: "idle" });
-		// The clock fired two minutes ago and pi has been busy since: the prompt waits in the conversation's queue.
 		const row = plainJobRow({ id: "cron-waiting", sessionId: "s", prompt: "p", cwd: f.mine, model: undefined, thinking: undefined }, "run-1", "cron:cron-waiting", "", { pid: 1, instance: "w", version: "0" }, Date.now() - 2 * 60_000);
 		f.stores.requests.append(row);
 		const cronList = automationTools({ hop: 0, actor: "tool" }, f.host).find((t) => t.name === "cron_list")!;
@@ -486,11 +443,6 @@ test("--tools naming a built-in the chat does not have is trimmed, as before, an
 	assert.deepEqual(toolsDropped(["bash", "read", "mcp__gh__list"], job.tools), ["bash"], "and what was dropped can be said");
 });
 
-/**
- * The create tools with a person present (hop 0, `hasUI`): pi's select is a stand-in that answers
- * with `answer` and writes down what it was asked, and every confirm the host is asked for is written
- * down too, so "one question, never two" is something a test can see.
- */
 function askFixture(answer: (options: string[]) => string | undefined = (o) => o[0], opts: { scheduled?: boolean } = {}) {
 	const f = fixture();
 	const asked: string[] = [];
@@ -579,7 +531,6 @@ test("a schedule that cannot be parsed, or a job that would be refused, gives an
 test("a sub-agent has no new_trigger; in a scheduled turn new_trigger proposes and cron_create creates; with no dialog the person's own turn keeps 0.24.2's gate: new_trigger asks the host's confirm once and cron_create creates", async () => {
 	const sub = askFixture();
 	try {
-		// Hop 1: a call nobody can approve is not offered at all, so the agent does not try it first.
 		const names = automationTools({ hop: 1, actor: "sub-agent" }, sub.host).map((t) => t.name).sort();
 		assert.deepEqual(names, ["cron_create", "cron_list", "list_triggers", "set_cron_job_state", "set_trigger_state"]);
 		assert.deepEqual(automationTools({ hop: 0, actor: "tool" }, sub.host).map((t) => t.name).sort(), ["cron_create", "cron_list", "cron_remove", "list_triggers", "new_trigger", "remove_trigger", "set_cron_job_state", "set_trigger_state"]);
@@ -618,7 +569,6 @@ test("the create tools tell the model what a `Watch for:` message is, and what n
 });
 
 test("a watch the person is asked about runs in this project: a cwd outside it is refused before the question", async () => {
-	// The question does not show a directory, so it cannot be the consent for a loop that reads another project.
 	const f = askFixture();
 	try {
 		const cron = f.tools.find((t) => t.name === "cron_create")!;
@@ -639,7 +589,6 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 	try {
 		const tool = f.tools.find((t) => t.name === "cron_create")! as any;
 		const d: string = tool.parameters.properties.schedule.description;
-		// Each word and the time the description gives it is what the parser does with it.
 		for (const [word, said, expr] of [["hourly", "", "0 * * * *"], ["daily", "(09:00)", "0 9 * * *"], ["weekly", "(Monday 09:00)", "0 9 * * 1"], ["@daily", "(midnight)", "0 0 * * *"]] as const) {
 			assert.ok(d.includes(`"${word}"${said ? ` ${said}` : ""}`), `${word} ${said}: ${d}`);
 			assert.deepEqual(parseSchedule(word), { kind: "cron", expr }, word);
@@ -658,7 +607,7 @@ test("[queued-label] /cron run while pi is busy says the loop's label, not its w
 		const id = "cron-0123456789abcdef0123456789abcdef";
 		const job = { id, schedule: { kind: "every", ms: 3_600_000 }, stateful: false, prompt: "p", cwd: ext.cwd, enabled: true, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z", sessionId: ext.ctx.sessionManager.getSessionId() };
 		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job] }));
-		ext.ctx.isIdle = () => false; // a turn is running: the row waits, and the window says so
+		ext.ctx.isIdle = () => false;
 		await ext.command("cron", `run ${id}`);
 		const queued = ext.said.map((s) => s.text).filter((t) => t.startsWith("queued: cron "));
 		assert.deepEqual(queued, ["queued: cron cron-01234567 runs after the current turn"], ext.text());
@@ -673,7 +622,6 @@ test("[closed-run-down] /cron run of a plain job whose conversation is closed sa
 	const ext = await loadExtension({ mode: "tui" });
 	try {
 		const id = "cron-0123456789abcdef0123456789abcdef";
-		// The job's conversation is closed, and its lease is the background's, as it leaves one; but no pi-loops runs (PI_LOOPS_HOST=off).
 		const other = "0190aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee";
 		const since = new Date(Date.now() - 60_000).toISOString();
 		fs.mkdirSync(path.join(ext.dir, "leases"), { recursive: true });
@@ -695,11 +643,9 @@ test("/cron set and /triggers set move another project's record by id, and rejec
 	try {
 		const target = path.join(path.dirname(ext.cwd), "moved-project");
 		fs.mkdirSync(target);
-		// The new directory has settings of its own, which pi has not been told to trust yet.
 		fs.mkdirSync(path.join(target, ".pi"));
 		fs.writeFileSync(path.join(target, ".pi", "settings.json"), "{}");
 		const id = "cron-aaaaaaaa";
-		// As the background leaves a loop whose checkout went away: disabled, with the reason a move does not undo.
 		const job = { id, schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "p", cwd: path.join(path.dirname(ext.cwd), "old-project"), enabled: false, disabled: { code: "cwd-missing", at: "2026-01-01T00:00:00.000Z", why: "gone" }, catchUp: true, createdAt: "2026-01-01T00:00:00.000Z" };
 		fs.writeFileSync(path.join(ext.dir, "jobs.json"), JSON.stringify({ version: 3, jobs: [job] }));
 		await ext.command("cron", `set ${id} --cwd ${target}`);
@@ -732,7 +678,6 @@ test("[moved-rule-gate] /triggers set --cwd reads a rule's path gate again in th
 		const old = path.join(path.dirname(ext.cwd), "old-project");
 		const target = path.join(path.dirname(ext.cwd), "moved-project");
 		fs.mkdirSync(target);
-		// A relative path in the condition was resolved when the rule was made: against the old project.
 		const rule = await new TriggerStore(ext.dir).add({ condition: "the file build/done exists", action: "tell me", cwd: old });
 		assert.equal((rule.gate as any)?.resolved, path.join(old, "build", "done"));
 		await ext.command("triggers", `set ${rule.id} --cwd ${path.join(target, "missing")}`);

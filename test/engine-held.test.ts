@@ -1,4 +1,3 @@
-// What the drain decides for a row pi holds and has not begun: a cancel, a row that leaves, a row pi lost. From the Gates review of PR 261.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type ExecutorView, type Proof, cancelRow, decideDrain } from "../src/engine.ts";

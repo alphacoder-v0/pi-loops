@@ -18,7 +18,6 @@ import { resolveCap } from "../src/ask.ts";
 import { personAnswers } from "../src/answers.ts";
 import { RequestStore } from "../src/requests.ts";
 
-/** A runner that matches whatever rules the prompt actually contains. */
 function matchingRunner(extra: Partial<RunnerResult> = {}) {
 	const calls: SubagentRequest[] = [];
 	const run = async (req: SubagentRequest): Promise<RunnerResult> => {
@@ -29,7 +28,6 @@ function matchingRunner(extra: Partial<RunnerResult> = {}) {
 	return Object.assign(run, { calls });
 }
 
-/** `runCheck` over the stores of `dir`, as a check of the project `dir` with every enabled rule. */
 function checks(dir: string, over: Partial<CheckDeps> = {}) {
 	const store = new TriggerStore(dir);
 	const jobs = new JobStore(dir);
@@ -70,7 +68,6 @@ test("[length-check] a check whose reply was cut at the output limit is a failed
 
 test("a check killed by the run timeout still disarms the fire-once rules whose action it already ran", async () => {
 	const dir = fs.realpathSync(tmp("pi-loops-trt-"));
-	// The action (posting the comment, kicking the deploy) ran; the deadline hit before the reply finished.
 	const { store, check } = checks(dir, { runner: matchingRunner({ ok: false, exitCode: 1, timedOut: true, errorMessage: "timed out after 900s" }) });
 	const r = await store.add({ condition: "c", action: "post the comment", cwd: dir });
 	const out = await check();
@@ -82,9 +79,6 @@ test("a check killed by the run timeout still disarms the fire-once rules whose 
 });
 
 test("check transcripts are pruned where the checks actually write them", async () => {
-	// The write path is `sessions/triggers-<project>`; the prune asked for `sessions/triggers/<project>`,
-	// which does not exist, and the ENOENT was swallowed — so nothing was ever pruned and a project
-	// polling every ten minutes kept every transcript it had ever produced.
 	const dir = fs.realpathSync(tmp("pi-loops-trt-prune-"));
 	const { store, check } = checks(dir);
 	const sessions = path.join(dir, "sessions", triggerSessionKey(dir));
@@ -97,8 +91,6 @@ test("check transcripts are pruned where the checks actually write them", async 
 });
 
 test("two projects with the same basename get two transcript directories and prune only their own", async () => {
-	// The key was `triggers-<basename>`, so `~/a/web` and `~/b/web` shared one directory: one budget
-	// of 40 between them, and each project's prune deleted the other's evidence.
 	const dir = fs.realpathSync(tmp("pi-loops-trt-key-"));
 	const a = path.join(dir, "a", "web");
 	const b = path.join(dir, "b", "web");
@@ -128,7 +120,6 @@ test("every matched rule's result is one inbox finding, whatever promote_to_chat
 	const dir = tmp("pi-loops-trt-inbox-");
 	const inbox = new Inbox(dir);
 	const promoted: string[] = [];
-	// The promotion's inbox fallback, as both processes write it: it must find the check's finding.
 	const promote = async (content: string, trigger: Trigger, forSession?: string) => {
 		promoted.push(content);
 		await inbox.appendOnce({ source: `trigger:${trigger.sourceLabel}`, text: content, run_id: trigger.traceId, job_id: trigger.sourceLabel, cwd: dir, session_id: forSession }, { run_id: trigger.traceId, source: `trigger:${trigger.sourceLabel}` });
@@ -185,7 +176,6 @@ test("[guard-seated] a check runs with a seat in its project's check lane; its r
 		assert.ok(out.sessionFile, "the check wrote a transcript");
 		assert.equal(finding.transcript, out.sessionFile, "the finding points at it");
 
-		// Older than the newest TRIGGER_SESSIONS_KEPT: kept only because the finding pins it.
 		const sessions = jobs.sessionDirFor(triggerSessionKey(dir));
 		fs.utimesSync(out.sessionFile!, 1, 1);
 		for (let i = 0; i < TRIGGER_SESSIONS_KEPT; i++) fs.writeFileSync(path.join(sessions, `newer-${i}.jsonl`), "{}\n");
@@ -275,7 +265,6 @@ test("a promoted result that falls back to the inbox is one finding, and a repea
 	const inbox = new Inbox(dir);
 	const audit = new TriggerStore(dir);
 	const contents: string[] = [];
-	// The fallback both processes use when no conversation can take the result.
 	const promote = async (content: string, trigger: Trigger, forSession?: string) => {
 		contents.push(content);
 		await promotionToInbox(inbox, audit, content, trigger, { cwd: dir, sessionId: forSession });
@@ -293,7 +282,6 @@ test("a promoted result that falls back to the inbox is one finding, and a repea
 		await check(buildPeriodicCheckTrigger(dir, 2));
 		assert.equal(contents.length, 2, "the repeat was promoted and fell back too");
 		assert.equal(inbox.list().length, 1, "a repeat files nothing more through the fallback");
-		// A push no rule check decided: the fallback is its only writer.
 		const push = { traceId: "push-1", sourceLabel: "mcp:hub", eventLabel: "issue opened", cwd: dir } as Trigger;
 		await promotionToInbox(inbox, audit, promotionSummaryBody(push, "issue #9 opened"), push, { cwd: dir });
 		await promotionToInbox(inbox, audit, promotionSummaryBody(push, "issue #9 opened"), push, { cwd: dir });
@@ -436,7 +424,6 @@ test("every audit row of one check carries the same cwd: the envelope's, else th
 	const dir = fs.realpathSync(tmp("pi-loops-trt-cwd-"));
 	const { store, check } = checks(dir, { runner: matchingRunner() });
 	await store.add({ condition: "c", action: "a", cwd: dir, promoteToChat: true });
-	// No cwd on the envelope, so every row falls back to the session's.
 	const trigger: Trigger = { ...buildPeriodicCheckTrigger(dir, 1), cwd: undefined, traceId: "trace-one" };
 	await check(trigger);
 	const rows = store.listAudit(20, (r) => r.traceId === "trace-one");
@@ -466,7 +453,6 @@ test("[last-checks] lastChecks: each project's newest periodic check from the ru
 		const byCwd = new Map(lastChecks(a.jobs.allRuns()).map((p) => [p.cwd, p]));
 		assert.deepEqual([byCwd.get(one)?.outcome, byCwd.get(one)?.traceId], ["matched 1", matched.traceId], "the newest check of the project");
 		assert.deepEqual([byCwd.get(two)?.outcome, byCwd.get(two)?.summary], ["failed", "boom"]);
-		// A push's check is not a poll, and an aborted one says so.
 		await a.check(buildPeriodicCheckTrigger(one, 3), { run: { id: "push-1", cause: "push" } });
 		assert.equal(new Map(lastChecks(a.jobs.allRuns()).map((p) => [p.cwd, p])).get(one)?.traceId, matched.traceId, "a push's check is not the last poll");
 		process.env.FAKE_PI_SLEEP = "5";

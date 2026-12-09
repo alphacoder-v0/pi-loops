@@ -1,8 +1,3 @@
-/**
- * What a terminal window offers when a turn settles (design stage 5d, 6.3, 6.4): its conversation's
- * open questions and proposals, one selector at a time. The answers go through the real
- * `personAnswers` and `askProposal` over real stores; pi's selector is stood in for.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
@@ -60,7 +55,6 @@ test("settleOffers offers this conversation's open questions, then its proposals
 	}
 });
 
-/** A loops directory with one conversation's question, the real answers, and a selector that answers from a script. */
 function world(answersOf: (string | undefined)[]) {
 	const dir = tmp("pi-loops-settle-offer-");
 	const stores = openStores(dir);

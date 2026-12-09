@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src");
 const ONLY_SENDER = "window-executor.ts";
-/** A session write into a conversation nobody has open, not a send to pi: the held adapter's `append`. */
 const SESSION_WRITE = { file: "background-executor.ts", call: 'appendCustomMessageEntry("pi-loops:trigger"' };
 
 function sources(dir: string): string[] {
@@ -17,12 +16,10 @@ function sources(dir: string): string[] {
 	});
 }
 
-/** The code without its comments: a comment may name a call it tells the reader not to make. */
 function stripComments(code: string): string {
 	return code.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
 }
 
-/** Every `sendMessage(` whose arguments, up to the end of the statement, name the trigger message type. */
 function triggerSends(code: string): number {
 	let count = 0;
 	for (let at = code.indexOf("sendMessage("); at >= 0; at = code.indexOf("sendMessage(", at + 1)) {
