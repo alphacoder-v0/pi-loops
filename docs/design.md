@@ -375,7 +375,8 @@ The extension reports the write and gives the command to remove the launcher.
 
 pi-loops in the background owns the browser
 page: `127.0.0.1:4173` for the default loops directory (`[page] port`), a free port for a moved
-one, recorded in `host-service.json`. `pi-loops` with no arguments asks it over the control
+one, recorded in `host-service.json` and asked for again at the next start (`ui.json`
+`pagePort`), so an open page reconnects after a restart. `pi-loops` with no arguments asks it over the control
 socket (`page-open`) to open a conversation and answers the address and a one-shot open key,
 then opens the browser and exits. Neither the token nor the key enters argv, which any account
 on the machine can read in `/proc/<pid>/cmdline`: the background process writes the keyed

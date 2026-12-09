@@ -95,13 +95,20 @@ export async function run(ctx) {
 	fs.rmSync(hold, { force: true });
 
 	// 5. pi-loops stops under an open phone inbox: the inbox says it is reconnecting and that its buttons
-	// are off, where Chat's line cannot be seen (#455). The line going when it answers again is the page
-	// test's: a pi-loops started anew serves its page on another port.
-	spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["stop"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 30000 });
+	// are off, where Chat's line cannot be seen (#455). Started again, it serves the page on the port it
+	// had, so the open page finds it and the line goes without a reload.
+	const cli = (verb) => spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), [verb], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 30000 });
+	cli("stop");
 	const lost = await ctx.waitFor("the reconnecting line at the top of the phone's inbox", () => {
 		const now = page(`(() => { const n = document.getElementById("pausedNote"); const r = n.getBoundingClientRect(); return { pane: document.body.dataset.pane, text: n.hidden ? "" : n.textContent, top: r.top, bottom: r.bottom, h: innerHeight }; })()`);
 		return { ok: now.pane === "inbox" && now.text.startsWith("pi-loops stopped or cannot be reached. Reconnecting… Actions are off"), last: now, value: now };
 	}, 60000);
 	if (!(lost.top >= 0 && lost.bottom <= lost.h)) throw new Error(`the reconnecting line is not in the first view: ${JSON.stringify(lost)}`);
 	shot("phone-reconnecting.png");
+	const started = cli("start");
+	if (started.status !== 0) throw new Error(`pi-loops start: ${started.stdout}${started.stderr}`);
+	await ctx.waitFor("the open page reconnected, its line gone", () => {
+		const now = page(`document.getElementById("pausedNote").hidden ? "" : document.getElementById("pausedNote").textContent`);
+		return { ok: now === "", last: now };
+	}, 90000);
 }
