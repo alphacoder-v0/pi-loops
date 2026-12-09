@@ -10,6 +10,10 @@ All notable changes to pi-loops are documented here. The format follows
 - A page opened with no pane in its address stays on the conversation. Before, it moved home by
   itself the first time the inbox had something new. The Inbox dot still says that something waits
   (#452).
+- At home on a wider window, the Loops rail starts put away behind one line, such as
+  `3 loops · 1 failing`. Select it, or the rail's Loops button, to open the rail; home remembers the
+  choice apart from the conversation's. Failing loops, pauses and proposals already reach the inbox,
+  so the rail no longer competes with it (#467).
 
 - A watch proposed in another conversation of the project waits in the page's inbox under Needs
   you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation

@@ -88,6 +88,17 @@ export async function run(ctx) {
 	if (page(`document.getElementById("needsSlot").textContent.includes("stalled-watch")`)) throw new Error("A failure appeared among pending decisions.");
 	shot("new-line.png");
 
+	// Home puts the Loops rail away behind one line (#467): it counts the loops and the failing one,
+	// and a click opens the rail beside the inbox; the rail button puts it away again.
+	const rail = () => page(`(() => { const s = document.getElementById("loopsSummary"); return { line: s.hidden ? "" : s.textContent, shown: getComputedStyle(document.getElementById("loops")).display !== "none" }; })()`);
+	const folded = rail();
+	if (folded.shown || !/^\d+ loops? · 1 failing/.test(folded.line)) throw new Error(`home does not put the rail away behind its line: ${JSON.stringify(folded)}`);
+	ctx.browser("click", "#loopsSummary");
+	await ctx.waitFor("the rail beside the inbox", () => { const now = rail(); return { ok: now.shown && now.line === "", last: now }; }, 10000);
+	shot("home-rail-open.png");
+	ctx.browser("click", "#drawer");
+	await ctx.waitFor("the rail put away again", () => { const now = rail(); return { ok: !now.shown && now.line !== "", last: now }; }, 10000);
+
 	// The terminal's session-start line: the same counts.
 	await restartTerminal();
 	const line = await ctx.waitFor("the terminal's since-you-looked line", () => {
