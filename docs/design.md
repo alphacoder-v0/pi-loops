@@ -939,7 +939,8 @@ The cost:
   background and a pi window have it loaded already.
 - A gate that used one of those bash-only forms is refused, also on macOS, where `sh` was bash
   already.
-- The policy for an unattended tool call, which pi runs in bash too, does not refuse those forms.
+- An unattended tool call, which pi runs in bash too, asks a person about those forms (#429), also
+  when the command is harmless, such as `diff <(sort a) <(sort b)`.
 - Other code that depends on the system stays where it is: the process start time in
   `src/lease.ts` (`/proc` on Linux, `ps` on macOS), the process queries in `src/host-control.ts`
   (`/proc`, then `ps`), the launcher directory in `src/cli.ts`, and the browser opener and the

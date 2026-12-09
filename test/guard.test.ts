@@ -1358,3 +1358,7 @@ test("[git-file-write] [git-setting-write] judgeCall: a write or an edit of a gi
 	assert.deepEqual(judgeCall(bash("git config user.name x"), t, policy), { kind: "allow" });
 	assert.deepEqual(judgeCall(bash(command), t, { ...policy, allowCommands: [command] }), { kind: "allow" }, "an allow entry permits it");
 });
+
+test("[policy-bash-only] a tool call with syntax only bash runs is a question to a person, not a refusal (#429)", () => {
+	for (const command of ["diff <(sort a) <(sort b)", "mkdir -p src/{a,b}"]) assert.equal(judgeCall(bash(command), turn(), cfg).kind, "question", command);
+});
