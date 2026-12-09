@@ -6736,7 +6736,7 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "loopFilter", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then one loop's filter (#442)");
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "failingNote", "loopFilter", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then loops that keep failing (#464), then one loop's filter (#442)");
 });
 
 /** Every element under el, el first. */
@@ -7260,6 +7260,39 @@ test("a failing loop stays visible in job status and is not listed under Needs y
 	assert.match(cardsHtml.find((c) => c.includes('data-key="job:cron-a"'))!, /<span class="bad">failing ×5<\/span>/);
 	assert.doesNotMatch(cardsHtml.find((c) => c.includes('data-key="job:cron-b"'))!, /failing ×/, "a last error alone is not a failing loop: the server decides");
 	dom.dispose();
+});
+
+test("[failing-note] a loop that keeps failing is said at the inbox's top with its last error, lights the dot and the title, and goes when it works again", { timeout: 20_000 }, async () => {
+	// #464: an inbox with no card read as all clear while a loop failed run after run.
+	const jobs = [
+		{ ...STATE.automation.jobs[0], failing: 4, lastError: "provider 500: upstream unavailable" },
+		{ ...STATE.automation.jobs[0], id: "cron-b", name: "weekly", lastError: "one failed run" },
+		{ ...STATE.automation.jobs[0], id: "cron-c", name: "paused-one", enabled: false, failing: 6, lastError: "off" },
+	];
+	const state = { ...STATE, automation: { ...STATE.automation, jobs } };
+	const quiet = { ...activityAnswer(), attention: { decisions: 0, news: 0, newDecisions: [], failing: [] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [] }, "/activity?": quiet });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	const at = (id: string) => doc.getElementById(id);
+	try {
+		await dom.poll();
+		assert.equal(at("failingNote").hidden, false, "the inbox is not all clear");
+		assert.equal(textOf(at("failingNote")).replace(/\s+/g, " ").trim(), "nightly has failed 4 times in a row: provider 500: upstream unavailable Open the loop");
+		assert.doesNotMatch(textOf(at("failingNote")), /weekly/, "one failed run is not a failing loop: the server decides");
+		assert.doesNotMatch(textOf(at("failingNote")), /paused-one/, "a loop a person turned off runs no more, so it fails no more");
+		assert.equal(at("railDot").hidden, false, "the Inbox dot is lit");
+		assert.equal(doc.title, "• pi-loops", "the tab title has its dot, and no number");
+		// The loop works again: the next list has no streak, and the line goes with no click.
+		jobs[0] = { ...jobs[0], failing: undefined, lastError: undefined };
+		await dom.poll();
+		assert.equal(at("failingNote").hidden, true, "a run that works clears it");
+		assert.equal(at("railDot").hidden, true);
+		assert.equal(doc.title, "pi-loops");
+	} finally {
+		dom.dispose();
+	}
 });
 
 test("a send takes the conversation to its end, wherever it was scrolled to", { timeout: 20_000 }, async () => {
