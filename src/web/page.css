@@ -289,6 +289,12 @@ header [hidden]{display:none}
 .row.user{align-self:flex-end;max-width:min(84%,40rem)}
 .row.user>span{display:block;white-space:pre-wrap;background:var(--soft);border-radius:16px 16px 5px 16px;padding:9px 14px}
 .row.user .role{justify-content:flex-end}
+/* A recipe's brief, folded to its first sentence; the arrow says it opens (#434). */
+details.brief>summary{cursor:pointer;white-space:normal;list-style:none}
+details.brief>summary::-webkit-details-marker{display:none}
+details.brief>summary::before{content:"▸ ";color:var(--dim)}
+details.brief[open]>summary::before{content:"▾ "}
+details.brief>div{margin-top:6px}
 /* Status lines are context, not conversation: quiet, small, monospace. */
 .notice{color:var(--muted);font-size:var(--fs-sm);white-space:pre-wrap}
 /* A view a terminal drew (/cron, /inbox) has columns: it keeps the terminal's font. */
