@@ -7573,3 +7573,20 @@ test("[desk-chat] the rail's Conversation goes back to this conversation from ho
 		dom.dispose();
 	}
 });
+
+test("[project-name] the project picker names a project by its last folder on Windows and POSIX, and by its parent too when two share it (#456)", { timeout: 20_000 }, async () => {
+	const projects = [
+		{ cwd: "C:\\Users\\me\\code\\pi-loops", label: "x", conversations: 1 },
+		{ cwd: "/work/api", label: "x", conversations: 1 },
+		{ cwd: "/work/a/web", label: "x", conversations: 1 },
+		{ cwd: "D:\\b\\web\\", label: "x", conversations: 1 },
+	];
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS, { projects }) });
+	try {
+		const picker = (globalThis as any).document.getElementById("project");
+		assert.deepEqual(picker.children.map((o: any) => o.textContent), ["pi-loops", "api", "web (a)", "web (b)"]);
+		assert.deepEqual(picker.children.map((o: any) => o.title), projects.map((p) => p.cwd), "the whole path stays the option's title");
+	} finally {
+		dom.dispose();
+	}
+});

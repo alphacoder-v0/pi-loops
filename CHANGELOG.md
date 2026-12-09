@@ -7,6 +7,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- The page's project picker names a Windows project by its last folder, not its whole path, and
+  two projects with one folder name add the folder above (#456).
 - On a phone, the conversation's header names Steps beside its arrow, as on a desk (#446).
 - On a wider window, the rail has a Conversation button under Inbox: from home it goes back to
   this conversation in one click, even one with no row yet. A page that opened on the

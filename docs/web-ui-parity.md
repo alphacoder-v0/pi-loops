@@ -301,11 +301,16 @@ weaker, and worth converting whenever one of them breaks.
       findings. The note appears below **Needs you** and before **News**. The Inbox dot also signals
       these findings when the local Inbox is quiet. The native project picker labels another project
       with an open finding `project · Open findings`. The selected option displays the project name.
+      A project's name is its last folder, split on `\` as well as `/`, so a Windows path shows
+      its folder too; two projects with one name add the folder above, as `web (a)`, and each
+      option's tooltip is the whole path (#456).
       What counts as "this project" is what the extension says it is — symlinks resolved, `$HOME`
       too broad to be one — because a panel that disagrees with the command is worse than either.
       `test/web.test.ts`: *the panel and /cron agree about what this project is*.
       `test/web-page.test.ts`: *what the machine has that this project does not is counted, apart*;
-      *[other-project attention] a raw outside count needs a selectable foreign finding*.
+      *[other-project attention] a raw outside count needs a selectable foreign finding*; *[project-name]
+      the project picker names a project by its last folder on Windows and POSIX, and by its parent
+      too when two share it (#456)*.
 - [x] **A project known only by a new Inbox finding is offered, not dropped.** A loop removed or a
       session file gone leaves the finding's cwd as the project's only trace; the picker then lists
       it with no conversations, the same `· Open findings` label, and the **New in other projects**

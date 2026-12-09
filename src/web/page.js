@@ -2946,9 +2946,16 @@ function drawProjects(projects, current) {
   const key = JSON.stringify([projects.map((p) => str(p.cwd)), selectedCwd]);
   const rebuild = picker.dataset.n !== key;
   if (rebuild) picker.innerHTML = "";
+  // Two projects with one folder name are told apart by the folder above, not by a hover (#456).
+  const seen = new Set(), shared = new Set();
+  for (const project of projects) {
+    const n = projectName(project.cwd);
+    if (seen.has(n)) shared.add(n);
+    seen.add(n);
+  }
   for (const [i, project] of projects.entries()) {
     const projectCwd = str(project.cwd);
-    const name = plain(projectCwd.split("/").filter(Boolean).pop() || projectCwd);
+    const name = projectName(projectCwd) + (shared.has(projectName(projectCwd)) ? " (" + projectName(projectParent(projectCwd)) + ")" : "");
     const label = name + (project.hasInboxFindings === true && projectCwd !== selectedCwd ? " · Open findings" : "");
     if (rebuild) {
       const option = new Option(label, projectCwd);
@@ -4020,7 +4027,13 @@ $("project").onchange = () => {
 };
 /** The project the list shows: the open conversation's, or the one picked above it. */
 const listedProject = () => (listAnswer && typeof listAnswer.cwd === "string" && listAnswer.cwd ? listAnswer.cwd : undefined);
-const projectName = (project) => plain(str(project)).split("/").filter(Boolean).pop() || plain(str(project));
+/** A project's last folder, with Windows' separator as well as POSIX's (#456). */
+function projectName(project) {
+  return plain(str(project)).split(/[\\/]/).filter(Boolean).pop() || plain(str(project));
+}
+function projectParent(project) {
+  return plain(str(project)).replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "");
+}
 /**
  * A new conversation in the listed project: its pi is started by the server, which answers with
  * its address, /c/<id>/, and its id; or why it could not.
