@@ -150,6 +150,17 @@ export async function run(ctx) {
 		const now = page(`{ note: document.getElementById("loopFilter").hidden, count: document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]").length }`);
 		return { ok: now.note && now.count > filtered.cards.length, last: now };
 	}, 30000);
+	// From home the rail's Conversation is one click back to this conversation, in the first view (#452).
+	const back = page(`(() => { const r = document.getElementById("railChat").getBoundingClientRect(); return { label: document.getElementById("railChat").getAttribute("aria-label"), top: r.top, bottom: r.bottom, h: innerHeight }; })()`);
+	if (back.label !== "Conversation" || !(back.top >= 0 && back.bottom <= back.h)) throw new Error(`no labelled way back in view: ${JSON.stringify(back)}`);
+	ctx.browser("click", "#railChat");
+	await ctx.waitFor("the conversation, from the rail", () => {
+		const now = page(`{ pane: document.body.dataset.pane, main: getComputedStyle(document.querySelector("main")).display, lit: document.getElementById("railChat").classList.contains("on"), home: document.getElementById("railList").classList.contains("on"), focus: document.activeElement?.id }`);
+		return { ok: now.pane === "chat" && now.main !== "none" && now.lit && !now.home && now.focus === "input", last: now };
+	}, 30000);
+	shot("rail-chat.png");
+	ctx.browser("click", "#railList");
+	await ctx.waitFor("home again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox", last: page(`document.body.dataset.pane`) }), 30000);
 
 	// The new line stays in view on a phone, with the first new card after it.
 	ctx.browser("set", "viewport", "390", "844");

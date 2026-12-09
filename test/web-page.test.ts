@@ -7548,3 +7548,28 @@ test("[loop-findings] a loop row's findings count leads home to that loop's find
 	const home = /@media \(min-width:761px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(home, /body\[data-pane=inbox\] \.icard \.ib\.clamp:not\(\.open\)\{display:block;-webkit-line-clamp:unset;overflow:visible\}/, "at home on a wider window a finding is read whole");
 });
+
+test("[desk-chat] the rail's Conversation goes back to this conversation from home, and a page a person has touched stays where it is (#452)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	assert.match(PAGE, /<button type="button" id="railList"[\s\S]*?<\/button>\s*<button type="button" id="railChat" title="Conversation" aria-label="Conversation">/, "Inbox, then the conversation, then Loops");
+	{
+		const { dom } = await inboxPage();
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "inbox", "something new: the page opens home");
+		const pushed: string[] = [];
+		g.history.pushState = (_s: unknown, _t: string, url: string) => void pushed.push(url);
+		g.document.getElementById("railChat").onclick();
+		assert.equal(g.document.body.dataset.pane, "chat", "one click back to the conversation");
+		assert.deepEqual(pushed, ["#chat"], "Back returns home");
+		dom.dispose();
+	}
+	{
+		const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": INBOX });
+		await new Function(pageScript())();
+		g.document._on.pointerdown();
+		await dom.started();
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "chat", "a click before the inbox drew: the page stays in the conversation");
+		dom.dispose();
+	}
+});

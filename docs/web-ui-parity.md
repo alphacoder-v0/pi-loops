@@ -1098,12 +1098,15 @@ weaker, and worth converting whenever one of them breaks.
       rail (#434). Inbox is home: the list takes the conversation's place, at the conversation's
       measure, with Needs you and News first and their cards at the conversation's text size. In
       Chat the list column holds the conversations only, and the rail's Inbox dot says that
-      something waits at home. The rail's **Inbox** goes home and is lit there only. A page opened
-      with no pane in its address starts in the conversation and goes home the first time the inbox
-      draws with something new, unless the person has already picked a pane or typed. A row,
-      + New and redirects open on Chat. `test/web-page.test.ts`: *[home] a wider window opens on
-      the conversation and goes home when the inbox has something new; the rail's Inbox goes home
-      and a row comes back (#434)*.
+      something waits at home. The rail's **Inbox** goes home and is lit there only. The rail's
+      **Conversation**, under it, goes back to this conversation in one click, even one with no row
+      yet, and is lit in Chat (#452). A page opened with no pane in its address starts in the
+      conversation and goes home the first time the inbox draws with something new, unless the
+      person has already picked a pane, clicked or typed. A row, + New and redirects open on Chat.
+      Journey J6 follows the rail both ways. `test/web-page.test.ts`: *[home] a wider window opens
+      on the conversation and goes home when the inbox has something new; the rail's Inbox goes home
+      and a row comes back (#434)*; *[desk-chat] the rail's Conversation goes back to this
+      conversation from home, and a page a person has touched stays where it is (#452)*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before. An address with no pane opens
       the conversation, where a first run shows the starters, and goes to Inbox when it has
