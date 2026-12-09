@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import * as http from "node:http";
 import { McpSource } from "../src/mcp.ts";
 
-/** A streamable-http server that answers POSTs but refuses the optional GET stream, as the spec allows. */
 function noPushServer(): Promise<{ url: string; close: () => void; gets: () => number }> {
 	let gets = 0;
 	const server = http.createServer((req, res) => {
@@ -81,8 +80,6 @@ test("a stopped source delivers no push it had buffered: stopping means nothing 
 	source.handleFrame(frame, () => undefined);
 	assert.deepEqual(pushes, ["notifications/custom/thing"]);
 	await source.stop();
-	// A line read from the pipe before the stop, parsed after it: the pool that owned this source is
-	// gone, and its trust check would read a project directory that may be gone too.
 	source.handleFrame(frame, () => undefined);
 	assert.deepEqual(pushes, ["notifications/custom/thing"], "nothing after the stop");
 });

@@ -22,7 +22,6 @@ test("a command reaches the shell the way pi's getShellConfig says: after the ar
 });
 
 test("spawnShell runs the whole command in bash by each transport, as hooks and gates start it", { skip: process.platform === "win32" }, async () => {
-	// What pi's runner for Git Bash (and WSL's `bash -s`) does with the command, here with the bash on this machine.
 	const runner = `: "\${PI_BASH_COMMAND?missing}"; eval -- "unset PI_BASH_COMMAND; $PI_BASH_COMMAND"`;
 	const command = "x=$'two\\nlines'; [[ $x == two* ]] && printf '%s|' \"$x\" \"${PI_BASH_COMMAND-unset}\" \"$KEEP\"";
 	const dir = tmp("platform-spawn-");
@@ -40,7 +39,6 @@ test("on Linux and macOS a command runs in bash, the shell pi's bash tool uses, 
 	assert.match(run(how), /^bash:\d/);
 });
 
-/** Run `fn` with HOME and pi's agent directory set to `home` and `home/agent`, then put them back. */
 async function inHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
 	const was = { HOME: process.env.HOME, PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR };
 	process.env.HOME = home;
@@ -52,7 +50,6 @@ async function inHome<T>(home: string, fn: () => Promise<T>): Promise<T> {
 	}
 }
 
-/** A home directory with a fake shell that says what it was given, and pi's agent directory in it. */
 function homeWithFakeShell(): { home: string; fake: string } {
 	const home = tmp("platform-home-");
 	const fake = path.join(home, "fake-shell");
@@ -113,7 +110,6 @@ test("a setup script runs in bash, as a file: $0 is the script, a path with quot
 	fs.mkdirSync(odd);
 	const script = path.join(odd, "setup.sh");
 	fs.writeFileSync(script, '[[ a == a ]] && echo "bash ran $0 in $(pwd)"; echo oops >&2; exit 3\n');
-	// `pwd` prints the real path: on macOS the temporary directory /var is /private/var.
 	assert.deepEqual(await runShellScript(script, odd), { code: 3, output: `bash ran ${script} in ${fs.realpathSync(odd)}\noops` });
 	assert.deepEqual(fs.readdirSync(dir), [path.basename(odd)], "nothing in the path ran");
 });
@@ -131,7 +127,6 @@ test("a setup script that runs past its time ends, with what it started in the b
 	assert.equal(await gone(sleeper), true, "the background sleep outlived the timeout");
 });
 
-/** Whether `pid` ends within two seconds. */
 async function gone(pid: number): Promise<boolean> {
 	for (let i = 0; i < 100; i++) {
 		try {
@@ -175,7 +170,6 @@ test("a setup script that ends by itself leaves a service it started running", {
 		try {
 			process.kill(service, "SIGKILL");
 		} catch {
-			/* ended already */
 		}
 	});
 	await new Promise((r) => setTimeout(r, 200));

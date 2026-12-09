@@ -14,7 +14,6 @@ import { THINKING_LEVELS, requireThinkingLevel, thinkingLevelOrUndefined } from 
 
 const at = new Date().toISOString();
 
-/** An older process that has run a while: its command line names the entry. Just after spawn() it can read as empty under load, and an empty one is not ours. */
 async function standInStarted(pid: number): Promise<void> {
 	const rec: HostServiceRecord = { v: 1, pid, startedAt: new Date().toISOString(), entry: "src/host.ts", node: "node", dir: "", socket: "", token: "t", managed: "spawned" };
 	for (let i = 0; i < 100 && !hostServiceAlive(rec); i++) await new Promise((r) => setTimeout(r, 20));
@@ -63,9 +62,6 @@ test("hostSpawnArgs: the --import register is a file URL, and TypeScript strippi
 	fs.mkdirSync(path.join(fake, "dist", "bundle"), { recursive: true });
 	fs.writeFileSync(path.join(fake, "package.json"), "{}");
 	fs.writeFileSync(path.join(fake, "dist", "bundle", "cli.js"), "");
-	// It resolves `argv[1]` first, because `pi` is normally a bin symlink into the package — so the
-	// answer is a real path, and on macOS that is not the path a temporary directory was handed out
-	// under (/var is a link to /private/var). Compare like with like.
 	const realFake = fs.realpathSync(fake);
 	assert.equal(piPackageDir(path.join(fake, "dist", "bundle", "cli.js")), realFake);
 	const bin = path.join(tmp("pi-loops-host-"), "bin");
@@ -81,20 +77,18 @@ test("hostSocketPath: a Windows host listens on a named pipe, not a file", () =>
 	assert.match(pipe, /^\\\\\.\\pipe\\pi-loops-[0-9a-f]{24}$/);
 	assert.equal(hostSocketPath(dir, "win32"), pipe, "the same loops directory keeps its address");
 	assert.notEqual(hostSocketPath(path.join(dir, "other"), "win32"), pipe, "two directories do not share one");
-	// A POSIX host keeps the socket file beside the loops directory.
 	assert.equal(hostSocketPath(dir, "linux"), path.join(dir, HOST_SOCKET));
 });
 
 test("host-service.json: a record is live only while its pid, start time and command line are that host's", async () => {
 	const dir = tmp("pi-loops-host-");
 	const { spawnSync } = await import("node:child_process");
-	const reaped = spawnSync("true").pid!; // a pid that is certainly not alive any more
+	const reaped = spawnSync("true").pid!;
 	const rec = (over: Partial<HostServiceRecord>): HostServiceRecord => ({ v: 1, pid: reaped, startedAt: at, version: "0.23.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned", ...over });
 	assert.equal(readHostService(dir), undefined);
 	fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec({})));
 	assert.equal(readHostService(dir)?.pid, reaped);
 	assert.equal(hostServiceAlive(rec({})), false, "a dead pid is not live");
-	// A live process whose command line is not the host entry is never ours (pid recycled).
 	const stranger = spawn("sleep", ["30"], { stdio: "ignore" });
 	assert.equal(hostServiceAlive(rec({ pid: stranger.pid! })), false, "a recycled pid running something else is not our host");
 	stranger.kill();
@@ -120,7 +114,6 @@ test("spawnHost: detached node process with the loops dir and pi's package in it
 	fs.mkdirSync(path.join(pkg, "src"));
 	fs.writeFileSync(path.join(pkg, "src", "register-pi.mjs"), "export {};\n");
 	const out = path.join(dir, "seen.json");
-	// The entry is `host-entry.mjs`, which is what loads host.ts: see src/ts-entry.mjs for why.
 	fs.writeFileSync(path.join(pkg, "src", "host-entry.mjs"), `import * as fs from "node:fs"; fs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({ dir: process.env.PI_LOOPS_DIR, pi: process.env.PI_LOOPS_PI_PACKAGE, model: process.env.PI_LOOPS_HOST_MODEL, thinking: process.env.PI_LOOPS_HOST_THINKING, cwd: process.cwd(), argv: process.argv.slice(1) }));\n`);
 	const pid = spawnHost({ dir, packageDir: pkg, piPackage: "/fake/pi", model: "p/m", thinking: "low" });
 	assert.ok(pid > 0);
@@ -139,25 +132,20 @@ test("spawnHost: detached node process with the loops dir and pi's package in it
 
 test("a thinking level handed to the host in the environment is one pi knows, or nothing", () => {
 	for (const level of THINKING_LEVELS) assert.equal(thinkingLevelOrUndefined(level), level);
-	// What the host does with these is fall back to the settings' default and say so in its log.
 	assert.equal(thinkingLevelOrUndefined("hgih"), undefined, "a typo is not a level");
 	assert.equal(thinkingLevelOrUndefined("HIGH"), undefined, "and neither is one in the wrong case");
 	assert.equal(thinkingLevelOrUndefined(""), undefined);
 	assert.equal(thinkingLevelOrUndefined(undefined), undefined);
-	// Where a person typed it there is nobody to fall back for: the refusal lists the levels.
 	assert.equal(requireThinkingLevel("high"), "high");
 	assert.throws(() => requireThinkingLevel("hgih"), /unknown thinking level "hgih"; pick one of off, minimal, low, medium, high, xhigh, max/);
 });
 
 test("a start that a person's stop overtook is recorded as stopped, not as a failed start to back off from", { timeout: 20_000 }, async () => {
-	// The process finds the stop mark after its claim and leaves (src/host.ts); the window that started
-	// it saw it go and wrote "exited during startup" with a backoff.
 	const dir = tmp("pi-loops-host-");
 	const pkg = tmp("pi-loops-host-");
 	fs.mkdirSync(path.join(pkg, "src"));
 	fs.writeFileSync(path.join(pkg, "src", "register-pi.mjs"), "export {};\n");
 	fs.writeFileSync(path.join(pkg, "src", "host-entry.mjs"), `import * as fs from "node:fs"; fs.writeFileSync(${JSON.stringify(path.join(dir, "ui.json"))}, JSON.stringify({ host: "stopped" }));\n`);
-	// `npm test` sets PI_LOOPS_HOST=off so that no test starts a real one; this one starts a stand-in.
 	const off = process.env.PI_LOOPS_HOST;
 	delete process.env.PI_LOOPS_HOST;
 	let out: Awaited<ReturnType<typeof ensureHost>>;
@@ -176,13 +164,10 @@ test("a start that a person's stop overtook is recorded as stopped, not as a fai
 });
 
 test("a start asked not to wait returns once the process is spawned, and the start stays in progress for the next window", { timeout: 20_000 }, async () => {
-	// Quitting a terminal with plain jobs and nothing in the background started pi-loops and waited up
-	// to 3 s for it to register: quitting took 1.7 to 2.9 s longer than in 0.22.8.
 	const dir = tmp("pi-loops-host-");
 	const pkg = tmp("pi-loops-host-");
 	fs.mkdirSync(path.join(pkg, "src"));
 	fs.writeFileSync(path.join(pkg, "src", "register-pi.mjs"), "export {};\n");
-	// A process slow to register: a waiting start would sit here the whole 10 s.
 	fs.writeFileSync(path.join(pkg, "src", "host-entry.mjs"), "setTimeout(() => {}, 3000);\n");
 	const off = process.env.PI_LOOPS_HOST;
 	delete process.env.PI_LOOPS_HOST;
@@ -203,7 +188,7 @@ test("a start asked not to wait returns once the process is spawned, and the sta
 	const spawns = readSpawnLog(dir);
 	assert.equal(spawns.attempts.at(-1)?.outcome, undefined, "the attempt is open, so a window in the next 10 s sees a start in progress, not a failure");
 	assert.equal(spawns.notBefore, undefined, "and no backoff");
-	try { process.kill(out.pid!, "SIGKILL"); } catch { /* already gone */ }
+	try { process.kill(out.pid!, "SIGKILL"); } catch { }
 });
 
 test("a restart and an upgrade wait for the page's turns; a plain stop does not", () => {
@@ -212,7 +197,6 @@ test("a restart and an upgrade wait for the page's turns; a plain stop does not"
 	assert.equal(stopWaitsForPage("stop"), false, "a person's pi-loops stop ends a turn at once");
 });
 
-/** A clock that only moves when the wait sleeps, and the page's busy count at each moment. */
 function fakeClock(busyUntil: number) {
 	let t = 0;
 	const lines: string[] = [];
@@ -248,8 +232,6 @@ test("with nothing busy in the page, nothing waits and nothing is said", async (
 test("the side that asked waits longer than the page's turns may take, and reports no failure meanwhile", async () => {
 	assert.equal(PAGE_TURN_WAIT_MS, 120_000);
 	assert.ok(LEAVE_WAIT_MS >= PAGE_TURN_WAIT_MS + 60_000, "the bound, the 10 s shutdown and room to spare");
-	// An older process still letting a turn finish: it answers the upgrade on its control socket,
-	// so the newer one asks, waits, and says nothing failed.
 	const dir = tmp("pi-loops-host-");
 	const ready = path.join(dir, "standin-ready");
 	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", () => { c.end(JSON.stringify({ ok: true }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, "src/host.ts"], { stdio: "ignore" });
@@ -259,7 +241,6 @@ test("the side that asked waits longer than the page's turns may take, and repor
 		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" };
 		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
 		const began = Date.now();
-		// `npm test` sets PI_LOOPS_HOST=off; this one asks the stand-in's live control socket.
 		const off = process.env.PI_LOOPS_HOST;
 		delete process.env.PI_LOOPS_HOST;
 		let out: Awaited<ReturnType<typeof ensureHost>>;
@@ -268,10 +249,6 @@ test("the side that asked waits longer than the page's turns may take, and repor
 		let quitMs = 0;
 		try {
 			out = await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 600, leaveNoticeMs: 100, onLeaveWait: () => told++ });
-			// A window that is quitting asks and goes: it has nothing to do with the answer. Its leave
-			// wait is long (10 s) and the bound is far under it, so the test tells a wait for the old
-			// process from a loaded machine: the quit itself takes ~20 ms even with every core busy, and
-			// it is held only by the one socket round trip of the upgrade request (`askHost`, 2 s at most).
 			const t0 = Date.now();
 			quitting = await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0", leaveWaitMs: 10_000, wait: false });
 			quitMs = Date.now() - t0;
@@ -294,7 +271,6 @@ test("[handover] makeWay asks the older process to leave and says whether it has
 	const dir = tmp("pi-loops-host-");
 	const ready = path.join(dir, "standin-ready");
 	const asked = path.join(dir, "standin-asked");
-	// An older process that answers the upgrade on its control socket and stays: a turn in the page that does not end.
 	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", (d) => { fs.appendFileSync(process.argv[3], d); c.end(JSON.stringify({ ok: true }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, asked, "src/host.ts"], { stdio: "ignore" });
 	const gone = new Promise((r) => old.once("exit", r));
 	try {
@@ -310,11 +286,9 @@ test("[handover] makeWay asks the older process to leave and says whether it has
 		assert.equal(fs.readFileSync(asked, "utf8"), '{"op":"upgrade"}\n', "asked with the request every 0.24 background answers");
 		assert.equal(pidAlive(old.pid!), true, "and it was not signalled: its socket is there");
 		assert.deepEqual(readSpawnLog(dir).upgradedBy, { pid: process.pid, version: "1.0.0", procStart: procStart(process.pid) }, "the one that asked is recorded, which holds older clients back");
-		// A caller that does not wait asks and returns.
 		const quick = Date.now();
 		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 5000, wait: false }), false);
 		assert.ok(Date.now() - quick < 1000);
-		// It leaves while the wait runs: the wait ends then, not at its bound.
 		setTimeout(() => old.kill(), 200);
 		const left = Date.now();
 		assert.equal(await makeWay(dir, rec, { myVersion: "1.0.0", leaveWaitMs: 20_000 }), true);
@@ -328,7 +302,6 @@ test("[handover] makeWay asks the older process to leave and says whether it has
 test("[handover] makeWay does not wait for an older process that refuses to leave", async () => {
 	const dir = tmp("pi-loops-host-");
 	const ready = path.join(dir, "standin-ready");
-	// An older process that answers that it stays: it is stopping the copy it started for being late.
 	const old = spawn(process.execPath, ["-e", 'const net = require("net"); const fs = require("fs"); const s = net.createServer((c) => { c.once("data", () => { c.end(JSON.stringify({ ok: true, note: "not leaving" }) + "\\n"); c.destroy(); }); }); s.listen(process.argv[1], () => fs.writeFileSync(process.argv[2], "r")); setTimeout(() => {}, 30000);', hostSocketPath(dir), ready, "src/host.ts"], { stdio: "ignore" });
 	const gone = new Promise((r) => old.once("exit", r));
 	try {
@@ -370,7 +343,6 @@ test("an upgrade signals the old process only when its socket is gone and it has
 
 test("an upgrade does not kill a process that is still starting and has not bound its socket", async () => {
 	const dir = tmp("pi-loops-host-");
-	// No heartbeat in the record: the process has not reached its first tick.
 	const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "src/host.ts"], { stdio: "ignore" });
 	try {
 		await standInStarted(old.pid!);
@@ -415,19 +387,17 @@ test("[handover] a newer window does not ask a background that follows its copy 
 		assert.equal(readHostService(dir)?.pid, old.pid, "and it still holds the record");
 		assert.equal(readSpawnLog(dir).upgradedBy, undefined, "no claim holds older windows back");
 	} finally {
-		try { process.kill(old.pid!, "SIGKILL"); } catch { /* already gone */ }
+		try { process.kill(old.pid!, "SIGKILL"); } catch { }
 	}
 });
 
 test("an upgrade the removed socket cannot deliver stops the old process, starts the new one, and counts no crash", async () => {
 	const dir = tmp("pi-loops-host-");
-	// The older process has ticked (its record has a heartbeat) and its control socket is not there.
 	const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "src/host.ts"], { stdio: "ignore" });
 	try {
 		await standInStarted(old.pid!);
 		const rec: HostServiceRecord = { v: 1, pid: old.pid!, startedAt: new Date().toISOString(), tickAt: new Date().toISOString(), version: "0.9.0", entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned" };
 		fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
-		// `npm test` sets PI_LOOPS_HOST=off; this one must be able to stop the old one and start.
 		const off = process.env.PI_LOOPS_HOST;
 		delete process.env.PI_LOOPS_HOST;
 		let out: Awaited<ReturnType<typeof ensureHost>>;
@@ -445,7 +415,7 @@ test("an upgrade the removed socket cannot deliver stops the old process, starts
 		assert.deepEqual(spawns.attempts.map((a) => a.outcome), ["died"], "the one start, and no eviction beside it");
 		assert.deepEqual(spawns.crashes ?? [], [], "a working process stopped for an upgrade is not a crash");
 	} finally {
-		try { process.kill(old.pid!, "SIGKILL"); } catch { /* already gone */ }
+		try { process.kill(old.pid!, "SIGKILL"); } catch { }
 	}
 });
 

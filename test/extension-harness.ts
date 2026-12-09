@@ -1,17 +1,3 @@
-/**
- * The extension as pi loads it, in a test: src/pi-loops.ts is the default export pi calls with its
- * ExtensionAPI, so nothing imports it to call a function. This calls it with a stand-in API that keeps
- * what it registers (commands, tools, handlers, renderers, flags), and with a stand-in context whose
- * UI records what a person would read. A test fires pi's events and runs commands through it, and
- * reads the stores, the entries the extension appended and the lines it said.
- *
- * Each harness has its own loops directory, agent directory, project and HOME (a launcher kept on an
- * interactive start is looked for under HOME's .local/bin, so a person's own is never rewritten), and
- * none of the variables a developer's shell may set that change what a window does (the page child's
- * claim, project hooks). PI_LOOPS_HOST=off: no pi-loops in the background is started. No provider is
- * reached: with `model`, the session's model is test/downstream/fake-model.mjs on loopback, which says
- * the one reply it is given (a goal's evaluator, a sub-agent).
- */
 import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -26,55 +12,36 @@ export interface Said {
 }
 
 export interface ExtensionHarness {
-	/** The loops directory, the agent directory and the project the session runs in. */
 	readonly dir: string;
 	readonly agentDir: string;
 	readonly cwd: string;
-	/** What the extension registered with pi. */
 	readonly commands: ReadonlyMap<string, { handler: (args: string, ctx: any) => unknown; getArgumentCompletions?: (prefix: string) => unknown; description?: string }>;
 	readonly tools: ReadonlyMap<string, any>;
 	readonly handlers: ReadonlyMap<string, readonly Handler[]>;
-	/** The entries it appended to the session (`pi.appendEntry`), in order. */
 	readonly entries: { type: string; data: unknown }[];
-	/** What it said through the UI (`ctx.ui.notify`), and what it printed without one. */
 	readonly said: Said[];
-	/** What it handed pi to send into the conversation (`pi.sendMessage`, `pi.sendUserMessage`), in order. */
 	readonly sent: { kind: "message" | "user"; content: unknown; options: unknown }[];
-	/** The status line's keys as it last set them (`ctx.ui.setStatus`). */
 	readonly status: ReadonlyMap<string, string | undefined>;
-	/** The context handed to every handler: the session, its UI and what pi answers about trust and idleness. */
 	readonly ctx: any;
-	/** Fire one of pi's events at every handler registered for it, in order. */
 	fire(event: string, payload?: unknown): Promise<void>;
-	/** Run `/<name> <args>` as pi runs a command. */
 	command(name: string, args?: string): Promise<void>;
-	/** Everything said or shown so far, as one text: notices and the views a command appended. */
 	text(): string;
-	/** session_shutdown, then the environment as it was. */
 	stop(): Promise<void>;
 }
 
 export interface HarnessOptions {
-	/** Whether the session has a UI (a terminal or the page): `hasUI` and `mode`. Default: an rpc session with a UI. */
 	readonly mode?: "tui" | "rpc" | "print";
-	/** What `ctx.isProjectTrusted()` answers. Default false. */
 	readonly projectTrusted?: boolean;
-	/** Files to write before the extension loads, relative to the loops directory (`loops/…`) or the project (`project/…`). */
 	readonly files?: Readonly<Record<string, string>>;
-	/** Answers to `ctx.ui.confirm` and `ctx.ui.select`, in order. Default: no and the first option. */
 	readonly confirms?: boolean[];
 	readonly selects?: (string | undefined)[];
-	/** A stand-in model the session runs on: what it replies to every request. Without it the session has a model no request can reach. */
 	readonly model?: { reply: string };
-	/** Whether pi saved trust for exactly the project before the session starts. Default no. */
 	readonly trustSaved?: boolean;
-	/** Run on the session before session_start: entries a resumed session already has. */
 	readonly beforeStart?: (sessionManager: SessionManager) => void;
 }
 
 let loaded: Promise<(pi: any) => void> | undefined;
 
-/** Load the extension into a fresh loops directory, project and session, and fire session_start. */
 export async function loadExtension(options: HarnessOptions = {}): Promise<ExtensionHarness> {
 	const root = tmp("pi-loops-ext-");
 	const dir = path.join(root, "loops");
@@ -90,7 +57,6 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	}
 
 	if (options.trustSaved) new ProjectTrustStore(agentDir).set(cwd, true);
-	// The stand-in model: a loopback server pi reaches as provider `fake` through the agent directory's models.json.
 	let modelServer: ChildProcess | undefined;
 	if (options.model) {
 		const portFile = path.join(root, "model.port");
@@ -185,7 +151,6 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		status,
 		ctx,
 		async fire(event, payload = {}) {
-			// What the extension prints with no UI goes to the console: kept as said, at level "print".
 			console.log = (...args: unknown[]) => void said.push({ text: args.join(" "), level: "print" });
 			try {
 				for (const handler of handlers.get(event) ?? []) await handler({ type: event, ...(payload as object) }, ctx);

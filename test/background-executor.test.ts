@@ -23,7 +23,6 @@ import { JobStore } from "../src/store.ts";
 import { TriggerStore } from "../src/triggers.ts";
 import { RUNTIME_RIDERS } from "../src/ticker.ts";
 
-/** `n` failed turns of the job in the run log, an hour ago unless another age is given: the streak a job brings. */
 function failedBefore(jobs: JobStore, n: number, id = "cron-held", ageMs = 3_600_000): void {
 	for (let i = 0; i < n; i++) {
 		const at = new Date(Date.now() - ageMs + i * 1_000).toISOString();
@@ -31,7 +30,6 @@ function failedBefore(jobs: JobStore, n: number, id = "cron-held", ageMs = 3_600
 	}
 }
 
-/** A conversation nobody has open, with a file that was last written ten minutes ago. */
 function closedConversation(dir: string): { sessionId: string; file: string } {
 	const sm = SessionManager.create(dir, dir);
 	sm.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() } as any);
@@ -48,7 +46,6 @@ function aged(file: string): void {
 }
 
 const USAGE = { input: 1, output: 1, cost: 0.01, turns: 1 };
-/** What the runner of a held turn does first: the prompt is a user message in the conversation's file. */
 const writes = (req: any): void => void SessionManager.open(req.sessionFile).appendMessage({ role: "user", content: req.prompt, timestamp: Date.now() } as any);
 const ok = (req: any) => {
 	writes(req);
@@ -58,10 +55,8 @@ const fails = (message: string, opts: { written: boolean }) => (req: any) => {
 	if (opts.written) writes(req);
 	return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: message, usage: USAGE };
 };
-/** The words the runner gives a turn it stopped for the daily budget: one of the ways pi-loops stops a turn itself. */
 const BUDGET = "stopped by today's budget";
 
-/** pi-loops in the background over one closed conversation, with a scripted runner. */
 function scene(script: (req: any, call: number) => any, over: Partial<Parameters<typeof createHostRuntime>[0]> = {}) {
 	const dir = tmp("pi-loops-bg-");
 	const { sessionId, file } = closedConversation(dir);
@@ -74,7 +69,6 @@ function scene(script: (req: any, call: number) => any, over: Partial<Parameters
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: (line) => void logs.push(line), ...over });
 	const requests = new RequestStore(dir);
 	const store = host.stores.jobs;
-	// The old scheduler was ticked without start(), so these scenes judged no slot missed.
 	const kick = async () => {
 		const now = Date.now();
 		const facts = { startedAt: 0, tickMs: 30_000 };
@@ -96,18 +90,14 @@ function scene(script: (req: any, call: number) => any, over: Partial<Parameters
 		job: (id = "cron-held") => listed(host.stores, id),
 		runs: () => store.allRuns(),
 		rows: () => requests.list(sessionId),
-		/** How many times a prompt of this job is in the conversation. */
 		prompts: () => SessionManager.open(file).getEntries().filter((e: any) => e.type === "message" && e.message?.role === "user" && String(e.message.content).includes("] remind me")).length,
 		requestAudit: () => host.stores.rules.listAudit(20, (r) => r.type === "request").map((r) => r.state),
 	};
 }
 type Scene = ReturnType<typeof scene>;
 
-/** A plain job of the closed conversation whose slot is due now. `once` makes it a one-shot. */
 const job = (s: Pick<Scene, "sessionId" | "dir">, over: Partial<LoopJob> = {}): LoopJob => ({ id: "cron-held", schedule: { kind: "every" as const, ms: 3_600_000 }, stateful: false, sessionId: s.sessionId, prompt: "remind me", cwd: s.dir, enabled: true, catchUp: false, createdAt: new Date(Date.now() - 3_700_000).toISOString(), ...over });
-/** The cursor of that job with its slot not due: it fired a minute ago. */
 const notDue = (): JobClock => ({ slot: new Date(Date.now() - 60_000).toISOString(), fired: new Date(Date.now() - 60_000).toISOString(), runs: 1 });
-/** A row of that job as a window's clock writes it, left in the queue when the window quit. */
 const leftRow = (s: Scene, id: string, over: Record<string, unknown> = {}) => ({ ...plainJobRow(job(s), id, "cron:cron-held", "", { pid: 1, instance: "w1", version: "0" }), ...over });
 
 test("[clock-row] pi-loops in the background writes a due slot's row under its derived id and runs it as a held turn in the conversation's own file; a job whose conversation it does not know is not fired", async () => {
@@ -120,7 +110,6 @@ test("[clock-row] pi-loops in the background writes a due slot's row under its d
 		const fired = s.job()!;
 		const id = plainRunId("cron-held", fired.status.due!);
 		assert.deepEqual([s.calls[0].kind, s.calls[0].sessionFile, s.calls[0].prompt, s.calls[0].runId, s.calls[0].parentSessionId], ["held", s.file, `[Trigger ${id}] remind me`, id, s.sessionId]);
-		// As the conversation's owner: the job's own tools, no trust that pi has not saved, and no deadline for this job.
 		assert.deepEqual([s.calls[0].tools, s.calls[0].builtinTools, s.calls[0].trusted, s.calls[0].timeoutMs, s.calls[0].hop, s.calls[0].parentCwd], [["read"], ["grep"], false, undefined, 1, s.dir]);
 		const [record] = s.runs();
 		assert.deepEqual([record.runId, record.jobId, record.ok, record.stateful, record.sessionFile, record.aborted], [id, "cron-held", true, false, s.file, undefined]);
@@ -130,7 +119,6 @@ test("[clock-row] pi-loops in the background writes a due slot's row under its d
 		assert.equal(new LeaseStore(s.dir).read(s.sessionId)?.holder, null, "the conversation is given back");
 		const nowhere = s.job("cron-nowhere")!;
 		assert.deepEqual([nowhere.status.runs, nowhere.status.fired], [0, undefined], "no file to write into: its slot is not spent");
-		// The slot is spent: the next tick asks nothing.
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.prompts()], [1, 1]);
 	} finally {
@@ -166,7 +154,6 @@ test("[turn-lease] [runs-list] [R1] [R2] while a held turn runs: its row has the
 		during.lease = leases.read(s.sessionId);
 		during.held = s.host.heldTurn(s.sessionId);
 		during.running = s.host.runs.all().map((r) => r.runId);
-		// The lease has named this run for two minutes: a lease of a run that is not in the list would be given back at the tick.
 		const file = path.join(s.dir, "leases", `${s.sessionId}.json`);
 		const lease = JSON.parse(fs.readFileSync(file, "utf8"));
 		lease.holder.busy.since = new Date(Date.now() - 120_000).toISOString();
@@ -182,12 +169,9 @@ test("[turn-lease] [runs-list] [R1] [R2] while a held turn runs: its row has the
 		const began = Date.now();
 		while (during.afterTick === undefined && Date.now() - began < 5000) await new Promise((r) => setTimeout(r, 20));
 		const id = s.calls[0].runId;
-		// R1: the claim is on the row before the runner is asked, with this process's identity.
 		assert.deepEqual([during.claim.id, during.claim.pid, during.claim.procStart], [id, process.pid, procStart(process.pid)]);
 		assert.equal(Number.isFinite(Date.parse(during.claim.started_at)), true);
-		// R2 and turn-lease: the drain that started the turn has ended, and the lease is still this process's, naming the run.
 		assert.deepEqual([during.lease.holder.kind, during.lease.holder.pid, during.lease.holder.busy.runId, during.lease.holder.busy.jobId], ["host", process.pid, id, "cron-held"]);
-		// runs-list: one list answers the page, the status, and the sweep.
 		assert.deepEqual(during.held, { runId: id, label: "reminder" });
 		assert.deepEqual(during.running, [id]);
 		assert.equal(during.afterTick, id, "a lease whose run is in the list is not given back, however long ago it was taken");
@@ -208,7 +192,6 @@ test("[take-back] a window that takes the conversation after the prompt was writ
 		writes(req);
 		new LeaseBinding(new LeaseStore(s.dir), "w1", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] })).bind(s.sessionId, { sessionFile: s.file, cwd: s.dir });
 		afterTake = fs.readFileSync(s.file, "utf8");
-		// From here the conversation is the window's: an open by pi's session manager can write the file.
 		opened = mock.method(SessionManager, "open");
 		return { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "taken back: a window opened this conversation", stopReason: "aborted", usage: USAGE };
 	});
@@ -259,7 +242,6 @@ test("[settle-one-shot] a one-shot whose turn fails is asked once more, by a suc
 		const first = s.calls[0].runId;
 		assert.deepEqual(s.rows().map((r) => r.id), [plainRunId("cron-held", `after ${first}`)]);
 		assert.deepEqual([s.job()?.status.streak, s.job()?.status.error], [1, "the model refused (one-shot: retrying once)"]);
-		// The retry is a row: the next tick runs it, though no slot is due.
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[1].runId, s.rows(), s.job()], [2, plainRunId("cron-held", `after ${first}`), [], undefined], "the second failure retires it");
 		assert.equal(s.runs().length, 2);
@@ -361,12 +343,10 @@ test("a slot waits behind a row of its job that backs off: no lease is taken, th
 	const s = scene(ok);
 	try {
 		await addJob(s.host.stores, job(s));
-		// The row of a turn whose process stopped twice before its prompt was written: it backs off.
 		s.requests.append(leftRow(s, "run-left", { attempts: 2, last_error: "the process running it stopped", not_before: new Date(Date.now() + 5 * 60_000).toISOString() }));
 		const epoch = new LeaseStore(s.dir).read(s.sessionId)?.epoch;
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.rows().map((r) => [r.id, r.attempts]), s.job()?.status.fired, s.job()?.status.collapsed, new LeaseStore(s.dir).read(s.sessionId)?.epoch], [0, [["run-left", 2]], undefined, 0, epoch], "the due slot waits, and the conversation is not taken");
-		// Its backoff is over, and the process that claims it stops a third time: the claim of a process that is gone.
 		s.requests.update(s.sessionId, "run-left", { not_before: undefined });
 		assert.equal(s.requests.claim(s.sessionId, "run-left", { id: "run-left", pid: 999_999_999, started_at: new Date().toISOString() } as any), true);
 		await s.tick();
@@ -401,7 +381,6 @@ test("a /cron run row left in a closed conversation runs in the background despi
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[0].runId, s.rows(), s.prompts()], [1, "run-asked", [], 1]);
 		assert.deepEqual([s.runs().filter((r) => r.runId === "run-asked").length, s.job()?.status.runs], [1, 1]);
-		// An attended row admitted here is still an unattended turn: the guard and the job's cap go with it.
 		assert.ok(s.calls[0].guard?.cap, "the /cron run turn runs under the guard and the job's cap");
 	} finally {
 		await s.host.stop();
@@ -425,7 +404,6 @@ test("a drain the /cron run row opens admits that row only: another attended row
 	const s = scene(ok);
 	try {
 		await addJob(s.host.stores, job(s), notDue());
-		// An attended append that is no job's turn (none of pi-loops' own sources writes one): it is a window's.
 		const other = { ...plainJobRow(job(s), "wk-1", "cli", "", { pid: 1, instance: "w1", version: "0" }), wake: "append" as const, mode: "attended" as const };
 		s.requests.append(other);
 		s.requests.append(plainJobRow(job(s), "run-asked", "cron-run:cron-held", "", { pid: 1, instance: "w1", version: "0" }));
@@ -491,7 +469,6 @@ test("[R2] a due slot is spent onto a row of its job that had failed, which keep
 	});
 	try {
 		await addJob(s.host.stores, job(s));
-		// A row of an earlier slot whose turn was cut off once, its backoff over.
 		s.requests.append(leftRow(s, "run-refused", { attempts: 1, last_error: "the process running it stopped", not_before: new Date(Date.now() - 1_000).toISOString() }));
 		await s.tick();
 		assert.deepEqual([s.calls.length, s.calls[0].runId, attempts], [1, "run-refused", 1], "the row runs, with the attempt it had: a new slot's row does not take its place");
@@ -512,7 +489,6 @@ test("a rule's push that asks for a turn waits for a window: pi-loops in the bac
 		assert.equal(s.calls.length, 1);
 		assert.match(s.calls[0].prompt, /remind me$/);
 		assert.deepEqual(s.rows().map((r) => [r.id, r.run, r.attempts]), [["t-push", undefined, 0]]);
-		// And a plain job's row is not started by a delivery: its turn starts at its job's tick, where its slot is.
 		const idle = scene(ok);
 		try {
 			await addJob(idle.host.stores, job(idle, { enabled: false, disabled: { code: "person", why: DISABLED_BY_PERSON, at: new Date().toISOString() } }), notDue());
@@ -532,7 +508,6 @@ test("a claim of this process whose run is not going is closed at the next tick,
 	try {
 		await addJob(s.host.stores, job(s), notDue());
 		s.requests.append(leftRow(s, "run-left"));
-		// The claim of a turn whose closing did not happen: this process lives, and nothing runs.
 		assert.equal(s.requests.claim(s.sessionId, "run-left", { id: "run-left", pid: process.pid, procStart: procStart(process.pid), started_at: new Date().toISOString() } as any), true);
 		new LeaseBinding(new LeaseStore(s.dir), "w1", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] })).bind(s.sessionId, { sessionFile: s.file, cwd: s.dir });
 		await s.tick();
@@ -550,7 +525,6 @@ test("a drain starts the turn of the job it was fired for, and no other job's: a
 	try {
 		await addJob(s.host.stores, job(s));
 		await addJob(s.host.stores, job(s, { id: "cron-other", prompt: "remind me too" }), notDue());
-		// The other job's row was queued first, so it sorts before the due slot's row.
 		s.requests.append({ ...plainJobRow(job(s, { id: "cron-other", prompt: "remind me too" }) as any, "run-other", "cron:cron-other", "", { pid: 1, instance: "w1", version: "0" }, Date.now() - 60_000) });
 		for (let i = 0; i < 3 && s.runs().length < 2; i++) {
 			aged(s.file);
@@ -597,7 +571,6 @@ test("pi-loops in the background does not take a conversation that the page has 
 	};
 	await background.fire(job({ sessionId, dir }) as any, due, { release: () => undefined } as any, clock, Date.now());
 	assert.deepEqual([clocked, leases.read(sessionId)?.holder, leases.read(sessionId)?.epoch], [0, null, 1], "no lease is taken, and the clock writes no row");
-	// The same call once the page has let go: the lease is taken, and the clock is asked.
 	open = false;
 	await background.fire(job({ sessionId, dir }) as any, due, { release: () => undefined } as any, clock, Date.now());
 	assert.deepEqual([clocked, leases.read(sessionId)?.holder, (leases.read(sessionId)?.epoch ?? 0) > 1], [1, null, true], "taken, and given back when the clock lost the slot");
@@ -606,7 +579,6 @@ test("pi-loops in the background does not take a conversation that the page has 
 test("[take-back] a window that takes the conversation before the model is asked stops the turn there: no model call, the row is owed, and nothing is counted", async () => {
 	let taken = false;
 	const s = scene(ok);
-	// The window arrives as the turn begins: after its claim, before the runner.
 	s.logs.push = (line: string) => {
 		if (!taken && /turn run-[0-9a-f]+ in session/.test(line)) {
 			taken = true;
@@ -640,10 +612,8 @@ test("a turn that is going when pi-loops stops is handed back, not failed: its r
 	try {
 		await addJob(s.host.stores, job(s));
 		await s.kick();
-		// A turn that never starts fails here, and does not hold the suite.
 		await Promise.race([running, new Promise((_, reject) => setTimeout(() => reject(new Error("the turn did not start")), 10_000).unref())]);
 		const id = s.calls[0].runId;
-		// A quit: every run of this process is aborted, with no person's word.
 		await s.host.stop();
 		const [record] = s.runs();
 		assert.deepEqual([record.runId, record.aborted, record.stoppedBy], [id, true, undefined]);
@@ -657,14 +627,12 @@ test("a turn that is going when pi-loops stops is handed back, not failed: its r
 test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's pause holds; resumed, the prompt 0.24.2 wrote is counted and not asked again", async () => {
 	const s = scene(ok);
 	try {
-		// 0.24.2 ran the turn with a marker on the job and no row, and its process stopped.
 		const fired = new Date(Date.now() - 30_000).toISOString();
 		const marked = (runId: string) => ({ lastDueAt: fired, lastFiredAt: fired, running: { runId, pid: 999_999_999, startedAt: fired } }) as Partial<LoopJob>;
 		SessionManager.open(s.file).appendMessage({ role: "user", content: "[Trigger run-written] remind me", timestamp: Date.now() } as any);
 		aged(s.file);
 		const other = closedConversation(s.dir);
 		fs.writeFileSync(path.join(s.dir, "jobs.json"), JSON.stringify({ version: 2, jobs: [job(s, marked("run-written")), job({ sessionId: other.sessionId, dir: s.dir }, { id: "cron-unwritten", ...marked("run-unwritten") })] }));
-		// The markers are what 0.24.2 left on disk at a start; the conversion reads them before a tick.
 		convertStores(s.dir);
 		for (let i = 0; i < 2; i++) await s.tick();
 		assert.deepEqual(s.calls.map((c) => c.jobId), [], "paused: nothing runs");
@@ -680,7 +648,6 @@ test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's
 	}
 });
 
-/** The executor by itself over one closed conversation, with real stores and a runner that counts: for a call the scheduler would not make, and for what the runtime wires in. */
 function bare(over: Partial<Parameters<typeof createBackgroundExecutor>[0]> = {}) {
 	const dir = tmp("pi-loops-bg-");
 	const { sessionId, file } = closedConversation(dir);
@@ -722,7 +689,6 @@ test("when the clock loses the slot, pi-loops in the background starts nothing i
 	await b.background.fire(held, due, b.permit, async () => "lost" as const, Date.now());
 	assert.deepEqual([b.calls.length, b.requests.list(b.sessionId).map((r) => [r.id, r.run])], [0, [["run-left", undefined]]], "the prompt that waits is not started by a tick whose slot was lost");
 	assert.equal(b.leases.read(b.sessionId)?.holder, null, "and the conversation is given back");
-	// The same call with a clock that spent the slot onto that prompt: it runs.
 	await b.background.fire(held, due, b.permit, async () => "collapsed" as const, Date.now());
 	assert.deepEqual(b.calls.map((c) => c.runId), ["run-left"]);
 });
@@ -730,12 +696,10 @@ test("when the clock loses the slot, pi-loops in the background starts nothing i
 test("a held turn runs as its job and its conversation's directory are set: the job's own time limit, and what pi trusts for the conversation's directory, not for the one the job names; a lease that names no directory is trusted for nothing", async () => {
 	const asked: unknown[] = [];
 	const b = bare({ ownerTrusts: (cwd) => (asked.push(cwd), cwd === b.dir) });
-	// The job names another directory, as one that a model chose can: trust is not asked for it.
 	const held = await addJob(b, job(b, { timeoutMs: 42_000, cwd: tmp("pi-loops-elsewhere-") }), notDue());
 	b.requests.append(leftRow(b as any, "run-left"));
 	await b.background.fire(held, undefined, b.permit, async () => "fired" as const, Date.now());
 	assert.deepEqual([b.calls[0].timeoutMs, b.calls[0].trusted, b.calls[0].cwd, asked], [42_000, true, b.dir, [b.dir]]);
-	// The same conversation with a lease that names no directory, as one that an older version wrote.
 	const file = path.join(b.dir, "leases", `${b.sessionId}.json`);
 	const { cwd: _cwd, ...lease } = JSON.parse(fs.readFileSync(file, "utf8"));
 	fs.writeFileSync(file, JSON.stringify(lease));
@@ -756,14 +720,12 @@ test("a plain job's held turn that fails is reported to the runtime, which says 
 	b.requests.append(leftRow(b as any, "run-left-2"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
 	assert.deepEqual([listed(b, "cron-held").status.streak, said], [3, ["cron-held", "cron-held"]]);
-	// A turn that pi-loops stops itself is no failure: the count stands at three, and nothing is reported.
 	b.requests.append(leftRow(b as any, "run-left-3"));
 	await b.background.fire(b.jobs.load()[0], undefined, b.permit, async () => "fired" as const, Date.now());
 	assert.deepEqual([call, listed(b, "cron-held").status.streak, said], [3, 3, ["cron-held", "cron-held"]]);
 });
 
 test("a slot waits behind a row of its job that is at its last attempt and has no dead letter yet: the clock is not asked, no lease is taken, and no turn starts", async () => {
-	// A row with three attempts is in the queue only when a process stopped as it filed the dead letter.
 	const b = bare();
 	const held = await addJob(b, job(b));
 	b.requests.append(leftRow(b as any, "run-left", { attempts: 3, last_error: "the process running it stopped" }));
@@ -779,7 +741,6 @@ test("a drain stops where a window takes the conversation: the result it wrote s
 		const { ruleResultRow } = await import("../src/engine.ts");
 		const by = { pid: 1, instance: "w1", version: "0" };
 		for (const id of ["t-first", "t-second"]) s.requests.append(ruleResultRow(s.sessionId, `[Trigger ${id}] look at ${id}`, { traceId: id, sourceLabel: "x", cwd: s.dir }, by));
-		// The window arrives after the first result is written: at the audit line of its delivery.
 		const audit = s.host.stores.rules;
 		const append = audit.appendAudit.bind(audit);
 		let taken = false;
@@ -991,7 +952,6 @@ test("[cwd-missing-30min] a loop whose cwd is missing waits 30 minutes from the 
 		const lane = loopLane(id)!;
 		const book = () => s.host.stores.book().jobs.find((candidate) => candidate.id === id);
 		await s.host.stores.jobs.add({ ...job(s, { id, stateful: true, cwd }), sessionId: undefined } as any);
-		// A row owed from long ago (a run handed back two hours before this start): its age is not the cwd's absence.
 		const row = { ...plainJobRow({ ...job(s, { id, stateful: true, cwd }), sessionId: lane } as any, "cwd-row", `cron:${id}`, "", { pid: process.pid, instance: "test", version: "0" }), lane, created_at: new Date(Date.now() - 120 * 60_000).toISOString() };
 		s.requests.append(row as any);
 		const t0 = Date.now();
@@ -999,13 +959,11 @@ test("[cwd-missing-30min] a loop whose cwd is missing waits 30 minutes from the 
 		assert.equal(book()?.enabled, true, "the first miss waits: the mount may come up after pi-loops");
 		assert.deepEqual(s.requests.list(lane).map((item) => item.id), [row.id]);
 		assert.equal(s.calls.length, 0);
-		// The mount comes up inside the grace: the owed slot runs, and the marker goes.
 		fs.mkdirSync(cwd);
 		await s.host.loops.drain(parseLane(lane) as any, t0 + 60_000);
 		await s.host.loops.settle(5000);
 		assert.equal(s.calls.length, 1, "the owed slot ran");
 		assert.equal(book()?.cwdMissingSince, undefined, "the marker does not outlive the outage");
-		// Missing again: 29 minutes later it still waits; at 30 minutes the job is disabled with main's words and the slot is spent.
 		fs.rmSync(cwd, { recursive: true, force: true });
 		const again = { ...plainJobRow({ ...job(s, { id, stateful: true, cwd }), sessionId: lane } as any, "cwd-row-2", `cron:${id}`, "", { pid: process.pid, instance: "test", version: "0" }), lane };
 		s.requests.append(again as any);
@@ -1087,7 +1045,6 @@ test("[release-mtime] a hold that wrote nothing does not leave a write made by s
 		log: () => undefined,
 	});
 	const line = (who: string) => `${JSON.stringify({ type: "custom", customType: who })}\n`;
-	/** One hold of a new closed conversation: `during` runs under it, then it is given back, and the conversation is asked for again. */
 	const holdTwice = (during: (file: string) => void, wrote: boolean) => {
 		const { sessionId, file } = closedConversation(dir);
 		const first = background.conversations.hold(sessionId as any, "ans-x", Date.now());

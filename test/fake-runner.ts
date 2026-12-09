@@ -1,7 +1,3 @@
-// Fake SubagentRunner for tests: replies from FAKE_PI_REPLY (checker: FAKE_PI_CHECKER_REPLY),
-// fails with FAKE_PI_FAIL / FAKE_PI_CHECKER_FAIL, sleeps FAKE_PI_SLEEP (checker: FAKE_PI_CHECKER_SLEEP) seconds (honouring the
-// request timeout and abort signal), writes the prompt to FAKE_PI_PROMPT_FILE, and keeps a
-// pi-style session file in `sessionDir` so transcript features can be tested. Records every request.
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";

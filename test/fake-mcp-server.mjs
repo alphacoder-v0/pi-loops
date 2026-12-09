@@ -1,4 +1,3 @@
-// Fake MCP stdio server: answers initialize, then pushes a few notifications.
 import readline from "node:readline";
 const rl = readline.createInterface({ input: process.stdin });
 const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
@@ -15,7 +14,7 @@ rl.on("line", (line) => {
 		const { name, arguments: args } = msg.params ?? {};
 		if (name === "echo") send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: `echo: ${args?.text ?? ""}` }, { type: "image", data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", mimeType: "image/png" }], isError: false } });
 		else if (name === "fail") send({ jsonrpc: "2.0", id: msg.id, result: { content: [{ type: "text", text: "boom" }], isError: true } });
-		else if (name === "slow") { /* never reply; record cancellation */ }
+		else if (name === "slow") { }
 		else send({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `unknown tool ${name}` } });
 	} else if (msg.method === "notifications/cancelled") {
 		send({ jsonrpc: "2.0", method: "notifications/custom/cancelled-seen", params: { _meta: { pi_dedup_key: `cancel-${msg.params?.requestId}` } } });

@@ -27,8 +27,6 @@ test("decideEnsure honors envOff before a running host", () => {
 
 test("a stop prevents spawning but does not affect a running host; [host] auto = false does not prevent a window from starting it", () => {
 	const automation = { loops: 1, rules: 0, pushServers: 0 };
-	// Owner decision 2026-11-02: auto = false means what it meant in 0.22.8, loops run only while a pi
-	// window is open. The window starts the process; the process leaves with the last window.
 	assert.deepEqual(decideEnsure(base({ automation, auto: false })), { kind: "spawn" });
 	assert.deepEqual(decideEnsure(base({ automation, stopped: true })), { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" });
 	for (const over of [{ auto: false }, { stopped: true }]) assert.deepEqual(decideEnsure(base({ ...over, host: { version: "1.0.0" } })), { kind: "none", why: "running", reason: "running" });
@@ -129,12 +127,10 @@ test("evictHost signals, removes only its record and records eviction", async ()
 	assert.equal(readHostService(dir), undefined);
 	assert.equal(readSpawnLog(dir).attempts.at(-1)?.outcome, "evicted");
 	assert.equal(readSpawnLog(dir).crashes?.length, 1);
-	// A process whose loop still turns removes its own record on SIGTERM: still one eviction, one crash.
 	const self = tmp("pi-loops-evict-");
 	claimHostService(self, record(43), () => false);
 	await evictHost(self, 43, { graceMs: 1, kill: () => void removeHostService(self, 43), alive: () => false });
 	assert.deepEqual([readSpawnLog(self).crashes?.length, readSpawnLog(self).attempts.at(-1)?.outcome], [1, "evicted"]);
-	// A second window evicting the same wedged process a moment later counts nothing.
 	await evictHost(dir, 41, { graceMs: 1, kill: () => undefined, alive: () => false });
 	assert.equal(readSpawnLog(dir).crashes?.length, 1, "one wedge is one crash, however many windows saw it");
 	claimHostService(dir, record(42), () => false);
@@ -169,11 +165,9 @@ test("[handover] only the process started to replace another is told so, and it 
 		delete process.env.PI_LOOPS_HOST_MANAGED;
 		assert.equal(hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env.PI_LOOPS_SUCCEEDS, "4242");
 		assert.equal("PI_LOOPS_SUCCEEDS" in hostCommand({ dir: "/x", packageDir: "/p" }).env, false);
-		// A process that inherited the variable (the caller's environment has it) does not pass it on.
 		process.env.PI_LOOPS_SUCCEEDS = "7";
 		assert.equal("PI_LOOPS_SUCCEEDS" in hostCommand({ dir: "/x", packageDir: "/p" }).env, false, "a start that replaces nothing");
 		assert.equal(hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env.PI_LOOPS_SUCCEEDS, "4242", "the option, not what was inherited");
-		// Started by a process that `pi-loops start --foreground` runs, the successor is detached all the same.
 		process.env.PI_LOOPS_HOST_MANAGED = "foreground";
 		assert.equal("PI_LOOPS_HOST_MANAGED" in hostCommand({ dir: "/x", packageDir: "/p", succeeds: 4242 }).env, false);
 		assert.equal(hostCommand({ dir: "/x", packageDir: "/p" }).env.PI_LOOPS_HOST_MANAGED, "foreground", "any other start keeps its environment as it was");
@@ -191,14 +185,12 @@ test("the background process's command line runs the entry through pi's resolver
 	assert.deepEqual(cmd.args, ["--import", pathToFileURL("/pkg/src/register-pi.mjs").href, "/pkg/src/host-entry.mjs"]);
 	assert.equal(cmd.env.PI_LOOPS_DIR, "/home/u/.pi/agent/loops");
 	assert.equal(cmd.env.PI_LOOPS_PI_PACKAGE, "/pi");
-	// It runs in $HOME: a relative PI_LOOPS_DIR would name another directory there, whose process no window ever finds.
 	assert.equal(hostCommand({ dir: "loops", packageDir: "/pkg", node: "/usr/bin/node", nodeVersion: "v24.0.0" }).env.PI_LOOPS_DIR, path.resolve("loops"));
 });
 
 test("three crashes at one window's pace pause the host for half an hour, longer each time in a row, or until a person starts it", () => {
 	const dir = tmp("pi-loops-host-");
 	const t0 = Date.parse("2026-10-29T12:00:00Z");
-	// A single window respawns on its 30 s tick: three crashes take about a minute and a half.
 	for (const dt of [0, 30_000, 60_000]) recordCrash(dir, "boom", t0 + dt);
 	const spawns = readSpawnLog(dir);
 	assert.ok(spawns.pausedAt, "the budget ran out");
@@ -207,13 +199,10 @@ test("three crashes at one window's pace pause the host for half an hour, longer
 	assert.equal(paused.kind, "none");
 	assert.match((paused as any).reason, /^paused: pi-loops stopped unexpectedly 3 times within 5 minutes/);
 	assert.match((paused as any).reason, /it tries again at .*, or \/pi-loops start resumes it now$/);
-	// A shell has no slash commands: `pi-loops status` names `pi-loops start`, which a shell can run.
 	assert.match(crashPauseText(spawns, "pi-loops start"), /\d, or pi-loops start resumes it now$/);
 	assert.equal(decideEnsure(base({ automation, spawns, now: t0 + 60_000 + 29 * 60_000 })).kind, "none", "still paused at 29 minutes");
-	// It used to stay paused until a person came back: every project's loops stopped overnight for one bad one.
 	assert.deepEqual(decideEnsure(base({ automation, spawns, now: t0 + 60_000 + 30 * 60_000 })), { kind: "spawn" }, "after half an hour it tries again on its own");
 	assert.deepEqual(decideEnsure(base({ automation, spawns, now: t0 + 90_000, asked: true })), { kind: "spawn" }, "/pi-loops start overrides it");
-	// Crashing again as soon as it is back: the next pause is twice as long.
 	const back = t0 + 60_000 + 30 * 60_000;
 	for (const dt of [0, 30_000, 60_000]) recordCrash(dir, "boom", back + dt);
 	const again = readSpawnLog(dir);
@@ -255,7 +244,6 @@ test("a record naming a dead host counts as a crash once and is cleared", async 
 	assert.equal(readSpawnLog(dir).crashes?.length, 1);
 	await ensureHost({ dir, packageDir: "/nowhere", automation: { loops: 0, rules: 0, pushServers: 0 }, auto: true, stopped: false, myVersion: "1.0.0" });
 	assert.equal(readSpawnLog(dir).crashes?.length, 1, "and is not counted twice");
-	// Several windows finding the same dead record at once: only the one that removes it counts it.
 	claimHostService(dir, record(dead), () => false);
 	assert.equal(removeHostService(dir, dead), true);
 	assert.equal(removeHostService(dir, dead), false, "the second finder removes nothing, so counts nothing");
@@ -274,9 +262,7 @@ test("under bun the host runs on the node found on PATH", () => {
 	assert.equal(nodeOnPath(pathEnv, (f) => f === "/usr/local/bin/node" || f === "/usr/bin/node"), "/usr/local/bin/node");
 	assert.equal(nodeOnPath(pathEnv, () => false), undefined);
 	assert.equal(nodeOnPath(["node_modules/.bin", ".", "", "/usr/bin"].join(":"), () => true), "/usr/bin/node", "a relative entry would run a project's binary: skipped");
-	// `bun run`, `npx` and direnv put absolute project paths on PATH too: those are the project's binaries as well.
 	assert.equal(nodeOnPath(["/work/repo/node_modules/.bin", "/work/repo/bin", "/home/u/x/node_modules/.bin", "/usr/bin"].join(":"), () => true, "/work/repo"), "/usr/bin/node", "inside the project, or any node_modules: skipped");
-	// From a subdirectory, the project's root `bin` (direnv's `PATH_add bin`) and a symlink to it are the project's too.
 	const repo = tmp("pi-loops-repo-");
 	fs.mkdirSync(path.join(repo, ".git"));
 	fs.mkdirSync(path.join(repo, "bin"));
@@ -289,21 +275,17 @@ test("under bun the host runs on the node found on PATH", () => {
 });
 
 test("a pi in a single executable application that embeds node starts what it runs on the node found on PATH, never on its own binary", () => {
-	// Raft's agent runner is one: its binary runs only its own script, so `<it> <entry>` fails with
-	// `unknown command`. A pi-loops loaded there once wrote that binary into the launcher.
 	const sea = { execPath: "/home/u/.local/bin/raft-computer", version: "v24.22.3", notNode: "a single executable application" } as const;
 	const probe = (file: string) => (file === "/opt/test-node/bin/node" ? "v22.9.0" : "");
 	assert.deepEqual(scriptNode(sea, () => "/opt/test-node/bin/node", probe), { node: "/opt/test-node/bin/node", version: "v22.9.0" });
 	assert.throws(() => scriptNode(sea, () => undefined, probe), /pi is running under a single executable application with no node on PATH/);
 	assert.throws(() => scriptNode(sea, () => "/opt/test-node/bin/fake", probe), /does not answer like node/);
 	assert.deepEqual(scriptNode({ execPath: "/usr/bin/node", version: "v24.1.0" }, () => assert.fail("node runs scripts itself"), probe), { node: "/usr/bin/node", version: "v24.1.0" });
-	// The test runs under node, which is neither.
 	assert.equal(thisRuntime().notNode, undefined);
 	assert.equal(thisRuntime().execPath, process.execPath);
 	assert.equal(thisRuntime({}, true).notNode, "a single executable application");
 	assert.equal(thisRuntime({ bun: "1.2.0" }, false).notNode, "bun");
 	const dir = tmp("pi-loops-host-");
-	// The background it would start runs on the node on PATH: the one that runs this test.
 	const { node } = hostCommand({ dir, packageDir: dir, runtime: sea });
 	assert.equal(node, fs.realpathSync(nodeOnPath()!));
 });
@@ -344,9 +326,6 @@ test("[no-page-coming] after ensureHost, a page is waited for while pi-loops run
 test("[live-host-service] ensureHost takes a record naming the process that asks as stale, as liveHostService does: pi-loops start does not take it for the background", async () => {
 	const { ensureHost, hostServiceAlive, readHostService, readSpawnLog, HOST_SERVICE_FILE } = await import("../src/host-control.ts");
 	const dir = tmp("pi-loops-ensure-own-");
-	// The record's entry is a word of this process's own command line, so the process table alone reads it as live.
-	// Read the way commandHas reads it: /proc where there is one, else the line `ps` prints (on macOS it
-	// shows argv as the process was started, which need not be node's absolute process.argv[1]).
 	let entry: string;
 	try {
 		entry = fs.readFileSync("/proc/self/cmdline", "utf8").split("\0").filter(Boolean).at(-1)!;

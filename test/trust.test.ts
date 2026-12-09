@@ -23,7 +23,6 @@ test("trusting a project does not trust everything under it", () => {
 	assert.equal(isExactlyTrusted(agentDir, ""), false);
 	assert.equal(isExactlyTrusted(agentDir, tmp("pi-loops-other-")), false);
 
-	// A path that reaches the same directory another way is still that directory.
 	const link = path.join(tmp("pi-loops-link-"), "linked");
 	fs.symlinkSync(root, link);
 	assert.equal(isExactlyTrusted(agentDir, link), true);
@@ -34,9 +33,6 @@ test("trusting a project does not trust everything under it", () => {
 });
 
 test("the session's own trust reaches into its project, never out of it", () => {
-	// The trust site asked `sameProject`, which is symmetric and so said yes to an *ancestor*:
-	// `cron_create {cwd: ".."}` from a sub-agent, and that directory's `.pi/extensions` were loaded
-	// unattended. Scoping for lists is a different question and keeps the symmetric answer.
 	const root = fs.realpathSync(tmp("pi-loops-cover-"));
 	const project = path.join(root, "repo");
 	const sub = path.join(project, "src", "deep");
@@ -56,7 +52,6 @@ test("the session's own trust reaches into its project, never out of it", () => 
 	assert.equal(sessionTrustCovers("", project), false, "a session with no project of its own trusts nothing");
 	assert.equal(sessionTrustCovers(os.homedir(), path.join(os.homedir(), "anything")), false, "$HOME is not a project");
 
-	// A path that reaches a directory inside the project through a symlink is inside the project.
 	const link = path.join(fs.realpathSync(tmp("pi-loops-cover-link-")), "linked");
 	fs.symlinkSync(sub, link);
 	assert.equal(sessionTrustCovers(project, link), true);
@@ -66,8 +61,6 @@ test("the session's own trust reaches into its project, never out of it", () => 
 });
 
 test("a held turn follows pi's own saved decision: a trusted parent counts, a distrusted child or 'this session only' does not", () => {
-	// A closed conversation's turn runs in the directory the person opened pi in, so it gets what pi
-	// itself would grant there on resume; a loop's cwd may be one a model chose, and keeps the exact rule.
 	const agentDir = tmp("pi-loops-trust-");
 	const root = tmp("pi-loops-proj-");
 	const sub = path.join(root, "packages", "app");
@@ -86,8 +79,6 @@ test("a held turn follows pi's own saved decision: a trusted parent counts, a di
 });
 
 test("a directory with nothing trust would change is not worth an untrusted warning", () => {
-	// Every plain directory a loop ran in warned "not trusted ... run /trust", though the loop lost
-	// nothing: pi itself does not ask there.
 	const plain = tmp("pi-loops-plain-");
 	fs.writeFileSync(path.join(plain, "notes.txt"), "x");
 	assert.equal(projectNeedsTrust(plain), false);
@@ -98,8 +89,6 @@ test("a directory with nothing trust would change is not worth an untrusted warn
 });
 
 test("a window loads a project's .pi/mcp.toml only on a saved decision when pi never asked", () => {
-	// pi says "trusted" for a directory with nothing of its own to protect, without asking. A cloned
-	// repository holding only `.pi/mcp.toml` had its server command started the moment pi opened.
 	const agentDir = tmp("pi-loops-trust-");
 	const repo = tmp("pi-loops-cloned-");
 	fs.mkdirSync(path.join(repo, ".pi"), { recursive: true });
@@ -111,7 +100,6 @@ test("a window loads a project's .pi/mcp.toml only on a saved decision when pi n
 	assert.equal(windowTrusted(agentDir, tmp("pi-loops-approved-"), true, true), true, "pi --approve trusts it for this process");
 	assert.equal(windowTrusted(agentDir, tmp("pi-loops-approved-"), false, true), false);
 
-	// Where pi asked (it has settings of its own here), the person's answer stands, "this session only" too.
 	const asked = tmp("pi-loops-asked-");
 	fs.mkdirSync(path.join(asked, ".pi"), { recursive: true });
 	fs.writeFileSync(path.join(asked, ".pi", "settings.json"), "{}");
@@ -120,14 +108,10 @@ test("a window loads a project's .pi/mcp.toml only on a saved decision when pi n
 });
 
 test("the window's MCP config and its hooks switch read the window's trust answer (the hooks' own trust is run: [window-trust-run])", () => {
-	// The MCP loader connects servers, which [window-trust-run] does not start: its wiring is pinned. `ctx.isProjectTrusted()` alone is
-	// yes for a directory pi never asked about, and that started a cloned repository's MCP command.
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
-	// One answer for both of a project's own files that run commands: mcp.toml and hooks.toml.
 	assert.match(source, /loadMcpConfig\(projectTrusted\);/);
 	assert.match(source, /trusted: windowTrusted\(getAgentDir\(\), ctx\.cwd, ctx\.isProjectTrusted\(\), APPROVED\)/);
 	assert.equal(source.match(/ctx\.isProjectTrusted\(\)/g)?.length, 2, "a new use of pi's bare answer must go through windowTrusted too");
-	// Both processes pass the config's switch: PI_ALLOW_PROJECT_HOOKS is read there alone (src/config.ts).
 	assert.match(source, /new HookRunner\(\{[^}]*allowProjectHooks: config\.allowProjectHooks,/);
 	assert.match(fs.readFileSync(path.join(process.cwd(), "src", "host-runtime.ts"), "utf8"), /new HookRunner\(\{[^}]*allowProjectHooks: deps\.config\(\)\.allowProjectHooks,/);
 });

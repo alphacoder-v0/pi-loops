@@ -26,10 +26,6 @@ import { heldTurnFor, personRow, plainRunId, recipeRow, ruleResultRow, stopRow }
 import { stopRunFrom } from "../src/host-control-channel.ts";
 import { RUNTIME_RIDERS, Ticker } from "../src/ticker.ts";
 
-/**
- * One check of `rules` in project `cwd`, as `/triggers run` asks for one: a row of the project's check
- * lane, run by the background's check lanes. Says whether a rule's result was promoted to a chat.
- */
 async function checkNow(host: HostRuntime, cwd: string, rules: readonly DynamicTriggerRule[]): Promise<{ promoted: boolean }> {
 	const row = checkRow(cwd, rules.map((r) => r.id), { pid: process.pid, instance: "test", version: "0" }, Date.now());
 	host.stores.requests.appendIfAbsent(row);
@@ -40,17 +36,11 @@ async function checkNow(host: HostRuntime, cwd: string, rules: readonly DynamicT
 
 async function tickHost(host: HostRuntime): Promise<void> {
 	const now = Date.now();
-	// The old scheduler was ticked without `start()`, so it judged no slot missed in these scenes.
 	const facts = { startedAt: 0, tickMs: 30_000 };
 	for (const name of RUNTIME_RIDERS) await host.riders[name](now, facts);
 }
 
 test("a row the background cannot run does not cost a read of the conversation on every tick", async () => {
-	// An attended row (a claim typed in a window that is gone) waits for a window for as long as it
-	// takes; the host used to parse the whole conversation on every tick to find that out again.
-	// Now it reads the file only when the file, jobs.json or the queue changed. The proof: the
-	// file's content is swapped for one that would prove the row delivered, with the same size and
-	// mtime; a host that re-read it would remove the row, and this one does not until the mtime moves.
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
@@ -59,7 +49,6 @@ test("a row the background cannot run does not cost a read of the conversation o
 		const sessionId = sm.getSessionId();
 		const text = "look into finding f1";
 		const row = recipeRow(text, "f1", "tracker", { sessionId, cwd: dir, createdBy: { pid: 1, instance: "w", version: "0" } });
-		// A message with another row's mark, of the same length as this row's id: swapped later, the file keeps its size.
 		const other = "x".repeat(row.id.length);
 		sm.appendMessage({ role: "user", content: "x".repeat(text.length), piLoopsRow: { lane: sessionId, id: other, at: row.created_at }, timestamp: Date.now() } as any);
 		const old = new Date(Date.now() - 10 * 60_000);
@@ -67,11 +56,9 @@ test("a row the background cannot run does not cost a read of the conversation o
 		fs.mkdirSync(path.join(dir, "leases"), { recursive: true });
 		fs.writeFileSync(path.join(dir, "leases", `${sessionId}.json`), JSON.stringify({ v: 1, sessionId, sessionFile: file, cwd: dir, epoch: 1, holder: null, updatedAt: new Date().toISOString() }));
 		new RequestStore(dir).append(row);
-		// Handed over once by the window that quit: a claim's proof is the mark on the message pi wrote for it.
 		new RequestStore(dir).update(sessionId, row.id, { handed_at: new Date(Date.now() - 60_000).toISOString() });
 		await tickHost(host);
 		assert.equal(new RequestStore(dir).list(sessionId).length, 1, "waits for a window");
-		// The same bytes, apart from the message now carrying the row's proof.
 		const before = fs.statSync(file);
 		fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace("x".repeat(text.length), text).replace(`"id":"${other}"`, `"id":"${row.id}"`));
 		fs.utimesSync(file, before.atime, before.mtime);
@@ -91,8 +78,6 @@ test("the tick sweeps image files no request names, a minute after they were wri
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		// A person row for a conversation that exists: the background cannot run it (attended), so it
-		// waits in the file with its images, and the sweep must leave those alone.
 		const { sessionId } = closedConversation(dir);
 		const store = new RequestStore(dir);
 		const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
@@ -173,22 +158,18 @@ test("the host runs loops and queues a promotion for the creating session when a
 		assert.ok(promoted, "no chat here: the promotion lands in the inbox");
 		assert.equal(promoted?.cwd, proj);
 
-		// A rule created in a conversation that a window holds: queued for that window, not the inbox.
 		new LeaseStore(dir).acquire("held", { kind: "terminal", pid: process.pid, instance: "w", acquiredAt: new Date().toISOString(), pushServers: [] });
 		const mine = await host.stores.rules.add({ condition: "c", action: "a", cwd: proj, promoteToChat: true, sessionId: "held" });
 		process.env.FAKE_PI_REPLY = `matched ${mine.id}: for the window`;
 		const queued = await checkNow(host, proj, [mine]);
 		assert.equal(queued?.promoted, true);
 		assert.match(new RequestStore(dir).list("held")[0]?.payload?.text ?? "", /for the window/, "queued for the holding window");
-		// The same rule's conversation closed and its file unknown to pi-loops: nothing can ever take a
-		// row, so the inbox at once, marked for it, as 0.23 routed it.
 		const closed = await host.stores.rules.add({ condition: "c", action: "a", cwd: proj, promoteToChat: true, sessionId: "closed" });
 		process.env.FAKE_PI_REPLY = `matched ${closed.id}: for later`;
 		await checkNow(host, proj, [closed]);
 		assert.equal(host.stores.inbox.listNew().find((e) => e.text.includes("for later"))?.session_id, "closed");
 		assert.equal(new RequestStore(dir).list("closed").length, 0, "and no row waits for it");
 
-		// Tools handed to a sub-session created by the host act in that run's cwd, not the host's.
 		const tools = await host.customTools({ cwd: proj, prompt: "", timeoutMs: 1, hop: 1, kind: "loop", model: "pinned/model" });
 		const create = tools.find((t) => t.name === "cron_create")!;
 		await assert.rejects(create.execute("id", { schedule: "every 5m", action: "chat me" }, undefined, undefined, { hasUI: false } as any), /not a background process/, "no chat here: a plain (inject) job cannot be created");
@@ -198,11 +179,10 @@ test("the host runs loops and queues a promotion for the creating session when a
 		assert.equal(created.cwd, proj);
 		assert.equal(created.model, "pinned/model");
 		assert.equal(host.stores.rules.listAudit(1)[0].type, "cron_control_plane", "control-plane operations by sub-agents are audited where /triggers audit shows them");
-		// An MCP push reaching the host is evaluated once per project that has rules, in that project.
 		const other = path.join(dir, "other");
 		fs.mkdirSync(other);
 		await host.stores.rules.add({ condition: "c2", action: "a2", cwd: other });
-		await host.stores.rules.add({ condition: "c3", action: "a3", cwd: proj }); // the first proj rule fired once and is disabled
+		await host.stores.rules.add({ condition: "c3", action: "a3", cwd: proj });
 		const before = fake.calls.length;
 		assert.equal(host.receivePush("srv", "sub_agent", { method: "notifications/resources/updated", params: { uri: "file:///x" } }), true);
 		await host.drain(5000);
@@ -218,8 +198,6 @@ test("the host runs loops and queues a promotion for the creating session when a
 	}
 });
 
-// Regression guard: a plain job must never be consumed by a process that cannot deliver it.
-// (The host's snapshot has no sessionId, so `dispatch` is not even reached today — this pins that.)
 test("the host leaves a plain job's tick owed instead of consuming it", async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	const proj = path.join(dir, "proj");
@@ -228,7 +206,6 @@ test("the host leaves a plain job's tick owed instead of consuming it", async ()
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fake, mcpTools: () => [], log: () => undefined });
 	const createdAt = new Date(Date.now() - 120_000).toISOString();
 	try {
-		// A plain job (the default mode) and a one-shot: neither can be delivered without a chat.
 		await addJob(host.stores, { id: "cron-plain", schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: "tell me in the chat", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt });
 		await addJob(host.stores, { id: "cron-once", schedule: { kind: "once", at: Date.now() - 60_000 }, stateful: false, prompt: "one shot", cwd: proj, sessionId: "s1", enabled: true, catchUp: true, createdAt });
 		await tickHost(host);
@@ -270,7 +247,6 @@ test("the host audits its cron runs, so /triggers audit is not blank for the una
 	}
 });
 
-/** Hooks are fired off the run and never awaited by it, so their output lands a moment later. */
 async function waitForLines(file: string, n: number, ms = 10_000): Promise<string[]> {
 	const end = Date.now() + ms;
 	for (;;) {
@@ -288,7 +264,6 @@ test("the host fires run_start/run_end around each loop run, in the run's own pr
 	fs.mkdirSync(proj);
 	const events = path.join(dir, "events.jsonl");
 	const dirs = path.join(dir, "dirs.txt");
-	// One rule per event: the payload as JSON, plus where the command was run.
 	const rule = (event: string) => [`[[hook]]`, `event = "${event}"`, `command = "cat \\"$PI_HOOK_PAYLOAD\\" >> ${events}; echo >> ${events}; pwd -P >> ${dirs}"`].join("\n");
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `${rule("run_start")}\n${rule("run_end")}\n`);
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "", model: "default/model" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
@@ -305,13 +280,11 @@ test("the host fires run_start/run_end around each loop run, in the run's own pr
 		assert.equal(start.cwd, proj, "the payload names the run's project, not the host's empty cwd");
 		assert.equal(start.session_id, end.session_id, "start and end carry the same run id, so a hook can pair them");
 		assert.equal(start.model_provider, "default");
-		// A run reports itself, so a rule about the conversation never sees one.
 		assert.equal(start.run_job, "nightly");
 		assert.equal(end.run_ok, true);
 		assert.match(end.message_summary, /nightly/);
 		assert.deepEqual([...new Set((await waitForLines(dirs, 2)).map((p) => fs.realpathSync(p)))], [fs.realpathSync(proj)], 'cwd = "project" is the job\'s directory');
 
-		// The event the issue is about: last night's loop failed and nobody was watching.
 		process.env.FAKE_PI_FAIL = "1";
 		await addJob(host.stores, dueJob("cron-broken", "flaky", proj));
 		await tickHost(host);
@@ -332,7 +305,6 @@ test("a project's own hooks.toml runs in the host only for a directory pi alread
 		const proj = path.join(dir, "proj");
 		fs.mkdirSync(path.join(proj, ".pi"), { recursive: true });
 		const ran = path.join(dir, "ran.txt");
-		// The user's own opt-in, the widest one there is: every project's hooks, everywhere.
 		if (optedIn) fs.writeFileSync(path.join(dir, "hooks.toml"), "allow_project_hooks = true\n");
 		fs.writeFileSync(path.join(proj, ".pi", "hooks.toml"), `[[hook]]\nevent = "run_start"\ncommand = "echo ran >> ${ran}"\n`);
 		const logs: string[] = [];
@@ -345,7 +317,7 @@ test("a project's own hooks.toml runs in the host only for a directory pi alread
 		await untrusted.host.stores.jobs.add(dueJob("cron-untrusted", "nightly", untrusted.proj));
 		await tickHost(untrusted.host);
 		await untrusted.host.drain(10_000);
-		await untrusted.host.stop(); // drains the hook queue: whatever was going to run has run by now
+		await untrusted.host.stop();
 		assert.equal(fs.existsSync(untrusted.ran), false, "a job's cwd is not consent to run that directory's scripts");
 		assert.ok(untrusted.logs.some((m) => /project hook/i.test(m)), `the host says why: ${untrusted.logs.join(" | ")}`);
 	} finally {
@@ -375,7 +347,6 @@ test("a project's own hooks.toml runs in the host only for a directory pi alread
 	}
 });
 
-/** A real pi session file the host may hold: written once, ten minutes ago, its lease free. */
 function closedConversation(dir: string): { sessionId: string; file: string } {
 	const sm = SessionManager.create(dir, dir);
 	sm.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() } as any);
@@ -420,7 +391,7 @@ test("[ticker-rider-throws] A throwing ticker rider logs its name and lets the o
 
 test("persistence failures never fail a delivery: the audit is best-effort, the delivery still happens, and the background says so once", async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	fs.mkdirSync(path.join(dir, "triggers-audit.jsonl")); // appendFileSync → EISDIR
+	fs.mkdirSync(path.join(dir, "triggers-audit.jsonl"));
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
@@ -451,7 +422,6 @@ test("a rule's promotion for a closed creating conversation is appended to it, a
 		const entries = SessionManager.open(file).getEntries() as any[];
 		const appended = entries.find((e) => e.type === "custom_message" && e.customType === "pi-loops:trigger");
 		assert.match(String(appended?.content), /^\[Trigger [^\]]+\] .*while you were away/s, "it is in the conversation, where a resume shows it");
-		// Every match is also a finding (docs/triggers.md), and the delivery adds no second one.
 		assert.deepEqual(host.stores.inbox.listNew().map((e) => [e.job_id, e.session_id]), [[rule.id, sessionId]], "and one finding in the inbox, the check's own");
 		assert.equal(new LeaseStore(dir).read(sessionId)?.holder, null, "the host held it for that one write");
 		assert.equal(host.stores.rules.listAudit(50, (r) => r.state === "appended" && r.details?.session_id === sessionId).length, 1, "and the audit says so, for the since-you-looked count");
@@ -462,15 +432,12 @@ test("a rule's promotion for a closed creating conversation is appended to it, a
 });
 
 test("a rule's result for a closed creating conversation goes to the window open in its project, as in 0.22.8; with none, to the closed conversation", async () => {
-	// Monday: rule made in A, A closed. Tuesday: B open in the same repo, CI fails. 0.22.8 put the
-	// result in B's chat; 0.23 appended it to A, where nobody was.
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
 		const { sessionId: a, file } = closedConversation(dir);
 		const windowB = new LeaseBinding(new LeaseStore(dir), "wB", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] }));
 		windowB.bind("B", { sessionFile: path.join(dir, "b.jsonl"), cwd: dir });
-		// A `pi -p` run in the project holds its conversation and delivers nothing: never the target.
 		new LeaseBinding(new LeaseStore(dir), "wP", () => ({ kind: "terminal", pid: process.pid, mode: "print", pushServers: [] })).bind("P", { cwd: dir });
 		const rule = await host.stores.rules.add({ condition: "c", action: "a", cwd: dir, promoteToChat: true, sessionId: a });
 		process.env.FAKE_PI_REPLY = `matched ${rule.id}: CI is red`;
@@ -480,12 +447,10 @@ test("a rule's result for a closed creating conversation goes to the window open
 		assert.match(requests.list("B")[0]?.payload?.text ?? "", /CI is red/, "queued for the window open in the project");
 		assert.deepEqual([requests.list(a), requests.list("P")], [[], []], "not for the closed conversation, nor the pi -p run");
 		assert.deepEqual(host.stores.inbox.listNew().map((e) => e.session_id), [a], "one finding, for the conversation that made the rule");
-		// A rule nobody's conversation made (imported, or a loop's run): the same window.
 		const orphan = await host.stores.rules.add({ condition: "c2", action: "a2", cwd: dir, promoteToChat: true });
 		process.env.FAKE_PI_REPLY = `matched ${orphan.id}: for whoever is here`;
 		await checkNow(host, dir, [orphan]);
 		assert.equal(requests.list("B").length, 2, "an orphan rule's result reaches the project's window, not the inbox");
-		// The window closes: the next result is appended to the closed creating conversation.
 		windowB.release();
 		const again = await host.stores.rules.add({ condition: "c3", action: "a3", cwd: dir, promoteToChat: true, sessionId: a });
 		process.env.FAKE_PI_REPLY = `matched ${again.id}: nobody is open`;
@@ -503,7 +468,7 @@ test("a rule's result for a closed conversation written moments ago waits in its
 	try {
 		const { sessionId, file } = closedConversation(dir);
 		const now = new Date();
-		fs.utimesSync(file, now, now); // someone wrote it just now
+		fs.utimesSync(file, now, now);
 		const rule = await host.stores.rules.add({ condition: "c", action: "a", cwd: dir, promoteToChat: true, sessionId });
 		process.env.FAKE_PI_REPLY = `matched ${rule.id}: the build is green`;
 		await checkNow(host, dir, [rule]);
@@ -539,8 +504,6 @@ test("results queued for a conversation whose file is gone go to the inbox, mark
 });
 
 test("a conversation left held for a turn that no longer runs is given back on the next tick", async () => {
-	// The release at a turn's end can fail (a lock timeout, a full disk). The lease then named this
-	// process, alive and "already working in it", and that conversation's plain jobs never ran again.
 	const dir = tmp("pi-loops-hostrt-");
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
@@ -559,8 +522,6 @@ test("a conversation left held for a turn that no longer runs is given back on t
 });
 
 test("a closed conversation's plain job that keeps failing waits out its pause: after three failed turns in a row, no turn for one minute", async () => {
-	// The pause is for whatever pi-loops runs in the background, a loop or a held turn: a turn that
-	// failed three times is failing for a reason the next tick will not fix, and each one is billed.
 	const dir = tmp("pi-loops-hostrt-");
 	const { sessionId } = closedConversation(dir);
 	const turns: string[] = [];
@@ -572,7 +533,6 @@ test("a closed conversation's plain job that keeps failing waits out its pause: 
 	try {
 		const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 		await addJob(host.stores, { id: "cron-held", schedule: { kind: "every", ms: 60_000 }, stateful: false, sessionId, prompt: "remind me", cwd: dir, enabled: true, catchUp: false, createdAt: ago(10 * 60_000) }, { runs: 3 });
-		// Three failed turns in a row, the last one `last` ago: the streak and its pause are the run log's.
 		const failures = (last: number) => fs.writeFileSync(host.stores.jobs.runsFile, [2, 1, 0].map((i) => JSON.stringify({ runId: `run-failed-${i}`, jobId: "cron-held", stateful: false, cwd: dir, pid: 1, startedAt: ago(last + i * 60_000), finishedAt: ago(last + i * 60_000), ok: false, error: "boom", findings: 0, droppedFindings: 0, stateUpdated: false })).join("\n") + "\n");
 		failures(30_000);
 		await tickHost(host);
@@ -591,7 +551,6 @@ test("a held turn runs in the closed conversation's file and stops once a window
 	const dir = tmp("pi-loops-hostrt-");
 	const seen: any[] = [];
 	const { sessionId, file } = closedConversation(dir);
-	// The runner does what src/sdk-runner.ts does with `stillHolds`: asks on every event, and stops.
 	const runner = async (req: any) => {
 		seen.push({ kind: req.kind, sessionFile: req.sessionFile, before: req.stillHolds() });
 		new LeaseBinding(new LeaseStore(dir), "w1", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] })).bind(sessionId);
@@ -606,7 +565,6 @@ test("a held turn runs in the closed conversation's file and stops once a window
 		await host.drain(5000);
 		assert.deepEqual(seen[0], { kind: "held", sessionFile: file, before: true }, "the turn runs in that conversation's own file, holding it");
 		assert.deepEqual(seen[1], { after: false }, "the window's acquisition is what the turn sees");
-		// The slot was counted when its row was written, as a window counts it; what is owed is the row.
 		const job = listed(host.stores, host.stores.jobs.load()[0].id);
 		assert.deepEqual([job.status.runs, !!job.status.fired, job.status.streak], [1, true, 0]);
 		const [row] = new RequestStore(dir).list(sessionId);
@@ -619,8 +577,6 @@ test("a held turn runs in the closed conversation's file and stops once a window
 });
 
 test("a held turn is the conversation's own: its model, its session for the tools, and a refusal that says nobody was there", async () => {
-	// A 0.22.8 plain job stored the chat's model and never used it; a held turn must not start using
-	// it now, and the tools it hands the model act for the conversation, as they do in a window.
 	const dir = tmp("pi-loops-hostrt-");
 	const { sessionId } = closedConversation(dir);
 	const other = path.join(dir, "other");
@@ -650,7 +606,6 @@ test("a held turn is the conversation's own: its model, its session for the tool
 		const made = host.stores.jobs.load().find((j) => j.prompt === "remind me again")!;
 		assert.equal(made.sessionId, sessionId, "and is bound to this conversation");
 		assert.equal(seen.listed.details.scope, "machine", "all_projects lists the machine, as in a window");
-		// This runner seats no run in a guard: nobody was asked, so the call is refused (design 4, item 26).
 		assert.equal(seen.denied.isError, true);
 		assert.match(seen.denied.content[0].text, /ran in the background with nobody to ask/, "the refusal names the cause, not a sub-agent");
 	} finally {
@@ -671,7 +626,6 @@ test("a row for a closed session lands within one tick with every bell lost", as
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
 		const { sessionId, file } = closedConversation(dir);
-		// Not started: no watcher, and nobody rings. Only the tick can deliver.
 		new RequestStore(dir).append(resultRow(sessionId, "t-lost", dir));
 		assert.equal(await until(() => inConversation(file, "t-lost"), 300), false, "nothing but the tick delivers here");
 		await tickHost(host);
@@ -682,7 +636,6 @@ test("a row for a closed session lands within one tick with every bell lost", as
 	}
 });
 
-// The waits are a loaded CI runner's, not the bell's: the next tick is 30 s away, so anything under that is the bell.
 test("a row for a closed session lands without waiting for the tick", { timeout: 40_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	let ticks = 0;
@@ -690,16 +643,13 @@ test("a row for a closed session lands without waiting for the tick", { timeout:
 	const ticker = new Ticker({ names: [...RUNTIME_RIDERS, "count"] as const, riders: { ...host.riders, count: async () => { ticks++; } }, log: () => undefined });
 	try {
 		const { sessionId, file } = closedConversation(dir);
-		host.start(); // watchers start here; the ticker makes its first pass at once
+		host.start();
 		ticker.start();
 		assert.equal(await until(() => ticks >= 1, 5000), true);
-		// macOS starts a directory watch asynchronously and drops what happens before it is live; the
-		// tick is the floor for that, and this test is about the bell, so it waits for the watch first.
 		await new Promise((r) => setTimeout(r, 2000));
 		new RequestStore(dir).append(resultRow(sessionId, "t-rung", dir));
 		assert.equal(await until(() => inConversation(file, "t-rung"), 10_000), true, "the watcher on requests/ rang");
 		assert.equal(ticks, 1, "and no tick explains it");
-		// A conversation given back while a row waits: the watcher on leases/ rings it.
 		const leases = new LeaseStore(dir);
 		const window = { kind: "terminal" as const, pid: process.pid, instance: "w", acquiredAt: new Date().toISOString(), pushServers: [] };
 		assert.ok("lease" in leases.acquire(sessionId, window, { sessionFile: file, cwd: dir }), "a live window takes the conversation");
@@ -708,7 +658,6 @@ test("a row for a closed session lands without waiting for the tick", { timeout:
 		await new Promise((r) => setTimeout(r, 200));
 		assert.equal(inConversation(file, "t-held"), false, "while a live window holds it, the row is the window's");
 		assert.equal(leases.read(sessionId)?.holder?.instance, "w");
-		// Given back, its file long quiet (a window's release clears the host's own-write marker).
 		const old = new Date(Date.now() - 10 * 60_000);
 		fs.utimesSync(file, old, old);
 		leases.release(sessionId, window);
@@ -720,7 +669,6 @@ test("a row for a closed session lands without waiting for the tick", { timeout:
 	}
 });
 
-// Bounded: the defect this guards is a loop of self-rings, which shows as a hang, not a failed assertion.
 test("a delivery that changes nothing does not ring itself again", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	const logs: string[] = [];
@@ -730,13 +678,10 @@ test("a delivery that changes nothing does not ring itself again", { timeout: 30
 		const leases = new LeaseStore(dir);
 		host.start();
 		await new Promise((r) => setTimeout(r, 100));
-		// A row the host appends: taking the lease, rewriting the queue and giving the lease back each
-		// ring this process, and each ring finds nothing left to do.
 		new RequestStore(dir).append(resultRow(sessionId, "t-once", dir));
 		assert.equal(await until(() => inConversation(file, "t-once"), 3000), true);
 		await new Promise((r) => setTimeout(r, 500));
 		assert.equal(leases.read(sessionId)?.epoch, 3, "taken once and given back once, then quiet");
-		// A row that must wait (in backoff): the lease is not taken for it at all.
 		new RequestStore(dir).append({ ...resultRow(sessionId, "t-waits", dir), attempts: 1, not_before: new Date(Date.now() + 3600_000).toISOString() });
 		await new Promise((r) => setTimeout(r, 500));
 		assert.equal(leases.read(sessionId)?.epoch, 3, "a drain that would only wait writes nothing");
@@ -752,7 +697,6 @@ test("a ring reads a closed conversation without writing it, even one pi would m
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
 		const { sessionId, file } = closedConversation(dir);
-		// An older session format: opening it through pi's SessionManager rewrites it.
 		const [header, ...rest] = fs.readFileSync(file, "utf8").split("\n");
 		fs.writeFileSync(file, [JSON.stringify({ ...JSON.parse(header), version: 2 }), ...rest].join("\n"));
 		const old = new Date(Date.now() - 10 * 60_000);
@@ -767,14 +711,12 @@ test("a ring reads a closed conversation without writing it, even one pi would m
 	}
 });
 
-// Bounded: the defect this guards is a loop of self-rings, which starves timers and shows as a hang.
 test("a delivery that fails is left to the tick instead of ringing itself again", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
 		const { sessionId } = closedConversation(dir);
-		// A dead letter goes to an inbox this process cannot write: every delivery of it fails.
 		fs.writeFileSync(path.join(dir, "inbox.jsonl"), "");
 		fs.chmodSync(path.join(dir, "inbox.jsonl"), 0o444);
 		host.start();
@@ -794,7 +736,6 @@ test("a stop row aborts the held turn running in that conversation", { timeout: 
 	const { sessionId } = closedConversation(dir);
 	let started = false;
 	const ended: string[] = [];
-	// A runner that runs until it is told to stop, as a model turn does.
 	const runner = async (req: any) => {
 		started = true;
 		await new Promise<void>((r) => (req.signal.aborted ? r() : req.signal.addEventListener("abort", () => r(), { once: true })));
@@ -837,7 +778,6 @@ test("Stop this run on a held turn: the stop goes through the conversation's que
 	const leases = new LeaseStore(dir);
 	const requests = new RequestStore(dir);
 	const rows: any[] = [];
-	// The page's stop, as src/host.ts wires it.
 	const stop = stopRunFrom("person", false, {
 		runs: host.runs,
 		heldTurn: (sid) => host.heldTurn(sid),
@@ -868,7 +808,6 @@ test("Stop this run on a held turn: the stop goes through the conversation's que
 	}
 });
 
-/** A runner that writes its prompt into the conversation at once, as pi does at message_end, then runs until stopped. */
 function runnerUntilStopped(prompts: string[]) {
 	return async (req: any) => {
 		prompts.push(req.prompt);
@@ -912,7 +851,6 @@ test("a stop read by the held turn's own first drain stops it", { timeout: 30_00
 	const prompts: string[] = [];
 	const requests = new RequestStore(dir);
 	let stop: ReturnType<typeof stopRow> | undefined;
-	// Written the moment the turn exists (its first log line), before the turn's own first drain reads the file.
 	const log = (line: string) => {
 		if (stop || !/turn run-[0-9a-f]+ in session/.test(line)) return;
 		stop = stopRow(sessionId, { current: true, started_before: stamp(Date.now() + 1_000) }, "cli", { pid: 1, instance: "cli", version: "0" });
@@ -941,7 +879,6 @@ test("the background process removes a person row for a conversation that is gon
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
 		const store = new RequestStore(dir);
-		// A page's pi whose extension is not loaded writes no lease; the page still writes the row.
 		store.append(personRow("p1", "please do not lose this", undefined, { sessionId: "nolease", cwd: dir, createdBy: { pid: process.pid, instance: "page", version: "0" } }, Date.now()));
 		assert.equal(fs.existsSync(path.join(dir, "leases", "nolease.json")), false);
 		await tickHost(host);
@@ -1034,7 +971,6 @@ test("Stop this run on a loop run, through the page's wiring: aborted at once, a
 });
 
 test("a lane's rows are not buried as a conversation that is gone: a loop's queue is left alone by the tick and by a ring", async () => {
-	// Only a conversation has a session file to be gone. A loop's lane has none, and its rows are a later executor's.
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
@@ -1054,13 +990,10 @@ test("a lane's rows are not buried as a conversation that is gone: a loop's queu
 });
 
 test("the background closes a claim whose process is gone, by what the run log and the conversation say: a handed-back run leaves its row owed, a written prompt lets it leave, and a run that ended has spent its slot", async () => {
-	// No code claims a row yet; this is the wiring a claim will meet: the view asks the claim's
-	// process, the proof reads the run log, and a queue with a dead claim is not left as quiet.
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
 		const { sessionId, file } = closedConversation(dir);
-		// The prompt of one row is in the conversation already, as its runner wrote it.
 		SessionManager.open(file).appendMessage({ role: "user", content: "[Trigger t-ended] go", timestamp: Date.now() } as any);
 		const old = new Date(Date.now() - 10 * 60_000);
 		fs.utimesSync(file, old, old);
@@ -1072,7 +1005,6 @@ test("the background closes a claim whose process is gone, by what the run log a
 			store.append(turn(id));
 			assert.equal(store.claim(sessionId, id, { id: `run-${id}`, pid: 999_999_999, started_at: new Date().toISOString() }), true);
 		}
-		// A claim of a process that lives (this one): its run is going, whatever the log says.
 		store.append(turn("t-live"));
 		assert.equal(store.claim(sessionId, "t-live", { id: "run-t-live", pid: process.pid, started_at: new Date().toISOString() }), true);
 		record("run-t-live", { ok: true });
@@ -1085,7 +1017,6 @@ test("the background closes a claim whose process is gone, by what the run log a
 		assert.equal(left["t-live"].run?.id, "run-t-live", "a run that is going keeps its claim");
 		assert.deepEqual([left["t-aborted"].run, left["t-aborted"].attempts], [undefined, 0], "aborted by no person: owed again, and no attempt counted");
 		assert.deepEqual([left["t-cut"].run, left["t-cut"].attempts, left["t-cut"].last_error], [undefined, 1, "the process running it stopped"], "no record: the run was cut off, and that is an attempt");
-		// The closing wrote the record that the dead process did not.
 		const cut = host.stores.jobs.allRuns().filter((r) => r.runId === "run-t-cut");
 		assert.deepEqual(cut.map((r) => [r.interrupted, r.ok, r.error, r.pid]), [[true, false, "the process running it stopped", 999_999_999]]);
 		assert.equal(host.stores.inbox.list().length, 0);
@@ -1100,12 +1031,6 @@ const PERSON: Answerer = { by: "terminal", session: "0f0e0d0c-0b0a-4908-8706-050
 const REMOVE = { ref: "old-watch" };
 const OLD_WATCH = "cron-0123456789abcdef0123456789abcdef";
 
-/**
- * pi-loops in the background with the real runner and its guard, against the stand-in model:
- * `script` picks each call. After a `cron_remove` that ran, an extension tells the model once to
- * make it again, in the same run. The conversation is closed: its file ten minutes old, its lease
- * with no holder. The project has a loop named old-watch, not due.
- */
 async function heldWorld(script: Array<{ match: string; tool: string; args: unknown }>) {
 	const dir = tmp("pi-loops-hostrt-cp-");
 	const cwd = path.join(dir, "proj");
@@ -1133,7 +1058,6 @@ async function heldWorld(script: Array<{ match: string; tool: string; args: unkn
 		customTools: (req) => host!.customTools(req),
 		isTrusted: () => false,
 		ownDir: tmp("pi-loops-own-"),
-		// Wired as src/host.ts wires it: one set of seats for the runner and the held turn's confirmTool, and the target resolver.
 		guard: { seats, deps: { inbox: stores.inbox, allowCommands: () => [], loopsDir: dir, now: Date.now, controlTarget: (tool, input, cwd) => host!.controlTarget(tool, input, cwd) } },
 	});
 	host = createHostRuntime({ dir, stores, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined, guardSeats: seats });
@@ -1150,13 +1074,7 @@ async function heldWorld(script: Array<{ match: string; tool: string; args: unkn
 	const plain = (over: Partial<LoopJob>): LoopJob => ({ id: "cron-fedcba9876543210fedcba9876543210", name: "tidy", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "PROMPT-CP remove the old watch", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()), ...over }) as LoopJob;
 	const oldWatch = () => stores.jobs.load().find((j) => j.name === "old-watch");
 	const questions = () => stores.inbox.list().filter((f) => f.ask);
-	/** The text of each cron_remove result in the conversation, in order. */
 	const removeResults = () => fs.readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((e) => e.type === "message" && e.message.role === "toolResult" && e.message.toolName === "cron_remove").map((e) => JSON.stringify(e.message.content));
-	/**
-	 * The window's scheduled turn of `job` asks about `cron_remove` old-watch: the real guard of a window
-	 * over the conversation's file, as its pi writes the call, with the window's target resolver. Then
-	 * the window closes a while ago, and the person says yes. Returns the question.
-	 */
 	const windowAskedAndYes = async (job: LoopJob) => {
 		const cap: RowCap = { kind: "row", id: plainRunId(job.id, stamp(Date.now() - 60_000)), mode: "unattended", ...(job.tools ? { tools: job.tools } : {}) };
 		const guard = windowGuard({ current: () => cap, config: () => ({ allowCommands: [], loopsDir: dir }), log: () => undefined, inbox: stores.inbox, now: Date.now, jobOf: () => job, controlTarget: (tool, input) => host!.controlTarget(tool, input, cwd) });
@@ -1225,7 +1143,6 @@ test("[M5b.9] the yes binds to the job the person saw: a different job under the
 		const job = w.plain({});
 		await w.stores.jobs.add(job);
 		const question = await w.windowAskedAndYes(job);
-		// After the question, old-watch is removed and another job takes its name.
 		await w.stores.jobs.remove(OLD_WATCH);
 		await w.stores.jobs.add({ id: "cron-1111111111111111111111111111aaaa", name: "old-watch", schedule: { kind: "every", ms: 600_000 }, stateful: true, prompt: "something else", cwd: w.cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now()) } as LoopJob);
 		await tickHost(w.host);
@@ -1266,7 +1183,6 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 	const started: string[] = [];
 	let finish!: () => void;
 	const firstMayEnd = new Promise<void>((r) => { finish = r; });
-	// The first loop's run is in flight when the hand-over begins, and ends when this test lets it.
 	const runner = Object.assign(async (req: Parameters<typeof fake>[0]) => {
 		started.push(req.jobId ?? req.kind);
 		if (req.jobId === "cron-first") await firstMayEnd;
@@ -1279,7 +1195,6 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 		await addJob(host.stores, loop("cron-first"));
 		await tickHost(host);
 		assert.deepEqual(started, ["cron-first"]);
-		// The newer copy is started: from here to its end this process starts nothing.
 		handingOver = true;
 		await addJob(host.stores, loop("cron-second"));
 		const { sessionId, file } = closedConversation(dir);
@@ -1290,7 +1205,6 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 		const check = checkRow(project, [rule.id], { pid: process.pid, instance: "test", version: "0" }, Date.now());
 		host.stores.requests.appendIfAbsent(check);
 		host.ring(sessionId);
-		// Twice: a decision that the first tick kept must not outlive the hand-over.
 		await tickHost(host);
 		await tickHost(host);
 		assert.deepEqual(started, ["cron-first"], "no run starts");
@@ -1300,7 +1214,6 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 		assert.deepEqual(waiting.map((row) => [row.source, row.run, row.attempts, row.last_error]), [["cron:cron-second", undefined, 0, undefined], [check.source, undefined, 0, undefined]], "the loop's row and the check row stay queued: not claimed, not failed, no attempt counted");
 		assert.equal(inConversation(file, "t-handover"), false, "the rule's result is not written into the closed conversation");
 		assert.equal(new LeaseStore(dir).read(sessionId)?.epoch, 1, "and no lease was taken for it");
-		// The copy ended without taking over: this process keeps running, and runs what waited.
 		handingOver = false;
 		finish();
 		await tickHost(host);
@@ -1326,7 +1239,6 @@ test("[upgrade-hold] while the upgrade's pause holds, no caller starts anything:
 		holdUpgrade(dir);
 		host.start();
 		await new Promise((r) => setTimeout(r, 100));
-		// Each append rings the watcher; the ring and the riders are the other callers.
 		new RequestStore(dir).append(resultRow(sessionId, "t-paused", dir));
 		host.stores.requests.appendIfAbsent(checkRow(project, [rule.id], { pid: process.pid, instance: "test", version: "0" }, Date.now()));
 		host.ring(sessionId);

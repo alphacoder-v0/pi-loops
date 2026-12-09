@@ -15,7 +15,6 @@ import { holdUpgrade, resumeUpgrade } from "../src/upgrade-hold.ts";
 const USAGE = { input: 1, output: 1, cost: 0.01, turns: 1 };
 const note = (key: string | undefined, summary = "build red") => ({ method: "ci/build", params: { _meta: { ...(key ? { pi_dedup_key: key } : {}), pi_summary: summary } } });
 
-/** pi-loops in the background with one project that has a rule; its runner holds every check until `release`. */
 async function background(over: { budget?: number; runner?: (req: any) => Promise<any> } = {}) {
 	const dir = tmp("pi-loops-push-wiring-");
 	const project = path.join(dir, "project");
@@ -25,7 +24,6 @@ async function background(over: { budget?: number; runner?: (req: any) => Promis
 	const runner = async (req: any) => { calls.push(req); return over.runner ? over.runner(req) : { ok: true, exitCode: 0, timedOut: false, text: "nothing matched", usage: USAGE }; };
 	const start = () => {
 		const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
-		// As host.ts at start, before any push can arrive: this start's pushes are derived from here on.
 		host.rederivePushes((server) => server === "ci");
 		return host;
 	};
@@ -55,7 +53,6 @@ test("[push-rederive-on-start] a push stored with no row (a crash between the tw
 	const events = new EventLog(b.dir, "background");
 	const lost = events.append("mcp:ci", JSON.stringify(note("k1")));
 	const injecting = events.append("mcp:chat", JSON.stringify(note("k2")));
-	// A push stored ten minutes ago: outside the window a restart looks back over.
 	const old = { id: "evt-old", received_at: new Date(Date.now() - 10 * 60_000).toISOString(), source: "mcp:ci", receiver: { pid: process.pid, kind: "background" }, raw: JSON.stringify(note("k3")) };
 	const file = path.join(b.dir, "events.jsonl");
 	fs.writeFileSync(file, `${JSON.stringify(old)}\n${fs.readFileSync(file, "utf8")}`);
@@ -83,17 +80,14 @@ test("[push-window-inject] an injecting push is stored with its receiver, delive
 	const again = window.append("mcp:hub", JSON.stringify(note("k1", "deploy finished")));
 	assert.equal(await injectPush(deps(window), again, pushTrigger(again)!, "inject_summary"), undefined, "the same key again in this process");
 	assert.ok(audit.listAudit(10, (r) => r.traceId === again.id).some((r) => r.state === "deduped"));
-	// Another window that has the server injects it too: its own copy, in its own conversation.
 	const other = { ...again, id: "evt-other", receiver: { pid: process.pid + 1, kind: "window" as const } };
 	const sees = { since: () => [first, other] } as unknown as EventLog;
 	assert.equal((await injectPush(deps(sees), other, pushTrigger(other)!, "inject_summary"))?.ok, true, "another process's push with the same key does not dedup it");
-	// Over budget a summary still arrives (it costs nothing); a turn does not.
 	const third = window.append("mcp:hub", JSON.stringify(note("k3")));
 	assert.equal((await injectPush(deps(window, { over: true }), third, pushTrigger(third)!, "inject_summary"))?.ok, true);
 	const fourth = window.append("mcp:hub", JSON.stringify(note("k4")));
 	assert.equal(await injectPush(deps(window, { over: true }), fourth, pushTrigger(fourth)!, "inject_and_run"), undefined);
 	assert.ok(audit.listAudit(10, (r) => r.traceId === fourth.id).some((r) => r.state === "budget_exceeded"));
-	// A turn that went to the inbox says so in its audit row.
 	const fifth = window.append("mcp:hub", JSON.stringify(note("k5")));
 	const inboxed = await injectPush(deps(window), fifth, pushTrigger(fifth)!, "inject_and_run");
 	assert.equal(inboxed?.promoted, false);
@@ -108,7 +102,6 @@ test("[push-rederive-on-start] a project's own server's push is written again in
 	const events = new EventLog(b.dir, "background");
 	const own = events.append("mcp:repo", JSON.stringify(note("k1")), { project: b.project, delivery: "sub_agent" });
 	events.append("mcp:repo", JSON.stringify(note("k2")), { project: b.project, delivery: "inject_summary" });
-	// No user-level server is named "repo": the event says what it is.
 	assert.equal(b.host.rederivePushes(() => false), 1);
 	assert.deepEqual(b.requests.list(b.lane).map((r) => r.id), [pushRowId(own.id, b.project)]);
 	assert.deepEqual(b.requests.list(checkLane(other)!), [], "another project's rules never see it");
@@ -130,7 +123,6 @@ test("[push-crash-none-lost] through receivePush: a project's push is stored wit
 		await new Promise((resolve) => setTimeout(resolve, 50));
 		const lane = checkLane(project)!;
 		assert.equal(new RequestStore(dir).list(lane).filter((r) => r.run).length, 1, "its check runs and holds its row");
-		// A server with no rule pushing 3 MB: two rotations of a 2 MB log.
 		for (let i = 0; i < 6; i++) host.receivePush("noisy", "sub_agent", { method: "x/y", params: { _meta: { pi_dedup_key: `n${i}` }, data: "x".repeat(500_000) } });
 		assert.equal(events.get(first.id)?.raw, JSON.stringify(note("k1")), "the running row's event survived the flood");
 	} finally {
@@ -154,7 +146,6 @@ test("[push-rederive-on-start] a push that was derived is never derived again at
 	const [, k2, joined, tools, replacing] = b.lines();
 	assert.ok(b.host.stores.rules.listAudit(50, (r) => r.traceId === pushRowId(joined.id, b.project)).some((r) => r.state === "deduped"), "the second k2 joined the first one's row");
 	assert.deepEqual(b.requests.list(b.lane).filter((r) => !r.run).map((r) => r.id), [pushRowId(k2.id, b.project), pushRowId(tools.id, b.project)], "two rows wait; the second tools push replaced the first one's");
-	// The day goes over budget while they wait: both leave refused, with no run record.
 	b.host.stores.jobs.appendRun({ runId: "spent", jobId: "x", stateful: true, cwd: b.dir, pid: 1, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, usage: { ...USAGE, cost: 1 } });
 	release();
 	await b.host.drain(5000);
@@ -172,7 +163,6 @@ test("[push-rederive-on-start] the first start of this version, or a clock.json 
 	const project = path.join(dir, "project");
 	fs.mkdirSync(project, { recursive: true });
 	await new TriggerStore(dir).add({ condition: "a build fails", action: "say so", cwd: project });
-	// Stored before this version's first start: a process before it derived it, or never will.
 	new EventLog(dir, "background").append("mcp:ci", JSON.stringify(note("k1")));
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: async () => ({ ok: true, exitCode: 0, timedOut: false, text: "", usage: USAGE }), mcpTools: () => [], log: () => undefined });
 	assert.equal(host.rederivePushes((server) => server === "ci"), 0);
@@ -188,10 +178,8 @@ test("[push-rederive-on-start] a push derived before a rotation of events.jsonl 
 	const [k1] = b.lines();
 	const rowId = pushRowId(k1.id, b.project);
 	assert.deepEqual(b.requests.list(b.lane).map((r) => r.id), [rowId]);
-	// A gate's reading rotates the log while k1's row still waits, so k1 is carried into the new file.
 	new EventLog(b.dir, "background", { maxBytes: 10, keep: () => new Set([k1.id]) }).append("gate:x", "{}");
 	assert.ok(fs.existsSync(path.join(b.dir, "events.1.jsonl")));
-	// The row then leaves with no run record, as a refused one does.
 	b.requests.remove(b.lane, [rowId]);
 	b.start();
 	assert.deepEqual(b.requests.list(b.lane), [], "the restart writes no row for it");
@@ -204,25 +192,21 @@ test("[push-rederive-on-start] two rotations that drop the cursor's own event do
 	assert.equal(b.host.rederivePushes((server) => server === "ci"), 1);
 	const x = events.append("mcp:ci", JSON.stringify(note("x")));
 	assert.equal(b.host.rederivePushes((server) => server === "ci"), 1, "the cursor is x");
-	// x's row leaves; w's still waits, so each rotation carries w and drops the generation that held x.
 	b.requests.remove(b.lane, [pushRowId(x.id, b.project)]);
 	const small = new EventLog(b.dir, "background", { maxBytes: 10, keep: () => new Set([w.id]) });
 	small.append("gate:x", "{}");
 	small.append("gate:x", "{}");
 	assert.equal(new EventLog(b.dir, "background").get(x.id), undefined, "x is gone from both generations");
-	// w's row then leaves with no run record, as a refused one does.
 	b.requests.remove(b.lane, [pushRowId(w.id, b.project)]);
 	assert.equal(b.start().rederivePushes((server) => server === "ci"), 0);
 	assert.deepEqual(b.requests.list(b.lane), [], "the restart writes no row for w");
 });
 
-/** A push from `ci` stored by hand: numbered `seq`, received at `ms`. */
 const storedPush = (id: string, seq: number, ms: number) => `${JSON.stringify({ id, received_at: new Date(ms).toISOString(), seq, source: "mcp:ci", receiver: { pid: process.pid, kind: "background" }, raw: JSON.stringify(note(id)) })}\n`;
 
 test("[push-rederive-on-start] a start derives the pushes numbered after the cursor and received in the last five minutes, whatever order the clock and the log put them in", async () => {
 	const b = await background();
 	const now = Date.now();
-	// The clock was set back after a; d and c are rotation copies above a and b, in no order; e is ten minutes old.
 	fs.writeFileSync(path.join(b.dir, "events.jsonl"), storedPush("evt-d", 4, now - 60_000) + storedPush("evt-c", 3, now - 4 * 60_000) + storedPush("evt-a", 1, now - 30_000) + storedPush("evt-b", 2, now - 3 * 60_000) + storedPush("evt-e", 5, now - 10 * 60_000));
 	fs.writeFileSync(path.join(b.dir, "events.seq"), "5\n");
 	b.host.stores.clock.derivePushed(2);

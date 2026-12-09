@@ -97,7 +97,6 @@ test("streamable_http client: POST initialize, GET SSE stream, idle reconnect wi
 				const msg = JSON.parse(body);
 				res.setHeader("Mcp-Session-Id", "sess-42");
 				if (msg.method === "initialize") {
-					// Reply over SSE to exercise the POST-response-is-a-stream path.
 					res.writeHead(200, { "Content-Type": "text/event-stream" });
 					res.end(`data: ${JSON.stringify({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "fake-http", version: "0" } } })}\n\n`);
 				} else {
@@ -110,7 +109,6 @@ test("streamable_http client: POST initialize, GET SSE stream, idle reconnect wi
 			lastEventIds.push(String(req.headers["last-event-id"] ?? ""));
 			res.writeHead(200, { "Content-Type": "text/event-stream" });
 			res.write(`id: ev-${gets}\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/listChanged", params: {} })}\n\n`);
-			// then go silent: the client's idle timeout must trip and reconnect
 		}
 	});
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
@@ -185,7 +183,6 @@ test("streamable_http client: an active event stream is not cut by the idle time
 			gets++;
 			res.writeHead(200, { "Content-Type": "text/event-stream" });
 			let n = 0;
-			// Busy stream: one event every 100 ms, well inside the 300 ms idle timeout.
 			const t = setInterval(() => res.write(`id: ev-${++n}\ndata: ${JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/listChanged", params: {} })}\n\n`), 100);
 			timers.push(t);
 			res.on("close", () => clearInterval(t));
@@ -216,7 +213,6 @@ test("streamable_http client: stop() during the handshake aborts it, never opens
 			req.on("data", (d) => (body += d));
 			req.on("end", () => {
 				const msg = JSON.parse(body);
-				// Slow handshake: the client is stopped while this reply is still pending.
 				pending.push(setTimeout(() => {
 					if (msg.method === "initialize") {
 						res.writeHead(200, { "Content-Type": "application/json" });
@@ -251,9 +247,7 @@ test("streamable_http client: stop() during the handshake aborts it, never opens
 
 test("the built-in tool names pi-loops reserves match the installed pi", async () => {
 	const { PI_BUILTIN_TOOL_NAMES } = await import("../src/mcp.ts");
-	// The resolver hook (src/pi-resolver.mjs) knows where pi lives; ask it for the package root.
 	const fs = await import("node:fs");
-	// The resolver maps the bare specifier to <pi package>/dist/index.js.
 	const dist = path.dirname(new URL(import.meta.resolve("@earendil-works/pi-coding-agent")).pathname);
 	const src = fs.readFileSync(path.join(dist, "core", "tools", "index.js"), "utf8");
 	const block = src.slice(src.indexOf("allToolNames = new Set(["));
@@ -262,23 +256,17 @@ test("the built-in tool names pi-loops reserves match the installed pi", async (
 });
 
 test("an MCP tool named as a pi built-in takes its server's prefix, so it never replaces the built-in", async () => {
-	// A custom tool registered under a built-in's name replaces it. The background named its servers'
-	// tools against its own MCP tools only, so a server in mcp.toml with a tool called `read` or `bash`
-	// replaced pi's own in every background run. Every taken set now starts from mcpTaken.
 	const { mcpTaken, mcpToolDefinitions, PI_BUILTIN_TOOL_NAMES } = await import("../src/mcp.ts");
 	const source = new McpSource({ name: "srv", transport: "stdio", command: "true", args: [], source: "user" } as any, {});
 	const tools = ["read", "bash", "search"].map((name) => ({ name, inputSchema: { type: "object", properties: {} } })) as any[];
 	const named = mcpToolDefinitions(source, tools, mcpTaken([]), []).map((d) => d.name);
 	assert.deepEqual(named, ["srv_read", "srv_bash", "search"]);
-	// What the background did: a set of its own MCP tools only, and `read` kept its bare name.
 	assert.deepEqual(mcpToolDefinitions(source, tools, new Set(), []).map((d) => d.name), ["read", "bash", "search"], "the hazard mcpTaken closes");
 	for (const builtin of PI_BUILTIN_TOOL_NAMES) assert.equal(mcpTaken(["x"]).has(builtin), true, builtin);
 	assert.equal(mcpTaken(["x"]).has("x"), true);
 });
 
 test("a stdio server that closes its input while it runs is a closed connection, not an uncaught EPIPE that ends pi", async () => {
-	// An uncaught error ends the process in every mode pi-loops runs in: an `error` event on the server's stdin with no
-	// listener would end the editor and every loop, rule and connection in it.
 	const dir = tmp("pi-loops-mcp-epipe-");
 	const server = path.join(dir, "server.cjs");
 	fs.writeFileSync(server, [
@@ -288,12 +276,10 @@ test("a stdio server that closes its input while it runs is a closed connection,
 		"  process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'x', version: '1' } } }) + '\\n');",
 		"  process.stdin.pause(); process.stdin.removeAllListeners('data');",
 		"  setTimeout(() => { try { fs.closeSync(0); } catch {} }, 50); setTimeout(() => {}, 5000); });",
-		// It also ignores SIGTERM: the connection must not wait for the process to go.
 		"process.on('SIGTERM', () => {});",
 	].join("\n"));
 	const uncaught: Error[] = [];
 	const onUncaught = (err: Error) => void uncaught.push(err);
-	// node:test reports an uncaught exception as this test's failure; catch it here to assert on it.
 	process.on("uncaughtException", onUncaught);
 	const src = new McpSource({ name: "closes", kind: "stdio", command: process.execPath, args: [server], injectSummary: false, injectAndRun: false, requestTimeoutMs: 500, sseIdleTimeoutMs: 60_000, bodyCapBytes: 1024 * 1024, reconnect: { initialMs: 100, maxMs: 200, maxAttempts: 1 }, source: "user" } as any, {});
 	try {
@@ -318,8 +304,6 @@ test("after a server's input closes, the next server is the connection: the old 
 	const dir = tmp("pi-loops-mcp-epipe-");
 	const server = path.join(dir, "server.cjs");
 	const first = path.join(dir, "first.pid");
-	// The first start answers the handshake, closes its input and ignores SIGTERM; a later start is a
-	// plain server that answers tools/list.
 	fs.writeFileSync(server, [
 		"const fs = require('fs'); const firstPid = process.argv[2]; const isFirst = !fs.existsSync(firstPid);",
 		"if (isFirst) { fs.writeFileSync(firstPid, String(process.pid)); process.on('SIGTERM', () => {}); }",
@@ -335,7 +319,7 @@ test("after a server's input closes, the next server is the connection: the old 
 			process.kill(pid, 0);
 			return true;
 		} catch {
-			return false; // no such process
+			return false;
 		}
 	};
 	try {
@@ -346,8 +330,6 @@ test("after a server's input closes, the next server is the connection: the old 
 			(src as any).sendFrame({ jsonrpc: "2.0", method: "notifications/x", params: { pad: "y".repeat(65_536) } });
 			await new Promise((r) => setTimeout(r, 25));
 		}
-		// The old server ignores SIGTERM: it is gone only after the SIGKILL that follows, and its
-		// close comes after the new server connected.
 		for (let i = 0; i < 160 && alive(oldPid); i++) await new Promise((r) => setTimeout(r, 25));
 		assert.equal(alive(oldPid), false, "the server whose input closed is killed though it ignores SIGTERM");
 		await new Promise((r) => setTimeout(r, 200));

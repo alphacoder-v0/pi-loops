@@ -33,8 +33,6 @@ test("a watcher can see what the host is doing and interrupt it, over a private 
 	const asked: unknown[] = [];
 	const server = serveHostChannel(dir, { status: snapshot, stopRun: (id) => (aborted.push(`run:${id}`), { stopping: "run" }), abortCheck: (id) => (aborted.push(`check:${id}`), false), stop: (reason) => (stopped = reason), run: async (jobId, requestedBy) => (asked.push(requestedBy), jobId === "cron-ok" ? true : "is no longer in the store") });
 	try {
-		// `listen()` binds a tick after the call returns; a client asking sooner than any real one
-		// would just sees no host.
 		await new Promise((r) => setTimeout(r, 60));
 		const status = await askHost(dir, { op: "status" });
 		assert.equal(status?.ok, true);
@@ -45,11 +43,8 @@ test("a watcher can see what the host is doing and interrupt it, over a private 
 		assert.equal(((await askHost(dir, { op: "abort", traceId: "trace-y" })) as any).aborted, false, "an id nothing is running under reports false");
 		assert.deepEqual(aborted, ["run:run-x", "check:trace-y"]);
 
-		// `/cron run <loop>` in a window: the host runs it, or says why not in /cron run's own words.
 		assert.equal(((await askHost(dir, { op: "run", jobId: "cron-ok" })) as any).ran, true);
 		assert.equal(((await askHost(dir, { op: "run", jobId: "cron-gone" })) as any).ran, "is no longer in the store");
-		// Who asked travels with the request, so the run's card goes to that conversation; a request
-		// from an older window has no such field and runs as it always did.
 		assert.equal(((await askHost(dir, { op: "run", jobId: "cron-ok", requestedBy: { sessionId: "conv-b" } })) as any).ran, true);
 		assert.deepEqual(asked, [undefined, undefined, { sessionId: "conv-b" }]);
 		const malformed = await askHost(dir, { op: "run", jobId: "cron-ok", requestedBy: { sessionId: 7 } } as any);
@@ -61,7 +56,6 @@ test("a watcher can see what the host is doing and interrupt it, over a private 
 		assert.equal(bad?.ok, false);
 		assert.match((bad as any).error, /unknown op/);
 
-		// Only the user who owns the host can read it.
 		assert.equal(fs.statSync(path.join(dir, HOST_SOCKET)).mode & 0o777, 0o600);
 
 		assert.equal((await askHost(dir, { op: "upgrade" }))?.ok, true, "a newer window asks it to make way");
@@ -93,14 +87,12 @@ test("a stop says why, one without a reason is a plain stop, and only the first 
 	assert.deepEqual((await ask([{ op: "stop", reason: "upgrade" }])).stops, ["upgrade"]);
 	assert.deepEqual((await ask([{ op: "stop", reason: "wat" } as any])).stops, ["stop"], "a reason it does not know is a plain stop");
 
-	// A window that finds the older version asks again every tick while it waits for a turn.
 	const again = await ask([{ op: "upgrade" }, { op: "upgrade" }, { op: "stop", reason: "restart" }]);
 	assert.deepEqual(again.stops, ["upgrade"], "the wait is not started again");
 	assert.deepEqual(again.answers, [{ ok: true }, { ok: true, note: ALREADY_LEAVING }, { ok: true, note: ALREADY_LEAVING }]);
 	assert.equal(ALREADY_LEAVING, "already leaving");
 	assert.deepEqual((await ask([{ op: "stop", reason: "restart" }, { op: "stop", reason: "restart" }, { op: "upgrade" }])).stops, ["restart"], "nor by a second restart");
 
-	// A person's plain stop during that wait ends it: it leaves now, inside the CLI's own 15 s.
 	const cut = await ask([{ op: "upgrade" }, { op: "stop" }, { op: "stop" }, { op: "upgrade" }]);
 	assert.deepEqual(cut.stops, ["upgrade", "stop"], "the stop reaches the process once, and starts no wait");
 	assert.deepEqual(cut.answers, [{ ok: true }, { ok: true, note: ALREADY_LEAVING }, { ok: true, note: ALREADY_LEAVING }, { ok: true, note: ALREADY_LEAVING }]);
@@ -119,12 +111,9 @@ test("[handover] a process that refuses to leave answers not leaving and is not 
 		assert.equal(NOT_LEAVING, "not leaving");
 		await new Promise((r) => setTimeout(r, 120));
 		assert.deepEqual(seen, ["leaves:upgrade"], "it was asked, and nothing stopped it");
-		// A refusal is no leave: the next request is the first one again.
 		stays = false;
 		seen.length = 0;
 		assert.deepEqual(await askHost(dir, { op: "upgrade" }), { ok: true });
-		// `stop` runs 50 ms after the request, so that the answer goes out first. The process is told at the
-		// request: a timer of its own that fires in those 50 ms finds that it is leaving.
 		assert.equal(seen[0], "leaves:upgrade", "told by the time the request is answered");
 		await new Promise((r) => setTimeout(r, 120));
 		assert.deepEqual(seen, ["leaves:upgrade", "stop:upgrade"]);
@@ -149,7 +138,6 @@ test("[handover] handover is answered from its handler, and a process without on
 		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "under way" });
 		assert.deepEqual(await askHost(withHandler, { op: "handover" }), { ok: true, handover: "none" });
 		assert.equal(asked, 3);
-		// A pi-loops in the background from before this op: what `pi-loops upgrade` reads as "cannot restart itself".
 		assert.deepEqual(await askHost(without, { op: "handover" }), { ok: false, error: 'unknown op "handover"' });
 		await new Promise((r) => setTimeout(r, 120));
 		assert.equal(stopped, 0, "and it is not asked to leave");
@@ -166,7 +154,6 @@ test("[handover] pi-loops status says a hand-over that waits or failed after the
 	const failed = renderHostSnapshot({ ...snapshot(), startedBy: "pid 7", handover: { line: "pi-loops 0.24.6 is installed but did not start (exit 78); 0.23.0 keeps running; next try 14:05", failed: true } });
 	assert.equal(failed[2], "  ! pi-loops 0.24.6 is installed but did not start (exit 78); 0.23.0 keeps running; next try 14:05");
 	assert.equal(failed[3], "  started by pid 7");
-	// It arrived over a socket: a line that would repaint the terminal is printed plain.
 	assert.equal(renderHostSnapshot({ ...snapshot(), handover: { line: "a\u001b[2Jb" } })[2], "  a [2Jb");
 	assert.equal(plain.some((l) => l.includes("is installed")), false, "a snapshot without the field, as an older pi-loops sends it, prints as before");
 });
@@ -193,7 +180,6 @@ test("the page's three ops answer over the socket, and page-open refuses what wo
 			assert.deepEqual(await askHost(dir, { op: "page-open", cwd, piArgs: ["--model", "x", flag, "json"] }), { ok: false, error: `${flag} would make the child something other than a window` });
 		}
 		assert.deepEqual(await askHost(dir, { op: "page-open", cwd, piArgs: ["--mode=json"] }), { ok: false, error: "--mode would make the child something other than a window" });
-		// A key on pi's command line would be written into pages/ and kept for the next start.
 		for (const args of [["--api-key", "sk-secret"], ["--api-key=sk-secret"]]) {
 			assert.deepEqual(await askHost(dir, { op: "page-open", cwd, piArgs: ["--model", "x", ...args] }), { ok: false, error: API_KEY_REFUSAL });
 		}
@@ -220,7 +206,6 @@ test("the control socket gives page-open 30 s and every other op 10 s", async ()
 		pageOpen: () => after(300, { url: "http://127.0.0.1:4173/c/s1/", sessionId: "s1", openKey: "k1" }),
 		pair: () => ({ code: "1", addresses: [] }),
 	};
-	// The same table, scaled down: an answer slower than `other` and faster than `page-open`.
 	const server = serveHostChannel(dir, handlers, undefined, { "page-open": 1_000, other: 100 });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
@@ -242,7 +227,6 @@ test("a pi-loops waiting on page-open settles when pi-loops drops the connection
 	);
 	try {
 		await new Promise((r) => setTimeout(r, 60));
-		// Its own process, as `pi-loops` is: nothing but this wait keeps that event loop alive.
 		const channel = pathToFileURL(path.join(process.cwd(), "src", "host-control-channel.ts")).href;
 		const script = `const { askHost } = await import(${JSON.stringify(channel)}); const res = await askHost(process.env.DIR, { op: "page-open", cwd: process.env.DIR, piArgs: [] }, 5000); console.log(JSON.stringify(res ?? null));`;
 		const run = await new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
@@ -283,7 +267,6 @@ test("pi-loops status tells conversations apart by their title or first message"
 test("asking a directory with no host answers nothing rather than hanging", async () => {
 	const dir = tmp("pi-loops-nochan-");
 	assert.equal(await askHost(dir, { op: "status" }, 200), undefined);
-	// A socket file left behind by a crashed host is not a listener either.
 	fs.writeFileSync(path.join(dir, HOST_SOCKET), "");
 	assert.equal(await askHost(dir, { op: "status" }, 200), undefined);
 });
@@ -311,10 +294,6 @@ test("pi-loops status says every time in the one local format, and keeps a stamp
 });
 
 test("a deeply nested loops directory still gets a control channel", async () => {
-	// A unix socket path is capped at 108 bytes (sockaddr_un.sun_path). `PI_LOOPS_DIR` under a few
-	// levels of temp directory goes past that, and `listen()` then fails with EINVAL — the host runs
-	// on with no control channel, and `pi-loops host status` reports a healthy host as "not
-	// answering". Observed with a 113-byte path.
 	const root = tmp("pi-loops-deep-");
 	const dir = path.join(root, "a".repeat(40), "b".repeat(40), "loops");
 	fs.mkdirSync(dir, { recursive: true });
@@ -322,10 +301,8 @@ test("a deeply nested loops directory still gets a control channel", async () =>
 
 	const chosen = hostSocketPath(dir);
 	assert.ok(Buffer.byteLength(chosen) <= 108, `${chosen} fits`);
-	// Two directories must not share a socket, and the same directory must always resolve the same.
 	assert.equal(hostSocketPath(dir), chosen);
 	assert.notEqual(hostSocketPath(path.join(root, "other")), chosen);
-	// A short path is left exactly where it was, so nothing moves for an ordinary install.
 	const shallow = tmp("pi-loops-shallow-");
 	assert.equal(hostSocketPath(shallow), path.join(shallow, HOST_SOCKET));
 
@@ -348,11 +325,8 @@ test("the fallback socket lives in a directory this user owns, not loose in /tmp
 	const dir = path.join(root, "c".repeat(40), "d".repeat(40), "loops");
 	fs.mkdirSync(dir, { recursive: true });
 	const chosen = hostSocketPath(dir);
-	// Not directly in the shared temp directory: this socket accepts abort and stop, and a
-	// predictable path there is a path any local account can bind first.
 	assert.notEqual(path.dirname(chosen), os.tmpdir(), chosen);
 	assert.match(path.basename(path.dirname(chosen)), /^pi-loops-/);
-	// Starting the channel creates that directory closed to everyone else.
 	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {} });
 	try {
 		const mode = fs.lstatSync(path.dirname(chosen)).mode & 0o777;
@@ -366,13 +340,9 @@ test("the fallback socket lives in a directory this user owns, not loose in /tmp
 test("a socket someone else left at that path is not treated as the host", async () => {
 	const dir = tmp("pi-loops-squat-");
 	const socketPath = path.join(dir, HOST_SOCKET);
-	// Stand in for another account's process holding the path: a plain server that answers "ok" to
-	// anything. `host stop` would have believed it and never signalled the real host.
 	const squatter = net.createServer((c) => c.end(JSON.stringify({ ok: true, aborted: true }) + "\n"));
 	await new Promise((r) => squatter.listen(socketPath, () => r(undefined)));
 	try {
-		// Same uid here — the test cannot become another user — so the check that must hold is the
-		// server's: it refuses to take over a socket it did not create.
 		const answer = await askHost(dir, { op: "status" });
 		assert.equal(answer?.ok, true, "a socket owned by this uid does answer");
 		const logs: string[] = [];
@@ -394,14 +364,12 @@ test("a window shows each warning from the background once: its own project's an
 		{ seq: 3, at: ago(1), text: "another project's", cwd: "/b" },
 	];
 	const same = (a: string, b: string) => a === b;
-	// A window opened after the background process said something still hears what is recent.
 	const first = noticesToShow(notices, undefined, 42, "/a", same, now);
 	assert.deepEqual(first.show.map((n) => n.text), ["cron nightly: parked after 3 interrupted runs"]);
 	const later = [...notices, { seq: 4, at: ago(0), text: "budget reached" }];
 	const next = noticesToShow(later, first.seen, 42, "/a", same, now);
 	assert.deepEqual(next.show.map((n) => n.text), ["budget reached"], "each once, the machine's too");
 	assert.deepEqual(noticesToShow(later, next.seen, 42, "/a", same, now).show, []);
-	// A new background process numbers from 1 again; its notices are all new to this window.
 	const restarted = noticesToShow([{ seq: 1, at: ago(0), text: "fresh", cwd: "/a" }], next.seen, 43, "/a", same, now);
 	assert.deepEqual(restarted.show.map((n) => n.text), ["fresh"]);
 });
@@ -438,7 +406,6 @@ test("ring accepts request: and lease: notes and refuses anything else", async (
 		assert.equal(rang.length, 2, "a refused note rings nothing");
 		assert.deepEqual(parseRingNote("lease:s1"), { kind: "lease", sessionId: "s1" });
 		assert.equal(parseRingNote("request:s1\nlease:s2"), undefined, "one note, one line");
-		// A producer with no host listening loses nothing but the ring.
 		await ringHost(tmp("pi-loops-noring-"), "request:s1");
 	} finally {
 		server.close();
@@ -458,7 +425,6 @@ test("the snapshot says in plain words what waits for each conversation: how man
 	assert.doesNotMatch(renderHostSnapshot({ ...snapshot(), requests: [] }, now).join("\n"), /waiting for/);
 	assert.deepEqual(renderHostSnapshot({ ...snapshot(), requests: [requests[1]] }, now).slice(-2), ["  1 message waiting for 1 conversation", "    7a1c0000-0000: 1 waiting · oldest 3h · in the background"], "one of each, and nothing undelivered");
 	assert.doesNotMatch(lines.join("\n"), /request|queued|dead|holds/, "the plain words, not the plumbing's");
-	// A row the validator let through with a stamp that does not parse is a `?`, not `NaNs`.
 	assert.equal(renderHostSnapshot({ ...snapshot(), requests: [{ ...requests[2], oldest: "garbage" }] }, now).at(-1), "    9e1f0000-0000: 1 waiting · oldest ? · closed");
 });
 
@@ -558,7 +524,6 @@ test("a path that holds something that is not a socket is left as it is, and is 
 	const log = (m: string) => logs.push(m);
 	const first = serveHostChannel(dir, handlers, log);
 	await once(first, "listening");
-	// A file takes the path after the socket is removed. Closing the old server would unlink it.
 	fs.rmSync(hostSocketPath(dir));
 	fs.writeFileSync(hostSocketPath(dir), "not a socket");
 	assert.equal(healHostChannel(dir, first, handlers, log), first, "the server is kept");

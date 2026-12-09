@@ -13,7 +13,6 @@ import { PAUSED_WHY, RunList } from "../src/run-list.ts";
 import { DEFAULT_TICK_MS } from "../src/ticker.ts";
 
 const NOW = Date.parse("2026-11-26T12:00:00.000Z");
-/** An entry as pi-loops 0.22.8 writes it under `presence/`. */
 function presence(dir: string, name: string, over: Record<string, unknown> = {}): void {
 	fs.mkdirSync(path.join(dir, "presence"), { recursive: true });
 	fs.writeFileSync(path.join(dir, "presence", name), JSON.stringify({ pid: 4242, host: os.hostname(), instance: "i", cwd: "/p", kind: "interactive", heartbeatAt: new Date(NOW - 10_000).toISOString(), ...over }));
@@ -58,7 +57,6 @@ test("[upgrade-hold] a stale, future, dead, leasing, foreign, torn, oversized or
 	fs.writeFileSync(path.join(dir, "presence", "big.json"), JSON.stringify({ pid: 4242, host: os.hostname(), heartbeatAt: new Date(NOW).toISOString(), cwd: "x".repeat(20_000) }));
 	assert.equal(spawnSync("mkfifo", [path.join(dir, "presence", "fifo.json")]).status, 0, "mkfifo");
 	fs.symlinkSync("/dev/zero", path.join(dir, "presence", "zero-link.json"));
-	// The pids are alive and are not pi: another program got the number of a pi that went away.
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false), []);
 	presence(dir, "dead.json");
 	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true), [], "a pid that is gone");
@@ -67,7 +65,6 @@ test("[upgrade-hold] a stale, future, dead, leasing, foreign, torn, oversized or
 
 test("[upgrade-hold] the pi that wrote a presence entry is pi-loops 0.22 running here however old its heartbeat is; a process that started after the heartbeat is not that pi", () => {
 	const dir = tmp();
-	// Stopped with Ctrl-Z ten minutes ago, or its event loop held up: it writes no heartbeat, and checks its rules again when it goes on.
 	const beat = NOW - 10 * 60_000;
 	presence(dir, "old.json", { heartbeatAt: new Date(beat).toISOString() });
 	const before = () => beat - 60 * 60_000;
@@ -75,8 +72,6 @@ test("[upgrade-hold] the pi that wrote a presence entry is pi-loops 0.22 running
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => false, before), [], "the pid is another program's now");
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => undefined, before), [], "a command line that cannot be read: the heartbeat's age decides, as it did");
 	assert.deepEqual(olderStillRunning(dir, NOW, () => false, () => true, before), [], "a pid that is gone");
-	// The 0.22 window ended without removing its entry, and the number went to a process that is a pi
-	// too: the person's new window. Counted, it would hold the pause for as long as that window is open.
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => beat + 1), [], "a pi that started after the heartbeat got the pid later");
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => beat + 5 * 60_000), [], "minutes later");
 	assert.deepEqual(olderStillRunning(dir, NOW, () => true, () => true, () => undefined), [], "a start time that cannot be read: the heartbeat's age decides");
@@ -86,7 +81,6 @@ test("[upgrade-hold] the pi that wrote a presence entry is pi-loops 0.22 running
 
 test("[upgrade-hold] a process is a pi by its name alone where only ps can say: a pi among another command's arguments is not one", { skip: process.platform === "win32" }, async () => {
 	const named = spawn(process.execPath, ["-e", 'process.title = "pi"; console.log("ready"); setInterval(() => {}, 1000);'], { stdio: ["ignore", "pipe", "ignore"] });
-	// As `ssh pi` or `tmux attach -t pi`: the word is an argument.
 	const argument = spawn(process.execPath, ["-e", 'console.log("ready"); setInterval(() => {}, 1000);', "pi"], { stdio: ["ignore", "pipe", "ignore"] });
 	try {
 		await Promise.all([once(named.stdout!, "data"), once(argument.stdout!, "data")]);
@@ -107,7 +101,6 @@ test("[upgrade-hold] a process's start time is read as a time: just before a pro
 	try {
 		await once(child.stdout!, "data");
 		const started = procStartedAt(child.pid!);
-		// The system gives it in whole seconds or from a boot time in whole seconds: up to a second early, never after the process ran.
 		assert.ok(started !== undefined && started > before - 2_000 && started <= Date.now(), `started ${started}, spawned at ${before}, now ${Date.now()}`);
 	} finally {
 		child.kill("SIGKILL");
@@ -117,13 +110,11 @@ test("[upgrade-hold] a process's start time is read as a time: just before a pro
 });
 
 test("[upgrade-hold] a pi that is stopped (Ctrl-Z) holds the pause through every look, with a heartbeat ten minutes old", { skip: process.platform === "win32" }, async () => {
-	// A process that names itself as pi does (`process.title`), then stopped as a shell stops a job.
 	const pi = spawn(process.execPath, ["-e", 'process.title = "pi"; console.log("ready"); setInterval(() => {}, 1000);'], { stdio: ["ignore", "pipe", "ignore"] });
 	try {
 		await once(pi.stdout!, "data");
 		process.kill(pi.pid!, "SIGSTOP");
 		const dir = tmp();
-		// Its last heartbeat is from after its start, as every heartbeat of a pi is, and ten minutes old at each look.
 		const beat = Date.now();
 		const now = beat + 10 * 60_000;
 		holdUpgrade(dir, now);
@@ -134,7 +125,6 @@ test("[upgrade-hold] a pi that is stopped (Ctrl-Z) holds the pause through every
 		let watch: HoldWatch = {};
 		for (const at of [now, now + TICK, now + 2 * TICK]) watch = watchHold(dir, watch, at, holdGapMs(TICK)).watch;
 		assert.equal(upgradeHeld(dir), true, "three ticks");
-		// It is closed: the pause ends as before.
 		pi.kill("SIGKILL");
 		await once(pi, "exit");
 		assert.equal(holdSaid(dir, now + 3 * TICK), undefined);
@@ -148,7 +138,6 @@ test("[upgrade-hold] resume refuses while an older pi-loops in the background st
 	const dir = tmp();
 	holdUpgrade(dir, NOW);
 	const service = (over: Record<string, unknown>) => fs.writeFileSync(path.join(dir, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, procStart: procStart(process.pid), version: "0.22.8", startedAt: "x", entry: "e", node: "n", dir, socket: "s", token: "t", ...over }));
-	// 0.22.8: lower than any version this is tested at (the release bumps package.json to 0.24.3).
 	service({});
 	assert.equal(olderBackground(dir, () => true), process.pid);
 	assert.deepEqual(resumeUpgrade(dir, NOW, () => true), { resumed: false, olderPids: [process.pid] });
@@ -156,7 +145,6 @@ test("[upgrade-hold] resume refuses while an older pi-loops in the background st
 	assert.equal(olderBackground(dir, () => true), undefined, "a newer one");
 	service({});
 	assert.equal(olderBackground(dir, () => false), undefined, "a dead one");
-	// A start time that cannot be read now (a `ps` that failed) is unknown, not another process.
 	service({ procStart: "recorded" });
 	assert.equal(olderBackground(dir, () => true, () => undefined), process.pid, "a start time that cannot be read");
 	service({ procStart: "recorded", startedAt: "2000-01-01T00:00:00.000Z" });
@@ -183,7 +171,6 @@ test("[upgrade-hold] a run list that is held claims no row, and writes no claim"
 	assert.deepEqual(claims, ["r1"]);
 });
 
-/** pi-loops 0.22 running here now: a presence entry of this test's own live pid, heartbeat now. */
 function olderHere(dir: string): void {
 	presence(dir, "live.json", { pid: process.pid, heartbeatAt: new Date().toISOString() });
 }
@@ -255,7 +242,6 @@ test("[upgrade-hold] a tick that sees an older pi-loops starts the count again a
 	presence(dir, "a.json");
 	let watch: HoldWatch = watchHold(dir, {}, NOW, GAP, () => false).watch;
 	assert.equal(watch.clearAt, NOW, "a dead pid is a clear look");
-	// The laptop's 0.22 window writes its heartbeat again: it is seen, and the clear look before does not count.
 	const seen = watchHold(dir, watch, NOW + GAP, GAP, () => true);
 	assert.deepEqual(seen, { watch: { held: true, said: holdLine([4242]) }, say: holdLine([4242]), ended: false });
 	watch = seen.watch;
@@ -263,7 +249,6 @@ test("[upgrade-hold] a tick that sees an older pi-loops starts the count again a
 	assert.deepEqual(again, { watch: { held: true, said: holdLine([4242]) }, ended: false }, "the same pids are not said twice");
 	presence(dir, "b.json", { pid: 4343 });
 	assert.equal(watchHold(dir, again.watch, NOW + 3 * GAP, GAP, () => true).say, holdLine([4242, 4343]), "another set of pids is said");
-	// It closes: one clear look, then the second ends the pause.
 	const clear = watchHold(dir, again.watch, NOW + 4 * GAP, GAP, () => false);
 	assert.deepEqual([clear.ended, clear.say, upgradeHeld(dir)], [false, undefined, true]);
 	const done = watchHold(dir, clear.watch, NOW + 5 * GAP, GAP, () => false);
@@ -291,7 +276,6 @@ test("[upgrade-hold] a rider's two clear looks are a tick apart: half a tick is 
 	const lines: string[] = [];
 	const rider = holdRider(dir, { log: (line) => lines.push(line) }, () => false);
 	rider.tick(NOW, TICK);
-	// A ticker stopped and started again runs a tick at once (src/ticker.ts start): not the second look.
 	rider.tick(NOW + TICK / 2 + 1_000, TICK);
 	assert.equal(upgradeHeld(dir), true, "a look half a tick after the first ends nothing");
 	rider.tick(NOW + TICK - 500, TICK);
@@ -306,7 +290,6 @@ test("[upgrade-hold] a window that showed the pause tells the person once that i
 		const logged: string[] = [];
 		return { told, logged, rider: holdRider(dir, { log: (line) => logged.push(line), ended: (line) => told.push(line) }, () => true) };
 	};
-	// It showed the pause; an older pi-loops runs, so its ticks end nothing; another process ends the pause.
 	const shownDir = tmp();
 	holdUpgrade(shownDir, NOW);
 	presence(shownDir, "a.json");
@@ -320,7 +303,6 @@ test("[upgrade-hold] a window that showed the pause tells the person once that i
 	shown.rider.tick(NOW + 2 * TICK, TICK);
 	assert.deepEqual(shown.told, [`[pi-loops] ${HOLD_ENDED}`], "told once");
 	assert.deepEqual(shown.logged, [holdLine([4242]), HOLD_ENDED]);
-	// Its own resume said that the pause ended: the tick does not say it a second time.
 	const resumedDir = tmp();
 	holdUpgrade(resumedDir, NOW);
 	presence(resumedDir, "a.json");
@@ -331,7 +313,6 @@ test("[upgrade-hold] a window that showed the pause tells the person once that i
 	resumed.rider.told();
 	resumed.rider.tick(NOW + TICK, TICK);
 	assert.deepEqual(resumed.told, [], "its resume said it");
-	// A window that never showed the pause tells nobody, and logs the end only.
 	const quietDir = tmp();
 	holdUpgrade(quietDir, NOW);
 	presence(quietDir, "a.json");

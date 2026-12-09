@@ -8,21 +8,16 @@ import * as path from "node:path";
 import { HookRunner, messageKind, messageSummary, parseHooksToml, resultSummary, runEndEvent, runStartEvent } from "../src/hooks.ts";
 import type { LoopJob, RunRecord } from "../src/store.ts";
 
-/**
- * Whether a process is still running. A killed process whose parent is gone waits for PID 1 to reap
- * it, and until then it answers `kill(pid, 0)`; where PID 1 is slow to reap (a container's init),
- * that is seconds after it died. A zombie is not running.
- */
 function running(pid: number): boolean {
 	try {
 		process.kill(pid, 0);
 	} catch {
-		return false; // no such process
+		return false;
 	}
 	try {
 		return fs.readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "")[0] !== "Z";
 	} catch {
-		return true; // no /proc (macOS): kill(pid, 0) succeeding is the answer there
+		return true;
 	}
 }
 
@@ -64,8 +59,6 @@ test("command hook: PI_ env + payload file (tool_args, source), webhook JSON, se
 		});
 	});
 	await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-	// Closed however the test ends: a server left listening by a failed assertion kept the file's
-	// process alive, and the suite hung instead of reporting the failure.
 	t.after(() => server.close());
 	const port = (server.address() as any).port;
 	fs.writeFileSync(path.join(dir, "hooks.toml"), [
@@ -170,8 +163,6 @@ test("a compaction that did not happen reaches the same hook, flagged", async ()
 	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "compaction"\ncommand = "cp \\"$PI_HOOK_PAYLOAD\\" ${file}; printf '%s|%s' \\"$PI_COMPACTION_FAILED\\" \\"$PI_COMPACTION_TRIGGER\\" > ${env}"\n`);
 	const runner = new HookRunner({ allowProjectHooks: false, loopsDir: dir, projectCwd: dir, projectTrust: true, warn: () => {}, getSession: () => ({ cwd: dir }) });
 	runner.load();
-	// A session that cannot compact is a session about to fail on context length: the watcher that
-	// asked for `compaction` is exactly the one that wants to hear about it.
 	await runner.fire({ event: "compaction", compaction_trigger: "manual", compaction_failed: true });
 	await runner.drain(3000);
 	const payload = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -200,16 +191,9 @@ test("hook stdout goes to the per-process log, bounded", async () => {
 });
 
 test("a hook's output is bounded in characters, and a character split across chunks stays whole", async () => {
-	/**
-	 * docs/hooks.md promises 4000 characters. Counted in code units, 5000 astral characters were cut
-	 * at 2000 of them and could end on half of one; decoded chunk by chunk, a character whose bytes
-	 * arrived in two writes became a replacement glyph. The second hook writes the four bytes of one
-	 * emoji as two writes with a pause between them, so they reach us as two chunks.
-	 */
 	const dir = tmp("pi-loops-hooks-");
 	const many = path.join(dir, "many.txt");
 	fs.writeFileSync(many, "🀄".repeat(5000));
-	// The emoji's bytes as octal escapes in a script of their own: a TOML string would read \360 as an escape.
 	const halves = path.join(dir, "halves.sh");
 	fs.writeFileSync(halves, "printf 'split \\360\\237'; sleep 0.2; printf '\\232\\200 done'\n");
 	fs.writeFileSync(path.join(dir, "hooks.toml"), [`[[hook]]`, `event = "turn_end"`, `command = "cat '${many}'"`, `[[hook]]`, `event = "agent_end"`, `command = "sh '${halves}'"`, ""].join("\n"));
@@ -240,8 +224,6 @@ test("a run has its own two events, so a rule about your turns never sees automa
 	runner.load();
 	assert.deepEqual(runner.diagnostics, [], "run_end is a known event, not a typo");
 	assert.equal(runner.hasHooksFor("run_end"), true);
-	// The point of the separate pair: a rule written about the conversation does not start firing
-	// for loop runs, and a rule written about runs does not fire on every turn you take.
 	assert.equal(runner.hooks.filter((h) => h.event === "run_end").length, 1);
 	assert.equal(runner.hooks.filter((h) => h.event === "agent_end").length, 1);
 
@@ -252,7 +234,6 @@ test("a run has its own two events, so a rule about your turns never sees automa
 	assert.equal(payload.run_ok, false);
 	assert.equal(payload.run_findings, 2);
 	assert.equal(payload.run_cost_usd, 0.04);
-	// Every field is present on every event, null when it does not apply: that is the contract.
 	const turn = (runner as any).payloadFor(runner.hooks[0], { event: "agent_end" });
 	assert.equal(turn.run_job, null);
 	assert.equal(turn.run_ok, null);
@@ -262,26 +243,21 @@ test("run_start and run_end are one object, built for whichever process holds th
 	const job = { id: "cron-a", name: "nightly", prompt: "check the issues", cwd: "/work/api" } as LoopJob;
 	const record = { runId: "run-abc", ok: false, findings: 2, error: "boom: sk-abcdefghijklmnopqrstuvwx" } as RunRecord;
 
-	// CONTRACT.md §2.2: `run_job` and `run_id` on both events.
 	const start = runStartEvent(job, "run-abc");
 	assert.equal(start.event, "run_start");
 	assert.equal(start.run_job, "nightly");
 	assert.equal(start.run_id, "run-abc");
 
-	// …and on `run_end` also run_ok, run_findings, run_error, run_cost_usd.
 	const end = runEndEvent(job, record);
 	assert.equal(end.event, "run_end");
 	assert.equal(end.run_job, "nightly");
 	assert.equal(end.run_id, "run-abc");
 	assert.equal(end.run_ok, false);
 	assert.equal(end.run_findings, 2);
-	// A run's error is often a command line with a key in it, and a hook is somewhere it outlives the run.
 	assert.equal(end.run_error, "boom: [REDACTED:openai_anthropic_key]");
-	// No usage is no number to report, not zero.
 	assert.equal(end.run_cost_usd, null);
 	assert.equal(runEndEvent(job, { ...record, usage: { input: 1, output: 2, cost: 0.04, turns: 1 } } as RunRecord).run_cost_usd, 0.04);
 
-	// The job a user never named is reported by its id, on both events.
 	const unnamed = { ...job, name: undefined } as LoopJob;
 	assert.equal(runStartEvent(unnamed, "run-abc").run_job, "cron-a");
 	assert.equal(runEndEvent(unnamed, record).run_job, "cron-a");
@@ -296,8 +272,6 @@ test("cwd = loops names the pi-loops directory; an unknown cwd is refused with i
 	);
 	const runner = new HookRunner({ loopsDir: dir, projectCwd: project, projectTrust: true, allowProjectHooks: false, getSession: () => ({}) as any, warn: () => {} });
 	runner.load();
-	// A hook whose cwd nobody recognises is skipped and said out loud: running it in the project
-	// directory instead would not fail, it would quietly do the wrong thing somewhere else.
 	assert.equal(runner.diagnostics.length, 1);
 	assert.match(runner.diagnostics[0], /invalid cwd "elsewhere" \(project \| loops \| home\)/);
 	const where = (runner as any).hooks.map((h: any) => (runner as any).resolveCwd(h));
@@ -305,7 +279,6 @@ test("cwd = loops names the pi-loops directory; an unknown cwd is refused with i
 });
 
 test("a hook's payload is written in a directory of its own, never in one another user could have made first", async () => {
-	// A shared temp directory: someone made `pi-hooks` there before us, open to everyone.
 	const dir = tmp("pi-loops-hooks-");
 	const shared = path.join(dir, "tmp");
 	const missing = path.join(dir, "not-made-yet");
@@ -331,7 +304,6 @@ test("a hook's payload is written in a directory of its own, never in one anothe
 	assert.match(listing, /^drwx------/, "its directory is the person's alone");
 	assert.ok(!fs.existsSync(path.dirname(payload)), "the directory is removed with the payload");
 
-	// A TMPDIR that is not there yet is made, and the hook still runs.
 	fs.rmSync(seen);
 	process.env.TMPDIR = missing;
 	try {
@@ -347,8 +319,6 @@ test("a hook's payload is written in a directory of its own, never in one anothe
 });
 
 test("a project's own hooks.toml loads only for a trusted project, whichever switch opted project hooks in", () => {
-	// A cloned repository's .pi/hooks.toml runs commands as the person; the switch is about the
-	// projects they open, and trust is about this one. Each of the three switches is checked.
 	const dir = tmp("pi-loops-hooks-");
 	const project = path.join(dir, "project");
 	fs.mkdirSync(path.join(project, ".pi"), { recursive: true });

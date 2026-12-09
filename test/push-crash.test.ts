@@ -15,17 +15,12 @@ const BY = { pid: process.pid, instance: "test", version: "0" };
 const GONE = { pid: 999_999_999, procStart: "gone" };
 const FACTS = { startedAt: 0, tickMs: 30_000 };
 
-/** One pi-loops process in the background over `dir`, with a runner that answers every check and counts it. */
 function runtime(dir: string) {
 	const calls: unknown[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: async (req: unknown) => { calls.push(req); return { ok: true, exitCode: 0, timedOut: false, text: "nothing matched", usage: USAGE }; }, mcpTools: () => [], log: () => undefined });
 	return { host, calls };
 }
 
-/**
- * A loops directory with one project that has one enabled rule, and one push from `ci` stored raw.
- * `first` is the process that will crash: the scene writes what it left on disk through the stores.
- */
 async function crashed() {
 	const dir = tmp("pi-loops-push-crash-");
 	const project = path.join(dir, "project");
@@ -34,7 +29,6 @@ async function crashed() {
 	await first.host.stores.rules.add({ condition: "a build fails", action: "say so", cwd: project });
 	const requests = new RequestStore(dir);
 	const lane = checkLane(project)!;
-	// The first process's start, as host.ts does it before any push arrives.
 	first.host.rederivePushes((server) => server === "ci");
 	const event = new EventLog(dir, "background").append("mcp:ci", JSON.stringify({ method: "ci/build", params: { _meta: { pi_dedup_key: "k1", pi_summary: "build red" } } }));
 	const rowId = pushRowId(event.id, project);
@@ -47,14 +41,12 @@ async function crashed() {
 
 type Crashed = Awaited<ReturnType<typeof crashed>>;
 
-/** The restart: a new process over the same directory writes the rows of stored pushes again, as host.ts does at start. */
 function restart(s: Crashed) {
 	const next = runtime(s.dir);
 	next.host.rederivePushes((server) => server === "ci");
 	return next;
 }
 
-/** The check lanes' rider and the drain, again until the lane, the run log and the runner stop changing. */
 async function settle(s: Crashed, next: ReturnType<typeof runtime>) {
 	const seen = () => JSON.stringify([s.requests.list(s.lane), next.host.stores.jobs.allRuns().length, next.calls.length]);
 	for (let i = 0; i < 20; i++) {
@@ -66,7 +58,6 @@ async function settle(s: Crashed, next: ReturnType<typeof runtime>) {
 	assert.fail(`the lane did not settle: ${seen()}`);
 }
 
-/** What every scene ends with: no row, one ok record for the push, one record per run. */
 function noneLost(s: Crashed, next: ReturnType<typeof runtime>, calls: number) {
 	assert.deepEqual(s.requests.list(s.lane), [], "the lane has no row");
 	const records = next.host.stores.jobs.allRuns().filter((r) => r.runId === s.rowId);

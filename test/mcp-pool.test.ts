@@ -22,7 +22,6 @@ test("a run gets its own project's MCP servers, not the ones the process happens
 		assert.ok(tools.length > 0, "the project's own server is connected on demand");
 		assert.ok(tools.some((t) => t.name === "echo" || t.name === "projsrv_echo"), tools.map((t) => t.name).join(","));
 
-		// A name already taken by a built-in or a user-level server is not shadowed.
 		const taken = new Set(["echo"]);
 		const second = await pool.toolsFor(proj, taken);
 		assert.equal(second.some((t) => t.name === "echo"), false, "an existing name is never replaced");
@@ -66,8 +65,6 @@ test("a project with rules keeps its push servers connected, and their pushes re
 	const proj = project("pushsrv");
 	const untrusted = project("untrusted");
 	const pushes: Array<{ cwd: string; server: string; method: string }> = [];
-	// Real paths on both sides: a temp dir is a symlink on macOS (/var -> /private/var), and the pool
-	// keys projects by their real path, as pi's own trust check does.
 	const real = (p: string) => fs.realpathSync(p);
 	const pool = new McpPool({ isTrusted: (cwd) => real(cwd) === real(proj), onNotification: (cwd, cfg, n) => pushes.push({ cwd, server: cfg.name, method: n.method }) });
 	try {
@@ -108,9 +105,6 @@ test("watch keeps exactly the wanted projects connected: revoked or rule-less on
 });
 
 test("a loop's run without exact trust does not take away the servers a held turn connected on its owner's trust", async () => {
-	// One directory, two kinds of run: a held turn may load it on pi's saved trust for a parent, a
-	// loop only on saved trust for this exact directory. The loop's refusal used to stop the held
-	// turn's servers mid-turn, every time a check ran there.
 	const proj = project("ownertrust");
 	let exact = false;
 	const pool = new McpPool({ isTrusted: () => exact });
@@ -120,11 +114,9 @@ test("a loop's run without exact trust does not take away the servers a held tur
 		assert.deepEqual(await pool.toolsFor(proj, new Set()), [], "a loop there does not");
 		const again = await pool.toolsFor(proj, new Set(), true);
 		assert.equal(again[0], held[0], "the same connection, not one stopped and opened again");
-		// The owner no longer trusts it: the held turn is refused, and its servers are stopped.
 		assert.deepEqual(await pool.toolsFor(proj, new Set(), false), []);
 		const reopened = await pool.toolsFor(proj, new Set(), true);
 		assert.notEqual(reopened[0], held[0], "revoked owner trust stopped them; trusting again starts new ones");
-		// Saved exact trust that is then revoked still stops lending, and stops the servers.
 		exact = true;
 		assert.ok((await pool.toolsFor(proj, new Set())).length > 0);
 		exact = false;
