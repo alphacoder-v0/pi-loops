@@ -705,6 +705,18 @@ function failedReply(why) {
   const el = row("err", "Error", text);
   failed = { el, text, tries: 1 };
 }
+/** A long brief folded to its first sentence: the summary opens and shuts the whole text. */
+function foldedBrief(text) {
+  const whole = plain(text.replace(/^\[Trigger [^\]]*\] /, ""));
+  const d = document.createElement("details");
+  d.className = "brief";
+  const s = document.createElement("summary");
+  s.textContent = clipChars(whole.split(/(?<=[.:!?])\s|\n/)[0] || whole, 160);
+  const all = document.createElement("div");
+  all.textContent = whole;
+  d.append(s, all);
+  return d;
+}
 function row(cls, role, text) {
   failed = undefined;
   const el = document.createElement("div");
@@ -1098,7 +1110,15 @@ function renderMessage(message, fromStream) {
   } else if (message.role === "custom" && message.customType === "pi-loops:turn") {
     if (message.display === false) return;
     const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    const body = row("user", "pi-loops", text);
+    // A recipe's hand-over (`/recipe add`, `/recipe update`) is a long brief for the model: it is
+    // folded to its first sentence, and a click opens the rest. Its row id, in its details and at
+    // the head of its text, says it is one.
+    const recipe = /^recipe-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger recipe-/.test(text);
+    const body = row("user", "pi-loops", recipe ? "" : text);
+    if (recipe) {
+      body.append(foldedBrief(text));
+      body.raw = text; // the copy button copies the whole brief, folded or not
+    }
     for (const c of Array.isArray(message.content) ? message.content : []) {
       if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
     }

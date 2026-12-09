@@ -7387,3 +7387,25 @@ test("[home] a wider window opens on the conversation and goes home when the inb
 	assert.match(css, /body\[data-pane=inbox\] #list\{grid-column:2 \/ 4;/);
 	assert.match(css, /body:not\(\[data-pane=inbox\]\) #needsSlot,body:not\(\[data-pane=inbox\]\) #cardsSlot\{display:none\}/);
 });
+
+test("[recipe-brief] a recipe's hand-over is folded to its first sentence and opens on a click; another pi-loops turn is shown whole (#434)", { timeout: 20_000 }, async () => {
+	const brief = "[Trigger recipe-abc] `/recipe add daily-digest` stopped before installing anything: the playbooks read a file.\n\n1. **Explore.** Run `git remote -v`.\n4. **Stop there.** The wizard is waiting.";
+	const dom = stubDom(STATE, {
+		messages: [
+			{ role: "custom", customType: "pi-loops:turn", display: true, content: brief, details: { piLoopsRow: { lane: "s", id: "recipe-abc", at: "2026-12-09T00:00:00Z" } } },
+			{ role: "custom", customType: "pi-loops:turn", display: true, content: "[Trigger cron-1] check the build", details: { piLoopsRow: { lane: "s", id: "cron-1", at: "2026-12-09T00:00:00Z" } } },
+		],
+	});
+	await new Function(pageScript())();
+	await dom.started();
+	const folded = dom.made.filter((el: any) => el.tag === "details" && el.className === "brief");
+	assert.equal(folded.length, 1, "only the recipe's turn is folded");
+	const [summary, whole] = folded[0].children;
+	assert.equal(summary.tag, "summary");
+	assert.equal(summary._text, "`/recipe add daily-digest` stopped before installing anything:", "the summary is the first sentence, without the trigger id");
+	assert.match(whole._text, /Stop there/, "the whole brief is inside");
+	assert.equal(folded[0].open, undefined, "it starts folded");
+	assert.equal(folded[0]._parent.raw, brief, "copy takes the whole brief");
+	assert.match(dom.rendered(), /check the build/, "a loop's turn is shown whole");
+	dom.dispose();
+});
