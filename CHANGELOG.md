@@ -5,6 +5,15 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- On a wider window, the page's inbox is its home (#434). Needs you and News take the
+  conversation's place at the conversation's measure and text size, not a 300 px column beside it,
+  and the rail's Inbox goes there. In a conversation, the list column holds the conversations only;
+  the rail's dot says when something new waits at home. A page opened with something new in the
+  inbox starts at home; otherwise it starts in the conversation. A conversation's row opens on the
+  conversation.
+
 ### Fixed
 
 - On the page, Find shows only the results of the last search, and closing the find bar, with the
