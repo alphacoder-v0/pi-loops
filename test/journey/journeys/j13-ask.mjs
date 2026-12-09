@@ -87,13 +87,17 @@ export async function run(ctx) {
 		const now = questions();
 		return { ok: now.length === 1 && now[0].needs, last: cards(), value: now[0] };
 	}, 120000);
-	for (const words of ["git push --force on main/master", "The run continued without this action."]) if (!asked.text.includes(words)) throw new Error(`the approval card lacks "${words}": ${asked.text}`);
+	for (const words of ["git push --force on main/master", "The run continued without this action.", "Yes runs this command once, as written."]) if (!asked.text.includes(words)) throw new Error(`the approval card lacks "${words}": ${asked.text}`);
+	// Marked before it is read (#466): the label is beside the headline and the card has its red edge.
+	const marked = page(`(() => { const c = document.querySelector('[data-inb="${asked.id}"]'); const l = c?.querySelector(".ih .risk"); return { label: l?.textContent ?? "", shown: !!l && getComputedStyle(l).display !== "none", edge: c ? getComputedStyle(c).boxShadow : "" }; })()`);
+	if (marked.label !== "Risky command" || !marked.shown || !/inset/.test(marked.edge)) throw new Error(`the approval is not marked as risky: ${JSON.stringify(marked)}`);
 	for (const words of ["Waiting on", "release-fix went on without it", "If you don't", "it stays undone"]) if (asked.text.includes(words)) throw new Error(`the approval card keeps boilerplate "${words}": ${asked.text}`);
 	if (!asked.acts.includes("claim") || !asked.acts.includes("no")) throw new Error(`the approval card has no Yes and No: ${JSON.stringify(asked)}`);
 	if (!page(`[...document.querySelectorAll("#needsSlot .grp")].some((g) => g.textContent === "Needs you")`)) throw new Error("the question is not under Needs you");
 	const first = requests().find((r) => lastUser(r).includes(PROMPT));
 	if (!first) throw new Error("the loop's run never reached the model");
 	if (ran() !== 0) throw new Error(`the command ran before anyone said yes: ${ran()} time(s)`);
+	press("#railList");
 	shot("ask.png");
 
 	// 3. Yes: at a tick, the run that asked resumes its own transcript, and the allowed call runs once.

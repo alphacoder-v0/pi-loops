@@ -3259,11 +3259,16 @@ function appendCardActions(card, reading, actions) {
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
   const decision = c.kind === "decision";
-  card.className = "icard" + (decision ? " decision" : " news");
+  // A tool approval that waits asks to run a command the unattended policy held back (#466): it is
+  // marked before its text is read, so an ordinary recommendation beside it cannot pass for it. One
+  // already answered, under Handled, is not marked. Yes stays one click.
+  const risky = decision && !!c.question && typeof c.question === "object" && c.status === "new";
+  card.className = "icard" + (decision ? " decision" : " news") + (risky ? " risky" : "");
   card.dataset.inb = str(c.id);
   const head = document.createElement("div");
   head.className = "ih";
   if (decision) head.append(textEl("span", "flag", "⚑"));
+  if (risky) head.append(textEl("span", "risk", "Risky command"));
   head.append(textEl("b", "", c.headline));
   if (c.verified) {
     const v = textEl("span", "vf", "✓");
@@ -3292,7 +3297,7 @@ function inboxCardEl(c, done, reopened) {
       dl.append(textEl("dd", "", value));
     }
     if (dl.children.length) card.append(dl);
-    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action."));
+    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. Yes runs this command once, as written."));
   } else if (c.body) {
     newsBody = appendNewsBody(card, c);
   }
@@ -3540,7 +3545,11 @@ function drawInbox(nextFocus) {
     seenLines++;
     slot.append(el);
   };
-  const decisions = newestFirst(cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined));
+  // Tool approvals first, newest first among them, then the other decisions (#466): a newer
+  // recommendation cannot push a risky command below it.
+  const roots = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
+  const isApproval = (c) => !!c.question && typeof c.question === "object";
+  const decisions = [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))];
   const news = newestFirst(cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined));
   const shown = new Set();
   const group = (label) => {

@@ -11,6 +11,9 @@ All notable changes to pi-loops are documented here. The format follows
   you, as the card that conversation shows, with Set it up and Cancel. Before, only the conversation
   that proposed it drew a card, and Loops showed an inert `proposed` row. A proposed loop or rule in
   Loops now has Answer, which goes to its card (#465).
+- A tool approval that waits in the page's inbox has a **Risky command** label and a red edge, says
+  that Yes runs the command once as written, and is listed before the other decisions. Before, it
+  looked like any recommendation, and a newer one pushed it down. Yes stays one click (#466).
 
 ### Fixed
 
