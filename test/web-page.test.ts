@@ -6402,7 +6402,7 @@ test("a loop row shows its 30-day signal and one suggestion; Keep and the sugges
 	const suggestion = { kind: "slower", key: "slower:cron-aaaaaaaa:every 15m", label: "Run hourly instead" };
 	const dom = await startPage(loopState({ signal: { findings30d: 6, claimed30d: 0, dismissed30d: 6, quietStreak: 12 }, suggestion }), { "/loops/tune": { ok: true, kept: true } });
 	try {
-		assert.equal(allUnder(loopSlot()).find((e: any) => e.className === "signal")?._text, "6 findings in 30 days · 6 dismissed · quiet ×12", "only the parts that are not zero");
+		assert.equal(allUnder(loopSlot()).find((e: any) => /^signal/.test(e.className))?._text, "6 findings in 30 days · 6 dismissed · quiet ×12", "only the parts that are not zero");
 		assert.ok(buttonIn(loopSlot(), "Run hourly instead"));
 		press(buttonIn(loopSlot(), "Keep"));
 		await settled();
@@ -6474,7 +6474,7 @@ test("a loop row is its name, schedule and run on one line; the 30-day line only
 	const some = await startPage(loopState({ signal: { findings30d: 3, claimed30d: 1, dismissed30d: 0, quietStreak: 0 }, runs: 4 }), {});
 	try {
 		assert.doesNotMatch(String((globalThis as any).document.getElementById("auto").innerHTML), /runs 4/, "the loop row does not repeat the day's run total");
-		assert.equal(allUnder(loopSlot()).find((e: any) => e.className === "signal")?._text, "3 findings in 30 days · 1 claimed");
+		assert.equal(allUnder(loopSlot()).find((e: any) => /^signal/.test(e.className))?._text, "3 findings in 30 days · 1 claimed");
 	} finally {
 		some.dispose();
 	}
@@ -6736,7 +6736,7 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437)");
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "loopFilter", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then one loop's filter (#442)");
 });
 
 /** Every element under el, el first. */
@@ -7516,4 +7516,35 @@ test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resum
 	} finally {
 		dom.dispose();
 	}
+});
+
+test("[loop-findings] a loop row's findings count leads home to that loop's findings in the inbox, and Show all puts the rest back (#442)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const mine = { ...NEWS_CARD, id: "inb-" + "1".repeat(32), headline: "PR #8 has a conflict", body: undefined, loop: { id: "cron-aaaaaaaa", name: "pr-watch", label: "pr-watch" } };
+	const other = { ...NEWS_CARD, id: "inb-" + "2".repeat(32), headline: "The digest is ready", body: undefined, loop: { id: "cron-bbbbbbbb", name: "daily-digest", label: "daily-digest" } };
+	const state = loopState({ signal: { findings30d: 3, claimed30d: 1, dismissed30d: 0, quietStreak: 0 } });
+	const dom = await startPage(state, { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [mine, other] } });
+	try {
+		g.location.hash = "#chat";
+		const link = allUnder(loopSlot()).find((e: any) => e.tag === "button" && e.className === "signal count");
+		assert.equal(link?._text, "3 findings in 30 days · 1 claimed", "the line that counts findings is the link");
+		link.onclick({ preventDefault() {}, stopPropagation() {} });
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "inbox", "it goes home");
+		const shown = () => textOf(g.document.getElementById("cardsSlot"));
+		assert.match(shown(), /PR #8 has a conflict/);
+		assert.doesNotMatch(shown(), /The digest is ready/, "another loop's finding is put aside");
+		const note = g.document.getElementById("loopFilter");
+		assert.equal(note.hidden, false);
+		assert.match(textOf(note), /^pr-watch's findings in this inbox\s*Show all$/, "it says what is shown: the inbox's, not the 30 days'");
+		press(buttonIn(note, "Show all"));
+		await settled();
+		assert.match(shown(), /The digest is ready/);
+		assert.equal(g.document.getElementById("loopFilter").hidden, true);
+	} finally {
+		dom.dispose();
+	}
+	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	const home = /@media \(min-width:761px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+	assert.match(home, /body\[data-pane=inbox\] \.icard \.ib\.clamp:not\(\.open\)\{display:block;-webkit-line-clamp:unset;overflow:visible\}/, "at home on a wider window a finding is read whole");
 });

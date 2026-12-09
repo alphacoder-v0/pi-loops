@@ -67,6 +67,8 @@ body[data-loops=none] #loops,body[data-loops=none] #drawer,body[data-loops=none]
   /* At home a card reads at the conversation's size: the sentences one step up, the marks stay small. */
   body[data-pane=inbox] .icard,body[data-pane=inbox] .icard .cstat{font-size:var(--fs-md)}
   body[data-pane=inbox] .icard{padding:14px 16px;gap:8px}
+  /* At home a finding has the conversation's measure: its text is read whole, not cut at three lines (#442). */
+  body[data-pane=inbox] .icard .ib.clamp:not(.open){display:block;-webkit-line-clamp:unset;overflow:visible}
   body:not([data-pane=inbox]) #needsSlot,body:not([data-pane=inbox]) #cardsSlot{display:none}
 }
 /* A container, so the header can tell how wide the conversation is, whatever is beside it. */
@@ -198,6 +200,7 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 /* Loops that cannot run: the ink of a sentence, not a colour of its own (#437). */
 .lnote.paused{color:var(--fg);margin:0 0 6px}
 .lnote.paused button{margin-left:8px}
+#loopFilter button{margin-left:8px}
 
 /* Above the composer: who answers what you send, when it is not this page's pi. */
 .held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}
@@ -463,6 +466,7 @@ details.card>summary>.loopx:empty{display:none}
 .loopx .confirm{display:flex;flex-direction:column;gap:6px;padding:7px 8px;border-radius:9px;background:var(--panel);color:var(--fg);overflow-wrap:anywhere;cursor:default}
 .loopx .acts{display:flex;flex-wrap:wrap;gap:6px}
 .loopx .signal{display:block;overflow-wrap:anywhere;font-size:var(--fs-sm)}
+.loopx button.signal{text-align:left}
 .loopx .note{border-top:1px solid var(--line);padding-top:4px}
 details.card>summary>.looks{display:block;overflow-wrap:anywhere}
 @media (max-width:420px){.loopx .acts button,.loopx .runline button,.loopx .confirm>button{flex:1 1 100%;min-height:36px}}
