@@ -24,7 +24,7 @@ import { clockStore } from "./clock.ts";
 import { RequestStore } from "./requests.ts";
 import { loopLane } from "./lane.ts";
 import { JobStore } from "./store.ts";
-import { errorText } from "./error-text.ts";
+import { errorText, providerErrorText } from "./error-text.ts";
 
 export interface InProcessRunnerDeps {
 	agentDir: string;
@@ -608,7 +608,7 @@ export function collect(
 	const cutFails = cut && req.kind !== "held";
 	const stats = session.getSessionStats();
 	const aborted = req.signal?.aborted ?? false;
-	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut && req.timeoutMs !== undefined ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? (assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
+	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut && req.timeoutMs !== undefined ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? providerErrorText(assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
 	const ok = !budgetStopMessage && !timedOut && !aborted && !thrown && stopReason !== "error" && stopReason !== "aborted" && !cutFails && !!assistant;
 	return {
 		ok,
