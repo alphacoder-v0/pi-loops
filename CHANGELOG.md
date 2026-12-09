@@ -14,6 +14,9 @@ All notable changes to pi-loops are documented here. The format follows
   `pi-loops`, `status`, `stop`, `pair`, `abort` and the page's open-conversation request work there.
   Before, it tried a filesystem socket, which Node refuses on Windows, so a healthy host answered
   nothing.
+- `npm run check:docs` works on Windows: a link in `AGENTS.md` is compared as a POSIX path, so
+  `git ls-files` (forward slashes) finds it. Before, `path.normalize` made the target a backslash
+  path and every link was reported as untracked.
 
 ## [0.25.1] - 2026-12-08
 
