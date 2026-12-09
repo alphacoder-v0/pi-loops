@@ -234,4 +234,28 @@ export async function run(ctx) {
 	const dismissedFile = path.join(ctx.dir, "terminal-dismissed.txt");
 	fs.writeFileSync(dismissedFile, ctx.term.screen());
 	ctx.addEvidence(dismissedFile);
+
+	// 12. The terminal's proposal waits in the page's inbox, which is another conversation's (#465):
+	// under Needs you on a desk and on a phone, once, not in this conversation's transcript. Its row in
+	// Loops leads to it, and Set it up there sets it up.
+	const key = `schedule:${termJob.id}`;
+	const inboxCard = () => page(`(() => { const c = document.querySelector('#needsSlot [data-proposal="${key}"]'); return c ? { text: c.textContent, shown: !!c.offsetParent, buttons: [...c.querySelectorAll(".acts:not(.others) button")].map((b) => b.textContent) } : null; })()`);
+	ctx.browser("set", "viewport", "1280", "800");
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#inbox`);
+	const desk = await ctx.waitFor("the terminal's proposal under Needs you on a desk", () => { const c = inboxCard(); return { ok: !!c && c.shown && c.text.includes("Proposed in another conversation") && c.buttons[0] === "Set it up · inbox", last: c, value: c }; }, 30000);
+	if (feedCards().some((c) => c.id === key)) throw new Error(`another conversation's proposal is in this transcript too: ${JSON.stringify(desk)}`);
+	const deskShot = path.join(ctx.dir, "inbox-proposal-desk.png");
+	ctx.browser("screenshot", deskShot);
+	ctx.addEvidence(deskShot);
+	ctx.browser("set", "viewport", "390", "844");
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#loops`);
+	await ctx.waitFor("its Answer in Loops on a phone", () => page(`!!document.querySelector('#auto [data-answer="${key}"]')`), 30000);
+	ctx.browser("eval", `document.querySelector('#auto [data-answer="${key}"]').click()`);
+	await ctx.waitFor("Answer goes to its card in the inbox", () => { const now = page(`({ pane: document.body.dataset.pane, card: (() => { const c = document.querySelector('#needsSlot [data-proposal="${key}"]'); if (!c) return null; const r = c.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; })() })`); return { ok: now.pane === "inbox" && !!now.card && now.card.top < 844 && now.card.bottom > 0, last: now }; }, 30000);
+	const phoneProposal = path.join(ctx.dir, "inbox-proposal-phone.png");
+	ctx.browser("screenshot", phoneProposal);
+	ctx.addEvidence(phoneProposal);
+	ctx.browser("eval", `[...document.querySelectorAll('#needsSlot [data-proposal="${key}"] .acts:not(.others) button')].find((b) => b.textContent === "Set it up · inbox").click()`);
+	await ctx.waitFor("the terminal's schedule set up from the page's inbox", () => { const j = jobs().find((x) => x.id === termJob.id); return { ok: !!j && j.enabled === true && !j.proposed, last: j }; }, 30000);
+	await ctx.waitFor("its card a receipt with nothing to press", () => { const c = inboxCard(); return { ok: !!c && c.buttons.length === 0 && /Set up · inbox/.test(c.text), last: c }; }, 30000);
 }

@@ -133,6 +133,13 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					button.dataset.state = m[1]; button.dataset.on = m[2]; button._text = m[3];
 					e._stateButtons.push(button);
 				}
+				e._answerButtons = [];
+				const answers = /<button\b[^>]*data-answer="([^"]*)"[^>]*>([^<]*)<\/button>/g;
+				while ((m = answers.exec(e._html))) {
+					const button = el("button");
+					button.dataset.answer = m[1]; button._text = m[2];
+					e._answerButtons.push(button);
+				}
 				// A picture the session made: the page gives it an address once a key is minted for it.
 				e._files = [];
 				const files = /<img\b[^>]*\bdata-file="([^"]*)"[^>]*>/g;
@@ -152,7 +159,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			get innerHTML() { return e._html ?? ""; },
 			querySelector: () => el(),
-			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
+			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel === "[data-answer]" ? (e._answerButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
 			removeAttribute() {},
 			// What a browser does with Enter in a form, and the page's only way to send a line
@@ -5217,6 +5224,56 @@ test("a click posts the option to /watch/answer once, and the receipt or the alr
 	dom.dispose();
 });
 
+test("[inbox-proposals] another conversation's proposal in this project waits under Needs you with its buttons, once; this conversation's stays in its transcript; a proposed row leads to its card (#465)", { timeout: 20_000 }, async () => {
+	// GET /watch scoped to the inbox's project says which watches are there (`here`).
+	const scoped = (...ps: Array<[Proposal, boolean]>) => ({ proposals: ps.map(([p, here]) => ({ ...proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here })) });
+	const away = proposedJob(3, {}, "other-session");
+	const otherProject = proposedRule(7, {}, "third-session");
+	const mine = proposedRule(1);
+	const automation = { installed: true, dir: "/loops", inboxNew: 0, jobs: [{ ...away.job, schedule: "every day at 09:00", proposed: true }], rules: [] };
+	const { dom, doc, cards, answered, all, send } = await watchPage({ "/watch": scoped([away, true], [otherProject, false], [mine, true]), "/inbox?": { ...INBOX, cards: [] } }, { automation });
+	const g = globalThis as any;
+	try {
+		const watchCall = dom.calls.find((c: any) => c.url.startsWith("/watch?"));
+		assert.match(watchCall?.url ?? "", /^\/watch\?session=/, "the list is asked scoped, as the inbox is");
+		const needs = doc.getElementById("needsSlot");
+		const inInbox = needs.children.filter((c: any) => c.className === "icard decision proposal");
+		assert.equal(inInbox.length, 1, "only the other conversation's proposal of this project");
+		assert.equal(inInbox[0].dataset.proposal, "schedule:cron-33333333");
+		assert.match(treeText(inInbox[0]), /Proposed in another conversation/);
+		assert.equal(needs.children[0]._text, "Needs you", "under Needs you, with no other decision there");
+		assert.deepEqual(cards("feed").map((c: any) => c.dataset.proposal), [`rule:dyn-${"1".repeat(32)}`], "this conversation's proposal is in its transcript only");
+		assert.equal(doc.getElementById("railDot").hidden, false, "a proposal that waits lights the Inbox dot");
+
+		// The row in Loops leads to the card.
+		g.document.body.dataset.pane = "chat";
+		const answer = [...doc.getElementById("auto").querySelectorAll("[data-answer]")].find((b: any) => b.dataset.answer === "schedule:cron-33333333");
+		assert.equal(answer?._text, "Answer");
+		answer.onclick({ preventDefault() {}, stopPropagation() {} });
+		assert.equal(g.document.body.dataset.pane, "inbox", "Answer goes to the card, in the inbox");
+
+		// Answered from the inbox once, with the same route; the card is its receipt.
+		const card = cardParts(inInbox[0]);
+		card.button("Set it up · inbox").onclick();
+		card.button("Set it up · inbox").onclick();
+		await settled();
+		assert.deepEqual(answered(), [{ kind: "schedule", id: "cron-33333333", answer: "Set it up · inbox" }], "one post");
+		assert.equal(cardParts(inInbox[0]).status, "Set up · inbox");
+		assert.equal(cardParts(inInbox[0]).buttons, 0);
+		// The list no longer has it: the receipt stays for a while, and no card waits.
+		all["/watch"] = scoped([mine, true]);
+		const asked = dom.calls.filter((c: any) => c.url.startsWith("/watch?")).length;
+		send({ type: "agent_end" });
+		await settled();
+		assert.ok(dom.calls.filter((c: any) => c.url.startsWith("/watch?")).length > asked, "the list was asked again");
+		const after = doc.getElementById("needsSlot").children.filter((c: any) => c.className.startsWith("icard decision proposal"));
+		assert.equal(after.length, 1, "the receipt stays");
+		assert.equal(cardParts(after[0]).buttons, 0, "and nothing on it waits");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("a proposal answered on another surface leaves the transcript; a receipt answered here stays", { timeout: 20_000 }, async () => {
 	const { dom, cards, send, all } = await watchPage({ "/watch": listed(proposedRule(1), proposedJob(2)) });
 	cardParts(cards("feed")[0]).button("Set it up · this conversation · once").onclick();
@@ -7526,7 +7583,7 @@ test("[thinking-label] the thinking picker names what it sets in each option and
 	assert.match(PAGE, /<select id="model" aria-label="Model"/);
 });
 
-test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resume first with Run once in its body when a person turned it off, and none for a proposal nobody said yes to (#443)", { timeout: 20_000 }, async () => {
+test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resume first with Run once in its body when a person turned it off, and Answer for a proposal nobody said yes to (#443, #465)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const summaryVerb = (html: string, id: string) => new RegExp(`data-key="job:${id}"><summary>[\\s\\S]*?</summary>`).exec(html)?.[0].match(/<button [^>]*>([^<]*)<\/button>/)?.[1];
 	const bodyOf = (html: string, id: string) => new RegExp(`data-key="job:${id}">[\\s\\S]*?<div class="body">([\\s\\S]*?)</div></details>`).exec(html)?.[1] ?? "";
@@ -7543,7 +7600,7 @@ test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resum
 		assert.equal(summaryVerb(html, "cron-off"), "Resume", "a loop a person turned off offers to turn it back on");
 		assert.match(bodyOf(html, "cron-off"), /<button data-run="cron-off">Run once<\/button>/, "running it once is still there, second");
 		assert.doesNotMatch(bodyOf(html, "cron-off"), />Resume</, "Resume once, in the summary");
-		assert.equal(summaryVerb(html, "cron-new"), undefined, "a proposal is answered on its card, not run from the list");
+		assert.equal(summaryVerb(html, "cron-new"), "Answer", "a proposal is answered on its card, which its row leads to (#465), not run from the list");
 		assert.doesNotMatch(bodyOf(html, "cron-new"), /data-run|data-state/);
 		const resume = [...g.document.getElementById("auto").querySelectorAll("[data-state]")].find((b: any) => b.dataset.state === "cron-off");
 		resume.onclick({ preventDefault() {}, stopPropagation() {} });
