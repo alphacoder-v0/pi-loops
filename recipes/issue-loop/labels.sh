@@ -1,11 +1,4 @@
 #!/bin/sh
-# The labels the issue loop moves issues through. Idempotent: --force updates the colour and
-# description of a label that already exists and never touches the issues carrying it.
-# Run inside a clone of the repository (gh infers the repository from the remote).
-#
-# Labels are GitHub's: a local Markdown tracker (docs/agents/issue-tracker.md naming
-# .scratch/issues/) has none to create, and a GitHub tracker without a working `gh` gets its
-# labels later — the first run reports the missing CLI as a finding. Neither stops the install.
 set -e
 
 tracker="docs/agents/issue-tracker.md"

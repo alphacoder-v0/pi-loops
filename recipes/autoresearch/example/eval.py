@@ -12,11 +12,10 @@ import time
 
 import solution
 
-SPLITS = {"dev": (1, 2500, 80, 8, 4), "test": (2, 3000, 90, 8, 5)}  # seed, n points, n queries, dims, k
+SPLITS = {"dev": (1, 2500, 80, 8, 4), "test": (2, 3000, 90, 8, 5)}
 
 
 def reference(points, queries, k):
-    # Deliberately the same loops as the untouched solution.py, so the baseline speedup is 1.0.
     out = []
     for q in queries:
         dists = []

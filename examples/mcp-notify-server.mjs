@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Minimal MCP stdio server that pushes notifications into pi-loops' trigger runtime.
-// Node built-ins only. JSON-RPC 2.0, one message per line. Registers one tool and emits a
-// `notifications/pi/demo/heartbeat` event every 10 seconds; each carries a unique
-// `_meta.pi_dedup_key` (so every beat counts as a distinct trigger) and a human-readable
-// `_meta.pi_summary` (what the audit and the chat see).
 import readline from "node:readline";
 
 const send = (m) => process.stdout.write(`${JSON.stringify(m)}\n`);
