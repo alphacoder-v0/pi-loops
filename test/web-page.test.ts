@@ -7489,3 +7489,31 @@ test("[thinking-label] the thinking picker names what it sets in each option and
 	assert.match(PAGE, /<select id="thinking" aria-label="Thinking level"/, "a screen reader hears the setting, whatever its value");
 	assert.match(PAGE, /<select id="model" aria-label="Model"/);
 });
+
+test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resume first with Run once in its body when a person turned it off, and none for a proposal nobody said yes to (#443)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const summaryVerb = (html: string, id: string) => new RegExp(`data-key="job:${id}"><summary>[\\s\\S]*?</summary>`).exec(html)?.[0].match(/<button [^>]*>([^<]*)<\/button>/)?.[1];
+	const bodyOf = (html: string, id: string) => new RegExp(`data-key="job:${id}">[\\s\\S]*?<div class="body">([\\s\\S]*?)</div></details>`).exec(html)?.[1] ?? "";
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [
+		{ id: "cron-on", name: "on", schedule: "every 1h", stateful: true, enabled: true, prompt: "a" },
+		{ id: "cron-off", name: "off", schedule: "every 1h", stateful: true, enabled: false, prompt: "b" },
+		{ id: "cron-new", name: "new", schedule: "every 1h", stateful: true, enabled: false, proposed: true, prompt: "c" },
+	], rules: [] } };
+	const dom = await startPage(state, {});
+	try {
+		const html = String(g.document.getElementById("auto").innerHTML);
+		assert.equal(summaryVerb(html, "cron-on"), "run");
+		assert.match(bodyOf(html, "cron-on"), />Pause</);
+		assert.equal(summaryVerb(html, "cron-off"), "Resume", "a loop a person turned off offers to turn it back on");
+		assert.match(bodyOf(html, "cron-off"), /<button data-run="cron-off">Run once<\/button>/, "running it once is still there, second");
+		assert.doesNotMatch(bodyOf(html, "cron-off"), />Resume</, "Resume once, in the summary");
+		assert.equal(summaryVerb(html, "cron-new"), undefined, "a proposal is answered on its card, not run from the list");
+		assert.doesNotMatch(bodyOf(html, "cron-new"), /data-run|data-state/);
+		const resume = [...g.document.getElementById("auto").querySelectorAll("[data-state]")].find((b: any) => b.dataset.state === "cron-off");
+		resume.onclick({ preventDefault() {}, stopPropagation() {} });
+		await settled();
+		assert.deepEqual(dom.calls.filter((c: any) => c.url === "/loops/state").map((c: any) => c.body), [{ jobId: "cron-off", enabled: true }]);
+	} finally {
+		dom.dispose();
+	}
+});

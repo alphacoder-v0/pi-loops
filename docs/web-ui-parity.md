@@ -385,10 +385,14 @@ weaker, and worth converting whenever one of them breaks.
       writes one patch and a cron_control_plane row, Keep only the kept key, a stale key is 409*; *a
       loop whose findings were all dismissed is offered Pause, and applying it turns the loop off*;
       `test/job-tune.test.ts`.
-- [x] A loop's open card has **Pause** or **Resume**. The page posts `POST /loops/state`, which does
+- [x] A loop that is on has **Pause** in its open card; a loop a person turned off has **Resume** on
+      its row and **Run once** in its open card; a proposal has neither, nor **run**: it is answered
+      on its card (#443). Resume and Pause post `POST /loops/state`, which does
       what `/cron disable` and `/cron enable` do and writes a `cron_control_plane` row.
       `test/web-page.test.ts`: *a loop card offers Pause or Resume except for a proposal; each posts
-      its enabled state*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
+      its enabled state*; *[loop-verbs] a loop row's verb follows its state: run when it is on,
+      Resume first with Run once in its body when a person turned it off, and none for a proposal
+      nobody said yes to (#443)*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
       enabled} pauses and resumes a loop as /cron disable and /cron enable do, behind the token*;
       `test/job-tune.test.ts`.
 - [x] A rule that waits for a path says so on its row: *waits for ~/build.done · next look 09:22 · no
@@ -469,8 +473,9 @@ weaker, and worth converting whenever one of them breaks.
       paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
       secondary button's label reads at 7:1 on a card and on the paper in both themes, darker than
       label text*.
-- [x] Every loop row is ▸, its name and schedule, and **run** on its first line; a long name moves
-      the schedule under it, never ▸ or run onto a line of their own. In a pane of loops, the plain
+- [x] Every loop row is ▸, its name and schedule, and its verb (**run**, or **Resume** for a loop
+      turned off) on its first line; a long name moves the schedule under it, never ▸ or the verb
+      onto a line of their own. In a pane of loops, the plain
       job is the one marked: its schedule ends `· in its conversation`.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.

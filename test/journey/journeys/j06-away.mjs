@@ -133,6 +133,9 @@ export async function run(ctx) {
 	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
 	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
+	// A loop a person turned off offers Resume on its row, not run (#443).
+	const verbs = page(`Object.fromEntries([...document.querySelectorAll("#auto details.job")].map((d) => [d.querySelector("summary b").textContent, [...d.querySelector("summary").querySelectorAll("button")].map((b) => b.textContent).filter((t) => t === "run" || t === "Resume")]))`);
+	if (JSON.stringify(verbs["pr-watch"]) !== '["Resume"]' || JSON.stringify(verbs["stalled-watch"]) !== '["run"]') throw new Error(`a loop row's verb does not follow its state: ${JSON.stringify(verbs)}`);
 
 	// The new line stays in view on a phone, with the first new card after it.
 	ctx.browser("set", "viewport", "390", "844");

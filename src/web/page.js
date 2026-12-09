@@ -1461,12 +1461,18 @@ function renderSidebar(s) {
       const prompt = safeText(j.prompt);
       const named = typeof j.name === "string" && j.name !== "";
       const fired = [j.fired ? "last fired " + safeText(clock(j.fired)) : "", j.collapsed ? "skipped overlaps " + num(j.collapsed) : ""].filter(Boolean).join(" · ");
+      // The row's one verb follows the loop's state (#443): run when it is on; Resume when a person
+      // turned it off, with Run once second in the body; none for a proposal, answered on its card.
+      const proposed = !j.enabled && !!(j.proposed || proposedKeys.has("schedule:" + str(j.id)));
+      const off = down ? " disabled" : "";
+      const verb = j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
+        : proposed ? "" : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
       html += '<details class="card job' + (j.enabled ? "" : " off") + '" data-key="job:' + safeText(j.id) + '">' +
         '<summary><span class="t"><span class="nm"><b>' + safeText(j.label || j.name || j.id) + "</b>" +
-        '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : j.proposed || proposedKeys.has("schedule:" + str(j.id)) ? " · proposed" : " · disabled") +
+        '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : proposed ? " · proposed" : " · disabled") +
         // Decided by the server, with the rule /cron and the Background view use (src/job-health.ts).
         (num(j.failing) ? ' · <span class="bad">failing ×' + num(j.failing) + "</span>" : "") + "</span></span>" +
-        '<button data-run="' + safeText(j.id) + '"' + (down ? " disabled" : "") + ">run</button></span>" +
+        verb + "</span>" +
         (named ? "" : '<span class="m peek">' + prompt + "</span>") +
         // A run pi-loops holds has its own line, with Stop this run, under the card's name.
         runsLine(j) +
@@ -1481,7 +1487,7 @@ function renderSidebar(s) {
         '<div class="body">' +
         '<pre class="full">' + prompt + "</pre>" +
         '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
-        (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + (down ? " disabled" : "") + ">Pause</button>" : !(j.proposed || proposedKeys.has("schedule:" + str(j.id))) ? '<button data-state="' + safeText(j.id) + '" data-on="1"' + (down ? " disabled" : "") + ">Resume</button>" : "") +
+        (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + off + ">Pause</button>" : proposed ? "" : '<button data-run="' + safeText(j.id) + '"' + off + ">Run once</button>") +
         (fired ? '<div class="m">' + fired + "</div>" : "") +
         // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
         // and it says why nothing is happening rather than leaving you to find out from the silence.

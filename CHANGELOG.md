@@ -7,6 +7,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- A loop row's button follows the loop's state (#443). A loop that is on has run; a loop a person
+  turned off has Resume, with Run once in its open card; a proposal nobody said yes to has no run.
 - On a wider window, the page's inbox is its home (#434). Needs you and News take the
   conversation's place at the conversation's measure and text size, not a 300 px column beside it,
   and the rail's Inbox goes there. In a conversation, the list column holds the conversations only;
