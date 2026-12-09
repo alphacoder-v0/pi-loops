@@ -11,6 +11,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { plural } from "./plural.ts";
 import { piPackage } from "./pi-resolver.mjs";
+import { piInTerminal } from "./platform.ts";
 import { LAUNCH_FLAGS, USAGE_SECTIONS, cliRoute } from "./cli-route.ts";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -1010,7 +1011,8 @@ async function upgrade(checkOnly: boolean, loopsDir: string, out: (line: string)
 		return 0;
 	}
 	out(`pi install ${spec}`);
-	const code = await runChild(process.env.PI_BIN || "pi", ["install", spec]);
+	const pi = piInTerminal(process.env, piPackage);
+	const code = await runChild(pi.command, [...pi.args, "install", spec]);
 	if (code !== 0) return code;
 	return restartAfterUpgrade(loopsDir, out);
 }
@@ -1572,7 +1574,10 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 	const dir = loopsDir(ours);
 	const withDefaults = applyRememberedModel(pi, readUiPrefs(dir));
 	// The extension in that terminal reads its directory from the environment, not from our flags.
-	if (mode === "terminal") return runChild(process.env.PI_BIN || "pi", withDefaults, has("loops-dir") ? { ...process.env, PI_LOOPS_DIR: dir } : undefined);
+	if (mode === "terminal") {
+		const how = piInTerminal(process.env, piPackage);
+		return runChild(how.command, [...how.args, ...withDefaults], has("loops-dir") ? { ...process.env, PI_LOOPS_DIR: dir } : undefined);
+	}
 
 	const refused = pageFlagRefusal(ours);
 	if (refused) {

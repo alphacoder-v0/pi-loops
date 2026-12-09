@@ -122,6 +122,18 @@ test("command hook: PI_ env + payload file (tool_args, source), webhook JSON, se
 });
 
 
+test("a command hook runs in the shell pi's bash tool uses: bash, not sh", { skip: process.platform === "win32" }, async () => {
+	const dir = tmp("pi-loops-hooks-shell-");
+	const out = path.join(dir, "shell.txt");
+	fs.writeFileSync(path.join(dir, "hooks.toml"), `[[hook]]\nevent = "agent_end"\ncommand = "[[ a == a ]] && echo bash > ${out}"\n`);
+	const warnings: string[] = [];
+	const runner = new HookRunner({ allowProjectHooks: false, loopsDir: dir, projectCwd: dir, projectTrust: true, warn: (m) => warnings.push(m), getSession: () => ({ cwd: dir }) });
+	runner.load();
+	await runner.fire({ event: "agent_end" });
+	assert.deepEqual(warnings, []);
+	assert.equal(fs.readFileSync(out, "utf8"), "bash\n");
+});
+
 test("drain waits for queued hooks (bounded)", async () => {
 	const dir = tmp("pi-loops-hooks-");
 	const out = path.join(dir, "done.txt");

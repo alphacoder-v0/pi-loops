@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
-import { COMMAND_OUTPUT_CHARS, PathLooks, commandDigest, gateDecision, gateOf, lookAt, lookCommand, lookLine, pathOnlyCondition, pathReading, precheckOf, type Look, type PathGate } from "../src/gate.ts";
+import { COMMAND_OUTPUT_CHARS, PathLooks, commandDigest, gateCommandWhy, gateDecision, gateOf, lookAt, lookCommand, lookLine, pathOnlyCondition, pathReading, precheckOf, type Look, type PathGate } from "../src/gate.ts";
 import { TriggerStore } from "../src/triggers.ts";
+import { shellSpawn } from "../src/platform.ts";
 
 const at = { cwd: "/work/proj", home: "/home/me" };
 const watched = (condition: string) => {
@@ -37,6 +38,8 @@ test("[gate-decision] a path wakes unless it is absent; a command wakes when its
 test("[gate-failed-wakes] a failed look wakes, whatever was seen: a timeout, an exit of 126 or more, a command that cannot start", async () => {
 	const dir = tmp("pi-loops-gate-failed-");
 	assert.equal(gateDecision("anything", { kind: "failed", why: "timed out after 5s" }), "wake");
+	// The first command loads pi's SDK to find the shell; in pi-loops it is loaded already.
+	await shellSpawn("true");
 	const t0 = Date.now();
 	const slow = await lookCommand("sleep 5", { cwd: dir, timeoutMs: 100 });
 	assert.ok(Date.now() - t0 < 2000, "the timeout ends the look");
@@ -49,6 +52,32 @@ test("[gate-failed-wakes] a failed look wakes, whatever was seen: a timeout, an 
 	const plain = await lookCommand("printf 'a'; exit 1", { cwd: dir });
 	assert.equal(plain.look.kind, "command", "an exit under 126 is a reading");
 	assert.equal(plain.look.kind === "command" && plain.look.digest, commandDigest(1, "a"));
+});
+
+test("[gate-shell] a command gate runs in the shell pi's bash tool uses: bash, not sh", { skip: process.platform === "win32" }, async () => {
+	const dir = tmp("pi-loops-gate-shell-");
+	const look = await lookCommand("[[ a == a ]] && printf 'bash'", { cwd: dir });
+	assert.deepEqual(look.look, { kind: "command", digest: commandDigest(0, "bash"), output: "bash" });
+});
+
+test("[gate-bash-only] a gate cannot hold syntax only bash runs, which the policy does not read through; the same text in quotes is text", async () => {
+	const dir = tmp("pi-loops-gate-bash-only-");
+	const refused = {
+		"$'rm' -rf ~": "a $'…' quote",
+		"{rm,-rf,~}": "a brace expansion",
+		"echo a{1..3}": "a brace expansion",
+		"cat <(rm -rf ~)": "a process substitution",
+		"tee >(sh) < x": "a process substitution",
+		"bash <<< 'rm -rf ~'": "a here-string",
+	};
+	for (const [command, what] of Object.entries(refused)) {
+		assert.equal(gateCommandWhy(command), `the gate would be refused when it runs: a gate cannot hold ${what}: the dangerous-command policy cannot read what it runs`, command);
+		const look = await lookCommand(command, { cwd: dir });
+		assert.equal(look.look.kind === "failed" && look.look.why.startsWith(`refused: a gate cannot hold ${what}`), true, command);
+	}
+	for (const command of ["jq '{a: .x, b: .y}' f.json", "gh pr list --json number,title", `echo "{a,b}" "<(x)"`, "echo \\{a,b}", "echo ${HOME} ${v,,}", "awk '{print $1, $2}' x", "cmp <x y", "cat <<EOF"]) {
+		assert.equal(gateCommandWhy(command), undefined, command);
+	}
 });
 
 test("[gate-policy] a command gate passes the dangerous-command policy first: a refusal is a failed look and the command does not run", async () => {

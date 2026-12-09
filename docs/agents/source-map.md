@@ -119,6 +119,7 @@ src/lock.ts                 the mkdir lock, atomic writes, is-that-pid-alive
 src/convert-v2.ts           what older versions left in the loops directory, at every start: a version 2 jobs.json converted to version 3 (cursors to clock.json, owed slots to rows), retired files removed
 src/upgrade-hold.ts         the upgrade's pause: upgrade-hold.json, which the conversion writes and which ends when no older pi-loops runs here (one look for a person, two in a row for a tick), and the check that pi-loops 0.22 no longer runs here
 src/paths.ts                realpathish: the deepest existing ancestor's realpath, so a path that is not there yet resolves as its parent does
+src/platform.ts             what differs on Linux, macOS and Windows: the shell pi uses (pi's getShellConfig), ending a process tree, how to start pi
 src/snapshot.ts             the pi_loops_snapshot fingerprint, and when a new entry is worth writing
 src/config.ts               config.toml and the environment overrides, the loops directory (`defaultLoopsDir`) and pi's agent directory (`piAgentDir`)
 src/ui-prefs.ts             ui.json: the preferences that outlive a session, merged one key at a time
