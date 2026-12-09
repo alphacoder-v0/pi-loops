@@ -1,15 +1,9 @@
 #!/bin/sh
-# CONTRACT.md §5.4, the private-state check: after one run, everything in the loops directory
-# that §2.1 does not name as instance data is deleted; the host starts again, runs the loop
-# again, and the findings from before are still there, field for field. Private state is
-# whatever the tool can rebuild; if deleting it loses a finding or stops the clock, it was
-# instance data hiding under a private name.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../downstream/lib.sh"
-HERE="$REPO/test/downstream" # lib.sh's helpers find fake-model.mjs by $HERE
+HERE="$REPO/test/downstream"
 fresh_home
 
-# `wait_for_runs <n> <seconds>`: 0 once <n> run_end events have been appended.
 wait_for_runs() {
 	i=0
 	while [ "$( { [ -f "$ROOT/runs.txt" ] && wc -l <"$ROOT/runs.txt" || echo 0; } | tr -d ' ')" -lt "$1" ]; do

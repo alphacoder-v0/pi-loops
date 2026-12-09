@@ -1,14 +1,9 @@
 #!/bin/sh
-# CONTRACT.md §5.2, the stopped-machine check: with no pi and no host running, every write the
-# contract allows a program still goes through — a hooks.toml rule (a file), a recipe install
-# (`pi-loops recipe add`, which copies files), and a dismiss (`pi-loops inbox dismiss`). The one
-# finding to dismiss comes from a run in the host, which is then stopped before the write.
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../downstream/lib.sh"
-HERE="$REPO/test/downstream" # lib.sh's helpers find fake-model.mjs and the fixture by $HERE
+HERE="$REPO/test/downstream"
 fresh_home
 
-# `nothing_running <what>`: the host this check started is gone and no rpc pi was started.
 nothing_running() {
 	if [ -n "${HOST_PID:-}" ] && kill -0 "$HOST_PID" 2>/dev/null; then fail "$1: the host is still running"; return 1; fi
 	if [ -n "${PI_PID:-}" ]; then fail "$1: a pi is running"; return 1; fi

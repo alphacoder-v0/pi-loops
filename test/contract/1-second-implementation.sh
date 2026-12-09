@@ -1,9 +1,4 @@
 #!/bin/sh
-# CONTRACT.md §5.1, the second-implementation check: a program that imports nothing of this
-# package reads, writes and changes through the interface alone. Two halves. The closed loop in
-# test/downstream/closed-loop.sh installs a recipe, lets it run, finds its finding by run_id and
-# claims it — sh and jq, no private file. Then python3's tomllib, a TOML reader this package has
-# never seen, opens every recipe.toml in the repository and checks §2.2's required keys.
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 status=0
@@ -44,9 +39,6 @@ for f in files:
 sys.exit(1 if bad else 0)
 EOF
 
-# A packaged recipe is downstream too (CONTRACT.md §4: playbooks do not read the loops
-# directory). Each is installed the way a program installs it and its files are searched for the
-# names of the private files; one hit is a recipe that will break when the mechanism changes.
 echo "every packaged recipe, installed with pi-loops recipe add, names no file of the loops directory"
 ROOT=$(mktemp -d "${TMPDIR:-/tmp}/pi-loops-contract.XXXXXX")
 export PI_LOOPS_DIR="$ROOT/loops" PI_CODING_AGENT_DIR="$ROOT/agent" HOME="$ROOT/home"
@@ -54,7 +46,7 @@ mkdir -p "$PI_LOOPS_DIR" "$PI_CODING_AGENT_DIR" "$HOME" "$ROOT/project"
 PI_LOOPS=${PI_LOOPS:-"node $REPO/src/cli-entry.mjs"}
 PRIVATE='jobs\.json|runs\.jsonl|inbox\.jsonl|triggers\.json|triggers-audit|scheduler\.json|host\.json|next-runs|spend\.json|presence/|sessions/|state/|logs/pi-|\.pi/agent/loops'
 for dir in "$REPO"/recipes/*/; do
-	[ -f "$dir/recipe.toml" ] || continue # recipes/_tracker holds templates, not a recipe
+	[ -f "$dir/recipe.toml" ] || continue
 	name=$(basename "$dir")
 	if $PI_LOOPS recipe add "$dir" --cwd "$ROOT/project" >"$ROOT/$name.out" 2>&1; then
 		hits=$(grep -rnE "$PRIVATE" "$ROOT/project/.agents/skills/$name" --exclude-dir=.orig 2>/dev/null)

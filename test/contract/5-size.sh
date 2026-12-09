@@ -1,6 +1,4 @@
 #!/bin/sh
-# CONTRACT.md §5.5, the size check: section 2 has no more non-empty lines than the count frozen
-# in the file's header. A line added there must name, in the CHANGELOG, the mechanism it replaced.
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 DOC="$REPO/CONTRACT.md"
