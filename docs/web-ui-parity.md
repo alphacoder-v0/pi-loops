@@ -375,7 +375,8 @@ weaker, and worth converting whenever one of them breaks.
       nothing refused writes or starts a pi*. *Stop it posts the whole run id to /loops/stop…* also
       checks *The run ended.* when the record does not say a person stopped it.
 - [x] A loop row shows its worth when it is not zero, only the parts that are not (*6 findings in 30
-      days · 6 dismissed · quiet ×12*), and at
+      days · 6 dismissed · no findings in the last 12 runs*, in words and not `/cron`'s *quiet ×12*
+      mark, #459), and at
       most one suggestion, **Run hourly instead** or **Pause**, with **Keep**. Nothing applies itself.
       Applying posts the loop's id and the suggestion's key to `POST /loops/tune`; the server works
       the suggestion out again and refuses a key it would not suggest now, and applying writes a

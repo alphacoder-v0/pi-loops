@@ -7,6 +7,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- A loop row on the page says "no findings in the last 12 runs", not "quiet ×12", which the page
+  did not explain. `/cron` keeps its `[quiet ×12]` mark (#459).
 - While the page cannot reach pi-loops, the inbox says so at its top, and that actions are off
   until it answers. Before, a phone's inbox and the home on a wider window turned the card buttons
   off with no reason in view (#455).
