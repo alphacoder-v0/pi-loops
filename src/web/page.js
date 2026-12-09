@@ -4134,7 +4134,10 @@ function activityLine(i) {
     if (i.ok !== false && i.text) bits.push(plain(str(i.text)));
     return { mark: i.ok === false ? "✗" : "◆", text: "rule " + name + " · " + bits.join(" · ") };
   }
-  if (i.stopped) bits.push(i.stoppedBy === "person" ? "stopped by you" : "stopped");
+  // A stop with a reason says it, as /cron runs does: the daily budget's names the cap (#422). A
+  // bare "aborted" is a quit or a restart, which has nothing more to say.
+  const why = str(i.error);
+  if (i.stopped) bits.push(i.stoppedBy === "person" ? "stopped by you" : why && why !== "aborted" ? plain(/^stopped\b/.test(why) ? why : "stopped: " + why) : "stopped");
   else if (i.ok === false) bits.push(plain(str(i.error || "failed")));
   else bits.push(plural(num(i.findings), "finding"));
   if (i.warning) bits.push("! " + plain(str(i.warning)));
@@ -4219,10 +4222,14 @@ function drawStripInto(slot) {
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
   const today = words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words[0];
   const summary = textEl("span", "strip-summary", today);
+  // The daily budget stops runs as stopped, not failed, so a held day has no failure to name: the
+  // answer's attention.budget is the one sign of it, and the line says it instead of "all ok" (#422).
+  const paused = !!a.attention?.budget;
   if (today !== "Nothing ran today yet.") {
     if (sum.failures.length) summary.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
-    else summary.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
+    else if (!paused) summary.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
   }
+  if (paused) summary.append(textEl("span", "bad", " · dispatching is paused until tomorrow"));
   head.append(summary);
   // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
