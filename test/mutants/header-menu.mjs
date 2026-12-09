@@ -40,11 +40,11 @@ export default [
 	},
 	{
 		id: "05",
-		title: "the browser's settings are behind ⋯ on a desk",
+		title: "on a desk, every action but Find is behind ⋯",
 		file: "src/web/page.css",
-		find: ".grow>#actions>:is(#theme,#notifyMe,#adddev){display:none}",
-		replace: ".grow>#actions>:is(#theme,#notifyMe,#adddev){display:inline-block}",
-		commands: [named("^\\[header\\] one row:")],
+		find: ".grow>#actions>:not(#find){display:none}",
+		replace: ".grow>#actions>:not(#find){display:inline-block}",
+		commands: [named("^\\[header\\] the header keeps")],
 	},
 	{
 		id: "06",
