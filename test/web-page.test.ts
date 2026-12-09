@@ -3981,6 +3981,27 @@ test("[risky] a tool approval that waits is marked Risky command and listed befo
 	}
 });
 
+test("[risky-action] a control-plane approval with no command is a Risky action that Yes allows once; a command keeps Risky command and run (#477)", { timeout: 20_000 }, async () => {
+	const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+	const shellAsk = { ...DECISION_CARD, id: "inb-" + "a".repeat(32), createdAt: at(5), headline: "nightly asks to run a command", question: { tool: "bash", command: "git push --force origin main", reason: "git push --force on main/master" } };
+	const controlAsk = { ...DECISION_CARD, id: "inb-" + "d".repeat(32), createdAt: at(1), headline: "release-watch asks to use cron_remove", question: { tool: "cron_remove", reason: 'changes what pi-loops runs: cron_remove {"id":"cron-old"} (release-watch)' } };
+	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [shellAsk, controlAsk] } });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	try {
+		const cards = doc.getElementById("needsSlot").children.filter((c: any) => c.tag === "article");
+		const byId = (id: string) => cards.find((c: any) => c.dataset.inb === id);
+		const control = treeText(byId(controlAsk.id));
+		for (const words of ["Risky action", "Yes allows this action once, as written.", "Yes, allow it once"]) assert.ok(control.includes(words), `${words} in ${control}`);
+		assert.ok(!/command|run it/.test(control.replace("cron_remove", "")), `no command and no run on an action: ${control}`);
+		const shell = treeText(byId(shellAsk.id));
+		for (const words of ["Risky command", "Yes runs this command once, as written.", "Yes, run it once"]) assert.ok(shell.includes(words), `${words} in ${shell}`);
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("[thread] a news finding with re is drawn right under its root's card, in the root's group, once; one whose root is not listed is a card of its own", { timeout: 20_000 }, async () => {
 	const QUESTION = { ...DECISION_CARD, id: "inb-" + "e".repeat(32), status: "claimed", headline: "nightly asks to run a command", question: { tool: "bash", command: "git push --force origin main", reason: "git push --force on main/master" }, line: "Not run (the loop was removed)" };
 	const REPLY = { ...NEWS_CARD, id: "inb-" + "f".repeat(32), headline: "Your yes to `git push --force origin main` could not be started (the loop was removed).", body: "The command was not run.", re: QUESTION.id };

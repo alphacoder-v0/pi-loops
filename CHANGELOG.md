@@ -24,6 +24,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- An approval for a call with no command, such as `cron_remove`, said **Risky command** and offered
+  **Yes, run it once** on the page. It now says **Risky action**, "Yes allows this action once, as
+  written." and **Yes, allow it once**. A shell command keeps its wording (#477).
+
 - Between 761 and 1100 px, Open the loop on a failing loop's line opened the card inside the shut
   Loops drawer, so nothing seemed to happen. It now opens the drawer at that card and moves the focus
   there. The rail's Loops button no longer says the drawer is open while it is shut (#474).

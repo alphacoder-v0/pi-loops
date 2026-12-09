@@ -3315,7 +3315,9 @@ function inboxCardEl(c, done, reopened) {
   const head = document.createElement("div");
   head.className = "ih";
   if (decision) head.append(textEl("span", "flag", "⚑"));
-  if (risky) head.append(textEl("span", "risk", "Risky command"));
+  // A control-plane call (cron_remove and the like) has no command: the card names an action, not a command (#477).
+  const shell = risky && c.question.command !== undefined;
+  if (risky) head.append(textEl("span", "risk", shell ? "Risky command" : "Risky action"));
   head.append(textEl("b", "", c.headline));
   if (c.verified) {
     const v = textEl("span", "vf", "✓");
@@ -3344,13 +3346,13 @@ function inboxCardEl(c, done, reopened) {
       dl.append(textEl("dd", "", value));
     }
     if (dl.children.length) card.append(dl);
-    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. Yes runs this command once, as written."));
+    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. " + (q.command !== undefined ? "Yes runs this command once, as written." : "Yes allows this action once, as written.")));
   } else if (c.body) {
     newsBody = appendNewsBody(card, c);
   }
   const answerable = (!done || reopened) && c.status === "new";
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
-  const yes = q ? "Yes, run it once" : decision ? "Yes, do it" : "Ask pi to investigate";
+  const yes = q ? (q.command !== undefined ? "Yes, run it once" : "Yes, allow it once") : decision ? "Yes, do it" : "Ask pi to investigate";
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
   const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };

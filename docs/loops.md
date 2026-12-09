@@ -439,7 +439,8 @@ the finding, open **More actions** and select **Ask pi to investigate**. To dism
 Under **Needs you**, select **Yes, do it** to approve a decision. A tool approval shows the command
 and its reason. The run continued without that action. Select **Yes, run it once** to authorize it.
 A tool approval that waits has the **Risky command** label and a red edge, and it is listed before
-the other decisions, newest first among them. One click still runs it.
+the other decisions, newest first among them. One click still runs it. An approval for a call with
+no command, such as `cron_remove`, is a **Risky action**: select **Yes, allow it once** to allow it.
 Approval and investigation use `/inbox claim`. The card shows where the work will run.
 For a scheduled turn in an open conversation, the approved action runs there after the current turn.
 While the action waits, **Cancel** takes the approval back.
