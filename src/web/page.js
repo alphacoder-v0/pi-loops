@@ -1,25 +1,13 @@
-/** Only a first visit's page carries the token. Any other load trades for it below (tokenReady). */
 let TOKEN = "__TOKEN__";
-/**
- * Handed over once, with the device cookie, on a first visit. It is kept in localStorage, which
- * belongs to this origin and its port: a server on another port receives the cookie, never this.
- */
 const DEVICE_SECRET = "__DEVICE_SECRET__";
 const DEVICE_KEY = "__DEVICE_KEY__";
-/** The conversation this page shows. Its routes are under /c/<id>/; pi moving to another one moves it. */
 let SESSION = "__SESSION__";
-/** The version this page was served by. The server says its own in /state; a difference is age. */
 const PAGE_VERSION = "__VERSION__";
 try {
   if (DEVICE_SECRET) localStorage.setItem(DEVICE_KEY, DEVICE_SECRET);
 } catch (e) {
-  // Storage blocked: this tab works, and the next load of this browser meets the door.
+  // Storage blocked: this tab still works; the next load meets the door.
 }
-/**
- * The token, for a page served without it: the device cookie goes with the request on its own, and
- * the secret goes in a header. Refused, the server has cleared the cookie, so loading again shows
- * the door rather than a page that cannot do anything.
- */
 const tokenReady = TOKEN
 	? Promise.resolve()
 	: fetch("/c/" + SESSION + "/token", { method: "POST", headers: { "x-pi-web-device-secret": (() => { try { return localStorage.getItem(DEVICE_KEY) || ""; } catch (e) { return ""; } })() } })
@@ -28,16 +16,7 @@ const tokenReady = TOKEN
 				if (b && typeof b.token === "string") TOKEN = b.token;
 				else if (r.status === 401 || r.status === 403) location.reload();
 			})
-			// Not answered at all: pi-loops is restarting or gone. Loading again is the retry.
 			.catch(() => setTimeout(() => location.reload(), 3000));
-/**
- * One request, and always a value.
- *
- * Most callers here are fire-and-forget — a queue cleared, a level set, a job run now — and a
- * rejected fetch in one of those is a promise nobody is waiting on. The terminal catch is what
- * makes "always a value" true: every caller can read success and error whether the request
- * failed at the server or never left the browser.
- */
 const api = (p, b) => {
 	const send = () =>
 		fetch(
@@ -46,35 +25,22 @@ const api = (p, b) => {
 				? { headers: { "x-pi-web-token": TOKEN } }
 				: { method: "POST", headers: { "x-pi-web-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(b) },
 		);
-	// Sent at once when the token is here, so a request leaves in the order it was made.
 	return (TOKEN ? send() : tokenReady.then(send)).then((r) => r.json()).catch((e) => ({ success: false, error: String(e), unreachable: true }));
 };
-// Opened at the bare address, or with a spent open key, pairing code or token in the query: show
-// this conversation's own address, which a reload or a bookmark comes back to.
 if (location.pathname === "/" || location.search) history.replaceState(null, "", "/c/" + SESSION + "/" + (location.hash || ""));
 const $ = (id) => document.getElementById(id);
 const feed = $("feed"), statusEl = $("status");
-/** How long a tab stays subscribed after it goes into the background. */
 const STREAM_PARK_MS = 15000;
-/** How long a send may take before the page says that it is taking long. */
 const SEND_WATCHDOG_MS = 6000;
 let state = {}, cwd = "", busy = false, atBottom = true, takesImages = true;
-/** Every proposal GET /watch listed last, as `kind:id`: the Loops panel says `proposed` of these, not `disabled`. */
 let proposedKeys = new Set();
-/** pi-loops did not answer the last poll: the page keeps what it had, says so once, and sends nothing. */
 let down = false;
-/** Installed once the stream is up; until then a poll has nothing to compare against. */
 let checkStream;
 
 feed.addEventListener("scroll", () => {
   atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
   if (atBottom) $("newer").hidden = true;
 });
-/**
- * Following the bottom, but only while you are at it: an update must not yank the page while you
- * are reading back through it. The cost of that is silence — a reply arrives, a tool finishes, and
- * nothing on screen says so — which is what the pill is for.
- */
 const scroll = () => {
   if (atBottom) {
     feed.scrollTop = feed.scrollHeight;
@@ -84,34 +50,14 @@ const scroll = () => {
   }
 };
 
-/**
- * Text on its way to the screen. pi's session carries whatever was written to it, and plenty of
- * that was written for a terminal: an extension's startup banner, a coloured diff, a spinner. A
- * browser has no terminal to interpret those, so without this you read the escape codes themselves
- * — ESC[38;5;240m before every box character. Stripped rather than rendered: colour is not what
- * those bytes are here for, and a page that executes terminal control sequences is a worse idea.
- */
 function plain(s) {
   return String(s ?? "")
     .replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "")
     .replace(/\u001b[[(][0-9;?]*[ -\/]*[@-~]/g, "")
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
-    // Bidi embeddings, overrides and isolates: invisible characters that reorder the line drawn
-    // around them. A session named "delete\u202e evil red" draws as "deleteder live" — a different
-    // conversation from the one that would open, in the control that decides which one opens. The
-    // marks ordinary mixed-direction text uses (U+200E, U+200F) are left alone; these are the ones
-    // whose only use on a line of someone else's text is to make it say something else.
     .replace(/[\u202a-\u202e\u2066-\u2069]/g, "");
 }
 
-/**
- * A QR code, so a phone is pointed at the screen instead of typing a token.
- *
- * Byte mode, error correction level M, versions 1 to 6 — 106 characters, which is more than any
- * address this prints. Verified against a real decoder (OpenCV) at every length up to that, not
- * against another encoder: what matters is whether a scanner reads it.
- *
- */
 const CAP = [null, 14, 26, 42, 62, 84, 106];
 const TOTAL = [null, 26, 44, 70, 100, 134, 172];
 const BLOCKS = [null, 1, 1, 1, 2, 2, 4];
@@ -135,9 +81,6 @@ function generator(n) {
   let poly = [1];
   for (let i = 0; i < n; i++) {
     const next = new Array(poly.length + 1).fill(0);
-    // The coefficients run highest power first, so multiplying by x keeps each index and
-    // multiplying by a constant moves one to the right. Written the other way round this builds
-    // the reverse polynomial, which produces plausible-looking parity that no scanner accepts.
     for (let j = 0; j < poly.length; j++) {
       next[j] ^= poly[j];
       next[j + 1] ^= mul(poly[j], EXP[i]);
@@ -163,8 +106,8 @@ function bitsOf(text) {
   const bytes = new TextEncoder().encode(text);
   const bits = [];
   const push = (value, n) => { for (let i = n - 1; i >= 0; i--) bits.push((value >> i) & 1); };
-  push(4, 4);            // byte mode
-  push(bytes.length, 8); // count, 8 bits for versions 1-9
+  push(4, 4);
+  push(bytes.length, 8);
   for (const b of bytes) push(b, 8);
   return { bits, length: bytes.length };
 }
@@ -172,7 +115,7 @@ function bitsOf(text) {
 function encode(text) {
   const { bits, length } = bitsOf(text);
   const version = CAP.findIndex((c, i) => i > 0 && c >= length);
-  if (version < 1) return undefined; // longer than this encoder covers
+  if (version < 1) return undefined;
   const dataWords = TOTAL[version] - BLOCKS[version] * ECPB[version];
   for (let i = 0; i < 4 && bits.length < dataWords * 8; i++) bits.push(0);
   while (bits.length % 8) bits.push(0);
@@ -180,10 +123,9 @@ function encode(text) {
   for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
   for (let pad = 0; words.length < dataWords; pad++) words.push(pad % 2 ? 0x11 : 0xec);
 
-  // Split into blocks, each with its own error correction, then interleave both halves.
   const n = BLOCKS[version];
   const short = Math.floor(dataWords / n);
-  const long = dataWords % n; // that many blocks at the end carry one extra data codeword
+  const long = dataWords % n;
   const blocks = [];
   let at = 0;
   for (let i = 0; i < n; i++) {
@@ -202,7 +144,6 @@ function encode(text) {
 const FORMAT_MASK = 0x5412;
 
 function formatBits(mask) {
-  // EC level M is 00; the five data bits are that plus the mask, extended by BCH(15,5).
   let value = (0b00 << 3) | mask;
   let rest = value << 10;
   for (let i = 4; i >= 0; i--) if ((rest >> (i + 10)) & 1) rest ^= 0x537 << i;
@@ -241,7 +182,7 @@ function reserveFormat(grid) {
     place(grid, 8, s - 1 - i, 0);
     place(grid, s - 1 - i, 8, 0);
   }
-  place(grid, s - 8, 8, 1); // the dark module, always set
+  place(grid, s - 8, 8, 1);
 }
 
 function skeleton(version) {
@@ -256,7 +197,7 @@ function skeleton(version) {
   }
   for (const r of ALIGN[version]) {
     for (const c of ALIGN[version]) {
-      if (grid.m[r][c] !== -1) continue; // never on top of a finder
+      if (grid.m[r][c] !== -1) continue;
       for (let dr = -2; dr <= 2; dr++) {
         for (let dc = -2; dc <= 2; dc++) {
           const ring = Math.max(Math.abs(dr), Math.abs(dc));
@@ -269,7 +210,6 @@ function skeleton(version) {
   return grid;
 }
 
-/** The zigzag: two columns at a time, right to left, skipping the timing column. */
 function fill(grid, words) {
   const bits = [];
   for (const w of words) for (let i = 7; i >= 0; i--) bits.push((w >> i) & 1);
@@ -277,7 +217,7 @@ function fill(grid, words) {
   let at = 0;
   let up = true;
   for (let right = s - 1; right > 0; right -= 2) {
-    if (right === 6) right = 5; // the vertical timing pattern is not a data column
+    if (right === 6) right = 5;
     for (let step = 0; step < s; step++) {
       const row = up ? s - 1 - step : step;
       for (const col of [right, right - 1]) {
@@ -302,7 +242,6 @@ const MASKS = [
 
 function penalty(m, s) {
   let score = 0;
-  // Rule 1: runs of five or more of the same colour, in both directions.
   for (let i = 0; i < s; i++) {
     for (const line of [m[i], m.map((row) => row[i])]) {
       let run = 1;
@@ -313,12 +252,10 @@ function penalty(m, s) {
       if (run >= 5) score += run - 2;
     }
   }
-  // Rule 2: every 2x2 block of one colour.
   for (let r = 0; r < s - 1; r++) for (let c = 0; c < s - 1; c++) {
     const v = m[r][c];
     if (v === m[r][c + 1] && v === m[r + 1][c] && v === m[r + 1][c + 1]) score += 3;
   }
-  // Rule 3: the finder-like pattern, which must not appear in the data.
   const A = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
   const B = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
   const matches = (line, at, pat) => pat.every((v, k) => line[at + k] === v);
@@ -329,7 +266,6 @@ function penalty(m, s) {
       for (const line of [row, col]) if (matches(line, j, A) || matches(line, j, B)) score += 40;
     }
   }
-  // Rule 4: how far the proportion of dark modules is from half.
   let dark = 0;
   for (const row of m) for (const v of row) dark += v;
   score += Math.floor(Math.abs((dark * 100) / (s * s) - 50) / 5) * 10;
@@ -349,8 +285,6 @@ function matrixWithMask(text, only) {
     const m = base.m.map((row, r) => Int8Array.from(row, (v, c) => (reserved[r][c] ? v : v ^ (MASKS[mask](r, c) ? 1 : 0))));
     const bits = formatBits(mask);
     const at = (i) => (bits >> i) & 1;
-    // Two copies, so a damaged corner still leaves the mask readable. Bit 0 is the least
-    // significant, and the two copies walk the corner in opposite directions.
     for (let i = 0; i < 6; i++) m[i][8] = at(i);
     m[7][8] = at(6);
     m[8][8] = at(7);
@@ -358,7 +292,7 @@ function matrixWithMask(text, only) {
     for (let i = 9; i < 15; i++) m[8][14 - i] = at(i);
     for (let i = 0; i < 7; i++) m[8][s - 1 - i] = at(i);
     for (let i = 7; i < 15; i++) m[s - 15 + i][8] = at(i);
-    m[s - 8][8] = 1; // the dark module is not part of the format bits and is always set
+    m[s - 8][8] = 1;
     const score = penalty(m, s);
     if (!best || score < best.score) best = { score, m, mask };
   }
@@ -367,48 +301,20 @@ function matrixWithMask(text, only) {
 
 const qrMatrix = (text) => matrixWithMask(text, undefined);
 
-/*
- * A small Markdown renderer. A model writes Markdown whether or not the front end reads it, so a
- * page that shows the source is showing you asterisks and pipes where a list and a table were
- * meant. This covers what actually turns up in a reply: fenced code, headings, lists, quotes,
- * rules, and inline code, emphasis and links.
- *
- * Everything is escaped before anything is added — by esc(), the same one the panel uses, because
- * there was a second copy of it here and two escape tables is one too many — and the only attribute
- * this ever writes is an href that had to survive a scheme check first. A reply is not trusted
- * input: it is whatever the model was persuaded to write, and a tool result inside it is whatever a
- * web page said.
- */
 
-/** http and https and nothing else: javascript: and data: are both a way to run code from a link. */
 function safeHref(url) {
   const trimmed = String(url ?? "").trim();
-  // The placeholder marker means a code span was taken out of this URL and will be put back after
-  // the attribute is written — so the address would not be the one the link says. Leave it as text.
   if (trimmed.includes("\u0000")) return "";
   return /^https?:\/\//i.test(trimmed) ? esc(trimmed) : "";
 }
 
-/**
- * A path the session wrote, turned into something you can look at.
- *
- * A reply that says "I put the chart in ./out/chart.png" is a reply you cannot see the chart in.
- * Anything that is not an absolute URL is treated as a path relative to the session's directory
- * and handed to /file, which decides whether it exists, whether it is inside, and whether it is a
- * kind of thing worth showing — none of which the page is in a position to know. This is the path
- * as /file is asked for it, written into data-file: the address itself needs a key (fileUrl).
- */
 function filePath(url) {
   const trimmed = String(url ?? "").trim();
   if (!trimmed || trimmed.includes("\u0000")) return "";
-  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return ""; // a scheme of its own
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) || trimmed.startsWith("//")) return "";
   return trimmed.replace(/^\.\//, "");
 }
 
-/**
- * The address of one file, with a key minted for that path. No token in it: a page the model wrote,
- * opened from one of these, can read its own address, and the key is spent by the load that opens it.
- */
 async function fileUrl(p) {
   const r = await api("/key", { for: "file", path: p });
   return r && r.key ? "/c/" + SESSION + "/file?path=" + encodeURIComponent(p) + "&key=" + r.key : "";
@@ -417,28 +323,16 @@ async function fileUrl(p) {
 const fileImg = (p, alt) => '<img data-file="' + esc(p) + '" alt="' + esc(alt) + '">';
 const fileLink = (p, inner) => '<a data-file="' + esc(p) + '" href="#" class="file">' + inner + "</a>";
 
-/** A file link, opened: a key first, then the file in a tab of its own. */
 async function openFile(p) {
   const u = await fileUrl(p);
   if (u) window.open(u, "_blank", "noopener");
 }
 
-/** The whole of a code span, and nothing but a path. */
 const ONLY_A_PATH = /^(?:~\/|\.{0,2}\/)[^\s<>"']+\.(?:png|jpe?g|gif|webp|avif|svg|pdf|html?|txt|md|csv|json)$/i;
 
-/**
- * A path written in prose, rather than as a link.
- *
- * "I put it in /home/you/Downloads/report.html" is how a model actually says where something is,
- * and until now that was a sentence with a dead end in it. Only paths that name a file this can
- * show — the extension list, the same one the server enforces — so ordinary words with slashes in
- * them are left alone.
- */
 const PREVIEWABLE = /(^|[^\w\/~.-])((?:~\/|\.{0,2}\/)[^\s)<>"'，。；：]+\.(?:png|jpe?g|gif|webp|avif|svg|pdf|html?|txt|md|csv|json))(?=$|[^\w-])/gi;
 
 function linkPathsInProse(html) {
-  // Only the text between tags: run over the whole string and it would find the paths inside the
-  // href attributes it has just written. And not inside a link, where it would nest one in another.
   let depth = 0;
   return html
     .split(/(<[^>]*>)/)
@@ -463,7 +357,6 @@ const RE_CODESPAN = /`([^`]+)`/g;
 const RE_FENCE = /^\s*```(\w*)/;
 
 function inlineMd(text) {
-  // Code spans first and put back last, so nothing inside them is read as markup.
   const spans = [];
   let out = String(text).replace(RE_CODESPAN, (_, code) => {
     spans.push(code);
@@ -472,7 +365,6 @@ function inlineMd(text) {
   out = esc(out)
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    // Images first, or the link rule would eat them: ![alt](src) is a link with a bang in front.
     .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (whole, alt, src) => {
       const safe = safeHref(src);
       if (safe) return '<img src="' + safe + '" alt="' + esc(alt) + '" loading="lazy">';
@@ -486,14 +378,6 @@ function inlineMd(text) {
       return file ? fileLink(file, label) : whole;
     });
   out = linkPathsInProse(out);
-  /**
-   * And a code span that is *only* a path is a path.
-   *
-   * Backticks around a filename is how a model writes one — I put it in, then the path in them —
-   * and treating that as a literal string to be left alone was a rule that fired on exactly the
-   * case it was meant to serve. A span with anything else in it is still a literal string, and a
-   * path inside a fenced block is still code.
-   */
   return out.replace(/\u0000(\d+)\u0000/g, (_, i) => {
     const raw = String(spans[Number(i)] ?? "").trim();
     const file = ONLY_A_PATH.test(raw) ? filePath(raw) : "";
@@ -503,7 +387,6 @@ function inlineMd(text) {
   });
 }
 
-/** One table row into its cells: the outer pipes are optional, the inner ones are the separator. */
 function cells(line) {
   return line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
 }
@@ -511,8 +394,6 @@ function cells(line) {
 function markdownToHtml(src) {
   const lines = String(src ?? "").split("\n");
   const html = [];
-  // The lists open at this point, outermost first, each with the indent of its items: an item
-  // indented past the innermost one opens a list inside that item.
   const lists = [];
   let para = [];
   const flushPara = () => { if (para.length) { html.push("<p>" + inlineMd(para.join("\n")) + "</p>"); para = []; } };
@@ -533,8 +414,6 @@ function markdownToHtml(src) {
     if (/^\s*([-*_])\s*\1\s*\1[-*_\s]*$/.test(line)) { flushPara(); flushList(); html.push("<hr>"); continue; }
     const quote = /^>\s?(.*)$/.exec(line);
     if (quote) { flushPara(); flushList(); html.push("<blockquote>" + inlineMd(quote[1]) + "</blockquote>"); continue; }
-    // A table is the one block that needs the line after it to be recognised at all: the divider is
-    // what separates a header row from a paragraph that happens to contain pipes.
     if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
       flushPara(); flushList();
       const aligns = cells(lines[i + 1]).map((c) => (/^:.*:$/.test(c) ? "center" : c.startsWith(":") ? "left" : c.endsWith(":") ? "right" : ""));
@@ -572,11 +451,6 @@ function markdownToHtml(src) {
 }
 
 
-/**
- * Copy, which on a phone is the difference between having a command and retyping it. The clipboard
- * API needs a secure context, and http://192.168.x.x is not one — so there is a fallback, and it is
- * the only reason this is more than one line.
- */
 function copyBtn(getText) {
   const b = document.createElement("button");
   b.type = "button";
@@ -586,7 +460,6 @@ function copyBtn(getText) {
   return b;
 }
 
-/** Make `b` copy what `getText` returns when clicked, and say on itself whether it did. Every copy button of the page. */
 function copyOnClick(b, getText) {
   const label = b.textContent;
   b.onclick = async (e) => {
@@ -614,57 +487,30 @@ function copyOnClick(b, getText) {
   };
 }
 
-/**
- * Long text, cut, saying how much there was.
- *
- * Three places cap what they show — a tool result, an extension's message, pi's dying words — and
- * they reported the drop three different ways, one of them not at all: a result that stopped at 8000
- * characters looked like a result that ended there. A cap that hides its own existence is a lie
- * about the output.
- *
- * Counted and cut in characters, which is what the message says and what capChars in src/protocol.ts
- * and previewText in src/session-head.ts have always counted. String.length is code units, so an
- * emoji is two of them: the count came out larger than what was shown, and a cut between the two
- * halves of one left half a character, which a browser draws as a replacement glyph.
- */
 function capped(text, n) {
   const chars = Array.from(String(text ?? ""));
   return chars.length > n ? chars.slice(0, n).join("") + "\n… (" + chars.length + " chars)" : chars.join("");
 }
 
-/** `1 loop`, `2 loops`: a count a person reads, as src/plural.ts says it (the page cannot import it). */
 function plural(n, one, many) {
   return n + " " + (n === 1 ? one : many || one + "s");
 }
 
-/**
- * Long text cut at n characters, with an ellipsis only when something was dropped.
- *
- * The work row's live line — a tool call, a note, the thinking arriving — cut with String.slice,
- * which counts UTF-16 code units: an emoji-heavy preview came out about half as long as its n, and a
- * cut could land between the two halves of one, leaving a lone surrogate the browser draws as a
- * replacement glyph. The feed's caps (above) count characters for the same reason.
- */
 function clipChars(text, n) {
   const chars = Array.from(String(text ?? ""));
   return chars.length > n ? chars.slice(0, n).join("") + "…" : chars.join("");
 }
 
-/** Replace a row's plain text with its rendered Markdown, keeping the source for the copy button. */
 function mdInto(el, text) {
   el.raw = text;
   el.className = "md";
   el.innerHTML = markdownToHtml(plain(text));
-  // A picture the session made is fetched with a key of its own, minted as it is drawn.
   for (const img of el.querySelectorAll?.("img[data-file]") ?? []) {
     fileUrl(img.dataset.file)
       .then((u) => { if (u) img.src = u; })
       .catch(() => {});
   }
-  // A page written into the conversation is a page you cannot look at. This opens it — sandboxed,
-  // served back by this process, never rendered inside this document.
   for (const pre of el.querySelectorAll?.('pre.code[data-lang="html"]') ?? []) {
-    // Read before the button goes in, or the word "preview" ends up inside the page it opens.
     const source = pre.textContent;
     const b = document.createElement("button");
     b.type = "button";
@@ -681,20 +527,13 @@ function mdInto(el, text) {
   }
 }
 
-/** The clock, on hover: a long session has no other answer to "when". */
 function stamp(el) {
-  // The tooltip is for a mouse. A touch screen has no hover, so the same time is also kept where
-  // the stylesheet can show it under the block (the pointer:coarse rule beside the copy button's).
   const t = clock(Date.now());
   el.title = t;
   el.dataset.when = t;
   return el;
 }
 
-/**
- * A reply the model call failed on, as pi saved it: one error row. pi tries a failed call again and
- * saves each try, so the tries that follow with the same error count on that row.
- */
 let failed;
 function failedReply(why) {
   const text = plain(str(why)) || "the model call failed";
@@ -705,7 +544,6 @@ function failedReply(why) {
   const el = row("err", "Error", text);
   failed = { el, text, tries: 1 };
 }
-/** A long brief folded to its first sentence: the summary opens and shuts the whole text. */
 function foldedBrief(text) {
   const whole = plain(text.replace(/^\[Trigger [^\]]*\] /, ""));
   const d = document.createElement("details");
@@ -722,9 +560,6 @@ function row(cls, role, text) {
   const el = document.createElement("div");
   el.className = "row " + cls;
   const b = document.createElement("span");
-  // The answer that follows a turn's work shares its row: the label and its copy button go into
-  // the summary, so "ASSISTANT" and "6 steps · thinking, bash" are one line, not two — and the
-  // stretch continues past the answer rather than being cut in two.
   const shared = role === "assistant" && toolGroup;
   if (role) {
     if (shared) {
@@ -747,7 +582,6 @@ function row(cls, role, text) {
       const name = document.createElement("span");
       name.textContent = role;
       r.append(name);
-      // Only where there is something worth copying: a status line is not.
       if (cls === "" || cls === "tool" || cls === "user") r.append(copyBtn(() => b.raw ?? b.textContent ?? ""));
       el.append(r);
     }
@@ -757,17 +591,14 @@ function row(cls, role, text) {
   if (!shared) endToolGroup();
   feed.append(stamp(el));
   scroll();
-  // The first message ends the first run; an error or a notice of the page's own does not.
   if (saidRow(el)) drawStarters();
   return b;
 }
-/** Calls with no result yet, so a result can be given to the call that made it. */
 const openCalls = [];
 
 function argSummary(args) {
   if (typeof args === "string") return args;
   const o = args ?? {};
-  // The first string that looks like the subject: a command, a path, a pattern.
   for (const k of ["command", "cmd", "path", "file_path", "filePath", "pattern", "query", "url", "id"]) {
     if (typeof o[k] === "string" && o[k]) return o[k];
   }
@@ -775,21 +606,8 @@ function argSummary(args) {
   return first ?? Object.keys(o).join(", ");
 }
 
-/** The stretch of work being collected right now, or nothing between them. */
 let toolGroup;
 
-/**
- * The stretch of work being collected, made if there is not one.
- *
- * Thinking and tool calls arrive interleaved — think, read, think, run, think — and each one used to
- * take a row of the conversation. A turn that reads four files and runs two commands spent six rows
- * saying so, and a long agentic turn was thirty rows of plumbing around three sentences of answer;
- * the conversation is the thing being read. Consecutive steps collect into one block instead: while
- * it is happening its summary is the step that is happening, so you can still see what it is doing,
- * and when the answer arrives it closes into "6 steps · thinking, read, bash". Everything is still
- * there, one click in. Anything that is not part of the work — a reply, a message, a notice — ends
- * the stretch.
- */
 function toolGroupFor() {
   if (toolGroup && toolGroup.parentElement === feed) return toolGroup;
   const d = document.createElement("details");
@@ -808,7 +626,6 @@ function toolGroupFor() {
   return d;
 }
 
-/** While a turn runs, the line says what is happening; afterwards, what happened. */
 function describeGroup(group, nowLine) {
   if (!group) return;
   const n = group.names.length;
@@ -820,16 +637,11 @@ function describeGroup(group, nowLine) {
   group.what.textContent = plural(n, "step") + " · " + unique.slice(0, 4).join(", ") + (unique.length > 4 ? "…" : "");
 }
 
-/** Anything that is not part of the work ends the stretch: an answer, a message, a notice. */
 function endToolGroup() {
   if (toolGroup) describeGroup(toolGroup, "");
   toolGroup = undefined;
 }
 
-/**
- * Every stretch of work at once, because that is how a person reads them: either the conversation
- * on its own, or the whole of what went into it. The choice is kept in this browser.
- */
 let allOpen = remembered("work", "closed") === "open";
 
 function setAllWork(open) {
@@ -841,16 +653,8 @@ function setAllWork(open) {
   b.append(textEl("span", "lbl", " steps"));
 }
 
-/**
- * The image types an <img> will actually render, and so the only ones a data: URL here may claim.
- *
- * Both ends of the page need it: a type out of a tool result is whatever some web page said, and a
- * type off the clipboard is whatever the source application wrote. One list for all three ways in —
- * the file picker's accept list, a paste, and a tool result — so nothing is sent under a type it is not.
- */
 const IMAGE_TYPE = /^image\/(png|jpeg|gif|webp|avif)$/;
 
-/** One image content block, as an image. The data is base64 in the message; nothing is fetched. */
 function imageOf(c) {
   const img = document.createElement("img");
   img.className = "shot";
@@ -861,13 +665,6 @@ function imageOf(c) {
   return img;
 }
 
-/**
- * A tool call and what it returned are one block, and it is closed.
- *
- * They used to be two rows, both open: the arguments as a block of JSON, then however many thousand
- * characters came back. One shell command could push the conversation off the screen, and on a phone
- * it did. The summary is the line that matters — which tool, on what — and the rest is one tap away.
- */
 function toolRow(name, args, id, orphan) {
   const el = document.createElement("details");
   el.className = "row tool";
@@ -877,8 +674,6 @@ function toolRow(name, args, id, orphan) {
   const state = document.createElement("span");
   state.className = "state";
   el.state = state;
-  // Copying a tool call means copying what it ran and what came back, which is the pair of things
-  // you paste into a bug report.
   sum.append(what, state, copyBtn(() => [...el.querySelectorAll("pre")].map((x) => x.textContent).join("\n\n")));
   el.append(sum);
   const pre = document.createElement("pre");
@@ -894,8 +689,6 @@ function toolRow(name, args, id, orphan) {
   group.names.push(name);
   group.append(el);
   describeGroup(group, clipChars(plain(name + "  " + argSummary(args)), 120));
-  // A block made to hold an orphan result is not waiting for one. Registering it here is what used
-  // to break the pairing for everything after it.
   if (!orphan) {
     openCalls.push({ id, name, el });
     if (openCalls.length > 100) openCalls.shift();
@@ -904,15 +697,6 @@ function toolRow(name, args, id, orphan) {
   return el;
 }
 
-/**
- * Which call a result belongs to.
- *
- * By id when there is one, because two calls to the same tool can finish in either order and a
- * queue keyed on the name would hand each one the other's output. By name only as a fallback, and
- * a result that matches nothing gets a block of its own rather than corrupting the list — the
- * earlier version pushed that orphan onto the queue it had just failed to find, and every later
- * result for that tool was off by one for the life of the tab.
- */
 function claimCall(id, name) {
   let at = id ? openCalls.findIndex((c) => c.id === id) : -1;
   if (at === -1) at = openCalls.findIndex((c) => c.name === name);
@@ -920,7 +704,6 @@ function claimCall(id, name) {
   return openCalls.splice(at, 1)[0].el;
 }
 
-/** Nothing is coming for these now. They stop claiming to be running, and stop being remembered. */
 function endOpenCalls() {
   for (const c of openCalls) if (c.el.state.textContent === "running") c.el.state.textContent = "stopped";
   openCalls.length = 0;
@@ -937,11 +720,6 @@ function toolResult(name, text, isError, id) {
   scroll();
   return el;
 }
-/**
- * Thinking is closed, and clicking opens it — which it always was. What it was missing is a reason
- * to click: a line saying only "thinking" hides an unknown amount of unknown text. The summary
- * carries the first of it and how much there is, so the choice is an informed one.
- */
 function thinkRow() {
   const d = document.createElement("details");
   d.className = "row think";
@@ -954,13 +732,11 @@ function thinkRow() {
   d.append(s);
   const p = document.createElement("pre");
   d.append(p);
-  // Kept up to date as the deltas arrive, and it is the closed state that shows it.
   p.onGrow = () => {
     const text = p.textContent.replace(/\s+/g, " ").trim();
     peek.textContent = text ? " · " + clipChars(text, 90) : "";
     describeGroup(d.parentElement?.classList?.contains("work") ? d.parentElement : undefined, "thinking · " + clipChars(text, 90));
   };
-  // Thinking is part of the work, not a separate row of the conversation.
   const group = toolGroupFor();
   group.names.push("thinking");
   group.append(d);
@@ -970,7 +746,6 @@ function thinkRow() {
 
 let blocks = new Map();
 const blockAt = (key, make) => { if (!blocks.has(key)) blocks.set(key, make()); return blocks.get(key); };
-/** Append a delta, keeping the raw text: an escape sequence can be split across two of them. */
 function grow(el, delta) {
   el.raw = (el.raw || "") + delta;
   el.textContent = plain(el.raw);
@@ -991,14 +766,11 @@ function handle(ev) {
       break;
     }
     case "message_end":
-      // Markdown is rendered once the message is whole. Half a fenced block is not a fenced block,
-      // and re-parsing on every delta would rewrite the DOM under a finger that is scrolling it.
       for (const [key, el] of blocks) if (key[0] === "t" && el.raw) mdInto(el, el.raw);
       if (ev.message && ev.message.role === "assistant") lastReply = (ev.message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
       renderMessage(ev.message, true);
       break;
     case "send_failed": {
-      // A message pi refused comes back where it was typed, with the reason, ahead of anything typed since.
       const input = $("input");
       input.value = ev.text + (input.value ? "\n" + input.value : "");
       images = ev.images || []; drawThumbs(); autoGrow(); saveDraft();
@@ -1007,29 +779,19 @@ function handle(ev) {
       break;
     }
     case "extension_ui_request": onAsk(ev); break;
-    // The terminal that holds this conversation finished a turn, and the server read the file again:
-    // numbered like every event, so the one after it is no gap.
     case "reread": void resync(plain(str(ev.why)) || "the conversation above was read again").catch(() => {}); break;
     case "entry_appended":
-      // A run card the page's pi saved: drawn as it lands, as a reload draws it from the transcript.
       if (ev.entry?.type === "custom" && ev.entry.customType === "pi-loops:view") renderMessage({ role: "pi-loops:view", id: ev.entry.id, title: ev.entry.data?.title, lines: ev.entry.data?.lines }, true);
       if (ev.entry?.type === "custom") refresh();
       break;
     case "compaction_end":
-      // A compaction you asked for is reported by the call that asked for it. This line is for the
-      // one pi does on its own when the context fills up — and it used to say "context compacted"
-      // for that one whether it had worked, been aborted, or failed, and say it a second time over
-      // the top of a manual one that had just reported the opposite.
       if (ev.reason !== "manual") row("notice", "", compactionLine(ev.result, ev.aborted, ev.errorMessage, true));
       refresh();
       break;
     case "pi_exit": {
       busy = false;
-      // pi-loops stopped this pi itself (it is stopping, or the pi sat idle): not a fault to report.
       if (ev.asked) { setStatus(); break; }
       statusEl.textContent = "pi exited";
-      // The reason belongs on the page. Anything else means reading a terminal you may have opened
-      // this window precisely to avoid.
       const why = (ev.stderr || "").trim();
       const el = row("err", "pi exited" + (ev.signal ? " (" + ev.signal + ")" : ev.code == null ? "" : " (code " + ev.code + ")"), "");
       if (why) {
@@ -1045,11 +807,6 @@ function handle(ev) {
   }
 }
 
-/**
- * What you typed, drawn here the moment you sent it — and sent back by pi when it lands, because a
- * front end that joined later has to see it too. Both are right; showing both is not. Each message
- * drawn locally is remembered until its echo arrives and cancels it.
- */
 const drewLocally = [];
 function alreadyDrawn(text) {
   const at = drewLocally.indexOf(text);
@@ -1058,22 +815,13 @@ function alreadyDrawn(text) {
   return true;
 }
 
-/** The pi-loops:view entries in the feed, by id; emptied with the feed. */
 const drawnViews = new Set();
 
-/**
- * One message onto the screen. fromStream says it arrived live rather than out of the transcript:
- * a live one may be the echo of something this page already drew, and a live assistant message has
- * already been rendered by the deltas that built it.
- */
 function renderMessage(message, fromStream) {
   if (!message) return;
-  // A try that failed after it said something is a row of its own, under what it said.
   const fail = message.role === "assistant" && message.stopReason === "error";
   if (!fail || (message.content || []).length) failed = undefined;
   if (message.role === "pi-loops:view") {
-    // A run card, or a view a terminal wrote (/cron, /inbox): one notice, as text. Once by its entry
-    // id: a card saved while /history was read is in the transcript and arrives as an event too.
     if (message.id !== undefined) {
       if (drawnViews.has(str(message.id))) return;
       drawnViews.add(str(message.id));
@@ -1086,13 +834,11 @@ function renderMessage(message, fromStream) {
     const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
     const imgs = typeof message.content === "string" ? 0 : (message.content || []).filter((c) => c.type === "image").length;
     const shown = text + (imgs ? "\n[" + plural(imgs, "image") + "]" : "");
-    // The Watch box's sentence, echoed: the turn that carries it is the one whose end counts.
     if (fromStream && watchReading && text === watchReading.text) watchReading.turn = true;
     saidFirst(text);
     if (fromStream && alreadyDrawn(shown)) return;
     if (text || imgs) {
       const body = row("user", "you", text);
-      // What you sent, shown back. A line saying "[2 image(s)]" is a receipt, not a message.
       for (const c of Array.isArray(message.content) ? message.content : []) {
         if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
       }
@@ -1101,38 +847,24 @@ function renderMessage(message, fromStream) {
     const parts = Array.isArray(message.content) ? message.content : [message.content];
     const text = parts.map((c) => (typeof c === "string" ? c : (c?.text ?? ""))).join("");
     const el = toolResult(message.toolName || "tool", text, message.isError, message.toolCallId ?? message.id);
-    // A tool that answers with a picture was answering with nothing at all until now: the image
-    // blocks were filtered out and only the text of the result was kept.
     for (const c of parts) if (c && c.type === "image" && c.data) el.append(imageOf(c));
-    // A create tool's proposal, as it lands: its card is fetched at once.
     if ((message.toolName === "cron_create" || message.toolName === "new_trigger") && fromStream) watchResult(message);
   } else if (message.role === "custom" && message.customType === "pi-loops:turn") {
     if (message.display === false) return;
     const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    // A recipe's hand-over (`/recipe add`, `/recipe update`) is a long brief for the model: it is
-    // folded to its first sentence, and a click opens the rest. Its row id, in its details and at
-    // the head of its text, says it is one.
     const recipe = /^recipe-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger recipe-/.test(text);
     const body = row("user", "pi-loops", recipe ? "" : text);
     if (recipe) {
       body.append(foldedBrief(text));
-      body.raw = text; // the copy button copies the whole brief, folded or not
+      body.raw = text;
     }
     for (const c of Array.isArray(message.content) ? message.content : []) {
       if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
     }
   } else if (message.role === "custom") {
-    // A promotion pi-loops pushed into the chat ("[Trigger ...] ..."), or another extension message.
-    // display:false means the model sees it and the person is not meant to.
     if (message.display === false) return;
     const text = typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "");
     const shown = capped(text, 4000);
-    /**
-     * Where it goes depends on when it arrived. An extension that logs what a tool just did — "wrote
-     * 166 lines to x.html" — speaks in the middle of a stretch of work, and belongs inside it: as a
-     * row of its own it both takes a line and cuts the stretch in two, so six steps and thirty-five
-     * become three rows instead of one. A message that arrives between turns is a message.
-     */
     if (toolGroup) {
       const el = document.createElement("div");
       el.className = "note";
@@ -1163,7 +895,6 @@ function renderMessage(message, fromStream) {
   if (fail) failedReply(message.errorMessage);
 }
 
-/** What pi itself still holds (a slash command or template typed while busy): listed after the rows, labelled "pi". */
 function piQueue() {
   const q = state.queue || {};
   return [...(q.steering || []), ...(q.followUp || [])];
@@ -1175,26 +906,15 @@ function setStatus() {
   qe.hidden = !q;
   qe.textContent = "queued " + q + " ✕";
   qe.onclick = () => api("/queue/clear", {}).then(refresh);
-  // While pi-loops does not answer, the line above the composer and the status bar say so; a third
-  // copy here pushed ⋯ out of a phone's header.
   statusEl.textContent = busy && !down ? "working…" : "";
-  // One slot: stop while a turn runs, send otherwise. Enter still queues during a turn.
   $("stop").hidden = !busy;
   $("send").hidden = busy;
   $("send").disabled = down;
-  // Nothing to undo, compact or go back from in a conversation nothing was said in yet.
   const empty = !busy && !state.messageCount;
   for (const id of ["undo", "compact", "resume"]) $(id).hidden = empty;
   drawQueue();
 }
 
-/**
- * What is queued for this session, in the order it runs: your messages and what pi-loops addressed
- * to the conversation, one list, each with its source and a ✕. A message a previous page left
- * behind is offered — "not sent before pi stopped" — with send and discard, and is sent by nobody
- * until you choose. After Stop your own queued messages wait until you send again or press "send
- * queued (n)".
- */
 function drawQueue() {
   const box = $("queued");
   const list = state.requests || [];
@@ -1212,16 +932,12 @@ function drawQueue() {
   const sendHere = (id) => () => api("/queue/send-here", { id }).then(refresh);
   for (const q of list) {
     const line = document.createElement("div");
-    // Stuck: this page's message that nobody took in fifteen seconds (the pi holding the session
-    // stands aside, is busy or suspended, or is not interactive); the server writes the line and
-    // names the offer, if there is one.
     const stuck = q.stuck;
     line.className = "qrow" + (q.offered ? " offered" : stuck ? " stuck" : "");
     const who = document.createElement("span");
     who.className = "m";
     who.textContent = q.offered ? "not sent before pi stopped" : stuck ? stuck.line : q.label;
     const what = document.createElement("span");
-    // Offered: whole and wrapped, since send vouches for every word of it.
     what.className = q.offered ? "qtext full" : "qtext";
     what.textContent = q.text + (q.images ? " [" + plural(q.images, "image") + "]" : "");
     line.append(who, what);
@@ -1244,53 +960,23 @@ function drawQueue() {
   }
 }
 
-// Quotes included: the sidebar interpolates a job id into an attribute, and jobs.json is a file on
-// disk, not something this page gets to assume is well formed.
 const ESCAPES = { "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&#39;" };
 function esc(s) { return String(s ?? "").replace(/[<>&"']/g, (c) => ESCAPES[c]); }
-// A count out of a JSON file is a number only if the file says so: a run count holding an img tag
-// with an onerror handler is a perfectly valid file, and interpolating it raw reaches the DOM.
 function num(n) { return Number.isFinite(Number(n)) ? Number(n) : 0; }
-// And .slice() is a string method: a job whose lastError is a number, or which has no id at all,
-// is a file this page has to draw, not a reason for the whole panel to stop redrawing.
 function str(v) { return v === undefined || v === null ? "" : String(v); }
 
-/**
- * Escape, and strip what escaping does not stop.
- *
- * esc() keeps a name out of the markup; it does nothing about a bidi override, which is invisible and
- * reorders the line drawn around it, or a C0 control, which can blank what follows. Every string in
- * this panel comes off the disk (jobs.json, triggers.json) or out of pi (a snapshot, a dialog), so
- * every one of them goes through both. A job named "backup\u202e evil" must draw as what it is.
- */
 function safeText(v) { return esc(plain(str(v))); }
 
-// Which cards were open when the panel last drew. The panel is rebuilt as one string and assigned
-// every eight seconds, so the open flag has nowhere to live but here: read before the draw, restore
-// after it, and a card toggled between draws updates this at once through its own toggle event.
 const openCards = new Set();
-/** Whether this project has a loop or a rule: the Loops pane then keeps a today line, even before anything ran. */
 let hasLoopsHere = false;
 
-/**
- * A loop row's Stop this run, kept across the 8-second redraw the way openCards is: the confirm a
- * person opened (confirming: run id to loop id), a stop on its way (stopping: run id to its loop and
- * when it was sent), and what became of one (stopNote: loop id to the line). Nothing here is typed,
- * so closing the confirm by any means loses nothing.
- */
 const confirming = new Map();
 const stopping = new Map();
 const stopNote = new Map();
-/** A suggestion's answer, by loop id, until the next draw shows the loop as it is now. */
 const tuneNote = new Map();
-/** The answer to a wake line's ✕, by loop id, until the next draw. */
 const wakeNote = new Map();
-/** The answer to a card's Pause or Resume, by loop id, until the next draw. */
 const stateNote = new Map();
-/** How long a stop may take before the row says so instead of claiming it. */
 const STOP_SLOW_MS = 8000;
-// A click anywhere outside a loop row closes an open confirm, sending nothing. The row's own buttons
-// and the confirm keep their clicks to themselves, so this hears only the rest of the page.
 document.addEventListener("click", (e) => {
   if (!confirming.size || (e && e.target && e.target.closest && e.target.closest(".loopx"))) return;
   confirming.clear();
@@ -1300,14 +986,12 @@ document.addEventListener("click", (e) => {
 function rowButton(label, primary, onclick, act) {
   const b = inboxButton(label, act, primary);
   b.onclick = (e) => {
-    // The row sits in the card's summary: a click on its buttons is not a click on the card.
     e.preventDefault(); e.stopPropagation();
     onclick();
   };
   return b;
 }
 
-/** Ask the snapshot again every second while a stop is on its way, for at most STOP_SLOW_MS and one second more. */
 function followStop(runId) {
   const tick = () => {
     const sent = stopping.get(runId);
@@ -1340,7 +1024,6 @@ async function sendTune(j, choice) {
   refresh().catch(() => {});
 }
 
-/** A wake line's ✕: what `/cron set <loop> --wake -` does, the follow-up and the quiet the loop set go. */
 async function sendWake(j) {
   const r = await inboxPost("/loops/wake", { jobId: j.id });
   wakeNote.set(j.id, r.status === 200 ? (r.body.removed ? "Removed. It runs on its schedule." : "The loop had set none.") : "Could not do that: " + str(r.body && r.body.error || "no answer"));
@@ -1353,20 +1036,14 @@ async function sendState(j, enabled) {
   refresh().catch(() => {});
 }
 
-/**
- * A loop's gate line (design 6.7): the command whole, as the server sent it (`gateShown`: what runs),
- * and when its output last changed, in this browser's time. Not cut: a cut would hide what follows it.
- */
 function gateWords(g) {
   if (typeof g.failing === "string") return "Gate failing: " + str(g.failing) + "; it runs without the gate until it works";
   const command = str(g.command);
-  // In the page's one format (clock): a change on another day says which day.
   const when = typeof g.since === "string" ? clock(g.since) : "";
   const changed = when ? " · last changed " + when : "";
   return "No model call while `" + command + "` says the same" + changed;
 }
 
-/** One line of what a loop set for itself (design 6.6), with its ✕. */
 function wakeLine(text, j) {
   const line = document.createElement("span");
   line.className = "runline";
@@ -1377,13 +1054,10 @@ function wakeLine(text, j) {
   return line;
 }
 
-/** The row under a loop's name: running with Stop this run and its confirm, the signal, one suggestion. */
 function drawLoopRow(slot, j) {
   const name = str(j.name || j.id);
   const run = j.run && typeof j.run.runId === "string" ? j.run : undefined;
-  // A confirm or a stop for a run of this loop that is no longer the one running: it ended.
   for (const [runId, jobId] of confirming) if (jobId === j.id && (!run || run.runId !== runId)) { confirming.delete(runId); stopNote.set(j.id, "This run has finished."); }
-  // The run log says how it ended: a stop that landed, or a run that ended some other way first.
   for (const [runId, sent] of stopping) if (sent.jobId === j.id && (!run || run.runId !== runId)) { stopping.delete(runId); stopNote.set(j.id, j.lastEnd && j.lastEnd.runId === runId && j.lastEnd.stoppedBy === "person" ? "Stopped by you." : "The run ended."); }
   if (run) {
     const line = document.createElement("span");
@@ -1413,27 +1087,21 @@ function drawLoopRow(slot, j) {
     done.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
     slot.append(done);
   }
-  // What the loop set for itself with wake_me: its next wake, and its quiet while that is ahead.
   if (j.wake && typeof j.wake.at === "string") slot.append(wakeLine("next wake " + clock(j.wake.at) + ', asked by the loop: "' + str(j.wake.note) + '"', j));
   if (j.quiet && typeof j.quiet.until === "string") slot.append(wakeLine("quiet until " + clock(j.quiet.until) + ', asked by the loop: "' + str(j.quiet.why) + '"', j));
-  // The loop's gate (design 6.7): no model call while its command says the same, or why it is failing.
   if (j.gate && typeof j.gate.command === "string") slot.append(textEl("span", "runline", gateWords(j.gate)));
   const woke = wakeNote.get(j.id);
   if (woke) { slot.append(textEl("span", "signal note", woke)); wakeNote.delete(j.id); }
   const changed = stateNote.get(j.id);
   if (changed) { slot.append(textEl("span", "signal note", changed)); stateNote.delete(j.id); }
   const g = j.signal;
-  // Only what is not zero: a row with nothing to say about its month says nothing.
   const said = g ? [
     num(g.findings30d) ? plural(num(g.findings30d), "finding") + " in 30 days" : "",
     num(g.claimed30d) ? num(g.claimed30d) + " claimed" : "",
     num(g.dismissed30d) ? num(g.dismissed30d) + " dismissed" : "",
-    // A failing loop's empty runs are its errors, which the red line already says.
-    // Said in words, not as the terminal's `quiet ×N` mark, which a page reader cannot look up (#459).
     num(g.quietStreak) >= 3 && !j.lastError ? "no findings in the last " + num(g.quietStreak) + " runs" : "",
   ].filter(Boolean).join(" · ") : "";
   if (said && g && num(g.findings30d)) {
-    // A line that counts findings leads to the list behind it: home, to this loop's findings (#442).
     const link = textEl("button", "signal count", said);
     link.type = "button";
     link.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showLoopFindings(j); };
@@ -1449,7 +1117,6 @@ function drawLoopRow(slot, j) {
   }
 }
 
-/** A loop's running and next run, each only when there is one; nothing at all when neither is. The Loops pane's today line gives the state and spend for the day. */
 function runsLine(j) {
   const said = [j.running && !j.run ? "running" : "", j.next ? "next " + safeText(clock(j.next)) : ""].filter(Boolean).join(" · ");
   return said ? '<span class="m">' + said + "</span>" : "";
@@ -1462,13 +1129,9 @@ function renderSidebar(s) {
   else {
     let html = "";
     for (const j of a.jobs) {
-      // An unnamed loop is told apart by its prompt: a two-line peek in the summary, the whole of it
-      // in the body, rather than once and cut. A named loop's name says what it is, so no peek.
       const prompt = safeText(j.prompt);
       const named = typeof j.name === "string" && j.name !== "";
       const fired = [j.fired ? "last fired " + safeText(clock(j.fired)) : "", j.collapsed ? "skipped overlaps " + num(j.collapsed) : ""].filter(Boolean).join(" · ");
-      // The row's one verb follows the loop's state (#443): run when it is on; Resume when a person
-      // turned it off, with Run once second in the body; Answer for a proposal, which goes to its card (#465).
       const proposed = !j.enabled && !!(j.proposed || proposedKeys.has("schedule:" + str(j.id)));
       const off = down ? " disabled" : "";
       const verb = j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
@@ -1477,18 +1140,12 @@ function renderSidebar(s) {
       html += '<details class="card job' + (j.enabled ? "" : " off") + '" data-key="job:' + safeText(j.id) + '">' +
         '<summary><span class="t"><span class="nm"><b>' + safeText(j.label || j.name || j.id) + "</b>" +
         '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : proposed ? " · proposed" : " · disabled") +
-        // Decided by the server, with the rule /cron and the Background view use (src/job-health.ts).
         (num(j.failing) ? ' · <span class="bad">failing ×' + num(j.failing) + "</span>" : "") + "</span></span>" +
         verb + "</span>" +
         (named ? "" : '<span class="m peek">' + prompt + "</span>") +
-        // A run pi-loops holds has its own line, with Stop this run, under the card's name.
         runsLine(j) +
-        // A one-line hint so a job that is failing says so before it is opened; the whole error is in
-        // the body. It is a .peek like the prompt, hidden once the card is open.
         (j.lastError ? '<span class="m peek failing">' + safeText(j.lastError) + "</span>" : "") +
         (j.asleep ? '<span class="m dim">' + safeText(j.asleep) + "</span>" : "") +
-        // Stop this run, the loop's worth and its one suggestion: drawn into this slot with textContent
-        // after the panel is assigned (drawLoopRow), so nothing in them is markup.
         '<span class="m loopx" data-loopx="' + safeText(j.id) + '"></span>' +
         "</summary>" +
         '<div class="body">' +
@@ -1496,18 +1153,14 @@ function renderSidebar(s) {
         '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
         (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + off + ">Pause</button>" : proposed ? "" : '<button data-run="' + safeText(j.id) + '"' + off + ">Run once</button>") +
         (fired ? '<div class="m">' + fired + "</div>" : "") +
-        // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
-        // and it says why nothing is happening rather than leaving you to find out from the silence.
         (j.lastError ? '<div class="m bad">' + safeText(j.lastError) + "</div>" : "") +
         "</div></details>";
     }
     for (const r of a.rules) {
-      // The condition is the rule's name: what it waits for. Cut in the title, whole in the body.
       const when = str(r.condition);
       const cut = clipChars(when, 80);
       const ruleProposed = !r.enabled && !!(r.proposed || proposedKeys.has("rule:" + str(r.id)));
       html += '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + safeText(r.id) + '">' +
-        // A proposal's Answer sits beside the name as a loop's verb does, so it does not squeeze the name.
         '<summary><span class="t">' + (ruleProposed ? '<span class="nm">' : "") + '<b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span>" +
         (ruleProposed ? '</span><button data-answer="rule:' + safeText(r.id) + '">Answer</button>' : "") + "</span>" +
         (r.look ? '<span class="m looks" data-rulelook="' + safeText(r.id) + '"></span>' : "") +
@@ -1517,31 +1170,21 @@ function renderSidebar(s) {
         '<pre class="full">→ ' + safeText(r.action) + "</pre>" +
         "</div></details>";
     }
-    // The store is machine-wide and this list is not: without these lines, a job made in another
-    // directory is indistinguishable from a job that is gone. Counted and labelled apart, because
-    // /cron counts jobs and /triggers counts rules: one number covering both agrees with neither.
-    // The project switcher above the list is the way to the other project.
     const jobsAway = num(a.elsewhere?.jobs);
     const rulesAway = num(a.elsewhere?.rules);
     if (jobsAway) html += '<div class="notice">+ ' + plural(jobsAway, "loop") + " in other projects</div>";
     if (rulesAway) html += '<div class="notice">+ ' + plural(rulesAway, "rule") + " in other projects</div>";
     const check = s.lastPoll || a.lastCheck;
     if (check) html += '<div class="notice">last check: ' + safeText(check.state || "") + " · " + esc(clock(check.at)) + "</div>";
-    // The open state survives the redraw by being read out before the panel is rebuilt and put back
-    // after: the cards themselves are new elements each time, so the flag has to live in this set.
     box.querySelectorAll("details[data-key]").forEach((d) => {
       if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
     });
     box.innerHTML = html;
-    // A project with no loop and no rule: the one thing to do here is make one, not read counters.
     const none = !a.jobs.length && !a.rules.length;
     $("runtimeBox").hidden = none;
-    // The activity answer counts loop runs and rule results, not conversation jobs.
     hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
     drawFailingNote(a.jobs);
     drawStrip();
-    // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
-    // list's + Watch for… and the starters are where a loop is made.
     document.body.dataset.loops = none ? "none" : "some";
     loopCounts = { loops: a.jobs.length, rules: a.rules.length };
     drawLoopsSummary();
@@ -1558,15 +1201,11 @@ function renderSidebar(s) {
     }
     box.querySelectorAll("details[data-key]").forEach((d) => {
       if (openCards.has(d.dataset.key)) d.open = true;
-      // The toggle event does not bubble, so it is heard per card, not once on the box: a card
-      // closed by hand between draws stays closed when the next draw runs.
       d.addEventListener("toggle", () => {
         if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
       });
     });
     box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = (e) => {
-      // A click anywhere in a summary toggles the card; the run button is a summary's own button,
-      // not a way to open the prompt.
       e.preventDefault(); e.stopPropagation();
       api("/trigger/immediate", { id: b.dataset.run });
     }));
@@ -1581,8 +1220,6 @@ function renderSidebar(s) {
     box.querySelectorAll("[data-copy]").forEach((b) => {
       const card = b.closest?.("details[data-key]");
       b.type = "button";
-      // Reads the prompt back from the DOM rather than holding a second copy in JS, the way the
-      // feed's tool rows do, so the two can never fall out of step.
       copyOnClick(b, () => card?.querySelector?.("pre.full")?.textContent ?? "");
     });
   }
@@ -1591,21 +1228,9 @@ function renderSidebar(s) {
   $("goal").textContent = s.goal ? plain((s.goal.condition || "") + " — " + (s.goal.status || "") + " (" + (s.goal.iterations ?? 0) + ")") : "";
 }
 
-// What only the pi process knows: which servers connected, what they exposed, whether pi-loops runs.
-// pi-loops writes it as a pi_loops_snapshot entry; nothing here is guessed from config files.
-/**
- * A count on its own answers "how many" and nothing else — and the question a person actually has
- * is which ones. Any number rendered through this can be clicked for the list behind it.
- */
 const detailLists = new Map();
 let detailSeq = 0;
 
-/**
- * Put a list behind a number and give back the key that opens it, or nothing when there is no list.
- *
- * Both the inline counts and the tiles need this, and both used to mint their own key: two copies of
- * one convention, which is how the two of them could have disagreed about it.
- */
 function detailKey(label, names) {
   const items = (names || []).filter(Boolean).map(String);
   if (!items.length) return undefined;
@@ -1620,7 +1245,6 @@ function countOf(n, label, names) {
   return '<button class="count" data-detail="' + key + '">' + num(n) + " " + esc(label) + "</button>";
 }
 
-/** A row of figures rather than a sentence: the number is what is being read. */
 function metrics(items) {
   const tileHtml = items.map(([label, n, names]) => {
     const inner = "<b>" + num(n) + "</b><span>" + esc(label) + "</span>";
@@ -1640,22 +1264,16 @@ function showDetail(key) {
   for (const item of d.items) {
     const line = document.createElement("div");
     line.className = "detail-row";
-    // An MCP server's name and a tool's name are whatever that server said they were.
     line.textContent = plain(item);
     body.append(line);
   }
   $("detail").showModal();
 }
 
-/**
- * Thirty-three lines of provider-slash-id is a list, not a picker. Grouped by provider, named the
- * a person would name them, and annotated with the two things that decide the choice: how much
- * context there is and whether it can look at a picture.
- */
 function drawModels(catalog, current) {
   const picker = $("model");
   const key = catalog.length + "|" + (current ?? "");
-  if (picker.dataset.n === key) return; // unchanged; do not disturb a menu somebody has open
+  if (picker.dataset.n === key) return;
   picker.dataset.n = key;
   picker.innerHTML = "";
   const byProvider = new Map();
@@ -1673,13 +1291,6 @@ function drawModels(catalog, current) {
   const spec = (m) => m.provider + "/" + m.id;
   const known = new Map(catalog.map((m) => [spec(m), m]));
 
-  // The model in use, when the catalog does not have it.
-  //
-  // pi lists only providers you have credentials for, and a session can be running on one you do
-  // not: --model deepseek resolving to a gateway that will not authenticate leaves the session on
-  // that model with nothing in the catalog to match it. The picker then had no option to select and
-  // showed nothing at all — a blank control, while the Session panel named the model. Say which one
-  // it is and why it is not in the list below.
   if (current && !known.has(String(current))) {
     const g = document.createElement("optgroup");
     g.label = String(current).split("/")[0];
@@ -1687,9 +1298,6 @@ function drawModels(catalog, current) {
     picker.append(g);
   }
 
-  // What you have chosen before, most recent first — this browser only, and only ones still
-  // offered. pi already filters the catalog to providers you have configured, so everything here
-  // is usable; this is about the difference between usable and used.
   const recent = remembered("models", "").split(",").filter(Boolean);
   const mine = recent.map((k) => known.get(k)).filter(Boolean).slice(0, 5);
   if (mine.length) {
@@ -1699,7 +1307,6 @@ function drawModels(catalog, current) {
     picker.append(g);
   }
 
-  // Then the provider whose model is in use, then the rest as pi listed them.
   const currentProvider = current ? String(current).split("/")[0] : undefined;
   const order = [...byProvider.keys()].sort((a, b) => (a === currentProvider ? -1 : b === currentProvider ? 1 : 0));
   for (const provider of order) {
@@ -1710,14 +1317,12 @@ function drawModels(catalog, current) {
   }
 }
 
-/** Only the levels this model has. A level pi maps to null is a level that does nothing. */
 function drawThinking(levels, current) {
   const picker = $("thinking");
   const list = (levels && levels.length ? levels : ["off", "minimal", "low", "medium", "high", "xhigh", "max"]).map(String);
   if (picker.dataset.levels !== list.join(",")) {
     picker.dataset.levels = list.join(",");
     picker.innerHTML = "";
-    // The shown text names the setting: in ⋯, and on a phone with no tooltip, "off" alone says nothing (#441).
     for (const l of list) picker.append(new Option("Thinking: " + l, l));
   }
   if (current) picker.value = current;
@@ -1725,14 +1330,11 @@ function drawThinking(levels, current) {
 
 function renderRuntime(rt, auto) {
   const box = $("runtime");
-  // The panel is redrawn every few seconds; without this the lists behind it accumulate for as long
-  // as the tab is open.
   detailLists.clear();
   if (!rt) { box.textContent = "no snapshot yet"; return; }
   const dot = (state) => '<span class="dot ' + (state === "connected" ? "up" : state === "disabled" || state === "idle" ? "idle" : "down") + '"></span>';
   let html = "";
   for (const m of rt.mcp || []) {
-    // An MCP server's name, its state and its last error are all that server's own words.
     html += "<div>" + dot(m.state) + safeText(m.name) + " <span class=\"m\">" + safeText(m.state) + " · " + countOf((m.tools || []).length, "tools", m.tools) +
       (m.injects ? " · injects" : "") + (m.queued ? " · " + num(m.queued) + " queued" : "") + "</span></div>" +
       (m.lastError ? '<div class="m bad">  ' + safeText(str(m.lastError)) + "</div>" : "");
@@ -1747,22 +1349,17 @@ function renderRuntime(rt, auto) {
   if (rt.poll) html += '<div class="m">last check ' + esc(clock(rt.poll.at)) + " · " + safeText(rt.poll.outcome || "") + "</div>";
   html += '<div class="m">snapshot ' + esc(clock(rt.at)) + " · v" + safeText(rt.version || "?") + "</div>";
   box.innerHTML = html;
-  // The lists are rebuilt with the panel, so the handler is attached to the panel, not the buttons.
   box.onclick = (e) => {
-    // The tiles have a <b> and a <span> filling them, so the click target is usually one of those
-    // and not the button carrying the key. Ask upwards.
     const key = e.target?.closest?.("[data-detail]")?.dataset?.detail ?? e.target?.dataset?.detail;
     if (key) showDetail(key);
   };
 }
 
-/** pi-loops stopped answering, or answers again: every button that posts to it is drawn again, off or on. */
 function setDown(now) {
   if (down === now) return;
   down = now;
   setStatus();
   drawFrame(state);
-  // The line takes room from the conversation: its end stays in view.
   if (atBottom) feed.scrollTop = feed.scrollHeight;
   drawInbox();
   drawStarters();
@@ -1772,7 +1369,6 @@ function setDown(now) {
 
 async function refresh() {
   const s = await api("/state");
-  // No answer is not a state: what is on the screen stays, and the page asks again on its poll.
   if (s.unreachable) return setDown(true);
   state = s;
   setDown(false);
@@ -1782,9 +1378,7 @@ async function refresh() {
   drawModels(state.modelCatalog || [], state.model?.label);
   if (state.model) $("model").value = state.model.label;
   drawThinking(state.thinkingLevels, state.thinkingLevel);
-  // Hidden in the page as served, so a page that is still loading shows no empty pickers.
   $("model").hidden = $("thinking").hidden = false;
-  // Whether this model can look at an image is something pi knows and the button was guessing at.
   const currentModel = (state.modelCatalog || []).find((m) => state.model && m.provider + "/" + m.id === state.model.label);
   takesImages = currentModel?.images !== false;
   $("attach").disabled = !takesImages;
@@ -1794,17 +1388,13 @@ async function refresh() {
   renderSidebar(state);
   drawFrame(state);
   markOpenRead();
-  // The list rides on this poll rather than a timer of its own: at most every fifteen seconds, and
-  // only while the tab is looked at.
   if (document.visibilityState === "visible" && Date.now() - listAt >= LIST_EVERY_MS) refreshList().catch(() => {});
-  // The strip, the title and the notifications ride every poll, hidden or not (refreshActivity).
   refreshActivity().catch(() => {});
   api("/stats").then((st) => {
     if (!st || st.error) return;
     const pct = st.contextUsage?.percent;
     const tokens = st.tokens?.total ?? 0;
     const cost = st.cost ?? 0;
-    // Nothing real spent yet: no badge, rather than "$0.000 · 0k · ctx 0%".
     const spent = tokens >= 1000 || (tokens > 0 && cost >= 0.0005);
     $("cost").textContent = !spent ? "" : "$" + cost.toFixed(3) + " · " + (tokens < 1000 ? "<1k" : Math.round(tokens / 1000) + "k") + (pct == null ? "" : " · ctx " + Math.round(pct) + "%");
     $("cost").hidden = !$("cost").textContent;
@@ -1812,17 +1402,7 @@ async function refresh() {
   for (const ask of state.pendingAsks || []) onAsk(ask);
 }
 
-/**
- * Which dialogs this page has already put on the screen, so the eight-second poll does not offer the
- * same one again. Cleared by a resync: a reload takes the transcript afresh, and the server's own
- * list of unanswered dialogs is what it hands back.
- */
 const asked = new Set();
-/**
- * The dialog on the screen right now, if any. There is one dialog element for all of them, and
- * showModal() on one that is already open throws — so the id is held here as well as in the set
- * above, which a resync empties on purpose.
- */
 let showingAsk;
 function onAsk(req) {
   if (req.method === "notify") { row("notice", "", req.message); return; }
@@ -1831,15 +1411,7 @@ function onAsk(req) {
   asked.add(req.id);
   showingAsk = req.id;
   const dlg = $("ask");
-  // An extension writes the title, and an extension is code somebody else installed: the same rule
-  // the message body has always had applies to the line above it.
   $("askTitle").textContent = plain(req.title || req.method);
-  /**
-   * A confirmation is only worth anything if you can see what you are confirming. The danger gate
-   * sends a message with the command in it and a line saying why it was stopped; run together in
-   * one paragraph they read as prose and get waved through. Split on the first blank line: what is
-   * about to run goes in a box of its own, the reasoning goes under it.
-   */
   const text = String(req.message || "");
   const cut = text.indexOf("\n\n");
   const subject = cut === -1 ? text : text.slice(0, cut);
@@ -1858,13 +1430,9 @@ function onAsk(req) {
     field.append(input);
   }
   $("askOk").textContent = req.method === "confirm" ? "approve" : "ok";
-  // Esc closes a dialog with no returnValue, which is already "declined". What must not happen is a
-  // stray Enter approving something: the cancel button holds the focus, so it is what Enter hits.
   setTimeout(() => dlg.querySelector("menu button")?.focus(), 0);
   dlg.returnValue = "";
   dlg.showModal();
-  // pi refuses a timed question on its own when the time is up and does not say so: past that, an
-  // answer reaches nobody, so the dialog goes and approving it is not reported.
   const deadline = req.timeout > 0 ? Date.now() + req.timeout : undefined;
   let expired = false;
   const timer = deadline === undefined ? undefined : setTimeout(() => { expired = true; dlg.close(); }, req.timeout);
@@ -1905,27 +1473,16 @@ function drawThumbs() {
     $("thumbs").append(wrap);
   });
 }
-/** One message is one message. Ten images is already an unusual one, and a hundred is a mistake. */
 const MAX_IMAGES = 10;
 
 function addFile(file) {
   if (!file) return;
   if (images.length >= MAX_IMAGES) return row("notice", "", "up to " + MAX_IMAGES + " images per message; the rest were left out");
-  // Refused, not relabelled. An SVG or a TIFF used to be sent as "image/png" — bytes claiming to be
-  // something they are not, which neither an <img> nor a model can decode, and the only sign of it
-  // was a broken thumbnail. The same notice the ten-image cap uses, because it is the same answer:
-  // this is not going with the message, and here is why.
   if (!IMAGE_TYPE.test(file.type || "")) return row("notice", "", (file.type || "that file") + " is not an image this can send; attach PNG, JPEG, GIF, WebP or AVIF");
   const r = new FileReader();
   r.onload = () => { images.push({ type: "image", data: String(r.result).split(",")[1], mimeType: file.type }); drawThumbs(); };
   r.readAsDataURL(file);
 }
-/**
- * On a phone, tapping a button beside the box first blurs the box — which dismisses the soft
- * keyboard, which relayouts the page — and the tap then lands wherever that button used to be.
- * "send" appears dead. Taking the focus steal away makes the click land where you aimed it. This
- * is not visible in a desktop browser, which has no soft keyboard to dismiss.
- */
 for (const b of document.querySelectorAll("form#composer button")) {
   b.addEventListener("pointerdown", (e) => e.preventDefault());
 }
@@ -1933,8 +1490,6 @@ for (const b of document.querySelectorAll("form#composer button")) {
 $("attach").onclick = () => $("file").click();
 $("file").onchange = (e) => { for (const f of e.target.files) addFile(f); e.target.value = ""; };
 $("input").addEventListener("paste", (e) => {
-  // Every image type the clipboard offers, so addFile is the one place that decides which of them
-  // can actually be sent — the picker and a paste then accept exactly the same set.
   const pics = [...(e.clipboardData?.items || [])].filter((i) => i.type.startsWith("image/"));
   if (!pics.length) return;
   if (!takesImages) return void row("notice", "", (state.model?.id || "this model") + " does not take images; the paste was dropped");
@@ -1949,31 +1504,19 @@ $("composer").onsubmit = async (e) => {
   input.value = ""; hidePop(); saveDraft(); autoGrow();
   if (text) { sentPrompts.push(text); if (sentPrompts.length > 200) sentPrompts.shift(); }
   promptIdx = -1;
-  // Typed rather than clicked, which is how these get used once they are a habit. They run here
-  // instead of being sent: anything attached stays in the tray, and a session about to be replaced
-  // is not given a message it would carry nowhere.
   if (pageCommand(text)) return;
   saidFirst(text);
-  // What you send is what you look at next, wherever you had scrolled to.
   atBottom = true;
   scroll();
-  // '/session export|import' are the archive commands here. pi's own '/session' is a terminal
-  // command that does not exist over rpc, so the two-word spelling is free to mean the extension's.
   text = text.replace(/^\/session\s+(export|import)\b/i, (_m, sub) => "/session-" + sub.toLowerCase());
   const payload = { text, images };
   const shown = text + (images.length ? "\n[" + plural(images.length, "image") + "]" : "");
-  // Drawn at once only when it is next: with anything already queued it would be drawn above what runs
-  // before it; pi's own echo draws it in place when its turn comes.
   if (!busy && !(state.requests || []).length) {
     row("user", "you", shown);
     drewLocally.push(shown);
-    // A message pi never echoes back must not sit here waiting to swallow a later one.
     if (drewLocally.length > 20) drewLocally.shift();
   }
   images = []; drawThumbs();
-  // A send that neither succeeds nor fails is a send the browser has queued behind its connection
-  // pool — every other tab of this address holding a stream is the usual reason (#14). The fetch is
-  // not given up on; the page says what is happening instead of looking alive.
   const slow = setTimeout(() => { statusEl.textContent = "still sending — if it never lands, close the other tabs of this address"; }, SEND_WATCHDOG_MS);
   let r;
   try {
@@ -1983,17 +1526,13 @@ $("composer").onsubmit = async (e) => {
     if (statusEl.textContent.startsWith("still sending")) statusEl.textContent = busy ? "working…" : "";
   }
   if (!r.success) row("err", "Error", r.error || JSON.stringify(r));
-  // The session is open in a terminal, which holds it: that terminal answers (owner decision O2).
   else if (r.elsewhere) row("notice", "", "open in a terminal: answered there");
-  // This page's own pi holds the session but shows an older copy of it: nothing may write into it
-  // until pi reads it again (the server asks once pi is idle), and the message waits until then.
   else if (r.aside) row("notice", "", "this page shows an older copy of this conversation: your message is answered once it reads the new one");
   else if (r.queued) refresh();
   refreshList().catch(() => {});
 };
 $("stop").onclick = () => api("/abort", {});
 
-// The rows of the last search: a new search replaces them, and closing the bar takes them away.
 let findRows = [];
 function clearFind() {
   for (const el of findRows) el.remove();
@@ -2012,20 +1551,18 @@ function closeFind() {
 }
 let findTimer;
 const FIND_SHOWN = 20;
-const FIND_MAX = 50; // the server stops at this many hits
+const FIND_MAX = 50;
 $("findq").oninput = () => {
   clearTimeout(findTimer);
   findTimer = setTimeout(async () => {
     const q = $("findq").value.trim();
     if (q.length < 2) { $("findn").textContent = ""; clearFind(); return; }
     const r = await api("/find", { q });
-    if ($("findq").value.trim() !== q) return; // a newer search is on its way
+    if ($("findq").value.trim() !== q) return;
     const hits = r.hits || [];
     const count = hits.length >= FIND_MAX ? FIND_MAX + "+ hits" : plural(hits.length, "hit");
     $("findn").textContent = hits.length > FIND_SHOWN ? count + ", first " + FIND_SHOWN + " shown" : count;
     clearFind();
-    // Results go into the feed rather than a separate pane: it is where you were already reading.
-    // row() gives back the text of a row; the row is its parent.
     findRows.push(row("notice", "", "find: " + q).parentElement);
     for (const h of hits.slice(0, FIND_SHOWN)) findRows.push(row("hit", h.role + " · " + clock(h.when), "…" + h.excerpt + "…").parentElement);
   }, 250);
@@ -2040,41 +1577,22 @@ $("undo").onclick = async () => {
   const r = await api("/undo", {});
   if (!r.success) return row("err", "Error", r.error || "cannot undo");
   if (r.data?.cancelled) return row("notice", "", "undo was cancelled by an extension");
-  // pi hands back the forked message; put it where it came from. pi forked into a new conversation,
-  // and the page usually hears of that after this answer: the text then moves with the composer.
   $("input").value = r.data?.text ?? "";
-  // Kept as this conversation's draft until pi's fork moves the page, which takes it along; if
-  // that move is late or never comes, the text is still saved here.
   saveDraft();
   if (SESSION === from && $("input").value) carryComposer = $("input").value;
   autoGrow();
-  // The branch moved, so the conversation is taken again — through resync, which is the one path
-  // that also resets what the page is counting against and drains what arrived meanwhile. This used
-  // to be a second copy of it, and the copy was missing all three of those.
-  // Only claim the message is back if it is. pi hands one back when there was one to hand back.
   await resync($("input").value ? "forked from your last message — it is back in the composer" : "forked from your last message");
 };
 $("save").onclick = async () => {
   const r = await api("/export", {});
   row("notice", "", r.success ? "saved " + r.data.path : "export failed: " + (r.error || ""));
 };
-// pi-loops' /share renders and redacts, then asks — the dialog arrives here like any other.
 $("share").onclick = () => api("/share", {});
 
 
-/**
- * Compact, and say what it did.
- *
- * "context compacted" on its own is the reason nobody trusted this button: compaction costs a model
- * call and throws most of the conversation away, and a line that reports neither is asking to be
- * taken on faith. pi hands back what it was and what it became, so that is what goes on the screen.
- */
 function compactionLine(result, aborted, errorMessage, automatic) {
   if (aborted) return "compaction aborted";
   if (!result) return "compaction failed: " + (errorMessage || "no reason given");
-  // Thousands where there are thousands. A summary that came out at 312 tokens was reported as
-  // "0k", which reads as "gone" rather than "small" — and the numbers either side of that arrow are
-  // the whole reason the line exists.
   const k = (n) => (n >= 1000 ? Math.round(n / 1000) + "k" : String(n));
   const before = result.tokensBefore, after = result.estimatedTokensAfter, cost = result.usage?.cost?.total;
   return (automatic ? "context compacted on its own" : "context compacted") +
@@ -2089,28 +1607,10 @@ async function compactNow(instructions) {
   refresh();
 }
 
-/** Why the next reload is happening, when it is happening because somebody asked for it. */
 let swapWhy = "";
-/**
- * A swap is waiting for its answer. The new session's events can arrive before the event that moves
- * this page to its id: reloaded on the first of them, the page read the old id's history, which the
- * server opens as that conversation in a pi of its own, and reloaded again on every event after,
- * each time without the reason. Events wait for the answer, which carries the new id.
- */
 let swapPending = false;
 
-/**
- * Start a new session, or go back to one.
- *
- * Nothing is deleted by either: the session being left is a file on disk that resume lists, which
- * is the difference between this and clearing a terminal.
- */
 async function swap(call, body, why) {
-  // Said before the request, not after it. The new session starts announcing itself the moment pi
-  // swaps — and those events carry the new epoch, so the reload is often already under way by the
-  // time this call returns. Setting the reason afterwards lost the race every time in a browser and
-  // never once against a stand-in: what you got was "the session restarted", over an empty feed,
-  // for a session you had just asked to start.
   swapWhy = why;
   const note = row("notice", "", "switching…");
   swapPending = true;
@@ -2118,7 +1618,6 @@ async function swap(call, body, why) {
   swapPending = false;
   const held = waiting.splice(0, waiting.length);
   if (r.success && !r.data?.cancelled && typeof r.sessionId === "string" && r.sessionId && r.sessionId !== SESSION) {
-    // Moved first, then one reload, for the reason given; what waited is applied after it.
     carryComposer = null;
     moveTo(r.sessionId);
     waiting.push(...held);
@@ -2126,31 +1625,18 @@ async function swap(call, body, why) {
     return;
   }
   for (const ev of held) applyEvent(ev);
-  // Mid-turn the server refuses rather than asking, and its refusal says what to do about it. A
-  // dialog here would be a second way to answer the same question, on the one screen where the
-  // turn it is about is already visible.
-  // A conversation already open in the page has one pi, in another tab or child: the refusal says
-  // where, and going there is the switch that was asked for.
   if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url + "#chat"); return; }
   if (!r.success) { swapWhy = ""; note.textContent = plain(r.error || "could not switch conversation"); return; }
   if (r.data?.cancelled) { swapWhy = ""; note.textContent = "an extension stopped the switch"; return; }
-  // The feed is not cleared here. The epoch changed under the page, and the reload that follows is
-  // the same one a restarted server gets — one path, already tested, rather than two that drift.
   refresh();
 }
 
-/**
- * The commands the page runs itself. Returns true when the line was one of them.
- *
- * The server keeps the same list and refuses these on the prompt route, so a tab left open across
- * an upgrade is told to reload rather than having /clear delivered to the model as two words.
- */
 function pageCommand(text) {
   const m = /^\/(\w[\w-]*)\s*([\s\S]*)$/.exec(text.trim());
   if (!m) return false;
   const name = m[1].toLowerCase();
   const rest = m[2].trim();
-  if (name === "session" && /^(export|import)\b/i.test(rest)) return false; // an extension command, sent as one
+  if (name === "session" && /^(export|import)\b/i.test(rest)) return false;
   if (name !== "clear" && name !== "new" && name !== "resume" && name !== "compact" && name !== "sessions" && name !== "session") return false;
   row("user", "you", text.trim());
   if (name === "compact") compactNow(rest);
@@ -2161,13 +1647,11 @@ function pageCommand(text) {
   return true;
 }
 
-/* /sessions: one line per session, newest first — short id, when it started, what was first said. */
 async function listSessionsHere() {
   const r = await api("/sessions");
   const list = r.sessions || [];
   if (!list.length) return row("system", "sessions", "(no sessions for this project yet)");
   const lines = list.map((s) => {
-    // The page's own time words, as every other time on it, not pi's UTC stamp as stored.
     const when = clock(s.startedAt);
     const said = plain(s.name || s.first || "").replace(/\s+/g, " ");
     return String(s.id).slice(0, 16) + "  " + when + (s.current ? "  [this one]" : "") + "  " + clipChars(said, 80);
@@ -2176,10 +1660,8 @@ async function listSessionsHere() {
 }
 
 $("compact").onclick = () => compactNow("");
-/** A new session in this page's pi: /clear or /new typed. */
 function newHere() { swap("/session/new", {}, "new conversation — the one you left is in the list"); }
 
-/** The sessions of this project, newest first — the conversation, not the filename. */
 async function openSessions() {
   const body = $("sessBody");
   body.innerHTML = "";
@@ -2199,14 +1681,9 @@ async function openSessions() {
     b.className = "sess";
     if (s.current) b.disabled = true;
     const title = document.createElement("b");
-    // Everything drawn from a file or from pi goes through plain(), panel and feed alike. It matters
-    // most here: this is the control that decides which conversation comes back, and a bidi override
-    // in a name makes one of them read as another.
     title.textContent = plain(s.name || s.first || "") || "(nothing said yet)";
     const meta = document.createElement("span");
     const when = clock(s.mtimeMs);
-    // The count is what was read, and only part of a long session is read: say "20+" rather than
-    // a number that is quietly wrong.
     const msgs = s.messages + (s.truncated ? "+" : "") + (s.messages === 1 && !s.truncated ? " message" : " messages");
     meta.textContent = [when, msgs, s.current ? "this conversation" : ""].filter(Boolean).join(" · ");
     b.append(title, meta);
@@ -2221,11 +1698,8 @@ async function openSessions() {
 }
 $("resume").onclick = openSessions;
 $("sessClose").onclick = () => $("sessdlg").close();
-// Outside a form, so nothing closes the dialog for it: an MCP list, a tool list or a run's transcript.
 $("detailClose").onclick = () => $("detail").close();
 $("model").onchange = async (e) => {
-  // Remembered here and nowhere else, so the next time this browser opens the picker the ones you
-  // reach for are at the top of it.
   const was = remembered("models", "").split(",").filter(Boolean);
   remember("models", [e.target.value, ...was.filter((m) => m !== e.target.value)].slice(0, 5).join(","));
   const r = await api("/model", { model: e.target.value });
@@ -2235,13 +1709,11 @@ $("model").onchange = async (e) => {
 $("thinking").onchange = (e) => api("/thinking", { level: e.target.value }).then(refresh);
 
 
-/** The matrix as an SVG. One rect per dark module; a version 6 code is 41 across, which is fine. */
 function qrSvg(q) {
   const quiet = 4;
   const span = q.size + quiet * 2;
   let rects = "";
   for (let r = 0; r < q.size; r++) {
-    // One rect per run of dark modules rather than per module: fewer nodes, same picture.
     let run = 0;
     for (let c = 0; c <= q.size; c++) {
       if (c < q.size && q.m[r][c]) { run++; continue; }
@@ -2257,14 +1729,9 @@ $("adddev").onclick = async () => {
   const r = await api("/pair", {});
   if (!r.success) { row("err", "Error", r.error || "could not make a pairing code"); return; }
 
-  // The address this browser reached, first: under tailscale serve that is the tailnet name, and
-  // it is the only one anybody had to configure. Then whatever else the machine can see — which is
-  // a guess, so when there is more than one the choice is offered rather than made.
   const thisWindow = location.origin + "/";
   const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:|\/)/.test(thisWindow);
   const candidates = (loopback ? [] : [{ url: thisWindow, via: "this window" }]).concat(r.addresses || []);
-  // No device but this one can reach the page: a code would be a grant nobody can use, so it is
-  // retired at once and the dialog says only how to make the page reachable.
   if (candidates.length) $("pairCode").textContent = r.code;
   else { $("pairCode").textContent = ""; api("/pair", { cancel: true }); }
 
@@ -2284,7 +1751,6 @@ $("adddev").onclick = async () => {
         Math.round((r.expiresIn || 600) / 60) + " minutes, once.";
       return;
     }
-    // Each command on a line of its own, to copy: a command inside a sentence is retyped by hand.
     const setting = document.createElement("p");
     setting.append("and reload, or set ", textEl("code", "", "[page] host = \"0.0.0.0\""), " in config.toml and run");
     where.append(
@@ -2298,7 +1764,6 @@ $("adddev").onclick = async () => {
   draw();
   $("pairdlg").showModal();
 };
-/** A shell command as a line of its own: the command, and a Copy button for it. */
 function commandLine(command) {
   const line = document.createElement("div");
   line.className = "cmdline";
@@ -2311,11 +1776,6 @@ function commandLine(command) {
   line.append(code, b);
   return line;
 }
-/**
- * Closing the dialog retires the code. It is a live grant that a camera resolves in one frame, so
- * leaving it armed — and on screen behind whatever you do next — because nobody pressed anything
- * is the wrong default.
- */
 function closePairing() {
   $("pairQr").innerHTML = "";
   $("pairCode").textContent = "";
@@ -2326,39 +1786,21 @@ function closePairing() {
 $("pairClose").onclick = closePairing;
 $("pairdlg").addEventListener("close", () => { if ($("pairCode").textContent) closePairing(); });
 
-/**
- * Clicking away from a dialog closes it. A native <dialog> does not do this on its own: the
- * backdrop is drawn by the browser and takes the click, so the click target is the dialog element
- * itself while the point is outside its box. That is the test.
- */
 for (const dlg of document.querySelectorAll("dialog")) {
   dlg.addEventListener("click", (e) => {
-    if (e.target !== dlg) return; // a click on something inside it
+    if (e.target !== dlg) return;
     const r = dlg.getBoundingClientRect();
     const outside = e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     if (outside) dlg.close();
   });
 }
 
-/** The sheet's two groups: what acts on this conversation, and what sets up this browser. */
 const MENU_GROUPS = [
   ["Conversation", ["reload", "find", "undo", "save", "share", "compact", "resume"]],
   ["Settings", ["theme", "notifyMe", "adddev"]],
 ];
-/** On a phone the title has the header to itself: the pickers are at the top of the menu's first group. */
 const PICKERS = ["model", "thinking"];
-/**
- * Whether the header does not show a control now, hidden itself or inside a hidden row. The
- * stylesheet decides, by the width of the conversation and of the window, so ⋯ holds exactly what
- * the header leaves out and nothing else.
- */
 const offHeader = (el) => !el.getClientRects().length;
-/**
- * The same buttons, moved rather than duplicated: a second copy means two of every id, two
- * handlers, and one of them going stale the next time somebody edits the other. Opening ⋯ carries
- * what the header leaves out into the menu; closing it, by any means the browser offers, carries
- * them back.
- */
 $("menu").addEventListener("beforetoggle", (e) => {
   if (e.newState !== "open") return;
   const body = $("menuBody");
@@ -2389,21 +1831,11 @@ $("menu").addEventListener("toggle", (e) => {
   const grow = document.querySelector("header .grow");
   for (const id of PICKERS) grow.parentElement.insertBefore($(id), grow);
   grow.insertBefore($("cost"), $("expand"));
-  // Back into the header in its own order, which is the menu's order too.
   for (const [, ids] of MENU_GROUPS) $("actions").append(...ids.map($));
   $("menuBody").innerHTML = "";
 });
-/**
- * The menu gets out of the way *before* the button does its job, not after. Capture phase, so this
- * runs first and an action that moves focus can do so after the menu closes.
- */
 $("menuBody").addEventListener("click", (e) => { if (e.target.tagName === "BUTTON") $("menu").hidePopover(); }, true);
 
-/**
- * This page against the one the server would send now. They differ when something was installed
- * while this window was open — at which point everything still looks fine and none of the fixes in
- * the new version are running here, because they are not in this document.
- */
 function checkAge(s) {
   if (!s?.version || s.version === PAGE_VERSION || PAGE_VERSION === "__" + "VERSION__") return;
   const bar = $("stale");
@@ -2412,11 +1844,6 @@ function checkAge(s) {
 }
 $("stale").onclick = () => location.reload();
 
-/**
- * Both of these are a preference about this browser and nothing else — no server, no session, no
- * other device. localStorage is where that belongs, and it is allowed to fail: a private window,
- * a browser set to block site data, a thumbnailer. The page has to come up either way.
- */
 function remembered(key, fallback) {
   try {
     return localStorage.getItem(key) ?? fallback;
@@ -2428,23 +1855,12 @@ function remember(key, value) {
   try {
     localStorage.setItem(key, value);
   } catch (_) {
-    // Nothing to do and nothing worth saying: the preference simply does not outlive the tab.
+    // Nothing worth saying: the preference simply does not outlive the tab.
   }
 }
 
-// What you have typed and not sent is the only copy of it, and this page reloads for its own
-// reasons: the header button, the banner that says the page is stale, a phone that discards a
-// backgrounded tab. None of them should cost a prompt. sessionStorage rather than localStorage,
-// because two tabs of this address are open at once by design and one tab's typing must not land in
-// the other's box. As with the theme, the store may refuse — that costs the draft, never the page.
 
-/** One draft per conversation: a row of the list loads another conversation in this same tab. */
 const draftKey = () => "pi-web-draft:" + SESSION;
-/**
- * The text an Undo put back, until pi's move to the forked conversation arrives: the composer goes
- * with it while it still holds that text. A send or an edit in between keeps it where it is.
- * @type {string | null}
- */
 let carryComposer = null;
 function forgetDraft() {
   try {
@@ -2457,7 +1873,6 @@ function savedDraft() {
   try {
     const own = sessionStorage.getItem(draftKey());
     if (own) return own;
-    // A tab open across the upgrade kept its draft under the one key of before: it is this one's now.
     const old = sessionStorage.getItem("pi-web-draft");
     if (old === null) return "";
     sessionStorage.removeItem("pi-web-draft");
@@ -2467,33 +1882,19 @@ function savedDraft() {
     return "";
   }
 }
-/**
- * The text in the box, kept as it changes. Only the text: an attached image is one gesture to redo.
- * Recalling a sent prompt with the up-arrow deliberately does not come through here — it is a look at
- * something that already exists elsewhere, and storing it would drop the one copy of what does not.
- */
 function saveDraft() {
   try {
     const text = $("input").value;
     if (text) sessionStorage.setItem(draftKey(), text);
     else sessionStorage.removeItem(draftKey());
   } catch (_) {
-    // Nothing to do and nothing worth saying: the draft simply does not outlive a reload.
+    // Nothing worth saying: the draft simply does not outlive a reload.
   }
 }
 
-/**
- * The box grows with what is in it, up to the ceiling the stylesheet already puts on it. The order
- * matters: scrollHeight is measured against the height the box has now, so it is set back to auto
- * first — assigned straight back, the box can only ever get taller, and a shorter prompt would sit in
- * a slot as tall as the last one. The cap stays in CSS (max-height:40vh) rather than being said
- * twice, so past it the box scrolls exactly as it did before.
- */
 function autoGrow() {
   const el = $("input");
   el.style.height = "auto";
-  // scrollHeight leaves out the border, and these boxes are border-box: without it added back, the
-  // content overflows by exactly the border and a box that fits its text shows a scrollbar anyway.
   el.style.height = el.scrollHeight + (el.offsetHeight - el.clientHeight) + "px";
 }
 
@@ -2513,30 +1914,19 @@ $("theme").onclick = () => {
 };
 
 const side = $("loops");
-/**
- * One button, two jobs, because the panel means two different things depending on the width. On a
- * narrow screen it is a drawer that slides over the conversation; on a wide one it is a column that
- * can be given back to the conversation, and that choice is worth remembering.
- */
 function applyPanel(hidden) {
   side.classList.toggle("hidden", hidden);
-  // Up to 1100 px the button opens a drawer, and it says whether that drawer is open, not the wide
-  // column's remembered choice (#474).
   $("drawer").setAttribute("aria-expanded", String(narrowDesk() ? side.classList.contains("open") : !hidden));
 }
 let panelHidden = remembered("panel", "shown") === "hidden";
-// At home the rail starts put away, said in one line, so the inbox is what is read (#467); its own
-// choice is remembered apart from the conversation's.
 let homePanelHidden = remembered("homePanel", "hidden") === "hidden";
 applyPanel(panelHidden);
 function atHome() { return document.body.dataset.pane === "inbox"; }
 function narrowDesk() { return !!(window.matchMedia && window.matchMedia("(max-width:1100px)").matches); }
-/** The rail as the pane that shows wants it: home's choice at home, the conversation's elsewhere. */
 function applyPanelHere() {
   applyPanel(atHome() ? homePanelHidden : panelHidden);
   drawLoopsSummary();
 }
-/** Show the loops from home: the drawer on a narrower window, the rail (remembered) on a wide one. */
 function showLoopsRail() {
   if (narrowDesk()) return setDrawer(true);
   if (atHome() && homePanelHidden) {
@@ -2546,7 +1936,6 @@ function showLoopsRail() {
   applyPanelHere();
 }
 let loopCounts = { loops: 0, rules: 0 };
-/** Home's one line for a rail that is put away: how many loops and rules, and how many fail (#467). */
 function drawLoopsSummary() {
   const el = $("loopsSummary");
   const some = loopCounts.loops + loopCounts.rules > 0;
@@ -2563,9 +1952,7 @@ function drawLoopsSummary() {
   el.title = "Show the loops";
 }
 $("loopsSummary").onclick = () => showLoopsRail();
-// Crossing 1100 px turns the column into the drawer or back: the button and the line follow.
 window.matchMedia?.("(max-width:1100px)")?.addEventListener?.("change", () => applyPanelHere());
-/** Open or shut, in one place, so the scrim can never disagree with the drawer. */
 function setDrawer(open) {
   side.classList.toggle("open", open);
   $("scrim").hidden = !open;
@@ -2573,7 +1960,6 @@ function setDrawer(open) {
 }
 $("scrim").onclick = () => setDrawer(false);
 
-// The one button that is always the right answer when something looks wrong.
 $("reload").onclick = () => location.reload();
 $("expand").onclick = () => setAllWork(!allOpen);
 
@@ -2598,8 +1984,6 @@ $("drawer").onclick = (e) => {
   }
   applyPanelHere();
 };
-// Tapping the conversation puts the drawer away too, for the sliver of it the drawer leaves. A file
-// link has no address until it is clicked: its key is good for one load.
 feed.addEventListener("click", (e) => {
   setDrawer(false);
   const a = e && e.target && e.target.closest ? e.target.closest("a[data-file]") : null;
@@ -2610,19 +1994,7 @@ feed.addEventListener("click", (e) => {
 
 const pop = $("pop");
 let completions = [], completionIdx = 0;
-/**
- * Every keystroke asks for completions, and the answers do not necessarily come back in the order
- * they were asked for. Without this, typing "@src/we" quickly showed the whole of src/ — the reply
- * to "@src/" arriving after the reply to "@src/we" and overwriting it. Only the newest request is
- * allowed to draw.
- */
 let popSeq = 0;
-/**
- * Closing counts as newer, or an answer still in flight reopens what was just closed. Typing
- * "/compact keep the summary short" asks for completions on "/compact", closes the list on the
- * space, and then had the answer arrive and put it back — so Enter accepted "/compact" instead of
- * sending the line. Anything with an argument was reachable by mouse and not by typing.
- */
 const hidePop = () => { popSeq++; pop.style.display = "none"; completions = []; };
 
 async function updatePop() {
@@ -2631,7 +2003,7 @@ async function updatePop() {
   const line = upto.split("\n").pop();
   const mine = ++popSeq;
   const r = await api("/complete", { text: line });
-  if (mine !== popSeq) return; // something newer is already on its way
+  if (mine !== popSeq) return;
   completions = r.items || [];
   if (!completions.length) return hidePop();
   completionIdx = 0;
@@ -2648,7 +2020,6 @@ function renderCompletions() {
     pop.append(d);
   });
 }
-/** What a candidate would replace: the token the caret is sitting at the end of. */
 function completionToken(it) {
   const el = $("input");
   const upto = el.value.slice(0, el.selectionStart);
@@ -2668,22 +2039,12 @@ function accept(i) {
   saveDraft();
   autoGrow();
 }
-/** What has been sent from this composer, for the up-arrow. Not window.history, which it shadowed. */
 const sentPrompts = [];
 let promptIdx = -1;
 let promptDraft = "";
 
-/**
- * Whether an input method is mid-word. Typing Chinese, Japanese or Korean means Enter picks a
- * candidate from the IME's own list — it is not a request to send anything, and treating it as one
- * sends half a sentence and clears what you were writing. The isComposing flag is the answer where
- * it is set; keyCode 229 says the same thing on browsers that only report it that way, and the last
- * milliseconds after composition ends cover the browsers that fire compositionend first and hand
- * the very same Enter to keydown afterwards.
- */
 let composing = false;
 let composedAt = 0;
-/** Feeds midWord from one more field: whichever field composes, the state is the page's one IME. */
 function trackComposition(el) {
   el.addEventListener("compositionstart", () => { composing = true; });
   el.addEventListener("compositionend", () => { composing = false; composedAt = Date.now(); });
@@ -2693,8 +2054,6 @@ const midWord = (e) => composing || e.isComposing || e.keyCode === 229 || Date.n
 
 $("input").onkeydown = (e) => {
   if (midWord(e)) return;
-  // Prompt history, but only while the caret is on the first/last line, so arrows still navigate
-  // a multi-line draft.
   if (!completions.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
     const el = $("input");
     const before = el.value.slice(0, el.selectionStart);
@@ -2723,10 +2082,6 @@ $("input").onkeydown = (e) => {
     if (e.key === "Tab") { e.preventDefault(); accept(completionIdx); return; }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      // A command you have typed out in full needs no completing, and Enter on it means run it —
-      // which is what it means in a terminal. "/inbox" then Enter used to accept the completion it
-      // was already equal to and add a space, so every argumentless command took two Enters. Only
-      // when there is nothing left to add: a shorter prefix still gets the candidate, as before.
       const it = completions[completionIdx];
       if (it && completionToken(it) === it.value) { hidePop(); $("composer").requestSubmit(); return; }
       accept(completionIdx);
@@ -2744,43 +2099,18 @@ $("input").oninput = () => {
   if (/(^\/[\w-]*$)|(@[^\s]*$)/.test(line)) updatePop(); else hidePop();
 };
 
-/**
- * Where the event stream had got to when this page last agreed with the server, and which run of the
- * server those numbers belong to.
- *
- * The feed is built by appending, which is what keeps a selection alive and a tool panel open — but
- * it also means an event that never arrives is simply missing, and the page goes quietly out of date
- * until someone reloads it. The numbers make that detectable: a jump means the stream dropped
- * something (a reconnect, a slow tab the browser suspended), and the answer is to take the transcript
- * again rather than carry on with a hole in it.
- */
 let seen = 0;
 let epoch;
-/**
- * Taking the transcript again takes a moment, and events keep arriving while it happens. They used to
- * be drawn onto a feed that the resync was about to empty — so a message sent at exactly the wrong
- * moment went in and then vanished. They wait in the holding list instead, and are applied against
- * the numbering the new transcript establishes.
- */
 let resyncing = false;
 let behind = 0;
 const waiting = [];
 
-/** What to call this reload: what was asked for, if anything was, and once. */
 function reloadReason() {
   const why = swapWhy || "this conversation started over or changed elsewhere — it was reloaded above";
   swapWhy = "";
   return why;
 }
 
-/**
- * Start the conversation again from the server's copy of it, and say why.
- *
- * Everything that throws the feed away goes through here — a gap in the numbering, a server that was
- * replaced, a session swapped, an undo that moved the branch. Undo used to do its own version of it
- * and the two drifted: that one left the sequence number and the epoch
- * pointing at a transcript it had just replaced, and dropped whatever was waiting to be applied.
- */
 async function resync(why) {
   resyncing = true;
   feed.innerHTML = "";
@@ -2788,7 +2118,6 @@ async function resync(why) {
   toolGroup = undefined;
   openCalls.length = 0;
   blocks = new Map();
-  // A dialog is offered again if the server still has it unanswered, and it does say so in /state.
   asked.clear();
   firstSaid = "";
   const again = await api("/history");
@@ -2796,24 +2125,15 @@ async function resync(why) {
   watchRedrawn();
   seen = again.seq ?? seen;
   epoch = again.epoch ?? epoch;
-  // Said after the clearing, or it would be the first thing the clearing removes.
   row("notice", "", why);
   feed.scrollTop = feed.scrollHeight;
   resyncing = false;
   behind = 0;
-  // Whatever happened while we were reading: anything the transcript already covers is dropped by
-  // the same rule as always.
   const held = waiting.splice(0, waiting.length);
-  // An event of an earlier epoch numbered at or before the transcript is the session that was left
-  // (the server's numbering runs on across a swap): drawn, it would reload the page again.
   for (const ev of held) if (!(ev.seq && ev.epoch && ev.epoch !== epoch && ev.seq <= seen)) applyEvent(ev);
   refresh();
 }
 
-/**
- * Point the page's routes and address at another conversation. The composer, the title and the
- * list follow at once: what was typed stays with the conversation it was typed in.
- */
 function moveTo(id) {
   const carry = carryComposer !== null && $("input").value === carryComposer;
   carryComposer = null;
@@ -2830,28 +2150,18 @@ function moveTo(id) {
   refreshList().catch(() => {});
 }
 
-/**
- * One event, against the numbering this page is counting on: already covered by the transcript, the
- * next one in sequence, or evidence that something in between never arrived.
- */
 function applyEvent(ev) {
-  // While a reload runs, every event waits for it, a replayed one too: a reload started by the replay
-  // clears the feed, and the replay must not go on drawing into what it cleared (the history it reads
-  // has those events already). Applied once the transcript is back.
   if (resyncing || swapPending) return void waiting.push(ev);
-  // pi is in another conversation now (a new session, a resume).
   if (ev.type === "page_moved" && ev.sessionId) moveTo(ev.sessionId);
-  if (!ev.seq) return handle(ev); // not numbered: nothing to reason about
+  if (!ev.seq) return handle(ev);
   if (epoch && ev.epoch && ev.epoch !== epoch) {
-    // A different run of the server: its numbers mean nothing next to the ones we were counting.
     epoch = ev.epoch;
     seen = ev.seq;
     void resync(reloadReason()).catch(() => {});
     return;
   }
-  if (ev.seq <= seen) return; // already in the transcript we replayed
+  if (ev.seq <= seen) return;
   if (ev.seq > seen + 1 && seen > 0) {
-    // Something in between never arrived. Do not draw this one on top of the gap.
     seen = ev.seq;
     void resync("reconnected — the conversation above was reloaded").catch(() => {});
     return;
@@ -2860,19 +2170,8 @@ function applyEvent(ev) {
   handle(ev);
 }
 
-/**
- * This project's conversations, read by the server from pi's own files (GET /conversations): who
- * holds each, what needs you, what is queued. Showing them starts no pi. A row is a link, and picking
- * one loads that conversation's own page: that keeps one conversation per load true for everything
- * above it (the stream, the numbering, the draft), at the price of a load per switch.
- */
 const LIST_EVERY_MS = 15000;
-/** The last answer, when the list was last asked for, and a project chosen in the switcher (else the open conversation's). */
 let listAnswer, listAt = 0, listSelection = { cwd: undefined };
-/**
- * The rows on the screen, in order. Kept here rather than asked of the DOM, so the keys that move
- * through them never depend on a selector query.
- */
 const convRows = [];
 let focusAt = 0;
 const DOWN_LINE = "pi-loops stopped or cannot be reached. Reconnecting…";
@@ -2887,12 +2186,6 @@ const spanOf = (cls, text) => {
   return el;
 };
 
-/**
- * Unread is this browser's own mark, "pi-loops-read:<id>": nothing on the server records that a
- * person has read a conversation; the New since you last looked line's cursor is per project, not per conversation.
- * The first load on a device counts everything before it as read; a conversation a terminal holds
- * is never unread, because the person is at that terminal; storage that refuses leaves nothing unread.
- */
 const READ_SINCE_KEY = "pi-loops-read-since";
 const readSince = (() => {
   try {
@@ -2916,11 +2209,6 @@ function isUnread(r) {
   const at = Date.parse(r.lastActivityAt);
   return Number.isFinite(at) && at > Math.max(readSince, readMark(r.sessionId));
 }
-/**
- * The conversation on the screen is read as of now: on every poll and, at most every two seconds,
- * on what streams in. A mark from the list's last draw lagged it by up to fifteen seconds, and an
- * answer that landed in between made the conversation just watched come back Unread.
- */
 let markedAt = 0;
 function markOpenRead() {
   if (document.visibilityState !== "visible") return;
@@ -2932,7 +2220,6 @@ function markOpenRead() {
   }
 }
 
-/** When, in the fewest characters that cannot be misread: now, 3m, 2h, else the day. */
 function ago(iso) {
   const at = Date.parse(iso);
   if (!Number.isFinite(at)) return "";
@@ -2943,15 +2230,12 @@ function ago(iso) {
   return clock(iso).replace(/ \d\d:\d\d$/, "");
 }
 
-/** Who has it, in a word: a terminal, the page (open), pi-loops in the background, or no tag at all. */
 const HOLDER_TAGS = { terminal: "terminal", page: "open", background: "pi-loops" };
 function holderTag(r) {
   let text = HOLDER_TAGS[r.holder] ?? "";
   if (r.open && r.holder !== "page") text = text ? text + " · open here" : "open here";
   if (!text) return undefined;
   const tag = spanOf("who", text);
-  // The one title a tag keeps: the label cannot say that this terminal (a one-shot run, or a window
-  // whose copy is behind the file) answers nothing.
   if (r.holder === "terminal" && r.delivers === false) tag.title = "A terminal has this conversation open but answers nothing sent to it (a one-shot run, or a window behind the file)";
   return tag;
 }
@@ -2972,10 +2256,7 @@ function convRow(r) {
     dot.title = "new since this browser last looked";
     top.append(dot);
   }
-  // What people typed: plain() takes out what textContent does not stop (a bidi override reorders
-  // the line drawn around it).
   const title = plain(str(r.title)).trim();
-  // The row ends a long title with an ellipsis; the whole of it is a hover away.
   top.append(Object.assign(document.createElement("b"), { textContent: title || id.slice(0, 13), title: title || id }));
   const tag = holderTag(r);
   if (tag) top.append(tag);
@@ -2985,7 +2266,6 @@ function convRow(r) {
   a.append(top);
   const meta = spanOf("cm");
   if (num(r.needsYou)) {
-    // A flag, not a count (PRODUCT.md principle 6): the inbox's cards say what each one is.
     const need = spanOf("need", "⚑");
     need.title = "needs you";
     need.setAttribute("role", "img");
@@ -3004,7 +2284,6 @@ function drawProjects(projects, current) {
   const key = JSON.stringify([projects.map((p) => str(p.cwd)), selectedCwd]);
   const rebuild = picker.dataset.n !== key;
   if (rebuild) picker.innerHTML = "";
-  // Two projects with one folder name are told apart by the folder above, not by a hover (#456).
   const seen = new Set(), shared = new Set();
   for (const project of projects) {
     const n = projectName(project.cwd);
@@ -3044,8 +2323,6 @@ function drawList() {
   convRows.length = 0;
   const today = new Date().toDateString();
   const groupOf = (r) => (new Date(r.lastActivityAt).toDateString() === today ? "Today" : "Earlier");
-  // Named as Needs you and News are, so the list is found under them; Today and Earlier sit under
-  // it, and only when both are there: a label over the only group says nothing.
   if (rows.length) box.append(Object.assign(document.createElement("h3"), { className: "grp", textContent: "Conversations" }));
   const grouped = new Set(rows.map(groupOf)).size > 1;
   let group;
@@ -3060,7 +2337,6 @@ function drawList() {
     convRows.push(el);
   }
   if (num(a.more)) box.append(Object.assign(document.createElement("div"), { className: "lnote", textContent: "+ " + num(a.more) + " older" }));
-  // One row is in the Tab order, the open one or else the first; the arrow keys move between them.
   const at = convRows.findIndex((el) => el.dataset.conv === (focused ?? SESSION));
   focusAt = at >= 0 ? at : 0;
   convRows.forEach((el, i) => (el.tabIndex = i === focusAt ? 0 : -1));
@@ -3079,7 +2355,6 @@ function drawListError(why) {
   box.append(Object.assign(document.createElement("div"), { className: "lnote", textContent: "The conversation list is not available" + (why ? ": " + plain(str(why)) : "") + ". This conversation still works." }));
 }
 
-/** The list, asked of the server. Not this conversation's route: it is the same for every page. */
 async function refreshList() {
   listAt = Date.now();
   const selection = listSelection;
@@ -3091,7 +2366,6 @@ async function refreshList() {
   try {
     body = await fetch("/conversations" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
-    // No answer at all: the line above the composer says so, and the last list stays.
     return;
   }
   if (selection !== listSelection) return;
@@ -3104,27 +2378,12 @@ async function refreshList() {
   return true;
 }
 
-/**
- * This project's new findings, decisions first, from the server's one parser (src/inbox-card.ts).
- * Every button sends the finding's whole id and nothing that becomes a prompt: Approval and investigation
- * are a person's yes, which runs in the background in the run that reported the finding; No and
- * Dismiss open a form whose answer goes to the loop's next run; Cancel takes back a yes that
- * waits. All text goes in with textContent.
- */
 let inboxAnswer;
-/**
- * Cards acted on here, with the line the server answered: kept on screen until the next answers leave
- * them out. An `open` one is on a card that is still new and keeps its buttons (a yes taken back, or
- * a yes or dismiss that could not be sent); its line goes after a minute.
- */
 const inboxDone = new Map();
-/** The controls of each card drawn now, by finding id: what a redraw reads back and where the focus goes. */
 const cardParts = new Map();
 let newsOpen = false;
 const NEWS_SHOWN = 5;
-/** Whether Handled shows its settled cards: closed on each load, kept across redraws. */
 let handledOpen = false;
-/** One loop's findings, from its row's count (#442): the cards of other loops are put aside until Show all. */
 let loopFilter;
 function showLoopFindings(j) {
   loopFilter = { id: str(j.id), name: str(j.label || j.name || j.id) };
@@ -3135,27 +2394,16 @@ function showLoopFindings(j) {
   drawInbox();
   $("lscroll").scrollTop = 0;
 }
-/** The news cards whose long text is shown whole, by finding id, so a redraw keeps them open. */
 const openBodies = new Set();
 const CLAMP_CHARS = 180;
-/**
- * The forms opened on cards, by finding id: open or not, the option chosen, what is typed and its
- * selection. Kept here and not in the DOM, so the list's redraw loses none of it, and closing a form
- * keeps them for when it is opened again. A successful answer forgets it; so does the finding leaving
- * the answer.
- */
 const openForms = new Map();
-/** The most a reason may hold: the server's cap (INBOX_TEXT_MAX_CHARS, src/protocol.ts). */
 const REASON_MAX = 500;
-/** The one reason a form sends: the option, the comment, both as "<option>: <comment>", or none. */
 const reasonOf = (choice, comment) => (choice && comment ? choice + ": " + comment : choice || comment);
-/** The findings whose answer is being posted now: their cards stay drawn with every control off until the server answers. */
 const sending = new Set();
 const formOf = (id) => {
   if (!openForms.has(id)) openForms.set(id, { open: false, choice: undefined, text: "", selStart: null, selEnd: null });
   return openForms.get(id);
 };
-/** Reads each form's text and selection off the screen before a redraw; returns the card control that has the focus. */
 function keepForms() {
   const active = document.activeElement;
   let focus;
@@ -3175,7 +2423,6 @@ function keepForms() {
   }
   return focus;
 }
-/** After a redraw, restores the focused card control and a comment's selection. */
 function restoreForms(focus, options) {
   if (!focus) return;
   const parts = cardParts.get(focus.id);
@@ -3244,7 +2491,7 @@ async function refreshInbox() {
   try {
     body = await fetch("/inbox" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
-    return; // the list says the server is not answering; the last cards stay
+    return;
   }
   if (selection !== listSelection || !body || !Array.isArray(body.cards)) return;
   const list = $("lscroll");
@@ -3256,7 +2503,6 @@ async function refreshInbox() {
   drawInbox();
   drawStarters();
   restoreVisibleInboxCards(list, visibleCards);
-  // The panel's inbox count is these cards' (renderSidebar).
   if (state && state.automation) renderSidebar(state);
 }
 
@@ -3272,7 +2518,6 @@ function textEl(tag, cls, text) {
   return el;
 }
 
-/** A button of the page's rows and cards: its label, the action it names (`data-act`, which a card's click reads), primary or not, off while the page is down. */
 function inboxButton(label, act, primary) {
   const b = document.createElement("button");
   b.type = "button";
@@ -3283,12 +2528,10 @@ function inboxButton(label, act, primary) {
   return b;
 }
 
-/** What filed a card: a rule's condition (src/inbox-card.ts), or the loop's label. */
 function originLabel(c) {
   if (c.rule) return "rule " + (c.rule.condition ? plain(str(c.rule.condition)) : str(c.rule.id).slice(0, 12));
   return (c.loop && (c.loop.label || c.loop.name)) || str(c.source).replace(/^cron:/, "");
 }
-/** Whether the listed cards come from more than one loop or rule: only then does a card say which. */
 function manyOrigins() {
   const cards = inboxAnswer && Array.isArray(inboxAnswer.cards) ? inboxAnswer.cards : [];
   return new Set(cards.map((c) => (c && c.rule && c.rule.id) || (c && c.loop && c.loop.id) || str(c && c.source))).size > 1;
@@ -3302,13 +2545,9 @@ function appendCardActions(card, reading, actions) {
   card.append(acts);
 }
 
-/** One card. "done" is the line an action here was answered with. */
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
   const decision = c.kind === "decision";
-  // A tool approval that waits asks to run a command the unattended policy held back (#466): it is
-  // marked before its text is read, so an ordinary recommendation beside it cannot pass for it. One
-  // already answered, under Handled, is not marked. Yes stays one click.
   const risky = decision && !!c.question && typeof c.question === "object" && c.status === "new";
   card.className = "icard" + (decision ? " decision" : " news") + (risky ? " risky" : "");
   card.dataset.inb = str(c.id);
@@ -3331,7 +2570,6 @@ function inboxCardEl(c, done, reopened) {
   const q = decision && c.question && typeof c.question === "object" ? c.question : undefined;
   let newsBody;
   if (decision) {
-    // A question's command is a field of its own, drawn whole as written under who asks (design 6.1): never cut from a text.
     if (q && q.command !== undefined) {
       const cmd = document.createElement("div");
       cmd.className = "iq";
@@ -3357,7 +2595,6 @@ function inboxCardEl(c, done, reopened) {
   stat.setAttribute("role", "status");
   const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };
   if (answerable) {
-    // A cancel made here says so on the card, which is new again and is answered as any new one.
     const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
     const kept = openForms.get(c.id);
     stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
@@ -3375,8 +2612,6 @@ function inboxCardEl(c, done, reopened) {
       disclosure.append(parts.moreSummary, ...actions);
       appendCardActions(card, newsBody?.button, [...reading, disclosure]);
     }
-    // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
-    // question about a call keeps the finding's chips.
     const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
     const reasons = (Array.isArray(offered) ? offered : []).map((r) => str(r));
     const why = document.createElement("fieldset");
@@ -3395,7 +2630,6 @@ function inboxCardEl(c, done, reopened) {
     const field = document.createElement("input");
     field.type = "text";
     field.dataset.act = "comment";
-    // Room for the longest option, ": " and the comment inside the server's cap.
     field.maxLength = REASON_MAX - Math.max(0, ...reasons.map((r) => r.length + 2));
     if (kept) field.value = kept.text;
     field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
@@ -3414,12 +2648,9 @@ function inboxCardEl(c, done, reopened) {
     parts.field = field;
     parts.options = options;
     parts.submit = submit;
-    // The controls that can send an answer, including the form: a post cannot be sent twice.
     parts.buttons = [...actions, ...reading, ...options, field, ...choices.children];
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
   } else if (c.cancel && (!done || done === c.line)) {
-    // A yes that waits to run can be taken back, while the card says the server's line and not what
-    // an action here answered; one that started is stopped with Stop.
     parts.buttons = [inboxButton("Cancel", "withdraw")];
     appendCardActions(card, newsBody?.button, parts.buttons);
     card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
@@ -3432,7 +2663,6 @@ function inboxCardEl(c, done, reopened) {
   return card;
 }
 
-/** News text stays selectable; a native control appears only when the three-line preview clips. */
 function appendNewsBody(card, c) {
   const p = textEl("p", "ib", c.body);
   card.append(p);
@@ -3459,7 +2689,6 @@ function appendNewsBody(card, c) {
   return { paragraph: p, button };
 }
 
-/** Read every paragraph's clipping before changing visibility, so sibling layout does not affect a measurement. */
 function measureNewsBodies() {
   const measured = [];
   for (const [id, parts] of cardParts) {
@@ -3484,7 +2713,6 @@ function observeInboxSize() {
   inboxResizeObserver.observe($("lscroll"));
 }
 
-/** A press on a card, read off the button's data-act; the finding is the card's, never a position. */
 function onCardClick(c, b, parts) {
   if (!b || !b.dataset || b.disabled) return;
   const act = b.dataset.act;
@@ -3509,7 +2737,6 @@ function openForm(c, parts) {
   if (no) no.setAttribute("aria-expanded", "true");
   (parts.options[0] || parts.field).focus();
 }
-/** Closes a card's form and sends nothing; what was chosen and typed waits for the next time it opens. `back` gives the focus to Dismiss… or No…. */
 function closeForm(c, parts, back) {
   parts.why.hidden = true;
   formOf(c.id).open = false;
@@ -3530,7 +2757,6 @@ function submitForm(c, parts) {
   inboxAct(c, parts, "dismiss", reasonOf(formOf(c.id).choice, str(parts.field.value).trim())).catch(() => {});
 }
 
-/** The line that says the inbox shows one loop's findings, with the way back to all of them. */
 function drawLoopFilter() {
   const note = $("loopFilter");
   note.hidden = !loopFilter;
@@ -3543,7 +2769,6 @@ function drawLoopFilter() {
   all.onclick = () => { loopFilter = undefined; drawInbox(); };
   note.append(spanOf("", loopFilter.name + "'s findings in this inbox"), all);
 }
-/** The inbox, above the conversations: what needs you, then news, then what was handled. */
 function drawInbox(nextFocus) {
   const needs = $("needsSlot");
   let slot = needs;
@@ -3551,7 +2776,6 @@ function drawInbox(nextFocus) {
   const focus = keepForms();
   const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
   const olderFocused = document.activeElement?.dataset?.act === "more";
-  // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
   const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
   cardParts.clear();
   needs.innerHTML = "";
@@ -3565,8 +2789,6 @@ function drawInbox(nextFocus) {
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
   for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
-  // A thread (src/inbox-card.ts threads): a card with `re` is drawn right under its root's card,
-  // wherever the root is listed; one whose root is not listed, or is itself a reply, stands alone.
   const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string" && only(c));
   const byId = new Map([...handledAll, ...cards].map((c) => [c.id, c]));
   const rootOf = (c) => {
@@ -3582,8 +2804,6 @@ function drawInbox(nextFocus) {
   const listedIds = new Set(cards.map((c) => c.id));
   const threadInWindow = (c, window) => isNew(c, window) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, window));
   const threadNew = (c) => !!w && threadInWindow(c, w);
-  // Newest first, as a feed reads: a thread by its latest listed card, so a new reply brings its
-  // thread up; the same time keeps the server's order reversed. The new threads are then one run.
   const at = (c) => Date.parse(c.createdAt);
   const lastAt = (c) => Math.max(at(c), ...(replies.get(c.id) || []).filter((r) => listedIds.has(r.id)).map(at));
   const newestFirst = (list) => list.map((c, i) => [c, i, lastAt(c)]).sort((x, y) => (y[2] - x[2]) || (y[1] - x[1])).map(([c]) => c);
@@ -3594,8 +2814,6 @@ function drawInbox(nextFocus) {
     seenLines++;
     slot.append(el);
   };
-  // Tool approvals first, newest first among them, then the other decisions (#466): a newer
-  // recommendation cannot push a risky command below it.
   const roots = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
   const isApproval = (c) => !!c.question && typeof c.question === "object";
   const decisions = [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))];
@@ -3635,7 +2853,6 @@ function drawInbox(nextFocus) {
   const markedWindow = marked?.keepNewsFrom !== undefined && marked.at
     ? { from: marked.keepNewsFrom, to: Date.parse(marked.at) }
     : undefined;
-  // Keep the News that Mark project seen just cleared. Older cards still fold at the end.
   const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
   const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
   news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
@@ -3666,16 +2883,11 @@ function drawInbox(nextFocus) {
     slot.append(h);
     if (toggleFocused) t.focus({ preventScroll: true });
   }
-  // Closed, Handled keeps what is still live: a yes that can be cancelled, a card acted on here in
-  // the last minute, and a thread with a card still open.
   const fresh = (id) => {
     const d = inboxDone.get(id);
     return !!d && Date.now() - d.at <= 60000;
   };
   const live = (c) => !!c.cancel || fresh(c.id) || (replies.get(c.id) || []).some((r) => r.status === "new" || !!r.cancel || fresh(r.id));
-  // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
-  // cancel made here is on a new card, so a card answered elsewhere since says the server's line;
-  // other lines (a dismiss, handled elsewhere) stay as said.
   for (const c of handledCards) {
     const d = inboxDone.get(c.id);
     if (!handledIds.has(c.id)) {
@@ -3739,7 +2951,6 @@ function drawInboxAttention() {
   $("railList").title = label;
 }
 
-/** A run's transcript, read-only: the lines the server folded and redacted, as text. */
 async function showRun(id) {
   if (!TOKEN) await tokenReady;
   let b;
@@ -3757,7 +2968,6 @@ async function showRun(id) {
   $("detail").showModal();
 }
 
-/** Posts a card's act at the press; the card then says what the server answered. */
 async function inboxAct(c, parts, act, reason) {
   const responseCwd = inboxAnswer?.cwd;
   const id = c.id;
@@ -3771,7 +2981,6 @@ async function inboxAct(c, parts, act, reason) {
   } finally {
     sending.delete(id);
   }
-  // A cancel that came too late says why in the server's words: it started, or it ended.
   const late = act === "withdraw" && r.status === 409 && r.body && typeof r.body.error === "string" ? plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + "." : undefined;
   const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
   if (settled !== undefined) {
@@ -3779,7 +2988,6 @@ async function inboxAct(c, parts, act, reason) {
     inboxDone.set(id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
     openForms.delete(id);
     drawInbox();
-    // The keyboard keeps its place: the focus goes to the card's line.
     if (had) restoreForms({ id, act: "line" });
     refreshList().catch(() => {});
     refresh().catch(() => {});
@@ -3787,7 +2995,6 @@ async function inboxAct(c, parts, act, reason) {
   }
   const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
   if (act !== "withdraw") {
-    // The card is answerable again with the line, across redraws, for a minute; its form as it was.
     inboxDone.set(id, { line: notSent, at: Date.now(), card: c, cwd: responseCwd, claim: false, open: true });
     drawInbox();
     restoreForms(had);
@@ -3798,17 +3005,10 @@ async function inboxAct(c, parts, act, reason) {
 }
 
 /* clock: */
-/** The calendar's words and the day arithmetic that sinceWords and clock share. */
 const MONTH_WORDS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const DAY_WORDS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const dayNumber = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000);
 const hhmm = (d) => String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-/**
- * When sinceMs was, said from nowMs in this browser's time zone: "09:14", "yesterday 23:10",
- * "Mon 23:10", "Oct 28 23:10", "Oct 28 2025 23:10". nowMs is the server's clock (the answer's
- * asOf), so a phone whose own clock is wrong still says "yesterday" right. A copy of src/seen.ts
- * sinceWords; test/web-page.test.ts holds the two to the same words.
- */
 function sinceWords(sinceMs, nowMs) {
   const a = new Date(sinceMs);
   const b = new Date(nowMs);
@@ -3820,10 +3020,6 @@ function sinceWords(sinceMs, nowMs) {
   const date = MONTH_WORDS[a.getMonth()] + " " + a.getDate();
   return a.getFullYear() === b.getFullYear() ? date + " " + time : date + " " + a.getFullYear() + " " + time;
 }
-/**
- * Every time the page shows, in one format: sinceWords for now and before, and for a time ahead
- * "09:14" today, "tomorrow 09:14", a weekday within the week, a date after that.
- */
 function clock(iso) {
   const at = typeof iso === "number" ? iso : Date.parse(iso);
   if (!Number.isFinite(at)) return "";
@@ -3839,14 +3035,7 @@ function clock(iso) {
   return MONTH_WORDS[a.getMonth()] + " " + a.getDate() + (a.getFullYear() === b.getFullYear() ? "" : " " + a.getFullYear()) + " " + time;
 }
 /* :clock */
-/** With no cursor, what the server counts (src/seen.ts FIRST_WINDOW_MS): the last day. */
 const FIRST_WINDOW_MS = 24 * 60 * 60 * 1000;
-/**
- * The window (from, to] a card is new in, from the answer's away summary alone; undefined without
- * one (the whole machine, or a run log that could not be read). The cards are listed entries
- * (GET /inbox sends `fresh`, src/page-server.ts), so a card in the window is one the server counts.
- * A Mark project seen action that succeeded here moves `from` at once, before the next answer.
- */
 function newWindow(a) {
   const s = a && a.away;
   if (!s || typeof s !== "object" || typeof s.asOf !== "string" || typeof s.cwd !== "string") return undefined;
@@ -3858,14 +3047,10 @@ function newWindow(a) {
   if (seen?.at) from = Math.max(from, Date.parse(seen.at));
   return { cwd: s.cwd, asOf: s.asOf, from, to, findings: num(s.findings) };
 }
-/** A card filed in the window: the server's own test (src/seen.ts awayFor). */
 const isNew = (c, w) => {
   const at = Date.parse(c.createdAt);
   return at > w.from && at <= w.to;
 };
-/**
- * The line above the first new card of a group: its label, a hairline and the project's seen action.
- */
 function seenLineEl(withMark, project) {
   const el = document.createElement("div");
   el.className = "seenline";
@@ -3883,7 +3068,6 @@ function seenLineEl(withMark, project) {
   el.append(mark, stat);
   return [el, mark];
 }
-/** The selected project's bulk action and its project-scoped receipt or refusal. */
 function drawProjectActions(a) {
   const menu = $("projectActions");
   const body = $("projectActionsBody");
@@ -3906,13 +3090,8 @@ function drawProjectActions(a) {
   body.append(status);
   if (hadFocus) (body.querySelector('[data-act="clear"]') || menu.querySelector("summary"))?.focus({ preventScroll: true });
 }
-/** A Mark project seen action in flight, its refusal and its local cursor, by project. */
 const seenState = new Map();
 let seenLines = 0;
-/**
- * Mark project seen moves the project cursor to the latest answer's time, for the terminal too. The findings
- * stay open (not handled) and the cards stay; only the lines go.
- */
 async function markSeen(project) {
   const w = newWindow(inboxAnswer);
   if (!w || w.cwd !== project) return;
@@ -3929,12 +3108,7 @@ async function markSeen(project) {
     if (r.status === 200) refreshInbox().catch(() => {});
   }
 }
-/** A Clear in flight, its refusal and its last receipt, by project: module state, so a redraw keeps them. */
 const clearState = new Map();
-/**
- * Clear dismisses every new finding of the shown project except a question, as the terminal's
- * /inbox clear does: a question keeps waiting for its own answer, and the list re-reads after.
- */
 async function clearInbox(project) {
   const previous = clearState.get(project) || {};
   if (previous.pending) return;
@@ -3948,35 +3122,26 @@ async function clearInbox(project) {
   if (r.status === 200) refreshInbox().catch(() => {});
 }
 
-/** A starter's Add on its way, and the line it was answered with, by name: module state, so a redraw keeps them. */
 const starterBusy = new Set();
 const starterLine = new Map();
 let startersDrawn;
 const STARTER_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
-/** The starters the last answer offered, the names checked: Add sends only one of these. */
 function offeredStarters() {
   const list = inboxAnswer && Array.isArray(inboxAnswer.starters) ? inboxAnswer.starters : [];
   return list.filter((s) => s && typeof s === "object" && typeof s.name === "string" && STARTER_NAME.test(s.name));
 }
-/** A terminal holds this conversation and answers what is sent to it: the wizard must run there (O2). */
 function terminalHolds() {
   const h = (state && state.holder) || {};
   return h.kind === "terminal" && h.mine !== true && h.delivers === true && h.piLoops !== false;
 }
 
-/** A row of the feed that is a message: yours, the model's answer or thinking, its work, a tool's result or a proposal. */
 function saidRow(el) {
   const [base, kind = ""] = String(el.className).trim().split(/\s+/);
   return base === "row" && ["", "user", "tool", "work", "think", "proposal"].includes(kind);
 }
-/** Nothing said in this conversation yet: pi counts no message, and the feed holds no message row (errors and notices are the page's own). */
 function conversationEmpty() {
   return !state.messageCount && ![...feed.children].some(saidRow);
 }
-/**
- * The starters' one element has two homes, moved between them as the ⋯ sheet moves its buttons:
- * the first-run section in the conversation's place while nothing is said in it, else the list's end.
- */
 function placeStarters() {
   const first = $("firstRun"), slot = $("startersSlot");
   first.hidden = !(offeredStarters().length && conversationEmpty());
@@ -3984,7 +3149,6 @@ function placeStarters() {
   else if (first.hidden && slot.parentElement === first) $("lscroll").append(slot);
 }
 
-/** The starter cards, in the first-run section or last in the list. Drawn again only when what they say changes. */
 function drawStarters() {
   placeStarters();
   const slot = $("startersSlot");
@@ -3996,7 +3160,6 @@ function drawStarters() {
   startersDrawn = print;
   slot.innerHTML = "";
   if (!list.length) return;
-  // In the first-run section, its own heading says this.
   if (!home) slot.append(textEl("h3", "grp", "Start with a loop"));
   for (const s of list) {
     const card = document.createElement("section");
@@ -4011,7 +3174,6 @@ function drawStarters() {
     const acts = document.createElement("div");
     acts.className = "acts";
     if (held) {
-      // The command Add would send, at report.
       const command = "/recipe add " + s.name + " --level report";
       acts.append(textEl("span", "im", "Add it from your terminal: " + command));
       const copy = inboxButton("Copy", "copy");
@@ -4040,11 +3202,6 @@ function drawStarters() {
   }
 }
 
-/**
- * Add: the recipe wizard, run by this conversation's pi with the command a person may type here,
- * at report. Its questions are this page's dialogs; closing one installs
- * nothing, and Add is live again. Once the loop exists, the next answer offers no starters.
- */
 async function addStarter(name) {
   if (starterBusy.has(name) || terminalHolds() || !offeredStarters().some((s) => s.name === name)) return;
   starterBusy.add(name);
@@ -4089,26 +3246,19 @@ $("project").onchange = () => {
   if (selected) setListProject(selected);
   refreshList().catch(() => {});
 };
-/** The project the list shows: the open conversation's, or the one picked above it. */
 const listedProject = () => (listAnswer && typeof listAnswer.cwd === "string" && listAnswer.cwd ? listAnswer.cwd : undefined);
-/** A project's last folder, with Windows' separator as well as POSIX's (#456). */
 function projectName(project) {
   return plain(str(project)).split(/[\\/]/).filter(Boolean).pop() || plain(str(project));
 }
 function projectParent(project) {
   return plain(str(project)).replace(/[\\/]+$/, "").replace(/[\\/][^\\/]*$/, "");
 }
-/**
- * A new conversation in the listed project: its pi is started by the server, which answers with
- * its address, /c/<id>/, and its id; or why it could not.
- */
 async function startConversationIn(project) {
   const r = await inboxPost("/conversations/new", { cwd: project });
   const m = r.status === 200 && typeof r.body.url === "string" ? /^\/c\/([^/?#]+)\/$/.exec(r.body.url) : null;
   if (!m) return { error: plain(str(r.body && r.body.error) || "the server did not answer") };
   return { url: r.body.url, id: decodeURIComponent(m[1]) };
 }
-/** + New starts a conversation with its own pi in the listed project and goes to it, leaving other tabs where they are. Typed /clear and /new start a new session in place. */
 $("newConv").onclick = () => {
   const project = listSelection.cwd || listedProject() || cwd || undefined;
   const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
@@ -4122,7 +3272,6 @@ function focusInboxList() {
   list.focus({ preventScroll: true });
 }
 
-// The rail's Conversation is the way back to this conversation from home, even one with no row yet (#452).
 $("railChat").onclick = () => {
   if (document.body.dataset.pane !== "chat") {
     if (history.pushState) history.pushState(null, "", "#chat");
@@ -4131,7 +3280,6 @@ $("railChat").onclick = () => {
   $("input").focus();
 };
 
-// The rail's Inbox is the way home from a conversation (#434), as the tab is on a phone.
 $("railList").onclick = () => {
   if (document.body.dataset.pane !== "inbox") {
     if (history.pushState) history.pushState(null, "", "#inbox");
@@ -4142,13 +3290,8 @@ $("railList").onclick = () => {
   $("lscroll").scrollTop = 0;
 };
 
-/**
- * The conversation's name in the header: what it was called, else what the list called it while
- * the list showed its project (another project's list does not have it, and must not take it away).
- */
 let openTitle = "";
 let shownOpen = false;
-/** Check the inbox first so a conversation row cannot scroll past work that needs attention. */
 function showOpenConversation() {
   if (shownOpen) return;
   const row = convRows.find((el) => el.dataset.conv === SESSION);
@@ -4157,7 +3300,6 @@ function showOpenConversation() {
   if (inboxAttention() || $("lscroll").scrollTop > 0 || convRows.includes(document.activeElement)) return;
   row.scrollIntoView?.({ block: "nearest" });
 }
-/** The first thing said in this conversation, which the list names it by once pi has written it. */
 let firstSaid = "";
 function saidFirst(text) {
   if (firstSaid || !text) return;
@@ -4170,15 +3312,9 @@ function drawTitle() {
   $("title").title = title ? title + "\n" + SESSION : SESSION;
 }
 
-/**
- * What /state says beside the conversation: who answers what you send (the held line, by the same
- * rule the send notice follows), and whether pi-loops runs. The inbox is the cards above the list.
- */
 function drawFrame(s) {
   const h = s.holder || {};
   const terminal = h.kind === "terminal" && h.mine !== true && h.delivers === true;
-  // Only a pi with pi-loops in it hands a message to the terminal. One without answers it itself,
-  // beside the terminal, and the page says that instead of a promise it would not keep.
   const held = terminal && h.piLoops !== false;
   const beside = terminal && h.piLoops === false;
   const line = $("held");
@@ -4188,7 +3324,6 @@ function drawFrame(s) {
   line.innerHTML = "";
   if (down) line.append(spanOf("", DOWN_LINE));
   else if (hold) {
-    // The upgrade's pause: every loop and rule waits until no older pi-loops is seen here, or a person resumes (src/upgrade-hold.ts).
     line.append(spanOf("", "⏸"), spanOf("", plain(hold)));
     const resume = document.createElement("button");
     resume.type = "button";
@@ -4198,7 +3333,6 @@ function drawFrame(s) {
     line.append(resume);
   }
   else if (held) line.append(spanOf("", "⌨"), spanOf("", HELD_LINE));
-  // A terminal says on its lease when a turn started; the page reads the file again when it ends.
   if (held && h.turnSince && Number.isFinite(Date.parse(h.turnSince))) line.append(spanOf("", "· answering since " + clock(h.turnSince)));
   else if (beside) line.append(spanOf("", "⌨"), spanOf("", BESIDE_LINE));
   $("input").placeholder = held ? "Message (answered in your terminal)…" : PLACEHOLDER;
@@ -4207,10 +3341,6 @@ function drawFrame(s) {
   const host = $("sbHost");
   host.innerHTML = "";
   host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : a.paused ? "loops and checks are paused: " + plain(str(a.paused)) : "pi-loops is not running"));
-  // Loops that cannot run are said where the person looks first, the inbox, and not only in a line a
-  // phone hides outside Chat or Loops (#437): the upgrade's pause with its Resume, or pi-loops not
-  // running while a loop or rule here is on (the server says so only then). A lost connection is
-  // said there too, beside the buttons it turns off (#455).
   const note = $("pausedNote");
   const why = down ? DOWN_LINE + " Actions are off until it answers." : hold ? plain(hold) : a.paused ? "Loops and checks are paused: " + plain(str(a.paused)) + (str(a.paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
   note.hidden = !why;
@@ -4224,19 +3354,11 @@ function drawFrame(s) {
     resume.onclick = () => resumeFromPage(resume);
     note.append(resume);
   }
-  // Before the inbox's first answer its own draw says this; the first say decides the home (#434).
   if (inboxAnswer) drawInboxAttention();
   drawTitle();
-  // Who holds the conversation decides whether a starter's Add runs here or names the terminal command.
   drawStarters();
 }
 
-/**
- * The loops here that are failing, by the server's rule (`failing` on a row: the scheduler's backoff
- * threshold, so one failed run is not here). A failing loop's findings stop, and an inbox with no
- * card read as all clear (#464): the inbox says it at its top, with the loop's last error, lights its
- * dot and the tab title, and leads to the loop's card. It goes with the next run that works.
- */
 let failingHere = [];
 function drawFailingNote(jobs) {
   const was = failingHere.length > 0;
@@ -4259,10 +3381,8 @@ function drawFailingNote(jobs) {
     note.append(line);
   }
   if (inboxAnswer) drawInboxAttention();
-  // Only a change redraws the title: each draw sets or clears the installed page's badge.
   if (activityAnswer && was !== failingHere.length > 0) drawTabTitle(activityAnswer.attention);
 }
-/** A loop's card in Loops, opened: the Loops pane on a phone, the rail beside the inbox on a desk. */
 function openLoopCard(id) {
   const key = "job:" + id;
   openCards.add(key);
@@ -4276,11 +3396,9 @@ function openLoopCard(id) {
   if (!card) return;
   card.open = true;
   if (card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
-  // Where the card opened is where the keyboard and a screen reader go next (#474).
   card.querySelector("summary")?.focus?.({ preventScroll: true });
 }
 
-/** The page's Resume pi-loops: `POST /resume`. A refusal (an older pi-loops still runs here) is said in the line. */
 async function resumeFromPage(button) {
   if (!TOKEN) await tokenReady;
   button.disabled = true;
@@ -4299,14 +3417,6 @@ async function resumeFromPage(button) {
   refresh();
 }
 
-/**
- * The runs and rule results of this conversation's project over the last day, in the Loops pane:
- * one line closed, a list open. A run that carded is in the conversation as well; every
- * other one is only here. The same answer counts the tab title and decides the hidden tab's
- * notifications. It rides the eight-second poll, visible or not: a browser slows a hidden tab's
- * timers to about once a minute, and that is the delay a notification can have. All text goes in
- * with textContent, and every field is String()ed first: jobs.json is anybody's JSON.
- */
 let activityAnswer;
 const STRIP_KEY = "pi-loops-strip";
 let stripOpen = remembered(STRIP_KEY, "closed") === "open";
@@ -4317,7 +3427,7 @@ async function refreshActivity() {
   try {
     body = await fetch("/activity?session=" + encodeURIComponent(SESSION), { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
-    return; // the status bar says pi-loops is not answering; the last strip stays
+    return;
   }
   if (!body || !Array.isArray(body.items)) return;
   activityAnswer = body;
@@ -4333,7 +3443,6 @@ const sameDay = (iso) => {
 };
 
 
-/** The state and spend of today, not counts. */
 function stripSummary(items) {
   const today = items.filter((i) => sameDay(i.finishedAt));
   const latest = new Map();
@@ -4343,23 +3452,19 @@ function stripSummary(items) {
     if (!latest.has(name) || Date.parse(i.finishedAt) > Date.parse(latest.get(name).finishedAt)) latest.set(name, i);
   }
   const failures = [...latest].filter(([, i]) => i.ok === false).sort((a, b) => Date.parse(b[1].finishedAt) - Date.parse(a[1].finishedAt)).map(([name]) => name);
-  // A loop that failed today and ran fine since: the line says "now", and its red row stays in the list.
   const recovered = today.some((i) => !i.stopped && i.ok === false && !failures.includes((i.kind === "rule" ? "rule " : "") + sourceName(i)));
   return { failures, recovered, costUsd: today.reduce((sum, i) => sum + num(i.costUsd), 0) };
 }
 
-/** A run's or a rule's name as the strip's row draws it: text, never markup. */
 function sourceName(i) {
   const src = i.source || {};
   return plain(str(src.label || src.name || src.id)) + (src.gone ? " (removed)" : "");
 }
 
-/** Distinct names of what failed, in the order given, three at most. */
 function failedNames(failures) {
   return failures.slice(0, 3).join(", ") + (failures.length > 3 ? " +" + (failures.length - 3) + " more" : "");
 }
 
-/** The state and spend of today, not counts. */
 function todayWords(a) {
   const sum = stripSummary(a.items);
   if (!a.items.some((i) => sameDay(i.finishedAt))) return ["Nothing ran today yet."];
@@ -4367,7 +3472,6 @@ function todayWords(a) {
   return ["$" + sum.costUsd.toFixed(2) + (cut ? "+" : "")];
 }
 
-/** One row of the open strip, in words. */
 function activityLine(i) {
   const name = sourceName(i);
   const bits = [];
@@ -4376,8 +3480,6 @@ function activityLine(i) {
     if (i.ok !== false && i.text) bits.push(plain(str(i.text)));
     return { mark: i.ok === false ? "✗" : "◆", text: "rule " + name + " · " + bits.join(" · ") };
   }
-  // A stop with a reason says it, as /cron runs does: the daily budget's names the cap (#422). A
-  // bare "aborted" is a quit or a restart, which has nothing more to say.
   const why = str(i.error);
   if (i.stopped) bits.push(i.stoppedBy === "person" ? "stopped by you" : why && why !== "aborted" ? plain(/^stopped\b/.test(why) ? why : "stopped: " + why) : "stopped");
   else if (i.ok === false) bits.push(plain(str(i.error || "failed")));
@@ -4385,12 +3487,10 @@ function activityLine(i) {
   if (i.warning) bits.push("! " + plain(str(i.warning)));
   if (num(i.seconds)) bits.push(num(i.seconds) + "s");
   if (num(i.costUsd)) bits.push("$" + num(i.costUsd).toFixed(3));
-  // Only a card this conversation got is in the chat on the screen (src/run-card.ts runCardsHere).
   if (i.inChat === true) bits.push("in chat");
   return { mark: i.stopped ? "■" : i.ok === false ? "✗" : "✓", text: name + " · " + bits.join(" · ") };
 }
 
-/** The Loops pane's today line, drawn again. */
 function drawStrip() {
   drawStripInto($("activitySlot"));
 }
@@ -4402,7 +3502,6 @@ async function openInboxFinding(id, project, { followConversationProject = false
   const differentProject = typeof project === "string" && project !== currentProject;
   const returnToProject = followConversationProject && differentProject;
   if (returnToProject) {
-    // Activity is scoped to this conversation. The implicit list selection follows that scope.
     setListProject(undefined);
     if (listAnswer?.projects?.some((p) => p.cwd === project)) $("project").value = project;
   }
@@ -4464,8 +3563,6 @@ function drawStripInto(slot) {
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
   const today = words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words[0];
   const summary = textEl("span", "strip-summary", today);
-  // The daily budget stops runs as stopped, not failed, so a held day has no failure to name: the
-  // answer's attention.budget is the one sign of it, and the line says it instead of "all ok" (#422).
   const paused = !!a.attention?.budget;
   if (today !== "Nothing ran today yet.") {
     if (sum.failures.length) summary.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
@@ -4473,7 +3570,6 @@ function drawStripInto(slot) {
   }
   if (paused) summary.append(textEl("span", "bad", " · dispatching is paused until tomorrow"));
   head.append(summary);
-  // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
     head.disabled = true;
     head.removeAttribute("aria-expanded");
@@ -4504,7 +3600,6 @@ function drawStripInto(slot) {
     li.title = line.text;
     const ids = Array.isArray(i.inboxIds) ? i.inboxIds : [];
     if (ids.length) {
-      // A rule's result is a card in the inbox: the row takes you there (the Inbox pane on a phone).
       li.dataset.inb = str(ids[0]);
       li.dataset.activityId = str(i.id);
       if (li.dataset.activityId === focusedActivityId) focusTarget = li;
@@ -4522,11 +3617,6 @@ function drawStripInto(slot) {
   focusTarget?.focus({ preventScroll: true });
 }
 
-/**
- * The tab title: "• pi-loops" while this conversation's project has a new decision or news, or a
- * loop here that is failing, else "pi-loops". A dot, never a count (PRODUCT.md principle 6); an
- * installed page wears a plain badge.
- */
 function tabTitle(att, failing = 0) {
   return num(att && att.decisions) || num(att && att.news) || failing ? "• pi-loops" : "pi-loops";
 }
@@ -4541,11 +3631,6 @@ function drawTabTitle(att) {
   }
 }
 
-/**
- * Notifications, off until asked for from the menu, and fired only while this tab is hidden: a new
- * decision anywhere on the machine. Each is a key kept in localStorage (at most 200), so it fires
- * once, in one tab (the tag), and never for what was there when the page loaded.
- */
 const NOTIFY_KEY = "pi-loops-notify";
 const NOTIFIED_KEY = "pi-loops-notified";
 const NOTIFIED_MAX = 200;
@@ -4562,11 +3647,10 @@ function notifyFrom(att) {
   try {
     known = JSON.parse(remembered(NOTIFIED_KEY, "[]"));
   } catch (_) {
-    known = []; // a value this page did not write
+    known = [];
   }
   if (!Array.isArray(known)) known = [];
   const fresh = notifyKeys(att).filter((k) => !known.includes(k.key));
-  // The first answer after a load only learns what is already there.
   const first = !notifyLooked;
   notifyLooked = true;
   if (!fresh.length) return;
@@ -4586,11 +3670,10 @@ function notifyFrom(att) {
       shown.close();
     };
   } catch (_) {
-    // A browser that lists the API and refuses it (a phone outside an installed page): nothing to show.
+    // A browser that lists the API and refuses it here: nothing to show.
   }
 }
 
-/** The menu's switch for notifications, which says why when this browser cannot have them. */
 function drawNotifyToggle() {
   const b = $("notifyMe");
   if (!window.isSecureContext || typeof Notification !== "function") {
@@ -4610,7 +3693,6 @@ $("notifyMe").addEventListener("click", async () => {
   if (!window.isSecureContext || typeof Notification !== "function") return;
   if (notifyOn) notifyOn = false;
   else {
-    // Asked only from this click: a browser refuses a request no person made.
     const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
     notifyOn = p === "granted";
   }
@@ -4619,11 +3701,9 @@ $("notifyMe").addEventListener("click", async () => {
 });
 drawNotifyToggle();
 
-/** Which pane shows: the address says; with no word from it, the conversation. The page never moves by itself (#452). */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
 let savedInboxPosition;
 function showPane(pane) {
-  // No pane named: the conversation, where a first run's starters are (#435).
   const p = PANES[pane] ? pane : "chat";
   const previous = document.body.dataset.pane;
   const switchingOnPhone = previous !== p && phone();
@@ -4632,10 +3712,8 @@ function showPane(pane) {
     savedInboxPosition = { selection: listSelection, scrollTop: list.scrollTop, cards: visibleInboxCards(list) };
   }
   document.body.dataset.pane = p;
-  // One loop's findings is a look from its count, not a mode: leaving home ends it.
   if (p !== "inbox" && loopFilter) { loopFilter = undefined; drawInbox(); }
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
-  // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
   $("railList").classList.toggle("on", p === "inbox");
   $("railChat").classList.toggle("on", p === "chat");
   applyPanelHere();
@@ -4650,7 +3728,6 @@ function showPane(pane) {
       list.scrollTop = 0;
     }
   }
-  // A pane that was display:none measured nothing: the composer's height and the feed's bottom are taken again once Chat shows.
   if (p === "chat") {
     autoGrow();
     if (atBottom) feed.scrollTop = feed.scrollHeight;
@@ -4659,48 +3736,28 @@ function showPane(pane) {
 for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
-    // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
     const samePane = document.body.dataset.pane === k;
     if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
     showPane(k);
     if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
-// A page opens on the conversation, where a first run shows what a loop is. It stays there: the Inbox
-// dot says that something new waits at home (#452).
 showPane((location.hash || "").slice(1));
 if (window.addEventListener) window.addEventListener("popstate", () => { showPane((location.hash || "").slice(1)); });
 
-/**
- * The sentence is a chat message ('Watch for: …'), queued and cancellable like any other. The model
- * answers it with cron_create or new_trigger, which write a proposal: the job or the rule, waiting
- * for the person (design 2.5). The page draws each proposal of this conversation from GET /watch as
- * a card, in the box when the sentence that made it is being read there, else in the transcript;
- * its buttons post to /watch/answer, and the answer turns the card into a receipt. Nothing here
- * reads the sentence back into a prompt.
- */
 const WATCH_EXAMPLES = [
   "Every morning at 9, read TODO.md and tell me about new unchecked items",
   "When ~/build.done appears, run cargo test and show me the result",
   "每 30 分钟看一下 CI，红了告诉我",
 ];
-/** How long the modal waits for a plan or the end of the turn before it says pi did not answer. */
 const WATCH_ANSWER_MS = 90000;
 const WATCH_TIME = /\d\s*(?:am|pm|m|min|minutes?|h|hours?|s|secs?|seconds?|d|days?|分钟|小时|秒|天|点)\b|\b(?:every|each|daily|nightly|hourly|weekly|biweekly|fortnightly|monthly|quarterly|yearly|annually|(?:morning|afternoon|evening|night)s?|noon|midnight|tomorrow|tonight|today|at\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight)|@(?:hourly|daily|weekly|monthly)|in\s+(?:\d|an?\s+(?:hour|minute|day|week)|a\s+(?:few|couple\s+of)\s+(?:minutes|hours|days|weeks))|(?:next|this)\s+(?:week|month|quarter|year|weekend|morning|afternoon|evening|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|(?:once|twice)\s+a\s+(?:day|week|month)|(?:mon|tue|wed|thu|fri|sat|sun)s?|(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)s?|weekdays?|weeknights?|weekends?)\b|每|天|点|小时|分钟|周|明天|今晚|晚上|早上|下午|中午|凌晨|季度|(?:^|\s)(?:[\d*\/,-]+\s+){4}[\d*\/,-]+(?:\s|$)/i;
 const WATCH_WAIT = /\b(?:when|whenever|if|once|until|as soon as|after|appears?|exists?|changes?|fails?|gets?|arrives?|merge[sd]?|finish(?:es|ed)?|lands?)\b|当|如果|一旦|等|出现|存在|变|红|失败|完成|合并/i;
-/** No time word and no wait word: a thing to do now, not a watch. Generous on purpose: a doubt goes to the model. */
 function readsLikeNow(sentence) {
   const s = String(sentence || "");
   return !WATCH_TIME.test(s) && !WATCH_WAIT.test(s);
 }
-/** The proposals of this conversation that GET /watch listed last. */
 let proposalsHere = [];
-/**
- * The proposals of other conversations in the inbox's project (#465), and their cards by key: a
- * proposal waits for a person as a decision does, so the inbox lists it under Needs you. This
- * conversation's own stay in its transcript, so no proposal has two cards that wait. An answered
- * card stays a minute as its receipt; the answer's receipt goes to the conversation that proposed it.
- */
 let proposalsElsewhere = [];
 const inboxProposals = new Map();
 const PROPOSAL_RECEIPT_MS = 60000;
@@ -4720,7 +3777,6 @@ function inboxProposalRecs() {
   }
   return [...inboxProposals.values()].sort((x, y) => Date.parse(str(y.p.at)) - Date.parse(str(x.p.at)));
 }
-/** A Loops row's Answer: the proposal's card, in the conversation or in the inbox, in view. */
 function showProposal(key) {
   const here = proposalCards.get(key);
   const there = inboxProposals.get(key);
@@ -4734,17 +3790,8 @@ function showProposal(key) {
   if (here?.modal && !watchDialog().open) watchToFeed(here);
   if (card.scrollIntoView) card.scrollIntoView({ block: "center" });
 }
-/**
- * Every proposal card drawn, by kind and id: the card, the transcript row it is in (or whether it
- * is in the box), and, once it was answered here, the line it shows as a receipt until a reload.
- */
 const proposalCards = new Map();
-/** Set once the transcript is drawn: a card drawn before it would land above the conversation. */
 let historyDrawn = false;
-/**
- * The sentence being read: when it was sent, which proposals were there then, and what pi said
- * back, so a turn with no plan can show its reply.
- */
 let watchReading;
 let lastReply = "";
 const proposalKey = (p) => str(p.kind) + ":" + str(p.id);
@@ -4769,21 +3816,17 @@ function openWatch(prefill) {
   }
   watchPlanShown(false);
   if (prefill !== undefined) $("watchText").value = prefill;
-  // The now card or the needs-more card goes. A proposal's card is never here while the box is
-  // closed: closing the box moved it into the conversation.
   watchBoxClosed();
   $("watchCards").innerHTML = "";
   watchSay("");
   if (!dlg.open) dlg.showModal();
   $("watchText").focus();
 }
-/** With a plan in the box, its first option is the one button to press, and the examples and the line above them have done their job. */
 function watchPlanShown(shown) {
   $("watchEx").hidden = shown;
   $("watchHow").hidden = shown;
   $("watchRead").className = shown ? "" : "primary";
 }
-/** The "now" card: nothing is sent, and the box stays. */
 function nowCard() {
   const card = document.createElement("div");
   card.className = "plan now";
@@ -4796,7 +3839,6 @@ function nowCard() {
   card.append(head, hint);
   return card;
 }
-/** A turn that ended with no plan: pi's reply, and the box kept for the next try. */
 function needsMoreCard(reply) {
   const card = document.createElement("div");
   card.className = "plan more";
@@ -4823,16 +3865,12 @@ async function readWatch() {
   if (readsLikeNow(text)) { cards.append(nowCard()); return; }
   if (watchReading) clearTimeout(watchReading.timer);
   const shown = "Watch for: " + text;
-  // Drawn at once only when it is next, as the composer does; pi's echo draws it otherwise.
   if (!busy && !(state.requests || []).length) {
     row("user", "you", shown);
     drewLocally.push(shown);
     if (drewLocally.length > 20) drewLocally.shift();
   }
   lastReply = "";
-  // 'turn' is set when pi echoes this very message: a sentence queued behind a busy turn must not
-  // take the earlier turn's end, and its reply, for its own. 'known' is what was proposed before:
-  // the box shows only a proposal that appears after the sentence was sent.
   const known = new Set([...proposalCards.keys(), ...proposalsHere.map(proposalKey)]);
   watchReading = { since: Date.now(), text: shown, turn: false, gotPlan: false, known, timer: setTimeout(() => {
     if (!watchReading || watchReading.gotPlan) return;
@@ -4858,7 +3896,6 @@ async function readWatch() {
     watchSay("This page shows an older copy of this conversation: your sentence is answered once it reads the new one.");
   } else if (r.queued) refresh();
 }
-/** The turn that read the sentence is over: with no plan, pi's reply is the answer. */
 function watchTurnEnded() {
   if (!watchReading || watchReading.gotPlan || !watchReading.turn) return;
   clearTimeout(watchReading.timer);
@@ -4869,7 +3906,6 @@ function watchTurnEnded() {
   $("watchCards").append(card);
   if (card.scrollIntoView) card.scrollIntoView({ block: "start" });
 }
-/** The create tool's result, live: it wrote a proposal, so its card is fetched now and not at the next timer. */
 function watchResult(message) {
   const d = message.details || {};
   if (message.isError || d.proposed !== true) return;
@@ -4879,23 +3915,19 @@ function watchResult(message) {
   }
   refreshWatch().catch(() => {});
 }
-/** GET /watch: the proposals of every conversation, of which this page draws its own. */
 async function refreshWatch() {
   if (!TOKEN) await tokenReady;
   let body;
   const selection = listSelection;
-  // Scoped as the inbox is: each card says whether its watch is in the inbox's project.
   const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
   try {
     body = await fetch("/watch" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
-    return; // the list says the server is not answering; the cards drawn stay
+    return;
   }
   if (!body || !Array.isArray(body.proposals)) return;
   const valid = body.proposals.filter((p) => p && typeof p === "object" && (p.kind === "schedule" || p.kind === "rule") && typeof p.id === "string");
   proposalsHere = valid.filter((p) => p.session === SESSION);
-  // An answer asked for another project than the one shown now is not drawn; one asked by the
-  // conversation alone is its project's, which the list shows until a person picks another.
   if (selection.cwd === undefined || selection.cwd === listSelection.cwd) {
     const elsewhere = valid.filter((p) => p.session !== SESSION && p.here === true);
     const was = proposalsElsewhere.map(proposalKey).join(" ");
@@ -4908,11 +3940,6 @@ async function refreshWatch() {
   drawProposals();
   if (changed && state && state.automation) renderSidebar(state);
 }
-/**
- * A card for each proposal listed and not drawn yet: in the box when it appeared while the box
- * reads a sentence, else in the transcript. A card that still waits and is no longer listed was
- * answered elsewhere, and goes; a receipt answered here stays.
- */
 function drawProposals() {
   if (!historyDrawn) return;
   const listed = new Set(proposalsHere.map(proposalKey));
@@ -4932,11 +3959,6 @@ function drawProposals() {
     else watchToFeed(rec);
   }
 }
-/**
- * The card of one proposal, in the inbox question's grammar: the flag, the headline, its age, the
- * rows the server drew from the record (src/watch-plan.ts proposalCard), the first option as the one
- * primary button, Other… for the rest, and Cancel. Every fact is drawn as text.
- */
 function proposalCardEl(rec) {
   const p = rec.p;
   const card = document.createElement("article");
@@ -4982,7 +4004,6 @@ function proposalCardEl(rec) {
   rec.buttons = [...acts.children, ...others.children];
   return card;
 }
-/** One answer per card: the buttons wait for the server, which applies the first answer from any surface. */
 async function watchAnswer(rec, value) {
   if (rec.posting || rec.line) return;
   rec.posting = true;
@@ -4999,18 +4020,12 @@ async function watchAnswer(rec, value) {
   const line = o.outcome === "set" ? "Set up · " + value.replace(/^Set it up · /, "") : o.outcome === "cancelled" ? "Cancelled. Nothing runs." : plain(str(o.line));
   watchSettle(rec, line, o.outcome === "set");
 }
-/**
- * The card becomes its receipt: the rows stay as text, the buttons go, one status line says what
- * became of it. In the box, the box closes and the composer is free again.
- */
 function watchSettle(rec, line, created) {
   rec.line = line;
   rec.settledAt = Date.now();
   for (const el of rec.acts) el.remove();
   rec.stat.textContent = line;
   rec.card.classList.add("done");
-  // Something was set up: the starters, the panel and the inbox count change now, not at the next
-  // timer, which a hidden tab never reaches. A reload reads them all anyway.
   if (created) {
     refresh().catch(() => {});
     refreshInbox().catch(() => {});
@@ -5020,7 +4035,6 @@ function watchSettle(rec, line, created) {
     $("input").focus();
   }
 }
-/** Put a card into the box, as the plan the sentence asked for. */
 function watchToBox(rec) {
   clearTimeout(watchReading.timer);
   watchReading = undefined;
@@ -5028,21 +4042,17 @@ function watchToBox(rec) {
   rec.modal = true;
   $("watchCards").append(rec.card);
   watchPlanShown(true);
-  // What the card says comes before its buttons: scrolled to the top of the box, on a short screen too.
   if (rec.card.scrollIntoView) rec.card.scrollIntoView({ block: "start" });
 }
-/** Put a card into the transcript, as its one copy there. */
 function watchToFeed(rec) {
   rec.modal = false;
   rec.row = row("proposal", "", "").parentElement;
   rec.row.append(rec.card);
   scroll();
 }
-/** The box closed, or reads another sentence: a card in it goes into the conversation, so nothing is lost. */
 function watchBoxClosed() {
   for (const rec of proposalCards.values()) if (rec.modal) watchToFeed(rec);
 }
-/** The transcript was drawn again: every card of this conversation that was in it goes back, after it; another conversation's are forgotten. */
 function watchRedrawn() {
   for (const [key, rec] of proposalCards) {
     if (rec.p.session !== SESSION) proposalCards.delete(key);
@@ -5067,24 +4077,10 @@ $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.
   historyDrawn = true;
   drawProposals();
   feed.scrollTop = feed.scrollHeight;
-  // Only what happened after the transcript we just replayed. The server numbers every event and
-  // told us which number that was, so this is exact: a turn that is running right now keeps
-  // streaming into the page instead of being dropped for being too early.
   seen = hist.seq ?? 0;
   epoch = hist.epoch;
 
-  /**
-   * The poll is the heartbeat.
-   *
-   * Everything else here reacts to events, which is no use at all when the events are what stopped
-   * arriving — and they do: a server restarted under an open page, a stream the browser dropped
-   * while the tab was in the background, a proxy that closed it quietly. The page went on looking
-   * alive, drawing what you typed and never showing an answer, until somebody thought to reload it.
-   * /state carries the same two numbers the stream does, so a page that is behind can see that it
-   * is behind. Twice in a row, because one poll can simply overtake an event in flight.
-   */
   checkStream = (s) => {
-    // A reload ends by refreshing, and a refresh polls: without this the two call each other.
     if (resyncing || swapPending || !s || !s.epoch) return;
     if (s.epoch !== epoch) {
       epoch = s.epoch;
@@ -5101,23 +4097,7 @@ $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.
     }
   };
 
-  /*
-   * One stream per tab, and only while the tab is looked at.
-   *
-   * A browser gives one address six connections, and every open tab used to hold one of them for
-   * its event stream — so the sixth tab, or a few forgotten behind the first, left nothing for the
-   * request that sends what you typed: the fetch queued, neither succeeding nor failing, the bubble
-   * drawn and the message never sent (#14). A tab in the background does not need to hear events as
-   * they happen: it closes its stream after a moment, and when it is looked at again it opens a new
-   * one and polls, and the seq/epoch check above reloads whatever it missed. The pi process behind
-   * this page is not involved either way; it runs, and its jobs run, whether anyone is listening.
-   */
   let es, opening = false;
-  /*
-   * The stream's address carries a key minted for it, good for the browser's own reconnects for ten
-   * minutes. A browser gives up on a stream the server refused, which is what an old key gets: then
-   * this starts again with a new one.
-   */
   const openStream = async () => {
     if (es || opening) return;
     opening = true;
@@ -5136,7 +4116,6 @@ $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.
       applyEvent(ev);
     };
     source.onerror = () => {
-      // The stream broke: ask now whether pi-loops still answers, not at the next poll.
       refresh().catch(() => {});
       if (es !== source || source.readyState !== 2) return;
       es = undefined;
@@ -5149,7 +4128,6 @@ $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.
   document.addEventListener("visibilitychange", () => {
     clearTimeout(parking);
     if (document.visibilityState === "hidden") {
-      // Not at once: switching tabs and back should not cost a reconnect and a reload.
       parking = setTimeout(() => {
         if (!es || document.visibilityState !== "hidden") return;
         es.close();

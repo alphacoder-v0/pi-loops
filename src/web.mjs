@@ -1,16 +1,7 @@
-// The browser page, as strings: the door an unauthorised browser gets, the icon, and the page itself.
-// The page's style and script are files of their own (src/web/page.css, src/web/page.js), read here
-// once at import, so the checks see the script as code. src/page-server.ts serves the strings.
 import * as fs from "node:fs";
 
-/** The rule applied before the first paint, in the page and in the Background view: the theme chosen on the page, `localStorage.theme`. */
 export const THEME_SCRIPT = `try { var t = localStorage.getItem("theme"); if (t === "dark" || t === "light") document.documentElement.dataset.theme = t; } catch (e) {}\n`;
 
-/**
- * What an unauthorised browser gets. Deliberately not the token: this is the request that has not
- * proved anything. Telling you where it lives costs an attacker nothing they did not already have
- * — reading the file needs your account — and saves you a search.
- */
 export const DOOR = `<!doctype html><meta charset="utf-8"><title>pi-loops</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
@@ -24,7 +15,6 @@ export const DOOR = `<!doctype html><meta charset="utf-8"><title>pi-loops</title
   <button style="font:inherit;padding:.55rem 1rem;border:1px solid #8886;border-radius:6px;background:transparent;color:inherit">enter</button>
 </form>`;
 
-/** Maskable, so Android can crop it to whatever shape the launcher uses without eating the mark. */
 export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
 <rect width="512" height="512" rx="96" fill="#111"/>
 <g fill="none" stroke="#4ade80" stroke-width="34" stroke-linecap="round">
@@ -32,7 +22,6 @@ export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 51
 </g></svg>`;
 
 
-/** The page as it is on disk now. `PAGE` is this at import; with `PI_LOOPS_PAGE_DEV=1` the server reads it per request. */
 export function readPage() {
 	const css = fs.readFileSync(new URL("./web/page.css", import.meta.url), "utf8");
 	const script = fs.readFileSync(new URL("./web/page.js", import.meta.url), "utf8");
@@ -46,8 +35,7 @@ export function readPage() {
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <script>
-  // Before the first paint, which is the whole reason it is up here in a tag of its own rather
-  // than with the rest of the script: applied any later, the page renders light and then blinks.
+  // Before first paint: applying the theme later flashes a light page.
   ${THEME_SCRIPT}</script>
 <title>pi-loops</title>
 <style>

@@ -1,8 +1,3 @@
-/**
- * Compact, redacted view of a sub-agent session file (pi's JSONL session format),
- * so a loop run can be inspected from the parent session without opening the file:
- * what it was asked, which tools it called, what came back, what it said.
- */
 import * as fs from "node:fs";
 import { jobTextOf, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted } from "./redact.ts";
@@ -35,7 +30,6 @@ function describeToolCall(name: string, args: Record<string, unknown>): string {
 	}
 }
 
-/** Parse a session JSONL into display lines. Unparseable lines are skipped. Never throws on content. */
 export function summarizeSessionFile(file: string, opts: { maxLines?: number; width?: number } = {}): TranscriptLine[] {
 	const width = opts.width ?? 160;
 	const maxLines = opts.maxLines ?? 80;
@@ -58,7 +52,6 @@ export function summarizeSessionFile(file: string, opts: { maxLines?: number; wi
 		const msg = entry.message;
 		if (msg.role === "user") {
 			const content = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "";
-			// The loop prompt is long and known; show only the job text, which protocol.ts knows how to find.
 			const body = jobTextOf(content);
 			lines.push({ kind: "user", text: `› ${previewRedacted(body, width)}` });
 		} else if (msg.role === "assistant") {

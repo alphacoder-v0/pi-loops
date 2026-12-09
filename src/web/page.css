@@ -1,26 +1,11 @@
 /* tokens: */
-/* Inspire's palette. Three paper levels instead of borders (--bg, --panel, --panel2), one amber for
-   what you can act on (--brand), and colour for state only: a hue other than amber is a fault. Every
-   surface is stated, so the page looks the same on a machine whose default background is not white,
-   and dark is a design rather than an inversion of light. The Background view reads this block, its
-   colours and its four sizes, too. */
 :root{
   color-scheme:light;
   --bg:#f2f2f7;--nav:#f2f2f7;--panel:#ffffff;--panel2:#efeff4;--hover:rgb(118 118 128 / .08);--line:#d1d1d6;--field-line:#86868b;
   --fg:#111111;--dim:#636366;--btn-ink:#3c3c43;--brand:#9a5500;--brand-ink:#ffffff;--brand-soft:rgb(154 85 0 / .1);
   --ok:#3c3c43;--quiet:#aeaeb2;--bad:#b3261e;--bad-soft:rgb(179 38 30 / .08);--code:#f2f2f7;--shadow:rgb(0 0 0 / .08);
-  /* Two fonts, because there are two kinds of text here. Prose — what the model wrote, what you
-     wrote — reads better proportional, Chinese especially. Anything that came from a terminal or
-     has columns in it stays monospace, and that stack names CJK faces whose characters are exactly
-     twice the ASCII advance: without one, a box a terminal drew comes apart on the first Chinese
-     character. A Linux machine has none of the Mac and Windows faces, and its own sans-serif can be
-     a CJK face whose Latin letters are an afterthought, so its UI faces are named before the CJK ones. */
   --font-ui:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Ubuntu,Cantarell,"Noto Sans","DejaVu Sans","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC","Source Han Sans SC",sans-serif;
   --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Sarasa Mono SC","Noto Sans Mono CJK SC","Source Han Mono SC",monospace;
-  /* Four sizes and no others: meta (times, tags, counts), small (cards, buttons, code), body, and
-     large (a reply's headings, a figure, and a phone's fields, which iOS zooms under 16px). A
-     section label is body size and heavy, the conversation title's style. Large is three steps
-     above body so a heading reads as one at a glance. The Background view reads them too. */
   --fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:18px;
 }
 @media (prefers-color-scheme:dark){html:not([data-theme=light]){
@@ -35,47 +20,28 @@ html[data-theme=dark]{
   --fg:#f2f2f7;--dim:#98989f;--btn-ink:#d1d1d6;--brand:#ffb340;--brand-ink:#1c1200;--brand-soft:rgb(255 179 64 / .16);
   --ok:#d1d1d6;--quiet:#636366;--bad:#ff8a80;--bad-soft:rgb(255 138 128 / .12);--code:#000000;--shadow:rgb(0 0 0 / .25);
 }
-/* The names the page's rules were written with, each one of the tokens above. On the root, beside
-   the tokens, so each follows the scheme the root is in. --faint is label text, so it is --dim:
-   --quiet is too faint to read on --panel2 and is for dots only. */
 :root{--side:var(--panel);--field:var(--panel);--soft:var(--panel2);--ink:var(--fg);--muted:var(--dim);--faint:var(--dim);--line-strong:var(--line);--warn:var(--brand)}
 /* :tokens */
 :root{
-  /* One column of text, centred, however wide the window is: a 2000px line is not readable. The
-     composer uses the same figure so the two line up. */
   --pad:max(16px,calc((100% - 58rem) / 2));
 }
 *{box-sizing:border-box}
-/* dvh, not vh: a phone's address bar slides away and 100vh keeps counting the space it used to
-   occupy, so the composer sits below the fold exactly when you are trying to type into it. */
-/* The frame: the rail, this project's conversations, the conversation, its loops; the status bar
-   under all four. The paper says where one ends and the next starts, not a border. */
 body{margin:0;height:100vh;height:100dvh;display:grid;grid-template-columns:56px 300px minmax(0,1fr) 290px;grid-template-rows:minmax(0,1fr) 30px;overflow:hidden;background:var(--bg);color:var(--ink);font:var(--fs-md)/1.62 var(--font-ui);-webkit-font-smoothing:antialiased}
-/* The loops rail given back to the conversation (the rail's Loops button, remembered). */
 body:has(#loops.hidden){grid-template-columns:56px 300px minmax(0,1fr)}
-/* A project with no loop and no rule has no Loops rail, no button for it and no phone tab (#434). */
 body[data-loops=none]{grid-template-columns:56px 300px minmax(0,1fr)}
 body[data-loops=none] #loops,body[data-loops=none] #drawer,body[data-loops=none] #tabLoops{display:none}
-/* Home's line for the rail put away (#467): quiet text that opens it. A phone has the Loops tab instead. */
 .loops-summary{justify-self:start;border:0;background:none;color:var(--dim);font:inherit;font-size:var(--fs-sm);padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
 .loops-summary:hover{color:var(--ink)}
 .loops-summary .bad{color:var(--bad)}
-/* Home (#434): what needs you and what is new is the page's reading column, at the conversation's
-   measure, and the conversation waits one click away. In a conversation, the list column holds the
-   conversations only, and the rail's Inbox dot says when something new is waiting at home. A phone
-   shows the same panes one at a time (below). */
 @media (min-width:761px){
   body[data-pane=inbox] main{display:none}
   body[data-pane=inbox] #list{grid-column:2 / 4;background:var(--bg)}
   body[data-pane=inbox] .lhead,body[data-pane=inbox] .lscroll{padding-inline:max(16px,calc((100% - 46rem) / 2))}
-  /* At home a card reads at the conversation's size: the sentences one step up, the marks stay small. */
   body[data-pane=inbox] .icard,body[data-pane=inbox] .icard .cstat{font-size:var(--fs-md)}
   body[data-pane=inbox] .icard{padding:14px 16px;gap:8px}
-  /* At home a finding has the conversation's measure: its text is read whole, not cut at three lines (#442). */
   body[data-pane=inbox] .icard .ib.clamp:not(.open){display:block;-webkit-line-clamp:unset;overflow:visible}
   body:not([data-pane=inbox]) #needsSlot,body:not([data-pane=inbox]) #cardsSlot{display:none}
 }
-/* A container, so the header can tell how wide the conversation is, whatever is beside it. */
 main{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--bg);container-type:inline-size}
 
 #rail{grid-column:1;grid-row:1;background:var(--nav);display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 0;min-height:0}
@@ -84,7 +50,6 @@ main{grid-column:3;grid-row:1;display:flex;flex-direction:column;min-width:0;min
 #rail button:hover,#rail a:hover{background:var(--hover);color:var(--fg)}
 #rail .on,#rail button[aria-expanded=true]{background:var(--brand-soft);color:var(--brand)}
 svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
-/* Something in this project's inbox is for you: a dot, never a count (PRODUCT.md principle 6). */
 .nd{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--brand);box-shadow:0 0 0 2px var(--nav);pointer-events:none}
 .nd[hidden]{display:none}
 #railList,#tabInbox{position:relative}
@@ -107,13 +72,11 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .project-actions button{width:100%;min-height:36px;text-align:left}
 .project-actions [role=status]{padding-top:6px;color:var(--fg)}
 @media (pointer:coarse){.project-actions>summary,.icard .news-actions>summary{min-height:40px}}
-/* Kept in its place before the list arrives, so nothing below it moves, but not drawn empty. */
 #project:empty{visibility:hidden}
 #project option{background:Canvas;color:CanvasText}
 #newConv{white-space:nowrap}
 .lscroll{overflow-y:auto;min-height:0;flex:1;padding:0 10px 16px;display:flex;flex-direction:column;gap:2px}
 #needsSlot:empty,#startersSlot:empty,#cardsSlot:empty,#activitySlot:empty{display:none}
-/* The strip head is the Loops pane's today line; failures keep the error colour. */
 #activitySlot{margin:0 0 9px;color:var(--muted);font-size:var(--fs-sm);font-variant-numeric:tabular-nums;min-width:0}
 #activitySlot .strip-head{display:flex;gap:.3em;align-items:baseline;width:100%;min-height:32px;padding:4px 0;border:0;border-radius:0;background:transparent;color:inherit;text-align:left;min-width:0}
 #activitySlot .strip-summary{min-width:0;overflow-wrap:anywhere}
@@ -128,14 +91,11 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #activitySlot li.bad .t,#activitySlot li.bad .mark{color:var(--bad)}
 #activitySlot li .when{flex:none;font-variant-numeric:tabular-nums}
 #needsSlot,#cardsSlot{padding:6px 0;font-size:var(--fs-sm);color:var(--dim);display:grid;gap:6px;min-width:0}
-/* An inbox finding as a card: the second paper on the list's, no border; amber only on the flag and
-   on the one button to press. Text wraps whole, whatever is in it: nothing in a card scrolls sideways. */
 .icard{background:var(--panel2);border-radius:10px;padding:10px;display:grid;gap:6px;color:var(--fg);font-size:var(--fs-sm);min-width:0;max-width:100%;overflow-wrap:anywhere}
 .icard.reply{margin-left:16px}
 .icard .ih{display:flex;gap:6px;align-items:baseline;min-width:0}
 .icard .ih b{font-weight:600;flex:1;min-width:0}
 .icard .flag{color:var(--brand);flex:none}
-/* A tool approval: one red edge and a label, the same calm card otherwise (#466). */
 .icard.risky{box-shadow:inset 0 0 0 1.5px var(--bad)}
 .icard .risk{flex:none;font-size:var(--fs-xs);font-weight:600;color:var(--bad);background:var(--bad-soft);border-radius:999px;padding:1px 8px}
 .icard .vf,.icard .when{color:var(--dim);font-size:var(--fs-xs);flex:none}
@@ -171,9 +131,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard input{width:100%;box-sizing:border-box;min-width:0;min-height:32px;border:1px solid var(--field-line);border-radius:8px;padding:4px 8px;background:var(--panel);color:var(--fg);font:inherit}
 .icard .cstat{color:var(--fg);font-size:var(--fs-sm)}
 .icard .cstat:empty{display:none}
-/* A settled card under a closed Handled: the UA rule for [hidden] loses to .icard's display. */
 .icard[hidden]{display:none}
-/* The new line: above the first card that came since anyone looked, in the dot's amber. */
 .seenline{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;min-width:0}
 .seenline .seenlabel{margin:0;font-size:var(--fs-xs);font-weight:600;color:var(--brand);white-space:nowrap}
 .seenline .seenrule{flex:1 1 16px;min-width:16px;border-top:1px solid var(--brand)}
@@ -193,7 +151,6 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .grp.sub{font-size:var(--fs-xs);color:var(--dim);font-weight:600;padding:6px 4px 0}
 .conv{display:grid;gap:2px;padding:8px 10px;border-radius:9px;color:var(--fg);text-decoration:none;min-width:0}
 .conv:hover{background:var(--hover)}
-/* The hover paper is lighter than the list's in dark: the dim tag and time would drop under 4.5:1 on it. */
 .conv:hover .when,.conv:hover .who{color:var(--fg)}
 .conv.on{background:var(--panel2);box-shadow:inset 2px 0 0 var(--brand)}
 .conv>.ct{display:flex;gap:6px;align-items:center;min-width:0}
@@ -204,13 +161,11 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .conv .need{color:var(--brand);font-weight:600}
 .who{font-size:var(--fs-xs);border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--dim);white-space:nowrap;flex:none}
 .lnote{padding:6px 4px;color:var(--dim);font-size:var(--fs-sm)}
-/* Loops that cannot run: the ink of a sentence, not a colour of its own (#437). */
 .lnote.paused{color:var(--fg);margin:0 0 6px}
 .lnote.paused button{margin-left:8px}
 .lnote .failing-line{margin:0 0 4px}
 #loopFilter button{margin-left:8px}
 
-/* Above the composer: who answers what you send, when it is not this page's pi. */
 .held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}
 .held[hidden]{display:none}
 
@@ -221,31 +176,20 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .sbar .st.up{background:var(--ok)}.sbar .st.down{background:var(--bad)}
 .tabs{display:none}
 
-/* The page's own paper, so the feed's top edge reads as the header's edge, not as text cut in half. */
 header{display:flex;gap:10px;align-items:center;padding:9px 14px;flex-wrap:wrap;min-height:52px;background:var(--bg);border-bottom:1px solid var(--line)}
 header b{font-weight:650}
-/* The conversation's title: as much of it as leaves the pickers on the same row. */
 header>b{flex:1 1 4.5em;min-width:4.5em;max-width:24rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header>#model{flex:1 1 6rem;min-width:6rem;max-width:11rem}
 header .grow{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;justify-content:flex-end}
 header .grow>*{flex-shrink:0}
 select,button,textarea,input{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:5px 9px}
-/* A select's dropdown is drawn by the platform, not by the page. With a transparent background the
-   list is painted on system white while the options keep the page's text colour — light-on-white in
-   a dark theme. Canvas and CanvasText follow color-scheme, so both halves agree in both themes. */
 select,option{background:Canvas;color:CanvasText}
-/* A field is a box you type or pick in: its edge is the only thing that says so, and an edge must reach 3:1. */
 select,textarea,input{border-color:var(--field-line)}
-/* Focus is shown, in amber, wherever the keyboard puts it: a field that hid it left Tab with no way
-   to tell where it had gone. */
 :focus-visible{outline:2px solid var(--brand);outline-offset:2px}
 textarea:focus-visible,input:focus-visible{outline-offset:0}
-/* The browser's own placeholder grey is too faint on dark paper. */
 textarea::placeholder,input::placeholder{color:var(--dim);opacity:1}
-/* A button's label is darker than label text (--dim), so a control does not read as a caption. */
 button{cursor:pointer;color:var(--btn-ink)}
 button:hover{color:var(--ink);background:var(--hover)}
-/* The one amber control: the thing to press. */
 button.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
 button.primary:hover{background:var(--brand);color:var(--brand-ink);filter:brightness(1.08)}
 .badge{border:1px solid var(--line);border-radius:999px;padding:1px 9px;font-size:var(--fs-xs);color:var(--muted);white-space:nowrap}
@@ -259,22 +203,16 @@ button.primary:hover{background:var(--brand);color:var(--brand-ink);filter:brigh
 #queued .offered .m,#queued .stuck .m{color:var(--brand)}
 #queued button{font-size:var(--fs-sm)}
 
-/* Not a toast that fades: this is the difference between the window working and not, and it stays
-   until it is dealt with. Clicking it does the one thing it asks for. */
 #stale{display:block;width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;
        background:var(--brand);color:var(--brand-ink);padding:7px var(--pad);text-align:left;font-size:var(--fs-sm)}
 #stale:hover{background:var(--brand);color:var(--brand-ink);filter:brightness(1.08)}
 #stale[hidden]{display:none}
 #findbar{display:flex;gap:8px;align-items:center;padding:7px var(--pad);border-bottom:1px solid var(--line);background:var(--side)}
 header [hidden]{display:none}
-/* The UA rule for [hidden] loses to any author rule that sets display, so this has to say it. */
 #findbar[hidden]{display:none}
 #findbar input{flex:1}
 .hit{border-left:2px solid var(--line-strong);padding-left:10px;font-size:var(--fs-sm);color:var(--muted)}
 
-/* The first run: what a loop is, the starters and a way to describe one, where the empty conversation
-   would be. It takes the room the empty feed would keep, so a short screen scrolls one box, not two;
-   the feed keeps only what the page itself said (a notice, an error). */
 #firstRun{flex:1 1 auto;min-height:0;overflow-y:auto;padding:32px var(--pad) 8px;display:grid;grid-template-columns:minmax(0,40rem);justify-content:center;align-content:start;gap:12px}
 #firstRun[hidden]{display:none}
 #firstRun:not([hidden])+#feed{flex:0 1 auto;padding-top:0;padding-bottom:0}
@@ -284,56 +222,35 @@ header [hidden]{display:none}
 #firstRun .starter{grid-template-rows:auto 1fr auto}
 #firstRunWatch{justify-self:start}
 #feed{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:20px var(--pad) 24px;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
-/* The feed is a column flexbox with a definite height, so its children shrink by default: a tall
-   block — an expanded tool, a long reply — was squeezed to fit instead of making the feed scroll,
-   and its last line was cut in half. */
 #feed>*{flex:0 0 auto}
 .row{position:relative;min-width:0;max-width:100%}
 .role{display:flex;gap:8px;align-items:center;color:var(--faint);font-size:var(--fs-xs);letter-spacing:.03em;text-transform:uppercase;margin-bottom:3px}
-/* The copy button is not part of the conversation, so it waits until you are on the block. A finger
-   has no hover, so on a touch screen it is simply always there. */
 .role button{border:0;padding:0 5px;font-size:var(--fs-xs);background:none;min-height:0;color:var(--faint);opacity:0;text-transform:none}
 .row:hover .role button,.row:focus-within .role button{opacity:1}
 .role button:hover{color:var(--ink);background:none}
 @media (pointer:coarse){.role button{opacity:1}}
 @media (pointer:coarse){.row[data-when]::after{content:attr(data-when);display:block;margin-top:2px;font-size:var(--fs-xs);color:var(--faint);letter-spacing:.03em}.row.user[data-when]::after{text-align:right}}
 
-/* You, on the right, in a bubble; the model, full width, as prose. The shape says who is speaking
-   before a word of it is read, which is most of what makes a long session scannable. */
 .row.user{align-self:flex-end;max-width:min(84%,40rem)}
 .row.user>span{display:block;white-space:pre-wrap;background:var(--soft);border-radius:16px 16px 5px 16px;padding:9px 14px}
 .row.user .role{justify-content:flex-end}
-/* A recipe's brief, folded to its first sentence; the arrow says it opens (#434). */
 details.brief>summary{cursor:pointer;white-space:normal;list-style:none}
 details.brief>summary::-webkit-details-marker{display:none}
 details.brief>summary::before{content:"▸ ";color:var(--dim)}
 details.brief[open]>summary::before{content:"▾ "}
 details.brief>div{margin-top:6px}
-/* Status lines are context, not conversation: quiet, small, monospace. */
 .notice{color:var(--muted);font-size:var(--fs-sm);white-space:pre-wrap}
-/* A view a terminal drew (/cron, /inbox) has columns: it keeps the terminal's font. */
 .notice.view{font-family:var(--font-mono)}
 .err{color:var(--ink);border-left:2px solid var(--bad);padding-left:10px;font-size:var(--fs-sm);white-space:pre-wrap}
-/* What failed is a sentence, so its label is too: not the role labels' small capitals. What pi
-   printed on its way out (the pre under it) stays in the terminal's font. */
 .row.err .role{text-transform:none;letter-spacing:0;font-size:var(--fs-sm);font-weight:600;color:var(--bad)}
 .row.err pre{font-family:var(--font-mono);font-size:var(--fs-sm);white-space:pre-wrap;margin:4px 0 0}
 .row>span{white-space:pre-wrap;word-break:break-word}
-/* The markdown body is block-level HTML; pre-wrap there turns the whitespace between tags into
-   blank lines. It is set on the span itself, so the selector has to be more specific than .row>span. */
 .row>span.md,.md{white-space:normal}
 
-/* A tool call and what it returned are one thing, and it is closed. A tool that prints two hundred
-   lines should not push the conversation off the screen to do it. */
-/* The run of them is the block; each one inside is a line. */
-/* Closed, it is a line of text — a box drawn around one line is itself the noise this is about.
-   The box appears when you open it, because then there is something in it. */
 details.work{border:1px solid transparent;border-radius:10px;overflow:hidden}
 details.work[open]{border-color:var(--line);background:var(--side)}
 details.work:not([open])>summary{padding-left:0;padding-right:0}
 details.work>summary{cursor:pointer;display:flex;align-items:center;gap:8px;padding:7px 11px;font-size:var(--fs-sm);color:var(--muted);list-style:none}
-/* The reply that follows a stretch of work shares its row: the label and the copy button sit in
-   the summary, so "ASSISTANT" and "6 steps · thinking, bash" are one line rather than two. */
 details.work>summary>span.tag{flex:0 0 auto;color:var(--faint);font-size:var(--fs-xs);letter-spacing:.03em;text-transform:uppercase}
 details.work>summary>button{flex:none;border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0;text-transform:none}
 details.work:hover>summary>button,details.work:focus-within>summary>button{opacity:1}
@@ -372,8 +289,6 @@ pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;max-height:22em;ov
 
 .md>*:first-child{margin-top:0}.md>*:last-child{margin-bottom:0}
 .md p{margin:0 0 10px}
-/* Three heading levels, none smaller or fainter than the text under it: # is large and heavy over a
-   rule, ## large, ### and #### body size and heavy. */
 .md h3,.md h4,.md h5,.md h6{margin:18px 0 8px;line-height:1.3;color:var(--ink)}
 .md h3{font-size:var(--fs-lg);font-weight:700;padding-bottom:6px;border-bottom:1px solid var(--line)}
 .md h4{font-size:var(--fs-lg);font-weight:600}
@@ -389,17 +304,13 @@ pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;max-height:22em;ov
 .md pre.code button.preview{position:absolute;top:2px;right:44px;font-size:var(--fs-xs);padding:1px 8px;min-height:0;background:var(--panel)}
 .md hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .md a{color:var(--ink);text-decoration:underline;text-underline-offset:2px}
-/* A link to something on disk says so, so it is not mistaken for a link to the web. */
 .md a.file::before{content:"⇱ ";color:var(--faint);text-decoration:none}
-/* A path that was written in backticks keeps looking like one, and is a link as well. */
 .md a.file>code{border-color:var(--line-strong)}
 .md img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:8px;margin:4px 0;display:block}
 .md table{border-collapse:collapse;margin:0 0 10px;display:block;overflow-x:auto;max-width:100%;font-size:var(--fs-sm)}
 .md th,.md td{border:1px solid var(--line);padding:5px 10px;text-align:left;vertical-align:top}
 .md th{font-weight:650;background:var(--soft);white-space:nowrap}
 
-/* Sitting just above the composer, out of the way of the text, and only while there is something
-   below the fold to go to. */
 #newer{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);z-index:6;
        border-radius:999px;padding:4px 12px;font-size:var(--fs-sm);background:var(--field);
        border-color:var(--line-strong);box-shadow:0 4px 14px var(--shadow)}
@@ -415,7 +326,6 @@ img.shot{max-width:100%;max-height:26em;height:auto;border:1px solid var(--line)
 #pop div{padding:8px 11px;cursor:pointer;display:flex;gap:10px;border-bottom:1px solid var(--line)}
 #pop div:last-child{border-bottom:0}
 #pop div:hover{background:var(--soft)}
-/* The row the arrow keys are on: amber, so it is not mistaken for the row under the pointer. */
 #pop div.sel{background:var(--brand-soft);box-shadow:inset 3px 0 0 var(--brand)}
 #pop .h{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
@@ -428,45 +338,29 @@ img.shot{max-width:100%;max-height:26em;height:auto;border:1px solid var(--line)
 #loops>details>summary{cursor:pointer;margin:0;padding:4px 0}
 #loops>details[open]>summary{margin-bottom:6px}
 .card{border:0;border-radius:12px;background:var(--panel2);padding:8px 10px;margin-bottom:7px;font-size:var(--fs-sm)}
-/* The name is the thing you act on — a /cron set <name> --host here takes it — so it is the one
-   thing in this card that must not be abbreviated. It used to be clipped to an ellipsis while the
-   schedule beside it wrapped onto two lines: unreadable and impossible to copy, which is the whole
-   point of showing it. It wraps now and the row wraps with it; the schedule stays on one piece. */
 .card .t{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .card .t b{font-weight:650;min-width:0;overflow-wrap:anywhere}
 .card .t .m{white-space:nowrap}
 .card .m{color:var(--muted);font-size:var(--fs-xs)}
 .card button{padding:2px 9px;font-size:var(--fs-sm);margin-left:auto;min-height:0}
-/* A job or rule is now a <details>: closed it is the name, a two-line preview and a one-line error
-   hint, open it is the whole prompt and the fields the terminal /cron listing has. The summary is
-   the only part shown closed, so the runs line, the preview and the error hint live there and the
-   full text lives in the body. */
 details.card{padding:0;overflow:hidden}
 details.card>summary{cursor:pointer;list-style:none;padding:7px 11px;display:flex;flex-wrap:wrap;align-items:baseline;gap:8px}
 details.card>summary::-webkit-details-marker{display:none}
 details.card>summary::before{content:"▸";color:var(--faint);flex:0 0 auto}
 details.card[open]>summary::before{content:"▾"}
-/* ▸, then the name and schedule, then run, on the first line of every row: the name and schedule
-   wrap inside their own box, so a long name never pushes ▸ or run onto a line of its own. */
 details.card>summary .t{flex:1 1 0;min-width:0;flex-wrap:nowrap;align-items:baseline}
 details.card>summary .nm{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:7px;min-width:0;flex:1 1 auto}
 details.card>summary>.m{flex-basis:100%}
-/* A summary must hold phrasing content, so these are spans; the summary is a flex row, which
-   blockifies its children anyway, and the block is stated here for the lines that need it. */
 details.card>summary>.m:not(.peek){display:block}
 details.card .peek{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-width:0}
 details.card[open] .peek{display:none}
 details.card .peek.failing{-webkit-line-clamp:1;color:var(--bad)}
 details.card .body{position:relative;padding:0 11px 9px}
-/* The id, cwd and last error are one unbroken run each — a path, a URL in an error — and the card
-   clips what it cannot wrap, so they break the way the full prompt does. */
 details.card .body .m{overflow-wrap:anywhere}
 details.card pre.full{margin:0;padding:3px 3.5em 6px 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:22em;overflow:auto;color:var(--muted);font-size:var(--fs-sm);font-family:inherit}
 details.card button.copy{border:0;background:none;color:var(--faint);padding:0 5px;font-size:var(--fs-xs);min-height:0;opacity:0;position:absolute;top:4px;right:6px}
 details.card:hover button.copy,details.card:focus-within button.copy{opacity:1}
 @media (pointer:coarse){details.card button.copy{opacity:1}}
-/* A loop row's run, signal and suggestion, under the card's name. Its buttons wrap, never push the
-   panel sideways, and on a phone stack at full width. */
 details.card>summary>.loopx{display:flex;flex-direction:column;gap:5px}
 details.card>summary>.loopx:empty{display:none}
 .loopx .runline{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
@@ -478,15 +372,10 @@ details.card>summary>.loopx:empty{display:none}
 .loopx .note{border-top:1px solid var(--line);padding-top:4px}
 details.card>summary>.looks{display:block;overflow-wrap:anywhere}
 @media (max-width:420px){.loopx .acts button,.loopx .runline button,.loopx .confirm>button{flex:1 1 100%;min-height:36px}}
-/* A paused loop or rule: its words in the dim colour, which still reads (4.5:1 or more on the card in
-   both themes). Opacity faded them below that. */
 .card.off,.card.off b,.card.off pre{color:var(--dim)}
 .dot{display:inline-block;width:7px;height:7px;border-radius:99px;margin-right:6px;vertical-align:middle}
 .up{background:var(--ok)}.down{background:var(--bad)}.idle{background:var(--quiet)}
-/* Words in a state: a fault, or a quiet aside. */
 .bad{color:var(--bad)}.dim{color:var(--dim)}
-/* Counts as a row of figures rather than a sentence: the number is the thing being read, and each
-   one is a target big enough for a finger. */
 .metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--field);margin-top:8px}
 .metrics>*{min-width:0;padding:8px 9px;border-right:1px solid var(--line);text-align:left;min-height:46px;border-radius:0;border-top:0;border-bottom:0}
 .metrics>*:last-child{border-right:0}
@@ -502,11 +391,6 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 dialog h3{margin:0 0 10px;font-size:var(--fs-md);font-weight:650}
 dialog pre{background:var(--side);border:1px solid var(--line);padding:9px 10px;border-radius:8px}
 dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 0 0}
-/* Watch for…: the sentence box, its now and needs-more cards, and a proposal's card (docs/design.md
-   decision 24). Inspire tokens only: --panel2 for a card, --brand for the first option, colour only
-   for danger. */
-/* The body scrolls and the buttons stay: Read it in the dialog's own menu below the body, a card's
-   buttons stuck to the bottom of the scrolling body while the card is in view. */
 #watch{width:min(540px,calc(100% - 32px));max-height:90dvh;overflow:hidden}
 #watch[open]{display:flex;flex-direction:column}
 #watchBody{overflow:auto;min-height:0;flex:1 1 auto}
@@ -528,19 +412,15 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 .plan .planh.bad{color:var(--bad)}
 .plan .dim{color:var(--dim)}
 .plan .ib{white-space:pre-wrap}
-/* A proposal's card: the inbox question's (.icard), with an action's further lines kept in its row. */
 .icard.proposal dd{white-space:pre-wrap}
 .icard.proposal dd.bad{color:var(--bad)}
 .icard .acts[hidden]{display:none}
-/* The row only carries the card into the conversation: one box, the card's, not a box around a box. */
 .row.proposal{max-width:min(100%,44rem);background:none;padding:0;border-radius:0}
 .row.proposal>span:empty{display:none}
 @media (max-width:420px){.icard.proposal dl{grid-template-columns:minmax(0,1fr)}.icard.proposal .acts button.primary{flex:1 1 100%}}
 #pairPick{width:100%;margin-bottom:8px}
 .qr{display:flex;justify-content:center;padding:6px 0}
 .qr svg{width:min(62vw,240px);height:auto;background:#fff;padding:8px;border-radius:8px}
-/* By id, not by a class called "code": markdown fenced blocks are <pre class="code"> and were
-   inheriting this one's letter-spacing, which spread every line of code out across the page. */
 #pairCode{text-align:center;font-size:calc(var(--fs-lg) * 2);letter-spacing:.28em;padding:8px 0 2px;font-variant-numeric:tabular-nums;font-family:var(--font-mono)}
 #pairWhere{text-align:center;padding-bottom:4px}
 #pairWhere p{margin:6px 0}
@@ -548,13 +428,10 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 #pairWhere code{border:1px solid var(--line);border-radius:5px;background:var(--side);padding:3px 7px;font-family:var(--font-mono);overflow-wrap:anywhere;white-space:normal}
 .detail-row{padding:4px 0;border-bottom:1px solid var(--line);font-size:var(--fs-sm);font-family:var(--font-mono)}
 .detail-row:last-child{border-bottom:0}
-/* A session is picked by recognising the conversation, so the first thing said is the line that
-   matters and everything else is a caption under it. */
 #sessBody{max-height:60vh;overflow:auto}
 .sess{display:block;width:100%;text-align:left;padding:9px 10px;margin-bottom:6px;border:1px solid var(--line);
       border-radius:9px;background:var(--side);color:var(--ink);cursor:pointer}
 .sess:hover{background:var(--hover)}
-/* Two lines of the opening prompt, so a long one does not turn the list into a page. */
 .sess b{font-weight:600;font-size:var(--fs-sm);line-height:1.35;
         display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .sess span{display:block;margin-top:3px;font-size:var(--fs-xs);color:var(--muted)}
@@ -562,30 +439,17 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 .sess[disabled]:hover{border-color:var(--line);background:transparent}
 #detailBody{max-height:60vh;overflow:auto}
 
-/* The drawer covers the conversation, so tapping "somewhere else" has to mean the whole of
-   somewhere else — not the 47px strip the drawer happens to leave. It dims what it covers, which
-   is also how you know the panel is on top of the conversation rather than beside it. */
 #scrim{display:none}
 #actions{display:contents}
-/* The header keeps the conversation's title, steps, Find and its status; the model and thinking
-   pickers, Undo, Compact, Resume and the rest are behind ⋯ at every width (#434). Theme,
-   Notifications and Add a device set up this browser, not this conversation, and are there too. */
 .grow>#actions>:not(#find){display:none}
 header>#model,header>#thinking{display:none}
-/* On a desk the menu hangs under ⋯ (the script places it); on a phone it is a sheet from the bottom. */
 #menu{position:fixed;inset:auto;margin:0;padding:8px;min-width:13rem;max-width:min(92vw,20rem);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px var(--shadow)}
-/* In the menu they are a list, not a row, and each one is a full-width target. */
 #menuBody{display:grid;gap:14px}
 #menuBody .mgrp{display:flex;flex-direction:column;gap:6px}
 #menuBody .mgrp h4{margin:4px 0 2px;font-size:var(--fs-xs);font-weight:650;color:var(--muted)}
 #menuBody .mgrp button,#menuBody .mgrp select{width:100%;max-width:none;text-align:left;min-height:32px}
-/* A menu's items are rows, not a stack of boxes; the pointer and the focus ring still mark one. */
 #menuBody .mgrp button{border-color:transparent}
 #menuBody .mgrp button[hidden]{display:none}
-/* Below 1000 px of conversation, the cost goes behind ⋯ too.
-   While a turn runs, Stop stands for the status chip; the chip still says
-   “pi exited” and “still sending”. The header stays one row and wraps only when the title at its
-   smallest does not fit. */
 @container (max-width:1000px){
   .grow>#cost{display:none}
   main:has(#stop:not([hidden])) #status{display:none}
@@ -593,8 +457,6 @@ header>#model,header>#thinking{display:none}
   header .grow{gap:6px}
   header .grow button{padding:5px 7px}
 }
-/* The loops rail is not dropped when the window narrows, it is put behind the rail's Loops button: it
-   slides over the conversation rather than taking a third of it, the way a drawer does elsewhere. */
 @media (max-width:1100px){
   body{grid-template-columns:56px 300px minmax(0,1fr)}
   #loops{position:fixed;top:0;right:0;bottom:0;width:min(88vw,23rem);z-index:40;
@@ -604,32 +466,22 @@ header>#model,header>#thinking{display:none}
   #loops.open{transform:none;transition:transform .18s ease}
   #scrim:not([hidden]){display:block;position:fixed;inset:0;z-index:39;background:rgba(0,0,0,.4)}
 }
-/* Shut, the drawer is off the screen: it takes no Tab stop and its shadow does not darken the
-   conversation's edge. It hides after it has slid out, and shows before it slides in. A phone's
-   Loops pane is not a drawer (the rules below). */
 @media (min-width:761px) and (max-width:1100px){#loops:not(.open){visibility:hidden;box-shadow:none}}
 @media (max-width:900px){
   :root{--pad:12px}
   header{padding:8px 12px;gap:7px;padding-top:calc(8px + env(safe-area-inset-top))}
   #feed{gap:12px}
   .row.user{max-width:92%}
-  /* Anything under 16px makes iOS Safari zoom the whole page the moment you focus it, and it does
-     not zoom back out. Touch targets get a finger's worth of height at the same time. */
   textarea,input,select{font-size:var(--fs-lg)}
   .icard input{font-size:var(--fs-lg)}
   textarea{min-height:44px}
-  /* Three buttons beside the box left it about 150 characters wide, with its own scrollbar. The
-     box gets the width; the buttons get a row of their own and split it. */
   .composer-row{flex-wrap:wrap}
   .composer-row textarea{flex:1 1 100%}
   .composer-row button{flex:1 1 0}
-  /* A touch screen has no hover to read why attach is off: send takes the row instead of half of it. */
   .composer-row #attach:disabled{display:none}
   button{padding:8px 12px;min-height:40px}
   .card button,.role button{min-height:32px}
 }
-/* A phone: one pane at a time, Inbox (the list), Chat and Loops, picked by the tabs at the bottom and
-   kept in the address (#inbox, #chat, #loops), so Back goes to the pane before and a reload keeps it. */
 @media (max-width:760px){
   header{min-height:0;flex-wrap:nowrap}
   header>b{flex:1 1 auto;max-width:none}
@@ -640,14 +492,11 @@ header>#model,header>#thinking{display:none}
   #menuBody .mgrp button,#menuBody .mgrp select{min-height:44px}
   #menuBody .mgrp h4{font-size:var(--fs-md);color:var(--ink)}
   .grow>#actions{display:none}
-  /* The title gives way: the pickers are in the ⋯ sheet, and Steps keeps its word (#446). */
   header>#model,header>#thinking{display:none}
-  /* A thumb needs 44px: the arrow alone and ⋯ were 28 and 35 wide. */
   header .grow button{min-width:44px;min-height:44px}
   body,body:has(#loops.hidden),body[data-loops=none]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(52px + env(safe-area-inset-bottom))}
   #rail,#scrim{display:none}
   #scrim:not([hidden]){display:none}
-  /* The status bar is where pi-loops says it runs, and its way to the Background view: on a phone, under the Loops pane. */
   body:not([data-pane=loops]) .sbar{display:none}
   body[data-pane=loops]{grid-template-rows:minmax(0,1fr) 34px calc(52px + env(safe-area-inset-bottom))}
   body[data-pane=loops] .sbar{grid-row:2}
@@ -662,27 +511,14 @@ header>#model,header>#thinking{display:none}
   .tabs a{flex:1;display:grid;justify-items:center;align-content:center;gap:2px;color:var(--dim);text-decoration:none;font-size:var(--fs-xs)}
   .tabs a.on{color:var(--brand)}
 }
-/* A loop row's buttons too: their own rules set a smaller height and outrank `button`, so they
-   are named. */
 @media (pointer:coarse){.card button,.loopx .acts button,.loopx .runline button,.loopx .confirm>button{min-height:40px}}
 @media (pointer:coarse){button,select,.icard button,.icard input{min-height:40px}}
-/* A thumb needs 44px. The copy buttons get it in their margins, so a row stays as tall as it was:
-   a label row is 32px up to 900px (the rule above) and one line of text wider; the strip's head is
-   at least 44px and can grow when its words wrap. */
 @media (pointer:coarse){.role button{min-width:44px;min-height:44px;margin:-6px 0}}
 @media (pointer:coarse) and (min-width:901px){.role button{margin:-13px 0}}
 @media (pointer:coarse){details.work>summary>button{min-width:44px;min-height:44px;margin:-14px 0}}
-/* A loop card's copy button is placed absolutely: it takes no room, and the margin keeps its text
-   where it was. */
 @media (pointer:coarse){details.card button.copy{min-width:44px;min-height:44px;margin:-14px 0}}
-/* The work row clips only sideways there: clipped up and down, its copy button would be the 35px of
-   the summary again. */
 @media (pointer:coarse){details.work{overflow-x:clip;overflow-y:visible}}
 @media (pointer:coarse){#activitySlot .strip-head{height:auto;min-height:44px}}
-/* The rest of what a thumb presses, 44px: the Loops pane's Goal and pi-loops summaries (4px of
-   padding made them 32), ⋯ above a phone, the watch examples (their own height outranks `button`),
-   a today row that opens a card, and the status bar's link to the Background view (an 18px line in a
-   30px bar). The bar grows to hold it. */
 @media (pointer:coarse){#loops>details>summary{padding:10px 0}}
 @media (pointer:coarse){#more{min-width:44px;min-height:44px}}
 @media (pointer:coarse){#watchEx button{min-height:44px}}
