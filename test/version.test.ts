@@ -15,8 +15,6 @@ test("the reported version is the package's own, never the silent fallback", () 
 });
 
 test("a checkout under a path with a space still reports its version", async () => {
-	// The percent-encoding of `new URL(...).pathname` is invisible until the path has a space or a
-	// `#` in it; then the read fails and every version pi-loops reports becomes 0.0.0.
 	const dir = tmp("pi loops #version-");
 	fs.mkdirSync(path.join(dir, "src"));
 	fs.copyFileSync(path.join(root, "src", "version.ts"), path.join(dir, "src", "version.ts"));

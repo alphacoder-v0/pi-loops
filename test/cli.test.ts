@@ -31,7 +31,6 @@ test("the CLI parses every flag form", () => {
 	assert.equal(a.flags.get("session"), "abc");
 	assert.equal(a.flags.get("output"), "out.pisession");
 	assert.equal(a.flags.get("exclude-triggers"), true);
-	// A flag that takes no value does not eat the word after it.
 	const j = parseCliArgs(["inbox", "claim", "--json", "inb-1", "--all", "--cwd", "/p"]);
 	assert.deepEqual(j.positional, ["claim", "inb-1"]);
 	assert.equal(j.flags.get("json"), true);
@@ -64,7 +63,6 @@ test("a session is picked by id, unique prefix, or newest-for-this-project", () 
 	assert.equal(pickSession(sessions, { id: "01a08416-0000-0000-0000-0000000000f", cwd: "/x" }).cwd, "/work/web", "a unique prefix works");
 	assert.throws(() => pickSession(sessions, { id: "01a08416", cwd: "/x" }), /ambiguous/);
 	assert.throws(() => pickSession(sessions, { id: "nope", cwd: "/x" }), /no session with id/);
-	// A parent directory's newer session does not win over this directory's own.
 	const nested = [
 		{ id: "parent-new", cwd: "/work", file: "/s/p", started: new Date(9e12) },
 		{ id: "own-old", cwd: "/work/api/sub", file: "/s/o", started: new Date(1e12) },
@@ -81,13 +79,9 @@ test("a session is picked by id, unique prefix, or newest-for-this-project", () 
 });
 
 test("what bare `pi-loops` does, and what a typo does", () => {
-	// Starting a session is the common case, so no arguments means start one — and so does anything
-	// beginning with a flag, since `pi-loops --model x` should mean what `pi --model x` means.
 	assert.equal(cliRoute([]), "launch");
 	assert.equal(cliRoute(["--model", "anthropic/claude-opus-5"]), "launch");
 	assert.equal(cliRoute(["--web"]), "launch");
-	// A bare word never becomes an argument for pi: `pi-loops exprot` is a typo, and starting a
-	// session instead of saying so hides it.
 	assert.equal(cliRoute(["exprot"]), "subcommand");
 	assert.equal(cliRoute(["export"]), "subcommand");
 	assert.equal(cliRoute(["--help"]), "help", "help is help, not a session");
@@ -127,7 +121,6 @@ test("the README's uninstall removes the launcher with uninstall-launcher, and a
 	assert.match(uninstall, /ui\.json[^]*stays stopped until `pi-loops start`/, "the 0.22.8 stop outlives the round trip");
 });
 
-/** Every file under `dir`, with its size and modification time: what "wrote nothing" is checked against. */
 function tree(dir: string): string[] {
 	if (!fs.existsSync(dir)) return [];
 	return fs.readdirSync(dir, { recursive: true, withFileTypes: true }).map((e) => {
@@ -138,7 +131,6 @@ function tree(dir: string): string[] {
 }
 
 test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and writes nothing", async () => {
-	// `install-launcher --help` wrote the launcher and `upgrade --help` ran the upgrade.
 	const root = tmp("pi-loops-help-all-");
 	const home = path.join(root, "home");
 	const env = { HOME: home, PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"), PI_LOOPS_DIR: path.join(root, "loops"), PATH: `${path.join(home, ".local", "bin")}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" };
@@ -146,7 +138,6 @@ test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and w
 	for (const dir of [home, work, path.join(home, ".local", "bin"), env.PI_LOOPS_DIR]) fs.mkdirSync(dir, { recursive: true });
 	const subcommands = ["web", "tui", "upgrade", "install-launcher", "uninstall-launcher", "export", "import", "sessions", "inspect", "start", "stop", "restart", "status", "abort", "pair", "recipe", "inbox", "host"];
 	const before = [...tree(root)];
-	// Each subcommand through `runCli`, the one function the bin calls, in this process.
 	const help = async (argv: string[]): Promise<{ code: number; stdout: string }> => {
 		const saved = new Map(Object.keys(env).map((k) => [k, process.env[k]]));
 		const cwd = process.cwd();
@@ -175,7 +166,6 @@ test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and w
 	const short = await help(["install-launcher", "-h"]);
 	assert.equal(short.code, 0);
 	assert.equal(short.stdout, helpOf.get("install-launcher"), "-h after a subcommand is --help");
-	// Through the bin: the two that once did the work, and the top-level usage in both spellings.
 	const cli = path.join(process.cwd(), "src", "cli-entry.mjs");
 	const spawnEnv = { ...process.env, ...env };
 	for (const sub of ["install-launcher", "upgrade"]) {
@@ -239,7 +229,6 @@ test("a flag or a word a command does not read is refused, not ignored", async (
 		await refused(["abort", "run-1", "run-2"], 'abort: unexpected argument "run-2"');
 		await refused(["host", "status", "--bogus"], "status does not take --bogus");
 	});
-	// What each command reads still gets through, the global --cwd included.
 	const lines: string[] = [];
 	await withEnv({ PI_LOOPS_DIR: path.join(root, "loops"), PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
 		assert.equal(await runCli(["recipe", "list", "--cwd", root], (l) => lines.push(l)), 0);
@@ -254,16 +243,12 @@ test("a usage mistake is a UsageError, so the entry point knows to show the usag
 	await withEnv({ PI_LOOPS_DIR: path.join(root, "loops"), PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
 		for (const argv of [["import"], ["inspect"], ["recipe", "show"], ["recipe", "frob"], ["sessions", "--limit", "0"], ["abort"], ["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss"], ["inbox", "cancel"], ["inbox", "dismiss", "inb-1", "--reason"]])
 			await assert.rejects(runCli([...argv, "--cwd", root], () => undefined), (err: unknown) => err instanceof UsageError, argv.join(" "));
-		// An id is the person's typing: a control character in it (C0, C1 such as the 8-bit CSI, a bidi
-		// override) is never sent to the terminal.
 		for (const sub of ["claim", "dismiss", "cancel"]) {
 			const lines: string[] = [];
 			assert.equal(await runCli(["inbox", sub, "\u001b]0;pwn\u0007x\u009b31m\u202e", "--cwd", root], (l) => lines.push(l)), 1, sub);
 			assert.ok(lines.length && lines.every((l) => !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e]/.test(l)), `${sub}: ${JSON.stringify(lines)}`);
 		}
-		// What the entry point prints for an error: the same screen, and the lines it has kept.
 		assert.equal(shownError(new Error("abort: \"x\u009b31m\u202e\" is not a run id\nsee the log")), 'abort: "x31m" is not a run id\nsee the log');
-		// With --json a program reads one object either way: the contract of docs/downstream.md, exit 1 and `error`.
 		for (const argv of [["inbox", "frob"], ["inbox", "claim"], ["inbox", "dismiss", "inb-1", "--reason"]]) {
 			const lines: string[] = [];
 			assert.equal(await runCli([...argv, "--cwd", root, "--json"], (l) => lines.push(l)), 1, argv.join(" "));
@@ -278,7 +263,6 @@ test("pi-loops inbox: list, claim and dismiss with no pi open, as JSON a program
 	fs.mkdirSync(project);
 	const loops = path.join(root, "loops");
 	const inbox = new Inbox(loops);
-	// The loop that filed them is named, so every line names it as `/inbox` and the page do.
 	await new JobStore(loops).add({ id: "cron-1", name: "watch", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "p", cwd: project, enabled: true, catchUp: true, createdAt: stamp() });
 	const news = await inbox.append({ source: "cron:watch", text: "a TODO went stale", run_id: "run-1", job_id: "cron-1", cwd: project });
 	const decision = await inbox.append({ source: "cron:watch", text: "#4 brief posted · waits: your label", run_id: "run-1", job_id: "cron-1", cwd: project, kind: "checkpoint", verified: true });
@@ -290,26 +274,21 @@ test("pi-loops inbox: list, claim and dismiss with no pi open, as JSON a program
 		assert.equal(await runCli(["inbox", "list", "--cwd", project, "--json"], out), 0);
 		const listed = last().findings;
 		assert.deepEqual(listed.map((f: any) => f.id), [decision.id, news.id], "this project's, checkpoints first");
-		// The shape docs/downstream.md fixes: these names, in this order, never renamed.
 		assert.deepEqual(Object.keys(listed[0]), ["id", "created_at", "status", "kind", "source", "run_id", "cwd", "text", "verified", "dismiss_reason"]);
 		assert.deepEqual([listed[0].kind, listed[0].verified, listed[0].run_id], ["checkpoint", true, "run-1"]);
 		assert.deepEqual([listed[1].kind, listed[1].verified, listed[1].dismiss_reason], ["news", null, null]);
 		assert.equal(await runCli(["inbox", "list", "--cwd", project, "--all", "--json"], out), 0);
 		assert.equal(last().findings.length, 3, "--all is the machine");
-		// The plain text names a decision's clauses in the page's words, on the finding's one line.
 		const before = lines.length;
 		assert.equal(await runCli(["inbox", "list", "--cwd", project], out), 0);
 		assert.deepEqual(lines.slice(before), [
 			`${decision.id}  ⚑ ✓ #4 brief posted · waiting on: your label  (project, watch, ${formatLocal(Date.parse(decision.created_at))})`,
 			`${news.id}  a TODO went stale  (project, watch, ${formatLocal(Date.parse(news.created_at))})`,
 		], "one line per finding, the id first, as docs/cli.md says: a script reads the ids with awk; the loop by its label, the time in local time");
-		// `--json` before the id: the id is still the id, and a prefix will do.
-		// A plain claim hands the finding to the caller: the list's one line, prefixed with what was done.
 		assert.equal(await runCli(["inbox", "claim", decision.id.slice(0, 12)], out), 0);
 		assert.equal(lines[lines.length - 1], `${"claimed"} ${decision.id}  ⚑ ✓ #4 brief posted · waiting on: your label  (project, watch, ${formatLocal(Date.parse(decision.created_at))})`, "the caller sees the finding it acts on; once decided it leaves every list, so this line is the record");
 		assert.equal(await runCli(["inbox", "claim", decision.id, "--json"], out), 1, "a finding is decided once");
 		assert.match(last().error, /no new inbox entry/);
-		// A number is a position on a screen there is none of here; a --reason without text is not a silent bare dismiss.
 		assert.equal(inbox.listNew().length, 2, "there is a first entry a number could have resolved to");
 		assert.equal(await runCli(["inbox", "claim", "1", "--json"], out), 1);
 		assert.match(last().error, /not a number/);
@@ -389,7 +368,6 @@ test("pi-loops inbox claim is a claim alone and runs nothing; on a question it s
 		assert.equal(await runCli(["inbox", "claim", asked.id, "--json"], out), 1);
 		assert.match(JSON.parse(lines[lines.length - 1]).error, /is a question from nightly/);
 
-		// A yes from pi waits in the loop's lane; the shell takes it back, and the question is open again.
 		const pi = (await import("../src/answers.ts")).personAnswers({ inbox, requests: new RequestStore(loops), jobs: new JobStore(loops), audit: new TriggerStore(loops), sessionFile: () => undefined, self: () => ({ pid: process.pid, instance: "w", version: "0" }), now: Date.now, log: () => undefined });
 		assert.equal((await pi.say(waiting.id, "yes", { by: "terminal", session: "s1" })).said, "Y1");
 		assert.equal(rows().length, 1, "the row of the yes");
@@ -404,7 +382,6 @@ test("pi-loops inbox claim is a claim alone and runs nothing; on a question it s
 		assert.equal(inbox.list().length, 3, "nothing is filed beside it");
 		assert.equal(await runCli(["inbox", "cancel", waiting.id, "--json"], out), 1);
 		assert.equal(JSON.parse(lines[lines.length - 1]).error, `inbox entry ${waiting.id} cannot be cancelled: it has no queued answer to cancel`);
-		// One that started is stopped with Stop, not cancelled.
 		const again = waiting.id;
 		assert.equal((await pi.say(again, "yes", { by: "terminal", session: "s1" })).said, "Y1");
 		const { answerStep } = await import("../src/ask.ts");
@@ -424,8 +401,6 @@ test("usage and exit codes for the subcommand path", async () => {
 	assert.match(lines.join("\n"), /pi-loops export/);
 	assert.match(lines.join("\n"), /pi-loops import/);
 	assert.match(lines.join("\n"), /pi-loops \[--web \| --tui\]/, "the launcher is in the usage");
-	// Saying which command, and which version: a subcommand is usually unknown because the copy you
-	// have predates it, and a bare usage list is exactly the wrong answer to that.
 	const unknown: string[] = [];
 	assert.equal(await runCli(["wat"], (l) => unknown.push(l)), 2);
 	assert.match(unknown.join("\n"), /unknown command "wat"/);
@@ -438,13 +413,10 @@ test("usage and exit codes for the subcommand path", async () => {
 test("an imported session lands where pi looks for it, not in a hand-rolled directory", async () => {
 	const { SessionManager } = await import("@earendil-works/pi-coding-agent");
 	const cwd = "/home/u/proj";
-	// What pi's own resume path reads (session-manager.js `getDefaultSessionDirPath`). pi makes the
-	// directory as it answers, so it is asked under an agent directory of the test's own.
 	const piDir = await withEnv({ PI_CODING_AGENT_DIR: path.join(tmp("pi-loops-import-dir-"), "agent") }, () => SessionManager.create(cwd).getSessionDir());
 	assert.match(path.basename(piDir), /^--home-u-proj--$/, "pi's encoding is --path--, not percent-encoded");
 	assert.notEqual(path.basename(piDir), encodeURIComponent(cwd), "the two encodings genuinely differ");
 
-	// The CLI must produce exactly that directory; anything else is invisible to `pi --resume`.
 	const { exportSession } = await import("../src/archive.ts");
 	const root = tmp("pi-loops-import-lands-");
 	const project = path.join(root, "proj");
@@ -476,7 +448,6 @@ test("sessions and inspect answer the questions export and import assume", async
 	assert.equal(info.entryCount, 1);
 	assert.deepEqual(info.jobs, [{ schedule: "0 9 * * *", prompt: "watch the issues", enabled: true }]);
 	assert.deepEqual(info.rules, [{ condition: "deploy finishes", action: "tell me", enabled: false }]);
-	// Inspecting writes nothing.
 	assert.deepEqual(fs.readdirSync(dir).sort(), ["s.jsonl", path.basename(out)].sort());
 });
 
@@ -485,8 +456,6 @@ test("inspect does not hand an archive's escape sequences to the terminal", asyn
 	const dir = tmp("pi-loops-inspect-esc-");
 	const sessionFile = path.join(dir, "s.jsonl");
 	fs.writeFileSync(sessionFile, `${JSON.stringify({ type: "session", version: 3, id: "01a08416-0000-0000-0000-00000000000b", cwd: "/work/api" })}\n`);
-	// `inspect` is the command you run before trusting a file someone sent you: an escape here could
-	// clear the screen or repaint the lines above it, which is the listing you ran it for.
 	const nasty = "innocent\u001b[2J\u001b[1;1Hcron  enabled  0 9 * * *  something else\r";
 	const job: any = { id: "cron-" + "b".repeat(32), schedule: { kind: "cron", expr: "0 9 * * *" }, stateful: true, prompt: nasty, cwd: "/work/api", enabled: true, catchUp: true, createdAt: "t", runCount: 0, skippedOverlap: 0 };
 	const out = defaultExportPath(dir, "01a08416");
@@ -504,18 +473,15 @@ test("which front end `pi-loops` opens when you do not say", () => {
 	const local = { interactiveTty: true, remoteTty: false };
 	const ssh = { interactiveTty: true, remoteTty: true };
 	const pipe = { interactiveTty: false, remoteTty: false };
-	// A browser is the better window when one is reachable, and useless when it is not.
 	assert.equal(resolveUiMode({ web: false, tui: false, ...local }), "web");
 	assert.equal(resolveUiMode({ web: false, tui: false, ...ssh }), "terminal", "opening a browser on the far end helps nobody");
 	assert.equal(resolveUiMode({ web: false, tui: false, ...pipe }), "terminal", "no terminal means no browser to open either");
-	// Saying so always wins, including over the ssh rule — port forwarding is a thing.
 	assert.equal(resolveUiMode({ web: true, tui: false, ...ssh }), "web");
 	assert.equal(resolveUiMode({ web: false, tui: true, ...local }), "terminal");
 	assert.equal(resolveUiMode({ web: true, tui: true, ...local }), "web", "--web wins a contradiction rather than erroring");
 });
 
 test("with no terminal and no --web, pi-loops says why and what to run instead, unless pi was asked for a mode that needs none", async () => {
-	// Piped to `head`, it started pi, which had no terminal to draw in, and exited 1 with nothing said.
 	const pipe = { web: false, tui: false, interactiveTty: false };
 	const line = noTerminalRefusal({ ...pipe, piArgs: [] });
 	assert.equal(line, "pi-loops: there is no terminal here to open pi in; run pi-loops --web to open the page, or pi-loops -- -p \"<prompt>\" for one answer");
@@ -525,7 +491,6 @@ test("with no terminal and no --web, pi-loops says why and what to run instead, 
 	assert.equal(noTerminalRefusal({ ...pipe, web: true, piArgs: [] }), undefined, "--web opens the page");
 	assert.equal(noTerminalRefusal({ web: false, tui: false, interactiveTty: true, piArgs: [] }), undefined, "a terminal opens the page");
 
-	// The command itself: one line, exit 1, and no pi started. Tests run without a terminal.
 	const dir = tmp("pi-loops-cli-");
 	const marker = path.join(dir, "pi-started");
 	const fakePi = path.join(dir, "pi");
@@ -537,18 +502,13 @@ test("with no terminal and no --web, pi-loops says why and what to run instead, 
 });
 
 test("flags this command does not recognise belong to pi", () => {
-	// The point of the launcher is that you can type what you would have typed after `pi`.
 	assert.deepEqual(splitLaunchArgs(["--model", "anthropic/claude-opus-5"]), { ours: [], pi: ["--model", "anthropic/claude-opus-5"], misplaced: [] });
 	assert.deepEqual(splitLaunchArgs(["--web", "--port", "4200", "--model", "x"]), { ours: ["--web", "--port", "4200"], pi: ["--model", "x"], misplaced: [] });
-	// A flag pi-loops reads (or refuses) must not be handed to pi, which would refuse to start on it.
 	assert.deepEqual(splitLaunchArgs(["--no-auth", "--continue"]), { ours: ["--no-auth"], pi: ["--continue"], misplaced: [] });
-	// A flag with a value has to take its value with it, or the address lands in pi's argv.
 	assert.deepEqual(splitLaunchArgs(["--host", "0.0.0.0", "--model", "x"]), { ours: ["--host", "0.0.0.0"], pi: ["--model", "x"], misplaced: [] });
 	assert.deepEqual(splitLaunchArgs(["--tui", "-e", "."]), { ours: ["--tui"], pi: ["-e", "."], misplaced: [] });
 	assert.deepEqual(splitLaunchArgs(["--port=4200", "--resume"]), { ours: ["--port=4200"], pi: ["--resume"], misplaced: [] });
-	// An explicit `--` still separates, for anything ambiguous.
 	assert.deepEqual(splitLaunchArgs(["--web", "--", "--tui"]), { ours: ["--web"], pi: ["--tui"], misplaced: [] });
-	// Before `--`, a flag that is not ours used to be dropped without a word: it is named instead.
 	assert.deepEqual(splitLaunchArgs(["--session", "abc", "--", "--model", "x"]), { ours: [], pi: ["--model", "x"], misplaced: ["--session", "abc"] });
 	assert.deepEqual(splitLaunchArgs(["--web", "--loops-dir", "/l", "-c", "--"]), { ours: ["--web", "--loops-dir", "/l"], pi: [], misplaced: ["-c"] });
 });
@@ -562,21 +522,17 @@ test("install-launcher writes a runnable launcher, and says when there is nowher
 	assert.equal(fs.statSync(file).mode & 0o111, 0o111, "executable");
 	const script = fs.readFileSync(file, "utf8");
 	assert.match(script, /^#!\/bin\/sh/);
-	// It names this node and this checkout, so moving either does not silently break it.
 	assert.ok(script.includes(JSON.stringify(process.execPath)));
 	assert.match(script, /cli-entry\.mjs/);
 	assert.match(script, /"\$@"/, "arguments reach the command");
 	assert.match(lines.join("\n"), new RegExp(`wrote ${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-	// A directory that is not on PATH is written anyway, with a warning: the caller asked for it.
 	assert.match(lines.join("\n"), /not on your PATH/);
 });
 
-/** Run `body` with some environment variables set or removed, and put them back however it ends. */
 async function withEnv<T>(vars: Record<string, string | undefined>, body: () => T | Promise<T>): Promise<T> {
 	const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
 	const put = (values: Record<string, string | undefined>) => {
 		for (const [k, v] of Object.entries(values)) {
-			// Assigning undefined would store the string "undefined".
 			if (v === undefined) delete process.env[k];
 			else process.env[k] = v;
 		}
@@ -590,9 +546,6 @@ async function withEnv<T>(vars: Record<string, string | undefined>, body: () => 
 }
 
 test("/pi-loops install-launcher asks about the directory it will write, and --dir is that directory", async () => {
-	// Found by following the README: `/pi-loops install-launcher --dir <dir>` ignored the flag, and the
-	// question it asked first named ~/.local/bin whatever was about to happen. Answering yes to a
-	// question about a directory you did not ask for replaced the launcher you already had there.
 	const dir = tmp("pi-loops-bin-");
 	const asked: string[] = [];
 	const yes = async (title: string, body: string) => (asked.push(`${title}\n${body}`), true);
@@ -602,11 +555,8 @@ test("/pi-loops install-launcher asks about the directory it will write, and --d
 	assert.equal(asked.length, 1);
 	assert.ok(asked[0].includes(dir), `the question names ${dir}, got:\n${asked[0]}`);
 	assert.equal(asked[0].includes(".local"), false, "and no other directory");
-	// Not on PATH, so the promise that `pi-loops` works from anywhere would be false; it says so instead.
 	assert.match(asked[0], /not on your PATH/);
 
-	// The question is answered before the write, and the write goes where the question said even if
-	// the working directory moves in between: a relative --dir is fixed when it is asked about.
 	const base = tmp("pi-loops-cwd-");
 	const elsewhere = tmp("pi-loops-cwd-");
 	const startedIn = process.cwd();
@@ -620,8 +570,6 @@ test("/pi-loops install-launcher asks about the directory it will write, and --d
 	assert.ok(fs.existsSync(path.join(base, "rel-bin", "pi-loops")), "written where it was asked about");
 	assert.equal(fs.existsSync(path.join(elsewhere, "rel-bin")), false);
 
-	// No shell stands between pi's command line and this, so `~` is expanded here or not at all — and
-	// not at all meant a directory literally called `~` under wherever pi was started.
 	await withEnv({ HOME: base }, async () => {
 		let question = "";
 		assert.equal(await installLauncherWithConfirm(["--dir", "~/tilde-bin"], async (_t, body) => ((question = body), true), () => {}), 0);
@@ -629,12 +577,10 @@ test("/pi-loops install-launcher asks about the directory it will write, and --d
 		assert.ok(question.includes(path.join(base, "tilde-bin")), question);
 	});
 
-	// No is no: nothing written, and the caller is told nothing was installed.
 	const other = tmp("pi-loops-bin-");
 	assert.equal(await installLauncherWithConfirm([`--dir=${other}`], async () => false, () => {}), undefined);
 	assert.equal(fs.existsSync(path.join(other, "pi-loops")), false);
 
-	// Nowhere to put it: there is nothing to ask about, and the refusal explains itself.
 	await withEnv({ PATH: "/nonexistent-bin" }, async () => {
 		const refused: string[] = [];
 		let questions = 0;
@@ -658,14 +604,11 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 		assert.equal(readUiPrefs(loops).launcher, "declined", "and remembered, so a session start does not write it back");
 		assert.equal(launcherAction({ target: bin, state: "absent", hasUI: true, declined: readUiPrefs(loops).launcher === "declined", failedIn: undefined, installedByPi: true }), "none");
 
-		// Nothing there is already the state asked for.
 		assert.equal(await runCli(["uninstall-launcher", "--dir", bin], () => {}), 0);
 
-		// install-launcher, asked for by hand, writes one again and forgets the no.
 		assert.equal(await runCli(["install-launcher", "--dir", bin], () => {}), 0);
 		assert.equal(readUiPrefs(loops).launcher, undefined);
 
-		// Somebody's own wrapper is theirs: left byte for byte, and the line says whose it is.
 		const theirs = '#!/bin/sh\nexec /opt/pi-loops "$@"\n';
 		fs.writeFileSync(file, theirs, { mode: 0o755 });
 		const foreign: string[] = [];
@@ -673,7 +616,6 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 		assert.equal(fs.readFileSync(file, "utf8"), theirs);
 		assert.match(foreign.join("\n"), /not a pi-loops launcher/);
 
-		// One of ours that runs another copy still on disk is that copy's.
 		const elsewhere = tmp("pi-loops-other-");
 		fs.writeFileSync(path.join(elsewhere, "cli-entry.mjs"), "");
 		const other = launcherScript(elsewhere, process.execPath, tmp("pi-loops-agent-"));
@@ -692,7 +634,6 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 });
 
 test("on Windows the launcher is a .cmd batch script that cmd and PowerShell can run", () => {
-	// #418: the sh script has no file name extension, and cmd and PowerShell run no file without one.
 	const script = launcherScript("C:\\pkg\\pi-loops", "C:\\nodejs\\node.exe", "C:\\agent", "win32");
 	const entry = path.join("C:\\pkg\\pi-loops", "cli-entry.mjs");
 	assert.ok(script.startsWith("@echo off\r\n@rem pi-loops launcher, written by"), "the marker says it is ours");
@@ -700,14 +641,10 @@ test("on Windows the launcher is a .cmd batch script that cmd and PowerShell can
 	assert.ok(script.includes(`if exist "${entry}" goto entry0`), "and the entry of this copy");
 	assert.ok(script.includes(`"%PL_NODE%" "${entry}" %*`), "arguments reach the command");
 	assert.ok(script.includes("exit /b %errorlevel%"), "the exit code reaches the shell");
-	// No delayed expansion: an argument carrying "!" would lose it.
 	assert.equal(script.includes("!"), false, "no delayed expansion anywhere");
-	// The lost line cannot break the script: batch reads "<" and ">" as redirection, and the console
-	// code page need not show an em dash.
 	assert.ok(script.includes("^<the directory"), "escaped for batch");
 	assert.equal(script.includes("—"), false);
 	assert.match(script, /exit \/b 1\r\n$/);
-	// The other platforms keep the sh script.
 	assert.match(launcherScript("/pkg", "/node", "/agent", "linux"), /^#!\/bin\/sh/);
 });
 
@@ -727,24 +664,20 @@ test("the launcher state, the write and the refresh follow the platform file nam
 	assert.equal(added.file, path.join(target, "pi-loops.cmd"));
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "what was written is what this copy would write");
 
-	// A node that changed makes it stale, and the refresh rewrites it with this copy's script.
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
 	const refreshed = refreshLauncher(entryDir, "C:\\other\\node.exe", agentDir, target, "win32");
 	assert.equal(refreshed?.ok, true);
 	assert.equal(refreshed?.message.includes("the node it runs changed"), true);
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "current");
 
-	// One of ours that runs another copy still on disk is that copy's.
 	const elsewhere = tmp("pi-loops-winother-");
 	fs.writeFileSync(path.join(elsewhere, "cli-entry.mjs"), "");
 	fs.writeFileSync(path.join(target, "pi-loops.cmd"), launcherScript(elsewhere, node, agentDir, "win32"));
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "other");
 
-	// Somebody's own batch file is theirs.
 	fs.writeFileSync(path.join(target, "pi-loops.cmd"), "@echo off\r\nrem mine\r\n");
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "foreign");
 
-	// The same directory on another platform holds the sh name.
 	assert.equal(launcherState(entryDir, node, agentDir, target, "linux").file, path.join(target, "pi-loops"));
 });
 
@@ -762,8 +695,6 @@ test("install-launcher writes the .cmd on Windows", async () => {
 });
 
 test("a path with a percent sign is written as %% and read back whole", () => {
-	// cmd reads %...% as a variable in batch text, even inside quotes, and Windows allows % in a
-	// user name and in a directory name. A path with a % would be cut before `if exist` read it.
 	const target = tmp("pi-loops-pcttarget-");
 	const entryDir = path.join(tmp("pi-loops-pctsrc-"), "a%b");
 	const agentDir = path.join(tmp("pi-loops-pctagent-"), "x%y");
@@ -779,15 +710,10 @@ test("a path with a percent sign is written as %% and read back whole", () => {
 	assert.ok(script.includes(`if exist "${entry}" goto entry0`), "and the entry path");
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "the launcher reads back as what this copy wrote");
 
-	// This passes with or without the unescape: oursToRewrite also takes a recorded entry that is
-	// not on disk for ours to fix. The next test is what the unescape is for.
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
 });
 
 test("a launcher another copy wrote under a path with % is left alone", () => {
-	// Without the unescape, the recorded entry reads as the escaped path, which is not on disk,
-	// and oursToRewrite takes it for a broken launcher of ours. The first copy would rewrite the
-	// second copy's file, and the two would take it back and forth.
 	const target = tmp("pi-loops-pctshare-");
 	const first = path.join(tmp("pi-loops-pctfirst-"), "a%b");
 	const second = path.join(tmp("pi-loops-pctsecond-"), "x%y");
@@ -803,7 +729,6 @@ test("a launcher another copy wrote under a path with % is left alone", () => {
 });
 
 test("a --dir with no directory after it is a usage error, on the command line and in pi", async () => {
-	// `uninstall-launcher --dir` once read as no --dir at all, and removed the launcher on PATH.
 	const loops = tmp("pi-loops-ui-");
 	const bin = tmp("pi-loops-bin-");
 	const local = path.join(bin, ".local", "bin");
@@ -827,9 +752,6 @@ test("a --dir with no directory after it is a usage error, on the command line a
 });
 
 test("the launcher finds the package again when pi reinstalls it by the other route", async () => {
-	// Found on a Mac: install-launcher had been run against a `git:` install, then the package was
-	// installed from npm and the git copy went. Every `pi-loops` after that ended in Node's
-	// `Cannot find module …/git/…/src/cli-entry.mjs` stack trace, `pi-loops upgrade` included.
 	const root = tmp("pi-loops-launcher-");
 	const agent = path.join(root, "agent");
 	const bin = path.join(root, "bin");
@@ -845,31 +767,23 @@ test("the launcher finds the package again when pi reinstalls it by the other ro
 	const written = fs.readFileSync(file, "utf8");
 	const entry = fileURLToPath(new URL("../src/cli-entry.mjs", import.meta.url));
 	assert.ok(written.includes(quoted(entry)), `it runs this copy:\n${written}`);
-	// The two places pi puts this package, baked in: the script itself works nothing out.
 	assert.ok(written.includes(quoted(npmEntry)), `it knows pi's npm location:\n${written}`);
 	assert.ok(written.includes(quoted(gitEntry)), `it knows pi's git location:\n${written}`);
-	// On an installed copy the entry it records *is* one of those two, and the script listed it
-	// twice — the first thing a person reads in the file, and a line that says the author was not
-	// looking. The recorded entry stays first; the rest are what is left.
 	assert.deepEqual(listedEntries(launcherScript(path.dirname(npmEntry), process.execPath, agent)), [npmEntry, gitEntry]);
 
-	// Nothing is gone: the entry the launcher recorded is the one that runs.
 	const here = runLauncher(file, ["--help"]);
 	assert.equal(here.status, 0, here.stderr);
 	assert.match(here.stdout, /pi-loops install-launcher/);
 
-	// An old launcher, whose recorded entry is where the package used to be.
 	const gone = path.join(root, "gone", "src", "cli-entry.mjs");
 	fs.writeFileSync(file, written.replace(quoted(entry), quoted(gone)), { mode: 0o755 });
 
-	// pi has put the package in its npm directory since: that copy runs, with the arguments as given.
 	fs.mkdirSync(path.dirname(npmEntry), { recursive: true });
 	fs.writeFileSync(npmEntry, "console.log(`the npm copy ran ${process.argv.slice(2).join(' ')}`);\n");
 	const moved = runLauncher(file, ["inbox", "--json"]);
 	assert.equal(moved.status, 0, moved.stderr);
 	assert.match(moved.stdout, /the npm copy ran inbox --json/);
 
-	// No copy in either place: one line saying how to write the launcher again, not a stack trace.
 	fs.rmSync(npmEntry);
 	const lost = runLauncher(file, []);
 	assert.equal(lost.status, 1, `stdout: ${lost.stdout}\nstderr: ${lost.stderr}`);
@@ -882,14 +796,11 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	const local = path.join(os.homedir(), ".local", "bin");
 	assert.equal(launcherTarget("rel/bin", ""), path.resolve("rel/bin"));
 	assert.equal(launcherTarget(undefined, ["/usr/local/bin", "/usr/bin"].join(path.delimiter)), "/usr/local/bin");
-	// ~/.local/bin wins even when PATH lists it second: it needs no root, which is why it is first.
 	assert.equal(launcherTarget(undefined, ["/usr/local/bin", local].join(path.delimiter)), local);
 	assert.equal(launcherTarget(undefined, "/usr/bin"), undefined);
 });
 
 test("a session start writes the launcher with no question only where nothing is there and nobody said no", () => {
-	// Option A on #180: one extra keystroke after `pi install` is a real cost, so the first
-	// interactive session writes `pi-loops` and says so, the way pi's own installer links `pi`.
 	const bin = "/home/u/.local/bin";
 	const fresh = { target: bin, state: "absent", hasUI: true, declined: false, failedIn: undefined, installedByPi: true } as const;
 	assert.equal(launcherAction(fresh), "write", "on PATH with nothing there");
@@ -902,33 +813,27 @@ test("a session start writes the launcher with no question only where nothing is
 	assert.equal(launcherAction({ ...fresh, target: undefined, state: undefined }), "none", "nothing on PATH to write into");
 	assert.equal(launcherAction({ ...fresh, hasUI: false }), "none", "no UI to say it in");
 	assert.equal(launcherAction({ ...fresh, installedByPi: false }), "none", "a checkout pi install did not install");
-	// A write that failed is not tried in every window: only once PATH names another directory.
 	assert.equal(launcherAction({ ...fresh, failedIn: bin }), "none", "it failed in this directory before");
 	assert.equal(launcherAction({ ...fresh, failedIn: "/usr/local/bin" }), "write", "and the target has changed since");
 });
 
-/** The paths a launcher tries, in order, read back out of the script it is written as. */
 function listedEntries(script: string): string[] {
-	// A Windows script (#418) lists its entries as `if exist "..." goto entryN` lines.
 	if (script.startsWith("@echo off")) {
 		return [...script.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => m[1]);
 	}
 	return (/^for entry in (.*); do$/m.exec(script)?.[1].match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => JSON.parse(q) as string);
 }
 
-/** How a launcher script spells a path: quoted raw in batch, JSON-quoted in sh. */
 function quoted(entry: string): string {
 	return process.platform === "win32" ? `"${entry}"` : JSON.stringify(entry);
 }
 
-/** Runs a launcher the way the platform's shell runs it. */
 function runLauncher(file: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
 	return process.platform === "win32"
 		? spawnSync("cmd", ["/c", file, ...args], { encoding: "utf8" })
 		: spawnSync("sh", [file, ...args], { encoding: "utf8" });
 }
 
-/** A launcher directory and the copy the launcher in it is asked about. */
 function launcherFixture(): { bin: string; file: string; agent: string; entryDir: string; node: string } {
 	const bin = tmp("pi-loops-bin-");
 	return { bin, file: path.join(bin, launcherFileName(process.platform)), agent: tmp("pi-loops-agent-"), entryDir: fileURLToPath(new URL("../src", import.meta.url)), node: process.execPath };
@@ -936,8 +841,6 @@ function launcherFixture(): { bin: string; file: string; agent: string; entryDir
 
 test("a launcher of ours that does not match this copy is stale, and refreshing it writes this copy's script", () => {
 	const { bin, file, agent, entryDir, node } = launcherFixture();
-	// What 0.22.0 wrote: one `exec`, one entry, no fallback — the launcher that died when pi moved
-	// the package. Nobody is going to run `install-launcher` again to find that out.
 	fs.writeFileSync(file, `#!/bin/sh\n# pi-loops launcher, written by \`pi-loops install-launcher\`.\nexec ${JSON.stringify(node)} ${JSON.stringify(path.join(entryDir, "cli-entry.mjs"))} "$@"\n`, { mode: 0o755 });
 	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "stale" });
 	const done = refreshLauncher(entryDir, node, agent, bin);
@@ -947,15 +850,11 @@ test("a launcher of ours that does not match this copy is stale, and refreshing 
 	assert.equal(fs.statSync(file).mode & 0o111, 0o111, "and still executable");
 	assert.equal(launcherState(entryDir, node, agent, bin).state, "current");
 
-	// The second way one of ours goes stale: it records this copy's entry, and the node it was
-	// written with is not the node running pi.
 	fs.writeFileSync(file, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent), { mode: 0o755 });
 	assert.equal(launcherState(entryDir, node, agent, bin).state, "stale");
 	assert.match(refreshLauncher(entryDir, node, agent, bin)?.message ?? "", /node/, "and the line says which of the three it was");
 	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent));
 
-	// And the one the launcher was written for: the copy it records is not there any more, so
-	// whoever it belonged to, it now belongs to nobody and ends in `Cannot find module`.
 	fs.writeFileSync(file, launcherScript(path.join(tmp("pi-loops-gone-"), "src"), node, agent), { mode: 0o755 });
 	assert.equal(launcherState(entryDir, node, agent, bin).state, "stale");
 	assert.match(refreshLauncher(entryDir, node, agent, bin)?.message ?? "", /the package moved/);
@@ -964,9 +863,6 @@ test("a launcher of ours that does not match this copy is stale, and refreshing 
 
 test("a launcher recording another copy that is still there is that copy's, and is left byte for byte", () => {
 	const { bin, file, agent, entryDir, node } = launcherFixture();
-	// An install and a checkout on one machine, both opened. If each start rewrote this file to point
-	// at the copy that was starting, the two would trade it back and forth for ever — and say so in a
-	// line every morning. A launcher that names a copy still on disk is that copy's to keep current.
 	const elsewhere = tmp("pi-loops-other-");
 	fs.writeFileSync(path.join(elsewhere, "cli-entry.mjs"), "");
 	const theirs = launcherScript(elsewhere, node, agent);
@@ -987,8 +883,6 @@ test("a launcher this version wrote for this copy is current, and is left byte f
 
 test("a `pi-loops` somebody else wrote is foreign: it is not ours to rewrite", () => {
 	const { bin, file, agent, entryDir, node } = launcherFixture();
-	// A wrapper someone put there themselves — an env var, a different node, a `nix run`. It carries
-	// no marker of ours, so the only safe thing to do with it is nothing.
 	const theirs = '#!/bin/sh\nPI_LOOPS_DIR=/srv/loops exec /usr/bin/pi-loops "$@"\n';
 	fs.writeFileSync(file, theirs, { mode: 0o755 });
 	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" });
@@ -996,14 +890,11 @@ test("a `pi-loops` somebody else wrote is foreign: it is not ours to rewrite", (
 	assert.equal(fs.readFileSync(file, "utf8"), theirs, "untouched");
 });
 
-/** A file's bytes as a sha256, so "unchanged" means the same bytes and not the same length. */
 function sha256(file: string): string {
 	return createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 }
 
 test("a session start writes only where nothing at all is named `pi-loops`, and never through a link", () => {
-	// With no dialog in front of it, the write itself is the only guard: a dangling link once got
-	// the launcher written at the place it pointed to, and a file nobody could read was replaced.
 	const { bin, file, agent, entryDir, node } = launcherFixture();
 	const elsewhere = tmp("pi-loops-elsewhere-");
 
@@ -1056,7 +947,6 @@ test("a session start writes only where nothing at all is named `pi-loops`, and 
 });
 
 test("a launcher is ours only when it opens with the two lines this project writes", async () => {
-	// `includes` once made a script that only quoted the marker ours, and uninstall-launcher removed it.
 	const { bin, file, agent, entryDir, node } = launcherFixture();
 	const quoting = `#!/bin/sh\n# my wrapper; unlike "# pi-loops launcher, written by" this one is mine\nexec /opt/pi-loops "$@"\n`;
 	fs.writeFileSync(file, quoting, { mode: 0o755 });
@@ -1073,8 +963,6 @@ test("a launcher is ours only when it opens with the two lines this project writ
 });
 
 test("a session start writes only into a directory that is there, and install-launcher by hand makes one", async () => {
-	// PATH can name ~/.local/bin before anything made it. The session start used to make it, but the
-	// promise is a directory already on your PATH.
 	const { agent, entryDir, node } = launcherFixture();
 	const home = tmp("pi-loops-home-");
 	const missing = path.join(home, ".local", "bin");
@@ -1100,9 +988,6 @@ test("a directory with no `pi-loops` in it is absent, and that is a question to 
 });
 
 test("the browser window reads the loops directory the extension writes, wherever pi's agent directory is", async () => {
-	// `PI_CODING_AGENT_DIR` moves everything pi keeps, and the extension follows it. The launcher did
-	// not: it read `ui.json` from ~/.pi/agent/loops, so a session in a moved agent directory opened on
-	// the model remembered by a different setup.
 	await withEnv({ PI_LOOPS_DIR: undefined, PI_CODING_AGENT_DIR: "/tmp/elsewhere/agent" }, () => {
 		assert.equal(loopsDir([]), path.join("/tmp/elsewhere/agent", "loops"));
 	});
@@ -1116,7 +1001,6 @@ test("the browser window reads the loops directory the extension writes, whereve
 });
 
 test("which release is the newest one to offer", () => {
-	// git ls-remote output, including the shapes that are not releases.
 	const refs = [
 		"709d8cd\trefs/tags/v0.5.0",
 		"91c5cf7\trefs/tags/v0.6.0",
@@ -1126,9 +1010,7 @@ test("which release is the newest one to offer", () => {
 		"ccccccc\trefs/tags/nightly",
 		"ddddddd\trefs/tags/v0.6.1^{}",
 	].join("\n");
-	// Numeric, not lexical: v0.10.0 is later than v0.9.0, and a string sort disagrees.
 	assert.equal(newestReleaseTag(refs), "v0.10.0");
-	// A release candidate, a branch-shaped tag and a peeled ref are not things to upgrade someone to.
 	assert.equal(newestReleaseTag("bbbbbbb\trefs/tags/v1.0.0-rc1"), undefined);
 	assert.equal(newestReleaseTag("ccccccc\trefs/heads/main"), undefined);
 	assert.equal(newestReleaseTag(""), undefined);
@@ -1140,45 +1022,27 @@ test("which release is the newest one to offer", () => {
 	assert.equal(isNewerVersion("nightly", "v0.6.1"), false, "unparseable is never newer");
 });
 
-// The four below are about one question: `upgrade` offers a `pi install` argument, and an argument
-// naming a source this copy did not come from installs a *second* package rather than replacing
-// this one. Both then register `cron_create`, pi refuses to load the second and exits — the failure
-// both READMEs and docs/troubleshooting.md are about.
 const AGENT_DIR = "/home/u/.pi/agent";
 const NAME = "@alphacoder-v0/pi-loops";
 
 test("a copy pi installed from npm is upgraded by the npm spec, with the tag spelled as a version", () => {
-	// `pi install npm:<name>` lands in the managed `<agent dir>/npm/node_modules/<name>`, scope
-	// segment and all. Release tags are `v0.17.0`; npm knows the same release as `0.17.0`.
 	const managed = `${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`;
 	assert.equal(upgradeSpec(managed, NAME, AGENT_DIR, "v0.17.0"), "npm:@alphacoder-v0/pi-loops@0.17.0");
-	// An older pi installed into the global node_modules instead, which is still an npm install.
 	assert.equal(upgradeSpec("/usr/lib/node_modules/@alphacoder-v0/pi-loops", NAME, AGENT_DIR, "v0.17.0"), "npm:@alphacoder-v0/pi-loops@0.17.0");
-	// An unscoped name is one segment, and works the same.
 	assert.equal(upgradeSpec(`${AGENT_DIR}/npm/node_modules/pi-loops`, "pi-loops", AGENT_DIR, "v1.0.0"), "npm:pi-loops@1.0.0");
 });
 
 test("an npm install that follows the latest release is not pinned by upgrading it", () => {
-	// pi skips an exact npm version in `pi update --extensions`, and treats anything else — a bare
-	// name, `@latest`, a range — as a package that moves. Answering a bare install with
-	// `npm:<name>@0.17.4` would pin it: the upgrade works once, and every update after it is skipped.
-	// Nor can the answer be the bare name: `npm install <name>` over an existing install keeps the
-	// range npm saved the first time and installs nothing, so "upgraded" would be printed over the
-	// same version. `@latest` is what pi's own update asks npm for, and pi does not count it as a pin.
 	const managed = `${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`;
 	for (const configured of ["npm:@alphacoder-v0/pi-loops", "npm:@alphacoder-v0/pi-loops@latest", "npm:@alphacoder-v0/pi-loops@^0.17"]) {
 		assert.equal(upgradeSpec(managed, NAME, AGENT_DIR, "v0.17.4", configured), "npm:@alphacoder-v0/pi-loops@latest", configured);
 	}
-	// An exact pin was a decision, so it stays one, moved to the new release.
 	assert.equal(upgradeSpec(managed, NAME, AGENT_DIR, "v0.17.4", "npm:@alphacoder-v0/pi-loops@0.17.3"), "npm:@alphacoder-v0/pi-loops@0.17.4");
 	assert.equal(upgradeSpec(managed, NAME, AGENT_DIR, "v0.17.4", "npm:@alphacoder-v0/pi-loops@v0.17.3"), "npm:@alphacoder-v0/pi-loops@0.17.4");
-	// A git copy is a git copy whatever is passed: the route is the path's to decide.
 	assert.equal(upgradeSpec(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, AGENT_DIR, "v0.17.4", "npm:@alphacoder-v0/pi-loops"), "git:github.com/alphacoder-v0/pi-loops@v0.17.4");
 });
 
 test("the npm source an install was made from is read from the settings beside its install root", () => {
-	// `<agent dir>/npm` records into `<agent dir>/settings.json`, and a project's `.pi/npm` into
-	// `.pi/settings.json` — one rule, the directory above the install root.
 	const root = tmp("pi-loops-upgrade-");
 	const agentDir = path.join(root, "agent");
 	const packageDir = path.join(agentDir, "npm", "node_modules", "@alphacoder-v0", "pi-loops");
@@ -1187,14 +1051,10 @@ test("the npm source an install was made from is read from the settings beside i
 
 	settings(["npm:other-pkg@1.0.0", "npm:@alphacoder-v0/pi-loops"]);
 	assert.equal(configuredNpmSource(packageDir, NAME), "npm:@alphacoder-v0/pi-loops");
-	// A filtered entry is an object, and its source is the same fact.
 	settings([{ source: "npm:@alphacoder-v0/pi-loops@0.17.3", extensions: [] }]);
 	assert.equal(configuredNpmSource(packageDir, NAME), "npm:@alphacoder-v0/pi-loops@0.17.3");
-	// A name that merely starts with ours is somebody else's package.
 	settings(["npm:@alphacoder-v0/pi-loops-extra"]);
 	assert.equal(configuredNpmSource(packageDir, NAME), undefined);
-	// A project's `.pi/settings.json` can come from a cloned repository. An entry built to make a
-	// backtracking spec parser go quadratic has to cost what its length costs, not a hung upgrade.
 	const started = Date.now();
 	settings([`npm:${"a/".repeat(500_000)}@`, `npm:${NAME}${"a/".repeat(500_000)}@`]);
 	assert.equal(configuredNpmSource(packageDir, NAME), undefined);
@@ -1205,7 +1065,6 @@ test("the npm source an install was made from is read from the settings beside i
 	fs.writeFileSync(path.join(root, "project", ".pi", "settings.json"), JSON.stringify({ packages: ["npm:@alphacoder-v0/pi-loops@^0.17"] }));
 	assert.equal(configuredNpmSource(projectPackage, NAME), "npm:@alphacoder-v0/pi-loops@^0.17");
 
-	// No settings, or settings that do not parse: nothing is known, and the caller keeps the exact pin.
 	fs.rmSync(path.join(agentDir, "settings.json"));
 	assert.equal(configuredNpmSource(packageDir, NAME), undefined);
 	fs.writeFileSync(path.join(agentDir, "settings.json"), "{ not json");
@@ -1214,28 +1073,18 @@ test("the npm source an install was made from is read from the settings beside i
 });
 
 test("a copy pi installed from git is upgraded by the git spec, host and owner intact", () => {
-	// `<agent dir>/git/<host>/<owner>/<repo>` is the spec it was installed by, spelled as a path, so
-	// a fork on another host gets its own repository back rather than this project's.
 	assert.equal(upgradeSpec(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, AGENT_DIR, "v0.17.0"), "git:github.com/alphacoder-v0/pi-loops@v0.17.0");
 	assert.equal(upgradeSpec(`${AGENT_DIR}/git/gitlab.example.com/team/loops`, NAME, AGENT_DIR, "v2.3.4"), "git:gitlab.example.com/team/loops@v2.3.4");
-	// The tag keeps its `v` here: that is what the ref is called.
 	assert.match(upgradeSpec(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, AGENT_DIR, "v0.17.0")!, /@v0\.17\.0$/);
 });
 
 test("a local checkout is offered no install spec at all", () => {
-	// There is nothing for `pi install` to redo: the user has a remote, and `git pull` is the
-	// upgrade. Installing on top of a checkout is how you end up running two of these.
 	assert.equal(upgradeSpec("/home/u/code/piz", NAME, AGENT_DIR, "v0.17.0"), undefined);
-	// A checkout that happens to live under some other directory called `git` is still a checkout.
 	assert.equal(upgradeSpec("/home/u/git/github.com/alphacoder-v0/pi-loops", NAME, AGENT_DIR, "v0.17.0"), undefined);
-	// And a path under pi's git root that is not host/owner/repo is not a package pi installed.
 	assert.equal(upgradeSpec(`${AGENT_DIR}/git/github.com/alphacoder-v0`, NAME, AGENT_DIR, "v0.17.0"), undefined);
 });
 
 test("an npm install is never offered a git spec, and a git install never an npm one", () => {
-	// The regression that matters. `upgrade` used to answer every copy with a git spec, whatever it
-	// had been installed from, so a copy from anywhere else ended up installed twice and pi stopped
-	// loading it: `Tool "cron_create" conflicts with …`.
 	for (const dir of [`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, "/usr/lib/node_modules/@alphacoder-v0/pi-loops"]) {
 		const spec = upgradeSpec(dir, NAME, AGENT_DIR, "v0.17.0");
 		assert.equal(spec?.startsWith("npm:"), true, dir);
@@ -1247,25 +1096,17 @@ test("an npm install is never offered a git spec, and a git install never an npm
 });
 
 test("the model you chose last time starts the next session, unless you said otherwise", () => {
-	/**
-	 * A session opens on pi's default, which is why picking the same model every morning was the
-	 * first thing anybody asked for. It is applied to a session that has no opinion of its own —
-	 * not to one being resumed, which already has the model it was talking to.
-	 */
 	const prefs = { model: "anthropic/claude-opus-5", thinking: "high" };
 	assert.deepEqual(applyRememberedModel([], prefs), ["--model", "anthropic/claude-opus-5", "--thinking", "high"]);
 	assert.deepEqual(applyRememberedModel(["-e", "."], prefs), ["-e", ".", "--model", "anthropic/claude-opus-5", "--thinking", "high"]);
 
-	// You said which one: that is the answer, in either spelling.
 	assert.deepEqual(applyRememberedModel(["--model", "openai/gpt-5"], prefs), ["--model", "openai/gpt-5", "--thinking", "high"]);
 	assert.deepEqual(applyRememberedModel(["--model=openai/gpt-5"], prefs), ["--model=openai/gpt-5", "--thinking", "high"]);
 
-	// A session that already exists brought its own model with it.
 	for (const resume of [["--continue"], ["-c"], ["--resume"], ["-r"], ["--session", "01a0"], ["--session-id", "x"]]) {
 		assert.deepEqual(applyRememberedModel(resume, prefs), resume, `${resume[0]} keeps the session's own model`);
 	}
 
-	// Nothing remembered yet is nothing to apply.
 	assert.deepEqual(applyRememberedModel(["-e", "."], {}), ["-e", "."]);
 });
 
@@ -1380,7 +1221,6 @@ test("sessions and recipe jobs are found when the command runs from a subdirecto
 	fs.mkdirSync(loops);
 	const job = { id: "cron-" + "a".repeat(32), schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: "p", cwd: project, enabled: true, catchUp: false, createdAt: "t", runCount: 0, skippedOverlap: 0, recipe: "issue-loop" };
 	fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [job] }));
-	// The record is under the subdirectory the command runs in, so the listing reaches the count.
 	const install = path.join(sub, ".agents", "skills", "issue-loop");
 	fs.mkdirSync(install, { recursive: true });
 	fs.writeFileSync(path.join(install, ".recipe.json"), JSON.stringify({ recipe: "issue-loop", version: "0", level: "propose", installedAt: "t", source: "issue-loop", files: [] }));
@@ -1426,7 +1266,6 @@ test("pi-loops export carries what the picked session created, not everything in
 	assert.equal(JSON.parse(readTar(fs.readFileSync(out)).get("manifest.json")!.toString("utf8")).pi_version, VERSION, "the archive names the pi it was made beside, as /session-export does");
 	assert.match(lines.join("\n"), /cron=1/);
 	assert.equal(lines.at(-1), holdLine([process.pid]), "the first command after an upgrade converted the directory and says the pause, with the pid that holds it");
-	// The older pi-loops has gone: the next export ends the pause and says nothing of it.
 	fs.rmSync(path.join(loops, "presence"), { recursive: true });
 	const again: string[] = [];
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: agent }, async () => {
@@ -1441,7 +1280,6 @@ test("pi-loops import refuses an --activate-triggers it does not know, before it
 	const loops = path.join(root, "loops");
 	fs.mkdirSync(loops);
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent") }, async () => {
-		// The two-word form, which the slash command takes too.
 		await assert.rejects(runCli(["import", path.join(root, "x.pisession"), "--activate-triggers", "bogus"], () => undefined), /off, ask or on/);
 	});
 	assert.deepEqual(fs.readdirSync(loops), [], "an argument nobody understands writes nothing");
@@ -1495,7 +1333,6 @@ test("[upgrade-hold] pi-loops import says the pause after its lines while the up
 	});
 	assert.match(lines[0], /^imported /);
 	assert.equal(lines.at(-1), holdLine([process.pid]), lines.join("\n"));
-	// With the pause and nothing older running, the import ends it and says nothing of it.
 	const quiet = path.join(root, "quiet");
 	fs.mkdirSync(quiet);
 	holdUpgrade(quiet);
@@ -1509,7 +1346,6 @@ test("[upgrade-hold] pi-loops import says the pause after its lines while the up
 });
 
 test("pi-loops start, stop and restart with --help print the usage and do nothing else", async () => {
-	// `pi-loops stop --help` stopped pi-loops: the service verbs ignored every flag they did not know.
 	const root = tmp("pi-loops-help-cli-");
 	const loops = path.join(root, "loops");
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent") }, async () => {
@@ -1524,8 +1360,6 @@ test("pi-loops start, stop and restart with --help print the usage and do nothin
 });
 
 test("pi-loops host stop, the 0.22.8 spelling, says that it now stops everything until pi-loops start", async () => {
-	// 0.22.8's `host stop` with nothing running printed an error, exited 1 and recorded nothing. Now it
-	// records a stop that pauses every loop and rule; the exit code stays that of `pi-loops stop`.
 	const root = tmp("pi-loops-host-stop-cli-");
 	const loops = path.join(root, "loops");
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent") }, async () => {
@@ -1550,8 +1384,6 @@ test("pi-loops abort of a session takes effect with the socket closed", { timeou
 	const sessionId = "01aa0000-0000-4000-8000-00000000abcd";
 	const file = path.join(root, "session.jsonl");
 	fs.writeFileSync(file, "");
-	// A live window holds the conversation, a turn running in it, and drains its requests as the
-	// extension does. No pi-loops runs in the background: nothing listens on the socket.
 	const leases = new LeaseStore(loops);
 	assert.ok("lease" in leases.acquire(sessionId, liveWindow(), { sessionFile: file, cwd: root }));
 	const requests = new RequestStore(loops);
@@ -1582,7 +1414,6 @@ test("pi-loops abort refuses a session id that could leave the directory", async
 	const root = tmp("pi-loops-abort-");
 	const loops = path.join(root, "loops");
 	new LeaseStore(loops).acquire("01bb0000-0000-4000-8000-000000000001", liveWindow(), { sessionFile: path.join(root, "a.jsonl"), cwd: root });
-	// Every file under the test's root before: a stop written anywhere, inside the loops dir or beside it, shows up here.
 	const tree = (d: string): string[] => fs.readdirSync(d, { recursive: true, encoding: "utf8" }).sort();
 	const before = tree(root);
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent") }, async () => {
@@ -1627,7 +1458,6 @@ test("pi-loops status lists the request queues with pi-loops down", async () => 
 	const loops = path.join(root, "loops");
 	const open = "01cc0001-0000-4000-8000-000000000001";
 	const closed = "01cc0002-0000-4000-8000-000000000002";
-	// One conversation a live window holds, one nobody does; nothing listens on the socket.
 	new LeaseStore(loops).acquire(open, liveWindow(), { sessionFile: path.join(root, "a.jsonl"), cwd: root });
 	const requests = new RequestStore(loops);
 	const row = (id: string, sessionId: string, ageMs: number) => plainJobRow({ id: "cron-1", sessionId, prompt: "p", cwd: root, model: undefined, thinking: undefined }, id, "cron:cron-1", "", { pid: 1, instance: "w", version: "0" }, Date.now() - ageMs);
@@ -1640,7 +1470,6 @@ test("pi-loops status lists the request queues with pi-loops down", async () => 
 	});
 	assert.match(lines[0], /^pi-loops is not running/);
 	assert.deepEqual(lines.slice(1), ["  3 messages waiting for 2 conversations, 1 could not be delivered", `    01cc0001-0000: 2 waiting · oldest 5m · 1 could not be delivered · open in pid ${process.pid}`, "    01cc0002-0000: 1 waiting · oldest 30s · closed"]);
-	// With nothing queued the command says what it always said, and no more.
 	fs.rmSync(path.join(loops, "requests"), { recursive: true });
 	lines.length = 0;
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: undefined }, () => runCli(["status"], (l) => void lines.push(l)));
@@ -1661,8 +1490,6 @@ test("pi-loops status says when pi-loops tries again in local time, as every oth
 });
 
 test("[handover] pi-loops status says why pi-loops last went away, for an hour after a crash and when nothing else explains it", async () => {
-	// A version that crashes after it took over leaves no background until a pi opens: with no window
-	// open, this line is the only word of it.
 	const status = async (loops: string) => {
 		const lines: string[] = [];
 		await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(path.dirname(loops), "agent"), PI_LOOPS_HOST: undefined }, async () => {
@@ -1675,17 +1502,14 @@ test("[handover] pi-loops status says why pi-loops last went away, for an hour a
 	fs.mkdirSync(crashed, { recursive: true });
 	recordCrash(crashed, "pi-loops crashed: boom; see host.log", Date.now() - 5 * 60_000);
 	assert.deepEqual(await status(crashed), [`${plain} (last: pi-loops crashed: boom; see host.log)`]);
-	// An hour later it is history, and the line is the one it always was.
 	const old = path.join(tmp("pi-loops-status-"), "loops");
 	fs.mkdirSync(old, { recursive: true });
 	recordCrash(old, "pi-loops crashed: boom; see host.log", Date.now() - CRASH_SAID_MS - 1000);
 	assert.deepEqual(await status(old), [plain]);
-	// Another reason is said alone: a stop by hand needs no crash beside it.
 	fs.writeFileSync(path.join(crashed, "ui.json"), JSON.stringify({ host: "stopped" }));
 	const stopped = await status(crashed);
 	assert.equal(stopped.length, 1);
 	assert.equal(stopped[0].includes("(last:"), false, stopped[0]);
-	// The rule by itself.
 	const at = Date.parse("2026-11-29T10:00:00Z");
 	const log = (ageMs: number, lastError?: string) => ({ crashes: ["2026-11-01T00:00:00.000+00:00", new Date(at - ageMs).toISOString()], lastError });
 	assert.equal(recentCrashReason(log(0, "why"), at), "why");
@@ -1709,15 +1533,12 @@ test("a FIFO in requests/ or leases/ does not hang a reader", { timeout: 10_000 
 
 test("what pi-loops prints once the page has the conversation: one link, and what the browser did", () => {
 	const url = "http://127.0.0.1:4173/c/424aba43/";
-	// No pairing code: one armed on every launch could be burned by any local process. pi-loops pair arms one.
-	// No token either: what is printed stays in scrollback, and the token is a shell (found in round 3).
 	assert.equal(pageLink({ url, copyKey: "c0ffee00", key: true }), "http://127.0.0.1:4173/c/424aba43/?open=c0ffee00", "the link a new browser gets in with");
 	assert.deepEqual(pageOutcomeLines({ outcome: "opened", key: true }), ["  opened in your browser"]);
 	assert.deepEqual(pageOutcomeLines({ outcome: "failed", key: true }), ["  could not open a browser here; open the link above (it works once, for 10 minutes)"]);
 	assert.deepEqual(pageOutcomeLines({ outcome: "remote", key: true }), ["  open the link above in a browser on this machine"]);
 	assert.deepEqual(pageOutcomeLines({ outcome: "unconfirmed", key: true }), ["  if no browser opened, open the link above (it works once, for 10 minutes)"], "an opener that exits 0 without loading the page, as rundll32 does");
 	assert.deepEqual(pageOutcomeLines({ outcome: "not-asked", key: true }), ["  open the link above in a browser (it works once, for 10 minutes)"], "--no-open");
-	// No key: bare pi-loops with no terminal, where a redirected stdout would keep it.
 	assert.equal(pageLink({ url, copyKey: "c0ffee00", key: false }), url);
 	assert.deepEqual(pageOutcomeLines({ outcome: "not-asked", key: false, ignoredArgs: ["--model", "x"] }), [
 		"  pi-loops open prints a link that signs a browser in",
@@ -1730,8 +1551,6 @@ test("/pi-loops web asks for this conversation once pi has saved it, and for the
 	const cwd = tmp("pi-loops-web-here-");
 	const file = path.join(cwd, "2026-11-10T00-00-00-000Z_01aa.jsonl");
 	const here = { cwd, sessionId: "01aa", sessionFile: file };
-	// Before the first answer pi has a path and no file; under --no-session it has neither. The id
-	// would open "nothing saved yet" or a second, empty conversation under the same id.
 	assert.deepEqual(webPageRequest(here), { cwd, piArgs: [] }, "nothing saved yet");
 	assert.deepEqual(webPageRequest({ cwd, sessionId: "01aa" }), { cwd, piArgs: [] }, "--no-session");
 	fs.writeFileSync(file, "{}\n");
@@ -1794,10 +1613,6 @@ test("--continue and --session name a conversation pi already has, and leave pi'
 	assert.deepEqual(pageTarget(["--session", "nope"], "/work/api", root), { error: "no session with id nope" });
 });
 
-/**
- * A pi-loops in the background as the CLI sees one: a live process whose argv carries the record's
- * entry, its record, and the socket answering with `handlers`.
- */
 async function fakeBackground(dir: string, record: Partial<HostServiceRecord>, handlers: Partial<HostChannelHandlers> = {}) {
 	fs.mkdirSync(dir, { recursive: true });
 	const entry = path.join(dir, "fake-host-entry.mjs");
@@ -1832,8 +1647,6 @@ async function fakeBackground(dir: string, record: Partial<HostServiceRecord>, h
 }
 
 test("a page launch under [host] auto = false starts pi-loops, which stays while a page pi or tab is open and leaves with the last of them", () => {
-	// Found on a75ea1c: the launch passed `asked`, so the process it started carried PI_LOOPS_HOST_ASKED
-	// and stayed after the last window, tab and page pi were gone.
 	const launch = pageLaunchHost("/loops");
 	const ensure = (spawns: { attempts: never[]; notBefore?: string }) => decideEnsure({ automation: launch.automation, auto: false, stopped: launch.stopped, envOff: false, now: Date.now(), spawns, myVersion: launch.myVersion, asked: launch.asked, page: launch.page });
 	assert.deepEqual(ensure({ attempts: [] }), { kind: "spawn" }, "the page is the work it starts for");
@@ -1849,8 +1662,6 @@ test("a page launch under [host] auto = false starts pi-loops, which stays while
 });
 
 test("a stop by hand stays when opening the page cannot start pi-loops, and nothing says loops resume", { timeout: 30_000 }, async () => {
-	// Found in round 3: the launch printed "it runs again now" and cleared the stop before anything
-	// could fail, then said it did not start.
 	const root = tmp("pi-loops-launch-");
 	const loops = path.join(root, "loops");
 	fs.mkdirSync(loops, { recursive: true });
@@ -1888,8 +1699,6 @@ test("pi-loops asks the running pi-loops to open the conversation, prints its pa
 			assert.deepEqual(lines, ["pi-loops: http://127.0.0.1:4173/c/new1/", "  pi-loops open prints a link that signs a browser in"]);
 			assert.deepEqual(asked, [{ cwd: process.cwd(), sessionId: undefined, sessionFile: undefined, piArgs: ["--model", "x"] } satisfies Omit<PageOpenRequest, "op">]);
 
-			// pi-loops open: the same page-open; a project with no conversation yet gets a new one. Its
-			// keyed link is printed with no terminal too: printing it is what the command is for.
 			lines.length = 0;
 			asked.length = 0;
 			assert.equal(await runCli(["open", "--cwd", root], (l) => void lines.push(l)), 0);
@@ -1913,14 +1722,12 @@ test("pi-loops asks the running pi-loops to open the conversation, prints its pa
 			assert.deepEqual(lines, ["pi-loops: --mode would make the child something other than a window"], "the refusal is printed as pi-loops said it");
 			assert.deepEqual(asked, [], "and nothing was opened");
 
-			// --api-key: refused here, before pi-loops is asked for anything.
 			lines.length = 0;
 			asked.length = 0;
 			assert.equal(await runCli(["--web", "--", "--api-key", "sk-x"], (l) => void lines.push(l)), 1);
 			assert.deepEqual(lines, [`pi-loops: ${API_KEY_REFUSAL}`]);
 			assert.deepEqual(asked, [], "nothing was asked of pi-loops");
 
-			// A stop by hand: opening the page starts pi-loops again, and says so before the address.
 			lines.length = 0;
 			answer = { url: "http://127.0.0.1:4173/c/new1/", sessionId: "new1", openKey: "k3" };
 			writeUiPref(loops, "host", "stopped");
@@ -1933,7 +1740,6 @@ test("pi-loops asks the running pi-loops to open the conversation, prints its pa
 			assert.equal(await runCli(["--web"], (l) => void lines.push(l)), 1);
 			assert.deepEqual(lines, ["pi-loops: 6 conversations are open in the page and none of them is idle; close one to open another"]);
 		});
-		// --loops-dir names the directory as it does for pi-loops itself, over PI_LOOPS_DIR.
 		answer = { url: "http://127.0.0.1:4173/c/new1/", sessionId: "new1", openKey: "k4" };
 		await withEnv({ PI_LOOPS_DIR: path.join(root, "elsewhere"), PI_CODING_AGENT_DIR: agent, PI_LOOPS_HOST: "off" }, async () => {
 			const lines: string[] = [];
@@ -1958,7 +1764,6 @@ test("pi-loops asks for the conversation as soon as pi-loops has its record, bef
 			return { error: "the page is waiting for 127.0.0.1:4173 (an older pi-loops page holds it)" };
 		},
 	});
-	// A moved loops directory binds 4173 only when config.toml says so.
 	fs.writeFileSync(path.join(loops, "config.toml"), "[page]\nport = 4173\n");
 	bg.write();
 	try {
@@ -1969,7 +1774,6 @@ test("pi-loops asks for the conversation as soon as pi-loops has its record, bef
 			assert.ok(Date.now() - t0 < 3_000, "no wait for the record to carry the page's address");
 			assert.deepEqual(lines, ["pi-loops: http://127.0.0.1:4173/c/new1/", "  pi-loops open prints a link that signs a browser in"]);
 
-			// The bind lost the port while the conversation was asked for: the record says why, as before.
 			waiting = () => {
 				bg.rec.pageWaiting = { reason: "older-page", since: new Date().toISOString() };
 				bg.write();
@@ -2029,7 +1833,6 @@ test("a port another page or another program holds is said, with nothing opened"
 		const loops = path.join(root, "loops");
 		let opened = 0;
 		const bg = await fakeBackground(loops, { pageWaiting: { reason, since: new Date().toISOString() } }, { pageOpen: async () => (opened++, { error: "no" }) });
-		// A moved loops directory binds 4173 only when config.toml says so.
 		fs.writeFileSync(path.join(loops, "config.toml"), "[page]\nport = 4173\n");
 		bg.write();
 		try {
@@ -2116,7 +1919,6 @@ test("pi-loops restart asks for a restart and pi-loops stop for a plain stop", {
 		kill = bg.kill;
 		bg.write();
 		try {
-			// PI_LOOPS_HOST=off: the start after the restart's stop starts nothing real.
 			await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, () => runCli([verb], (l) => void lines.push(l)));
 		} finally {
 			await bg.close();
@@ -2189,8 +1991,6 @@ test("--tui --loops-dir hands the directory to pi's extension, and --open and --
 	const fakePi = path.join(dir, "pi");
 	fs.writeFileSync(fakePi, `#!/bin/sh\necho "PI_LOOPS_DIR=\${PI_LOOPS_DIR:-unset} args=$*" > ${JSON.stringify(record)}\n`, { mode: 0o755 });
 	const scratch = path.join(dir, "loops");
-	// With PI_LOOPS_DIR unset the launcher reads the default loops directory: point pi's agent
-	// directory at this test's own, or the developer's saved model and thinking level join pi's argv.
 	await withEnv({ PI_BIN: fakePi, PI_LOOPS_DIR: undefined, PI_CODING_AGENT_DIR: path.join(dir, "agent") }, async () => {
 		assert.equal(await runCli(["--tui", "--loops-dir", scratch, "--open", "--model", "x"], () => undefined), 0);
 		assert.equal(fs.readFileSync(record, "utf8").trim(), `PI_LOOPS_DIR=${scratch} args=--open --model x`);
@@ -2214,8 +2014,6 @@ test("the usage and docs/cli.md name sessions --cwd and pi-loops help", async ()
 });
 
 test("the CLI loads without pi's SDK: only the verb that needs it imports it, so every command answers in a fraction of a second", () => {
-	// Run without the hook that resolves pi's packages: an import of the SDK anywhere on the CLI's
-	// load path fails here instead of costing every `pi-loops status` about a second.
 	const r = spawnSync(process.execPath, ["--input-type=module", "-e", 'const { runCli } = await import("./src/cli.ts"); process.exitCode = await runCli(["--version"]);'], { cwd: process.cwd(), encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" } });
 	assert.equal(r.status, 0, r.stderr);
 	assert.equal(r.stdout.trim(), `pi-loops v${PI_LOOPS_VERSION}`);
@@ -2226,7 +2024,6 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 	const loops = path.join(root, "loops");
 	fs.mkdirSync(loops, { recursive: true });
 	fs.writeFileSync(path.join(loops, "upgrade-hold.json"), JSON.stringify({ at: new Date().toISOString() }));
-	// pi-loops 0.22 running here: this test's own pid stands for its process.
 	fs.mkdirSync(path.join(loops, "presence"));
 	fs.writeFileSync(path.join(loops, "presence", "old.json"), JSON.stringify({ pid: process.pid, host: os.hostname(), instance: "i", cwd: root, kind: "interactive", heartbeatAt: new Date().toISOString() }));
 	await withEnv({ PI_LOOPS_DIR: loops, PI_CODING_AGENT_DIR: path.join(root, "agent"), PI_LOOPS_HOST: "off" }, async () => {
@@ -2248,7 +2045,6 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 		const after: string[] = [];
 		await runCli(["status"], (l) => after.push(l));
 		assert.equal(after.some((l) => /paused after the upgrade/.test(l)), false);
-		// A pause with nothing older running: status ends it, with no resume, and says nothing of it.
 		holdUpgrade(loops);
 		const ended: string[] = [];
 		await runCli(["status"], (l) => ended.push(l));
@@ -2260,11 +2056,9 @@ test("[upgrade-hold] pi-loops status says the upgrade's pause first; pi-loops re
 test("[handover] pi-loops upgrade with nothing newer to install still asks a background that runs an older version than the copy on disk to hand over, and exits with the result", { timeout: 30_000, skip: process.platform === "win32" }, async () => {
 	const root = tmp("pi-loops-upgrade-again-");
 	const loops = path.join(root, "loops");
-	// This copy is a checkout, so the newest release is asked of its repository: a `git` that names this version.
 	const bin = path.join(root, "bin");
 	fs.mkdirSync(bin);
 	fs.writeFileSync(path.join(bin, "git"), `#!/bin/sh\nprintf 'aaaaaaa\\trefs/tags/v${PI_LOOPS_VERSION}\\n'\n`, { mode: 0o755 });
-	// The background runs an older version: it started the copy on disk and that did not take over, or it has not looked yet.
 	let asked = 0;
 	const bg = await fakeBackground(loops, { version: "0.0.1" }, { handover: () => (asked++, "none") });
 	bg.write();
@@ -2279,9 +2073,7 @@ test("[handover] pi-loops upgrade with nothing newer to install still asks a bac
 		assert.equal(asked, 0, "--check asks nothing");
 		const again = await upgrade();
 		assert.equal(asked, 1, "the background is asked to hand over now");
-		// This background answers that it starts nothing: the report says so, and the exit status is the report's.
 		assert.deepEqual(again, { code: 1, lines: [...upToDate, `pi-loops in the background (pid ${bg.rec.pid}) still runs 0.0.1 and did not start ${PI_LOOPS_VERSION}; see ${path.join(loops, "host.log")}, or run pi-loops restart`] });
-		// A background that runs this version already: nothing to ask.
 		bg.rec.version = PI_LOOPS_VERSION;
 		bg.write();
 		assert.deepEqual(await upgrade(), { code: 0, lines: upToDate });
@@ -2291,8 +2083,6 @@ test("[handover] pi-loops upgrade with nothing newer to install still asks a bac
 	}
 });
 
-// `upgrade` asks where this copy came from for its newest release. An npm install asks npm, as
-// `pi update --extensions` does, so a machine that reaches npm and not GitHub still upgrades.
 test("upgrade asks npm for an npm install's newest release, and GitHub for a git install or a checkout", () => {
 	const repo = "https://github.com/alphacoder-v0/pi-loops";
 	const npm = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "linux")!;
@@ -2329,26 +2119,21 @@ test("upgrade's lookup is bounded: a source that does not answer in time says so
 	assert.equal(seen[0].cwd, lookup.cwd, "in the install's directory");
 	assert.deepEqual(readLatest(lookup, run({ status: null, error: Object.assign(new Error("spawnSync npm ETIMEDOUT"), { code: "ETIMEDOUT" }) })), { error: `could not reach npm within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again, or run pi update --extensions` });
 	assert.deepEqual(readLatest(lookup, run({ status: 1, stderr: "npm error 404\n" })), { error: "could not read the newest release from npm: npm error 404" });
-	// npm missing: the repository answers instead, as before this change.
 	const answers = [{ status: null, error: Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" }) }, { status: 0, stdout: "abc\trefs/tags/v0.24.5\n" }];
 	assert.deepEqual(readLatest(lookup, (c, a, o) => run(answers.shift()!)(c, a, o)), { tag: "v0.24.5" });
 	assert.equal(seen.at(-1)?.command, "git");
 	const noRepo = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, undefined, "linux")!;
 	assert.deepEqual(readLatest(noRepo, run({ status: null, error: Object.assign(new Error("spawnSync npm ENOENT"), { code: "ENOENT" }) })), { error: "could not read the newest release from npm: npm is not on PATH" });
 	assert.deepEqual(readLatest(lookup, run({ status: 0, stdout: "garbage\n" })), { error: "no release at npm" });
-	// A git install is not moved by pi update --extensions: the hint is not given there.
 	const git = releaseLookup(`${AGENT_DIR}/git/github.com/alphacoder-v0/pi-loops`, NAME, "https://github.com/alphacoder-v0/pi-loops")!;
 	assert.deepEqual(readLatest(git, run({ status: null, error: Object.assign(new Error("spawnSync git ETIMEDOUT"), { code: "ETIMEDOUT" }) })), { error: `could not reach https://github.com/alphacoder-v0/pi-loops within ${RELEASE_LOOKUP_TIMEOUT_MS / 1000} s; try again` });
 });
 
 test("a launcher written from a pi that is not node names the node on PATH, never that pi's binary", () => {
-	// A pi-loops loaded by Raft's agent runner, a single executable application, wrote its binary into
-	// the launcher, and every `pi-loops` then failed with `unknown command '<entry>'`.
 	const sea = { execPath: "/home/u/.local/bin/raft-computer", version: "v24.22.3", notNode: "a single executable application" } as const;
 	assert.equal(launcherSource(sea).node, fs.realpathSync(nodeOnPath()!));
 	assert.equal(launcherSource().node, process.execPath, "a pi that is node names itself, as before");
 	assert.equal(launcherSource({ execPath: "/opt/bun/bin/bun", version: "v24.3.0", notNode: "bun" }).node, "/opt/bun/bin/bun", "bun runs a script it is given: the launcher names it, as before");
-	// With no node on PATH that pi-loops trusts, there is none to write, and no launcher is written.
 	const { PATH } = process.env;
 	try {
 		process.env.PATH = "node_modules/.bin:.";

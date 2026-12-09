@@ -33,8 +33,6 @@ test("the floor is one number: the code, the manifest entry and both READMEs agr
 });
 
 test("the entry imports nothing that would fail to link on the pi it is about to refuse", () => {
-	// A static import of src/pi-loops.ts (or anything under it) puts the link error back in front
-	// of the check; only the version module and pi's own package may be imported before it runs.
 	const statics = [...read("src/extension-entry.ts").matchAll(/^import\b[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
 	assert.deepEqual([...new Set(statics)].sort(), ["./pi-floor.ts", "@earendil-works/pi-coding-agent"]);
 	assert.match(read("src/extension-entry.ts"), /await import\("\.\/pi-loops\.ts"\)/, "the extension is loaded after the check, dynamically");

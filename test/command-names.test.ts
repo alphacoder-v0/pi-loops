@@ -5,13 +5,6 @@ import * as path from "node:path";
 import { piPackage } from "../src/pi-resolver.mjs";
 import { type ExtensionHarness, loadExtension } from "./extension-harness.ts";
 
-/**
- * pi drops an extension command that shares a name with one of its own built-ins ("conflicts with
- * built-in interactive command. Skipping in autocomplete."), and the built-in wins at the prompt —
- * so the command silently does nothing in the terminal while still working in modes that have no
- * built-ins, which is exactly how `/share` shipped and was verified. The list is not exported from
- * the package, so this reads it out of the installed build.
- */
 function builtinCommandNames(): string[] {
 	const file = path.join(piPackage(), "dist", "core", "slash-commands.js");
 	const source = fs.readFileSync(file, "utf8");
@@ -21,7 +14,6 @@ function builtinCommandNames(): string[] {
 test("no command of ours has the name of one of pi's own", { timeout: 30_000 }, async () => {
 	const builtins = new Set(builtinCommandNames());
 	assert.ok(builtins.size > 10, `read ${builtins.size} built-in names — the parser has probably gone stale`);
-	// The names the extension registers with pi, as pi loads it (test/extension-harness.ts).
 	const ext = await loadExtension();
 	const ours = [...ext.commands.keys()];
 	await ext.stop();
@@ -30,18 +22,8 @@ test("no command of ours has the name of one of pi's own", { timeout: 30_000 }, 
 	assert.deepEqual(clashes, [], `these are shadowed by pi's own commands and will not run in the terminal: ${clashes.join(", ")}`);
 });
 
-/**
- * Which subcommands a command has is decided by its `switch (sub)`; which ones a person is *told*
- * about is three hand-maintained lists beside it — the menu printed on a mistyped word, the text
- * `<cmd> help` prints, and the completion popup. They drifted: `/cron`'s menu was missing `set`,
- * `clear`, `cost`, `gc` and `host`, `/cron help` never mentioned `snapshot`, `/triggers` had lost
- * `hooks` and `panel` from its menu and its completions both, and `/inbox` had lost `list`. The
- * tests below read the `case` labels out of the dispatcher and hold all three lists to them, so a
- * `case` added later fails here until every list that claims to describe it says so.
- */
 const EXTENSION = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 
-/** The `case "…"` labels of the `switch (sub)` whose `default:` arm prints `unknown /<command> …`. */
 function dispatcherCases(command: string): string[] {
 	const end = EXTENSION.indexOf(`unknown /${command} `);
 	assert.ok(end > 0, `no \`unknown /${command}\` arm in src/pi-loops.ts — this test's parser has gone stale`);
@@ -52,7 +34,6 @@ function dispatcherCases(command: string): string[] {
 	return cases;
 }
 
-/** The extension, loaded once for these tests: what it prints and offers is read from it running. */
 let ext: ExtensionHarness;
 before(async () => {
 	ext = await loadExtension();
@@ -61,14 +42,12 @@ after(async () => {
 	await ext.stop();
 });
 
-/** What `/<command> <args>` says, run in the loaded extension. */
 async function said(command: string, args: string): Promise<string> {
 	const from = ext.said.length;
 	await ext.command(command, args);
 	return ext.said.slice(from).map((s) => s.text).join("\n");
 }
 
-/** The menu a mistyped word prints: `unknown /<command> …` with its usage line. */
 async function usageOf(command: string): Promise<string> {
 	const text = await said(command, "zz-no-such-word");
 	const line = text.split("\n").find((l) => l.includes("usage:") || l.includes(`/${command} [`));
@@ -76,16 +55,12 @@ async function usageOf(command: string): Promise<string> {
 	return line.slice(line.indexOf(`/${command} [`));
 }
 
-/** The completions `/<command> ` offers with nothing typed yet. */
 function completionsOf(command: string): string[] {
 	const items = (ext.commands.get(command)?.getArgumentCompletions?.("") ?? []) as { value: string }[];
 	return items.map((i) => i.value);
 }
 
-/** The names a `[a|b <id>|c]` menu offers: the first word of each alternative. */
 function menuNames(usage: string): string[] {
-	// To the *matching* bracket, so a menu that spells an argument (`add [--stateful] …`) is read
-	// whole rather than cut off at the first `]` and reported as a disagreement it is not.
 	const open = usage.indexOf("[");
 	let depth = 0;
 	let close = -1;
@@ -97,7 +72,6 @@ function menuNames(usage: string): string[] {
 		}
 	}
 	assert.ok(open >= 0 && close > open, `this usage line is not an [a|b|c] menu: ${usage}`);
-	// A name assembled from pieces (`"sched" + "uler"`) is not a quoted case label, so it is not read here either.
 	return [...new Set(usage.slice(open + 1, close).split("|").map((part) => part.trim().split(/\s/)[0]).filter((name) => !name.includes('"')))].filter(Boolean);
 }
 
@@ -107,13 +81,8 @@ const COMMANDS = [
 		usage: "CRON_USAGE",
 		help: "CRON_HELP",
 		completionsAfter: "const cronCompletions",
-		// Second spellings of the case they fall through to: deliberately in none of the three lists.
-		// `host` is 0.22.8's spelling of /pi-loops status|start|stop: it still works, and a person never meets the word.
-		// `status` stays because README.zh-CN.md tells people it is another name for the bare `/cron`.
 		aliases: ["", "status", "host"],
-		// The dispatcher's `case schedulerCommand:`, a name pi-loops.ts assembles from pieces, so no quoted label shows it.
 		computedCases: ["scheduler"],
-		// In the menu and the completions, but not written `/cron <sub>` in the help text — and why.
 		helpSpellsDifferently: { list: "the first line of the help shows it as the bare `/cron`", help: "it is the text being read" },
 		alsoCompleted: [],
 	},
@@ -124,7 +93,6 @@ const COMMANDS = [
 		completionsAfter: 'registerCommand("inbox"',
 		aliases: ["", "--all"],
 		helpSpellsDifferently: { list: "the first line of the help shows it as the bare `/inbox`", help: "it is the text being read" },
-		// `--all` is a flag, not a subcommand — it may follow any of them, so it is worth completing.
 		alsoCompleted: ["--all"],
 	},
 	{
@@ -173,9 +141,6 @@ test("the /cron and /triggers menus fit a notification, and say where the argume
 	for (const name of ["CRON_USAGE", "TRIGGERS_USAGE"]) {
 		const command = name === "CRON_USAGE" ? "cron" : "triggers";
 		const usage = await usageOf(command);
-		// Printed inside `unknown /cron command: sdf. usage: /cron …`, in one notification line: naming
-		// all nineteen *and* spelling their arguments is more than that line can carry, so the names
-		// are here and the arguments are one `help` away. That trade is what this asserts.
 		assert.ok(!usage.includes("\n") && usage.length <= 170, `${name} has to stay one short line (${usage.length} chars)`);
 		assert.match(usage, new RegExp(`/${command} help`), `${name} drops the argument spellings, so it has to point at /${command} help`);
 	}

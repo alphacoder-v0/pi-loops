@@ -4,13 +4,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-// CI runs on every change an agent or a contributor pushes. A workflow with no `permissions:` block
-// gets the repository's default token, and an action named by a tag or a branch runs whatever that
-// name points to on the day. This reads the text of each workflow, so it holds these two lines, not
-// what the token can do: `permissions: write-all` passes, and a `docker://` image is not pinned.
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", ".github", "workflows");
 
-/** What is wrong with one workflow's text: no top-level permissions, or an action not pinned by commit. */
 export function workflowProblems(text: string): string[] {
 	const problems: string[] = [];
 	if (!/^permissions:/m.test(text)) problems.push("no top-level permissions: block");

@@ -3,15 +3,9 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-// The modules of src/ import each other in one direction: no module reaches itself through the
-// value imports of others. A cycle makes the load order decide whether a binding exists when a
-// module's top level runs, and it makes every module of the cycle a dependency of every other.
-// `import type` is erased before the code runs, so it is not an edge here. `import { type A }` is:
-// Node's type stripping keeps it as an import of the module, which then loads.
 
 const SRC = path.join(process.cwd(), "src");
 
-/** The modules of src/ that `file` imports as values: static imports and re-exports, and `import()`. */
 function valueImports(text: string): string[] {
 	const out: string[] = [];
 	const statement = /^\s*(import|export)\s+(type\s+)?([^;]*?)\s*from\s*["']\.\/([^"']+)["']/gms;
@@ -30,7 +24,6 @@ function graph(): Map<string, string[]> {
 	return edges;
 }
 
-/** One cycle of `edges` as a path that starts and ends at the same module, or undefined. */
 function findCycle(edges: Map<string, string[]>): string[] | undefined {
 	const state = new Map<string, "open" | "done">();
 	const stack: string[] = [];

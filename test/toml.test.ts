@@ -54,7 +54,6 @@ Authorization = "Bearer your-token"
 test("errors carry line numbers", () => {
 	assert.throws(() => parseToml('a = "unterminated'), /line 1/);
 	assert.throws(() => parseToml("x = 1\ny = [1, 2"), /line 2/);
-	// A missing `=` says where it was missing, whichever of the two places that was.
 	assert.throws(() => parseToml("x 1"), /TOML line 1: expected = after key/);
 	assert.throws(() => parseToml("x = { a 1 }"), /TOML line 1: expected = in inline table/);
 });

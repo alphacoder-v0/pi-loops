@@ -7,13 +7,6 @@ import { fileURLToPath } from "node:url";
 import { TRACKER_FILE } from "../src/recipe.ts";
 import { tmp } from "./tmp.ts";
 
-// npm builds the package from the `files` list in package.json. Inside those directories it reads
-// neither .git/info/exclude nor the root .gitignore, so a file that git keeps out of every commit
-// still ships when someone publishes from a clone that has it. Two of them are written there by
-// this repository's own tools: the tracker wizard of `/recipe add` writes TRACKER_FILE and lists
-// it in .git/info/exclude, and the autoresearch example's evaluator leaves `__pycache__/`.
-// npm reads `files` in order, so each `!` line comes after the directory it takes from.
-// This packs a copy of package.json beside a file of each kind and a file that must ship.
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 test("files excluded by the repository's gitignore rules stay local", () => {
@@ -37,7 +30,6 @@ test("the package ships docs/ and recipes/ without the files that git keeps out 
 		fs.mkdirSync(path.join(dir, path.dirname(file)), { recursive: true });
 		fs.writeFileSync(path.join(dir, file), "x\n");
 	}
-	// No update check, and npm's debug log in `dir`: the test writes nothing outside it.
 	const npm = ["pack", "--dry-run", "--json", "--ignore-scripts", "--no-update-notifier", `--logs-dir=${path.join(dir, "npm-logs")}`];
 	const out = execFileSync("npm", npm, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 	const shipped = (JSON.parse(out) as Array<{ files: Array<{ path: string }> }>)[0].files.map((f) => f.path);

@@ -8,8 +8,6 @@ import { fileURLToPath } from "node:url";
 
 const LINT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "scripts", "lint.mjs");
 
-// Each test's probe is a file of one checkout, and the linter runs over it once: a run loads the
-// compiler and pi's type definitions, which is most of its time. Each test reads its own file's lines.
 const FLOATING = `async function work(): Promise<void> {}
 export function bad(): void {
 	work();
@@ -116,8 +114,6 @@ before(() => {
 	assert.equal(r.status, 1, `the probes have problems, so the run exits 1:\n${output}`);
 });
 
-// The rule exists because pi installs no unhandledRejection handler: a rejection nobody awaits
-// ends the whole session, not just the call. Three incidents in this project came from that.
 test("the linter finds a floating promise and leaves a handled one alone", () => {
 	const flagged = findings("floating.ts").map((l) => /^src\/floating\.ts:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`);
 	assert.deepEqual(flagged, ["3 floating-promise", "6 floating-promise", "9 floating-promise"], `exactly the three unhandled ones, got:\n${output}`);
@@ -135,13 +131,10 @@ test("a doc comment followed by another is orphaned, a blank line between or not
 	assert.equal(findings("orphan-again.ts").length, 3, "the same orphan at the same place in another file is reported there too");
 });
 
-// The exit code of a clean run is `npm run lint` on this repository, which CI runs.
 test("a clean file passes", () => {
 	assert.deepEqual(findings("clean.ts"), [], output);
 });
 
-// The page is browser JavaScript that nothing type-checks: `num is not defined` shipped in four
-// releases. A rejection there does not end pi, so floating-promise is not asked of it.
 test("in the page script, a name never declared and an empty catch are found; a floating promise is not", () => {
 	assert.deepEqual(findings("web/page.js").map((l) => /^src\/web\/page\.js:(\d+):\d+\s+(\S+)/.exec(l)).map((m) => `${m?.[1]} ${m?.[2]}`), ["3 undefined-name", "5 silent-catch", "7 orphan-doc"], output);
 });

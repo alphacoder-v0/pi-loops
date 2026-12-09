@@ -8,7 +8,6 @@ import { pathToFileURL } from "node:url";
 import { needsJiti } from "../src/ts-entry.mjs";
 
 
-/** A directory shaped like pi's install: what the resolver's map is relative to. */
 function fakePiInstall(): string {
 	const dir = tmp("pi-loops-tsentry-");
 	fs.writeFileSync(path.join(dir, "package.json"), `{ "name": "@earendil-works/pi-coding-agent" }`);
@@ -19,10 +18,8 @@ function fakePiInstall(): string {
 	return dir;
 }
 
-/** The resolver remembers pi's directory after the first answer, so each case gets its own copy. */
 async function resolverFor(piPackage: string, tag: string) {
 	process.env.PI_LOOPS_PI_PACKAGE = piPackage;
-	// A query string is the only way to ask Node for a second instance of the same module.
 	return (await import(`../src/pi-resolver.mjs?${tag}`)) as {
 		piPackage: () => string;
 		piAliases: () => Record<string, string>;
@@ -51,8 +48,6 @@ test("the jiti aliases and the loader hook point at the same files, so the two r
 		});
 		assert.equal(viaHook.url, pathToFileURL(file).href, `${specifier}: the hook and jiti agree`);
 	}
-	// An alias with no file behind it would make jiti fail where the hook merely steps aside, so it
-	// is dropped for the same reason the hook declines to short-circuit.
 	fs.rmSync(path.join(pi, "node_modules", "typebox", "build", "index.mjs"));
 	assert.equal("typebox" in piAliases(), false, "a missing file is not an alias");
 });
@@ -71,8 +66,6 @@ test("the launcher runs from a copy under node_modules, where Node will not stri
 	fs.mkdirSync(pkg, { recursive: true });
 	fs.cpSync(path.join(process.cwd(), "src"), path.join(pkg, "src"), { recursive: true });
 	fs.copyFileSync(path.join(process.cwd(), "package.json"), path.join(pkg, "package.json"));
-	// This is `pi install npm:@alphacoder-v0/pi-loops` in miniature: the tarball's own layout is the
-	// same directory under the same name, and it used to die on the first import.
 	const r = spawnSync(process.execPath, [path.join(pkg, "src", "cli-entry.mjs"), "--help"], { encoding: "utf8", env: { ...process.env, PI_LOOPS_PI_PACKAGE: "" } });
 	assert.equal(r.status, 0, r.stderr);
 	assert.match(r.stdout, /^pi-loops \[--web \| --tui\]/, "the usage, not a type-stripping error");

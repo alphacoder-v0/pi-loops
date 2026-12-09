@@ -56,7 +56,6 @@ schedule = "0 2 * * *"
 playbook = "nightly.md"
 `;
 
-/** A recipe directory on disk from a manifest and playbook texts. */
 function makeRecipe(dir: string, manifest: string, files: Record<string, string>): Recipe {
 	fs.mkdirSync(dir, { recursive: true });
 	fs.writeFileSync(path.join(dir, "recipe.toml"), manifest);
@@ -132,18 +131,15 @@ test("install writes the files, the .orig copies, the setup script and the recor
 	assert.equal(readRecord(dir)?.level, "report");
 	assert.equal(record.files.length, 3);
 	assert.deepEqual(installedRecipes(project).map((r) => r.recipe), ["demo"]);
-	// A second plan sees no changes; an edited file shows up as changed and is not overwritten.
 	fs.appendFileSync(path.join(dir, "watch.md"), "my line\n");
 	assert.deepEqual(planInstall(recipe, project, "report").changed, ["watch.md"]);
 	installFiles(recipe, project, "report", { overwrite: false, source: "demo" });
 	assert.match(fs.readFileSync(path.join(dir, "watch.md"), "utf8"), /my line/);
 	installFiles(recipe, project, "report", { overwrite: true, source: "demo" });
 	assert.doesNotMatch(fs.readFileSync(path.join(dir, "watch.md"), "utf8"), /my line/);
-	// Reinstalling at another level is not an edit: no file is "changed", the level line moves.
 	assert.deepEqual(planInstall(recipe, project, "act").changed, []);
 	installFiles(recipe, project, "act", { overwrite: false, source: "demo" });
 	assert.equal(readLevelLine(fs.readFileSync(path.join(dir, "watch.md"), "utf8")), "act");
-	// An edited copy keeps its edit and still takes the new level, in the copy and in the base.
 	fs.appendFileSync(path.join(dir, "watch.md"), "my line\n");
 	installFiles(recipe, project, "propose", { overwrite: false, source: "demo" });
 	const kept = fs.readFileSync(path.join(dir, "watch.md"), "utf8");
@@ -162,14 +158,12 @@ test("ensureExcluded: once per clone, in .git/info/exclude, never in .gitignore"
 	assert.equal(ensureExcluded(project, path.join(INSTALL_ROOT, "demo")), "present");
 	const exclude = fs.readFileSync(path.join(project, ".git", "info", "exclude"), "utf8");
 	assert.equal(exclude.split("\n").filter((l) => l === "/.agents/skills/demo/").length, 1);
-	// A file, not a directory: no trailing slash, and git agrees once it exists.
 	assert.equal(ensureExcluded(project, path.join("docs", "agents", "issue-tracker.md"), "file"), "added");
 	assert.equal(ensureExcluded(project, path.join("docs", "agents", "issue-tracker.md"), "file"), "present");
 	fs.mkdirSync(path.join(project, "docs", "agents"), { recursive: true });
 	fs.writeFileSync(path.join(project, "docs", "agents", "issue-tracker.md"), "x");
 	assert.doesNotThrow(() => execFileSync("git", ["-C", project, "check-ignore", "-q", "docs/agents/issue-tracker.md"]));
 	assert.ok(!fs.existsSync(path.join(project, ".gitignore")));
-	// git agrees: the installed directory is ignored.
 	fs.mkdirSync(path.join(project, INSTALL_ROOT, "demo"), { recursive: true });
 	fs.writeFileSync(path.join(project, INSTALL_ROOT, "demo", "x.md"), "x");
 	const ignored = execFileSync("git", ["-C", project, "check-ignore", "-v", ".agents/skills/demo/x.md"], { encoding: "utf8" });
@@ -177,7 +171,6 @@ test("ensureExcluded: once per clone, in .git/info/exclude, never in .gitignore"
 });
 
 test("mergeThreeWay: clean merge and a conflict", () => {
-	// Edits on adjacent lines are a conflict to git; keep the clean case's edits apart.
 	const base = "a\nb\nc\nd\ne\nf\ng\n";
 	const clean = mergeThreeWay(base, "a\nB\nc\nd\ne\nf\ng\n", "a\nb\nc\nd\ne\nF\ng\n");
 	assert.equal(clean.conflicts, false);
@@ -195,11 +188,9 @@ test("updateFiles: untouched, edited-and-mergeable, conflicting, and hand-instal
 	fs.mkdirSync(project);
 	installFiles(v1, project, "propose", { overwrite: false, source: "demo" });
 	const dir = path.join(project, INSTALL_ROOT, "demo");
-	// The person edits line three of watch.md and rewrites nightly.md entirely; TEMPLATE.md untouched.
 	fs.writeFileSync(path.join(dir, "watch.md"), fs.readFileSync(path.join(dir, "watch.md"), "utf8").replace("Line three.", "Line three, mine."));
 	fs.writeFileSync(path.join(dir, "nightly.md"), "# Nightly\nMINE\n");
 	fs.rmSync(path.join(dir, ".orig", "TEMPLATE.md"));
-	// The package moves on: watch.md changes line one, nightly.md changes the same line, TEMPLATE.md changes.
 	const v2 = makeRecipe(recipeDir, GOOD, { "watch.md": PLAYBOOK.replace("Line one.", "Line one, v2."), "nightly.md": "# Nightly\nTHEIRS\n", "TEMPLATE.md": "t2\n" });
 	const result = updateFiles(v2, project, "propose");
 	assert.deepEqual(result.updated, ["watch.md"]);
@@ -214,7 +205,6 @@ test("updateFiles: untouched, edited-and-mergeable, conflicting, and hand-instal
 	assert.match(fs.readFileSync(result.conflicts[0].mergePath, "utf8"), /<<<<<<<[\s\S]*MINE[\s\S]*THEIRS/);
 	assert.equal(result.conflicts[0].packagedPath, path.join(recipeDir, "nightly.md"));
 	assert.equal(fs.readFileSync(path.join(dir, "TEMPLATE.md"), "utf8"), "t1\n", "no base, no touch");
-	// Running again with nothing new: everything unchanged except the still-conflicting file.
 	const again = updateFiles(v2, project, "propose");
 	assert.deepEqual(again.updated, []);
 	assert.ok(again.unchanged.includes("watch.md"));
@@ -246,11 +236,6 @@ test("every packaged recipe loads, and its playbooks carry a level line", () => 
 	}
 });
 
-/**
- * Only `<decision>` files a pending decision; the words `waits:` no longer do. A packaged playbook
- * uses it only where a yes in the inbox lets the run act. Each other line with `waits:` is news,
- * named here by a phrase on that line or the line before it.
- */
 const WAITS_AS_NEWS: Record<string, string[]> = {
 	"autoresearch/experiment.md": ["retired in a row", "promote research/"],
 	"changelog-draft/release.md": ["release proposal:"],
@@ -457,15 +442,11 @@ test("issue-loop's setup script is a no-op on a local Markdown tracker, and with
 	const t = tmp("pi-loops-recipe-");
 	const script = path.join(packagedRecipesDir(), "issue-loop", "labels.sh");
 	const noGh = { ...process.env, PATH: "/usr/bin:/bin" };
-	// The local tracker has no labels to create: the script says so and lets the install go on.
 	fs.mkdirSync(path.join(t, "docs", "agents"), { recursive: true });
 	fs.copyFileSync(path.join(packagedRecipesDir(), "_tracker", "issue-tracker-local.md"), path.join(t, "docs", "agents", "issue-tracker.md"));
 	const local = execFileSync("/bin/sh", [script], { cwd: t, env: noGh, encoding: "utf8" });
 	assert.match(local, /no labels to create/);
-	// A GitHub tracker without `gh` on the PATH: labels are GitHub's to make, and the first run
-	// reports the missing CLI as a finding — the install is not the place to stop.
 	fs.copyFileSync(path.join(packagedRecipesDir(), "_tracker", "issue-tracker-github.md"), path.join(t, "docs", "agents", "issue-tracker.md"));
-	// A PATH with the tools the script itself needs and no gh on it.
 	fs.mkdirSync(path.join(t, "bin"));
 	for (const tool of ["grep"]) fs.symlinkSync(execFileSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).trim(), path.join(t, "bin", tool));
 	const withoutGh = execFileSync("/bin/sh", [script], { cwd: t, env: { ...noGh, PATH: path.join(t, "bin") }, encoding: "utf8" });
@@ -494,7 +475,6 @@ test("preflightChecks: the level adds needs_propose, and the tracker adds gh onl
 
 test("runPreflight: each check reports what it found, and a missing gh is not an error", async () => {
 	const t = tmp("pi-loops-recipe-");
-	// A PATH with git on it and nothing else: gh is what must be missing here, not git.
 	fs.mkdirSync(path.join(t, "bin"));
 	fs.symlinkSync(execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim(), path.join(t, "bin", "git"));
 	const env = { ...process.env, PATH: path.join(t, "bin") };
@@ -537,7 +517,6 @@ test("parseManifest: a job's gate key is the --gate a person would type, kept wh
 });
 
 test("the issue-loop playbooks act only on what the loop or a maintainer wrote, and say how to tell", () => {
-	// A playbook is the program of an unattended run, and anyone can comment on a public issue.
 	const read = (name: string) => fs.readFileSync(path.join(process.cwd(), "recipes", "issue-loop", name), "utf8").replace(/\s+/g, " ");
 	const implement = read("implement.md");
 	const permission = "gh api repos/{owner}/{repo}/collaborators/<login>/permission --jq .permission";

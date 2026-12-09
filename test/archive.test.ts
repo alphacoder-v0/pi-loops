@@ -10,13 +10,11 @@ import { fromV2, type V2Job } from "../src/store.ts";
 import { clockStore } from "../src/clock.ts";
 import { type DynamicTriggerRule, TriggerStore } from "../src/triggers.ts";
 
-/** An export of jobs written as a version 2 file held them: their definitions, and their cursors as clock.json holds them. */
 function exportV2(input: Omit<Parameters<typeof exportSession>[0], "clock">): ReturnType<typeof exportSession> {
 	const converted = (input.jobs as unknown as V2Job[]).map((job) => fromV2(job));
 	return exportSession({ ...input, jobs: converted.map((c) => c.job), clock: { v: 1, jobs: Object.fromEntries(converted.map((c) => [c.job.id, c.clock])) } });
 }
 
-/** An archive built by hand, so the transcript can be broken with a manifest that still matches it. */
 function handmade(file: string, lines: string[], extra: Array<{ name: string; data: Buffer }> = [], schema = ARCHIVE_SCHEMA): string {
 	const session = Buffer.from(`${lines.join("\n")}\n`);
 	const manifest = {
@@ -68,8 +66,6 @@ test("export bundles session + cron + triggers + loop state; import rewrites and
 	assert.throws(() => exportV2({ sessionFile, cwd: "/old/project", jobs: [], rules: [], states: {}, outputPath: out, piVersion: "x", piLoopsVersion: "y" }), /EEXIST/, "never overwrites");
 
 	const sessionDir = path.join(dir, "sessions");
-	// An unrelated job already holds the archive's id (same id, different provenance and prompt):
-	// that is a collision, not a re-import, so the imported job takes a fresh id.
 	const squatter: any = { id: "cron-aaaaaaaa", schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "something else", cwd: "/new/project", enabled: true, catchUp: true, createdAt: "t", runCount: 0, skippedOverlap: 0 };
 	const imp = importSession({ archivePath: out, sessionDir, targetCwd: "/new/project", activate: false, existingJobIds: new Set(["cron-aaaaaaaa"]), existingRuleIds: new Set(), existingJobs: [squatter], existingRules: [] });
 	assert.notEqual(imp.sessionId, "orig-id");
@@ -147,16 +143,11 @@ test("import validates every sidecar before it writes anything: a corrupt sideca
 	assert.throws(() => importSession({ archivePath: broken, sessionDir, targetCwd: dir, activate: false, existingJobIds: new Set(), existingRuleIds: new Set() }), /cron sidecar/);
 	assert.equal(fs.existsSync(sessionDir) ? fs.readdirSync(sessionDir).length : 0, 0, "no session file written for a rejected archive");
 
-	// Ids become file names (state/<id>.md, sessions/<id>/): anything but a plain token is rejected.
 	for (const id of ["../x", "a/b", ".", "", "a.md/b"]) {
 		files.set("sidecars/cron.json", Buffer.from(JSON.stringify({ jobs: [{ id, prompt: "p", schedule: { kind: "cron", expr: "* * * * *" }, enabled: true, stateful: true, cwd: dir, createdAt: "t" }] })));
 		fs.writeFileSync(broken, writeTar([...files].map(([name, data]) => ({ name, data }))));
 		assert.throws(() => importSession({ archivePath: broken, sessionDir, targetCwd: dir, activate: false, existingJobIds: new Set(), existingRuleIds: new Set() }), /invalid job id/, `job id ${JSON.stringify(id)}`);
 	}
-	// An expression that parses and never matches is refused here too. `/cron add` and `/cron set`
-	// have refused "0 0 30 2 *" since they existed: the job goes quiet with nothing to see, and every
-	// scan for its next run walks five years of minutes on the leader's tick. An archive is somebody
-	// else's file — the same boundary, the same answer.
 	files.set("sidecars/cron.json", Buffer.from(JSON.stringify({ jobs: [{ id: "cron-aaaaaaaa", prompt: "p", schedule: { kind: "cron", expr: "0 0 30 2 *" }, enabled: true, stateful: true, cwd: dir, createdAt: new Date().toISOString() }] })));
 	fs.writeFileSync(broken, writeTar([...files].map(([name, data]) => ({ name, data }))));
 	assert.throws(() => importSession({ archivePath: broken, sessionDir, targetCwd: dir, activate: false, existingJobIds: new Set(), existingRuleIds: new Set() }), /no next run/);
@@ -205,13 +196,11 @@ test("import refuses a structurally broken transcript instead of truncating hist
 	const sessionDir = path.join(dir, "sessions");
 	const imp = (name: string, lines: string[]) => () =>
 		importSession({ archivePath: handmade(path.join(dir, name), lines), sessionDir, targetCwd: dir, activate: false, existingJobIds: new Set(), existingRuleIds: new Set() });
-	// All three are rejected at parse time (rs:363-397).
 	assert.throws(imp("dup.pisession", [HEADER, entry({ id: "a" }), entry({ id: "a", parentId: "a" })]), /duplicate entry id/);
 	assert.throws(imp("orphan.pisession", [HEADER, entry({ id: "a" }), entry({ id: "b", parentId: "nowhere" })]), /dangling parentId/);
 	assert.throws(imp("label.pisession", [HEADER, entry({ id: "a" }), JSON.stringify({ type: "label", id: "b", parentId: "a", targetId: "nowhere", label: "x" })]), /dangling entry target/);
 	assert.throws(imp("noid.pisession", [HEADER, entry({})]), /without an id/);
 	assert.equal(fs.existsSync(sessionDir) ? fs.readdirSync(sessionDir).length : 0, 0, "nothing is written for a rejected transcript");
-	// The same shapes, wired up correctly, still import.
 	const ok = imp("ok.pisession", [HEADER, entry({ id: "a" }), entry({ id: "b", parentId: "a" }), JSON.stringify({ type: "label", id: "c", parentId: "b", targetId: "a", label: "x" })])();
 	assert.equal(ok.entryCount, 3);
 });
@@ -236,7 +225,6 @@ test("importing the same archive twice does not double the automation", () => {
 	assert.deepEqual(again.states, {}, "and no loop state for a job that was not imported");
 	assert.match(again.notes.join("\n"), /already imported from this archive/);
 
-	// A different project is a different job, so `--cwd` still copies it.
 	const elsewhere = importSession({ archivePath: out, sessionDir, targetCwd: "/other/project", activate: true, existingJobIds: new Set(first.jobs.map((j) => j.id)), existingRuleIds: new Set(), existingJobs: first.jobs, existingRules: first.rules });
 	assert.equal(elsewhere.jobs.length, 1);
 	assert.notEqual(elsewhere.jobs[0].id, first.jobs[0].id, "the taken id is regenerated");
@@ -270,7 +258,6 @@ test("an archive cannot smuggle in a schedule that would break every tick", () =
 		const out = defaultExportPath(dir, `hostile${n}`);
 		const job: any = { id: `cron-${String(n).repeat(32).slice(0, 32)}`, schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "p", cwd: "/old", enabled: true, catchUp: true, createdAt: "t", runCount: 0, skippedOverlap: 0 };
 		exportV2({ sessionFile, cwd: "/old", jobs: [job], rules: [], states: {}, outputPath: out, piVersion: "x", piLoopsVersion: "y" });
-		// Rewrite the sidecar with a hostile schedule and re-checksum it, as a hand-made archive would.
 		const files = readTar(fs.readFileSync(out));
 		const sidecar = JSON.parse(files.get("sidecars/cron.json")!.toString("utf8"));
 		sidecar.jobs[0].schedule = schedule;
@@ -298,7 +285,6 @@ test("automationOf archives this project's automation, and only what this sessio
 	const dir = tmp("pi-loops-scope-");
 	const project = path.join(dir, "project");
 	fs.mkdirSync(project);
-	// A worktree or a symlinked path is the same project, which a string comparison of cwds misses.
 	const link = path.join(dir, "link");
 	fs.symlinkSync(project, link);
 	const job = (id: string, cwd: string, sessionId?: string): any => ({ id, schedule: { kind: "every", ms: 60_000 }, stateful: false, prompt: id, cwd, enabled: true, catchUp: false, createdAt: "t", runCount: 0, skippedOverlap: 0, createdBy: sessionId ? { sessionId, cwd } : undefined });
@@ -343,7 +329,6 @@ test("applyImport rolls back a half-written import: no job, no loop state, no or
 	const loops = path.join(dir, "loops");
 	fs.mkdirSync(loops);
 	const jobStore = new JobStore(loops);
-	// The rules are written last, so a store that refuses them is what leaves a half-written import.
 	class RefusingTriggerStore extends TriggerStore {
 		override async mutate<T>(_fn: (rules: DynamicTriggerRule[]) => T): Promise<T> {
 			throw new Error("triggers.json is not writable");
