@@ -40,6 +40,11 @@ export interface UiPrefs {
 	toolsCapNotice?: string;
 	/** The conversation the browser page last opened: what `GET /` opens. */
 	lastPage?: string;
+	/**
+	 * The port the page got last in a loops directory with no port of its own: tried first at the next
+	 * start, so a page left open finds pi-loops again after a restart.
+	 */
+	pagePort?: number;
 }
 
 const fileIn = (dir: string): string => path.join(dir, "ui.json");
@@ -73,6 +78,7 @@ export function readUiPrefs(dir: string): UiPrefs {
 	if (typeof doc.heldJobsNotice === "string") prefs.heldJobsNotice = doc.heldJobsNotice;
 	if (typeof doc.toolsCapNotice === "string") prefs.toolsCapNotice = doc.toolsCapNotice;
 	if (typeof doc.lastPage === "string") prefs.lastPage = doc.lastPage;
+	if (Number.isInteger(doc.pagePort) && (doc.pagePort as number) > 0 && (doc.pagePort as number) <= 65535) prefs.pagePort = doc.pagePort as number;
 	return prefs;
 }
 

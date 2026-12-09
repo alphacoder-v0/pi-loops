@@ -870,6 +870,8 @@ const pageBind = {
 	port: pagePortOf(config, dir, agentDir),
 };
 const pageWhere = `${pageBind.host}:${pageBind.port}`;
+/** The port asked for: with none configured, the one the page got last, so a page left open finds this host again. */
+let pagePortTried = pageBind.port === 0 ? (readUiPrefs(dir).pagePort ?? 0) : pageBind.port;
 const pageLocal = pageOnLoopback(pageBind.host);
 let pageUrl: string | undefined;
 /** Why the page is not served yet. An older page's port is tried again every tick; another program's only after a restart. */
@@ -887,7 +889,7 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
 		let bound = false;
 		startPageServer({
 			dir,
-			bind: pageBind,
+			bind: { host: pageBind.host, port: pagePortTried },
 			allowHosts: config.pageAllowHosts,
 			token: claimToken,
 			version: PI_LOOPS_VERSION,
@@ -943,12 +945,25 @@ async function bindPageOnce(): Promise<void> {
 			log(`could not record the page: ${errorText(err)}`);
 		}
 		log(`page: ${pageUrl}`);
+		if (pageBind.port === 0) {
+			try {
+				writeUiPref(dir, "pagePort", got.port());
+			} catch (err: any) {
+				log(`could not remember the page's port: ${errorText(err)}`);
+			}
+		}
 		if (!pageLocal) log(`page on the local network, unencrypted: ${lanAddresses(got.port())[0]?.url ?? `http://${pageBind.host}:${got.port()}/`}`);
 		return;
 	}
 	if (got.code !== "EADDRINUSE") {
 		log(`page unavailable: ${got.message}`);
 		return;
+	}
+	if (pagePortTried !== pageBind.port) {
+		// The remembered port is someone else's now: any free one, as when none was remembered.
+		log(`page: port ${pagePortTried} is taken; another one is chosen`);
+		pagePortTried = pageBind.port;
+		return bindPageOnce();
 	}
 	const reason = await whoHoldsThePort();
 	if (pageWaiting?.reason === reason) return;
