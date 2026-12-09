@@ -198,7 +198,10 @@ if (!installs) {
 		for (const m of [...l.matchAll(/\]\(\s*<?([^)#\s>]+)/g), ...l.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s#>]+)/g)]) {
 			const target = m[1];
 			if (/^[a-z]+:/.test(target)) continue;
-			if (!tracked.has(path.normalize(target)) && ![...tracked].some((f) => f.startsWith(`${path.normalize(target).replace(/\/$/, "")}/`))) report("AGENTS.md", i + 1, m.index + 1, "agents-link", `${target} is not a tracked file: an agent in a fresh clone cannot read it`);
+			// `git ls-files` and Markdown links both write forward slashes; path.normalize would turn
+			// them into backslashes on Windows, where every link would then look untracked.
+			const rel = path.posix.normalize(target);
+			if (!tracked.has(rel) && ![...tracked].some((f) => f.startsWith(`${rel.replace(/\/$/, "")}/`))) report("AGENTS.md", i + 1, m.index + 1, "agents-link", `${target} is not a tracked file: an agent in a fresh clone cannot read it`);
 		}
 	});
 }
