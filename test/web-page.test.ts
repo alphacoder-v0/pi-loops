@@ -6736,7 +6736,7 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["needsSlot", "cardsSlot", "convs", "startersSlot"]);
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437)");
 });
 
 /** Every element under el, el first. */
@@ -7436,4 +7436,45 @@ test("[recipe-brief] a recipe's hand-over is folded to its first sentence and op
 	assert.equal(folded[0]._parent.raw, brief, "copy takes the whole brief");
 	assert.match(dom.rendered(), /check the build/, "a loop's turn is shown whole");
 	dom.dispose();
+});
+
+test("[paused-note] loops that cannot run are said at the top of the inbox and light its dot, on a phone too; nothing is said with no loop on or with pi-loops running (#437)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const phoneMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
+	const paused = stubDom({ ...STATE, automation: { ...STATE.automation, hostPid: undefined, paused: "pi-loops is not running" } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } });
+	g.matchMedia = phoneMedia;
+	g.location.hash = "";
+	await new Function(pageScript())();
+	await paused.started();
+	await settled();
+	const note = g.document.getElementById("pausedNote");
+	assert.equal(note.hidden, false);
+	assert.equal(textOf(note), "Loops and checks are paused: pi-loops is not running. Start it with pi-loops start in a terminal.");
+	assert.equal(g.document.getElementById("tabDot").hidden, false, "the Inbox tab's dot says so from Chat");
+	assert.equal(g.document.getElementById("tabInbox")._attrs["aria-label"], "Inbox, needs attention");
+	assert.equal(g.document.body.dataset.pane, "inbox", "a page opened with no pane named goes home to say it");
+	paused.dispose();
+	const stopped = stubDom({ ...STATE, automation: { ...STATE.automation, hostPid: undefined, paused: "pi-loops is stopped — /pi-loops start" } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } });
+	await new Function(pageScript())();
+	await stopped.started();
+	await settled();
+	assert.equal(textOf(g.document.getElementById("pausedNote")), "Loops and checks are paused: pi-loops is stopped — /pi-loops start", "a reason that names its way back is said as it is");
+	stopped.dispose();
+	const held = stubDom({ ...STATE, automation: { ...STATE.automation, hostPid: 77, upgradeHold: "pi-loops is paused after the upgrade, so that a pi that still runs an older pi-loops does not run your loops and rules a second time." } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } });
+	await new Function(pageScript())();
+	await held.started();
+	await settled();
+	const heldNote = g.document.getElementById("pausedNote");
+	assert.equal(heldNote.hidden, false, "the upgrade's pause, with pi-loops running, is said too");
+	assert.match(textOf(heldNote), /^pi-loops is paused after the upgrade, .*Resume pi-loops$/);
+	assert.ok(buttonIn(heldNote, "Resume pi-loops"), "with its way back");
+	assert.equal(g.document.getElementById("tabDot").hidden, false);
+	held.dispose();
+	const running = stubDom({ ...STATE, automation: { ...STATE.automation, hostPid: 77, paused: undefined } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } });
+	await new Function(pageScript())();
+	await running.started();
+	await settled();
+	assert.equal(g.document.getElementById("pausedNote").hidden, true, "running: nothing to say");
+	assert.equal(g.document.getElementById("tabDot").hidden, true);
+	running.dispose();
 });

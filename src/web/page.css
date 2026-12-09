@@ -195,6 +195,9 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .conv .need{color:var(--brand);font-weight:600}
 .who{font-size:var(--fs-xs);border:1px solid var(--line);border-radius:5px;padding:0 5px;color:var(--dim);white-space:nowrap;flex:none}
 .lnote{padding:6px 4px;color:var(--dim);font-size:var(--fs-sm)}
+/* Loops that cannot run: the ink of a sentence, not a colour of its own (#437). */
+.lnote.paused{color:var(--fg);margin:0 0 6px}
+.lnote.paused button{margin-left:8px}
 
 /* Above the composer: who answers what you send, when it is not this page's pi. */
 .held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}

@@ -3597,7 +3597,7 @@ function hasOtherProjectFindings() {
 }
 
 function inboxAttention(otherProjects = hasOtherProjectFindings()) {
-  if ($("needsSlot").children.length) return "needs attention";
+  if ($("needsSlot").children.length || !$("pausedNote").hidden) return "needs attention";
   if (seenLines) return "something new";
   return otherProjects ? "new in other projects" : "";
 }
@@ -4082,6 +4082,24 @@ function drawFrame(s) {
   const host = $("sbHost");
   host.innerHTML = "";
   host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : a.paused ? "loops and checks are paused: " + plain(str(a.paused)) : "pi-loops is not running"));
+  // Loops that cannot run are said where the person looks first, the inbox, and not only in a line a
+  // phone hides outside Chat or Loops (#437): the upgrade's pause with its Resume, or pi-loops not
+  // running while a loop or rule here is on (the server says so only then).
+  const note = $("pausedNote");
+  const why = down ? "" : hold ? plain(hold) : a.paused ? "Loops and checks are paused: " + plain(str(a.paused)) + (str(a.paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
+  note.hidden = !why;
+  note.innerHTML = "";
+  if (why) note.append(spanOf("", why));
+  if (hold) {
+    const resume = document.createElement("button");
+    resume.type = "button";
+    resume.className = "sm";
+    resume.textContent = "Resume pi-loops";
+    resume.onclick = () => resumeFromPage(resume);
+    note.append(resume);
+  }
+  // Before the inbox's first answer its own draw says this; the first say decides the home (#434).
+  if (inboxAnswer) drawInboxAttention();
   drawTitle();
   // Who holds the conversation decides whether a starter's Add runs here or names the terminal command.
   drawStarters();

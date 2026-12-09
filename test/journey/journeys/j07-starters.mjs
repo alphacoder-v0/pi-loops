@@ -75,4 +75,18 @@ export async function run(ctx) {
 		return { ok: now.starters === 0 && now.away === 0 && now.rail, last: now };
 	}, 45000);
 	shot("starter-add.png");
+
+	// 4. The upgrade's pause, with that loop on: a phone opened with no pane named says so at the top
+	// of the inbox, with Resume, and lights the Inbox dot, not only in Chat's line (#437).
+	const hold = path.join(ctx.boot.loopsDir, "upgrade-hold.json");
+	fs.writeFileSync(hold, `${JSON.stringify({ at: new Date().toISOString() })}\n`);
+	ctx.browser("set", "viewport", "390", "844");
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	const said = await ctx.waitFor("the paused line at the top of the phone's inbox", () => {
+		const now = page(`(() => { const n = document.getElementById("pausedNote"); const r = n.getBoundingClientRect(); return { pane: document.body.dataset.pane, text: n.hidden ? "" : n.textContent, h: r.height, w: r.width, dot: !document.getElementById("tabDot").hidden, first: n.parentElement.firstElementChild === n, resume: !!n.querySelector("button") }; })()`);
+		return { ok: now.pane === "inbox" && now.text.startsWith("pi-loops is paused after the upgrade") && now.h > 0 && now.dot && now.resume, last: now, value: now };
+	}, 30000);
+	if (!said.first || said.w < 300) throw new Error(`the paused line is not the inbox's first, full-width line: ${JSON.stringify(said)}`);
+	shot("phone-paused.png");
+	fs.rmSync(hold, { force: true });
 }
