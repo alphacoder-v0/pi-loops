@@ -55,6 +55,7 @@ ${css}</style>
 <nav id="rail" aria-label="Views">
   <span class="logo" aria-hidden="true">pl</span>
   <button type="button" id="railList" class="on" title="Inbox" aria-label="Inbox"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></svg><span class="nd" id="railDot" hidden aria-hidden="true"></span></button>
+  <button type="button" id="railChat" title="Conversation" aria-label="Conversation"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg></button>
   <button type="button" id="drawer" title="Loops" aria-label="Show or hide the loops" aria-expanded="true"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 2l3 3-3 3"/><path d="M4 11V9a4 4 0 0 1 4-4h12"/><path d="M7 22l-3-3 3-3"/><path d="M20 13v2a4 4 0 0 1-4 4H4"/></svg></button>
 </nav>
 <nav id="list" aria-label="Inbox">
