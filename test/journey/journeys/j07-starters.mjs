@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -92,4 +93,15 @@ export async function run(ctx) {
 	if (!said.first || said.w < 300) throw new Error(`the paused line is not the inbox's first, full-width line: ${JSON.stringify(said)}`);
 	shot("phone-paused.png");
 	fs.rmSync(hold, { force: true });
+
+	// 5. pi-loops stops under an open phone inbox: the inbox says it is reconnecting and that its buttons
+	// are off, where Chat's line cannot be seen (#455). The line going when it answers again is the page
+	// test's: a pi-loops started anew serves its page on another port.
+	spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["stop"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 30000 });
+	const lost = await ctx.waitFor("the reconnecting line at the top of the phone's inbox", () => {
+		const now = page(`(() => { const n = document.getElementById("pausedNote"); const r = n.getBoundingClientRect(); return { pane: document.body.dataset.pane, text: n.hidden ? "" : n.textContent, top: r.top, bottom: r.bottom, h: innerHeight }; })()`);
+		return { ok: now.pane === "inbox" && now.text.startsWith("pi-loops stopped or cannot be reached. Reconnecting… Actions are off"), last: now, value: now };
+	}, 60000);
+	if (!(lost.top >= 0 && lost.bottom <= lost.h)) throw new Error(`the reconnecting line is not in the first view: ${JSON.stringify(lost)}`);
+	shot("phone-reconnecting.png");
 }

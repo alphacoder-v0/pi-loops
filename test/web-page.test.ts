@@ -7217,6 +7217,8 @@ test("while pi-loops does not answer the page says so once, keeps what it had an
 	assert.equal(at("status")._text, "", "the header's chip says nothing: the line and the status bar have said it");
 	assert.equal(at("send").disabled, true, "send is off");
 	assert.equal(button(cards().at(-1), "Yes, do it").disabled, true, "and so is a card's Yes");
+	assert.equal(at("pausedNote").hidden, false, "the inbox, where Yes is off, says why: a phone and home hide the composer's line (#455)");
+	assert.equal(textOf(at("pausedNote")), "pi-loops stopped or cannot be reached. Reconnecting… Actions are off until it answers.");
 	at("input").value = "typed while it was away";
 	await at("composer").requestSubmit();
 	assert.equal(at("input").value, "typed while it was away", "Enter sends nothing and keeps the text");
@@ -7225,6 +7227,7 @@ test("while pi-loops does not answer the page says so once, keeps what it had an
 	g.fetch = answering;
 	await dom.poll();
 	await until(() => at("held").hidden === true, "the line goes");
+	assert.equal(at("pausedNote").hidden, true, "and so does the inbox's");
 	assert.equal(at("send").disabled, false);
 	assert.equal(button(cards().at(-1), "Yes, do it").disabled, false);
 	assert.match(at("auto").innerHTML, /<button data-run="cron-a">/);
