@@ -1,5 +1,5 @@
 const page = {
-	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=\\[home-rail\\]", "test/web-page.test.ts"],
+	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=\\[(home-rail|narrow-open-loop)\\]", "test/web-page.test.ts"],
 	files: ["test/web-page.test.ts"],
 };
 
@@ -26,6 +26,18 @@ export default [
 		id: "04", title: "the rail button at home changes the conversation's choice", file: "src/web/page.js",
 		find: "  if (atHome()) {\n    homePanelHidden = !homePanelHidden;",
 		replace: "  if (false) {\n    homePanelHidden = !homePanelHidden;",
+		commands: [page],
+	},
+	{
+		id: "05", title: "Open the loop leaves the narrow drawer shut", file: "src/web/page.js",
+		find: "  } else if (!phone()) {\n    showLoopsRail();\n  }",
+		replace: "  }",
+		commands: [page],
+	},
+	{
+		id: "06", title: "the rail button says the wide column's choice in the drawer range", file: "src/web/page.js",
+		find: "String(narrowDesk() ? side.classList.contains(\"open\") : !hidden)",
+		replace: "String(!hidden)",
 		commands: [page],
 	},
 ];
