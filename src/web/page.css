@@ -546,9 +546,11 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
    is also how you know the panel is on top of the conversation rather than beside it. */
 #scrim{display:none}
 #actions{display:contents}
-/* Theme, Notifications and Add a device set up this browser, not this conversation: on a desk they
-   are behind ⋯ at every width, so the header is the conversation's. */
-.grow>#actions>:is(#theme,#notifyMe,#adddev){display:none}
+/* The header keeps the conversation's title, steps, Find and its status; the model and thinking
+   pickers, Undo, Compact, Resume and the rest are behind ⋯ at every width (#434). Theme,
+   Notifications and Add a device set up this browser, not this conversation, and are there too. */
+.grow>#actions>:not(#find){display:none}
+header>#model,header>#thinking{display:none}
 /* On a desk the menu hangs under ⋯ (the script places it); on a phone it is a sheet from the bottom. */
 #menu{position:fixed;inset:auto;margin:0;padding:8px;min-width:13rem;max-width:min(92vw,20rem);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 12px 32px var(--shadow)}
 /* In the menu they are a list, not a row, and each one is a full-width target. */
@@ -559,12 +561,11 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 /* A menu's items are rows, not a stack of boxes; the pointer and the focus ring still mark one. */
 #menuBody .mgrp button{border-color:transparent}
 #menuBody .mgrp button[hidden]{display:none}
-/* Below 1000 px of conversation, four actions stay and the rest go behind ⋯. The cost goes there too.
+/* Below 1000 px of conversation, the cost goes behind ⋯ too.
    While a turn runs, Stop stands for the status chip; the chip still says
    “pi exited” and “still sending”. The header stays one row and wraps only when the title at its
    smallest does not fit. */
 @container (max-width:1000px){
-  .grow>#actions>:not(#undo,#find,#compact,#resume){display:none}
   .grow>#cost{display:none}
   main:has(#stop:not([hidden])) #status{display:none}
   header{padding-left:10px;padding-right:10px}

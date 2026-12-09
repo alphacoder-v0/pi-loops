@@ -1241,19 +1241,16 @@ test("[header] on a desk ⋯ holds only what the header leaves out, and gives it
 	dom.dispose();
 });
 
-test("below 1000 px of conversation, undo, find, compact and resume stay in the header and the rest go behind ⋯", () => {
-	// 0.22.8 had every one of these a click away. A laptop window gives the conversation 600 to 800
-	// px, and hiding all of them there turned the actions people use mid-conversation into two clicks.
+test("[header] the header keeps the title, steps, Find and the status; the pickers, Undo, Compact, Resume and the rest are behind ⋯ at every width (#434)", () => {
 	const { css } = pageStyle();
+	const hidden = /\.grow>#actions>:not\(([^)]*)\)\{display:none\}/.exec(css)?.[1];
+	assert.equal(hidden, "#find", "Find is the one action left in the header");
+	assert.match(css, /header>#model,header>#thinking\{display:none\}/, "the pickers are behind ⋯ on a desk too");
 	const narrow = /@container \(max-width:1000px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
-	const hidden = /\.grow>#actions>:not\(([^)]*)\)\{display:none\}/.exec(narrow)?.[1];
-	assert.ok(hidden, "below 1000 px some actions are hidden, not all of them");
-	assert.deepEqual(hidden.split(",").map((s) => s.trim()).sort(), ["#compact", "#find", "#resume", "#undo"], "these four stay inline");
-	assert.doesNotMatch(narrow, /\.grow>#actions\{display:none\}/, "and the whole row is not hidden at a laptop width");
+	assert.doesNotMatch(narrow, /#actions/, "the width no longer changes which actions show");
 	const phone = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(phone, /\.grow>#actions\{display:none\}/, "on a phone every action is behind ⋯, as before");
-	const src = PAGE;
-	const actions = /<span id="actions">([\s\S]*?)<\/span>/.exec(src)?.[1] ?? "";
+	const actions = /<span id="actions">([\s\S]*?)<\/span>/.exec(PAGE)?.[1] ?? "";
 	for (const id of ["undo", "find", "compact", "resume", "reload", "save", "share", "adddev", "theme"]) assert.match(actions, new RegExp(`id="${id}"`), `${id} is one of the header's actions, so the sheet lists it`);
 });
 
@@ -1261,9 +1258,7 @@ test("[header] one row: the title gives way first, the header wraps only when it
 	const { css } = pageStyle();
 	assert.doesNotMatch(css, /header\{display:grid/);
 	assert.match(css, /header>b\{[^}]*flex:1 1 4.5em[^}]*text-overflow:ellipsis/);
-	assert.match(css, /header>#model\{[^}]*flex:1 1 6rem/, "the picker gives way in the header, and only there");
 	assert.doesNotMatch(css, /#more\{display:none\}/, "⋯ is there at every width: the settings are always behind it");
-	assert.match(css, /\.grow>#actions>:is\(#theme,#notifyMe,#adddev\)\{display:none\}/, "on a desk the browser's settings are behind ⋯");
 	const narrow = /@container \(max-width:1000px\)\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
 	assert.match(narrow, /\.grow>#cost\{display:none\}/);
 	assert.doesNotMatch(narrow, /#expand \.lbl\{display:none\}/, "Steps keeps its label in a narrow desktop conversation");
