@@ -1574,6 +1574,15 @@ test("GET /watch lists each proposal with its rows and options, and no job or ru
 			assert.equal((await fetch(`${page.url}${route}`, { headers: { "x-pi-web-token": TEST_TOKEN, "sec-fetch-site": "cross-site" } })).status, 403, `${route}: another site`);
 		}
 		assert.equal((await page.get("c/s1/watch")).status, 404, "not a route of a conversation");
+		// Asked for a project (#465): each card says whether its watch is there; unasked, none says.
+		assert.ok(got.body.proposals.every((p: any) => !("here" in p)), "unscoped, no card says where it is");
+		const elsewhere = tmp("pi-loops-page-watch-elsewhere-");
+		await new JobStore(page.loops).add({ id: "cron-oooooooo", schedule: { kind: "cron", expr: "0 9 * * *" }, stateful: true, prompt: "in another project", cwd: elsewhere, enabled: false, catchUp: true, createdAt: stamp(), proposed: { at: stamp(), session: "s2" } });
+		const mine = await page.get(`watch?cwd=${encodeURIComponent(dir)}`);
+		assert.deepEqual(mine.body.proposals.map((p: any) => [p.id, p.here]), [[jobId, true], ["cron-oooooooo", false], [ruleId, true]], "this project's two, not the other project's");
+		const nowhere = await page.get("watch?session=nobody-knows");
+		assert.ok(nowhere.body.proposals.every((p: any) => p.here === false), "a conversation in no project known has none here");
+		assert.equal((await page.get(`watch?cwd=${encodeURIComponent("/no/such/project")}`)).status, 404, "a cwd is a key into the projects found");
 		assert.equal(opens, 0, "a file read: no pi started");
 	} finally {
 		await page.stop();
