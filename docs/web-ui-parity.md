@@ -733,7 +733,8 @@ weaker, and worth converting whenever one of them breaks.
       age and version, while the project has a loop or a rule. A project with neither has no Loops
       rail, no rail button for it and no phone Loops tab (#434): the list's **+ Watch for…** and the
       starters are the ways to add one, and an address that names the Loops pane opens Inbox. Whether
-      pi-loops is running is the status bar's. `test/web-page.test.ts`: *[no-loops] a project with no
+      pi-loops is running is the status bar's. On a phone such a project is one column at the
+      window's width (#438); journey J7 measures it at 390 px. `test/web-page.test.ts`: *[no-loops] a project with no
       loop has no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to
       add one (#434)*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.

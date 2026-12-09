@@ -29,6 +29,17 @@ export async function run(ctx) {
 	if (page(`document.querySelectorAll(".seenline").length`) !== 0) throw new Error("a New since you last looked line in a project where nothing ran");
 	shot("starters.png");
 
+	// On a phone, the same empty project is one column at the window's width (#438): the conversation,
+	// its starters and the composer are not squeezed into the desktop rail's 56 px column.
+	ctx.browser("set", "viewport", "390", "844");
+	const phone = await ctx.waitFor("the first run at the phone's width", () => {
+		const now = page(`{ columns: getComputedStyle(document.body).gridTemplateColumns, main: document.querySelector("main").getBoundingClientRect().width, card: Math.min(...[...document.querySelectorAll("#startersSlot .starter")].map((c) => c.getBoundingClientRect().width)), input: document.getElementById("input").getBoundingClientRect().width, width: innerWidth, loops: document.body.dataset.loops, pane: document.body.dataset.pane }`);
+		return { ok: now.width === 390 && now.loops === "none" && now.pane === "chat" && now.main === 390, last: now, value: now };
+	}, 30000);
+	if (phone.columns.split(" ").length !== 1 || phone.card < 300 || phone.input < 250) throw new Error(`the phone's first run is not one column at its width: ${JSON.stringify(phone)}`);
+	shot("phone-first-run.png");
+	ctx.browser("set", "viewport", "1280", "633");
+
 	// 2. Add changelog-draft: the wizard's one question, the install confirmation, as this page's dialog.
 	const before = bytes();
 	const add = `#startersSlot [data-starter="changelog-draft"] [data-act="add"]`;

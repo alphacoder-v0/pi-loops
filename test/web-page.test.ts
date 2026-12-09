@@ -7095,6 +7095,20 @@ test("[no-loops] a project with no loop has no Loops rail, rail button or phone 
 	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 	assert.match(css, /body\[data-loops=none\] #loops,body\[data-loops=none\] #drawer,body\[data-loops=none\] #tabLoops\{display:none\}/);
 	assert.match(css, /body\[data-loops=none\]\{grid-template-columns:56px 300px minmax\(0,1fr\)\}/, "the conversation takes the rail's room");
+	// #438: a body selector that sets the columns outside any @media outranks a plain `body` in the
+	// phone's rule, so the phone's one column has to name each of them, or a phone gets 56 px panes.
+	const all = pageStyle().css.replace(/\/\*[\s\S]*?\*\//g, "");
+	let depth = 0, top = "";
+	for (const ch of all) {
+		if (ch === "{") depth++;
+		if (depth <= 1) top += ch; // the declarations of a top-level rule are depth 1
+		if (ch === "}") depth--;
+	}
+	const desk = [...top.matchAll(/(?:^|\})\s*([^{}@]*body[^{}]*)\{[^}]*grid-template-columns/g)].flatMap((m) => m[1].split(",").map((x) => x.trim()));
+	assert.ok(desk.length >= 2, "the top-level body column rules are found");
+	const phoneBlock = /@media \(max-width:760px\)\{([\s\S]*?)\n\}/.exec(all)?.[1] ?? "";
+	const phoneSel = /\n\s*([^{}\n]*)\{grid-template-columns:minmax\(0,1fr\)/.exec(phoneBlock)?.[1].split(",").map((x) => x.trim()) ?? [];
+	for (const sel of desk) assert.ok(phoneSel.includes(sel), `the phone's one column also names ${sel}`);
 });
 
 test("the page's text comes in four sizes, each named once on the root", () => {

@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- On a phone, a project with no loop and no rule drew every pane in a 56 px column: the
+  no-Loops-rail grid outranked the phone's one column. The phone's rule now names it (#438).
 - On a phone, a first run showed a nearly blank Inbox while the loop starters stayed hidden in
   Chat. A page with no pane in its address now opens on the conversation at every width, and goes
   to Inbox when it has something new (#435).
