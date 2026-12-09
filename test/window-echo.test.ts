@@ -1,4 +1,3 @@
-// Which way a turn row goes to pi, and whose a user message is from the window's side: the echo of a person row's send, another extension's message with that row's words, a hand-over the lease refused. From the Gates review of PR 261 and the structural review after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { WindowExecutor } from "../src/window-executor.ts";
@@ -12,7 +11,6 @@ const T0 = Date.parse("2026-06-01T12:00:00Z");
 const by = { pid: 1, instance: "w", version: "0" };
 const job = { id: "job-1", sessionId: "s", prompt: "tidy the cache", cwd: "/p", model: undefined, thinking: undefined } as any;
 
-/** A window whose pi emits `input` for a user message of ours as `emit` says: inside the call (our handler first), or never (another extension's handler ran first; the test emits it). */
 function win(emit: "inside" | "never", mode: "rpc" | "tui" = "rpc") {
 	const queued = new Map<string, Row>();
 	const custom: Array<{ message: any; options: any }> = [];
@@ -28,12 +26,10 @@ function win(emit: "inside" | "never", mode: "rpc" | "tui" = "rpc") {
 	};
 	ex = new WindowExecutor(pi as any, { here: () => ({ sessionId: "s", holds: true }), hold: () => ({}) as any, letGo: () => undefined } as any, () => ({ hasUI: true, ui: { notify: () => undefined }, mode, isIdle: () => true, hasPendingMessages: () => false, sessionManager: { getEntries: () => [] }, abort: () => undefined }) as any, { pid: 1 }, () => true, () => [...queued.values()], (row) => (row.payload?.images ?? []).map((i) => ({ type: "image" as const, data: "AAAA", mimeType: i.mimeType })), () => []);
 	const message = (text: string) => ({ role: "user", content: [{ type: "text", text }] });
-	/** pi starts and ends a user message with `text`; returns the id of the row whose mark the window wrote into it. */
 	const writes = (text: string) => {
 		ex.messageStarted(message(text), T0);
 		return (ex.messageEnded(message(text) as any, T0)?.message as any)?.piLoopsRow?.id as string | undefined;
 	};
-	/** The page's row, queued and rung for. */
 	const rung = (id: string, text: string, images?: any[]) => {
 		const row = personRow(id, text, images as any, { sessionId: "s", cwd: "/p", createdBy: by }, T0);
 		queued.set(row.id, row);
@@ -102,7 +98,7 @@ test("a person row's message that another extension's handler put words before i
 	const w = win("never");
 	const row = w.rung("p1", "what broke?");
 	w.ex.turn(row, T0);
-	w.ex.inputSeen({ source: "extension", text: "CTX: what broke?" }, T0); // after the send returned: our handler ran second
+	w.ex.inputSeen({ source: "extension", text: "CTX: what broke?" }, T0);
 	w.ex.agentStarted(T0);
 	assert.equal(w.writes("CTX: what broke?"), undefined);
 	assert.deepEqual(w.ex.settled(false), [row.id], "it went unwritten as far as the window knows");
@@ -110,7 +106,7 @@ test("a person row's message that another extension's handler put words before i
 });
 
 test("another extension's own message with a person row's words in its middle is not that row's echo: it gets no mark (final-state check A, F2)", () => {
-	const w = win("never"); // an extension ahead of ours handled our send: pi wrote nothing for it
+	const w = win("never");
 	const row = w.rung("p1", "continue");
 	w.ex.turn(row, T0);
 	const theirs = "Please continue with the migration plan.";
@@ -120,16 +116,16 @@ test("another extension's own message with a person row's words in its middle is
 });
 
 test("another extension's message taken for a person row's echo, then given words before it by a later handler, gets no mark (final-state check A, F4)", () => {
-	const w = win("never"); // an extension ahead of ours handled our send: pi wrote nothing for it
+	const w = win("never");
 	const row = w.rung("p1", "continue");
 	w.ex.turn(row, T0);
-	w.ex.inputSeen({ source: "extension", text: "continue the migration plan" }, T0 + 1); // starts with the row's words: taken for its echo
+	w.ex.inputSeen({ source: "extension", text: "continue the migration plan" }, T0 + 1);
 	w.ex.agentStarted(T0 + 1);
 	assert.equal(w.writes("Context: repo /p\n\ncontinue the migration plan"), undefined, "the message pi writes does not start with the row's words: not the row's");
 });
 
 test("another extension's own message that ends with a person row's words is not that row's echo: it gets no mark (final-state check A, F3)", () => {
-	const w = win("never"); // an extension ahead of ours handled our send: pi wrote nothing for it
+	const w = win("never");
 	const row = w.rung("p1", "continue");
 	w.ex.turn(row, T0);
 	w.ex.inputSeen({ source: "extension", text: "Please continue" }, T0 + 1);

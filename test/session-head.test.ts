@@ -28,7 +28,6 @@ test("the head of a session file: id, when, name, the first thing said, how many
 	fs.writeFileSync(path.join(dir, "not.jsonl"), "hello\n");
 	assert.equal(readSessionHead(path.join(dir, "not.jsonl")), undefined);
 	assert.equal(readSessionHead(path.join(dir, "missing.jsonl")), undefined);
-	// A window smaller than the file: a floor on the count, and the half line at the end is not parsed.
 	const small = readSessionHead(file, 200)!;
 	assert.equal(small.truncated, true);
 	assert.ok(small.messages <= 3);
@@ -80,8 +79,6 @@ test("a byte window is measured in bytes, so multi-byte text past it is still a 
 	for (let i = 0; i < 50; i++) lines.push(JSON.stringify({ type: "message", id: `m${i}`, message: { role: "user", content: "漢".repeat(20) } }));
 	fs.writeFileSync(file, lines.join("\n") + "\n");
 	assert.ok(fs.statSync(file).size > 200, "the file is past the window in bytes");
-	// Decoded, the 200-byte window is fewer than 200 UTF-16 units, so `text.length` would say the
-	// whole file fitted and the count it printed would be a floor with no "+".
 	const head = readSessionHead(file, 200)!;
 	assert.equal(head.truncated, true);
 	assert.ok(head.messages < 50);
@@ -106,7 +103,6 @@ test("the automation badge counts what the session has", () => {
 });
 
 test("a conversation's short form is its id's first 13 characters, a prefix --session accepts", () => {
-	// Two uuidv7s started a second apart share their first 8 characters; 12 hex digits hold the whole millisecond stamp.
 	const a = "01a1c183-7467-7abc-8def-0123456789ab";
 	const b = "01a1c183-74a2-7abc-8def-0123456789ab";
 	assert.equal(shortSessionId(a), "01a1c183-7467");
@@ -125,9 +121,7 @@ test("[head-no-wait] a FIFO named like a transcript is no conversation, and read
 	const { spawnSync } = await import("node:child_process");
 	const dir = tmp("pi-loops-fifo-");
 	const fifo = path.join(dir, "2026-01-01T00-00-00-000Z_x.jsonl");
-	if (spawnSync("mkfifo", [fifo]).status !== 0) return; // no mkfifo here: nothing to hold
-	// In a child with a deadline: an open that waits blocks its whole process, so a test of it in this
-	// one would hang the run instead of failing.
+	if (spawnSync("mkfifo", [fifo]).status !== 0) return;
 	const read = `import { readSessionHead } from "./src/session-head.ts"; console.log(JSON.stringify(readSessionHead(${JSON.stringify(fifo)}) ?? null));`;
 	const child = spawnSync(process.execPath, ["--import", "./src/register-pi.mjs", "--input-type=module", "-e", read], { cwd: process.cwd(), encoding: "utf8", timeout: 10_000 });
 	assert.equal(child.signal, null, "it did not wait for a writer");

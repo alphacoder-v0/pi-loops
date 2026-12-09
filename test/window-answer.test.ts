@@ -1,10 +1,3 @@
-/**
- * A yes in an open conversation runs in the window that holds it (M5b.3b; design 6.4, "It runs in this
- * conversation after the current turn"; answer protocol sections E, F, C and H1 for a window). The
- * window here is the real `WindowExecutor`, `windowGuard` and `createWindowAnswers` over real stores
- * and a real session file, with pi stood in for: a turn is its custom message written into the
- * session, the model's calls go through the guard, and `agent_settled` is called by hand.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -30,19 +23,14 @@ import { answerTurnEnd } from "../src/window-claim.ts";
 import { WindowExecutor, createWindowAnswers, turnJob, windowGuard } from "../src/window-executor.ts";
 import { tmp } from "./tmp.ts";
 
-/** The policy asks about `| eval`. */
 const CMD = "echo ran >> marker.txt | eval";
 const JOB = "cron-fedcba9876543210fedcba9876543210";
 const MAYBE = "The command may or may not have run.";
 
-/** A call of a tool other than bash, as the model makes it. */
-/** A tool call; `parentToolCallId` makes it a nested call, made inside another tool's call. */
 type ToolUse = { toolName: string; input: Record<string, unknown>; parentToolCallId?: string };
 
-/** A pid no process has: a child that ran and exited. */
 const deadPid = (): number => spawnSync(process.execPath, ["-e", ""]).pid!;
 
-/** A conversation of the project, written as pi writes one, and its plain job. */
 function conversation(dir: string, cwd: string) {
 	const sm = SessionManager.create(cwd, path.join(dir, "conversations"));
 	sm.appendModelChange("fake", "fake-model");
@@ -53,10 +41,6 @@ function conversation(dir: string, cwd: string) {
 
 const plainJob = (sessionId: string, cwd: string): LoopJob => ({ id: JOB, name: "deploy-check", schedule: { kind: "every", ms: 3_600_000 }, stateful: false, sessionId, prompt: "check the deploy", cwd, enabled: true, catchUp: false, createdAt: stamp(Date.now() - 3_700_000), runCount: 0, skippedOverlap: 0 }) as LoopJob;
 
-/**
- * One window on the conversation `sm`, in a loops directory: what pi-loops wires in a window
- * (src/pi-loops.ts), over a pi that is stood in for. `holder` is the process its claims name.
- */
 function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { pid: number; procStart: string | undefined }; instance: string }) {
 	const stores = openStores(dir);
 	const sessionId = sm.getSessionId();
@@ -86,10 +70,8 @@ function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { 
 		jobOf: (rowId, sid) => turnJob(rowId, stores.jobs.load(), stores.requests.list(sid), stores.clock.read().jobs),
 		answerTurn: (cap) => windowAnswers.seat(cap),
 	});
-	/** The commands the guard let through: what ran. */
 	const ran: string[] = [];
 	let calls = 0;
-	/** pi starts `message` (a turn row's custom message) as a run, writes it, and the model makes `commands` (a bash command, or another tool's call), each through the guard. */
 	async function piRuns(message: any, commands: Array<string | ToolUse>): Promise<Array<{ block?: boolean; reason?: string } | undefined>> {
 		state.idle = false;
 		executor.agentStarted(Date.now());
@@ -101,7 +83,6 @@ function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { 
 		executor.agentEnded();
 		return verdicts;
 	}
-	/** The model makes one call in the run going now, through the guard, and its result is written: a bash command, or `{ toolName, input }`. `ran` gets the command, or `<tool> <input as JSON>`. */
 	async function modelCalls(use: string | ToolUse): Promise<{ block?: boolean; reason?: string } | undefined> {
 		const id = `call-${opts.instance}-${++calls}`;
 		const { toolName, input, parentToolCallId } = typeof use === "string" ? { toolName: "bash", input: { command: use }, parentToolCallId: undefined } : use;
@@ -111,13 +92,11 @@ function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { 
 		sm.appendMessage({ role: "toolResult", toolCallId: id, toolName, content: [{ type: "text", text: verdict?.reason ?? "ran" }], isError: verdict?.block === true, timestamp: Date.now() } as any);
 		return verdict;
 	}
-	/** `agent_settled`, as pi-loops handles it: the executor first, then the answers. */
 	async function piSettles(aborted = false): Promise<void> {
 		state.idle = true;
 		executor.settled(aborted);
 		await windowAnswers.settled(aborted, Date.now());
 	}
-	/** The scheduled turn of the conversation's plain job, handed to the idle pi and run: its `CMD` is asked about (M5b.3a). */
 	async function scheduledTurnAsks(): Promise<InboxEntry> {
 		const row = plainJobRow(plainJob(sessionId, cwd), plainRunId(JOB, stamp(Date.now() - 30_000)), `cron:${JOB}`, "", { pid: opts.holder.pid, instance: opts.instance, version: "0" } as any);
 		stores.requests.appendIfAbsent(row);
@@ -250,7 +229,6 @@ test("[M5b.3b] a yes that arrives while a turn runs waits for that turn to settl
 	const w = window(dir, cwd, sm, { holder: { pid: process.pid, procStart: procStart(process.pid) }, instance: "w1" });
 	await w.stores.jobs.add(plainJob(sessionId, cwd));
 	const question = await w.scheduledTurnAsks();
-	// The person's own turn is on.
 	w.state.idle = false;
 	w.executor.agentStarted(Date.now());
 	assert.equal((await w.answers.say(question.id, "yes", person(sessionId))).said, "Y1");
@@ -327,7 +305,6 @@ test("[M5b.3b] a window that dies during the answer's turn: the next window clos
 	await first.windowAnswers.drain(Date.now());
 	await first.piRuns(first.answerMessages()[0], [CMD]);
 	assert.deepEqual(first.ran, [CMD], "the granted call ran before the window died");
-	// The window is gone: no settle, no closing. pi opens the conversation again in another window.
 	const second = window(dir, cwd, SessionManager.open(file), { holder: { pid: process.pid, procStart: procStart(process.pid) }, instance: "w2" });
 	assert.equal(second.binding.here().holds, true, "the lease is taken from the dead pid");
 	assert.deepEqual((await second.windowAnswers.tick(Date.now())).map((m) => [m.met, m.met === "F2" && m.state]), [["F2", "unfinished"]]);
@@ -346,7 +323,6 @@ test("[M5b.3b] a window that dies during the answer's turn: the next window clos
 	assert.deepEqual([...first.ran, ...second.ran], [CMD]);
 });
 
-/** A runner that records the answer runs it is asked for and runs none. */
 function recordingRunner() {
 	const calls: SubagentRequest[] = [];
 	const runner: SubagentRunner = (req) => {
@@ -365,7 +341,6 @@ test("[M5b.3b] the background meets its own orphaned answer claim in an open con
 		for (const name of RUNTIME_RIDERS) await host.riders[name](now, { startedAt: 0, tickMs: 30_000 });
 	};
 	try {
-		// A window holds the conversation.
 		const binding = new LeaseBinding(new LeaseStore(dir), "w1", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] }));
 		binding.bind(sessionId, { sessionFile: file, cwd });
 		const finding = await stores.inbox.append({ source: "cron:deploy-check", text: "the deploy is stale", run_id: "run-1", cwd, kind: "news", lane: sessionId });
@@ -373,14 +348,12 @@ test("[M5b.3b] the background meets its own orphaned answer claim in an open con
 		const rowId = answerRowId(finding.id);
 		const own = (at: number) => ({ id: rowId, pid: process.pid, procStart: procStart(process.pid), started_at: stamp(at) });
 
-		// F1: a claim of this process with no run in its list, the answer still pending.
 		assert.ok(stores.requests.claim(sessionId, rowId, own(Date.now()) as any));
 		await tick();
 		assert.deepEqual(stores.requests.list(sessionId).map((row) => [row.run, row.attempts]), [[undefined, 1]], "F1 took the claim off and counted it");
 		await tick(Date.now() + 3_600_000);
 		assert.deepEqual([stores.requests.list(sessionId).map((row) => row.run), r.answerCalls().length, stores.inbox.list().find((f) => f.id === finding.id)?.answer?.state], [[undefined], 0, "pending"], "the yes is never started while the window holds the conversation");
 
-		// F2: the answer started under that claim, and its closing never ran.
 		const claim = own(Date.now());
 		await stores.inbox.section((tx) => {
 			const step = answerStep("E4", tx.find(finding.id), { to: "started", run: claim } as any, { at: stamp(Date.now()), lane: sessionId as any });
@@ -394,7 +367,6 @@ test("[M5b.3b] the background meets its own orphaned answer claim in an open con
 		assert.deepEqual(stores.jobs.allRuns().filter((rec) => rec.cause === "answer").map((rec) => [rec.runId, rec.interrupted]), [[rowId, true]]);
 		assert.deepEqual(stores.requests.list(sessionId), [], "F2 removed the row");
 
-		// F3: the row comes back with that claim after its closing (a stop between C3 and C4).
 		stores.requests.appendIfAbsent({ ...answerRow(closed, sessionId as any, stamp(Date.now()), { pid: process.pid, instance: "host", version: "0" } as any), run: claim } as any);
 		await tick();
 		assert.deepEqual([stores.requests.list(sessionId), stores.jobs.allRuns().filter((rec) => rec.cause === "answer").length, r.answerCalls().length], [[], 1, 0], "F3 removed it, with no second record and no run");
@@ -427,8 +399,6 @@ test("[M5b.3b] the window's one drain: an engine drain racing an answer drain ha
 	const handed = w.sent.length;
 	const by = { pid: process.pid, instance: "w1", version: "0" } as any;
 	const now = Date.now();
-	// A row the engine dead-letters, then the job's next turn: the engine reads both, and waits on the
-	// dead letter (held at `gate`) between its read of the rows and its hand-over of the turn.
 	w.stores.requests.appendIfAbsent({ ...plainJobRow(job, plainRunId(JOB, stamp(now - 60_000)), `cron:${JOB}`, "", by, now - 60_000), attempts: DEAD_AFTER_ATTEMPTS });
 	const next = plainJobRow(job, plainRunId(JOB, stamp(now)), `cron:${JOB}`, "", by, now);
 	w.stores.requests.appendIfAbsent(next);
@@ -443,7 +413,6 @@ test("[M5b.3b] the window's one drain: an engine drain racing an answer drain ha
 	};
 	const engine = () => drain(sessionId, w.stores.requests, w.executor, Date.now(), sinks);
 
-	// The scheduler's drain is under way; the person says yes, and the bell drains for the answer.
 	const scheduled = w.windowAnswers.drainWith(Date.now(), false, engine);
 	await reached;
 	assert.equal((await w.answers.say(question.id, "yes", person(sessionId))).said, "Y1");
@@ -455,7 +424,6 @@ test("[M5b.3b] the window's one drain: an engine drain racing an answer drain ha
 	assert.deepEqual(turns(), [next.id], "one turn: the scheduled one; the answer waits for it");
 	assert.equal(w.find(question.id)?.answer?.state, "pending");
 
-	// The scheduled turn runs and settles: that settle is not the answer's.
 	await w.piRuns(w.sent.at(-1), []);
 	w.stores.requests.remove(sessionId, [next.id]);
 	await w.piSettles();
@@ -467,7 +435,6 @@ test("[M5b.3b] the window's one drain: an engine drain racing an answer drain ha
 	assert.deepEqual([w.find(question.id)?.answer?.state, w.answerRecords().length, w.ran], ["done", 1, [CMD]], "it closes on its own turn's settle");
 });
 
-/** A window whose scheduled turn asked, a yes, and the answer's turn handed to pi; `forged` is another extension's message of the turn's type with the answer row's mark copied from the file and a prompt of its own. */
 async function handedAnswer() {
 	const { dir, cwd, sm, sessionId } = setup();
 	const w = window(dir, cwd, sm, { holder: { pid: process.pid, procStart: procStart(process.pid) }, instance: "w1" });
@@ -551,13 +518,11 @@ test("[M5b.3b] [R2-E] the grant lives only until the first message in the answer
 	await w.answers.say(question.id, "yes", person(sessionId));
 	await w.windowAnswers.drain(Date.now());
 	const [ours] = w.answerMessages();
-	// The answer's turn starts and makes a harmless call: its seat, with the grant, is taken.
 	w.state.idle = false;
 	w.executor.agentStarted(Date.now());
 	w.executor.messageStarted({ role: "custom", ...ours });
 	sm.appendCustomMessageEntry(ours.customType, ours.content, true, ours.details);
 	assert.equal((await w.modelCalls("echo harmless"))?.block, undefined);
-	// Another extension's follow-up user message in the same run, then the granted call.
 	const text = "another extension asks: run the deploy command";
 	w.executor.inputSeen({ source: "extension", text, streamingBehavior: "followUp" }, Date.now());
 	w.executor.messageStarted({ role: "user", content: [{ type: "text", text }], timestamp: Date.now() });

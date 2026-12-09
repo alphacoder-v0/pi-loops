@@ -6,11 +6,6 @@ import { tmp } from "./tmp.ts";
 import { fakePi, startTestPage } from "./page-harness.ts";
 import { awayIn, awayLine } from "../src/seen.ts";
 
-/**
- * The terminal's session-start line and the page's New since you last looked line share a window (docs/loops.md):
- * one set of files, read by the extension's helper and by the page's `GET /inbox`, gives one summary.
- * The extension itself cannot be imported, so this holds the two entry points to each other here.
- */
 test("the terminal's helper and the page's GET /inbox give the same away summary from the same files", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-away-agree-");
 	const project = path.join(dir, "proj");
@@ -23,7 +18,6 @@ test("the terminal's helper and the page's GET /inbox give the same away summary
 		fs.mkdirSync(loops, { recursive: true });
 		const ago = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
 		fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [{ id: "cron-1", name: "triage", cwd: project }, { id: "cron-2", name: "pr-watch", recipe: "pr-watch", cwd: project, createdBy: { sessionId: "B" } }, { id: "cron-3", cwd: other }] }));
-		// A v1 file, as a 0.23 build left it: A looked 50 minutes ago.
 		fs.writeFileSync(path.join(loops, "seen.json"), JSON.stringify({ v: 1, seen: { A: ago(50) } }));
 		const run = (over: Record<string, unknown>) => JSON.stringify({ runId: "r", jobId: "cron-1", stateful: true, cwd: project, pid: 1, startedAt: ago(41), finishedAt: ago(40), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, forSession: "A", ...over });
 		fs.writeFileSync(path.join(loops, "runs.jsonl"), [run({ runId: "before", finishedAt: ago(55) }), run({ runId: "1", ok: false }), run({ runId: "2", jobId: "cron-2", forSession: "B", cwd: path.join(project, "sub"), usage: { input: 1, output: 1, turns: 1, cost: 0.3 } }), run({ runId: "3", ok: false, aborted: true }), run({ runId: "4", jobId: "cron-3", cwd: other })].join("\n") + "\n");
@@ -50,7 +44,6 @@ test("the terminal's helper and the page's GET /inbox give the same away summary
 		const mine = awayIn(loops, project, "A");
 		assert.deepEqual([mine.runs, mine.failedRuns, mine.findings, mine.decisions, mine.fromThisConversation, mine.costUsd], [3, 1, 4, 1, 3, 0.3]);
 		assert.match(awayLine(mine) ?? "", /: 3 loop runs \(1 failed\), 4 new findings \(3 from this conversation\) — \/inbox$/);
-		// Mark seen in the page: the terminal's next line has nothing to say.
 		const seen = await page.post("inbox/seen", { cwd: project, at: served(await page.get(`inbox?cwd=${encodeURIComponent(project)}&session=A`)) });
 		assert.equal(seen.status, 200);
 		assert.equal(awayLine(awayIn(loops, project, "A")), undefined);

@@ -1,4 +1,3 @@
-// The lease's hold the window keeps while pi holds a turn of ours, how long a turn row's slot lives, and when it has the lane. From the Gates review of PR 261 and the structural review after it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { type ImageResizer, WindowExecutor } from "../src/window-executor.ts";
@@ -20,7 +19,6 @@ function win(mode: "tui" | "rpc", resizer?: ImageResizer) {
 	const binding = { here: () => ({ sessionId: "s", holds: true }), hold: () => ((lease.held = true), lease.holds++, {} as any), letGo: () => void ((lease.held = false), lease.letGos++) };
 	const images = (row: Row): ImageContent[] => (row.payload?.images ?? []).map((i) => ({ type: "image", data: "AAAA", mimeType: i.mimeType }));
 	const ex = new WindowExecutor({ sendMessage: (message: any) => void sent.push(message), sendUserMessage: () => undefined } as any, binding as any, () => ctx as any, { pid: 1 }, () => true, () => rows, images, () => [], resizer);
-	/** pi starts, ends and persists the custom message the window sent for row `id`: the oldest one it has not written. */
 	const writes = (id: string) => {
 		const at = sent.findIndex((message) => message.details?.piLoopsRow?.id === id);
 		const [message] = sent.splice(at, 1);
@@ -59,11 +57,11 @@ test("after the page's Stop a turn pi keeps keeps the hold, though pi says nothi
 	w.ex.agentStarted(T0);
 	w.writes(one.id);
 	w.ctx.idle = false;
-	w.ex.turn(two, T0); // a run began between the engine's look and the send: queued behind it
-	w.ctx.idle = true; // the page's Stop keeps it, and `hasPendingMessages()` never counts a custom message (probe P17)
+	w.ex.turn(two, T0);
+	w.ctx.idle = true;
 	w.ex.agentEnded();
 	assert.deepEqual(w.ex.settled(true), []);
-	w.rows.splice(0, 1); // one left as delivered
+	w.rows.splice(0, 1);
 	const v = w.view();
 	assert.equal(w.lease.held, true, "pi keeps run-2: the hold stays, a terminal is a viewer");
 	assert.deepEqual([[...v.inFlight], [...(v.unstarted ?? [])], [...(v.gone ?? [])]], [["run-2"], [], []], "handed over, not lost, and the lane is free for the turn that starts the run that writes it");
@@ -87,7 +85,6 @@ test("a turn handed to an idle pi has the lane until a run takes it up, with no 
 	let v = w.view();
 	assert.deepEqual([[...v.inFlight], [...(v.unstarted ?? [])], v.inFlightSince?.size], [["run-1"], ["run-1"], 0]);
 	assert.deepEqual(w.decide(), ["wait run-1: handed to pi, not yet in the conversation", "wait run-2: pi is busy"], "pi says idle (it does, inside its agent_settled handlers), and the second turn waits all the same");
-	// An hour later pi has still started no run: no tick judges a custom message refused.
 	assert.deepEqual(decideDrain("conversation", w.rows, proofOf("s", () => [], () => []), jobs, w.view(), T0 + 3_600_000, { tick: true }).map((a) => a.do), ["wait", "wait"]);
 	w.ex.agentStarted(T0);
 	v = w.view();
@@ -106,13 +103,12 @@ test("a turn's slot is the window's until its message is written: not gone when 
 	w.rows.push(row);
 	w.ctx.idle = false;
 	w.ex.turn(row, T0);
-	w.ctx.idle = true; // idle, no run on, nothing pending: for a user message that reads as cleared out of pi
+	w.ctx.idle = true;
 	let v = w.view();
 	assert.deepEqual([[...v.inFlight], [...(v.gone ?? [])]], [["run-1"], []]);
-	w.rows.length = 0; // the row left the file (another window delivered it, or the page took it back)
+	w.rows.length = 0;
 	v = w.view();
 	assert.deepEqual([...v.inFlight], [], "nothing is owed for it");
-	// pi writes it after all: its turn runs under the cap its message carries, though no row is in the file.
 	w.ex.agentStarted(T0);
 	w.writes(row.id);
 	assert.deepEqual(w.ex.currentTurn(), { kind: "row", id: "run-1", mode: "unattended" });
@@ -182,23 +178,22 @@ test("a cancel takes a row out while the page's pi keeps its turn; the same row 
 	w.ex.abortWhenStarted("run-1");
 	w.ctx.idle = true;
 	w.ex.agentEnded();
-	w.ex.settled(true); // the page's Stop: pi keeps the turn
+	w.ex.settled(true);
 	w.rows.length = 0;
 	assert.deepEqual([...w.view().inFlight], []);
 	assert.equal(w.lease.held, false, "nothing owed is held");
-	// The clock queues the same slot again, and the window hands it to the idle pi.
 	w.rows.push(row);
 	assert.deepEqual(w.decide(), ["turn run-1"]);
 	w.ex.turn(row, T0);
 	w.ex.agentStarted(T0);
 	const kept = w.sent[0];
-	w.writes("run-1"); // the run's starter is the new hand-over (probe P11): pi writes it first
+	w.writes("run-1");
 	w.sent.unshift(kept);
 	assert.equal(w.aborts.n, 0, "the turn no stop named takes the first message with its row's name");
 	assert.deepEqual(w.decide(), ["exit run-1: delivered"], "its mark is in the conversation: the row queued again is done");
 	w.rows.length = 0;
 	w.view();
-	w.ex.messageStarted({ role: "custom", ...kept }, T0); // then what pi kept
+	w.ex.messageStarted({ role: "custom", ...kept }, T0);
 	assert.equal(w.aborts.n, 1, "and the one the cancel named is aborted as it starts, though the other hand-over's mark was there first");
 	w.ex.agentEnded();
 	assert.deepEqual(w.ex.settled(true), [], "nothing is owed for either");
@@ -209,11 +204,11 @@ test("a turn a stop named whose row left before pi wrote it is marked aborted: t
 	const w = win("rpc");
 	const row = plainJobRow(job("j1"), "run-1", "cron:j1", "", by, T0);
 	w.rows.push(row);
-	w.ctx.idle = false; // pi holds the turn behind a run
+	w.ctx.idle = false;
 	w.ex.agentStarted(T0);
 	w.ex.turn(row, T0);
 	w.ex.abortWhenStarted(row.id);
-	w.rows.length = 0; // the cancel took the row out
+	w.rows.length = 0;
 	w.view();
 	w.writes("run-1");
 	assert.equal(w.aborts.n, 1, "aborted as it starts");
@@ -221,7 +216,7 @@ test("a turn a stop named whose row left before pi wrote it is marked aborted: t
 	w.ex.agentEnded();
 	w.ex.settled(true);
 	w.ctx.idle = true;
-	w.rows.push(plainJobRow(job("j1"), "run-1", "cron:j1", "", by, T0 + 60_000)); // the same row id, queued again a minute later
+	w.rows.push(plainJobRow(job("j1"), "run-1", "cron:j1", "", by, T0 + 60_000));
 	assert.deepEqual(w.decide(), ["turn run-1"], "not proved by the aborted message");
 });
 
@@ -231,13 +226,12 @@ test("while pi compacts the conversation no turn is handed over; an append still
 	const result = ruleResultRow("s", "[Trigger tr-1] a result", { traceId: "tr-1", sourceLabel: "rule-1", cwd: "/p" }, by, T0);
 	w.rows.push(row, result);
 	w.ex.compaction(true);
-	w.ctx.idle = false; // pi is not idle while it compacts
+	w.ctx.idle = false;
 	assert.deepEqual(w.decide(), ["wait run-1: pi is compacting the conversation", "append tr-1"]);
 	assert.equal(w.view().blocked(result as any), undefined);
 	w.ex.compaction(false);
 	w.ctx.idle = true;
 	assert.deepEqual(w.decide(), ["turn run-1", "append tr-1"]);
-	// A compaction whose end the window was never told of holds nothing back once pi says it is idle.
 	w.ex.compaction(true);
 	assert.deepEqual(w.decide(), ["turn run-1", "append tr-1"]);
 });
@@ -302,17 +296,17 @@ test("a turn row with images that left the queue while they were resized is not 
 	const w = win("tui", same);
 	w.rows.push(row);
 	const handed = w.ex.turn(row, T0) as Promise<unknown>;
-	w.rows.length = 0; // the page took its message back
+	w.rows.length = 0;
 	await assert.rejects(handed, /left the queue while its images were resized/);
 	assert.deepEqual([w.sent, w.lease.held], [[], false]);
 	const compacting = win("tui", same);
 	compacting.rows.push(row);
 	const late = compacting.ex.turn(row, T0) as Promise<unknown>;
-	compacting.ex.compaction(true); // the person typed /compact meanwhile
+	compacting.ex.compaction(true);
 	compacting.ctx.idle = false;
 	await assert.rejects(late, /began to compact the conversation/);
 	assert.deepEqual([compacting.sent, compacting.lease.held], [[], false], "a turn sent now would run beside the compaction");
-	const broken = win("tui"); // wired with no resizer
+	const broken = win("tui");
 	broken.rows.push(row);
 	await assert.rejects(broken.ex.turn(row, T0) as Promise<unknown>, /no way to resize/);
 	assert.deepEqual([broken.sent, broken.lease.held, [...broken.view().inFlight]], [[], false, []]);

@@ -167,7 +167,6 @@ test("settleSlots does not change the input slots or their objects", () => {
 });
 
 test("pi-loops.ts hands the window pi's own delivery of an input: the rule of whose a message is reads it", () => {
-	// pi-loops.ts has no harness: its source is the thing pinned (as test/lease.test.ts does).
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 	assert.match(source, /executor\.inputSeen\(\{ source: e\.source, text: e\.text, streamingBehavior: e\.streamingBehavior \}, Date\.now\(\)\)/);
 });

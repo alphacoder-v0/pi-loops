@@ -8,7 +8,6 @@ import type { LeaseHolder, SessionLease } from "../src/lease.ts";
 import { readSessionHead } from "../src/session-head.ts";
 import { GOAL_ENTRY, newGoal } from "../src/goal.ts";
 
-/** A session file as pi writes one: the header, then entries. `extra` is appended as written (a torn line, say). */
 function session(dir: string, name: string, head: { id: string; cwd: string }, lines: unknown[] = [], extra = "", mtime?: number): string {
 	fs.mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, name);
@@ -49,7 +48,6 @@ test("a project is keyed by the cwd in its newest header, labelled with ~ for ho
 	session(path.join(root, "--work-api--"), "1.jsonl", { id: "s1", cwd: "/work/api" }, [said("one")], "", Date.now() - 60_000);
 	session(path.join(root, "--work-api--"), "2.jsonl", { id: "s2", cwd: "/work/api" }, [said("two")]);
 	session(path.join(root, "--work-web--"), "3.jsonl", { id: "s3", cwd: "/work/web" }, [said("three")], "", Date.now() - 3_600_000);
-	// A directory name that decodes to something else does not matter: the header says.
 	session(path.join(root, "--misleading--"), "4.jsonl", { id: "s4", cwd: "/work/real" }, [], "", Date.now() - 7_200_000);
 	fs.mkdirSync(path.join(root, "--empty--"));
 	const index = new ConversationIndex(root);
@@ -150,7 +148,6 @@ test("a list reads the latest valid goal past the head and drops its mark when t
 test("byId finds a file by its header id, under the sessions root only, and refuses what is not an id", () => {
 	const root = tmp("pi-loops-rows-");
 	const dir = path.join(root, "--work-api--");
-	// pi's own name carries the id; a page's new conversation is named after another uuid.
 	const named = session(dir, "2026-11-01_a1b2.jsonl", { id: "a1b2", cwd: "/work/api" });
 	const other = session(dir, "2026-11-01_zzzz.jsonl", { id: "c3d4", cwd: "/work/api" });
 	const index = new ConversationIndex(root);
@@ -206,8 +203,8 @@ test("the head cache lets its least recently used head go, not all of them", () 
 	const index = new ConversationIndex(undefined, (file) => (reads.push(file), undefined));
 	const head = (n: number) => (index as any).head({ file: `/f${n}`, stat: { dev: 1, ino: n, size: 1, mtimeMs: 1, ctimeMs: 1 } });
 	for (let i = 0; i < HEAD_CACHE_CAP; i++) head(i);
-	head(0); // used again: the newest
-	head(HEAD_CACHE_CAP); // one past the cap: the oldest unused (f1) goes
+	head(0);
+	head(HEAD_CACHE_CAP);
 	reads.length = 0;
 	head(0);
 	assert.deepEqual(reads, [], "a head used recently is still there");
@@ -217,7 +214,6 @@ test("the head cache lets its least recently used head go, not all of them", () 
 
 test("byId on an id no file has: bounded the first time, and no file read again until a directory changes", () => {
 	const root = tmp("pi-loops-rows-");
-	// Five projects of 2,000 each: a directory is looked at up to 2,000 entries, as the list cuts it.
 	const dirOf = (i: number) => path.join(root, `--work-${Math.floor(i / 2000)}--`);
 	for (let d = 0; d < 5; d++) fs.mkdirSync(dirOf(d * 2000), { recursive: true });
 	const header = (i: number) => `${JSON.stringify({ type: "session", id: `0000${i}`, cwd: "/work/api", timestamp: "2026-11-01T10:00:00.000Z" })}\n${JSON.stringify(said("x".repeat(2000)))}\n`;

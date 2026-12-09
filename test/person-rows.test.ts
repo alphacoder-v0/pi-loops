@@ -14,11 +14,6 @@ import { stripImageNotes } from "../src/engine.ts";
 import { fakePi, startTestPage, until } from "./page-harness.ts";
 import { tmp } from "./tmp.ts";
 
-/**
- * A pi on conversation `s` with the lease binding the extension has: `mode` is the lease's and the
- * context's. `sent` is every turn that reached pi; `turns` are the ones that went as a custom
- * message (`pi-loops:turn`), with their details.
- */
 function piOn(dir: string, instance: string, mode: LeaseHolder["mode"], requests: RequestStore) {
 	const binding = new LeaseBinding(new LeaseStore(dir), instance, () => ({ kind: "terminal", pid: process.pid, mode, pushServers: [] }));
 	const sent: unknown[] = [];
@@ -29,10 +24,6 @@ function piOn(dir: string, instance: string, mode: LeaseHolder["mode"], requests
 }
 
 test("a browser message for a conversation whose terminal stands aside, or runs pi -p, is answered once, by the page's own pi", async () => {
-	// Owner decision O2: a terminal that holds the conversation answers the page's message. One that
-	// holds it and cannot answer (standing aside: its copy is behind the file; a one-shot `pi -p` run,
-	// which hands no turn over) used to keep the row for ever, with the page saying "answered there".
-	// It says so on its lease now, and the page's own pi runs the row, as 0.22 did.
 	for (const terminal of ["holds", "stands aside", "runs pi -p"] as const) {
 		const dir = tmp();
 		const requests = new RequestStore(dir);
@@ -46,17 +37,15 @@ test("a browser message for a conversation whose terminal stands aside, or runs 
 		assert.equal(lease?.holder?.mode, terminal === "runs pi -p" ? "print" : "tui");
 		const row = fromPage("p1", "please fix the build", T0);
 		requests.append(row);
-		pagePi.executor.produced(row); // the page rang its own pi
+		pagePi.executor.produced(row);
 		for (let i = 0; i < 3; i++) {
 			await term.drain(T0 + 10_000 + i);
 			await pagePi.drain(T0 + 10_000 + i);
 		}
 		assert.deepEqual([term.sent.length, pagePi.sent.length], terminal === "holds" ? [1, 0] : [0, 1], `the terminal that ${terminal}: ${JSON.stringify({ term: term.sent, page: pagePi.sent })}`);
 		if (terminal === "holds") {
-			// Nobody rang the terminal: a custom message, capped, and no user message that a stop would put into its editor.
 			assert.deepEqual(term.turns.map((m) => [m.content, m.details.piLoopsRow.id, m.details.cap.mode]), [["please fix the build", "p1", "unattended"]]);
 		} else {
-			// Sent as the person's own message, in their words: the ring vouched for the row in this pi.
 			assert.deepEqual([pagePi.sent, pagePi.turns], [["please fix the build"], []], `the terminal that ${terminal}`);
 			pagePi.executor.agentStarted(T0 + 11_000);
 			pagePi.executor.messageStarted({ role: "user", content: [{ type: "text", text: "please fix the build" }] });
@@ -109,9 +98,8 @@ test("a pi-loops turn handed to an idle pi has the lane until a run takes it up,
 	const ex = new WindowExecutor({ sendMessage: (m: any) => void sent.push(m.content), sendUserMessage: () => assert.fail("a push is no user message") }, { here: () => ({ sessionId: "s", holds: true }), hold: () => true, letGo: () => undefined }, () => mkctx(), { pid: 1 }, () => true, () => store.list("s"), undefined, () => []);
 	await drain("s", store, ex, T0 + 100, sinksOf(dir), { tick: true });
 	const later = await drain("s", store, ex, T0 + 3_600_000, sinksOf(dir), { tick: true });
-	// pi starts a run for a custom message at once, or says why not: no tick takes its silence for a refusal.
 	assert.deepEqual([sent, later.failed, later.waiting, store.list("s").map((r) => r.attempts)], [["[Trigger t1] one"], [], ["t1", "t2"], [0, 0]], `an hour later: ${JSON.stringify(later)}`);
-	ex.agentStarted(T0 + 3_600_001); // a run took it up: the next turn is queued behind it by pi, and proved by its own mark
+	ex.agentStarted(T0 + 3_600_001);
 	await drain("s", store, ex, T0 + 3_600_002, sinksOf(dir), { tick: true });
 	assert.deepEqual(sent, ["[Trigger t1] one", "[Trigger t2] two"]);
 });
@@ -128,8 +116,6 @@ const rings = (log: string) =>
 	(fs.existsSync(log) ? fs.readFileSync(log, "utf8").split("\n").filter(Boolean) : []).map((l) => JSON.parse(l)).filter((m) => m.type === "prompt" && String(m.message).startsWith("/pi-loops ring"));
 
 test("a message is signed by the pi it was rung to, and offered, not sent, once that pi is gone", { timeout: 30_000 }, async () => {
-	// The server outlives every child. Signed by the server, a row would look alive for ever, and a
-	// dead child's unsent message would be run by whoever held the conversation next.
 	const dir = tmp("pi-loops-person-rows-");
 	const logA = path.join(dir, "a.jsonl");
 	const logB = path.join(dir, "b.jsonl");

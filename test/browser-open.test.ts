@@ -6,7 +6,6 @@ import * as path from "node:path";
 import { copyCommandsFor, copyText, isRemoteTty, openFileTarget, openUrl, openerFor } from "../src/browser-open.ts";
 import { tmp } from "./tmp.ts";
 
-/** The fake openers run with a PATH of their own, so they name `sleep` in full. */
 const SLEEP = execFileSync("sh", ["-c", "command -v sleep"], { encoding: "utf8" }).trim();
 const CAT = execFileSync("sh", ["-c", "command -v cat"], { encoding: "utf8" }).trim();
 
@@ -58,7 +57,6 @@ test("a Windows browser reaches the launch file through wsl.localhost; elsewhere
 	for (const t of [openFileTarget(file, { ...linux, env: {} }), openFileTarget(file, { ...wsl, env: { WSL_DISTRO_NAME: "U" } })]) assert.doesNotMatch(t!, /open=/);
 });
 
-/** A PATH holding one fake `xdg-open` per behaviour, so `openUrl` runs the real spawn. */
 function fakeOpener(script: string): NodeJS.ProcessEnv {
 	const dir = tmp("pi-loops-opener-");
 	fs.writeFileSync(path.join(dir, "xdg-open"), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
@@ -66,9 +64,6 @@ function fakeOpener(script: string): NodeJS.ProcessEnv {
 }
 
 test("opened means the opener exited with a success code or is still running; a failure exit or no opener is not opened", async () => {
-	// The wait must outlast a first start of a new script: macOS scans a new executable before it
-	// runs, and under a full test run that took more than 300 ms, so an `exit 3` read as still
-	// running. The still-running case sleeps 5 s, longer than this wait.
 	const run = (env: NodeJS.ProcessEnv) => openUrl(URL_WITH_AMP, { ...linux, env }, 2_000);
 	assert.equal(await run(fakeOpener("exit 0")), true, "exit 0");
 	assert.equal(await run(fakeOpener("exit 3")), false, "xdg-open's exit 3: no browser found");
@@ -83,7 +78,6 @@ test("xdg-open that finds no browser after five seconds is not opened: it has te
 	assert.ok(Date.now() - started >= 5_000, "it waited for the exit");
 });
 
-// rundll32.exe and cmd.exe run from /mnt/c, which only a WSL machine has.
 test("on WSL rundll32.exe gets the wsl.localhost address, and a failed one moves on to cmd.exe", { skip: !fs.existsSync("/mnt/c") && "no /mnt/c here" }, async () => {
 	const dir = tmp("pi-loops-opener-");
 	const log = path.join(dir, "log");
