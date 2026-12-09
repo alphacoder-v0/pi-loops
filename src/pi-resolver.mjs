@@ -1,7 +1,8 @@
 // Where pi's packages are, for everything that runs outside pi's own loader: the `node --import` hook
 // for the headless host (src/host-entry.mjs) and the tests, and the jiti aliases in src/ts-entry.mjs.
 // PI_LOOPS_PI_PACKAGE names pi's package dir; else pi's managed install (the `pi` on PATH, then the
-// agent directory's); else the one beside this Node; else the global npm install.
+// agent directory's); else the one beside this Node; on Windows npm's global folders there; else the
+// global npm install.
 import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -48,7 +49,7 @@ function piOnPath(pathEnv) {
  * the environment (which `npm root -g` runs in too), this Node's path and the `npm root -g` question
  * are passed in.
  */
-export function findPiPackage({ env = process.env, execPath = process.execPath, npmRoot = () => execSync("npm root -g", { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] }).trim() } = {}) {
+export function findPiPackage({ env = process.env, execPath = process.execPath, npmRoot = () => execSync("npm root -g", { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim(), platform = process.platform } = {}) {
 	const looked = [];
 	const told = env.PI_LOOPS_PI_PACKAGE;
 	if (told) {
@@ -71,6 +72,17 @@ export function findPiPackage({ env = process.env, execPath = process.execPath, 
 	const beside = path.join(path.dirname(path.dirname(execPath)), "lib", "node_modules", PI_SCOPE);
 	if (hasPi(beside)) return { dir: beside, looked };
 	looked.push(beside);
+	// npm on Windows keeps global packages in <prefix>\node_modules, with no lib: Node's own folder under
+	// nvm-windows, %APPDATA%\npm by default. Read from the disk, because npm is a console program, and
+	// one started from the background, which has no console, opens a window of its own.
+	if (platform === "win32") {
+		for (const root of [path.dirname(execPath), env.APPDATA && path.join(env.APPDATA, "npm")]) {
+			if (!root) continue;
+			const there = path.join(root, "node_modules", PI_SCOPE);
+			if (hasPi(there)) return { dir: there, looked };
+			looked.push(there);
+		}
+	}
 	// The last resort, and the one that can fail on its own: no npm on PATH.
 	try {
 		const global = path.join(npmRoot(), PI_SCOPE);

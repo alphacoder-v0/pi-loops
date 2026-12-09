@@ -41,6 +41,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 - A loops directory moved with `PI_LOOPS_DIR` asks for the page's last port again when pi-loops
   starts, so a page left open reconnects after a restart instead of saying Reconnecting… for good.
+- On Windows, pi-loops started from Git Bash could open a console window over the browser, for
+  example around the page's New: the background looked for pi with `npm root -g` and asked `ps`,
+  both console programs, from a process with no console. The lookup now reads npm's Windows folders
+  first and runs npm hidden, and Windows asks no `ps`.
 - The page's thinking picker, now behind ⋯, showed a bare "off". Each level now reads
   "Thinking: off", "Thinking: high" and so on, and a screen reader hears "Thinking level" (#441).
 - A run whose model call failed recorded the provider's raw answer as its error, such as
