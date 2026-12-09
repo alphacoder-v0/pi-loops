@@ -3302,7 +3302,7 @@ test("the list shows this project's conversations under a Conversations heading,
 	assert.equal(call.headers?.["x-pi-web-token"], "test-token", "behind the token");
 	const rows = rowsOf();
 	assert.deepEqual(rows.map((r) => r.dataset.conv), [SESSION_UNDER_TEST, "held-one", "loop-one"]);
-	assert.deepEqual(rows.map((r) => r.href), [`/c/${SESSION_UNDER_TEST}/`, "/c/held-one/", "/c/loop-one/"], "a row loads that conversation's own page");
+	assert.deepEqual(rows.map((r) => r.href), [`/c/${SESSION_UNDER_TEST}/#chat`, "/c/held-one/#chat", "/c/loop-one/#chat"], "a row loads that conversation's own page, at the conversation, not home");
 	assert.match(rows[0].className, /\bon\b/, "the open conversation is marked");
 	assert.doesNotMatch(rows[1].className, /\bon\b/);
 	const name = (row: any) => row.children[0].children.find((c: any) => c.tag === "b");
@@ -3407,7 +3407,7 @@ test("the keyboard moves through the list one row at a time, and Enter opens the
 	assert.deepEqual(rows.map((r) => r.tabIndex), [-1, -1, 0], "the last row stays the last");
 	key("Home", rows[2]);
 	key("Enter", rows[0]);
-	assert.deepEqual(assigned, [`/c/${SESSION_UNDER_TEST}/`]);
+	assert.deepEqual(assigned, [`/c/${SESSION_UNDER_TEST}/#chat`]);
 	assert.equal(prevented, 5);
 	key("a", rows[0]);
 	assert.equal(prevented, 5, "any other key is the browser's");
@@ -7351,4 +7351,41 @@ test("[find-results] a new search replaces the last one's results, the count say
 	assert.equal(doc.getElementById("findn").textContent, "", "and its count");
 	g.fetch = realFetch;
 	dom.dispose();
+});
+
+test("[home] a wider window opens on the conversation and goes home when the inbox has something new; the rail's Inbox goes home and a row comes back (#434)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	{
+		const { dom } = await inboxPage();
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "inbox", "something new: the page opens home");
+		dom.dispose();
+	}
+	{
+		const { dom } = await inboxPage({ "/inbox?": { ...INBOX, cards: [] } });
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "chat", "nothing new: the page stays in the conversation");
+		const pushed: string[] = [];
+		g.history.pushState = (_s: unknown, _t: string, url: string) => void pushed.push(url);
+		g.document.getElementById("railList").onclick();
+		assert.equal(g.document.body.dataset.pane, "inbox", "the rail's Inbox goes home");
+		assert.deepEqual(pushed, ["#inbox"], "Back returns to the conversation");
+		dom.dispose();
+	}
+	{
+		const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": INBOX });
+		g.location.hash = "#chat";
+		await new Function(pageScript())();
+		await dom.started();
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "chat", "a page opened at #chat, from a row, stays in the conversation");
+		g.location.hash = "";
+		dom.dispose();
+	}
+	// At home the inbox is the reading column and the conversation is put away; in a conversation the
+	// list column holds no cards.
+	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+	assert.match(css, /body\[data-pane=inbox\] main\{display:none\}/);
+	assert.match(css, /body\[data-pane=inbox\] #list\{grid-column:2 \/ 4;/);
+	assert.match(css, /body:not\(\[data-pane=inbox\]\) #needsSlot,body:not\(\[data-pane=inbox\]\) #cardsSlot\{display:none\}/);
 });
