@@ -56,6 +56,10 @@ body:has(#loops.hidden){grid-template-columns:56px 300px minmax(0,1fr)}
 /* A project with no loop and no rule has no Loops rail, no button for it and no phone tab (#434). */
 body[data-loops=none]{grid-template-columns:56px 300px minmax(0,1fr)}
 body[data-loops=none] #loops,body[data-loops=none] #drawer,body[data-loops=none] #tabLoops{display:none}
+/* Home's line for the rail put away (#467): quiet text that opens it. A phone has the Loops tab instead. */
+.loops-summary{justify-self:start;border:0;background:none;color:var(--dim);font:inherit;font-size:var(--fs-sm);padding:4px 0;min-height:32px;cursor:pointer;text-align:left}
+.loops-summary:hover{color:var(--ink)}
+.loops-summary .bad{color:var(--bad)}
 /* Home (#434): what needs you and what is new is the page's reading column, at the conversation's
    measure, and the conversation waits one click away. In a conversation, the list column holds the
    conversations only, and the rail's Inbox dot says when something new is waiting at home. A phone
@@ -652,6 +656,7 @@ header>#model,header>#thinking{display:none}
   body:not([data-pane=inbox]) #list{display:none}
   body[data-pane=inbox] main,body[data-pane=loops] main{display:none}
   #loops,#loops.hidden{position:static;transform:none;width:auto;box-shadow:none;transition:none;display:none}
+  #loopsSummary{display:none}
   body[data-pane=loops] #loops{display:block}
   .tabs{display:flex;grid-column:1;grid-row:2;background:var(--nav);padding-bottom:env(safe-area-inset-bottom)}
   .tabs a{flex:1;display:grid;justify-items:center;align-content:center;gap:2px;color:var(--dim);text-decoration:none;font-size:var(--fs-xs)}

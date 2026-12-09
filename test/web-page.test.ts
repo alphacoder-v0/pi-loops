@@ -7667,6 +7667,40 @@ test("[loop-findings] a loop row's findings count leads home to that loop's find
 	assert.match(home, /body\[data-pane=inbox\] \.icard \.ib\.clamp:not\(\.open\)\{display:block;-webkit-line-clamp:unset;overflow:visible\}/, "at home on a wider window a finding is read whole");
 });
 
+test("[home-rail] at home the Loops rail starts put away behind one line that counts the loops and the failing ones; the line or the rail button opens it, remembered apart from the conversation's (#467)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [...STATE.automation.jobs, { ...STATE.automation.jobs[0], id: "cron-b", name: "pr-watch", failing: 3, lastError: "exit 1" }], rules: [{ id: "r1", name: "on build", enabled: true }] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": INBOX });
+	g.location.hash = "#inbox";
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	const doc = g.document;
+	const summary = doc.getElementById("loopsSummary");
+	const expanded = () => doc.getElementById("drawer")._attrs["aria-expanded"];
+	try {
+		assert.equal(doc.body.dataset.pane, "inbox");
+		assert.equal(expanded(), "false", "the rail is put away at home");
+		assert.equal(summary.hidden, false, "and said in one line");
+		assert.equal(treeText(summary).replace(/\s+/g, " "), "2 loops · 1 rule · 1 failing ▸");
+		summary.onclick();
+		assert.equal(expanded(), "true", "the line opens the rail");
+		assert.equal(summary.hidden, true, "and goes while the rail shows");
+		assert.equal(g.localStorage.getItem("homePanel"), "shown", "remembered");
+		doc.getElementById("drawer").onclick({ stopPropagation() {} });
+		assert.equal(expanded(), "false", "the rail button puts it away again at home");
+		assert.equal(g.localStorage.getItem("homePanel"), "hidden");
+		g.history.pushState = () => {};
+		doc.getElementById("railChat").onclick();
+		assert.equal(expanded(), "true", "a conversation keeps its own choice: the rail beside it");
+		assert.equal(summary.hidden, true, "no line in a conversation");
+		assert.equal(g.localStorage.getItem("panel"), null, "home's choice did not touch the conversation's");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
 test("[desk-chat] the rail's Conversation goes back to this conversation from home, and the page never moves by itself (#452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	assert.match(PAGE, /<button type="button" id="railList"[\s\S]*?<\/button>\s*<button type="button" id="railChat" title="Conversation" aria-label="Conversation">/, "Inbox, then the conversation, then Loops");
