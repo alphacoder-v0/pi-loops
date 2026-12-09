@@ -987,8 +987,12 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The thinking levels offered are the ones this model has — asked for per model rather than
       drawn from one fixed list, because picking a level a model does not implement does nothing at
       all. When the per-model list is unknown, the picker offers the whole menu pi accepts rather
-      than a list of its own.
-      `test/web-page.test.ts`: *the thinking-level picker offers every level pi knows, not a list of its own*.
+      than a list of its own. Each level shows as *Thinking: off*, *Thinking: high* and so on, and
+      the picker's accessible name is *Thinking level*, because behind ⋯ and on a phone a bare
+      *off* does not say what it sets (#441).
+      `test/web-page.test.ts`: *the thinking-level picker offers every level pi knows, not a list of its own*;
+      *[thinking-label] the thinking picker names what it sets in each option and in a fixed
+      accessible name, as the model picker does (#441)*.
 - [x] Attaching an image is refused, with the reason, by a model that cannot see one. On a screen
       900px wide or less the disabled attach button is not drawn, so send takes the row; a pasted
       image is still refused with the reason.

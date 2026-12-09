@@ -75,8 +75,8 @@ ${css}</style>
   <header>
     <b id="title"></b>
     <select id="model" aria-label="Model" hidden></select>
-    <select id="thinking" title="Thinking level" hidden>
-      <option>off</option><option>minimal</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option><option>max</option>
+    <select id="thinking" aria-label="Thinking level" title="Thinking level" hidden>
+      <option value="off">Thinking: off</option><option value="minimal">Thinking: minimal</option><option value="low">Thinking: low</option><option value="medium">Thinking: medium</option><option value="high">Thinking: high</option><option value="xhigh">Thinking: xhigh</option><option value="max">Thinking: max</option>
     </select>
     <span class="grow">
       <span class="badge" id="queue" hidden></span>

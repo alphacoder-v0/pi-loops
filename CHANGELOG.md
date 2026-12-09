@@ -23,6 +23,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- The page's thinking picker, now behind ⋯, showed a bare "off". Each level now reads
+  "Thinking: off", "Thinking: high" and so on, and a screen reader hears "Thinking level" (#441).
 - When loops and checks cannot run, during the upgrade's pause or while pi-loops is not running,
   the page's inbox says so at its top and lights its dot; the upgrade's pause has Resume pi-loops
   there. Before, a phone said it only in Chat's line or the status bar under Loops, so an empty
