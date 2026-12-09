@@ -69,6 +69,7 @@ test("[gate-bash-only] a gate cannot hold syntax only bash runs, which the polic
 		"cat <(rm -rf ~)": "a process substitution",
 		"tee >(sh) < x": "a process substitution",
 		"bash <<< 'rm -rf ~'": "a here-string",
+		"{rm,-rf,~,'a b'}; echo $(true)": "a brace expansion",
 	};
 	for (const [command, what] of Object.entries(refused)) {
 		assert.equal(gateCommandWhy(command), `the gate would be refused when it runs: a gate cannot hold ${what}: the dangerous-command policy cannot read what it runs`, command);
