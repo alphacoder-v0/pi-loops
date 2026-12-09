@@ -651,8 +651,12 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A tool approval that waits is marked before its text is read: a **Risky command** label
       beside its headline, a red edge, and "Yes runs this command once, as written." It is listed
       before the other decisions under **Needs you**, newest first among them. **Yes, run it once**
-      stays one click. `test/web-page.test.ts`: *[risky] a tool approval that waits is marked Risky
-      command and listed before newer ordinary decisions; Yes stays one click (#466)*.
+      stays one click. A call with no command, such as `cron_remove`, is a **Risky action** instead:
+      "Yes allows this action once, as written." and **Yes, allow it once** (#477).
+      `test/web-page.test.ts`: *[risky] a tool approval that waits is marked Risky
+      command and listed before newer ordinary decisions; Yes stays one click (#466)*; *[risky-action]
+      a control-plane approval with no command is a Risky action that Yes allows once; a command keeps
+      Risky command and run (#477)*.
 - [x] A question, its answer and its news are one thread: a news finding with `re` (a `not-run` or
       an `outcome`) is drawn right under its root's card, in the root's group, and not in **News**
       too; one whose root is not listed is a card of its own. The reply is indented 16 px from
