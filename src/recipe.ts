@@ -445,7 +445,7 @@ export async function runPreflight(checks: PreflightCheck[], project: string, op
 	const env = opts.env ?? process.env;
 	const run = (file: string, args: string[]): Promise<{ code: number | "missing" | "timeout"; out: string }> =>
 		new Promise((resolve) => {
-			execFile(file, args, { cwd: project, env, encoding: "utf8", timeout: 10_000 }, (err: any, stdout, stderr) => {
+			execFile(file, args, { cwd: project, env, encoding: "utf8", timeout: 10_000, windowsHide: true }, (err: any, stdout, stderr) => {
 				if (!err) return resolve({ code: 0, out: String(stdout) });
 				if (err.code === "ENOENT") return resolve({ code: "missing", out: "" });
 				if (err.killed || err.code === "ETIMEDOUT") return resolve({ code: "timeout", out: "" });
@@ -859,7 +859,7 @@ export function mergeThreeWay(base: string, ours: string, theirs: string, git = 
 		fs.writeFileSync(o, ours);
 		fs.writeFileSync(t, theirs);
 		try {
-			const text = execFileSync(git, ["merge-file", "-p", "-L", "yours", "-L", "installed", "-L", "packaged", o, b, t], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+			const text = execFileSync(git, ["merge-file", "-p", "-L", "yours", "-L", "installed", "-L", "packaged", o, b, t], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
 			return { text, conflicts: false };
 		} catch (e) {
 			const err = e as { status?: number | null; stdout?: string; message?: string };

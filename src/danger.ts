@@ -287,6 +287,28 @@ function readQuotes(s: string, quoted: (head: string, q: string, body: string) =
 }
 
 /**
+ * The first of four bash-only forms in `command`, named for a person, or undefined: a `$'…'` quote, a brace expansion (`{rm,-rf,~}`, `{1..3}`), a process substitution
+ * (`<(…)`, `>(…)`) or a here-string (`<<<`). The rules here do not read a command through these, so
+ * a command that holds one can hide what it runs. Other bash-only syntax (`[[ ]]`, `${x@P}`, an
+ * arithmetic subscript) is not named here. Only text outside quotes counts: `jq '{a,b}'` is
+ * text. Quotes are read by `readQuotes`. One pass.
+ */
+export function bashOnlySyntax(command: string): string | undefined {
+	let ansi = false;
+	const { out } = readQuotes(command, (head) => {
+		if (head.startsWith("$")) ansi = true;
+		return "Q";
+	});
+	if (ansi) return "a $'…' quote";
+	// A backslash escapes the next character outside quotes: `\{a,b}` is text.
+	const bare = out.replace(/\\./g, "E");
+	if (/(?<!\$)\{[^{}\s]*(?:,|\.\.)[^{}\s]*\}/.test(bare)) return "a brace expansion";
+	if (/[<>]\(/.test(bare)) return "a process substitution";
+	if (bare.includes("<<<")) return "a here-string";
+	return undefined;
+}
+
+/**
  * Whether a command of one line ends inside a quote (#231): bash cannot read it either, and the rules
  * would read the rest as a quoted phrase. Or it holds a `$'…'` with a backslash, which bash and sh read
  * differently. Quotes are read by `readQuotes`. A command over several lines is read as written (`severalLines`), so it has

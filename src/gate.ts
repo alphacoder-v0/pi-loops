@@ -15,15 +15,16 @@
  * checks it as it always did — so every doubt (a glob, a second clause, an unknown variable) is a
  * refusal, and each refusal says why.
  */
-import { spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { dangerousCommandReason } from "./danger.ts";
+import { bashOnlySyntax, dangerousCommandReason } from "./danger.ts";
 import { BoundedText } from "./hooks.ts";
 import { plainLine, redact } from "./redact.ts";
 import { defaultLoopsDir } from "./config.ts";
 import { errorText } from "./error-text.ts";
+import { type ShellSpawn, endTree, shellSpawn, spawnShell } from "./platform.ts";
 
 /** A path gate. `of` is the condition it was read from; `raw` the path as typed; `resolved` the absolute path. */
 export interface PathGate {
@@ -59,6 +60,9 @@ export function defaultGatePolicy(): GatePolicy {
 
 /** Why the policy refuses `command` as a gate, or undefined. */
 export function gateRefusal(command: string, policy: GatePolicy = defaultGatePolicy()): string | undefined {
+	// A gate runs in bash (src/platform.ts), and the policy does not read through these.
+	const bashOnly = bashOnlySyntax(command);
+	if (bashOnly) return `a gate cannot hold ${bashOnly}: the dangerous-command policy cannot read what it runs`;
 	return dangerousCommandReason(command, undefined, policy.allowCommands ?? [], policy.loopsDir);
 }
 
@@ -401,8 +405,8 @@ export interface CommandLookOptions {
 }
 
 /**
- * One run of a command gate: the policy and the rest of `gateCommandWhy` first, then `sh -c` in `cwd` with stdin closed, its own
- * process group, and at most `COMMAND_OUTPUT_CHARS` of stdout. The group is killed when the look
+ * One run of a command gate: the policy and the rest of `gateCommandWhy` first, then the shell pi
+ * uses (src/platform.ts) in `cwd`, with no stdin of its own, in its own process group, and at most `COMMAND_OUTPUT_CHARS` of stdout. The group is killed when the look
  * ends, whatever ended it (an exit, the timeout, an error), so a child the shell left running in the
  * background does not outlive the look. A refusal, a timeout, a command that could not start, a
  * signal and an exit code of 126 or more are a `failed` look; any other exit is a reading whose
@@ -415,20 +419,20 @@ export async function lookCommand(command: string, opts: CommandLookOptions): Pr
 	const refusal = opts.refuse ? opts.refuse(command) : (gateRefusal(command, opts.policy) ?? gateCommandWhy(command, opts.policy));
 	if (refusal) return { look: { kind: "failed", why: `refused: ${refusal}` }, raw: JSON.stringify({ command: gateShown(command), refused: refusal }) };
 	const timeoutMs = opts.timeoutMs ?? COMMAND_TIMEOUT_MS;
-	const isWin = process.platform === "win32";
+	let how: ShellSpawn;
+	try {
+		how = await shellSpawn(command);
+	} catch (err: any) {
+		return { look: { kind: "failed", why: `could not start: ${errorText(err)}` }, raw: JSON.stringify({ command, exit: null, stdout: "", why: `could not start: ${errorText(err)}` }) };
+	}
 	return new Promise<Reading>((resolve) => {
 		const stdout = new BoundedText(COMMAND_OUTPUT_CHARS);
 		let done = false;
 		let timer: NodeJS.Timeout | undefined;
 		const failed = (why: string, exit: number | null) => finish({ look: { kind: "failed", why }, raw: JSON.stringify({ command, exit, stdout: stdout.text(), why }) });
-		let proc: ReturnType<typeof spawn> | undefined;
+		let proc: ChildProcess | undefined;
 		const killGroup = () => {
-			try {
-				if (!isWin && proc?.pid) process.kill(-proc.pid, "SIGKILL");
-				else proc?.kill("SIGKILL");
-			} catch {
-				/* the group is gone already: nothing is left to kill */
-			}
+			if (proc) endTree(proc);
 		};
 		const finish = (reading: Reading) => {
 			if (done) return;
@@ -438,7 +442,7 @@ export async function lookCommand(command: string, opts: CommandLookOptions): Pr
 			resolve(reading);
 		};
 		try {
-			proc = spawn(isWin ? "cmd" : "sh", [isWin ? "/C" : "-c", command], { cwd: opts.cwd, stdio: ["ignore", "pipe", "ignore"], detached: !isWin });
+			proc = spawnShell(how, opts.cwd, { stdout: "pipe", stderr: "ignore" });
 		} catch (err: any) {
 			failed(`could not start: ${errorText(err)}`, null);
 			return;
