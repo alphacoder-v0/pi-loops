@@ -173,7 +173,8 @@ if (!installs) {
 }
 
 {
-	const agents = fs.readFileSync(path.join(root, "AGENTS.md"), "utf8").split("\n");
+	/** A tracked file, or a directory that holds one. */
+	const exists = (p) => tracked.has(p) || [...tracked].some((f) => f.startsWith(`${p.replace(/\/$/, "")}/`));
 	const mapFile = "docs/agents/source-map.md";
 	const map = fs.readFileSync(path.join(root, mapFile), "utf8").split("\n");
 	const start = map.findIndex((l) => /^## Layout\b/.test(l));
@@ -185,7 +186,6 @@ if (!installs) {
 		// A file is named when a Layout line has its path as a whole word, whatever its extension.
 		const named = new Set(block.flatMap((l) => l.match(/src\/[\w./-]*\w/g) ?? []));
 		for (const f of [...tracked].filter((f) => f.startsWith("src/")).sort()) if (!named.has(f)) report(mapFile, open + 1, 1, "layout", `${f} is tracked but the Layout block does not name it`);
-		const exists = (p) => tracked.has(p) || [...tracked].some((f) => f.startsWith(`${p.replace(/\/$/, "")}/`));
 		block.forEach((l, i) => {
 			const first = l.match(/^([\w.-]+\/[\w./<>-]*)(?:\s|$)/)?.[1];
 			if (first && !first.includes("<") && !exists(first)) report(mapFile, open + 2 + i, 1, "layout", `${first} is in the Layout block but not in the repository`);
@@ -193,17 +193,24 @@ if (!installs) {
 			for (const p of l.match(/src\/[\w./-]*\w/g) ?? []) if (p !== first && !exists(p)) report(mapFile, open + 2 + i, 1, "layout", `${p} is named in the Layout block but not in the repository`);
 		});
 	}
-	// The target of an inline link is what follows `](`, whatever title comes after it; and reference definitions.
-	agents.forEach((l, i) => {
-		for (const m of [...l.matchAll(/\]\(\s*<?([^)#\s>]+)/g), ...l.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s#>]+)/g)]) {
-			const target = m[1];
-			if (/^[a-z]+:/.test(target)) continue;
-			// `git ls-files` and Markdown links both write forward slashes; path.normalize would turn
-			// them into backslashes on Windows, where every link would then look untracked.
-			const rel = path.posix.normalize(target);
-			if (!tracked.has(rel) && ![...tracked].some((f) => f.startsWith(`${rel.replace(/\/$/, "")}/`))) report("AGENTS.md", i + 1, m.index + 1, "agents-link", `${target} is not a tracked file: an agent in a fresh clone cannot read it`);
-		}
-	});
+	// Every relative link in a tracked Markdown file names a tracked file or directory, so a reader in a
+	// fresh clone can follow it. The target of an inline link is what follows `](`, whatever title
+	// comes after it; and reference definitions. A link in a fenced block is an example, not a link.
+	// `git ls-files` and Markdown links both write forward slashes, so the paths are POSIX on every
+	// platform: path.normalize would make them backslash paths on Windows, and none would match.
+	for (const file of files) {
+		let fenced = false;
+		fs.readFileSync(path.join(root, file), "utf8").split("\n").forEach((l, i) => {
+			if (/^\s*```/.test(l)) fenced = !fenced;
+			if (fenced || /^\s*```/.test(l)) return;
+			for (const m of [...l.matchAll(/\]\(\s*<?([^)#\s>]+)/g), ...l.matchAll(/^\s*\[[^\]]+\]:\s*<?([^\s#>]+)/g)]) {
+				const target = m[1];
+				if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("/")) continue;
+				const rel = path.posix.normalize(path.posix.join(path.posix.dirname(file), target));
+				if (!exists(rel)) report(file, i + 1, m.index + 1, "link", `${target} is not a tracked file: a reader in a fresh clone cannot open it`);
+			}
+		});
+	}
 }
 
 if (!problems.length) {
