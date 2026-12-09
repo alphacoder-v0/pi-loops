@@ -630,7 +630,7 @@ header>#model,header>#thinking{display:none}
   #expand .lbl{display:none}
   /* A thumb needs 44px: the arrow alone and ⋯ were 28 and 35 wide. */
   header .grow button{min-width:44px;min-height:44px}
-  body,body:has(#loops.hidden){grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(52px + env(safe-area-inset-bottom))}
+  body,body:has(#loops.hidden),body[data-loops=none]{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) calc(52px + env(safe-area-inset-bottom))}
   #rail,#scrim{display:none}
   #scrim:not([hidden]){display:none}
   /* The status bar is where pi-loops says it runs, and its way to the Background view: on a phone, under the Loops pane. */
