@@ -924,6 +924,14 @@ the shell, ending a process tree (a process group, or System32's `taskkill /T` o
 to start pi (pi's `bin.pi` with this Node on Windows, where `pi` is `pi.cmd`). Other modules do not
 test `process.platform` to run a shell command or to end one.
 
+On Windows, pi-loops in the background has no console. A console program it starts without
+`windowsHide` gets a console window of its own, which takes the focus from the browser. Every
+process it starts passes `windowsHide`, which with no inherited stdio means no console window at
+all, and it starts none it can avoid: the resolver reads npm's Windows global folders before it
+asks `npm root -g`, and the liveness checks ask no `ps` there (Git's `ps` takes no `-o` anyway).
+The CLI does not hand the background the pi it found: the background looks again at each start, so
+a hand-over after an upgrade of pi loads the new pi.
+
 A gate is refused when it holds syntax only bash runs (`$'…'`, a brace expansion, a process
 substitution, a here-string; `bashOnlySyntax` in `src/danger.ts`). The dangerous-command policy
 does not read a command through these, and under `sh` they did not run, so a gate written with one
