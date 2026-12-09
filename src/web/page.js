@@ -4046,8 +4046,19 @@ function focusInboxList() {
   list.focus({ preventScroll: true });
 }
 
+// The rail's Conversation is the way back to this conversation from home, even one with no row yet (#452).
+$("railChat").onclick = () => {
+  homeUndecided = false;
+  if (document.body.dataset.pane !== "chat") {
+    if (history.pushState) history.pushState(null, "", "#chat");
+    showPane("chat");
+  }
+  $("input").focus();
+};
+
 // The rail's Inbox is the way home from a conversation (#434), as the tab is on a phone.
 $("railList").onclick = () => {
+  homeUndecided = false;
   if (document.body.dataset.pane !== "inbox") {
     if (history.pushState) history.pushState(null, "", "#inbox");
     showPane("inbox");
@@ -4503,6 +4514,7 @@ function showPane(pane) {
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
   // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
   $("railList").classList.toggle("on", p === "inbox");
+  $("railChat").classList.toggle("on", p === "chat");
   if (switchingOnPhone && previous && p === "inbox") {
     const position = savedInboxPosition;
     savedInboxPosition = undefined;
@@ -4534,6 +4546,8 @@ for (const [k, el] of Object.entries(PANES)) {
 // A page opens on the conversation, where a first run shows what a loop is, and goes home at the
 // inbox's first draw when something there is new (`homeUndecided`), at every width (#434, #435).
 homeUndecided = !location.hash;
+// A person who has clicked or typed has started where they are: the page does not move them (#452).
+for (const type of ["pointerdown", "keydown"]) document.addEventListener(type, () => { homeUndecided = false; }, true);
 showPane((location.hash || "").slice(1));
 if (window.addEventListener) window.addEventListener("popstate", () => { homeUndecided = false; showPane((location.hash || "").slice(1)); });
 
