@@ -94,3 +94,13 @@ test("[ui-lock] a preference is written under ui.lock: a write waits while anoth
 	assert.ok(waited >= 300, `the write waited for the lock (${waited} ms)`);
 	assert.deepEqual({ host: readUiPrefs(dir).host, lastPage: readUiPrefs(dir).lastPage }, { host: "stopped", lastPage: "s1" }, "the other process's key is kept");
 });
+
+test("the page's remembered port is read only when it is a port", () => {
+	const dir = tmp("pi-loops-ui-");
+	for (const [value, read] of [[37585, 37585], [0, undefined], [65536, undefined], [1.5, undefined], ["4173", undefined]] as const) {
+		asWebWritesIt(dir, { pagePort: value });
+		assert.equal(readUiPrefs(dir).pagePort, read, `pagePort ${JSON.stringify(value)}`);
+	}
+	writeUiPref(dir, "pagePort", 40001);
+	assert.equal(readUiPrefs(dir).pagePort, 40001);
+});

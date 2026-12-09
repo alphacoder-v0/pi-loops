@@ -97,7 +97,9 @@ page and every conversation in it.
 ### The address
 
 `http://127.0.0.1:4173/` for the default loops directory. Bookmark it. A loops directory moved with
-`PI_LOOPS_DIR` takes a free port, and `pi-loops status` names it. The token that guards the page
+`PI_LOOPS_DIR` takes a free port, and `pi-loops status` names it. It asks for the same port again
+at the next start, so a page left open finds pi-loops after a restart; a port taken by then gives way
+to another free one. The token that guards the page
 lives in `~/.pi/agent/loops/web-token` (mode 0600) and is kept between runs, so the address is the
 same one tomorrow, and the first visit pairs the browser, so you never see the token again.
 `GET /` opens the conversation you looked at last; `/c/<session id>/` opens a particular one. When
