@@ -1,22 +1,3 @@
-// Run test files with node:test and hold each test, each file and the run to a
-// time budget. `npm test` and `npm run test:slow` run through it; one file still runs as
-// `node --import ./src/register-pi.mjs --test test/<file>.test.ts`.
-//
-//   node scripts/test.mjs <file>...
-//
-// The budget is test/budget.json (TEST_BUDGET_FILE names another): `testMs` for one top-level test,
-// `fileMs` for one file, `runMs` for the whole run, and `over`, the files allowed more, each with
-// the limit for the file and for each test in it, and the reason. A run over its budget fails.
-// TEST_BUDGET=report prints the same lines and fails only for a failed test: CI's runners are not
-// this machine.
-//
-// A machine that does other work is slower for a reason that is not the test's. Each limit is
-// multiplied by the load factor: the 1-minute load average for each core, read when the run starts
-// and when it ends, the larger of the two, and 1 at least. The summary prints it.
-//
-// `node --test` sorts the files it is given, so the order is set here: the files in `over` start
-// first, in descending budget order. Within each budget, larger files start first as an estimate
-// of their work, with alphabetical order for equal sizes. This avoids leaving large files last.
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 import { finished } from "node:stream/promises";

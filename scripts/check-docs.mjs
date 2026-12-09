@@ -1,12 +1,3 @@
-/**
- * **Instruction, not description.** Only lines inside a fenced block are read — that is the text a
- * reader copies. Prose is left alone, and deliberately: `docs/cli.md` explains where pi puts a
- * `pi install npm:` package versus a `pi install git:` one, which is a true statement about pi's
- * own layout, and `CHANGELOG.md` is a record of what the install line used to be. Neither is
- * telling anyone to run anything. A generic placeholder — `@<tag>`, `@<version>` — is not a claim
- * either, and is how the changelog and prose name a version without naming one.
- *
- */
 import { execSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -14,7 +5,6 @@ import * as path from "node:path";
 const root = process.cwd();
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
-/** `git+https://github.com/alphacoder-v0/pi-loops.git` → `github.com/alphacoder-v0/pi-loops`. */
 function repoPath(url) {
 	const m = /(?:^|@|\/\/)([^/@\s]+\.[a-z]{2,})[/:]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/.exec(String(url ?? ""));
 	return m ? { host: m[1], owner: m[2], repo: m[3], full: `${m[1]}/${m[2]}/${m[3]}` } : undefined;
@@ -37,11 +27,6 @@ if (typeof publishedToNpm !== "boolean") {
 	);
 	process.exit(1);
 }
-/**
- * Which routes a document may tell someone to use. `git:` is always one of them — the repository is
- * public and the tags are cut there. A local path and `pi -e` claim nothing about this project's
- * identity, so they are not gated at all.
- */
 const routeOffered = { git: true, npm: publishedToNpm };
 const routeRefusal = {
 	npm: `package.json says piLoops.publishedToNpm is false, so nothing is on npm and this command answers 404. Write \`git:${repo.full}@v${version}\` instead, or — on the day the publish actually happens — set piLoops.publishedToNpm to true`,
@@ -64,23 +49,17 @@ function report(file, line, column, rule, message) {
 	problems.push({ file, line, column, rule, message });
 }
 
-/** A placeholder is the author declining to name a version, which is not a claim about one. */
 const isPlaceholder = (s) => /[<>]|\.\.\.|…|^TAG$|^VERSION$/.test(s);
 
-/** `@alphacoder-v0/pi-loops@0.17.1` → name and version; a leading `@` is the scope, not a separator. */
 function splitAtVersion(spec) {
 	const at = spec.lastIndexOf("@");
 	return at > 0 ? { head: spec.slice(0, at), tail: spec.slice(at + 1) } : { head: spec, tail: undefined };
 }
 
-/** `pi install npm:…` / `pi install git:…`, and the same two for `pi remove`. */
 const INSTALL_RE = /\bpi\s+(?:install|remove|update)\s+(npm|git):([^\s`'",]+)/g;
-/** A host/owner/repo written out somewhere other than an install spec — a `cd` into pi's git root. */
 const REPO_REF_RE = /([a-z0-9][a-z0-9.-]*\.[a-z]{2,})\/([A-Za-z0-9][\w.-]*)\/([A-Za-z0-9][\w.-]*)/g;
-/** A scoped package name written out somewhere other than an install spec — an npm layout path. */
 const PKG_REF_RE = /@[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*/g;
 
-/** The tag a `git:` ref must carry, and the version an `npm:` spec must carry. */
 function checkPin(file, lineNo, column, rule, read, expected, what) {
 	claims++;
 	if (read === expected) return;
@@ -88,7 +67,6 @@ function checkPin(file, lineNo, column, rule, read, expected, what) {
 }
 
 function checkLine(file, lineNo, text) {
-	/** Ranges an install spec already accounts for, so one wrong string is reported once. */
 	const consumed = [];
 	const inConsumed = (i) => consumed.some(([a, b]) => i >= a && i < b);
 
@@ -127,12 +105,9 @@ function checkLine(file, lineNo, text) {
 	for (const m of text.matchAll(REPO_REF_RE)) {
 		if (inConsumed(m.index)) continue;
 		const [all, host, owner, name3] = m;
-		// Only a reference to *this* repository is a claim: one of the three parts has to land, or it
-		// is somebody else's URL and none of our business.
 		if (host !== repo.host && owner !== repo.owner && name3 !== repo.repo) continue;
 		claims++;
 		if (all !== repo.full) report(file, lineNo, m.index + 1, "repository", `names the repository ${all}, expected ${repo.full} (package.json repository.url)`);
-		// `…/owner/repo@v0.17.1` written by hand outside an install command pins a tag just the same.
 		const after = text.slice(m.index + all.length);
 		const pin = /^@([^\s`'",]+)/.exec(after);
 		if (pin && !isPlaceholder(pin[1])) checkPin(file, lineNo, m.index + 1, "pinned-tag", pin[1], `v${version}`, "pinned tag");
@@ -163,8 +138,6 @@ for (const file of files) {
 	}
 }
 
-// A check with nothing to check is not a check. If the install blocks moved, or were reworded past
-// what this recognises, that is the failure — not a green run over zero claims.
 if (!installs) {
 	console.error(
 		`check:docs: read ${files.length} Markdown file(s) and found no install command in any fenced block. Either the install instructions are gone or this check no longer recognises them; both need a person.`,
@@ -173,7 +146,6 @@ if (!installs) {
 }
 
 {
-	/** A tracked file, or a directory that holds one. */
 	const exists = (p) => tracked.has(p) || [...tracked].some((f) => f.startsWith(`${p.replace(/\/$/, "")}/`));
 	const mapFile = "docs/agents/source-map.md";
 	const map = fs.readFileSync(path.join(root, mapFile), "utf8").split("\n");
@@ -183,21 +155,14 @@ if (!installs) {
 	if (start < 0 || open < 0 || close < 0) report(mapFile, 1, 1, "layout", "no fenced block under a '## Layout' heading");
 	else {
 		const block = map.slice(open + 1, close);
-		// A file is named when a Layout line has its path as a whole word, whatever its extension.
 		const named = new Set(block.flatMap((l) => l.match(/src\/[\w./-]*\w/g) ?? []));
 		for (const f of [...tracked].filter((f) => f.startsWith("src/")).sort()) if (!named.has(f)) report(mapFile, open + 1, 1, "layout", `${f} is tracked but the Layout block does not name it`);
 		block.forEach((l, i) => {
 			const first = l.match(/^([\w.-]+\/[\w./<>-]*)(?:\s|$)/)?.[1];
 			if (first && !first.includes("<") && !exists(first)) report(mapFile, open + 2 + i, 1, "layout", `${first} is in the Layout block but not in the repository`);
-			// A src/ path anywhere in a line is a claim too: a description that names a module that is gone.
 			for (const p of l.match(/src\/[\w./-]*\w/g) ?? []) if (p !== first && !exists(p)) report(mapFile, open + 2 + i, 1, "layout", `${p} is named in the Layout block but not in the repository`);
 		});
 	}
-	// Every relative link in a tracked Markdown file names a tracked file or directory, so a reader in a
-	// fresh clone can follow it. The target of an inline link is what follows `](`, whatever title
-	// comes after it; and reference definitions. A link in a fenced block is an example, not a link.
-	// `git ls-files` and Markdown links both write forward slashes, so the paths are POSIX on every
-	// platform: path.normalize would make them backslash paths on Windows, and none would match.
 	for (const file of files) {
 		let fenced = false;
 		fs.readFileSync(path.join(root, file), "utf8").split("\n").forEach((l, i) => {
