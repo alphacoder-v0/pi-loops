@@ -14,14 +14,8 @@ import { DISABLED_BY_PERSON, fromV2, JOBS_FILE, JOBS_FILE_VERSION, JOBS_LOCK, Jo
 import { errorText } from "./error-text.ts";
 import { conversationHas, sessionFileEntries } from "./engine.ts";
 
-/** Private files of older versions that nothing reads now. */
 export const RETIRED_FILES: readonly string[] = ["next-runs.json", "scheduler.json", "presence", "polls.json", "dedup.json"];
 
-/**
- * A job as `sidecars/cron.json` carries it. The file stays `version: 1` and its jobs keep 0.24.2's
- * shape, so 0.24.2 can import it and show its run count: the definition, `runCount` and
- * `lastFiredAt` from the cursor, and the reason of a job pi-loops turned off as `lastError`.
- */
 export function toArchiveJob(job: LoopJob, clock: JobClock | undefined): Record<string, unknown> {
 	const { disabled, proposed: _proposed, ...definition } = job;
 	return {
@@ -33,7 +27,6 @@ export function toArchiveJob(job: LoopJob, clock: JobClock | undefined): Record<
 	};
 }
 
-/** What an archive's job carries into the cursor: its run count and last fire (V4), as 0.24.2's import kept them. */
 export function fromArchiveCarry(raw: unknown): RunClose {
 	const job = raw as { runCount?: unknown; lastFiredAt?: unknown };
 	const runs = typeof job.runCount === "number" && Number.isInteger(job.runCount) && job.runCount > 0 ? job.runCount : undefined;
@@ -41,29 +34,13 @@ export function fromArchiveCarry(raw: unknown): RunClose {
 	return { ...(runs === undefined ? {} : { ordinal: runs }), ...(fired === undefined ? {} : { fired }) };
 }
 
-/** What `convertStores` did, for the log line of the process that ran it. */
 export interface Conversion {
-	/** The retired private files that were removed. */
 	readonly removed: readonly string[];
-	/** Jobs written as version 3; 0 when the file was version 3 or absent. */
 	readonly jobs: number;
-	/** Whether this conversion wrote the upgrade's pause (src/upgrade-hold.ts). */
 	readonly held: boolean;
-	/** Rules of `triggers.json` that gained a `gate` from their `precheck`. */
 	readonly gates: number;
 }
 
-/**
- * The conversion of a loops directory that 0.24.2 left, at every start (design section 5). Under
- * `jobs.lock`, for a `version: 2` `jobs.json`: (1) each job's cursor into `clock.json`, (2) no row
- * for an owed slot or a dead run marker (each owed slot is logged; a plain job's whose prompt is in its
- * conversation is counted as a run), (5) `jobs.json.v2.bak`, then `jobs.json` as version 3
- * with the counters dropped and `disabled` from the reason; then each claim row of 0.24.2 leaves its
- * queue (`convertClaimRows`), and (6) the retired files go. No mark
- * says "converted": each step reads its own store, so a crash after any step leaves stores that the
- * next start finishes, and a window and pi-loops can both run it on one directory. A row of a
- * converted slot has an id derived from the job and the slot, so a second attempt appends nothing.
- */
 export function convertStores(dir: string, log: (line: string) => void = () => {}): Conversion {
 	const converted = convertJobs(dir, log);
 	const gates = convertRules(dir, log);
@@ -72,7 +49,6 @@ export function convertStores(dir: string, log: (line: string) => void = () => {
 	const removed: string[] = [];
 	for (const name of RETIRED_FILES) {
 		const file = path.join(dir, name);
-		// The end of the pause reads presence/ to see whether pi-loops 0.22 still runs here: kept while the pause holds.
 		if (name === "presence" && upgradeHeld(dir)) continue;
 		try {
 			if (!fs.lstatSync(file, { throwIfNoEntry: false })) continue;
@@ -85,20 +61,13 @@ export function convertStores(dir: string, log: (line: string) => void = () => {
 	return { removed, jobs: converted.jobs, gates, held: converted.held };
 }
 
-/** Whether a private file that only an older version writes is in `dir` (`RETIRED_FILES`). */
 function retiredFilesThere(dir: string): boolean {
 	return RETIRED_FILES.some((name) => {
 		try { return !!fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }); }
-		catch { return false; /* not readable: not known to be there */ }
+		catch { return false; }
 	});
 }
 
-/**
- * Step 4 (design section 5, as the owner decided on 2026-11-23): `triggers.json` stays `version: 1`,
- * and a rule that has only 0.24.2's `precheck` gains the same path as a `gate`. Under the rules'
- * lock. A rule that has a `gate` keeps it, and nothing else in the file changes; a file that does not
- * parse is left for the store to say what is wrong with it. A second run finds nothing to fill.
- */
 function convertRules(dir: string, log: (line: string) => void): number {
 	const file = path.join(dir, RULES_FILE);
 	if (!fs.existsSync(file)) return 0;
@@ -127,12 +96,10 @@ function convertRules(dir: string, log: (line: string) => void): number {
 function convertJobs(dir: string, log: (line: string) => void): { jobs: number; held: boolean } {
 	const none = { jobs: 0, held: false };
 	const jobsFile = path.join(dir, JOBS_FILE);
-	// No jobs.json: an upgrade only when a file that only an older version writes is there (rules, and no
-	// loop). It holds too, and an empty version 3 file says it is done.
 	if (!fs.existsSync(jobsFile)) {
 		if (!retiredFilesThere(dir)) return none;
 		return withFileLockSync(path.join(dir, JOBS_LOCK), () => {
-			if (fs.existsSync(jobsFile)) return none; // another process did it meanwhile
+			if (fs.existsSync(jobsFile)) return none;
 			holdUpgrade(dir);
 			writeFileAtomic(jobsFile, `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: [] }, null, 2)}\n`);
 			log("jobs.json: an older pi-loops worked here with rules only; pi-loops is paused until no older pi-loops runs here");
@@ -144,24 +111,20 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 		try { text = fs.readFileSync(jobsFile, "utf8"); }
 		catch (err: any) { if (err?.code === "ENOENT") return none; throw err; }
 		let parsed: { version?: unknown; jobs?: unknown };
-		// A file that does not parse is not converted: the store says what is wrong with it, as it did before.
 		try { parsed = JSON.parse(text) as typeof parsed; }
 		catch { return none; }
 		if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.jobs)) return none;
-		// Only a file that says it is version 2 or older is converted: a version that is not a number is not one this code wrote.
 		if (typeof parsed.version !== "number" || parsed.version >= JOBS_FILE_VERSION) return none;
 		const jobs = (parsed.jobs as unknown[]).filter((job): job is V2Job => !!job && typeof job === "object" && !Array.isArray(job) && typeof (job as V2Job).id === "string");
 		const dropped = parsed.jobs.length - jobs.length;
 		const requests = new RequestStore(dir);
 		const store = new JobStore(dir);
 		const records = store.allRuns();
-		// Step 1: the cursors. The version 2 file is the truth until step 5 writes version 3, so an entry a partial attempt left is written again.
 		const entries: Record<string, JobClock> = {};
 		const owed: Array<{ job: V2Job; slot: string }> = [];
 		for (const job of jobs) {
 			const entry = { ...fromV2(job).clock };
 			if (validStamp(job.cwdMissingSince)) entry.cwdMissing = job.cwdMissingSince;
-			// The lane its owed run goes to: the loop's own, or the conversation a plain job names when that is a conversation's id.
 			const lane = job.stateful ? loopLane(job.id) : typeof job.sessionId === "string" && parseLane(job.sessionId)?.kind === "conversation" ? job.sessionId : undefined;
 			const running = job.running as unknown;
 			const marker = running && typeof running === "object" && typeof (running as RunningMarker).runId === "string" && Number.isInteger((running as RunningMarker).pid) && validStamp((running as RunningMarker).startedAt) ? running as RunningMarker : undefined;
@@ -182,22 +145,14 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 			if (slot) owed.push({ job, slot });
 		}
 		clockStore(dir).seed(entries);
-		// Step 2, the owed slots: none is queued. The upgrade's pause holds every job until it ends
-		// (src/upgrade-hold.ts); then the loop runs as a loop turned on again does.
 		for (const { job, slot } of owed) log(`cron ${job.name ?? job.id}: its owed run of ${slot} is not queued: once the pause ends the loop runs as a loop turned on again does`);
-		// Step 3: the pause, before the commit point, so a start that stops between the two holds anyway.
 		holdUpgrade(dir);
-		// Step 5: the version 2 text kept beside, then the definitions as version 3, each as on or off as it
-		// was. This write is the upgrade's one commit point: a start that stops before it does every step
-		// again, and one after it finds version 3 and does none.
 		const v3 = jobs.map((job) => {
 			const { host: _host, ...rest } = job as V2Job & { host?: unknown };
 			return fromV2(rest as V2Job).job;
 		});
 		writeFileAtomic(`${jobsFile}.v2.bak`, text);
 		const converted = `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: v3 }, null, 2)}\n`;
-		// The store's own backup (`jobs.json.bak`, what it tells a person to restore) is version 2 too
-		// while 0.24.2 wrote it last: restored, it would be an upgrade again. It becomes this version's.
 		writeFileAtomic(`${jobsFile}.bak`, converted);
 		writeFileAtomic(jobsFile, converted);
 		log(`jobs.json: version 2 converted to version 3 (${jobs.length} job(s)${dropped ? `, ${dropped} entr${dropped === 1 ? "y" : "ies"} with no id left out` : ""}); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here`);
@@ -205,7 +160,6 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 	});
 }
 
-/** Whether the conversation's file holds the prompt of `runId`: the lease's file, read and judged as every proof of a row is (engine.ts sessionFileEntries, conversationHas). */
 function promptWritten(requests: RequestStore, session: string, runId: string): boolean {
 	let file: string | undefined;
 	try { file = new LeaseStore(requests.dir).read(session)?.sessionFile; }
@@ -213,26 +167,14 @@ function promptWritten(requests: RequestStore, session: string, runId: string): 
 	return !!file && conversationHas(sessionFileEntries(file), runId);
 }
 
-/** The stores `convertClaimRows` reads and writes: a test logs each write and stops the process after any of them. */
 export interface ClaimRowStores {
 	inbox: Pick<Inbox, "sectionSync">;
 	requests: Pick<RequestStore, "sessions" | "list" | "removeIf">;
 	audit: Pick<TriggerStore, "appendAudit">;
 }
 
-/** The source of a row that 0.24.2's `/inbox claim` queued: `inbox:` and the finding's id. No source of this version starts so. */
 const OLD_CLAIM = "inbox:";
 
-/**
- * The third step of `convertStores` (design section 5; K1 and K2 of `PROTOCOL` in test/answer-protocol.ts): each
- * row of a conversation that 0.24.2 queued for a claim leaves its lane. For each, one
- * `inbox.sectionSync`, and inside it one `removeIf` that decides on the row as it is under the lane's lock:
- *   - K1, `handed_at` is set: pi had the claim before the upgrade, so the row leaves and its finding stays claimed.
- *   - K2, no `handed_at`: `answerStep("K2")` opens its finding again if it is still 0.24.2's claim, then the row leaves.
- *     A finding that is gone, or that a person answered since, is left as it is.
- * Each row's audit comes after both locks. A stop at any write leaves the row or nothing: the next
- * start finds the row again, and a finding that is `new` already is not written twice.
- */
 export function convertClaimRows(stores: ClaimRowStores, log: (line: string) => void): { handed: number; reopened: number } {
 	const out = { handed: 0, reopened: 0 };
 	for (const lane of stores.requests.sessions()) {

@@ -25,7 +25,6 @@ export interface Stores {
 	history(): ReadonlyMap<string, JobHistory>;
 }
 
-/** The run history of each job, read again only when the run log changed (its size and mtime). */
 export function historyOf(jobs: JobStore): () => ReadonlyMap<string, JobHistory> {
 	let stamp = "";
 	let histories: ReadonlyMap<string, JobHistory> = new Map();
@@ -44,8 +43,6 @@ export function historyOf(jobs: JobStore): () => ReadonlyMap<string, JobHistory>
 export function openStores(dir: string, log: (line: string) => void = () => {}): Stores {
 	const { removed, held } = convertStores(dir, log);
 	if (removed.length) log(`removed ${removed.join(", ")}: files of an older version that nothing reads now`);
-	// The start that converted, and so paused, ends the pause at once when no older pi-loops runs here
-	// (src/upgrade-hold.ts): the file is written before the conversion's commit point, and removed here.
 	if (held) {
 		const r = resumeUpgrade(dir);
 		log(r.resumed ? HOLD_ENDED : holdLine(r.olderPids));
@@ -65,10 +62,6 @@ export function openStores(dir: string, log: (line: string) => void = () => {}):
 	};
 }
 
-/**
- * A person turns job `id` on or off. On, its cursor is cleared at `at`, so the slots it missed while
- * it was off are not caught up; off, it is `disabled` by the person. The job as it is now, or undefined.
- */
 export async function switchJob(stores: Pick<Stores, "jobs" | "clock">, id: string, on: boolean, at: string = stamp()): Promise<LoopJob | undefined> {
 	if (!on) return stores.jobs.disable(id, { code: "person", why: DISABLED_BY_PERSON, at });
 	const after = await stores.jobs.enable(id);
@@ -76,7 +69,6 @@ export async function switchJob(stores: Pick<Stores, "jobs" | "clock">, id: stri
 	return after;
 }
 
-/** How long `removeJob` waits for an aborted run to write its record. */
 export const REMOVE_DRAIN_MS = 2_000;
 
 export async function removeJob(stores: Pick<Stores, "jobs">, runs: RunList | undefined, id: string, opts: { purge?: boolean } = {}): Promise<{ job: ReturnType<JobStore["load"]>[number] | undefined; aborted: number }> {

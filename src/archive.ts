@@ -1,18 +1,3 @@
-/**
- * Session archives — a portable `.pisession`, carrying the loop-state files
- * One uncompressed ustar tar, owner-only, never overwritten:
- *
- *   manifest.json
- *   session.jsonl                 pi's session file, verbatim
- *   sidecars/cron.json            this project's cron jobs   (optional)
- *   sidecars/triggers.json        this project's trigger rules (optional; --exclude-triggers)
- *   loops/<job-id>.md             loop state per stateful job (optional)
- *
- * Import rewrites only what must be local: a fresh session id and the target cwd in the
- * session header, and sidecar bookkeeping (automation disabled unless activated, running
- * markers / errors / overlap counters cleared). Importing the same archive twice adds nothing
- * the second time.
- */
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -53,7 +38,7 @@ function header(name: string, size: number, mode: number, mtime: number): Buffer
 	buf.write(padOctal(0, 8), 116);
 	buf.write(padOctal(size, 12), 124);
 	buf.write(padOctal(mtime, 12), 136);
-	buf.write("        ", 148); // checksum placeholder
+	buf.write("        ", 148);
 	buf.write("0", 156);
 	buf.write("ustar\0", 257);
 	buf.write("00", 263);
@@ -118,15 +103,6 @@ interface SessionHeader {
 	[k: string]: unknown;
 }
 
-/**
- * Parse and structurally validate a pi session transcript.
- *
- * Beyond "every line is JSON", three things make a transcript unopenable rather than merely odd,
- * and they are checked at parse time so a broken archive is refused here instead of silently
- * truncating history the first time the session is opened: duplicate entry ids, a `parentId` no
- * earlier entry declared, and an entry pointing at a target that does not exist (pi's `label` and
- * `leaf` entries carry `targetId`).
- */
 function parseSessionJsonl(text: string): { header: SessionHeader; headerLine: string; rest: string[]; entryCount: number } {
 	const lines = text.split("\n");
 	while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
@@ -163,10 +139,8 @@ export interface ExportInput {
 	sessionFile: string;
 	cwd: string;
 	jobs: LoopJob[];
-	/** The cursors of `jobs` (`clock.json`): an archive carries each job's run count and last fire, as 0.24.2's did. */
 	clock: ClockFile;
 	rules: DynamicTriggerRule[];
-	/** loop state per job id */
 	states: Record<string, string>;
 	excludeTriggers?: boolean;
 	outputPath: string;
@@ -187,16 +161,6 @@ export function defaultExportPath(cwd: string, sessionId: string): string {
 	return path.join(cwd, `pi-session-${sessionId.slice(0, 16)}${ARCHIVE_EXT}`);
 }
 
-/**
- * What an export of `sessionId` in `cwd` carries: this project's automation, narrowed to what that
- * session created.
- *
- * The store is machine-global, so the project alone would sweep in a colleague's loops — or your
- * own from another window — and the session that created a job or rule is what scopes the archive.
- * A job or rule from before `createdBy` existed has no owner to ask, and counts as this session's
- * when it is in this project; so does a job the project owns (`owner: "project"`). "This project" is `sameProject`, not a string comparison: a worktree
- * or a symlinked path is the same project and its loops belong in the same archive.
- */
 export function automationOf(jobs: LoopJob[], rules: DynamicTriggerRule[], cwd: string, sessionId?: string): { jobs: LoopJob[]; rules: DynamicTriggerRule[] } {
 	const mine = (owner: { sessionId?: string } | undefined, ownerCwd: string): boolean => (owner?.sessionId ? owner.sessionId === sessionId : sameProject(ownerCwd, cwd));
 	return {
@@ -209,8 +173,6 @@ export function exportSession(input: ExportInput): ExportSummary {
 	const sessionBytes = fs.readFileSync(input.sessionFile);
 	if (sessionBytes.length > MAX_SESSION_BYTES) throw new Error("session file exceeds the 50 MiB archive cap");
 	const parsed = parseSessionJsonl(sessionBytes.toString("utf8"));
-	// --exclude-triggers drops every automation sidecar (trigger rules and cron jobs); loop
-	// state follows the jobs.
 	const rules = input.excludeTriggers ? [] : input.rules;
 	const jobs = input.excludeTriggers ? [] : input.jobs;
 	const states = Object.entries(input.states).filter(([id, text]) => jobs.some((j) => j.id === id && j.stateful) && text.trim());
@@ -231,7 +193,6 @@ export function exportSession(input: ExportInput): ExportSummary {
 	if (rules.length) entries.push({ name: TRIGGERS_PATH, data: Buffer.from(`${JSON.stringify({ version: 1, rules }, null, 2)}\n`) });
 	for (const [id, text] of states) entries.push({ name: `${LOOPS_DIR}${id}.md`, data: Buffer.from(`${capChars(text, LOOP_STATE_MAX_CHARS)}\n`) });
 	for (const e of entries) if (e.name !== SESSION_PATH && e.data.length > MAX_SIDECAR_BYTES) throw new Error(`${e.name} exceeds the 2 MiB sidecar cap`);
-	// Owner-only, and never truncate an existing file.
 	const fd = fs.openSync(input.outputPath, "wx", 0o600);
 	try {
 		fs.writeFileSync(fd, writeTar(entries));
@@ -244,31 +205,17 @@ export function exportSession(input: ExportInput): ExportSummary {
 
 export interface ImportInput {
 	archivePath: string;
-	/** Directory pi keeps this project's sessions in (`ctx.sessionManager.getSessionDir()`). */
 	sessionDir: string;
 	targetCwd: string;
-	/** --activate-triggers: automation stays disabled unless true. */
 	activate: boolean;
 	existingJobIds: Set<string>;
 	existingRuleIds: Set<string>;
-	/**
-	 * What the store already holds. With them, a job/rule this archive was already imported from is
-	 * recognised by provenance + payload, so re-importing adds nothing and importing the same archive
-	 * into a second project still works; without them only a taken id can be recognised, which covers
-	 * the plain re-import but treats a `--cwd` copy as a duplicate too.
-	 */
 	existingJobs?: LoopJob[];
 	existingRules?: DynamicTriggerRule[];
 	now?: () => Date;
-	/** What an imported gate is checked by; omitted, this process's loops directory with no allowlist. */
 	gatePolicy?: GatePolicy;
 }
 
-/**
- * What makes two imported jobs "the same job": the session that first created it (provenance that
- * travels with the archive), the project it runs in, and what it runs. Ids alone are not enough —
- * an older pi-loops regenerated them on collision, so a second copy carries a different id.
- */
 function jobKey(job: { createdBy?: { sessionId?: string }; cwd: string; prompt: string }): string {
 	return [job.createdBy?.sessionId ?? "", job.cwd, job.prompt].join("\u0000");
 }
@@ -283,30 +230,20 @@ export interface ImportSummary {
 	originalSessionId: string;
 	entryCount: number;
 	jobs: LoopJob[];
-	/** What each imported job's cursor starts from, by its (possibly regenerated) id: its run count and last fire. */
 	carry: Record<string, RunClose>;
 	rules: DynamicTriggerRule[];
-	/** loop state per (possibly regenerated) job id */
 	states: Record<string, string>;
 	originallyEnabledJobs: string[];
 	originallyEnabledRules: string[];
 	automationEnabled: boolean;
 	manifest: Manifest;
-	/** Already present in the store and therefore not imported again (a second import of one archive). */
 	skippedJobs: number;
 	skippedRules: number;
-	/** What the import did that the caller should say out loud. */
 	notes: string[];
 }
 
-/** Ids become file and directory names (`state/<id>.md`, `sessions/<id>/`): plain tokens only. */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-/**
- * What an archive holds, without writing anything. A backup format you cannot look inside is one
- * you have to trust blindly at exactly the moment you are least able to (restoring on a new
- * machine); a summary is printed before importing, which makes it available on its own.
- */
 export function inspectArchive(archivePath: string): { schema: string; createdAt: string; sourceCwd: string; entryCount: number; loopStateCount: number; jobs: Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }>; rules: Array<{ condition: string; action: string; enabled: boolean; gate?: string }> } {
 	const files = readTar(fs.readFileSync(archivePath));
 	for (const name of files.keys()) validateArchivePath(name);
@@ -315,7 +252,6 @@ export function inspectArchive(archivePath: string): { schema: string; createdAt
 	const manifest = JSON.parse(manifestBytes.toString("utf8")) as Manifest;
 	const jobs: Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }> = [];
 	const rules: Array<{ condition: string; action: string; enabled: boolean; gate?: string }> = [];
-	// Each gate whole, as every surface shows one (`gateShown`): it is a command the archive's author wrote.
 	const gateOfRaw = (value: unknown) => {
 		const gate = commandGateOf(value);
 		return gate ? { gate: gateShown(gate.command) } : {};
@@ -357,7 +293,6 @@ export function importSession(input: ImportInput): ImportSummary {
 	if (sha256(sessionBytes) !== manifest.content?.session_jsonl_sha256) throw new Error("session.jsonl does not match the manifest checksum");
 	const parsed = parseSessionJsonl(sessionBytes.toString("utf8"));
 
-	// Fresh id + local cwd; provenance kept in the header as `importedFrom`.
 	const now = (input.now ?? (() => new Date()))();
 	const sessionId = randomUUID();
 	// Match the UTC timestamp pi writes in a new session header.
@@ -366,11 +301,7 @@ export function importSession(input: ImportInput): ImportSummary {
 	const header = { ...headerRest, id: sessionId, cwd: input.targetCwd, timestamp, importedFrom: { session_id: parsed.header.id, cwd: manifest.source?.cwd, exported_at: manifest.created_at, pi_version: manifest.pi_version, pi_loops_version: manifest.pi_loops_version } };
 	const sessionPath = path.join(input.sessionDir, piSessionFileName(timestamp, sessionId));
 
-	// Every sidecar is staged and validated before anything is committed: a rejected archive
-	// must not leave an orphan session file behind.
 	const dedup = new Dedup(input);
-	// The archive's author set its gates, not the person importing: each one gets the whole check a
-	// gate gets where a person sets it, and every gate that comes in, or does not, is said out loud.
 	const gateNotes: string[] = [];
 	const gatePolicy = input.gatePolicy ?? defaultGatePolicy();
 	const checkedGate = (value: unknown, what: string): CommandGate | undefined => {
@@ -395,24 +326,11 @@ export function importSession(input: ImportInput): ImportSummary {
 		if (!Array.isArray(file?.jobs)) throw new Error("cron sidecar has no jobs array");
 		for (const raw of file.jobs as LoopJob[]) {
 			if (!raw || typeof raw.id !== "string" || typeof raw.prompt !== "string") throw new Error("cron sidecar contains an invalid job");
-			// The schedule drives `computeDue` on every tick in every pi: a malformed one from a
-			// hand-made archive would throw there, and the tick has no per-job recovery upstream.
 			if (!isValidSchedule(raw.schedule)) throw new Error(`cron sidecar contains an invalid schedule for job ${raw.id}`);
-			// And one that parses but can never match ("0 0 30 2 *"): the job would go quiet with nothing
-			// to see, and every scan for its next run walks the whole lookahead window on the scheduler's
-			// tick. `/cron add` and `/cron set` have refused it since they existed; an archive is user
-			// input at the same boundary. Only cron is asked — a `once` whose time has passed is due now.
 			if (raw.schedule.kind === "cron" && computeNext({ schedule: raw.schedule, createdAt: Date.parse(raw.createdAt) || Date.now() }, Date.now()) === undefined) {
 				throw new Error(`cron sidecar contains a schedule with no next run for job ${raw.id}: ${formatSchedule(raw.schedule)}`);
 			}
 			if (!SAFE_ID.test(raw.id)) throw new Error("cron sidecar contains an invalid job id");
-			// Automation off unless activated, stale run bookkeeping cleared.
-			// A `host` stamp from a pre-0.19.0 archive is dropped: pi-loops runs on one machine.
-			// `createdBy` is left as the archive carries it: it names the session that created the job,
-			// which is what lets a second import of the same archive recognise itself. Re-stamping it
-			// with the fresh import session would make every import look new and double the automation.
-			// A job the project owns stays the project's; one with no owner at all is from before
-			// `createdBy` and counts as the exporting conversation's.
 			const { host: _legacyHost, owner: _owner, createdBy: _createdBy, disabled: _disabled, gate: _theirGate, ...rawJob } = fromV2(raw as unknown as V2Job).job as LoopJob & { host?: unknown };
 			const projectOwned = raw.owner === "project";
 			const enabled = raw.enabled && input.activate;
@@ -425,7 +343,6 @@ export function importSession(input: ImportInput): ImportSummary {
 				...(projectOwned ? { owner: "project" as const } : { createdBy: raw.createdBy ?? { sessionId: parsed.header.id, cwd: manifest.source?.cwd ?? input.targetCwd } }),
 			};
 			if (dedup.hasJob(job)) continue;
-			// A loop's gate travels with it when it passes the check; one this build does not read, or one on a plain job, is dropped.
 			const gate = raw.stateful ? checkedGate(_theirGate, `loop "${previewRedacted(gateShown(String(rawJob.name ?? raw.id)), 60)}"`) : undefined;
 			if (gate) job.gate = gate;
 			if (input.existingJobIds.has(job.id)) job.id = newId("cron");
@@ -447,8 +364,6 @@ export function importSession(input: ImportInput): ImportSummary {
 			if (!SAFE_ID.test(raw.id)) throw new Error("trigger sidecar contains an invalid rule id");
 			const { host: _legacyRuleHost, precheck: _theirPrecheck, gate: _theirGate, ...rawRule } = raw as typeof raw & { host?: unknown };
 			const rule: DynamicTriggerRule = { ...rawRule, cwd: input.targetCwd, enabled: raw.enabled && input.activate, createdBy: raw.createdBy ?? { sessionId: parsed.header.id } };
-			// A command gate is the rule's when it passes the check; a path is read again here,
-			// against this project and this home: the archive's was resolved on the machine that wrote it.
 			if (dedup.hasRule(rule)) continue;
 			const command = checkedGate(_theirGate, `rule "${previewRedacted(gateShown(raw.condition), 60)}"`);
 			if (command) rule.gate = command;
@@ -493,29 +408,14 @@ export function importSession(input: ImportInput): ImportSummary {
 	};
 }
 
-/**
- * What `--activate-triggers` says about the automation an archive carries: leave it off and say
- * nothing (`off`), ask once after the import whether to switch back on what the source had on
- * (`ask`, the default), or activate it as part of the import (`on`).
- */
 export type ActivateMode = "off" | "ask" | "on";
 
-/** `--activate-triggers=X` and `--activate-triggers X`, wherever either is typed. */
 export function parseActivateMode(value: string | undefined): ActivateMode {
 	if (value === undefined) return "ask";
 	if (value === "off" || value === "ask" || value === "on") return value;
 	throw new Error(`--activate-triggers must be off, ask or on (got ${value})`);
 }
 
-/**
- * Commit an import to the stores: jobs, then their loop state, then rules.
- *
- * A write that fails part way is rolled back — the imported session file, the imported jobs and
- * their state files go, and the original error is rethrown — because the alternative is a store
- * holding half an archive: jobs whose rules never arrived, or a session file nothing points at.
- * The rollback is best effort by construction; the failure it is undoing is usually a store that
- * cannot be written.
- */
 export async function applyImport(imp: ImportSummary, jobStore: JobStore, triggerStore: TriggerStore, clock: Pick<Clock, "closeRun">): Promise<void> {
 	try {
 		if (imp.jobs.length) await jobStore.mutate((jobs) => ({ jobs: [...jobs, ...imp.jobs], result: undefined }));
@@ -538,14 +438,8 @@ export async function applyImport(imp: ImportSummary, jobStore: JobStore, trigge
 	}
 }
 
-/** The line above an import's gates, in the question that enables them and before `--activate-triggers=on` enables them. */
 export const GATES_HEAD = "These gates run a command in the background before each run:";
 
-/**
- * Each gate an import brings on the loops and rules named in `enabled`, one line each. A gate is a
- * command that runs unattended once they are on: shown whole, through `gateShown` (an imported gate
- * passed `gateCommandWhy`, so it shows as itself), and a name from the archive is cleaned the same way.
- */
 export function importedGateLines(imp: Pick<ImportSummary, "jobs" | "rules">, enabled: { readonly jobs: readonly string[]; readonly rules: readonly string[] }): string[] {
 	return [
 		...imp.jobs.filter((j) => enabled.jobs.includes(j.id) && j.gate).map((j) => `- loop "${gateShown(j.name ?? j.id)}" runs first: ${gateShown(j.gate!.command)}`),
@@ -553,14 +447,6 @@ export function importedGateLines(imp: Pick<ImportSummary, "jobs" | "rules">, en
 	];
 }
 
-/**
- * What `ask` means: after an import that did not activate, offer once to switch back on what the
- * source session had on, and do it if the answer is yes. Returns what was enabled.
- *
- * `confirm` is the caller's way of asking — a TUI dialog, a terminal prompt — and a caller with
- * nobody to ask passes nothing, which is the same as no. `onJobEnabled` is the hook the extension
- * uses to keep its cron audit trail; nothing else needs it.
- */
 export async function offerToEnable(
 	imp: ImportSummary,
 	jobStore: JobStore,
@@ -586,10 +472,6 @@ export async function offerToEnable(
 	return { jobs: imp.originallyEnabledJobs.length, rules: imp.originallyEnabledRules.length };
 }
 
-/**
- * Recognises automation this store already imported from the same archive. Without it, importing an
- * archive twice leaves two live copies of every job and rule, each running and each billing.
- */
 class Dedup {
 	jobs = 0;
 	rules = 0;
@@ -603,8 +485,6 @@ class Dedup {
 	}
 
 	hasJob(job: LoopJob): boolean {
-		// Without the store's jobs, a taken id is the only evidence available — and an id in an archive
-		// is stable, so a taken one does mean "imported already".
 		const dup = this.jobKeys ? this.jobKeys.has(jobKey(job)) : this.input.existingJobIds.has(job.id);
 		if (dup) this.jobs++;
 		return dup;
@@ -624,15 +504,8 @@ class Dedup {
 	}
 }
 
-/** `/session-import`'s usage, said when it is not given one archive. */
 export const SESSION_IMPORT_USAGE = "usage: /session-import <path> [--activate-triggers=off|ask|on] [--cwd <dir>] [--resume]";
 
-/**
- * `/session-import <path> [--activate-triggers=off|ask|on] [--cwd <dir>] [--resume]`, read against the
- * window's `cwd`: the archive, how its rules come on, the project it lands in and whether the window
- * resumes it. `--activate-triggers` takes both forms, as the command line does. A bad mode throws
- * (`parseActivateMode`); anything but one archive is the usage.
- */
 export function parseSessionImportArgs(args: string, cwd: string): { archivePath: string; mode: ActivateMode; resume: boolean; targetCwd: string } | { usage: string } {
 	const parts = args.split(/\s+/).filter(Boolean);
 	let mode: ActivateMode = "ask";

@@ -10,14 +10,12 @@ import { DISABLED_BY_PERSON, type Disabled, type JobStore, type LoopJob, type Ru
 
 export interface BudgetState { readonly spent: number; readonly cap: number; readonly over: boolean }
 
-/** The local midnight that begins the day of `now`: where "today" starts, for the budget and for `/cron cost`. */
 export function localMidnight(now: number): number {
 	const midnight = new Date(now);
 	midnight.setHours(0, 0, 0, 0);
 	return midnight.getTime();
 }
 
-/** Automation cost since local midnight. An unreadable run log does not stop the clock. */
 export function budgetState(ledger: Pick<JobStore, "spend">, capValue: number | undefined, now: number): BudgetState {
 	const cap = capValue ?? 0;
 	if (cap <= 0) return { spent: 0, cap: 0, over: false };
@@ -25,16 +23,14 @@ export function budgetState(ledger: Pick<JobStore, "spend">, capValue: number | 
 		const spent = ledger.spend(localMidnight(now)).total;
 		return { spent, cap, over: spent >= cap };
 	} catch {
-		return { spent: 0, cap, over: false }; // an unreadable run log must not stop the clock
+		return { spent: 0, cap, over: false };
 	}
 }
 
-/** What a window and pi-loops in the background say once a day when the budget holds dispatching back. */
 export function budgetHeldLine(budget: BudgetState): string {
 	return `today's automation has cost $${budget.spent.toFixed(2)} of the $${budget.cap.toFixed(2)} budget; dispatching is paused until tomorrow or a higher [limits] daily_budget_usd`;
 }
 
-/** `/cron cost`'s window, `today`, `<n>d` or `all`: when it starts and how a title names it; undefined for any other word. */
 export function costWindow(window: string, now: number): { since: number; label: string } | undefined {
 	if (window === "all") return { since: 0, label: "since the run log was last rotated" };
 	if (window === "today") return { since: localMidnight(now), label: "today" };
@@ -42,11 +38,6 @@ export function costWindow(window: string, now: number): { since: number; label:
 	return undefined;
 }
 
-/**
- * What `/cron cost` shows for one window: the total, the budget, then the twelve jobs that cost most,
- * each beside what it bought (`worthOf`, its findings in the same window and what a person did with
- * them). `$0.410  28 runs  pr-watch  —  6 findings · 6 dismissed` is a line that answers itself.
- */
 export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, budget: BudgetState, worthOf: (jobId: string) => string | undefined): { title: string; lines: string[] } {
 	const byJob = [...spend.byJob.entries()].sort((a, b) => b[1].cost - a[1].cost);
 	return {
@@ -64,7 +55,6 @@ export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, b
 	};
 }
 
-/** The earliest next run of `jobs`, as `/cron` says each (`nextRunAt`: the quiet a loop asked for counts); undefined when none has one. */
 export function earliestNextRun(jobs: readonly ListedJob[], now: number): number | undefined {
 	return jobs
 		.map((j) => nextRunAt({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now))
@@ -72,47 +62,37 @@ export function earliestNextRun(jobs: readonly ListedJob[], now: number): number
 		.sort((a, b) => a - b)[0];
 }
 
-/** The background's next due: the earliest next run of the enabled loops (`pi-loops status`, the Background view). */
 export function nextDue(jobs: readonly ListedJob[], now: number): number | undefined {
 	return earliestNextRun(jobs.filter((j) => j.enabled && j.stateful), now);
 }
 
-/** A record of a project's check: its `jobId` is the check lane (`@check-…`), which is no job of jobs.json and no loop. */
 export function checkRecord(record: Pick<RunRecord, "jobId">): boolean {
 	return parseLane(record.jobId)?.kind === "check";
 }
 
-/** The records a list of runs shows, newest last, at most `limit`: those of `jobId`, else those of every job, a project's checks left out. */
 export function jobRuns(records: readonly RunRecord[], jobId: string | undefined, limit: number): RunRecord[] {
 	return records.filter((record) => (jobId === undefined ? !checkRecord(record) : record.jobId === jobId)).slice(-limit);
 }
 
-/** What the run log says about one job, folded in file order. */
 export interface JobHistory {
 	readonly ordinal: number;
 	readonly streak: number;
 	readonly failed?: { readonly at: string; readonly error: string };
 	readonly finished?: string;
-	/** The end of the newest run that wrote its own record: what main listed as last completed. An interrupted run wrote none. */
 	readonly completed?: string;
-	/** The end of the newest run that ended there or was stopped by a person: a plain turn's closing wrote no field for a hand-back. */
 	readonly settled?: string;
-	/** The ends of the interrupted runs at the end of the log: a run that ended in any other way starts it again. */
 	readonly interrupted: readonly string[];
 	readonly spent: ReadonlySet<string>;
 }
 
-/** A job's failures in a row, and its interrupted runs in a row since its last enable (`cleared`): what a closing counts. */
 export function jobCounts(history: JobHistory | undefined, cleared: string | undefined): { readonly streak: number; readonly interrupted: number } {
 	const since = cleared === undefined ? -Infinity : Date.parse(cleared);
 	return { streak: history?.streak ?? 0, interrupted: (history?.interrupted ?? []).filter((at) => Date.parse(at) > since).length };
 }
 
-/** Fold run records once for all jobs. */
 export function runHistory(records: readonly RunRecord[]): ReadonlyMap<string, JobHistory> {
 	const histories = new Map<string, { ordinal: number; streak: number; failed?: { at: string; error: string }; finished?: string; completed?: string; settled?: string; interrupted: string[]; spent: Set<string> }>();
 	for (const record of records) {
-		// An answer's run is a person's yes, not a run of the schedule: it counts no slot, failure or interruption. `JobStore.spend` still counts its cost.
 		if (record.cause === "answer") continue;
 		let history = histories.get(record.jobId);
 		if (!history) {
@@ -140,7 +120,6 @@ export function runHistory(records: readonly RunRecord[]): ReadonlyMap<string, J
 	return histories;
 }
 
-/** What a listing shows for one job, with each field derived from its clock, rows or records. */
 export interface JobStatus {
 	readonly state: "enabled" | "disabled" | "proposed";
 	readonly disabled?: Disabled;
@@ -155,7 +134,6 @@ export interface JobStatus {
 	readonly runs: number;
 }
 
-/** How many runs a job has had: a loop's run log (`ordinal`) or its clock's count, whichever is ahead; a plain job's clock count. What lists show and the one-shot rule reads. */
 export function runCount(stateful: boolean, clock: Pick<JobClock, "runs"> | undefined, history: Pick<JobHistory, "ordinal"> | undefined): number {
 	return stateful ? Math.max(history?.ordinal ?? 0, clock?.runs ?? 0) : clock?.runs ?? 0;
 }
@@ -188,15 +166,12 @@ export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: reado
 }
 
 
-/** What says why a loop's queued row does not start yet: the background's drain asks it, and writes the answer on the row (`Row.waiting`). */
 export interface GateFacts {
 	readonly cwdExists: (cwd: string) => boolean;
 	readonly budget: () => BudgetState;
-	/** The sub-agent slots of the process that runs loops; a window does not know them. */
 	readonly slots?: () => { readonly inUse: number; readonly free: number; readonly limit: number };
 }
 
-/** Why a loop's queued row waits, in the words main wrote into `lastError`, or undefined when it can start. */
 export function loopWait(job: Pick<LoopJob, "cwd">, cwdMissing: string | undefined, facts: GateFacts, now: number): string | undefined {
 	if (!facts.cwdExists(job.cwd)) {
 		const since = Date.parse(cwdMissing ?? "") || now;
@@ -209,49 +184,27 @@ export function loopWait(job: Pick<LoopJob, "cwd">, cwdMissing: string | undefin
 	return undefined;
 }
 
-/** What a list shows of a job beside its definition: its cursor, its run and its failures. */
 export interface ListedStatus {
-	/** The last slot the schedule fired or owes. */
 	readonly due?: string;
-	/** When the last run started. */
 	readonly fired?: string;
-	/** When the last run that wrote its own record ended. */
 	readonly completed?: string;
 	readonly runs: number;
-	/** Skipped overlaps, a lifetime count. */
 	readonly collapsed: number;
-	/** Failures in a row. */
 	readonly streak: number;
-	/** The one line a list shows after `last error:`. */
 	readonly error?: string;
-	/**
-	 * Which recorded fact `error` is, when it is one of design 6.8's lines: the last run's failure
-	 * (with when it ended, for the pause after it), the clock's note, or why the waiting row waits
-	 * (with when the row was queued). Absent: `error` is some other word, printed as `last error:`.
-	 */
 	readonly errorIs?: { readonly kind: "failed"; readonly at: string } | { readonly kind: "note" } | { readonly kind: "waiting"; readonly since: string };
-	/** The run going now. */
 	readonly run?: RunningMarker;
-	/** The follow-up the loop set for itself (`wake_me`): when, and its note. */
 	readonly wake?: { readonly at: string; readonly note: string };
-	/** The loop asked for no scheduled run before this (`wake_me` with quiet), and why. Shown while it is ahead. */
 	readonly quiet?: { readonly until: string; readonly why: string };
-	/**
-	 * A gated loop's gate (design 6.7): its command; how many looks held the loop since the reading
-	 * changed, and when the reading the last gated run saw was taken (`since`); and why the last look
-	 * failed, while it is the last one.
-	 */
 	readonly gate?: { readonly command: string; readonly looks: number; readonly since?: string; readonly failing?: string };
 }
 
-/** A gated loop's gate as the lists show it, from its definition and its clock entry. */
 function gateStatus(job: LoopJob, clock: JobClock | undefined): Pick<ListedStatus, "gate"> {
 	if (!job.stateful || !job.gate) return {};
 	const g = clock?.gate;
 	return { gate: { command: job.gate.command, looks: g?.looks ?? 0, ...(g?.seen ? { since: g.seen.at } : {}), ...(g?.last?.failed !== undefined ? { failing: g.last.failed } : {}) } };
 }
 
-/** What the loop set for itself, as the lists show it: from its clock entry, for a loop only. */
 function wakeStatus(clock: JobClock | undefined): Pick<ListedStatus, "wake" | "quiet"> {
 	return {
 		...(clock?.followup ? { wake: { at: clock.followup.at, note: clock.followup.note } } : {}),
@@ -259,56 +212,24 @@ function wakeStatus(clock: JobClock | undefined): Pick<ListedStatus, "wake" | "q
 	};
 }
 
-/** A job as every list shows it: the definition, and its status from its clock, its rows and its run log. */
 export type ListedJob = LoopJob & { readonly status: ListedStatus };
 
-/**
- * When a run on this row fired the schedule (`fired`, the base of an `every` schedule), or undefined
- * when it did not. A follow-up's own row (`wake_me`) is the loop's one timer beside its schedule, so
- * its run fires nothing; a slot that collapsed onto it fired at that slot. Any other row fired when
- * its run started.
- */
 export function firedBy(row: Pick<Row, "source" | "collapsed_slot"> & { readonly run?: { readonly started_at: string } }): string | undefined {
 	return row.source.startsWith("wake:") ? row.collapsed_slot : row.run?.started_at;
 }
 
-/**
- * A job as every list shows it, each value derived as main wrote it into its version 2 file:
- *
- *   run        the live claim on a row of the loop's lane
- *   fired      that claim's start while it goes (main wrote it at the launch), else the cursor's
- *   due        none while a row waits to start: main wrote it at the launch, and the slot of the
- *              launch before is not kept, so it is not shown
- *   due, fired neither, for a row that is owed again (an interrupted run, a one-shot's second try)
- *              and for a loop parked after interrupted runs: main rolled both back so that the slot
- *              fires again
- *   completed  the end of the newest run that wrote its own record
- *   streak     the failed records at the end of the run log
- *   error      the first that applies: a disabled job's reason; why a waiting row waits
- *              (`Row.waiting`, which the background writes); an interrupted run's retry; a slot
- *              skipped while the run goes (`Row.skipped`); nothing else while it goes (the launch
- *              cleared it); then the last failure (while it is the newest run that ended, and
- *              not one before an enable); then the clock's note
- *
- * A plain job's values come from its cursor and its run log in the same way; its last error stays
- * until a success, as its turns wrote it.
- */
 export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, live: (row: ClaimedRow) => boolean = claimAlive): ListedJob {
 	const cleared = clock?.cleared;
 	const afterEnable = (at: string) => !(cleared && Date.parse(at) <= Date.parse(cleared));
-	// A note older than the last run that ended is gone: main's launch, and a plain turn's success, cleared the field.
 	const note = job.enabled && clock?.note && !(history?.completed && Date.parse(clock.note.at) <= Date.parse(history.completed)) ? clock.note : undefined;
-	// The last failure stays until a run succeeds; a later clock note does not hide why the job fails (#229).
 	type Word = { readonly text: string; readonly is?: ListedStatus["errorIs"] };
 	const lastWord = (failed: { readonly at: string; readonly error: string } | undefined, retrying: boolean): Word | undefined =>
 		failed ? { text: retrying ? `${failed.error} (one-shot: retrying once)` : failed.error, is: { kind: "failed", at: failed.at } } : note ? { text: note.text, is: { kind: "note" } } : undefined;
 	const word = (w: Word | string | undefined): Pick<ListedStatus, "error" | "errorIs"> => (typeof w === "string" ? { error: w } : w ? { error: w.text, ...(w.is ? { errorIs: w.is } : {}) } : {});
-	// A person's disable wrote no error on main; any other disable wrote its reason.
 	const offWord = (failed: { readonly error: string } | undefined): string | undefined =>
 		job.disabled && job.disabled.why !== DISABLED_BY_PERSON ? job.disabled.why : failed?.error ?? clock?.note?.text;
 	const counts = { runs: runCount(job.stateful, clock, history), collapsed: clock?.collapsed ?? 0, streak: history?.streak ?? 0 };
 	if (!job.stateful) {
-		// A plain job's turns kept their last error until the next success; a stop did not clear it.
 		const failed = history?.failed && afterEnable(history.failed.at) ? history.failed : undefined;
 		const error = word(job.enabled ? lastWord(failed, job.schedule?.kind === "once" && history?.streak === 1) : offWord(failed));
 		return { ...job, status: { ...(clock?.slot ? { due: clock.slot } : {}), ...(clock?.fired ? { fired: clock.fired } : {}), ...(history?.settled ? { completed: history.settled } : {}), ...counts, ...(error.error ? error : {}) } };
@@ -316,7 +237,6 @@ export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: reado
 	const mine = rows.filter((row) => row.kind === "input");
 	const claim = mine.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow));
 	const waiting = mine.filter((row) => !row.run).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
-	// Main cleared the error at every launch: a failure shows while it is the newest run that ended with a record of its own.
 	const failed = history?.failed && history.failed.at === history.completed && afterEnable(history.failed.at) ? history.failed : undefined;
 	const oneShotRetry = job.schedule?.kind === "once" && waiting !== undefined && failed !== undefined && (history?.streak ?? 0) === 1;
 	const parked = !job.enabled && job.disabled?.code === "interrupted";
@@ -333,7 +253,6 @@ export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: reado
 			if (typeof waiting.waiting === "string" && waiting.waiting) return { text: waiting.waiting, is: { kind: "waiting", since: waiting.created_at } };
 			if (waiting.attempts > 0) return "cleared stale running state (previous pi process ended mid-run); the run will be retried";
 		}
-		// Only a slot counted while this run went is a skip (`Row.skipped`): not one counted while the row waited or its process was gone.
 		if (claim) return claim.skipped ? "skipped: previous run still active" : undefined;
 		return lastWord(failed, oneShotRetry);
 	})());
@@ -352,7 +271,6 @@ export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: reado
 	};
 }
 
-/** Every job of `jobs.json` as the lists show it (`listedJob`): one read of the jobs and the clock, of each loop's lane, and of the folded run log. */
 export function listedJobs(stores: { book(): { readonly jobs: readonly LoopJob[]; readonly clock: ClockFile }; readonly requests: Pick<RequestStore, "list">; history(): ReadonlyMap<string, JobHistory> }, live?: (row: ClaimedRow) => boolean): ListedJob[] {
 	const { jobs, clock } = stores.book();
 	const histories = stores.history();
@@ -365,10 +283,6 @@ export function listedJobs(stores: { book(): { readonly jobs: readonly LoopJob[]
 	});
 }
 
-/**
- * What `/cron enable|disable --all` and `/triggers enable|disable --all` change: the records in scope
- * whose state is not the one asked for. A proposal is never one: it waits for its own answer (design 2.5).
- */
 export function switchTargets<T extends { readonly enabled: boolean; readonly proposed?: unknown }>(records: readonly T[], enable: boolean, inScope: (record: T) => boolean): T[] {
 	return records.filter((r) => inScope(r) && r.enabled !== enable && !r.proposed);
 }

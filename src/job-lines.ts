@@ -1,11 +1,3 @@
-/**
- * The `/cron` listing, as lines.
- *
- * It lives here rather than in `src/pi-loops.ts` — the extension's default export, which nothing can
- * import — because docs/loops.md states these markers and columns as the behaviour, and until this
- * was importable no test could see one go. Everything it reads is a parameter, so a test can hand it
- * a job, a run log and an inbox and read the lines a person reads.
- */
 import { projectLabel } from "./conversation-rows.ts";
 import { formatWait, queueOrder, queuedPrompt, runningRun } from "./engine.ts";
 import { shortSessionId } from "./session-head.ts";
@@ -27,42 +19,28 @@ import { isId } from "./id.ts";
 import type { DynamicTriggerRule } from "./triggers.ts";
 
 export interface JobLinesInput {
-	/** The whole run log, read once by the caller; only this listing's loops are filtered out of it. */
 	runs: RunRecord[];
-	/** The whole inbox, read once by the caller. */
 	inbox: InboxEntry[];
-	/** Every job's cursor (`clock.json`), read once by the caller. */
 	clock: Readonly<Record<string, JobClock>>;
-	/** A conversation's queued rows (`RequestStore.list`): a plain job whose prompt waits there is marked `[queued …]`. */
 	requests: (sessionId: string) => Row[];
-	/** Who holds which session, as the instance reading the list sees it: a plain job of a session nobody holds has no next run. */
 	view: OwnerView;
 	now: number;
-	/** `$HOME`, for `~` shortening; passed rather than read so a test's paths are its own. */
 	home: string;
 	/** Injected because the answer decides `[orphan: cwd missing]`, and a test should not make directories. */
 	cwdExists: (cwd: string) => boolean;
-	/** Whether each job's path is printed: only `/cron all` lists more than one project. */
 	showCwd: boolean;
-	/** Whether a claim's process is alive; absent, `claimAlive` asks the system. */
 	live?: (row: ClaimedRow) => boolean;
 }
 
-/**
- * What a person calls a loop on every surface but the lists that take its id (`/cron`, `cron_list`,
- * `inbox --json`): its name, else the first 13 characters of its id (`cron-` and 8 hex digits).
- */
 export function loopLabel(job: { id: string; name?: string }): string {
 	return job.name || job.id.slice(0, 13);
 }
 
-/** A snapshot's `job` field (its name, else its id) as every surface labels the loop. */
 export function snapshotLoopLabel(job: string): string {
 	return isId("cron", job) ? loopLabel({ id: job }) : job;
 }
 
 
-/** What a queued row's source is called in `/cron queue`, the words the browser page uses for the same row. */
 export function queueSourceLabel(source: Row["source"], jobName: (id: string) => string | undefined): string {
 	const at = source.indexOf(":");
 	const [kind, arg] = at < 0 ? [source, ""] : [source.slice(0, at), source.slice(at + 1)];
@@ -76,17 +54,10 @@ export function queueSourceLabel(source: Row["source"], jobName: (id: string) =>
 
 export interface QueueLinesInput {
 	now: number;
-	/** A plain job's name by id, for the clock's rows. */
 	jobName: (id: string) => string | undefined;
-	/** Rows pi was handed and has not written yet: listed, numbered, and said to be pi's already. */
 	inFlight: ReadonlySet<string>;
 }
 
-/**
- * `/cron queue`: what waits for this conversation, in the order the engine offers it, one numbered
- * line each with its source, how long it has waited and the start of its text. The numbers are what
- * `/cron queue cancel <n>` takes, so they are the listing's and nothing else's.
- */
 export function queueLines(rows: readonly Row[], opts: QueueLinesInput): string[] {
 	const inputs = queueOrder(rows);
 	if (!inputs.length) return ["(nothing is queued for this conversation)"];
@@ -99,10 +70,6 @@ export function queueLines(rows: readonly Row[], opts: QueueLinesInput): string[
 	});
 }
 
-/**
- * Which queued row `ref` names, for `/cron queue cancel`: its number in the listing, its id, or a
- * prefix of its id that names one row. Undefined when nothing matches; a prefix of several is nobody.
- */
 export function pickQueued(rows: readonly Row[], ref: string): Row | undefined {
 	const inputs = queueOrder(rows);
 	const trimmed = ref.trim();
@@ -113,12 +80,6 @@ export function pickQueued(rows: readonly Row[], ref: string): Row | undefined {
 	return prefixed.length === 1 ? prefixed[0] : undefined;
 }
 
-/**
- * The one-time line a session start says when plain jobs carry `--tools`: 0.22.8 stored the list
- * and never used it; now it limits their turns, as `words` says: src/guard.ts `capWords`, passed in
- * so that this module, which the CLI loads, does not load pi's SDK with the guard. Undefined when no
- * enabled plain job has one. `names` are what `/cron set` takes.
- */
 export function toolsCapNotice(jobs: readonly LoopJob[], words: (declared: { tools: readonly string[] }) => CapWords): string | undefined {
 	const capped = jobs.filter((j) => j.enabled && !j.stateful && j.tools?.length);
 	if (!capped.length) return undefined;
@@ -127,12 +88,6 @@ export function toolsCapNotice(jobs: readonly LoopJob[], words: (declared: { too
 	return `[cron] ${plural(capped.length, "plain job")} ${one ? "has" : "have"} --tools, which now limit ${one ? "its" : "their"} turns: ${names.join(", ")} — /cron set <ref> --tools - clears it. ${words({ tools: capped[0].tools! }).person}`;
 }
 
-/**
- * The one-time line a session start says about plain jobs running in the background: every enabled
- * plain job of every conversation, since each runs there once its conversation has been opened in
- * this pi-loops and closed again. 0.22.8 slept them while their conversation was closed, and closing
- * it was how people stopped one. Undefined when there is none.
- */
 export function heldJobsNotice(jobs: readonly LoopJob[]): string | undefined {
 	const plain = jobs.filter((j) => j.enabled && !j.stateful && j.sessionId);
 	if (!plain.length) return undefined;
@@ -141,10 +96,6 @@ export function heldJobsNotice(jobs: readonly LoopJob[]): string | undefined {
 	return `[cron] ${plural(plain.length, "plain job")} in ${plural(conversations, "conversation")} ${one ? "runs" : "run"} in the background while ${one ? "its" : "their"} conversation is closed (once it has been opened in this pi-loops), and each run is a model turn — /cron all lists them`;
 }
 
-/**
- * The line a session start says while a watch proposed in this conversation waits for its answer
- * (design 6.3), with the command that asks again. Undefined when none waits.
- */
 export function proposalsNotice(jobs: readonly LoopJob[], rules: readonly DynamicTriggerRule[], sessionId: string | undefined): string | undefined {
 	if (!sessionId) return undefined;
 	const asks = [...jobs.filter((j) => j.proposed?.session === sessionId).map((j) => `/cron enable ${j.name ?? j.id}`), ...rules.filter((r) => r.proposed?.session === sessionId).map((r) => `/triggers enable ${r.id}`)];
@@ -153,11 +104,6 @@ export function proposalsNotice(jobs: readonly LoopJob[], rules: readonly Dynami
 	return `[cron] ${plural(asks.length, "watch", "watches")} ${one ? "waits" : "wait"} for your yes: ${asks.join(" · ")} ${one ? "asks" : "ask"} again`;
 }
 
-/**
- * What a window says when it leaves a conversation (`/new`, `/resume`) that has plain jobs: in 0.22.8
- * that stopped them; now they run in the background, or, with `[host] auto = false`, stop with the
- * last window. Undefined when the conversation has none.
- */
 export function leftConversationLine(sessionId: string, plainJobs: number, hostAuto: boolean): string | undefined {
 	if (!plainJobs) return undefined;
 	const run = plainJobs === 1 ? "runs" : "run";
@@ -165,23 +111,16 @@ export function leftConversationLine(sessionId: string, plainJobs: number, hostA
 	return `[cron] the conversation you left (${shortSessionId(sessionId)}) has ${plural(plainJobs, "plain job")} that ${where} — /cron all lists them, /cron disable <ref> stops one`;
 }
 
-/**
- * The fact a list says under a job (design 6.8), from `status.error` and what it is: the last run's
- * failure with its count and, while a pause after it holds the loop back, its next try; the
- * clock's note; why a queued run waits, since when; or another word, said as `last error`.
- */
 export type StatusWord =
 	| { readonly kind: "failed"; readonly error: string; readonly streak: number; readonly nextTry?: number }
 	| { readonly kind: "note"; readonly text: string }
 	| { readonly kind: "waiting"; readonly since: number; readonly why: string }
 	| { readonly kind: "other"; readonly text: string };
 
-/** What `job`'s list line says of it, or undefined when its status has no word. `next` is its next slot, when it has one. */
 export function statusWord(job: ListedJob, now: number, next: number | undefined): StatusWord | undefined {
 	const { error, errorIs, streak } = job.status;
 	if (!error) return undefined;
 	if (errorIs?.kind === "failed") {
-		// The background holds a failing loop back after its last failure (src/backoff.ts): its next row waits until then.
 		const pause = job.stateful ? failurePause(streak) : 0;
 		const until = pause ? Date.parse(errorIs.at) + pause : undefined;
 		const nextTry = until !== undefined && until > now ? Math.max(until, next ?? until) : undefined;
@@ -192,13 +131,11 @@ export function statusWord(job: ListedJob, now: number, next: number | undefined
 	return { kind: "other", text: error };
 }
 
-/** A time on a list line: the clock time on the day of `now`, else the local date and time. */
 export function timeWords(at: number, now: number): string {
 	const [day, time] = [formatLocal(at), formatLocal(now)].map((s) => s.slice(0, 10));
 	return day === time ? formatLocal(at).slice(11) : formatLocal(at);
 }
 
-/** The `/cron` line of a word (design 6.8). */
 export function statusLine(word: StatusWord, now: number): string {
 	if (word.kind === "failed") {
 		const tail = [word.streak > 1 ? `${word.streak} in a row` : "", word.nextTry !== undefined ? `next try ${timeWords(word.nextTry, now)}` : ""].filter(Boolean).join("; ");
@@ -209,7 +146,6 @@ export function statusLine(word: StatusWord, now: number): string {
 	return `    last error: ${previewRedacted(word.text, 100)}`;
 }
 
-/** The `cron_list` field of a word: `last_error`, `note` or `queued`, the same facts the `/cron` line says, with stamps. */
 export function statusField(word: StatusWord, now: number): string {
 	if (word.kind === "failed") {
 		const tail = [word.streak > 1 ? `${word.streak} in a row` : "", word.nextTry !== undefined ? `next try ${stamp(word.nextTry)}` : ""].filter(Boolean).join("; ");
@@ -220,10 +156,6 @@ export function statusField(word: StatusWord, now: number): string {
 	return `last_error: ${previewRedacted(word.text, 120)}`;
 }
 
-/**
- * What a loop set for itself with `wake_me` (design 6.6), as `/cron` says it under the loop: its
- * next wake, and its quiet while that is ahead, with the command that wakes it now.
- */
 export function wakeLines(job: ListedJob, now: number): string[] {
 	const { wake, quiet } = job.status;
 	const lines: string[] = [];
@@ -232,7 +164,6 @@ export function wakeLines(job: ListedJob, now: number): string[] {
 	return lines;
 }
 
-/** The `cron_list` fields of the same facts, with stamps. */
 export function wakeFields(job: ListedJob, now: number): string[] {
 	const { wake, quiet } = job.status;
 	return [
@@ -241,12 +172,6 @@ export function wakeFields(job: ListedJob, now: number): string[] {
 	];
 }
 
-/**
- * What a window says of this project's automation when it starts: that its loops and rules are
- * paused and why (a warning), or how many are active, when the next one runs and which are failing;
- * nothing when there is none of either. `pausedLoops` counts the enabled loops, `active` lists the jobs
- * that run here, whose earliest next run (`earliestNextRun`: a loop's quiet counts) is said.
- */
 export function startLine(f: { pausedLoops: number; active: readonly ListedJob[]; rules: number; paused?: string; failing?: string }, now: number): { text: string; level: "info" | "warning" } | undefined {
 	if (f.paused && (f.pausedLoops || f.rules)) return { level: "warning", text: `[cron] ${plural(f.pausedLoops, "loop")} and ${plural(f.rules, "rule")} here are paused: ${f.paused}` };
 	if (!f.active.length && !f.rules) return undefined;
@@ -254,16 +179,10 @@ export function startLine(f: { pausedLoops: number; active: readonly ListedJob[]
 	return { level: "info", text: `[cron] ${plural(f.active.length, "loop")} and ${plural(f.rules, "rule")} active here${next ? ` · next ${formatLocal(next)}` : ""}${f.failing ? ` · ${f.failing} — /cron runs` : ""}` };
 }
 
-/** What a closing window names when it says what happens to the automation: the loops and rules, and this conversation's plain jobs. */
 export function quitWhat(work: { loops: number; rules: number }, plainJobs: number): string {
 	return [work.loops || work.rules ? `${plural(work.loops, "loop")} and ${plural(work.rules, "rule")}` : "", plainJobs ? `${plural(plainJobs, "plain job")} of this conversation (each run a model turn)` : ""].filter(Boolean).join(", and ");
 }
 
-/**
- * What a closing window says happens to `what` once it is gone: it stops with this window (`[host]
- * auto = false` and no other window), keeps running in the background, keeps running once the start
- * this window began is up, is paused and why, or runs once pi-loops does.
- */
 export function quitLine(what: string, f: { lastWindow: boolean; live: boolean; startedOnQuit: boolean; pause?: string }): string {
 	if (f.lastWindow) return `${what} stop with this window ([host] auto = false); they run again once a pi window is open`;
 	if (f.live) return `${what} keep running in the background; pi-loops stop ends them`;
@@ -272,29 +191,17 @@ export function quitLine(what: string, f: { lastWindow: boolean; live: boolean; 
 	return `${what} run in the background once pi-loops is running: pi-loops start`;
 }
 
-/** What the status line of a window counts, each already read. */
 export interface BadgeFacts {
 	newCount: number;
 	decisions: number;
-	/** `failingSummary` of the jobs, when any is failing. */
 	failing?: string;
-	/** The labels of the runs going on this machine. */
 	running: readonly string[];
-	/** What waits for this conversation and pi does not have yet (a prompt behind a busy turn, after Esc). */
 	queued: number;
 	mcpDown: number;
-	/** Why the loops do not run, when they have work. */
 	paused?: string;
-	/** What the badge says of a background that does not answer, when it does not. */
 	unanswering?: string;
 }
 
-/**
- * A window's status line: the inbox, failing loops, runs going, what is queued here, MCP sources
- * down, then the pause or else a background that does not answer; undefined when there is none of
- * it. The queue is the one place a prompt behind a busy turn shows without a command (`/cron queue`
- * lists and cancels it).
- */
 export function badgeLine(f: BadgeFacts): string | undefined {
 	const parts: string[] = [];
 	if (f.newCount > 0) parts.push(`Inbox: ${f.newCount} new${f.decisions ? ` (${plural(f.decisions, "decision")})` : ""}`);
@@ -307,26 +214,19 @@ export function badgeLine(f: BadgeFacts): string | undefined {
 	return parts.length ? parts.join(" · ") : undefined;
 }
 
-/** The tools a job's runs have, as a sentence says them. */
 export function toolsWords(job: Pick<LoopJob, "tools" | "builtinTools">): string {
 	return job.tools ? `the tools ${job.tools.join(", ")}` : job.builtinTools ? `this chat's built-in tools (${job.builtinTools.join(", ") || "none"})` : "pi's default tools";
 }
 
-/**
- * A gated loop's gate (design 6.7), as `/cron` says it under the loop: how long its output has said
- * the same, or why the gate is failing and that the loop runs without it meanwhile.
- */
 export function gateLines(job: ListedJob, now: number): string[] {
 	const gate = job.status.gate;
 	if (!gate) return [];
-	// Whole, as it runs: a gate shows as itself (src/gate.ts gateShown), and a cut would hide what follows it.
 	const command = `\`${gateShown(gate.command)}\``;
 	if (gate.failing !== undefined) return [`    gate failing: ${gateShown(gate.failing)}; ${gateShown(job.name ?? job.id)} runs without the gate until it works`];
 	if (gate.since === undefined) return [`    gate: ${command}: no run has seen its output yet; the next look wakes the loop`];
 	return [`    gate: ${command}: the same for ${plural(gate.looks, "look")} since ${dayTime(Date.parse(gate.since), now)}; no model call until it changes`];
 }
 
-/** The `cron_list` fields of the same facts, with stamps. */
 export function gateFields(job: ListedJob): string[] {
 	const gate = job.status.gate;
 	if (!gate) return [];
@@ -336,24 +236,17 @@ export function gateFields(job: ListedJob): string[] {
 	return [`${command} (the same for ${plural(gate.looks, "look")} since ${gate.since}: no model call until its output changes)`];
 }
 
-/** What `/cron runs` adds to a run that a follow-up started (design 6.6), or "". */
 export function wokeWords(r: RunRecord & { woken?: readonly string[] }): string {
 	return r.woken?.length ? `, woke itself: ${r.woken.map((note) => `"${previewRedacted(note, 80)}"`).join(", ")}` : "";
 }
 
-/** A catch-up setting that differs from the default (loops catch up, plain jobs do not), in the flag's own spelling. */
 function catchUpMark(job: Pick<LoopJob, "stateful" | "catchUp">): string | undefined {
 	if (job.stateful) return job.catchUp ? undefined : "[no-catchup]";
 	return job.catchUp ? "[catchup]" : undefined;
 }
 
-/**
- * Every line `/cron` lists, each through `plainLine` as its last step: a field added later is cleaned
- * too. A gate inside one is already shown through `gateShown`.
- */
 export function jobLines(stored: LoopJob[], opts: JobLinesInput): string[] {
 	const { runs, inbox, requests, view, now, home, cwdExists, showCwd } = opts;
-	// A loop's run, failures and last error, from its rows and the run log (src/job-status.ts `listedJob`).
 	const histories = runHistory(runs);
 	const jobs = stored.map((job) => {
 		const lane = job.stateful ? loopLane(job.id) : undefined;
@@ -364,7 +257,6 @@ export function jobLines(stored: LoopJob[], opts: JobLinesInput): string[] {
 	});
 	return jobs
 		.map((job, i) => {
-			// A next run is shown when it will happen somewhere: a plain job of a session nobody holds has none.
 			const next =
 				job.enabled && runsSomewhere(job, view)
 					? nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now)
@@ -372,16 +264,10 @@ export function jobLines(stored: LoopJob[], opts: JobLinesInput): string[] {
 			const asleepMark = asleepNote(job, view);
 			const dormant = asleepMark ? `[${asleepMark}]` : undefined;
 			const orphan = job.stateful && !cwdExists(job.cwd) ? "[orphan: cwd missing]" : undefined;
-			// What the loop's runs came to (src/job-signal.ts): `quiet ×N` in the marks once N empty
-			// runs are the newest, and the findings line — filed, claimed, dismissed — over 30 days.
-			// A loop was, until now, judged by whether it ran; this is whether it was worth running.
 			const signal = job.stateful ? loopSignal(job.id, runs, inbox, now - SIGNAL_WINDOW_MS) : undefined;
 			const quiet = signal && signal.quiet >= QUIET_MARK_AFTER ? `[quiet ×${signal.quiet}]` : undefined;
-			// A plain job's prompt waiting in its conversation's queue (for pi to be idle, after Esc,
-			// behind another turn): without this mark it looked exactly like one that is not queued.
 			const waiting = !job.stateful && job.sessionId ? queuedPrompt(job, requests(job.sessionId), now) : undefined;
 			const queued = waiting ? `[queued ${formatWait(now - Date.parse(waiting.since))}${waiting.reason ? ` — ${waiting.reason}` : ""}]` : undefined;
-			// A loop's run is its marker; a plain job's turn in a closed conversation is the claim on its row.
 			const run = runningRun(job, !job.stateful && job.sessionId ? requests(job.sessionId) : []);
 			const marks = [job.stateful ? "[stateful]" : undefined, job.verify ? "[verify]" : undefined, dormant, orphan, quiet, queued, run ? `running ${run}` : undefined, catchUpMark(job)]
 				.filter(Boolean)
@@ -400,19 +286,14 @@ export function jobLines(stored: LoopJob[], opts: JobLinesInput): string[] {
 		.map(plainLine);
 }
 
-/** More than five rules or loops is a list, not a panel: `/triggers` and `/cron` have the rest. */
 const PANEL_ROW_LIMIT = 5;
-/** The latest runs; `/cron runs` has the rest. */
 export const PANEL_RUN_LIMIT = 3;
 
 export type PanelTone = "head" | "ok" | "dim" | "warn";
 
-/** What the widget shows for one project. The run line and a rule's failure mark come in made, as the run card and `/triggers` make them. */
 export interface PanelInput {
-	/** Now, for the times the panel says (`timeWords`). */
 	now: number;
 	rules: (Pick<DynamicTriggerRule, "condition" | "action" | "enabled" | "fireOnce" | "proposed"> & { failureMark?: string })[];
-	/** The last rule check here; only an outcome other than `no match` or `matched N` is shown. */
 	poll?: { at: string; outcome: string };
 	jobs: ListedJob[];
 	runs: RunRecord[];
@@ -421,11 +302,6 @@ export interface PanelInput {
 	hookEvents: string[];
 }
 
-/**
- * The widget's lines, each with the tone the theme colours it in; none when there is nothing to
- * show. A row carries a mark only where it differs (`[disabled]`, `[every time]`): the inbox count
- * is the footer badge's, and the trace of a check is `/triggers audit`'s.
- */
 export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	if (!i.rules.length && !i.jobs.length && !i.sources.length && !i.runs.length) return [];
 	const clip = (x: string, n: number) => previewRedacted(x, n);
@@ -441,7 +317,6 @@ export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	}
 	if (i.poll && i.poll.outcome !== "no match" && !/^matched \d+$/.test(i.poll.outcome)) lines.push({ text: `Last check  ${timeWords(Date.parse(i.poll.at), i.now)} · ${i.poll.outcome}`, tone: "warn" });
 	if (i.jobs.length) {
-		// A proposal waits for its yes (design 6.3): it is counted as proposed, not as disabled.
 		const proposed = i.jobs.filter((j) => j.proposed).length;
 		const disabled = i.jobs.filter((j) => !j.enabled && !j.proposed).length;
 		lines.push({ text: `Loops  ${i.jobs.length}${disabled ? ` · ${disabled} disabled` : ""}${proposed ? ` · ${proposed} proposed` : ""}`, tone: "head" });
@@ -464,11 +339,6 @@ export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	return lines;
 }
 
-/**
- * The `cron_control_plane` entry an add, enable, disable or remove leaves in the session (never in
- * the model's context): which job, its schedule and prompt preview, enabled before and after, the
- * next run of a job left enabled (`fired` is its cursor's last fire), and whether it was removed.
- */
 export function controlPlaneEntry(f: { id: string; op: "add" | "enable" | "disable" | "remove"; actor: "slash" | "tool" | "sub-agent" | "clock"; before?: LoopJob; after?: LoopJob; fired?: string; now: number }): Record<string, unknown> {
 	const job = f.after ?? f.before;
 	const next = f.after?.enabled ? computeNext({ schedule: f.after.schedule, createdAt: Date.parse(f.after.createdAt), fired: f.fired ? Date.parse(f.fired) : undefined }, f.now) : undefined;

@@ -16,51 +16,26 @@ import type { Book } from "./stores.ts";
 import { GATE_LOOK_EVERY_MS, type Look, type PathState, type Reading, gateDecision } from "./gate.ts";
 import { errorText } from "./error-text.ts";
 
-/** A clock decision that was not a run, for the job's status. */
 export interface ClockNote { at: string; text: string }
-/** The one follow-up a loop set for itself with `wake_me` (design 1.2). */
 export interface Followup {
-	/** `fu-` and 32 hex of sha256(job | set_by | at): the id of the row it writes. */
 	id: string;
-	/** The row is written at this time. */
 	at: string;
-	/** At most 500 characters: what the run wants to look at then. */
 	note: string;
-	/** The run that set it. */
 	set_by: string;
 	created_at: string;
 }
-/** One job's schedule cursor and run floor. */
 export interface JobClock {
 	slot?: string; fired?: string; runs: number; note?: ClockNote; collapsed?: number; cleared?: string;
-	/** When the drain first found the job's `cwd` missing, while it still is. */
 	cwdMissing?: string;
-	/** At most one: a second `wake_me` replaces the first. */
 	followup?: Followup;
-	/** The loop asked for no scheduled run before this, and why. */
 	quietUntil?: string; quietWhy?: string;
-	/** A gated loop's looks (design 3.3). */
 	gate?: GateClock;
 }
-/** One look at a gate: a path's state, a command's digest, or why the look failed. */
 export interface GateLast { at: string; state?: PathState; digest?: string; failed?: string }
-/**
- * A rule's or a loop's gate: how many readings held its wake since `seen` changed, its last
- * reading, and `seen`, the digest of the reading the last gated run that did not fail saw, with
- * when that reading was taken. A reading that opened a wake is in `events.jsonl`, not here.
- */
 export interface GateClock { looks: number; last?: GateLast; seen?: { digest: string; at: string } }
-/** A project's periodic check: when its check lane last got a row (src/check-tick.ts). */
 export interface CheckClock { fired: string }
-/**
- * The stored pushes pi-loops in the background derived: `derived`, the number (`seq`) of the last
- * event in `events.jsonl` whose rows were written. A start derives only the pushes numbered after it
- * (src/host-runtime.ts `rederivePushes`).
- */
 export interface PushClock { derived: number }
-/** The versioned clock file. Unknown job keys are preserved by writes; `rules` is there once a rule's gate was looked at. */
 export interface ClockFile { v: 1; jobs: Record<string, JobClock>; rules?: Record<string, GateClock>; checks?: Record<string, CheckClock>; pushes?: PushClock }
-/** The cursor stamps as this ticker read them. */
 export interface CursorRead { readonly slot?: string; readonly fired?: string }
 export interface CursorMove {
 	readonly job: string;
@@ -70,12 +45,10 @@ export interface CursorMove {
 	readonly fires: boolean;
 	readonly note?: ClockNote | null;
 	readonly collapsed?: true;
-	/** The slot was held by the loop's gate: one look more is counted with the cursor. */
 	readonly held?: true;
 }
 export type Advance = "moved" | "lost" | "not-holder";
 
-/** Compare both cursor stamps and move one job, without reading or writing a file. */
 export function advanceClock(file: ClockFile, move: CursorMove, holds: boolean): { next: ClockFile; result: Advance } {
 	if (!holds) return { next: file, result: "not-holder" };
 	const current = file.jobs[move.job];
@@ -95,11 +68,8 @@ export interface ClockIo {
 }
 export interface RunClose {
 	readonly ordinal?: number; readonly fired?: string;
-	/** The last slot that collapsed onto the run's row (`collapsed_slot`): the cursor moves to it when it stands before it. */
 	readonly slot?: string;
-	/** The follow-ups the run's row carried (`woken_ids`): one still in the clock goes, as the tick's own take would have taken it. */
 	readonly followups?: readonly string[];
-	/** A gated run that ended without a failure: the reading its row named is the gate's `seen` now. */
 	readonly seen?: { readonly digest: string; readonly at: string };
 }
 export interface Clock {
@@ -107,31 +77,18 @@ export interface Clock {
 	advance(move: CursorMove, holds?: () => boolean): Advance;
 	closeRun(job: string, close: RunClose): void;
 	reset(job: string, slot?: string): void;
-	/** An enable: failures before `at` are no longer the job's last error, and the clock's note goes with them. */
 	clear(job: string, at: string): void;
-	/** The first look that found the job's `cwd` missing, or none once it is back. */
 	cwdMissing(job: string, since: string | undefined): void;
-	/** One skipped overlap more, counted where the drain spends a slot that waited beside a going run. */
 	countCollapse(job: string): void;
-	/**
-	 * The tick's last write for a follow-up whose row is written: the follow-up goes, only while it is
-	 * still the one the tick read (a `wake_me` meanwhile set a new one), and a quiet whose time has
-	 * passed goes with it.
-	 */
 	takeFollowup(job: string, id: string, now: number): "moved" | "lost";
 }
-/** Where a rule's gate readings are counted. */
 export interface GateClocks {
-	/** Record a rule's reading: the last reading always, and one look more when it held the wake. Returns the entry as it was. */
 	noteGate(rule: string, last: GateLast, held: boolean): GateClock | undefined;
 	readGate(rule: string): GateClock | undefined;
-	/** A rule's check that a command gate let through ended without a failure: its reading is `seen` now. */
 	seeGate(rule: string, seen: { digest: string; at: string }): void;
 }
-/** The file belongs to a newer version and must not be replaced. */
 export class ClockNewer extends Error {}
 
-/** Drop malformed entries while preserving the valid jobs in the clock file. */
 export function validEntry(value: unknown): JobClock | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const entry = value as Record<string, unknown>;
@@ -142,9 +99,7 @@ export function validEntry(value: unknown): JobClock | undefined {
 	if (entry.cwdMissing !== undefined && !validStamp(entry.cwdMissing)) return undefined;
 	if (entry.collapsed !== undefined && (!Number.isInteger(entry.collapsed) || (entry.collapsed as number) < 0)) return undefined;
 	if (entry.note !== undefined && (!entry.note || typeof entry.note !== "object" || Array.isArray(entry.note) || !validStamp((entry.note as ClockNote).at) || typeof (entry.note as ClockNote).text !== "string")) return undefined;
-	// A gate entry this build does not read is dropped alone: the next look starts it again.
 	const badGate = entry.gate !== undefined && validGate(entry.gate) === undefined;
-	// A wake that is not the shape this build writes is dropped, and the cursor stays.
 	const followup = entry.followup as Record<string, unknown> | undefined;
 	const badFollowup = followup !== undefined && (!followup || typeof followup !== "object" || typeof followup.id !== "string" || !validStamp(followup.at) || typeof followup.note !== "string" || typeof followup.set_by !== "string" || !validStamp(followup.created_at));
 	const badQuiet = (entry.quietUntil !== undefined || entry.quietWhy !== undefined) && (!validStamp(entry.quietUntil) || typeof entry.quietWhy !== "string");
@@ -156,18 +111,15 @@ export function validEntry(value: unknown): JobClock | undefined {
 	return kept;
 }
 
-/** The bounds of `wake_me` (design 3.3, decided). */
 export const WAKE_MIN_MS = 60_000;
 export const WAKE_MAX_MS = 7 * 86_400_000;
 export const WAKE_RUNS_PER_DAY = 24;
 export const WAKE_NOTE_MAX = 500;
 
-/** A follow-up's id: derived, so a tick that writes its row twice writes one row. */
 export function followupId(job: string, setBy: string, at: string): string {
 	return hashId("fu", `${job}|${setBy}|${at}`);
 }
 
-/** A time a person or a model reads beside `now`: the clock time on the same day, the weekday and time within a week, else the date and time. */
 export function dayTime(at: number, now: number): string {
 	const local = formatLocal(at);
 	if (local.slice(0, 10) === formatLocal(now).slice(0, 10)) return local.slice(11);
@@ -175,18 +127,15 @@ export function dayTime(at: number, now: number): string {
 	return local;
 }
 
-/** What `wake_me` asks for: the forms `parseSchedule` reads for one time, a note, and whether scheduled runs before it are skipped. */
 export interface WakeAsk { readonly when: string; readonly note: string; readonly quiet?: boolean }
 export interface WakeFacts {
 	readonly job: LoopJob;
 	readonly clock: JobClock | undefined;
-	/** The run log, for the follow-ups of the last 24 hours. */
 	readonly runs: readonly Pick<RunRecord, "jobId" | "startedAt" | "cause">[];
 	readonly now: number;
 }
 export type WakeAnswer = { readonly refused: string } | { readonly at: string; readonly note: string; readonly quiet: boolean };
 
-/** The first scheduled slot after `now`, and after `quietUntil` while the loop is quiet; undefined when the schedule has none. */
 export function nextScheduled(job: Pick<LoopJob, "schedule" | "createdAt">, clock: JobClock | undefined, now: number, quietUntil?: string): number | undefined {
 	return nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: clock?.fired, quietUntil }, now);
 }
@@ -195,7 +144,6 @@ function nextScheduledWords(next: number | undefined, now: number): string {
 	return next === undefined ? "It has no next scheduled run." : `Its next scheduled run is ${dayTime(next, now)}.`;
 }
 
-/** Pure. Whether `wake_me` may set this follow-up, in design 6.6's words when it may not. */
 export function decideWake(ask: WakeAsk, facts: WakeFacts): WakeAnswer {
 	const { job, clock, now } = facts;
 	const quietNow = clock?.quietUntil !== undefined && Date.parse(clock.quietUntil) > now ? clock.quietUntil : undefined;
@@ -218,7 +166,6 @@ export function decideWake(ask: WakeAsk, facts: WakeFacts): WakeAnswer {
 	return { at: stamp(at), note, quiet: ask.quiet === true };
 }
 
-/** What `wake_me` tells the model it set (design 6.6). `replaced` is the follow-up the call replaced. */
 export function wakeSetText(job: Pick<LoopJob, "schedule" | "createdAt">, clock: JobClock | undefined, set: { at: string; note: string; quiet: boolean }, replaced: Followup | undefined, now: number): string {
 	const at = Date.parse(set.at);
 	const replaces = replaced ? ` This replaces the wake you set for ${dayTime(Date.parse(replaced.at), now)}.` : "";
@@ -227,7 +174,6 @@ export function wakeSetText(job: Pick<LoopJob, "schedule" | "createdAt">, clock:
 
 const PATH_STATES: readonly string[] = ["present", "absent", "unknown"];
 
-/** A rule's gate entry, or undefined when it is not one this build wrote. */
 export function validGate(value: unknown): GateClock | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const entry = value as Record<string, unknown>;
@@ -239,28 +185,20 @@ export function validGate(value: unknown): GateClock | undefined {
 	return value as GateClock;
 }
 
-/**
- * A gate entry with `seen` written, or undefined when it holds it already. The look count is of
- * readings that held since `seen` changed, so a new digest starts it again; an older reading never
- * replaces a newer one (a run that ended late).
- */
 function seenGate(current: GateClock | undefined, seen: { digest: string; at: string }): GateClock | undefined {
 	if (current?.seen && Date.parse(current.seen.at) >= Date.parse(seen.at)) return undefined;
 	return { ...current, looks: current?.seen?.digest === seen.digest ? current.looks : 0, seen };
 }
 
-/** The follow-up goes, and a quiet whose time is not after `at` goes with it. */
 function dropFollowup(entry: JobClock, at: number): void {
 	delete entry.followup;
 	if (entry.quietUntil !== undefined && Date.parse(entry.quietUntil) <= at) { delete entry.quietUntil; delete entry.quietWhy; }
 }
 
-/** The clock file and its lock. Scheduling and lease decisions stay outside this store. */
 export class ClockStore implements Clock, GateClocks {
 	readonly paths: ClockPaths;
 	private readonly io: ClockIo;
 	constructor(paths: ClockPaths, io: ClockIo) { this.paths = paths; this.io = io; }
-	/** Return the parsed file, or an empty v1 clock when it is missing, torn or has no numeric version. */
 	read(): ClockFile {
 		let parsed: unknown;
 		try { parsed = JSON.parse(fs.readFileSync(this.paths.file, "utf8")); } catch { return { v: 1, jobs: {} }; }
@@ -294,22 +232,15 @@ export class ClockStore implements Clock, GateClocks {
 		if (typeof derived === "number" && Number.isSafeInteger(derived) && derived >= 0) out.pushes = { derived };
 		return out;
 	}
-	/** The last stored push whose rows were written, or undefined when no start of this version wrote one. */
 	pushesDerived(): number | undefined {
 		return this.read().pushes?.derived;
 	}
-	/** The stored push numbered `seq` has its rows: written right after them, in the same synchronous step. */
 	derivePushed(seq: number): void {
 		this.io.locked(this.paths.lock, () => {
 			const file = this.read();
 			this.io.write(this.paths.file, JSON.stringify({ ...file, pushes: { derived: seq } }));
 		});
 	}
-	/**
-	 * A project's poll: true, and the time written, when its check lane's last row is `intervalMs` old
-	 * or more. A time in the future (a corrected clock, another machine on a synced home) counts as now,
-	 * so it holds one interval and no more.
-	 */
 	claimCheck(lane: string, now: number, intervalMs: number): boolean {
 		return this.io.locked(this.paths.lock, () => {
 			const file = this.read();
@@ -335,7 +266,6 @@ export class ClockStore implements Clock, GateClocks {
 			if (next) this.io.write(this.paths.file, JSON.stringify({ ...file, rules: { ...file.rules, [rule]: next } }));
 		});
 	}
-	/** A loop's look, taken before the tick decides its slot: written first, so a look is never taken twice in a minute, whatever follows it. */
 	noteLook(job: string, last: GateLast): void {
 		this.io.locked(this.paths.lock, () => {
 			const file = this.read();
@@ -359,10 +289,7 @@ export class ClockStore implements Clock, GateClocks {
 			const file = this.read();
 			const current = file.jobs[job] ?? { runs: 0 };
 			const next: JobClock = { ...current, ...(close.ordinal === undefined ? {} : { runs: Math.max(current.runs, close.ordinal) }), ...(close.fired === undefined || (current.fired && Date.parse(current.fired) >= Date.parse(close.fired)) ? {} : { fired: close.fired }) };
-			// A tick that collapsed a slot onto this row and did not move the cursor (it died, or its T3 lost to
-			// this closing's `fired`): once the row leaves, nothing else holds that the slot was decided.
 			if (close.slot !== undefined && (current.slot === undefined || Date.parse(close.slot) > Date.parse(current.slot))) next.slot = close.slot;
-			// A tick that joined the follow-up to this row and died before it took it: the run took its place.
 			if (current.followup && close.followups?.includes(current.followup.id)) dropFollowup(next, Date.parse(current.followup.at));
 			const seen = close.seen ? seenGate(current.gate, close.seen) : undefined;
 			if (seen) next.gate = seen;
@@ -405,10 +332,6 @@ export class ClockStore implements Clock, GateClocks {
 			this.io.write(this.paths.file, JSON.stringify({ ...file, jobs: { ...file.jobs, [job]: next } }));
 		});
 	}
-	/**
-	 * `wake_me`'s one write: the job's follow-up, and its quiet when `quiet` (cleared when not), so a
-	 * second call replaces everything the first set. Returns the follow-up it replaced.
-	 */
 	setFollowup(job: string, wake: { readonly at: string; readonly note: string; readonly set_by: string }, quiet: boolean, now: number): Followup | undefined {
 		return this.io.locked(this.paths.lock, () => {
 			const file = this.read();
@@ -421,7 +344,6 @@ export class ClockStore implements Clock, GateClocks {
 			return current.followup;
 		});
 	}
-	/** `/cron set <job> --wake -` and the page's ✕: what the loop set goes. Returns whether there was anything. */
 	clearWake(job: string): boolean {
 		return this.io.locked(this.paths.lock, () => {
 			const file = this.read();
@@ -454,7 +376,6 @@ export class ClockStore implements Clock, GateClocks {
 
 export interface SimClockSubject { readonly name: "clock.json"; readonly clock: Clock; read(): ClockFile; forget?(): void; newer?(): void }
 
-/** When a job last fired: a live claim's fire (`firedBy`) wins over the cursor's last closed run. */
 export function firedOf(clock: JobClock | undefined, rows: readonly Row[]): string | undefined {
 	let latest = clock?.fired;
 	for (const row of rows) {
@@ -466,7 +387,6 @@ export function firedOf(clock: JobClock | undefined, rows: readonly Row[]): stri
 
 export type Mine = { readonly kind: "loop" } | { readonly kind: "plain"; readonly epoch: number };
 export interface TickProbe { readonly jobs: readonly LoopJob[]; readonly clock: ClockFile; readonly now: number; readonly mine: ReadonlySet<string> }
-/** Name only jobs whose lane and run history this tick must read. */
 export function wanted(probe: TickProbe): ReadonlyMap<string, LaneId> {
 	const result = new Map<string, LaneId>();
 	for (const job of probe.jobs) {
@@ -484,14 +404,11 @@ export function wanted(probe: TickProbe): ReadonlyMap<string, LaneId> {
 }
 
 export interface JobRead { readonly rows: readonly Row[]; readonly history: JobHistory | undefined; readonly cwdMissing: boolean }
-/** A loop's gate as this tick looked at it: when, what it read, and the event that stored the reading when it opened the wake. */
 export interface TakenLook { readonly at: string; readonly look: Look; readonly event?: string }
 export interface TickView {
 	readonly now: number; readonly startedAt: number; readonly tickMs: number; readonly catchUp: boolean; readonly kind: "background" | "window"; readonly self: Row["created_by"];
 	readonly budgetOver: boolean; readonly mine: ReadonlyMap<string, Mine>; readonly read: ReadonlyMap<string, JobRead>;
-	/** The gates the tick looked at since its first pass, by job: a due slot of a gated loop is decided on its look. */
 	readonly looks?: ReadonlyMap<string, TakenLook>;
-	/** A gate's last look that `clock.json` does not hold (its write failed), by job: it counts for the minute as a written one does. */
 	readonly lookedAt?: ReadonlyMap<string, number>;
 }
 export interface TickInput { readonly jobs: readonly LoopJob[]; readonly clock: ClockFile; readonly view: TickView }
@@ -502,13 +419,7 @@ export type SpendDecision =
 	| (SlotSpend & { readonly do: "cursor"; readonly why: "own-row" | "spent" })
 	| (SlotSpend & { readonly do: "skip"; readonly note: string })
 	| (SlotSpend & { readonly do: "gated" });
-/** A gated loop's slot came due and its gate was not looked at this tick: the tick looks, then decides the slot again on what it read. */
 export interface LookDecision { readonly do: "look"; readonly job: string; readonly command: string; readonly cwd: string; readonly seen?: string }
-/**
- * A loop's follow-up that came due: its row, its note added to the loop's queued row (the slot's row
- * this tick writes, or one that waits), or nothing to write when its row is queued or ran already (a
- * tick that crashed before it took the follow-up). Then the follow-up goes (`Clock.takeFollowup`).
- */
 export type FollowupDecision = { readonly do: "followup"; readonly job: string; readonly lane: LaneId; readonly followup: Followup } & (
 	| { readonly write: "row"; readonly row: UnclaimedRow }
 	| { readonly write: "onto"; readonly onto: string }
@@ -523,14 +434,12 @@ const T3_WRITES: Record<SpendDecision["do"], Record<"loop" | "plain", { readonly
 	skip: { loop: { fired: false, fires: false }, plain: { fired: false, fires: false } },
 	gated: { loop: { fired: false, fires: false }, plain: { fired: false, fires: false } },
 };
-/** Derive T3's cursor update from the chosen T2 arm and job kind. */
 export function cursorMove(decision: SpendDecision): CursorMove {
 	const write = T3_WRITES[decision.do][decision.owner.kind];
 	return { job: decision.job, read: decision.read, slot: decision.slot, ...(write.fired ? { fired: decision.at } : {}), fires: write.fires, ...(decision.do === "collapse" && decision.overlap ? { collapsed: true } : {}), ...(decision.do === "skip" ? { note: { at: decision.at, text: decision.note } } : decision.do === "row" || decision.do === "cursor" || decision.do === "gated" ? { note: null } : {}), ...(decision.do === "gated" ? { held: true as const } : {}) };
 }
 
 const AFTER_OWN_ROW = { loop: ["collapse", "missed"], plain: ["missed", "collapse"] } as const;
-/** Make one total, pure decision for every job in input order, and after it the job's follow-up when one came due. */
 export function decideTick(input: TickInput): TickDecision[] {
 	return input.jobs.flatMap((job): TickDecision[] => {
 		const slot = decideSlot(job, input);
@@ -539,7 +448,6 @@ export function decideTick(input: TickInput): TickDecision[] {
 	});
 }
 
-/** A loop's follow-up whose time came, or undefined. The tick passes over it as over the loop's slot: a disabled or proposed loop's follow-up waits. */
 function decideFollowup(job: LoopJob, input: TickInput, slot: TickDecision): FollowupDecision | undefined {
 	const { view, clock } = input;
 	const followup = clock.jobs[job.id]?.followup;
@@ -549,11 +457,8 @@ function decideFollowup(job: LoopJob, input: TickInput, slot: TickDecision): Fol
 	const data = view.read.get(job.id);
 	if (!lane || !data) return undefined;
 	const at = { do: "followup" as const, job: job.id, lane, followup };
-	// Its row, or the row it joined, is queued or running, or its own row ran and left: the tick before
-	// wrote it and died before it took the follow-up (T2). A joined row's closing takes it (`closeRun`).
 	if (data.rows.some((row) => row.id === followup.id || row.payload?.woken_ids?.includes(followup.id))) return { ...at, write: "none", why: "own-row" };
 	if (data.history?.spent.has(followup.id)) return { ...at, write: "none", why: "spent" };
-	// The slot's collapse key: one run then has both reasons. A run that started already read its prompt.
 	if (slot.do === "row") return { ...at, write: "onto", onto: slot.row.id };
 	const queued = data.rows.find((row) => row.kind === "input" && !row.run && row.lane === lane && row.collapse_key === plainCollapseKey(job.id));
 	if (queued) return { ...at, write: "onto", onto: queued.id };
@@ -563,14 +468,6 @@ function decideFollowup(job: LoopJob, input: TickInput, slot: TickDecision): Fol
 	return { ...at, write: "row", row };
 }
 
-/**
- * The slot `job` is due for at `now`, or undefined: its schedule from the later of the cursor's
- * `fired` and its rows' claims (`firedOf`), and never a slot the cursor already stands on (an every
- * schedule counts from `fired`, which a loop's collapse and a skip leave as they were, so the same slot
- * comes back). `rows` are its lane's (all of them: the job's are picked here). Throws for a schedule
- * that cannot be computed. The clock decides with it, and pi-loops in the background asks it before
- * it takes a conversation for a plain job's slot.
- */
 export function slotDue(job: Pick<LoopJob, "id" | "stateful" | "schedule" | "createdAt">, entry: JobClock | undefined, rows: readonly Row[], now: number): number | undefined {
 	const lane = job.stateful ? loopLane(job.id) : undefined;
 	const jobRows = rows.filter((row) => job.stateful ? row.lane === lane : row.collapse_key === plainCollapseKey(job.id));
@@ -609,7 +506,6 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 	const id = plainRunId(job.id, spend.slot);
 	if (data.rows.some((row) => row.id === id)) return { ...spend, do: "cursor", why: "own-row" };
 	if (data.history?.spent.has(id)) return { ...spend, do: "cursor", why: "spent" };
-	// The loop asked for no scheduled run before this time (`wake_me` with quiet): the slot is decided, and nothing runs.
 	if (mineKind === "loop" && entry?.quietUntil !== undefined && slot < Date.parse(entry.quietUntil)) return { ...spend, do: "skip", note: `quiet until ${formatLocal(Date.parse(entry.quietUntil))}, asked by the loop: "${entry.quietWhy ?? ""}"` };
 	const queued = data.rows.filter((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id));
 	const refused = view.kind === "window" ? queued.find((row) => row.id !== id && row.attempts > 0 && row.source.startsWith("cron:")) : undefined;
@@ -621,8 +517,6 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 		if (rule === "collapse" && mineKind === "plain" && view.budgetOver) return { do: "pass", job: job.id, why: "budget" };
 		if (rule === "collapse" && collapseTarget) return { ...spend, do: "collapse", onto: collapseTarget.id, overlap: mineKind === "plain" || !!collapseTarget.run };
 	}
-	// A loop's gate (design 3.3): looked at before the row, at most once a minute. A reading the run
-	// saw already holds the slot; one that opens it was stored first, and the row names it.
 	let events: string[] | undefined;
 	if (mineKind === "loop" && job.gate) {
 		const taken = view.looks?.get(job.id);
@@ -652,7 +546,6 @@ export type TickOutcome =
 	| { readonly job: string; readonly followup: string; readonly t2: FollowupT2; readonly t3: "moved" | "lost" | "not-written" }
 	| { readonly job: string; readonly decided: "disable" | "retire" | "pass" | "look" }
 	| { readonly job: string; readonly failed: string };
-/** Apply T2 under the request store's lane lock. */
 export function writeSlot(decision: SpendDecision, stores: Pick<TickStores, "requests">): SlotWritten {
 	let t2: T2 = "nothing";
 	if (decision.do === "row") {
@@ -662,10 +555,8 @@ export function writeSlot(decision: SpendDecision, stores: Pick<TickStores, "req
 	else if (decision.do === "collapse") t2 = stores.requests.collapse(decision.lane, decision.onto, decision.slot, decision.overlap);
 	return { decision, t2, [written]: true };
 }
-/** Apply T3 after T2. A lost move leaves every T2 row in place. */
 export function commitSlot(slot: SlotWritten, stores: Pick<TickStores, "clock" | "heldEpoch">): TickOutcome {
 	const { decision, t2 } = slot;
-	// The row the slot collapsed onto left before T2: nothing holds the slot, so the cursor stays and the next tick decides it again.
 	if (t2 === "missing") return { job: decision.job, slot: decision.slot, t2, t3: "not-written" };
 	const owner = decision.owner;
 	const holds = owner.kind === "plain" ? () => stores.heldEpoch(owner.session) === owner.epoch : undefined;
@@ -673,26 +564,18 @@ export function commitSlot(slot: SlotWritten, stores: Pick<TickStores, "clock" |
 	return { job: decision.job, slot: decision.slot, t2, t3 };
 }
 export type FollowupT2 = "wrote" | "there" | "added" | "gone" | "missing" | "nothing";
-/**
- * A follow-up's two writes: its row (or its note and id on the loop's queued row) under the lane's
- * lock, then the follow-up taken out of `clock.json`. A crash between leaves the follow-up, and the
- * next tick finds its id on a row, or its own row's run in the log, and only takes it (the T2 case).
- */
 export function writeFollowup(decision: FollowupDecision, stores: Pick<TickStores, "requests" | "clock">): FollowupT2 {
 	if (decision.write === "none") return "nothing";
 	const { job, followup } = decision;
-	// Checked under the lane's lock: a tick that read before another tick or a closing took the follow-up writes nothing.
 	return stores.requests.addFollowup(decision.lane, followup, decision.write === "row" ? { row: decision.row } : { onto: decision.onto }, () => stores.clock.read().jobs[job]?.followup?.id === followup.id);
 }
 export function commitFollowup(decision: FollowupDecision, t2: FollowupT2, stores: Pick<TickStores, "clock">, now: number): TickOutcome {
-	// The row it was to join left before T2: the follow-up stays, and the next tick decides it again. A follow-up that is gone has nothing to take.
 	if (t2 === "missing" || t2 === "gone") return { job: decision.job, followup: decision.followup.id, t2, t3: "not-written" };
 	return { job: decision.job, followup: decision.followup.id, t2, t3: stores.clock.takeFollowup(decision.job, decision.followup.id, now) };
 }
 export function applyFollowup(decision: FollowupDecision, stores: Pick<TickStores, "requests" | "clock">, now: number): TickOutcome {
 	return commitFollowup(decision, writeFollowup(decision, stores), stores, now);
 }
-/** Apply each job's T2 and T3 in order. A failed job does not stop the others. */
 export function applyTick(decisions: readonly TickDecision[], stores: TickStores, now = Date.now()): TickOutcome[] {
 	return decisions.map((decision) => {
 		if (decision.do === "pass" || decision.do === "disable" || decision.do === "retire" || decision.do === "look") return { job: decision.job, decided: decision.do };
@@ -718,32 +601,16 @@ export interface TickSources {
 	proof(lane: LaneId): import("./engine.ts").Proof;
 	cwdExists(cwd: string): boolean;
 	heldEpoch(sessionId: string): number | undefined;
-	/**
-	 * Whether the process that claimed a row still runs it. Absent: every claim is live. A loop's row whose
-	 * claim is dead is owed again, so a slot that comes due beside it collapses onto it as onto a queued
-	 * row, and counts no skipped overlap: main clears a dead run's marker before it decides the tick.
-	 */
 	claimLive?(row: import("./requests.ts").ClaimedRow): boolean;
-	/** How the background looks at a loop's gate. Absent (a window, which runs no loop): a gated loop's slot waits. */
 	readonly gate?: GateSources;
 }
-/** A loop's gate look, its stored reading and its look time: what the tick does between its two passes. */
 export interface GateSources {
-	/** `lookCommand` in the job's directory: the policy first, 5 s, 4000 characters. */
 	look(command: string, cwd: string): Promise<Reading>;
-	/** Append the reading to `events.jsonl`; returns the event's id. */
 	store(source: `gate:${string}`, raw: string): string;
-	/** The look's time and what it read, in `clock.json` (`ClockStore.noteLook`). */
 	noted(job: string, last: GateLast): void;
-	/** A look whose time `noted` could not write, while its minute lasts: the limit holds without the file. */
 	lookedAt?(job: string): number | undefined;
 }
 
-/**
- * The background's gate sources, one for the process. A look's time is written to `clock.json`; when
- * that write fails, the time is held here instead, so the job is not looked at again within the
- * minute (design 3.3: never more often than once a minute).
- */
 export function gateSources(io: { look: GateSources["look"]; store: GateSources["store"]; write(job: string, last: GateLast): void }): GateSources {
 	const unwritten = new Map<string, number>();
 	return {
@@ -763,7 +630,6 @@ export function gateSources(io: { look: GateSources["look"]; store: GateSources[
 }
 export interface Ticked { readonly decision: TickDecision; readonly outcome: TickOutcome }
 
-/** Read the due lanes, decide each job, then apply its row and cursor writes synchronously. */
 function clockPass(scope: TickScope, sources: TickSources, now: number, looks?: ReadonlyMap<string, TakenLook>): { readonly ticked: Ticked[]; readonly jobs: ReadonlyMap<string, LoopJob> } {
 	const { jobs, clock } = sources.book();
 	const mine = new Map<string, Mine>();
@@ -807,7 +673,6 @@ export interface TickSinks {
 	log(message: string, level?: "info" | "warning", job?: Pick<LoopJob, "cwd">): void;
 }
 
-/** The looks whose time is held in memory only, for the jobs this tick reads. */
 function lookedAtOf(jobs: readonly LoopJob[], gate: GateSources | undefined): Pick<TickView, "lookedAt"> {
 	if (!gate?.lookedAt) return {};
 	const held = new Map<string, number>();
@@ -818,17 +683,10 @@ function lookedAtOf(jobs: readonly LoopJob[], gate: GateSources | undefined): Pi
 	return held.size ? { lookedAt: held } : {};
 }
 
-/** What a look read, as `clock.json` keeps it. */
 function lastOf(at: string, look: Look): GateLast {
 	return look.kind === "command" ? { at, digest: look.digest } : look.kind === "failed" ? { at, failed: look.why } : { at, state: look.state };
 }
 
-/**
- * The tick's second pass: each gate the first pass asked for is looked at (in parallel, each with its
- * own timeout), its look time written, a reading that opens the wake stored in `events.jsonl`, and
- * then only those jobs are decided again, on what was read. A reading that was not stored leaves the
- * slot due: nothing runs on a reading that is not in the log.
- */
 async function gatePass(scope: TickScope, sources: TickSources, sinks: TickSinks, first: readonly Ticked[], now: number): Promise<{ readonly ticked: Ticked[]; readonly jobs: ReadonlyMap<string, LoopJob> }> {
 	const gate = sources.gate;
 	const asks = first.flatMap(({ decision }) => (decision.do === "look" ? [decision] : []));
@@ -849,7 +707,6 @@ async function gatePass(scope: TickScope, sources: TickSources, sinks: TickSinks
 	return clockPass({ ...scope, mine: (job) => (looks.has(job.id) ? scope.mine(job) : undefined) }, sources, now, looks);
 }
 
-/** Apply the tick's non-clock side effects, continuing after each job's failure. */
 export async function runClockTick(scope: TickScope, sources: TickSources, sinks: TickSinks, now: number): Promise<void> {
 	const first = clockPass(scope, sources, now);
 	const second = await gatePass(scope, sources, sinks, first.ticked, now);
@@ -883,14 +740,12 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 	}
 }
 
-/** Why a proposed job does not run now, whoever asks: only the person's yes sets it up (design 2.5). */
 export function proposedWaits(name: string): string {
 	return `is proposed and waits for your yes: /cron enable ${name} asks again`;
 }
 
 export type RunNow = { readonly refused: string } | { readonly row: UnclaimedRow; readonly move: CursorMove; readonly session: string; readonly epoch: number | undefined };
 
-/** Decide a plain job's immediate run without changing its scheduled slot; a closed conversation writes the row for the background. */
 export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefined, rows: readonly Row[], scope: Pick<TickScope, "kind" | "self"> & { readonly view: OwnerView; readonly epoch: number | undefined }, now: number): RunNow {
 	if (!job) return { refused: "is no longer in the store" };
 	if (rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && row.run)) return { refused: "is already running" };
@@ -910,7 +765,6 @@ export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefin
 	return { row, session, epoch: where.kind === "host" ? undefined : scope.epoch, move: { job: job.id, read: { ...(clock?.slot === undefined ? {} : { slot: clock.slot }), ...(clock?.fired === undefined ? {} : { fired: clock.fired }) }, fired: at, fires: true, note: null } };
 }
 
-/** The cursors of a loops directory (`clock.json`), for a reader that opens no other store. */
 export function clockStore(dir: string): ClockStore {
 	return new ClockStore({ file: path.join(dir, "clock.json"), lock: path.join(dir, "clock.lock") }, { locked: withFileLockSync, write: writeFileAtomic });
 }

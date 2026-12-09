@@ -1,14 +1,3 @@
-/**
- * events.jsonl: what arrived from outside, stored as received before anything reads it.
- *
- * One JSON line per event, appended under `events.lock`. `raw` is the text as given: nothing here
- * parses or changes it, so a step that read it wrong can read it again. Past `maxBytes` the file is
- * renamed to `events.1.jsonl` (one generation, an older one replaced) and a new file starts with the
- * events a queued row still reads (`keep`), copied as they were; no file is ever rewritten in place.
- * Each event gets a number under the lock, one more than the last one given (`events.seq` holds
- * it; a failed append or a crash skips one):
- * the order of the events stored here, which neither a rotation's copy nor a wall clock changes.
- */
 import { newId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -23,13 +12,10 @@ export type ReceiverKind = "background" | "window";
 export interface RawEvent {
 	id: string;
 	received_at: string;
-	/** Its place among the events stored here: larger than the number of any event stored before it. 0 for an event an earlier build stored without one. */
 	seq: number;
 	source: EventSource;
 	receiver: { pid: number; kind: ReceiverKind };
-	/** A push from a project's own server: that project. Absent for a user-level server's push and a gate's reading. */
 	project?: string;
-	/** What the receiving server's config said to do with a push, when it arrived. */
 	delivery?: "sub_agent" | "inject_summary" | "inject_and_run";
 	raw: string;
 }
@@ -43,7 +29,6 @@ export class EventLog {
 	private readonly kind: ReceiverKind;
 	private readonly keep: () => ReadonlySet<string>;
 
-	/** `keep`: the ids of the events a queued row still names; a rotation carries them into the new file. */
 	constructor(dir: string, kind: ReceiverKind, opts: { maxBytes?: number; keep?: () => ReadonlySet<string> } = {}) {
 		this.kind = kind;
 		this.keep = opts.keep ?? (() => new Set());
@@ -56,7 +41,6 @@ export class EventLog {
 
 	append(source: EventSource, raw: string, receipt: Pick<RawEvent, "project" | "delivery"> = {}): RawEvent {
 		return withFileLockSync(this.lock, () => {
-			// The number is written before the event: a crash between the two skips a number, and never gives one twice.
 			const seq = this.lastSeq() + 1;
 			writeFileAtomic(this.counter, `${seq}\n`);
 			const event: RawEvent = {
@@ -77,8 +61,6 @@ export class EventLog {
 				if (err?.code !== "ENOENT") throw err;
 			}
 			if (size > 0 && size + Buffer.byteLength(line, "utf8") > this.maxBytes) {
-				// The events a waiting row still names go on in the new file: a row whose event is gone
-				// can only leave dead, and a flood of pushes must not cost the ones already queued.
 				const kept = this.keep();
 				const carried = kept.size ? readEvents(this.file).filter((e) => kept.has(e.id)) : [];
 				fs.renameSync(this.file, this.older);
@@ -94,7 +76,6 @@ export class EventLog {
 		});
 	}
 
-	/** The last number given (0 when none was): `events.seq`, or, when that file is lost or unreadable, the largest in the log. */
 	lastSeq(): number {
 		let text: string | undefined;
 		try {
@@ -107,12 +88,10 @@ export class EventLog {
 		return this.all().reduce((max, e) => Math.max(max, e.seq), 0);
 	}
 
-	/** The events numbered after `seq`, received at or after `ms`, in the order they were stored. */
 	after(seq: number, ms: number): RawEvent[] {
 		return this.all().filter((e) => e.seq > seq && Date.parse(e.received_at) >= ms).sort((a, b) => a.seq - b.seq);
 	}
 
-	/** Events received at or after `ms`, oldest first, from both generations. */
 	since(ms: number): RawEvent[] {
 		return this.all().filter((e) => Date.parse(e.received_at) >= ms);
 	}
@@ -121,14 +100,11 @@ export class EventLog {
 		return this.all().find((e) => e.id === id);
 	}
 
-	/** Every event stored here, newest first: both generations, each id once (`all`), by `seq` and then by received time. */
 	newest(): RawEvent[] {
-		// A time that does not parse (a hand-edited line) sorts as the oldest, not as NaN, which leaves the order to the engine.
 		const at = (e: RawEvent) => Date.parse(e.received_at) || 0;
 		return this.all().sort((a, b) => b.seq - a.seq || at(b) - at(a));
 	}
 
-	/** Both generations, each id once where it was first appended: a rotation carries a copy of an event a queued row names. */
 	private all(): RawEvent[] {
 		const seen = new Set<string>();
 		return [...readEvents(this.older), ...readEvents(this.file)].filter((e) => !seen.has(e.id) && seen.add(e.id));
@@ -151,7 +127,7 @@ function readEvents(file: string): RawEvent[] {
 			const event = JSON.parse(line);
 			if (typeof event?.id === "string" && typeof event.raw === "string") out.push(Number.isSafeInteger(event.seq) && event.seq >= 0 ? event : { ...event, seq: 0 });
 		} catch {
-			// A torn line: a crash cut an append short. The events around it are whole.
+			/* A torn line: a crash cut an append short. The events around it are whole. */
 		}
 	}
 	return out;

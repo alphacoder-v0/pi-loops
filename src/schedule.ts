@@ -1,12 +1,3 @@
-/**
- * Schedule specs for loops.
- *
- *   cron   : 5-field crontab ("0 9 * * *", "*\/30 * * * 1-5", "@daily"), local time
- *   every  : fixed interval ("every 30m", "every 1h30m")
- *   once   : one-shot ("in 10m", "at 2026-09-08T18:00")
- *
- * All computations are in local time, as crontab is.
- */
 
 export type Schedule =
 	| { kind: "cron"; expr: string }
@@ -28,13 +19,8 @@ const DOW_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
 const DURATION_RE = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/;
 const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
-/**
- * The minimum `every` interval: the tick is 30 s, so a sub-minute interval is due on every tick and
- * the stated interval stops matching the cadence the job actually runs at.
- */
 const EVERY_MIN_MS = 60_000;
 
-/** "1h30m" → ms. Throws on malformed input. */
 export function parseDuration(input: string): number {
 	const text = input.trim().toLowerCase();
 	if (!text) throw new Error("empty duration");
@@ -60,7 +46,6 @@ export function formatDuration(ms: number): string {
 	return `${ms}ms`;
 }
 
-/** Schedule aliases (daily/weekly land on 09:00 local, Monday for weekly). */
 export function normalizeScheduleAlias(input: string): string | undefined {
 	const trimmed = input.trim();
 	const lower = trimmed.toLowerCase();
@@ -73,7 +58,6 @@ export function normalizeScheduleAlias(input: string): string | undefined {
 	return undefined;
 }
 
-/** A `Schedule` that came from disk or an archive really is one; anything else is refused. */
 export function isValidSchedule(value: unknown): value is Schedule {
 	const candidate = value as any;
 	if (!candidate || typeof candidate !== "object") return false;
@@ -92,7 +76,6 @@ function isValidCronExpr(expr: string): boolean {
 	}
 }
 
-/** Parse a schedule spec. Throws with a human-readable message. */
 export function parseSchedule(spec: string, now: number = Date.now()): Schedule {
 	const text = spec.trim();
 	if (!text) throw new Error("empty schedule");
@@ -117,7 +100,7 @@ export function parseSchedule(spec: string, now: number = Date.now()): Schedule 
 		}
 	}
 	if (tokens.length === 5) {
-		parseCron(text); // validate
+		parseCron(text);
 		return { kind: "cron", expr: tokens.join(" ") };
 	}
 	throw new Error(
@@ -138,11 +121,6 @@ export function formatSchedule(schedule: Schedule): string {
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-/**
- * A schedule as the page's Loops pane says it: the common cron shapes in words (`every hour`,
- * `daily 09:00`, `weekdays 09:00`, `weekly Mon 09:00`), anything else as `formatSchedule` says it.
- * A person who typed "daily" reads that back, not `0 9 * * *`.
- */
 export function scheduleWords(schedule: Schedule): string {
 	if (schedule.kind !== "cron") return formatSchedule(schedule);
 	const [m, h, dom, mon, dow, ...rest] = schedule.expr.trim().split(/\s+/);
@@ -156,14 +134,6 @@ export function scheduleWords(schedule: Schedule): string {
 	return schedule.expr;
 }
 
-/**
- * The machine's offset from UTC at that instant, as `+08:00`.
- *
- * Everything a person is shown is in this machine's timezone, which is the same one the cron
- * expressions are matched in — so the offset is not needed on every line. It is needed wherever a
- * timestamp travels away from the screen that explains it: into a sub-agent's prompt, most of all,
- * where a model is asked to reason about how long ago something happened.
- */
 export function localOffset(ts: number): string {
 	const minutes = -new Date(ts).getTimezoneOffset();
 	const sign = minutes < 0 ? "-" : "+";
@@ -171,28 +141,13 @@ export function localOffset(ts: number): string {
 	return `${sign}${String(Math.floor(abs / 60)).padStart(2, "0")}:${String(abs % 60).padStart(2, "0")}`;
 }
 
-/**
- * A timestamp as pi-loops records them: this machine's clock, carrying the offset that makes it an
- * instant rather than a reading.
- *
- * `2026-09-11T20:37:59.405+08:00` — the same moment `toISOString()` would have written as
- * `12:37:59.405Z`, and any parser that took one takes the other. The difference is what a person
- * sees when they open `runs.jsonl` or a log: the hour they were at their desk, rather than an hour
- * they have to convert. Cron expressions are matched against this machine's clock, `/cron` and
- * `/inbox` print it, and the files now agree with both.
- *
- * Not used for file names, where `+` and `:` are somebody else's problem, and not for pi's own
- * session headers, which are pi's format to decide.
- */
 export function stamp(ms: number = Date.now()): string {
 	const shifted = ms - new Date(ms).getTimezoneOffset() * 60_000;
-	return `${new Date(shifted).toISOString().slice(0, -1)}${localOffset(ms)}`; // the one stamp built from UTC: this is stamp() itself
+	return `${new Date(shifted).toISOString().slice(0, -1)}${localOffset(ms)}`; // stamp() itself: the one UTC reading used to build local time
 }
 
-/** Whether `value` is a time `Date.parse` reads, as a stored stamp must be. */
 export function validStamp(value: unknown): value is string { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
 
-/** A local timestamp that says which zone it is in, for anywhere the surrounding screen does not. */
 export function formatLocalZoned(ts: number): string {
 	return `${formatLocal(ts)} ${localOffset(ts)}`;
 }
@@ -210,7 +165,6 @@ export interface CronFields {
 	days: Set<number>;
 	months: Set<number>;
 	dows: Set<number>;
-	/** true when the day-of-month field is "*" (crontab OR semantics for dom/dow) */
 	anyDay: boolean;
 	anyDow: boolean;
 }
@@ -278,16 +232,6 @@ function parseNumber(raw: string, field: string, min: number, max: number, names
 	return n;
 }
 
-/**
- * Whether the date fields (day-of-month, month, day-of-week) can match this calendar day at all,
- * ignoring the time of day. Vixie cron: when both dom and dow are restricted, either matching is
- * enough.
- *
- * One rule, called from two places, because the scans below skip whole days on the strength of it —
- * "this day cannot match, jump to midnight" is only sound while it says exactly what `cronMatches`
- * says, and it was a second copy free to drift. ("0 0 30 2 *" parses and never matches, and walking
- * five years of it one minute at a time cost ~300ms of the scheduler's tick, every 30 seconds.)
- */
 function dayMatches(fields: CronFields, when: Date): boolean {
 	if (!fields.months.has(when.getMonth() + 1)) return false;
 	const dayOk = fields.days.has(when.getDate());
@@ -303,9 +247,7 @@ export function cronMatches(fields: CronFields, when: Date): boolean {
 }
 
 const MINUTE = 60_000;
-/** Five years: past this a cron expression is treated as never matching. */
 const MAX_LOOKAHEAD_MS = 5 * 366 * 86_400_000;
-/** 400 days: a job offline longer than this owes nothing. */
 const MAX_LOOKBACK_MS = 400 * 86_400_000;
 
 function floorMinute(ts: number): number {
@@ -314,11 +256,6 @@ function floorMinute(ts: number): number {
 	return d.getTime();
 }
 
-/**
- * Local midnight of the day after `d`. Floored twice on purpose: in a zone whose DST jump is at
- * midnight there is no 00:00 on the transition day, so the first floor lands on 01:00 and carrying
- * that reading into the next day would skip its first hour — and a match in it.
- */
 function nextMidnight(d: Date): number {
 	const n = new Date(d);
 	n.setHours(0, 0, 0, 0);
@@ -327,14 +264,12 @@ function nextMidnight(d: Date): number {
 	return n.getTime();
 }
 
-/** The last minute before local midnight of `d`'s day. */
 function lastMinuteBefore(d: Date): number {
 	const n = new Date(d);
 	n.setHours(0, 0, 0, 0);
 	return n.getTime() - MINUTE;
 }
 
-/** First cron match strictly after `after` (minute resolution). */
 export function cronNextAfter(fields: CronFields, after: number): number | undefined {
 	let t = floorMinute(after) + MINUTE;
 	const limit = after + MAX_LOOKAHEAD_MS;
@@ -350,7 +285,6 @@ export function cronNextAfter(fields: CronFields, after: number): number | undef
 	return undefined;
 }
 
-/** Latest cron match at or before `now` and strictly after `since`. */
 export function cronLatestBetween(fields: CronFields, since: number, now: number): number | undefined {
 	let t = floorMinute(now);
 	const floor = Math.max(since, now - MAX_LOOKBACK_MS);
@@ -370,34 +304,16 @@ export function cronLatestBetween(fields: CronFields, since: number, now: number
 export interface DueInput {
 	schedule: Schedule;
 	createdAt: number;
-	/** The last slot the schedule fired or owes. */
 	due?: number;
-	/** When the last run started. */
 	fired?: number;
 }
 
-/**
- * A stamp from the future (a wrong clock later corrected by NTP, a restored VM snapshot, a synced
- * $HOME whose other machine was ahead) is not evidence about the past: every `since > now`
- * comparison would skip forever, so the job never fires again while `/cron` still renders a next
- * run. Discard it and fall back to whatever the caller uses when there is no stamp at all.
- */
 export function clampFuture(stamp: number | undefined, now: number, slackMs = 60_000): number | undefined {
 	if (stamp === undefined || !Number.isFinite(stamp)) return undefined;
 	return stamp > now + slackMs ? undefined : stamp;
 }
 
-/**
- * The single due time this job owes as of `now`, or undefined.
- * Missed ticks collapse into one (the latest), so a daily job that was offline
- * for a week comes back owing exactly one run.
- */
 export function computeDue(rawInput: DueInput, now: number): number | undefined {
-	// Every stamp here comes off disk and may predate a clock correction. A future `due` or
-	// `fired` is simply not evidence about the past, so it is dropped. A future `createdAt`
-	// cannot be dropped (it is the fallback), and clamping it to `now` on every call would keep the
-	// job permanently "just created" until the real clock caught up — so it is treated as a day old,
-	// which makes the job due once and then run from its own real stamps.
 	const createdAt = clampFuture(rawInput.createdAt, now) ?? now - 86_400_000;
 	const input: DueInput = {
 		...rawInput,
@@ -418,27 +334,18 @@ export function computeDue(rawInput: DueInput, now: number): number | undefined 
 			return base + k * schedule.ms;
 		}
 		case "once": {
-			// A one-shot owes exactly one slot, and the slot is spent as soon as the scheduler acted
-			// on it — fired, or declined because catch-up was off. Rolling both stamps back (a crashed
-			// run, or the single retry a failed one-shot gets) makes it owed again.
-			// The *raw* stamps are what count here, not the clamped ones: a stamp from the future is
-			// no use for arithmetic, but it is still proof the scheduler acted, and discarding it
-			// would make a one-shot that already ran come due a second time.
 			if (rawInput.fired !== undefined || rawInput.due !== undefined) return undefined;
 			return schedule.at <= now ? schedule.at : undefined;
 		}
 	}
 }
 
-/** Next planned run after `now`, for display. */
 export function computeNext(input: DueInput, now: number): number | undefined {
 	const { schedule } = input;
 	switch (schedule.kind) {
 		case "cron":
 			return cronNextAfter(parseCron(schedule.expr), now);
 		case "every": {
-			// The first step after now, counted from the base. Worked out, not walked: a base far in
-			// the past (a hand-edited `createdAt`) is as cheap as one a minute ago.
 			const base = input.fired ?? input.createdAt;
 			return base + schedule.ms * Math.max(1, Math.floor((now - base) / schedule.ms) + 1);
 		}
@@ -447,33 +354,15 @@ export function computeNext(input: DueInput, now: number): number | undefined {
 	}
 }
 
-/**
- * The last time that has a stamp: a day before the last millisecond a `Date` can hold, because
- * `stamp` moves a time by the local zone's offset before it writes it.
- */
 const LAST_STAMP_MS = 8.64e15 - 86_400_000;
 
-/**
- * The first time after `now` that a job's schedule names, as a stamp, or undefined: its schedule
- * is unusable, an `every` job has no usable time to count from, the time is past the last one
- * that has a stamp, or it is a one-shot that has fired or whose time has passed. It takes a job's
- * schedule and creation as `jobs.json` holds them and its last fire (`fired`) as the lists show it,
- * and uses the clock's evaluator (`computeNext`), so a reader of that file needs no file in between. It does not look at `enabled`, and it does not say whether a run
- * is due now: those are the caller's questions (`nextRunOf` in src/job-edit.ts answers the second).
- */
 export function nextRunStamp(job: NextRunOf, now: number): string | undefined {
 	const at = nextRunAt(job, now);
 	return at === undefined ? undefined : stamp(at);
 }
 
-/** What the next scheduled run is read from: a job as `jobs.json` holds it, its last fire, and the quiet a loop asked for (`wake_me`). */
 export interface NextRunOf { readonly schedule?: unknown; readonly createdAt?: unknown; readonly fired?: unknown; readonly quietUntil?: unknown }
 
-/**
- * The next scheduled run, as the tick takes it (`decideTick`): the first slot after `now` counted
- * from the last fire, and the first at or after `quietUntil` while that is ahead, because the tick
- * skips every slot before it. `/cron`, the page and `wake_me`'s reply all read this one function.
- */
 export function nextRunAt(job: NextRunOf, now: number): number | undefined {
 	if (!isValidSchedule(job.schedule)) return undefined;
 	const createdAt = typeof job.createdAt === "string" ? Date.parse(job.createdAt) : NaN;
