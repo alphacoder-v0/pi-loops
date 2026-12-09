@@ -285,10 +285,11 @@ function commandHas(pid: number, word: string): boolean | undefined {
 	} catch {
 		/* no /proc (macOS): ask ps */
 	}
+	if (process.platform === "win32") return undefined; // no ps: Git's takes no -o, and it would open a console window
 	try {
 		// ps joins argv with spaces, so an install path with a space in it cannot be split back out:
 		// look for the word as a whole word of the line instead.
-		const command = ` ${execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()} `;
+		const command = ` ${execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim()} `;
 		return command.includes(` ${word} `);
 	} catch {
 		return undefined; // gone since the caller looked, or this system shows no command line
@@ -297,8 +298,9 @@ function commandHas(pid: number, word: string): boolean | undefined {
 
 /** The name of the process `pid` as `ps` gives it, without its arguments; undefined when `ps` cannot say. */
 export function psName(pid: number): string | undefined {
+	if (process.platform === "win32") return undefined; // no ps: Git's takes no -o, and it would open a console window
 	try {
-		return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+		return execFileSync("ps", ["-o", "comm=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim() || undefined;
 	} catch {
 		return undefined; // gone since the caller looked, or this system has no such `ps`
 	}

@@ -59,7 +59,7 @@ test("pi's packages are found under pi, and beside it in a hoisted or pnpm layou
 });
 
 type Resolver = {
-	findPiPackage: (o: { env: NodeJS.ProcessEnv; execPath: string; npmRoot: () => string }) => { dir?: string; looked: string[] };
+	findPiPackage: (o: { env: NodeJS.ProcessEnv; execPath: string; npmRoot: () => string; platform?: NodeJS.Platform }) => { dir?: string; looked: string[] };
 	noPiError: (looked: string[]) => Error;
 };
 
@@ -125,6 +125,36 @@ test("pi's managed install is found from the pi on PATH, then from the agent dir
 	assert.equal(none.looked.length, 4, none.looked.join("\n"));
 	assert.match(none.looked.join("\n"), /the pi on PATH/);
 	assert.match(none.looked.join("\n"), /npm root -g \(npm did not answer\)/);
+});
+
+test("on Windows, pi is found in npm's global folders there without running npm, which would open a console window from the background", async () => {
+	const { findPiPackage } = (await import(resolver)) as Resolver;
+	const home = tmp("pi-loops-resolver-home-");
+	const npmRan = () => {
+		throw new Error("npm root -g ran");
+	};
+	// nvm-windows and a prefix set to Node's folder: <node folder>\node_modules.
+	const nodeDir = path.join(tmp("pi-loops-resolver-nodejs-"), "nodejs");
+	const besideNode = fakePackage(path.join(nodeDir, "node_modules", "@earendil-works", "pi-coding-agent"));
+	const found = findPiPackage({ env: { HOME: home, PATH: "" }, execPath: path.join(nodeDir, "node.exe"), npmRoot: npmRan, platform: "win32" });
+	assert.equal(real(found.dir), real(besideNode));
+	// npm's default prefix on Windows: %APPDATA%\npm\node_modules.
+	const appData = tmp("pi-loops-resolver-appdata-");
+	const roaming = fakePackage(path.join(appData, "npm", "node_modules", "@earendil-works", "pi-coding-agent"));
+	const otherNode = path.join(tmp("pi-loops-resolver-nodejs-"), "nodejs", "node.exe");
+	assert.equal(real(findPiPackage({ env: { HOME: home, PATH: "", APPDATA: appData }, execPath: otherNode, npmRoot: npmRan, platform: "win32" }).dir), real(roaming));
+	// Neither there: npm is still the last resort.
+	const global = tmp("pi-loops-resolver-npm-");
+	const globalPi = fakePackage(path.join(global, "@earendil-works", "pi-coding-agent"));
+	assert.equal(real(findPiPackage({ env: { HOME: home, PATH: "" }, execPath: otherNode, npmRoot: () => global, platform: "win32" }).dir), real(globalPi));
+});
+
+test("the npm the resolver runs and the ps a liveness check runs open no console window on Windows", () => {
+	const resolverSource = fs.readFileSync(path.join(process.cwd(), "src", "pi-resolver.mjs"), "utf8");
+	assert.match(resolverSource, /execSync\("npm root -g", \{[^}]*windowsHide: true/);
+	const control = fs.readFileSync(path.join(process.cwd(), "src", "host-control.ts"), "utf8");
+	for (const call of control.match(/execFileSync\("ps"[^;]*/g) ?? []) assert.match(call, /windowsHide: true/, call);
+	assert.equal((control.match(/if \(process\.platform === "win32"\) return undefined; \/\/ no ps/g) ?? []).length, 2, "Windows asks no ps: Git's ps takes no -o, and a console process from the background opens a window");
 });
 
 test("with no pi anywhere, piPackage says where it looked in one error", async () => {
