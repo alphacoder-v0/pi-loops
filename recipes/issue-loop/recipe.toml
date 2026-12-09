@@ -1,4 +1,3 @@
-# The issue loop: the tracker as a state machine that three loops turn. docs/recipes.md explains it.
 name = "issue-loop"
 summary = "Triage new issues into agent briefs, build the accepted ones in a worktree, open pull requests; a person promotes and merges."
 line = "Turns new issues into briefs and accepted briefs into pull requests."

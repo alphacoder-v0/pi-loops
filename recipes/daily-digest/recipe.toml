@@ -1,4 +1,3 @@
-# daily-digest: one finding a morning saying what needs a look today, or nothing. docs/recipes.md.
 name = "daily-digest"
 summary = "Every morning, one finding that says what in this project needs a look today — open items, a red CI, a loop that keeps failing — or nothing when nothing does."
 line = "Every morning, one finding on what in this project needs a look."

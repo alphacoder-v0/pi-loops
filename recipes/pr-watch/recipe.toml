@@ -1,4 +1,3 @@
-# pr-watch: the open pull requests, and only what changed about them. docs/recipes.md.
 name = "pr-watch"
 summary = "Watches the open pull requests for what stalls them — a red check, a conflict, a review nobody answered — and reports only what changed since last time."
 line = "Reports what changed on open pull requests: red checks, conflicts, unanswered reviews."

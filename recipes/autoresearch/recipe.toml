@@ -1,5 +1,3 @@
-# autoresearch: a person writes the research contract, a loop runs one experiment per run and keeps
-# a ledger, a checker re-measures on held-out data before anything is proposed. docs/recipes.md.
 name = "autoresearch"
 summary = "One experiment per run against a research contract you wrote; a ledger of what was tried; promotion only on held-out evidence."
 line = "Runs one experiment an hour and keeps only what held-out data confirms."

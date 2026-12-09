@@ -1,4 +1,3 @@
-# ci-sweeper: a red default branch gets a finding, or a fix in a worktree and a pull request. docs/recipes.md.
 name = "ci-sweeper"
 summary = "When the default branch's checks go red, says so — or, at propose, reproduces the failure in a worktree, fixes it, and opens the pull request; twice failing to fix the same failure is a stop."
 line = "Tells you when the default branch goes red, or fixes it."

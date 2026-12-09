@@ -1,4 +1,3 @@
-# ecosystem: who uses this project, drafted — every outward word is a finding a person claims. docs/recipes.md.
 name = "ecosystem"
 summary = "Once a week, finds projects that use or fork this one and drafts the one reply or upstream invitation worth sending; every draft is a finding, and it is sent only after a person says yes to it."
 line = "Finds projects that use this one and drafts the reply worth sending."
