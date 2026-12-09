@@ -64,6 +64,7 @@ ${css}</style>
     <div class="lrow"><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
   </div>
   <div class="lscroll" id="lscroll">
+    <p id="pausedNote" class="lnote paused" role="status" hidden></p>
     <div id="needsSlot"></div>
     <div id="cardsSlot"></div>
     <div id="convs"></div>

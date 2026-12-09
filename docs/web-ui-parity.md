@@ -453,7 +453,8 @@ weaker, and worth converting whenever one of them breaks.
       line, and its rail button says Inbox for the list*.
 - [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**,
       is drawn in amber. The accessible name follows the first matching state in this order.
-      A local decision or failing loop says "Inbox, needs attention". A local **New since you last
+      A local decision, a failing loop, or loops and checks that cannot run (the upgrade's pause, or
+      pi-loops not running) says "Inbox, needs attention". A local **New since you last
       looked** line says "Inbox, something new". An open finding in another project that the project picker
       offers says "Inbox, new in other projects". With all three quiet, it says "Inbox" and hides the dot.
       **Mark project seen** removes the local new line. The rail's **Inbox** starts at the top. If there is
@@ -1069,6 +1070,15 @@ weaker, and worth converting whenever one of them breaks.
       whole brief, and copy takes all of it (#434). Other pi-loops turns show whole.
       `test/web-page.test.ts`: *[recipe-brief] a recipe's hand-over is folded to its first sentence
       and opens on a click; another pi-loops turn is shown whole (#434)*.
+- [x] When loops and checks cannot run, the inbox says so at its top, in a sentence and in the
+      ink of the text, and lights the Inbox dot, so Chat shows it too (#437). The upgrade's pause
+      says its line with **Resume pi-loops**. pi-loops not running while a loop or rule in this
+      project is on says *Loops and checks are paused:* and the reason, which names the way back
+      (*/pi-loops start*), or *Start it with pi-loops start in a terminal.* The status bar, Chat's
+      line and Loops keep the detail. Journey J7 opens a phone during the upgrade's pause.
+      `test/web-page.test.ts`: *[paused-note] loops that cannot run are said at the top of the
+      inbox and light its dot, on a phone too; nothing is said with no loop on or with pi-loops
+      running (#437)*.
 - [x] A wider window has the same Inbox and Chat panes, side by side with the rail and the Loops
       rail (#434). Inbox is home: the list takes the conversation's place, at the conversation's
       measure, with Needs you and News first and their cards at the conversation's text size. In
