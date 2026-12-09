@@ -7,6 +7,9 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- The page's today line no longer says "all ok" while the daily budget has paused dispatching. It
+  says "dispatching is paused until tomorrow", and the opened row of a run the budget stopped
+  gives the reason, as `/cron runs` does. Before, the page showed the pause nowhere (#422).
 - On Windows, the background starts: its `--import` argument is a `file://` URL. Before, a `C:\…`
   path reached Node as the URL scheme `c:`, so the process crashed at startup with
   `ERR_UNSUPPORTED_ESM_URL_SCHEME` and every command reported a start that failed.

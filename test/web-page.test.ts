@@ -5545,6 +5545,44 @@ test("the Loops pane's today line names each loop whose latest run failed, newes
 	}
 });
 
+test("[budget] a day the daily budget paused says so on the today line, and its stopped row says why", { timeout: 20_000 }, async () => {
+	const reason = "stopped by today's $5.00 daily budget ($2.10 already spent, $0.00 in flight); raise [limits] daily_budget_usd or wait for midnight";
+	const paused = (answer: any) => ({ ...answer, attention: { ...answer.attention, budget: { day: "2026-12-09", spent: 5.2, cap: 5 } } });
+	const held = activityAnswer();
+	held.items.unshift({ ...held.items[1], id: "held", stopped: true, ok: false, error: reason, finishedAt: todayMinAfter(1) });
+	const heldAndFailing = activityAnswer();
+	heldAndFailing.items.unshift({ ...heldAndFailing.items[1], id: "bad", ok: false, error: "model refused", finishedAt: new Date(Date.now() + 1000).toISOString() });
+	for (const [answer, want] of [
+		[paused(held), "Today: $0.00 · dispatching is paused until tomorrow ▸"],
+		[paused(heldAndFailing), "Today: $0.00 · issue-triage failed · dispatching is paused until tomorrow ▸"],
+		[paused({ ...activityAnswer(), items: [] }), "Nothing ran today yet. · dispatching is paused until tomorrow"],
+		[held, "Today: $0.00 · all ok ▸"],
+	] as const) {
+		const { slot, texts, done } = await activityPage(answer);
+		try {
+			assert.equal(texts(slot().children[0]).join(""), want, "the line reads the answer's attention.budget, and only that");
+		} finally {
+			done();
+		}
+	}
+
+	const rows = activityAnswer();
+	const stopped = (id: string, extra: any) => ({ ...rows.items[1], id, stopped: true, ok: false, ...extra });
+	rows.items = [stopped("budget", { error: reason }), stopped("quit", { error: "aborted" }), stopped("person", { stoppedBy: "person", error: "stopped by a person" }), stopped("bare", {}), stopped("taken", { error: "taken back: a window opened this conversation" })];
+	const { slot, texts, done } = await activityPage(rows);
+	try {
+		slot().children[0]._on.click();
+		const lines = slot().children[1].children.map((li: any) => texts(li).join("|"));
+		assert.match(lines[0], new RegExp(`issue-triage · ${reason.replace(/[$()[\]]/g, "\\$&")}`), "a budget stop says the budget, in the words /cron runs uses");
+		assert.match(lines[1], /issue-triage · stopped · 5s/, "a bare abort, from a quit or a restart, stays stopped");
+		assert.match(lines[2], /issue-triage · stopped by you/);
+		assert.match(lines[3], /issue-triage · stopped · 5s/);
+		assert.match(lines[4], /issue-triage · stopped: taken back: a window opened this conversation · 5s/, "another reason still says the run was stopped");
+	} finally {
+		done();
+	}
+});
+
 test("removed-loop activity still has a today line with no current loop or rule", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
 	answer.items = answer.items.filter((i: any) => i.kind === "run").slice(0, 1).map((i: any) => ({ ...i, source: { ...i.source, gone: true } }));

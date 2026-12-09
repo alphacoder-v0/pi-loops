@@ -654,7 +654,12 @@ weaker, and worth converting whenever one of them breaks.
       says "all ok now", and its failed run stays a red row of the opened list. The line counts nothing: the runs are rows of
       the opened list. When the answer omits some of today's items, the spend carries a `+`. When
       nothing ran, it says "Nothing ran today yet." Failures are named newest first, as text, up to
-      three names, then "+1 more". The full summary wraps naturally at narrow widths; opening with the
+      three names, then "+1 more". While today's spend has reached `[limits] daily_budget_usd`
+      (`attention.budget` of `GET /activity`), the line says "dispatching is paused until tomorrow"
+      in red in place of "all ok", after any failures. An opened row of a run that was stopped with a
+      reason gives the reason, so a budget stop names the cap; a bare abort says "stopped".
+      `test/web-page.test.ts`: *[budget] a day the daily budget paused says so on the today line,
+      and its stopped row says why*. The full summary wraps naturally at narrow widths; opening with the
       keyboard keeps focus on the disclosure, and refresh keeps the focused activity link and list
       scroll position, returning focus to the disclosure if that row disappears. The line appears when the project has a stateful loop or rule;
       activity from a removed loop still shows its line. Open it for each loop run and matched or
