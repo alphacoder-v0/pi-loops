@@ -9,32 +9,14 @@ import { type Proposal, type WatchPlan, askTitle, planCard, proposalCard, watchO
 import type { LoopJob } from "../src/store.ts";
 import type { DynamicTriggerRule } from "../src/triggers.ts";
 
-/**
- * The page's own script, run against a DOM stub.
- *
- * Everything else about the browser front end was checked by asking its HTTP routes with curl,
- * which never executes a line of the page — and so `num is not defined` shipped in four releases,
- * where it threw inside the first `refresh()`, killed the startup, and left the front end with no
- * EventSource at all: you could send a message and never see a reply. A parser (`node --check`)
- * cannot catch that. The linter now finds a name that is never declared, but only this file runs
- * the page.
- */
-/**
- * The page has two scripts: a short one in the head that applies the stored theme before the first
- * paint, and the rest at the bottom, which is src/web/page.js and what these tests run.
- */
 function headScript(): string {
 	return PAGE.slice(PAGE.indexOf("<script>") + 8, PAGE.indexOf("</script>"));
 }
 
-/** A version for the page under test: what matters is only whether it matches what /state says. */
 const PAGE_UNDER_TEST = "0.0.0-test";
-/** The conversation the page under test was served for: its routes are under /c/<this>/. */
 const SESSION_UNDER_TEST = "test-session";
 
 function pageScript(served: { token?: string; secret?: string } = {}): string {
-	// The server substitutes these on the way out; the tests have to as well or the page is
-	// running with placeholders where its own identity should be.
 	return fs
 		.readFileSync(path.join(process.cwd(), "src", "web", "page.js"), "utf8")
 		.replace("__TOKEN__", served.token ?? "test-token")
@@ -44,18 +26,12 @@ function pageScript(served: { token?: string; secret?: string } = {}): string {
 		.replace("__VERSION__", PAGE_UNDER_TEST);
 }
 
-/** Taken before any test can mock the timers, so `settled` works while one does. */
 const realSetTimeout = globalThis.setTimeout;
 
-/**
- * One turn of the event loop. The stub's fetch answers at once, so all the work the page does with
- * an answer is promise callbacks, and they all run before the next timer turn.
- */
 function settled(): Promise<void> {
 	return new Promise((r) => realSetTimeout(r, 1));
 }
 
-/** Waits, a timer turn at a time, until `cond` holds; fails with `what` after `ms`. */
 async function until(cond: () => unknown, what: string, ms = 2000): Promise<void> {
 	const end = Date.now() + ms;
 	for (;;) {
@@ -71,11 +47,9 @@ interface StubElement {
 	[k: string]: unknown;
 }
 
-/** Just enough DOM for the page to run: what it touches, nothing more. */
 function stubDom(state: unknown, history: unknown, session = new Map<string, string>(), answers: Record<string, unknown> = {}) {
 	const made: StubElement[] = [];
 	const resizeCallbacks: Array<() => void> = [];
-	/** Every fetch the page made: the path, the headers, and the body it posted. */
 	const calls: Array<{ url: string; body?: unknown; headers?: Record<string, string> }> = [];
 	const detach = (c: any) => {
 		const kids = c?._parent?.children;
@@ -85,14 +59,9 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	const el = (tag = "div"): any => {
 		const e: any = {
 			tag, tagName: tag.toUpperCase(), children: [], _text: "", className: "", style: {}, dataset: {}, hidden: false, options: [], value: "", _details: [],
-			// Adding a node that already has a parent moves it, in a browser and here: without that,
-			// the actions sheet test would pass with the buttons in two places at once.
 			append: (...cs: any[]) => {
 				for (const c of cs) { detach(c); if (c && typeof c === "object") c._parent = e; e.children.push(c); }
 			},
-			// Faithful enough to matter: the page removes nodes (the empty state, an image
-			// thumbnail) and moves them (the actions sheet), and a no-op remove() would let a test
-			// pass on a page that leaves both copies on the screen.
 			insertBefore: (child: any, ref: any) => {
 				detach(child);
 				if (child && typeof child === "object") child._parent = e;
@@ -101,13 +70,8 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			set textContent(v: unknown) { e._text = String(v); },
 			get textContent() { return e._text; },
-			// Assigning innerHTML replaces what was there, text included — the stub has to do the same
-			// or a test can pass on text the browser would have thrown away.
 			set innerHTML(v: unknown) {
 				e._html = String(v); e.children = []; e._text = "";
-				// The sidebar builds itself as one HTML string, so its <details> cards exist nowhere
-				// but in that string. The open-state test needs the real thing: each data-keyed details
-				// becomes a stub element the page can read `open` off and write it back on.
 				e._details = [];
 				const re = /<details\b[^>]*\bdata-key="([^"]*)"[^>]*>/g;
 				let m;
@@ -116,8 +80,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					d.dataset.key = m[1];
 					e._details.push(d);
 				}
-				// A loop row's slot and a waiting rule's line: the page fills them with textContent once the
-				// panel is assigned, so they have to exist as elements to be filled.
 				e._slots = [];
 				const slots = /<span\b[^>]*\bdata-(loopx|rulelook)="([^"]*)"[^>]*>/g;
 				while ((m = slots.exec(e._html))) {
@@ -125,7 +87,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					span.dataset[m[1]] = m[2];
 					e._slots.push(span);
 				}
-				// State buttons are parsed so the page's click wiring can be exercised.
 				e._stateButtons = [];
 				const states = /<button\b[^>]*data-state="([^"]*)"[^>]*data-on="([^"]*)"[^>]*>([^<]*)<\/button>/g;
 				while ((m = states.exec(e._html))) {
@@ -140,7 +101,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					button.dataset.answer = m[1]; button._text = m[2];
 					e._answerButtons.push(button);
 				}
-				// A picture the session made: the page gives it an address once a key is minted for it.
 				e._files = [];
 				const files = /<img\b[^>]*\bdata-file="([^"]*)"[^>]*>/g;
 				while ((m = files.exec(e._html))) {
@@ -148,7 +108,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					img.dataset.file = m[1].replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 					e._files.push(img);
 				}
-				// An HTML block the model wrote gets a preview button, appended to its <pre>.
 				e._pres = [];
 				const pres = /<pre class="code" data-lang="html"><code>([\s\S]*?)<\/code><\/pre>/g;
 				while ((m = pres.exec(e._html))) {
@@ -162,19 +121,12 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel === "[data-answer]" ? (e._answerButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
 			removeAttribute() {},
-			// What a browser does with Enter in a form, and the page's only way to send a line
-			// without a click: it asks the form to submit itself.
 			requestSubmit() {
 				return e.onsubmit?.({ preventDefault() {} });
 			},
 			removeEventListener() {}, click() {},
-			// Kept, so a test reads the state a screen reader is told (aria-expanded, aria-label).
 			setAttribute(k: string, v: unknown) { (e._attrs ??= {})[k] = String(v); },
-			// Where focus is, as a browser keeps it: the inbox puts it back after a redraw.
-			// The options too: a focus that must not scroll says so with preventScroll.
 			focus(o?: unknown) { (globalThis as any).document.activeElement = e; e._focusedWith = o; },
-			// A browser sets `open` on both; the page reads it back to decide whether a click landed
-			// on a dialog that is actually on the screen.
 			showModal() { e.open = true; },
 			showPopover() {
 				e._on?.beforetoggle?.({ newState: "open" });
@@ -186,16 +138,13 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 				e.open = false;
 				e._on?.toggle?.({ newState: "closed" });
 			},
-			// The page scrolls a card to the top of the box once it is drawn; the stub keeps the ask.
 			scrollIntoView(o: unknown) { e._scrolledTo = o; },
-			// A browser fires "close" when an open dialog is closed by script, as it does for a click.
 			close() {
 				const was = e.open;
 				e.open = false;
 				if (was) e._on?.close?.();
 			},
 			getBoundingClientRect: () => ({ left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100 }),
-			// The stub has no stylesheet: a test says which elements its rules hide by setting `_display`.
 			getClientRects: () => (e._display === "none" ? [] : [{}]),
 			remove() {
 				const kids = e._parent?.children;
@@ -209,7 +158,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		return e;
 	};
 	const byId = new Map<string, any>();
-	// The page looks these up by tag as a group; create them first so the group is not empty.
 	for (const id of ["ask", "detail", "pairdlg", "sessdlg", "watch"]) {
 		const d = el("dialog");
 		d.id = id;
@@ -230,13 +178,9 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		visibilityState: "visible",
 		_on: {} as Record<string, (e?: unknown) => void>,
 		addEventListener(type: string, fn: (e?: unknown) => void) { (this as any)._on[type] = fn; },
-		// The theme is written on the root element, and the panel state is read back from storage.
 		documentElement: el("html"),
 		body: el("body"),
-		// The page reaches for groups of elements too — every dialog, the composer's buttons — and
-		// gets back something it iterates. An empty list is a fine answer; not being a function is not.
 		querySelectorAll: (sel: string) => (sel === "dialog" ? [byId.get("ask"), byId.get("detail"), byId.get("pairdlg"), byId.get("sessdlg"), byId.get("watch")].filter(Boolean) : []),
-		// The side panel is reached by tag, not by id; it is a drawer on a narrow screen.
 		querySelector: (sel: string) => {
 			if (!byId.has(sel)) byId.set(sel, el(sel));
 			return byId.get(sel);
@@ -244,12 +188,8 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	};
 	g.window = globalThis;
 	g.innerWidth ??= 1440;
-	// A browser that blocks site data throws on the accessor itself; the page has to survive that,
-	// so the stub gives it storage that works and a matchMedia that says "wide screen".
 	const store = new Map<string, string>();
 	g.localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-	// A separate store, because what the composer holds belongs to one tab: a test that reloads the
-	// page hands the same map back in, and a test that opens a second tab does not.
 	g.sessionStorage = {
 		getItem: (k: string) => session.get(k) ?? null,
 		setItem: (k: string, v: string) => void session.set(k, v),
@@ -265,7 +205,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	g.fetch = async (url: unknown, opts?: { body?: string; headers?: Record<string, string> }) => {
 		calls.push({ url: String(url), body: opts?.body === undefined ? undefined : JSON.parse(opts.body), headers: opts?.headers });
 		const answered = Object.keys(answers).find((p) => String(url).includes(p));
-		// An answer may carry its own status: `{ __status: 409, __body: {...} }`.
 		const raw = answered !== undefined ? (answers[answered] as any) : undefined;
 		const given = raw && typeof raw.then === "function" ? await raw : raw;
 		const withStatus = given && typeof given === "object" && "__status" in given;
@@ -285,9 +224,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 									: { success: true },
 		};
 	};
-	// The page asks where it is, to decide which address a phone should be pointed at.
 	g.location = { origin: "https://box.tailnet.ts.net", port: "", pathname: `/c/${SESSION_UNDER_TEST}/` };
-	/** Every address the page put in the location bar without loading it. */
 	const replaced: string[] = [];
 	g.history = { replaceState: (_s: unknown, _t: string, url: string) => void replaced.push(url) };
 	let source: any;
@@ -300,9 +237,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			(this as any).closed = true;
 		}
 	};
-	// The page polls its own state every few seconds; a test process that inherits that timer never
-	// exits. The one-shot timers it also uses are left alone, because startup depends on them. The
-	// callback is kept so a test can decide when a poll happens — some behaviour only exists there.
 	const realSetInterval = g.setInterval;
 	const polls: Array<() => unknown> = [];
 	g.setInterval = (fn: () => unknown) => {
@@ -312,16 +246,13 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	return {
 		made,
 		calls,
-		// Both, because the feed writes text nodes and the sidebar writes markup.
 		rendered: () => made.map((m) => `${m._text ?? ""}\n${(m as any)._html ?? ""}`).join("\n"),
 		source: () => source,
 		replaced,
-		/** Run the page's own polling callback, as the eight-second timer would. */
 		poll: async () => {
 			for (const fn of polls) await fn();
 			await settled();
 		},
-		/** Resolves when startup is done: opening the event stream is its last step. */
 		started: () => until(() => source !== undefined, "the page opened its event stream"),
 		resize: () => { for (const callback of resizeCallbacks) callback(); },
 		dispose: () => {
@@ -332,13 +263,6 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 	};
 }
 
-/**
- * The browser rules the composer's height depends on. A box sized to its content measures that
- * content; a box with a height of its own measures itself — so `scrollHeight` assigned straight back
- * leaves a box that can only ever grow. And `scrollHeight` leaves the border out, which a
- * border-box has to add back or the text overflows by exactly the border. Both are the difference
- * between a box that fits what is in it and one that shows a scrollbar over it.
- */
 function modelComposerHeight(input: any, lineHeight = 20, border = 2, visible = () => true) {
 	let height: number | "auto" = "auto";
 	const boxHeight = () => {
@@ -358,7 +282,6 @@ const STATE = {
 	ok: true, sessionId: "01a0", cwd: "/work/api", model: { id: "m", provider: "p", label: "p/m" },
 	modelCatalog: [{ id: "m", provider: "p", name: "M" }], thinkingLevel: "high", busy: false, messageCount: 0,
 	queue: { steering: [], followUp: [] },
-	// The shape a real session has: pi-loops writes a snapshot, and rendering it is where the page broke.
 	runtime: { version: "0.0.0", scheduler: { running: true, leader: true, runs: 0, checks: 0 }, counts: {}, mcp: [{ name: "hub", state: "connected", kind: "stdio", tools: ["a"] }], hooks: { count: 1, events: ["run_end"] }, tools: ["read"], at: new Date().toISOString() },
 	automation: { installed: true, dir: "/loops", jobs: [{ id: "cron-a", name: "nightly", schedule: "0 9 * * *", stateful: true, enabled: true, prompt: "check", runs: 3, running: false }], rules: [], inboxNew: 2 },
 	piAlive: true,
@@ -369,8 +292,6 @@ test("the page starts, subscribes, and renders a streamed reply", { timeout: 20_
 	await new Function(pageScript())();
 	await dom.started();
 
-	// If startup throws — anywhere, including while drawing the sidebar — there is no subscription,
-	// and the front end silently stops being a front end.
 	assert.ok(dom.source(), "an EventSource was created");
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 
@@ -385,7 +306,6 @@ test("the page starts, subscribes, and renders a streamed reply", { timeout: 20_
 	const shown = dom.rendered();
 	assert.match(shown, /你好！有什么可以帮你的吗？/, `the reply reached the page; got:\n${shown.slice(0, 400)}`);
 	assert.match(shown, /thinking out loud/);
-	// The sidebar drew too, which is the part that was throwing.
 	assert.match(shown, /nightly/);
 	dom.dispose();
 });
@@ -409,8 +329,6 @@ test("a page moved to another conversation asks for that one's routes, at that o
 });
 
 test("the page takes the open key and the pairing code out of the address it was loaded at", { timeout: 20_000 }, async () => {
-	// Both are spent by the load that carried them, so a bookmark or a reload of that address is a
-	// dead credential at best, and the history list keeps it for anyone who looks.
 	const dom = stubDom(STATE, { messages: [] });
 	(globalThis as any).location = { ...(globalThis as any).location, search: "?open=k1&pair=123456" };
 	await new Function(pageScript())();
@@ -425,7 +343,6 @@ test("a tool call and a dead pi both reach the page", { timeout: 20_000 }, async
 	await dom.started();
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 
-	// A tool call reaches the page as part of the assistant's stream, not as a separate event.
 	send({ type: "message_start" });
 	send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, id: "c1", toolName: "bash" } });
 	send({ type: "message_update", assistantMessageEvent: { type: "toolcall_end", contentIndex: 0, toolCall: { name: "bash", arguments: { command: "ls -la" } } } });
@@ -436,61 +353,37 @@ test("a tool call and a dead pi both reach the page", { timeout: 20_000 }, async
 	assert.match(shown, /bash/, "the tool it called");
 	assert.match(shown, /ls -la/, "and what it ran");
 	assert.match(shown, /total 0/, "and what came back");
-	// One block, closed, holding both — not two open ones. A tool that prints two hundred lines
-	// should not push the conversation off the screen to do it.
 	const tools = dom.made.filter((el: any) => el.tag === "details" && String(el.className) === "row tool");
 	assert.equal(tools.length, 1, "the call and its result are one block");
-	// And the run of calls is one row of the conversation, not one row per call.
 	const groups = dom.made.filter((el: any) => String(el.className) === "row work");
 	assert.equal(groups.length, 1, "collected into a single block");
 	assert.equal(tools[0]._parent, groups[0], "which is where the call lives");
 	assert.equal(tools[0].children.filter((c: any) => c.tag === "pre").length, 2, "arguments and output, both inside it");
 	assert.equal(tools[0].open ?? false, false, "and it starts closed");
-	// Why pi died belongs on the page: the alternative is a terminal you opened this window to avoid.
 	assert.match(shown, /conflicts with \/elsewhere/);
 	dom.dispose();
 });
 
 test("a capped result counts characters, not the units a string is counted in", { timeout: 20_000 }, async () => {
-	/**
-	 * The one helper behind a tool result, an extension's message and pi's dying words counted and
-	 * cut in UTF-16 code units, so an astral character was two of them and a cut at 8000 could land
-	 * between the two halves of one — which a browser draws as a replacement character where the
-	 * output should have carried on. `capChars` in src/protocol.ts and `previewText` in
-	 * src/session-head.ts have always counted characters, and docs/web-ui-parity.md promises the
-	 * same number from this one.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 
-	const rocket = "\u{1F680}"; // one character, two code units
-	// 9000 characters, 17999 code units — over the 8000 cap counted either way, so what is checked
-	// is where the cut landed and what it said, not whether there was one.
+	const rocket = "\u{1F680}";
 	send({ type: "message_end", message: { role: "toolResult", toolName: "bash", content: [{ type: "text", text: "a" + rocket.repeat(8999) }] } });
 
 	const cut = dom.made.filter((el: any) => el.tag === "pre" && String(el._text).includes(" chars)")).map((el: any) => String(el._text))[0] ?? "";
 	assert.equal(cut.length, "a".length + rocket.repeat(7999).length + "\n… (9000 chars)".length, `cut at 8000 characters, not 8000 code units; got:\n${cut.slice(-40)}`);
-	// The count used to be 17999: the code units, not the characters the document promises.
 	assert.match(cut, /\(9000 chars\)$/, `and says how many characters there were; got: ${JSON.stringify(cut.slice(-30))}`);
-	// A string cut between the halves of a character is drawn as a replacement glyph, and copied out
-	// with the rest of it.
 	assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, "no cut left half of a character behind");
 	dom.dispose();
 });
 
 test("the thinking-level picker offers every level pi knows, not a list of its own", { timeout: 20_000 }, async () => {
-	/**
-	 * The levels a model has are asked of pi per model; when that list is unknown — the RPC
-	 * failed, or the model reports none — the picker falls back to a list. That list has to be
-	 * the whole menu pi accepts (THINKING_LEVELS), not a copy kept by hand: the copy in src/web.mjs
-	 * drifted and lost `max`, which pi-loops accepts, and no test named for it. This pins it.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
-	// The picker is the one element that remembers the level list it was drawn from.
 	const picker = dom.made.find((e: any) => e.dataset && typeof e.dataset.levels === "string");
 	assert.ok(picker, "the thinking picker was drawn");
 	const offered = (picker.children as any[]).map((c) => c.value);
@@ -498,12 +391,6 @@ test("the thinking-level picker offers every level pi knows, not a list of its o
 	dom.dispose();
 });
 
-/**
- * The sidebar reads jobs.json and triggers.json, which are files on disk — written by earlier
- * versions, by hand, by a half-finished write. A field of the wrong type there used to throw inside
- * `renderSidebar`, and because the whole panel is built as one string and assigned at the end, one
- * bad job took every other job's card with it.
- */
 test("a job with the wrong types in it does not blank the sidebar", { timeout: 20_000 }, async () => {
 	const automation = {
 		installed: true, dir: "/loops",
@@ -511,7 +398,7 @@ test("a job with the wrong types in it does not blank the sidebar", { timeout: 2
 			{ id: 1234, schedule: "0 9 * * *", enabled: true, prompt: 7, runs: '<img src=x onerror="alert(1)">', lastError: 500 },
 			{ id: "cron-b", name: "healthy", schedule: "every 5m", enabled: true, prompt: "ok", runs: 1 },
 		],
-		rules: [{ enabled: true, fireOnce: false, action: "notify" }], // no condition at all
+		rules: [{ enabled: true, fireOnce: false, action: "notify" }],
 		inboxNew: '<b>x</b>',
 	};
 	const dom = stubDom({ ...STATE, automation }, { messages: [] });
@@ -521,15 +408,12 @@ test("a job with the wrong types in it does not blank the sidebar", { timeout: 2
 	assert.ok(dom.source(), "startup survived the bad job");
 	const shown = dom.rendered();
 	assert.match(shown, /healthy/, `the well-formed job still drew; got:\n${shown.slice(0, 600)}`);
-	// And nothing out of those files reached the DOM as markup.
 	assert.doesNotMatch(shown, /<img src=x/);
 	assert.doesNotMatch(shown, /<b>x<\/b>/);
 	dom.dispose();
 });
 
 test("a job's whole prompt is one click away, and stays open across a redraw", { timeout: 20_000 }, async () => {
-	// The prompt used to be sliced to 90 characters with no way to see the rest. The card now holds
-	// the whole of it, and the open/closed choice must survive the eight-second redraw of the panel.
 	const prompt = "THE_WHOLE_PROMPT_" + "z".repeat(300) + "_END";
 	const automation = {
 		installed: true, dir: "/loops", inboxNew: 0, rules: [],
@@ -543,15 +427,12 @@ test("a job's whole prompt is one click away, and stays open across a redraw", {
 	assert.ok(dom.rendered().includes(prompt), "the whole prompt is on the page, not a 90-character slice");
 
 	box.querySelectorAll("details[data-key]")[0].open = true;
-	await dom.poll(); // the eight-second timer's refresh, which rebuilds the panel
+	await dom.poll();
 	assert.equal(box.querySelectorAll("details[data-key]")[0].open, true, "the card is still open after the panel redraws");
 	dom.dispose();
 });
 
 test("a job's skipped overlaps are shown when there are any, and not when there are none", { timeout: 20_000 }, async () => {
-	// The terminal side panel and `/cron` both print `skipped overlaps N`; this card is the browser's
-	// only place for a job's own numbers, and it did not. The count is the last evidence a loop is
-	// losing cadence — the `lastError` a skip writes is cleared by the next run, and this is not.
 	const automation = {
 		installed: true, dir: "/loops", inboxNew: 0, rules: [],
 		jobs: [
@@ -570,8 +451,6 @@ test("a job's skipped overlaps are shown when there are any, and not when there 
 });
 
 test("a rule's condition and action are shown in full", { timeout: 20_000 }, async () => {
-	// A rule's condition and action used to be sliced to 80 characters each; a condition you cannot
-	// read in full is one you cannot judge, so the card holds both whole now.
 	const condition = "WHEN_" + "c".repeat(200) + "_END";
 	const action = "THEN_" + "a".repeat(200) + "_DONE";
 	const automation = {
@@ -589,8 +468,6 @@ test("a rule's condition and action are shown in full", { timeout: 20_000 }, asy
 });
 
 test("a job with a last error says so before it is opened", { timeout: 20_000 }, async () => {
-	// The error line moved into the open body when the card became a <details>, which made a closed
-	// card go quiet about a failing job. A one-line hint in the summary puts that back.
 	const automation = {
 		installed: true, dir: "/loops", inboxNew: 0, rules: [],
 		jobs: [{ id: "cron-err", name: "failing", schedule: "every 5m", enabled: true, prompt: "p", runs: 1, lastError: "boom" }],
@@ -612,24 +489,14 @@ test("your own message is drawn once, not once by you and once by pi", { timeout
 	const doc = (globalThis as any).document;
 	doc.getElementById("input").value = "你好呀";
 	await doc.getElementById("composer").onsubmit({ preventDefault() {} });
-	// pi appends what you sent to the session and says so, which is how a second window would learn
-	// about it — and how this one used to end up showing everything you typed twice.
 	dom.source().onmessage({ data: JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "你好呀" }] } }) });
 
-	// In the feed: the header's title says it too, as the first thing said.
 	const hits = textOf(doc.getElementById("feed")).split("你好呀").length - 1;
 	assert.equal(hits, 1, `drawn once; got ${hits} times`);
 	dom.dispose();
 });
 
 test("an update while you are reading back does not yank the page, and the pill is the way back", { timeout: 20_000 }, async () => {
-	/**
-	 * A reply that lands while you are scrolled up must not move the page under you — a transcript
-	 * you were reading is the one thing this page exists to show, and the terminal never did. The
-	 * price of not following is silence, so the pill says something arrived and takes you down when
-	 * you ask. The stub has no layout, so the feed's geometry — all the guard reads — is given to it,
-	 * the way modelComposerHeight gives the composer its height.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -643,22 +510,18 @@ test("an update while you are reading back does not yank the page, and the pill 
 		dom.source().onmessage({ data: JSON.stringify({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text } }) });
 	};
 
-	// At the bottom an update follows the newest, which is what makes the guard a guard rather than
-	// a page that never moves.
 	feed.scrollTop = 1400;
 	feed._on.scroll();
 	assert.equal(newer.hidden, true, "at the bottom there is nothing to go back to");
 	land("first");
 	assert.equal(feed.scrollTop, 2000, "and the newest is followed");
 
-	// Scrolled up, the same update leaves the page where it is — and says that it happened.
 	feed.scrollTop = 100;
 	feed._on.scroll();
 	land("second");
 	assert.equal(feed.scrollTop, 100, "the page did not move under the reader");
 	assert.equal(newer.hidden, false, "and the pill says something is waiting");
 
-	// The pill is the way back, and puts the reader at the newest.
 	newer.onclick();
 	assert.equal(feed.scrollTop, 2000, "the pill goes to the newest");
 	assert.equal(newer.hidden, true, "and then it is out of the way");
@@ -690,9 +553,7 @@ test("terminal escape codes do not reach the screen as text", { timeout: 20_000 
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 	const ESC = "\u001b";
 
-	// A startup banner an extension drew for a terminal, arriving through the session.
 	send({ type: "message_end", message: { role: "custom", customType: "notice", content: `${ESC}[38;5;240m╭────╮${ESC}[0m ${ESC}[1m先想后做${ESC}[0m` } });
-	// And a reply that arrives coloured, split so that one escape sequence spans two deltas.
 	send({ type: "message_start" });
 	send({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: `hello ${ESC}[1` } });
 	send({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "m世界" } });
@@ -706,8 +567,6 @@ test("terminal escape codes do not reach the screen as text", { timeout: 20_000 
 });
 
 test("Enter while an input method is mid-word does not send", { timeout: 20_000 }, async () => {
-	// Typing Chinese means Enter picks a candidate from the IME's list. Treating that as "send"
-	// posts half a sentence and empties the box you were writing in.
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -722,12 +581,10 @@ test("Enter while an input method is mid-word does not send", { timeout: 20_000 
 	input.onkeydown({ key: "Enter", shiftKey: false, keyCode: 229, preventDefault() {} });
 	assert.equal(submitted, 0, "the input method gets that Enter");
 
-	// And the Enter that follows the very same composition, on the browsers that end it first.
 	input._on.compositionend({});
 	input.onkeydown({ key: "Enter", shiftKey: false, preventDefault() {} });
 	assert.equal(submitted, 0, "and so does the one right after it ends");
 
-	// A while later, with nothing being composed, Enter is a person pressing send.
 	const realNow = Date.now;
 	Date.now = () => realNow() + 60;
 	try {
@@ -740,9 +597,6 @@ test("Enter while an input method is mid-word does not send", { timeout: 20_000 
 });
 
 test("prompt history recalls what was sent, and steps aside on a middle line", { timeout: 20_000 }, async () => {
-	// The parity list promises ArrowUp and ArrowDown recall what was sent, while the caret is on the
-	// first or last line, so the same keys still move through a multi-line draft. Nothing pinned it:
-	// the whole block could be deleted with the suite still green.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
@@ -750,7 +604,6 @@ test("prompt history recalls what was sent, and steps aside on a middle line", {
 	const doc = g.document;
 	const input = doc.getElementById("input");
 
-	// Two prompts go out, oldest first.
 	for (const text of ["first thing", "second thing"]) {
 		input.value = text;
 		input.selectionStart = text.length;
@@ -759,7 +612,6 @@ test("prompt history recalls what was sent, and steps aside on a middle line", {
 		await settled();
 	}
 
-	// A draft that is not empty must come back when you walk forward past the newest prompt.
 	input.value = "half-written";
 	input.selectionStart = input.value.length;
 	input.onkeydown({ key: "ArrowUp", preventDefault() {} });
@@ -774,18 +626,14 @@ test("prompt history recalls what was sent, and steps aside on a middle line", {
 	input.onkeydown({ key: "ArrowDown", preventDefault() {} });
 	assert.equal(input.value, "half-written", "and past the newest restores the draft");
 
-	// On a middle line the arrows belong to the caret: recalling there would make a multi-line
-	// prompt impossible to edit with the keyboard.
 	input.value = "one\ntwo\nthree";
-	input.selectionStart = 5; // inside "two", line two
+	input.selectionStart = 5;
 	input.onkeydown({ key: "ArrowUp", preventDefault() {} });
 	assert.equal(input.value, "one\ntwo\nthree", "ArrowUp on a middle line leaves the draft alone");
 	input.onkeydown({ key: "ArrowDown", preventDefault() {} });
 	assert.equal(input.value, "one\ntwo\nthree", "and so does ArrowDown");
 
-	// On the first line there is nowhere for the caret to go, so the same key recalls history and
-	// remembers the whole draft — the half a refactor is most likely to break.
-	input.selectionStart = 2; // still on the first line
+	input.selectionStart = 2;
 	input.onkeydown({ key: "ArrowUp", preventDefault() {} });
 	assert.equal(input.value, "second thing", "ArrowUp on the first line recalls history");
 	input.onkeydown({ key: "ArrowDown", preventDefault() {} });
@@ -811,7 +659,6 @@ test("a reply is rendered as Markdown, and cannot smuggle markup through it", { 
 		"echo 1 < 2",
 		BT + BT + BT,
 		"",
-		// What a model can be talked into writing, and what a tool result can contain.
 		"<img src=x onerror=alert(1)> and [click](javascript:alert(2))",
 	].join("\n");
 
@@ -825,7 +672,6 @@ test("a reply is rendered as Markdown, and cannot smuggle markup through it", { 
 	assert.match(html, /<pre class="code" data-lang="sh"><code>echo 1 &lt; 2<\/code><\/pre>/, "and fenced code, with its contents escaped");
 	assert.match(html, /<a href="https:\/\/example\.com\/x"[^>]*>docs<\/a>/, "an http link is a link");
 
-	// The two that matter: no tag the model wrote, and no scheme that runs code.
 	assert.doesNotMatch(html, /<img/, "markup in the reply stays text");
 	assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/, "shown, escaped");
 	assert.doesNotMatch(html, /href="javascript:/, "and a javascript: link is not made into one");
@@ -858,7 +704,6 @@ test("a confirmation shows what is about to run, apart from the reasoning", { ti
 	await dom.started();
 	const doc = (globalThis as any).document;
 
-	// What the danger gate sends: the command, a blank line, then why it was stopped.
 	dom.source().onmessage({
 		data: JSON.stringify({
 			type: "extension_ui_request",
@@ -876,9 +721,6 @@ test("a confirmation shows what is about to run, apart from the reasoning", { ti
 });
 
 test("a question pi times out closes itself, says it was refused, and a late approve is not reported", { timeout: 20_000 }, async () => {
-	// pi refuses a dialog with a `timeout` on its own when it elapses and tells the page nothing. The
-	// dialog stayed open, the next question waited behind it, and "approve" printed "approved" for an
-	// answer pi had already dropped.
 	const shown: any = { ...STATE, pendingAsks: [] };
 	const dom = stubDom(shown, { messages: [] });
 	await new Function(pageScript())();
@@ -903,13 +745,11 @@ test("a question pi times out closes itself, says it was refused, and a late app
 	assert.equal(ask.open, false, "it closes when its time is up");
 	assert.match(dom.rendered(), /Allow rm\? → timed out with no answer: refused/);
 	assert.deepEqual(answers(), [], "nothing is posted for a question pi has already answered");
-	// The next question was asked meanwhile; the server still holds it, and the poll draws it.
 	shown.pendingAsks = [{ type: "extension_ui_request", id: "q2", method: "confirm", title: "Allow push?", message: "git push", timeout: 59_000 }];
 	await dom.poll();
 	assert.equal(ask.open, true, "the next question gets the dialog");
 	assert.equal(doc.getElementById("askTitle").textContent, "Allow push?");
 
-	// A tab in the background has its timers held back: the time can be up before the timer runs.
 	const realNow = Date.now;
 	Date.now = () => realNow() + 120_000;
 	try {
@@ -925,13 +765,6 @@ test("a question pi times out closes itself, says it was refused, and a late app
 });
 
 test("Enter in a confirmation dialog hits cancel, not approve", () => {
-	/**
-	 * A `<form method="dialog">` submits on Enter with whichever button holds the focus, and that is
-	 * the whole of what stands between a person and a dangerous command waved through with one key:
-	 * the focus starts on cancel, and for `menu button` to select it, cancel is written first. A stub
-	 * cannot see either — `querySelector` returns a detached element and `focus()` does nothing — so
-	 * this is asserted on the source, the way the soft-keyboard rule below is.
-	 */
 	const src = PAGE;
 	assert.match(src, /dlg\.querySelector\("menu button"\)\?\.focus\(\)/, "the dialog focuses the first menu button");
 	assert.doesNotMatch(PAGE, /id="newConv" class="primary"/, "+ New is secondary");
@@ -949,19 +782,12 @@ test("a count in the panel leads to the list behind it", { timeout: 20_000 }, as
 	await new Function(pageScript())();
 	await dom.started();
 
-	// "1 tools" is not the question anyone has; which tool is.
 	const panel = (globalThis as any).document.getElementById("runtime");
 	assert.match(panel.innerHTML, /<button class="count" data-detail="d\d+">1 tools<\/button>/, `got:\n${panel.innerHTML}`);
 	dom.dispose();
 });
 
 test("an MCP server's last error is shown whole, not cut at 120 characters", { timeout: 20_000 }, async () => {
-	// The Runtime box sliced the field to 120 UTF-16 units with no ellipsis. The snapshot the page is
-	// handed already carries it redacted, one line, and capped at 160 with `…` (src/pi-loops.ts:607,
-	// src/redact.ts:58), so the slice only deleted the ellipsis and the tail — a truncated error that
-	// read as a complete one, which is what docs/web-ui-parity.md:152 rules out for a last error. A
-	// server that gave up prints `reconnect attempts exhausted (3); last error: ` before the real
-	// error even starts.
 	const long = "reconnect attempts exhausted (3); last error: " + "x".repeat(160) + "…";
 	const runtime = { ...STATE.runtime, mcp: [{ name: "hub", state: "down", kind: "stdio", tools: [], lastError: long }] };
 	const dom = stubDom({ ...STATE, runtime }, { messages: [] });
@@ -974,8 +800,6 @@ test("an MCP server's last error is shown whole, not cut at 120 characters", { t
 });
 
 test("the status bar follows the host file the server reads, not the snapshot the session last wrote, and the Loops pane does not repeat it", { timeout: 20_000 }, async () => {
-	// The snapshot is written when something changes, at most once a minute, and the host coming up
-	// is a change pi-loops may not write for a while. The status bar reads the server's answer.
 	const runtime = { ...STATE.runtime, scheduler: { running: true, host: { running: false } }, counts: { jobs: 1, jobsEnabled: 1, rules: 0, rulesEnabled: 0 } };
 	const dom = stubDom({ ...STATE, runtime, automation: { ...STATE.automation, hostPid: 4242 } }, { messages: [] });
 	await new Function(pageScript())();
@@ -993,8 +817,6 @@ test("the status bar follows the host file the server reads, not the snapshot th
 });
 
 test("the panel shows the project's last rule check; a loop's runs are in the Loops pane", { timeout: 20_000 }, async () => {
-	// The "last check" line read only this session's entries, which a check in the background never
-	// writes: it was simply gone. The server reads both from the stores now.
 	const automation = { ...STATE.automation, lastCheck: { state: "completed", at: "2026-10-30T10:00:00Z" }, lastRun: { label: "nightly", ok: false, findings: 0, at: "2026-10-30T10:05:00Z" } };
 	const dom = stubDom({ ...STATE, automation }, { messages: [] });
 	await new Function(pageScript())();
@@ -1021,15 +843,6 @@ test("every time on the page is in one format, the terminal's 24-hour words, ahe
 	}
 });
 
-/**
- * The QR encoder, checked against a frozen matrix rather than against another encoder.
- *
- * This matrix was produced by this code and then *decoded* by OpenCV's QR reader, along with every
- * payload length up to the 106 characters version 6 holds — which is the only property that
- * matters: a scanner reads it. Two bugs were found that way and neither would have shown up in a
- * self-consistent test, because both produced a well-formed picture: a Reed-Solomon generator
- * polynomial built in the wrong direction, and the two copies of the format bits transposed.
- */
 const QR_GOLDEN = [
 		"11111110001100100111001111111",
 		"10000010011000111100101000001",
@@ -1105,7 +918,6 @@ test("on an address only this machine can reach, it says so instead of showing a
 	assert.deepEqual(all(where).filter((e) => e.tag === "code").map((e) => e._text), ["tailscale serve --bg 4173", '[page] host = "0.0.0.0"', "pi-loops restart"], "the setting is code too, inside its sentence");
 	const copies = all(where).filter((e) => e.tag === "button");
 	assert.deepEqual(copies.map((b) => [b._text, b._parent.children[0]._text]), [["Copy", "tailscale serve --bg 4173"], ["Copy", "pi-loops restart"]], "each with a Copy beside it");
-	// The sentence's own words are text nodes around the setting's code, so they are read too.
 	const words = (n: any): string => (typeof n === "string" ? n : `${n._text ?? ""} ${(n.children ?? []).map(words).join("")} `);
 	const said = words(where).replace(/\s+/g, " ");
 	assert.match(said, /This page answers only on this machine\. To reach it from a phone, run tailscale serve --bg 4173 Copy and reload, or set \[page\] host = "0\.0\.0\.0" in config\.toml and run pi-loops restart Copy/);
@@ -1133,12 +945,6 @@ test("on an address only this machine can reach, it says so instead of showing a
 });
 
 test("the page's own helpers are all actually reachable", { timeout: 20_000 }, async () => {
-	/**
-	 * A block comment that is opened and never closed is valid JavaScript. `node --check` accepts it,
-	 * the linter does not read this file, and the page still loads — it just quietly has a hole in it
-	 * where a hundred lines of code used to be. That is how the QR encoder shipped for about ten
-	 * minutes: defined, parsed, and commented out. Asking the page what it can see costs nothing.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	const g = globalThis as any;
 	const names = ["plain", "markdownToHtml", "inlineMd", "safeHref", "qrMatrix", "qrSvg", "row", "renderMessage", "renderSidebar", "renderRuntime", "handle", "refresh", "onAsk", "copyBtn", "mdInto", "countOf", "applyTheme"];
@@ -1172,7 +978,6 @@ test("[header] on a phone ⋯ is a sheet with the pickers, the cost and every ac
 	await new Function(pageScript())();
 	await dom.started();
 	const byId = (id: string) => g.document.getElementById(id);
-	// On a phone the stylesheet hides the pickers, the cost and every action from the header.
 	for (const id of ["model", "thinking", "cost", "reload", "find", "undo", "save", "share", "compact", "resume", "theme", "notifyMe", "adddev"]) byId(id)._display = "none";
 	byId("menu").showPopover();
 	assert.equal(byId("menuBody").children[0], byId("cost"));
@@ -1197,8 +1002,6 @@ test("[header] on a phone ⋯ is a sheet with the pickers, the cost and every ac
 });
 
 test("a page still loading shows no title, no pickers and no turn buttons; the state brings the pickers", { timeout: 20_000 }, async () => {
-	// What the page is served with, before its script has a state: read off the served markup, the
-	// one place it exists before the script runs.
 	const html = PAGE.slice(PAGE.indexOf("<header>"), PAGE.indexOf("</header>")) + PAGE.slice(PAGE.indexOf('<form id="composer">'), PAGE.indexOf("</form>"));
 	const tag = (id: string) => new RegExp(`<[a-z]+ [^>]*id="${id}"[^>]*>`).exec(html)?.[0] ?? "";
 	assert.match(html, /<b id="title"><\/b>/, "no placeholder title");
@@ -1220,12 +1023,10 @@ test("[header] on a desk ⋯ holds only what the header leaves out, and gives it
 	const doc = (globalThis as any).document;
 	const byId = (id: string) => doc.getElementById(id);
 	byId("actions").append(...["reload", "find", "undo", "save", "share", "compact", "resume", "theme", "notifyMe", "adddev"].map(byId));
-	// Wider than 1000 px of conversation, the stylesheet hides only the browser's settings: ⋯ holds them and nothing else.
 	for (const id of ["theme", "notifyMe", "adddev"]) byId(id)._display = "none";
 	byId("menu").showPopover();
 	assert.deepEqual(byId("menuBody").children.map((g: any) => g.children[0]._text), ["Settings"], "wide: only the settings, and no cost");
 	byId("menu").hidePopover();
-	// Narrower, it hides the cost and the conversation's rarer actions too; find, undo, compact and resume stay.
 	for (const id of ["cost", "reload", "save", "share"]) byId(id)._display = "none";
 	byId("menu").showPopover();
 	const [cost, conversation, settings] = byId("menuBody").children;
@@ -1367,8 +1168,6 @@ test("the header's Undo, Compact and Resume each say what they do", () => {
 });
 
 test("the stored theme is applied before the first paint", () => {
-	// Applied with the rest of the script, a dark page renders light and then blinks. The test that
-	// matters is where the code is, not what it does: it has to be its own tag, above the style.
 	const html = PAGE;
 	assert.ok(html.indexOf("<script>") < html.indexOf("<style>"), "the theme script comes before the stylesheet");
 
@@ -1382,7 +1181,6 @@ test("the stored theme is applied before the first paint", () => {
 	new Function(head)();
 	assert.equal(root.dataset.theme, "dark");
 
-	// A browser that blocks site data throws on the accessor itself; the page still has to come up.
 	g.localStorage = { getItem: () => { throw new Error("denied"); } };
 	root.dataset = {};
 	new Function(head)();
@@ -1390,12 +1188,6 @@ test("the stored theme is applied before the first paint", () => {
 });
 
 test("two calls to the same tool keep their own results, in whatever order they finish", { timeout: 20_000 }, async () => {
-	/**
-	 * Pairing by name alone is only right if results come back in call order, and they do not: two
-	 * shells started together finish when they finish. The earlier version also pushed an orphan
-	 * result onto the queue it had just failed to match, and every later result for that tool was
-	 * off by one for the life of the tab.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -1406,7 +1198,6 @@ test("two calls to the same tool keep their own results, in whatever order they 
 	send({ type: "message_start" });
 	send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, toolCallId: "call-a", toolName: "bash" } });
 	send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 1, toolCallId: "call-b", toolName: "bash" } });
-	// B finishes first.
 	send({ type: "message_end", message: { role: "toolResult", toolName: "bash", toolCallId: "call-b", content: [{ type: "text", text: "output-B" }] } });
 	send({ type: "message_end", message: { role: "toolResult", toolName: "bash", toolCallId: "call-a", content: [{ type: "text", text: "output-A" }] } });
 
@@ -1424,7 +1215,6 @@ test("a result nobody called for gets its own block and does not break the next 
 	const tools = () => dom.made.filter((el: any) => el.tag === "details" && String(el.className) === "row tool");
 	const textOf = (el: any) => el.children.filter((c: any) => c.tag === "pre").map((c: any) => c._text).join("|");
 
-	// History that starts mid-turn: a result with no call in front of it.
 	send({ type: "message_end", message: { role: "toolResult", toolName: "grep", content: [{ type: "text", text: "orphan" }] } });
 	send({ type: "message_start" });
 	send({ type: "message_update", assistantMessageEvent: { type: "toolcall_start", contentIndex: 0, toolName: "grep" } });
@@ -1448,7 +1238,6 @@ test("a tool call that never returns stops saying it is running", { timeout: 20_
 	const block: any = dom.made.filter((el: any) => el.tag === "details" && String(el.className) === "row tool")[0];
 	const state = () => block.children[0].children.find((c: any) => c.className === "state")._text;
 	assert.equal(state(), "running");
-	// You pressed stop, or the turn ended without it.
 	send({ type: "agent_end" });
 	assert.equal(state(), "stopped", "nothing is coming for it now, and it should stop claiming otherwise");
 	dom.dispose();
@@ -1456,11 +1245,8 @@ test("a tool call that never returns stops saying it is running", { timeout: 20_
 
 test("the find bar is actually hidden, and a metric tile is clickable where the numbers are", () => {
 	const src = PAGE;
-	// A rule that sets display beats the browser's own [hidden] rule, so the page has to say it.
 	assert.match(src, /#findbar\[hidden\]\{display:none\}/, "the find bar can be hidden at all");
 
-	// The tiles are a <b> and a <span> filling the button, so a click almost never lands on the
-	// button itself; the handler has to look upwards for the key.
 	const dom = stubDom(STATE, { messages: [] });
 	try {
 		const script = pageScript();
@@ -1471,21 +1257,12 @@ test("the find bar is actually hidden, and a metric tile is clickable where the 
 });
 
 test("events already in the transcript are skipped by number, not by a timer", { timeout: 20_000 }, async () => {
-	/**
-	 * The page replays the transcript and then subscribes, and the backlog it joins may contain the
-	 * same messages. This used to be handled by dropping every message_end for the first 300ms —
-	 * which also dropped the live ones whenever the backlog held a turn that was still running.
-	 * What arrived instead was a reply frozen as raw Markdown with its tools stuck on "running",
-	 * because both of those are finished by a message_end. Found by opening the page and looking.
-	 */
 	const dom = stubDom(STATE, { messages: [], seq: 7 });
 	await new Function(pageScript())();
 	await dom.started();
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 
-	// Backlog: already in the transcript we replayed.
 	send({ type: "message_end", seq: 5, message: { role: "user", content: [{ type: "text", text: "already-seen" }] } });
-	// Live: it happened after.
 	send({ type: "message_end", seq: 8, message: { role: "user", content: [{ type: "text", text: "brand-new" }] } });
 
 	const shown = dom.rendered();
@@ -1496,16 +1273,11 @@ test("events already in the transcript are skipped by number, not by a timer", {
 
 test("the stylesheet does not let one thing style another", () => {
 	const src = PAGE;
-	// The pairing code used to be `class="code"`, which is also what a fenced code block gets, so
-	// every line of code on the page was rendered with .28em of letter-spacing. Seen, not deduced.
 	assert.doesNotMatch(src, /id="pairCode" class="code"/, "the pairing code is styled by its id");
 	assert.match(src, /#pairCode\{[^}]*letter-spacing/, "and the letter-spacing belongs to it alone");
-	// The feed is a column flexbox with a definite height: without this its children shrink, and a
-	// tall block — an expanded tool, a long reply — is squeezed with its last line cut in half.
 	assert.match(src, /#feed>\*\{flex:0 0 auto\}/, "feed children keep their height");
 });
 
-/** The page's stylesheet, and the token block in it (between its markers). */
 function pageStyle(): { css: string; tokens: string; rest: string } {
 	const html = PAGE;
 	const css = html.slice(html.indexOf("<style>") + 7, html.indexOf("</style>"));
@@ -1527,15 +1299,12 @@ test("the stylesheet carries Inspire's paper and amber in both schemes, and no c
 	for (const dark of [block("html:not([data-theme=light]){"), block("html[data-theme=dark]{")]) {
 		for (const [name, value] of [["--bg", "#000000"], ["--panel", "#1c1c1e"], ["--panel2", "#2c2c2e"], ["--brand", "#ffb340"], ["--brand-ink", "#1c1200"], ["--fg", "#f2f2f7"]]) assert.ok(dark.includes(`${name}:${value};`), `dark ${name} is ${value}`);
 	}
-	// A colour written into a rule is a colour that does not change with the scheme. Read off the
-	// declarations, not the selectors: #feed is an id, and spelled in hex digits.
 	const stray: string[] = [];
 	for (const rule of rest.split("}")) {
 		const open = rule.lastIndexOf("{");
 		if (open < 0) continue;
 		const selector = rule.slice(0, open).trim();
 		const declarations = rule.slice(open + 1);
-		// A QR code is black on white in either scheme: a scanner needs it.
 		if (/#[0-9a-fA-F]{3,8}\b/.test(declarations) && !selector.endsWith(".qr svg")) stray.push(`${selector}{${declarations.trim()}}`);
 	}
 	assert.deepEqual(stray, [], "no colour outside the tokens");
@@ -1549,24 +1318,17 @@ test("the stylesheet carries Inspire's paper and amber in both schemes, and no c
 });
 
 test("a stale completion answer cannot overwrite a newer one", { timeout: 20_000 }, async () => {
-	/**
-	 * Every keystroke asks for completions and the answers do not come back in order. Typing
-	 * "@src/we" quickly showed the whole of src/ — the reply to "@src/" arriving after the reply to
-	 * "@src/we" and overwriting it. Found by typing it in a browser.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
 	const g = globalThis as any;
 	const doc = g.document;
 
-	/** One function per completion request, in the order asked: calling it delivers the answer. */
 	const held: Array<() => void> = [];
 	let nth = 0;
 	g.fetch = async (url: unknown, opts: any) => {
 		if (!String(url).includes("/complete")) return { json: async () => ({ success: true }) };
 		const which = nth++;
-		// The older request answers later — with the wider, staler list.
 		const items = which === 0 ? [{ value: "@src/", hint: "dir" }, { value: "@src/args.ts", hint: "file" }] : [{ value: "@src/web.mjs", hint: "file" }];
 		return { json: () => new Promise((r) => void (held[which] = () => r({ items }))) };
 	};
@@ -1584,7 +1346,6 @@ test("a stale completion answer cannot overwrite a newer one", { timeout: 20_000
 	await settled();
 	held[0]();
 	await settled();
-	// render() empties the popup and appends a div per item, so the markup is on the children.
 	const html = [...doc.getElementById("pop").children].map((c: any) => c.innerHTML).join(" ");
 	assert.match(html, /@src\/web\.mjs/, "the newest answer is the one on screen");
 	assert.doesNotMatch(html, /@src\/args\.ts/, `and the stale one never draws; got:\n${html}`);
@@ -1592,15 +1353,11 @@ test("a stale completion answer cannot overwrite a newer one", { timeout: 20_000
 });
 
 test("undo does not claim to have put a message back when it has not", () => {
-	// pi hands back the forked message when there was one. The notice used to say it was in the
-	// composer either way.
 	const src = PAGE;
 	assert.match(src, /\$\("input"\)\.value \? "forked from your last message — it is back in the composer" : "forked from your last message"/);
 });
 
 test("the door page is readable on a phone and follows the system theme", () => {
-	// It is the first screen a new device sees, and it had neither a viewport nor a colour scheme:
-	// desktop-width text, and a white flash on a phone in dark mode.
 	const door = DOOR;
 	assert.match(door, /name="viewport"/, "it has a viewport");
 	assert.match(door, /name="color-scheme" content="light dark"/, "and follows the system theme");
@@ -1610,7 +1367,6 @@ test("the door page is readable on a phone and follows the system theme", () => 
 test("the door is a heading, one line per way in, and the code field: pi-loops open here, pi-loops pair for another device", () => {
 	const door = DOOR;
 	assert.match(door, /<h2[^>]*>This browser has not been here before\.<\/h2>/, "docs/troubleshooting.md quotes it");
-	// "Run pi-loops" was what the person had just done, and "add device" needs a browser already in.
 	assert.deepEqual([...door.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1]), [
 		"Run <code>pi-loops open</code> in a terminal on this machine for a link that signs this browser in.",
 		"Pairing another device? <code>pi-loops pair</code> shows a code.",
@@ -1620,11 +1376,6 @@ test("the door is a heading, one line per way in, and the code field: pi-loops o
 });
 
 test("a gap in the event stream reloads the conversation instead of leaving a hole", { timeout: 20_000 }, async () => {
-	/**
-	 * Appending is what keeps a selection alive and a tool panel open, but it also means an event
-	 * that never arrives is simply missing and the page goes quietly out of date. A reconnect, or a
-	 * tab the browser suspended, is exactly that. The numbers make it detectable.
-	 */
 	const dom = stubDom(STATE, { messages: [{ role: "assistant", content: [{ type: "text", text: "from the transcript" }] }], seq: 3 });
 	await new Function(pageScript())();
 	await dom.started();
@@ -1633,7 +1384,6 @@ test("a gap in the event stream reloads the conversation instead of leaving a ho
 	send({ type: "message_end", seq: 4, message: { role: "user", content: [{ type: "text", text: "in order" }] } });
 	assert.match(dom.rendered(), /in order/, "the next one in sequence is drawn");
 
-	// 9 means 5 to 8 never arrived.
 	send({ type: "message_end", seq: 9, message: { role: "user", content: [{ type: "text", text: "after the gap" }] } });
 	await settled();
 
@@ -1665,8 +1415,6 @@ test("a message carries at most ten images", { timeout: 20_000 }, async () => {
 });
 
 test("clicking outside a dialog closes it; clicking inside does not", { timeout: 20_000 }, async () => {
-	// A native <dialog> does not do this on its own: the browser's backdrop takes the click, so the
-	// target is the dialog while the point is outside its box.
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -1682,19 +1430,11 @@ test("clicking outside a dialog closes it; clicking inside does not", { timeout:
 });
 
 test("a phone's soft keyboard cannot steal the tap on send", () => {
-	// Tapping a button beside the box blurs the box, which dismisses the keyboard, which relayouts
-	// the page — and the tap lands where the button used to be. Not reproducible in a desktop
-	// browser, which is why this is asserted on the source rather than on behaviour.
 	const src = PAGE;
 	assert.match(src, /form#composer button[\s\S]{0,240}pointerdown[\s\S]{0,80}preventDefault/, "the composer's buttons do not take focus on pointerdown");
 });
 
 test("a run of tool calls is one row, and the reply shares it", { timeout: 20_000 }, async () => {
-	/**
-	 * A turn that reads four files and runs two commands used to spend six rows of the conversation
-	 * saying so, and the conversation is the thing being read. Consecutive calls collect; a reply
-	 * does not cut the run — it shares the row, and the next call joins it.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -1707,11 +1447,9 @@ test("a run of tool calls is one row, and the reply shares it", { timeout: 20_00
 	}
 	assert.equal(groups().length, 1, "three calls, one row");
 	assert.equal(groups()[0].children.filter((c: any) => c.tag === "details").length, 3, "with all three inside it");
-	// The summary is a <summary> holding a span; the text is on the span.
 	const summary = groups()[0].children.find((c: any) => c.tag === "summary");
 	assert.match(summary.children.map((c: any) => c._text).join(" "), /bash|read/, "and says what is running");
 
-	// The reply shares the row: its label joins the summary, and the next call joins the run.
 	send({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 3, delta: "and here is what I found" } });
 	const tag = summary.children.find((c: any) => String(c.className) === "tag");
 	assert.equal(tag?._text, "assistant", "the reply's label is in the run's row");
@@ -1721,11 +1459,6 @@ test("a run of tool calls is one row, and the reply shares it", { timeout: 20_00
 });
 
 test("a reply can show a picture, and point at a file you can open", { timeout: 20_000 }, async () => {
-	/**
-	 * "I put the chart in ./out/chart.png" is a sentence you cannot see the chart in, and a page the
-	 * model wrote is HTML source in a code block. A path in a reply is a path to something this
-	 * process can serve — checked, typed and sandboxed on the way out.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -1746,18 +1479,15 @@ test("a reply can show a picture, and point at a file you can open", { timeout: 
 	const html = dom.rendered();
 	assert.match(html, /<img data-file="out\/chart\.png" alt="chart">/, "the picture is a picture");
 	assert.match(html, /<a data-file="out\/report\.html" href="#" class="file">/, "the file is something to open");
-	// And the token is not in either of them: a page the model wrote can read its own address.
 	assert.doesNotMatch(html, /token=/, "no credential in a URL a preview can read");
 	assert.match(html, /<a href="https:\/\/example\.com\/x"/, "and a web link is still a web link");
 	assert.doesNotMatch(html, /href="javascript:/, "while a scheme of its own is not made into one");
 
-	// The picture's address is made once a key is minted for that one path; the key is spent by the load.
 	await settled();
 	assert.ok(dom.calls.some((c) => c.url === "/c/test-session/key" && JSON.stringify(c.body) === JSON.stringify({ for: "file", path: "out/chart.png" })), "a key for out/chart.png");
 	const img = dom.made.find((m: any) => m.tag === "img" && m.dataset.file === "out/chart.png") as any;
 	assert.equal(img?.src, "/c/test-session/file?path=out%2Fchart.png&key=test-key", "and the picture is fetched with it");
 
-	// A file link mints its key when it is clicked, and opens with it.
 	const g = globalThis as any;
 	const opened: string[] = [];
 	g.open = (u: string) => void opened.push(u);
@@ -1772,7 +1502,6 @@ test("a reply can show a picture, and point at a file you can open", { timeout: 
 });
 
 test("a page served without the token trades the device secret for it, and a first visit keeps the secret", { timeout: 20_000 }, async () => {
-	// A reload: no token and no secret in the page, the secret this origin kept, and /token answering.
 	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/token": { token: "traded-token" } });
 	(globalThis as any).localStorage.setItem(DEVICE_STORAGE_KEY, "s".repeat(64));
 	await new Function(pageScript({ token: "", secret: "" }))();
@@ -1785,7 +1514,6 @@ test("a page served without the token trades the device secret for it, and a fir
 	assert.ok(dom.calls.indexOf(trade as any) < dom.calls.indexOf(state as any), "and none went before it");
 	dom.dispose();
 
-	// A first visit: the token is in the page, and the secret it was handed is kept for next time.
 	const first = stubDom(STATE, { messages: [] });
 	await new Function(pageScript({ secret: "e".repeat(64) }))();
 	await first.started();
@@ -1805,7 +1533,6 @@ test("the event stream opens with a key minted for it, and a refused stream star
 	first.onerror();
 	await settled();
 	assert.equal(dom.source(), first, "a stream the browser is still retrying is left to it");
-	// The page waits three seconds before it starts again; the test moves the clock instead.
 	mock.timers.enable({ apis: ["setTimeout"] });
 	try {
 		first.readyState = 2;
@@ -1868,22 +1595,13 @@ test("an image that came back from a tool is shown, not dropped", { timeout: 20_
 });
 
 test("what arrives while the conversation is reloading lands after it, not before", { timeout: 20_000 }, async () => {
-	/**
-	 * Taking the transcript again takes a moment, and events keep arriving while it happens. The
-	 * feed is emptied before that wait, so nothing already drawn is lost — but an event that lands
-	 * during it was being drawn *first* and the transcript appended underneath, putting the newest
-	 * message above the conversation it belongs to. They wait their turn now.
-	 */
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [{ role: "assistant", content: [{ type: "text", text: "from the transcript" }] }], seq: 3 });
-	// /history answers slowly, so there is a window to arrive in.
 	const realFetch = g.fetch;
 	let asked = 0;
 	g.fetch = async (url: unknown, opts: any) => {
 		const r = await realFetch(url, opts);
 		if (!String(url).includes("/history")) return r;
-		// The second time, the transcript is taken after the event that opened the gap — which is
-		// what a server reports: the number that was current when it answered.
 		const seq = ++asked === 1 ? 3 : 40;
 		return { json: async () => { await new Promise((res) => setTimeout(res, 120)); return { ...(await r.json()), seq }; } };
 	};
@@ -1892,12 +1610,8 @@ test("what arrives while the conversation is reloading lands after it, not befor
 	await dom.started();
 	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
 
-	// A gap starts a reload…
 	send({ type: "message_end", seq: 40, message: { role: "user", content: [{ type: "text", text: "the one that opened the gap" }] } });
-	// …and this arrives while it is happening.
 	send({ type: "message_end", seq: 41, message: { role: "user", content: [{ type: "text", text: "sent during the reload" }] } });
-	// What is on the screen now, not what was ever created: the whole point is that something was
-	// drawn and then removed.
 	const onScreen = (el: any): string =>
 		[el._text ?? "", el._html ?? "", ...(el.children ?? []).map(onScreen)].join(" ");
 	const feed = (globalThis as any).document.getElementById("feed");
@@ -1913,16 +1627,8 @@ test("what arrives while the conversation is reloading lands after it, not befor
 });
 
 test("a page that stops receiving events notices by itself", { timeout: 20_000 }, async () => {
-	/**
-	 * Everything else here reacts to events, which is no use when the events are what stopped
-	 * arriving. A server restarted under an open page, a stream the browser dropped in a background
-	 * tab: the page goes on looking alive, drawing what you typed and never showing an answer, until
-	 * somebody thinks to reload it. The poll carries the same numbers the stream does, so being
-	 * behind is something the page can see.
-	 */
 	const g = globalThis as any;
 	const state: any = { ...STATE, seq: 5, epoch: "aaa" };
-	// A real server answers both routes from the same counter, so the history follows the state.
 	const history: any = { messages: [{ role: "assistant", content: [{ type: "text", text: "what was there" }] }] };
 	Object.defineProperty(history, "seq", { get: () => state.seq });
 	Object.defineProperty(history, "epoch", { get: () => state.epoch });
@@ -1935,18 +1641,14 @@ test("a page that stops receiving events notices by itself", { timeout: 20_000 }
 		return walk(doc.getElementById("feed"));
 	};
 
-	// The stream has gone quiet and the server has moved on. One poll is not evidence — an event can
-	// simply be in flight — so nothing happens on the first.
 	state.seq = 9;
 	await dom.poll();
 	assert.doesNotMatch(feedText(), /connection dropped/, "one poll ahead is not evidence");
 
-	// Twice in a row is.
 	await dom.poll();
 	assert.match(feedText(), /connection dropped/, "the page says what happened");
 	assert.match(feedText(), /what was there/, "and takes the transcript again");
 
-	// A server that has been replaced is noticed at once: its numbers mean nothing next to ours.
 	state.epoch = "bbb";
 	state.seq = 2;
 	await dom.poll();
@@ -1955,12 +1657,6 @@ test("a page that stops receiving events notices by itself", { timeout: 20_000 }
 });
 
 test("a page left open across an upgrade says so", { timeout: 20_000 }, async () => {
-	/**
-	 * A tab that has been open across an upgrade looks exactly like a current one. The panel even
-	 * shows a version — the server's, read live — so the one thing on screen that looks like an
-	 * answer to "how old is this page" is answering a different question. Three rounds of "no reply
-	 * appears" were spent on a page that could not have received one.
-	 */
 	const state: any = { ...STATE, version: "9.9.9" };
 	const dom = stubDom(state, { messages: [] });
 	await new Function(pageScript())();
@@ -1974,7 +1670,6 @@ test("a page left open across an upgrade says so", { timeout: 20_000 }, async ()
 	assert.match(bar.textContent, /9\.9\.9 is installed/, "which version is installed");
 	assert.match(bar.textContent, /Reload/, "and what to do about it");
 
-	// The same version is not news.
 	state.version = PAGE_UNDER_TEST;
 	doc.getElementById("stale").hidden = true;
 	await dom.poll();
@@ -1983,11 +1678,6 @@ test("a page left open across an upgrade says so", { timeout: 20_000 }, async ()
 });
 
 test("a stretch of work is one row, and one button opens every one of them", { timeout: 20_000 }, async () => {
-	/**
-	 * Thinking and tool calls arrive interleaved — think, read, think, run, think — and each one
-	 * used to take a row of the conversation. A long agentic turn was thirty rows of plumbing around
-	 * three sentences of answer.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2005,25 +1695,18 @@ test("a stretch of work is one row, and one button opens every one of them", { t
 	const summary = work()[0].children.find((c: any) => c.tag === "summary");
 	assert.match(summary.children.map((c: any) => c._text).join(" "), /think|read|bash/, "which says what is going on");
 
-	// The answer shares the row: its label and copy button sit in the summary, so "ASSISTANT" and
-	// the step line are one line, not two — and it does not cut the stretch; the next step joins it.
 	send({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 4, delta: "here is the answer" } });
 	assert.equal(summary.children.find((c: any) => String(c.className) === "tag")?._text, "assistant", "which says who is answering");
 	assert.ok(summary.children.some((c: any) => typeof c.onclick === "function"), "and its copy button is there too");
 	send({ type: "message_update", assistantMessageEvent: { type: "thinking_delta", contentIndex: 5, delta: "more" } });
 	assert.equal(work().length, 1, "a step after the answer joins the same row");
 
-	// One button for all of them, remembered.
 	doc.getElementById("expand").onclick();
 	assert.match(doc.getElementById("expand").textContent, /▾/, "the button says what it will do next");
 	dom.dispose();
 });
 
 test("a reply without work keeps its own label row", { timeout: 20_000 }, async () => {
-	/**
-	 * Sharing the row is only where there is a row to share: a turn that is nothing but a reply
-	 * has no work, so its label and copy button stay a row of their own.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2040,13 +1723,6 @@ test("a reply without work keeps its own label row", { timeout: 20_000 }, async 
 });
 
 test("the work row's live line is cut in characters, not the units a string is counted in", { timeout: 20_000 }, async () => {
-	/**
-	 * The live line says what is happening while it happens, and every other cut in the page counts
-	 * characters (docs/web-ui-parity.md, the line on capped tool results). This one used `String.slice`, which counts UTF-16
-	 * code units: `"a" + "🚀".repeat(120) + "done"` is 125 characters and 245 code units, so the
-	 * preview kept 45 characters of thought and ended on the high half of an emoji, which a browser
-	 * draws as a replacement glyph where the line should have carried on.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2064,10 +1740,6 @@ test("the work row's live line is cut in characters, not the units a string is c
 });
 
 test("a path written in prose becomes something to open, and a picture becomes a picture", { timeout: 20_000 }, async () => {
-	/**
-	 * "I put it in /home/you/Downloads/report.html" is how a model says where something is, and
-	 * until now that was a sentence with a dead end in it.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2096,8 +1768,6 @@ test("a path written in prose becomes something to open, and a picture becomes a
 	assert.doesNotMatch(html, /data-file="code/, "an ordinary code span is left as written");
 	assert.doesNotMatch(html, /data-file="[^"]*x\.com/, "and a web address is not a file");
 
-	// Backticks around a filename is how a model writes one, and leaving that alone was a rule
-	// firing on exactly the case it was meant to serve.
 	assert.match(html, /<a data-file="\/home\/you\/Downloads\/[^"]*" href="#" class="file"><code>/, "a code span that is only a path is a link");
 	assert.match(html, /<img data-file="~\/Downloads\/card2\.png"/, "and one that is only a picture is the picture");
 	assert.match(html, /<code>cat \.\/a\.html<\/code>/, "a span with anything else in it stays a literal string");
@@ -2105,11 +1775,6 @@ test("a path written in prose becomes something to open, and a picture becomes a
 });
 
 test("an extension speaking mid-work does not cut the stretch in two", { timeout: 20_000 }, async () => {
-	/**
-	 * An extension that logs what a tool just did — "wrote 166 lines to x.html" — speaks in the
-	 * middle of a stretch of work. As a row of its own it takes a line *and* ends the stretch, so
-	 * six steps and thirty-five become three rows of conversation instead of one.
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2124,7 +1789,6 @@ test("an extension speaking mid-work does not cut the stretch in two", { timeout
 	assert.equal(work().length, 1, "still one stretch");
 	assert.equal(work()[0].children.filter((c: any) => String(c.className) === "note").length, 1, "with the note inside it");
 
-	// Between turns it is a message again, not something buried.
 	send({ type: "message_update", assistantMessageEvent: { type: "text_delta", contentIndex: 2, delta: "done" } });
 	send({ type: "message_end", message: { role: "custom", customType: "trigger", content: "[Trigger deploy] the build failed twice" } });
 	const shown = dom.rendered();
@@ -2133,11 +1797,6 @@ test("an extension speaking mid-work does not cut the stretch in two", { timeout
 	dom.dispose();
 });
 
-/**
- * The two things you do between turns rather than during them: summarise what is there, or put it
- * down and start again. Both are typed as often as they are clicked — they are the same habit
- * brought over from a terminal — so the composer has to run them rather than send them.
- */
 test("clear, resume and compact are typed as well as clicked", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
@@ -2163,22 +1822,15 @@ test("clear, resume and compact are typed as well as clicked", { timeout: 20_000
 	assert.equal(went("/session/new").length, 1, `typing it starts a session; got ${calls.map((c) => c.url).join(", ")}`);
 	assert.equal(went("/prompt").length, 0, "and is not delivered to the model as two words");
 
-	// What to keep is the difference between a summary you can work from and one you undo by hand.
 	await submit("/compact keep the API shapes");
 	assert.deepEqual(went("/compact").pop()?.body, { instructions: "keep the API shapes" });
-	// And it says what it did: "context compacted" alone is a line asking to be taken on faith.
 	assert.match(dom.rendered(), /context compacted · 150k → 32k · \$0\.030/);
-	// pi announces the compaction it was asked for as well, and the page used to answer it a second
-	// time with a bare "context compacted" — over the top of a manual one that had just said it
-	// failed. The event line is for the compaction nobody asked for.
 	dom.source().onmessage({ data: JSON.stringify({ type: "compaction_end", reason: "manual", result: { tokensBefore: 150_000, estimatedTokensAfter: 32_000 } }) });
 	await settled();
 	assert.equal(dom.rendered().match(/context compacted/g)?.length, 1, "said once");
-	// The one that happens on its own is still announced — and truthfully when it did not happen.
 	dom.source().onmessage({ data: JSON.stringify({ type: "compaction_end", reason: "threshold", result: null, aborted: false, errorMessage: "quota exceeded" }) });
 	await settled();
 	assert.match(dom.rendered(), /compaction failed: quota exceeded/, "an auto-compaction that failed does not report success");
-	// A summary that came out at 312 tokens is 312, not "0k" — which reads as gone rather than small.
 	dom.source().onmessage({ data: JSON.stringify({ type: "compaction_end", reason: "threshold", result: { tokensBefore: 11_000, estimatedTokensAfter: 312 } }) });
 	await settled();
 	assert.match(dom.rendered(), /11k → 312/);
@@ -2187,7 +1839,6 @@ test("clear, resume and compact are typed as well as clicked", { timeout: 20_000
 	assert.equal(went("/sessions").length, 1, "the picker is the same one the button opens");
 	assert.equal(doc.getElementById("sessdlg").open, true, "and it is on the screen");
 
-	// The composer is still a composer: an ordinary message is not intercepted.
 	await submit("what does this do?");
 	assert.equal(went("/prompt").length, 1);
 	g.fetch = realFetch;
@@ -2195,9 +1846,6 @@ test("clear, resume and compact are typed as well as clicked", { timeout: 20_000
 });
 
 test("the session you are in is not offered as one to go back to", { timeout: 20_000 }, async () => {
-	// pi answers a switch to the file it is already writing by starting an empty session pointed at
-	// that file — two sessions with one file between them. The row is shown, because leaving it out
-	// makes the list look like it lost one, and it is not a thing to click.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	const realFetch = g.fetch;
@@ -2221,7 +1869,6 @@ test("the session you are in is not offered as one to go back to", { timeout: 20
 	assert.equal(rows.length, 2, "both are listed");
 	assert.equal(rows[0].disabled, true, "the one you are in cannot be picked");
 	assert.equal(typeof rows[1].onclick, "function");
-	// A session is recognised by the conversation, not by a filename or a uuid.
 	const shown = rows.map((r: any) => r.children.map((c: any) => c._text).join(" | ")).join("\n");
 	assert.match(shown, /the one open now/);
 	assert.match(shown, /yesterday's refactor/, "a name set on a session wins over its first message");
@@ -2236,8 +1883,6 @@ test("the session you are in is not offered as one to go back to", { timeout: 20
 });
 
 test("resuming a conversation that is already open in the page goes to it", { timeout: 20_000 }, async () => {
-	// One child per conversation: the server answers 409 with where that conversation is. 0.22.8
-	// switched to it; stopping at "already open in the page" left you to find it in the list.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	const realFetch = g.fetch;
@@ -2267,19 +1912,14 @@ test("resuming a conversation that is already open in the page goes to it", { ti
 });
 
 test("the reload after clearing says what was asked for, not that something restarted", { timeout: 20_000 }, async () => {
-	// Swapping the session reuses the reload a restarted server gets, which is the right machinery
-	// and the wrong sentence: "this conversation started over or changed elsewhere — it was reloaded above" is said
-	// over an empty feed to someone who just pressed clear and knows exactly what happened.
 	const g = globalThis as any;
 	const state: any = { ...STATE, epoch: "e1", seq: 0 };
-	// One server, so one epoch: /state and /history agree, and the transcript the reload takes is
-	// the new session's.
 	const history: any = { messages: [], epoch: "e1", seq: 0 };
 	const dom = stubDom(state, history);
 	const realFetch = g.fetch;
 	g.fetch = async (url: unknown, opts: any) => {
 		if (String(url).includes("/session/new")) {
-			state.epoch = history.epoch = "e2"; // the server swapped underneath: how the page finds out
+			state.epoch = history.epoch = "e2";
 			return { json: async () => ({ success: true, data: { cancelled: false } }) };
 		}
 		return realFetch(url, opts);
@@ -2300,10 +1940,6 @@ test("the reload after clearing says what was asked for, not that something rest
 });
 
 test("a swap reloads once, for its reason, under the new id: the new session's events and the old one's wait for the answer", { timeout: 20_000 }, async () => {
-	// What a browser sees: the old session's last events, then the new one's (a new epoch) and only
-	// then the move, all before the request answers. Reloading on the first new event read the old
-	// id's history, which the server opens as that conversation in a pi of its own, and every event
-	// after it reloaded the page again, the last time without the reason.
 	const g = globalThis as any;
 	const state: any = { ...STATE, epoch: "e1", seq: 30 };
 	const history: any = { messages: [], epoch: "e1", seq: 30 };
@@ -2343,10 +1979,6 @@ test("a swap reloads once, for its reason, under the new id: the new session's e
 });
 
 test("the new session announcing itself does not beat the page to the reason", { timeout: 20_000 }, async () => {
-	// The race a stand-in cannot lose and a browser never won: pi starts talking the moment it
-	// swaps, and those events carry the new epoch — so the reload is already under way when the
-	// request that asked for it returns. Found by clicking the button in Chrome, where every clear
-	// said "the session restarted" over an empty feed.
 	const g = globalThis as any;
 	const state: any = { ...STATE, epoch: "e1", seq: 0 };
 	const history: any = { messages: [], epoch: "e1", seq: 0 };
@@ -2355,7 +1987,6 @@ test("the new session announcing itself does not beat the page to the reason", {
 	g.fetch = async (url: unknown, opts: any) => {
 		if (String(url).includes("/session/new")) {
 			state.epoch = history.epoch = "e2";
-			// The stream gets there first, which is the whole point.
 			dom.source().onmessage({ data: JSON.stringify({ type: "entry_appended", seq: 1, epoch: "e2", entry: { type: "custom", customType: "pi_loops_snapshot", data: {} } }) });
 			return { json: async () => ({ success: true, data: { cancelled: false } }) };
 		}
@@ -2376,17 +2007,12 @@ test("the new session announcing itself does not beat the page to the reason", {
 });
 
 test("a completion answer in flight does not reopen a list the space just closed", { timeout: 20_000 }, async () => {
-	// Typing "/compact keep the summary short" asks for completions on "/compact", closes the list
-	// when the space arrives, and then the answer came back and put it back on the screen — so Enter
-	// accepted "/compact" instead of sending the line. Every slash command that takes an argument
-	// was reachable by mouse and not by typing. Found in Chrome, not by a unit test.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
 	const doc = g.document;
 	const realFetch = g.fetch;
-	// The answer is slow, which is the only reason the bug was ever visible: the test holds it.
 	let land: (() => void) | undefined;
 	g.fetch = async (url: unknown, opts: any) => {
 		if (!String(url).includes("/complete")) return realFetch(url, opts);
@@ -2397,7 +2023,6 @@ test("a completion answer in flight does not reopen a list the space just closed
 	input.value = "/compact";
 	input.selectionStart = 8;
 	input.oninput();
-	// The space, before that answer lands.
 	input.value = "/compact ";
 	input.selectionStart = 9;
 	input.oninput();
@@ -2412,10 +2037,6 @@ test("a completion answer in flight does not reopen a list the space just closed
 
 
 test("a name cannot reorder the line it is drawn on", { timeout: 20_000 }, async () => {
-	// Found by putting one in a session directory and opening the picker: a session named
-	// "delete<RLO> evil red" drew as "deleteder live" — a different conversation from the one that
-	// would open, in the control that decides which one opens. Terminal escapes were already
-	// stripped; these are invisible, and were not.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	const realFetch = g.fetch;
@@ -2444,12 +2065,8 @@ test("what the machine has that this project does not is counted, apart", { time
 		jobs: [
 			{ id: "cron-a", name: "nightly-report", ref: "nightly-report", schedule: "0 9 * * *", enabled: true, prompt: "check", runs: 3 },
 			{ id: "cron-b", name: "here", schedule: "every 5m", enabled: true, prompt: "ok", runs: 1, next: Date.now() + 60_000 },
-			// A plain job of another session: the server sends no `next` and says what would wake it.
 			{ id: "cron-c", name: "theirs", schedule: "0 9 * * *", enabled: true, prompt: "digest", runs: 4, asleep: "session 01a09f6d — resume it to run" },
 		],
-		// Everything the machine has that this project does not: counted, because a list that silently
-		// drops things is worse than a longer list — and counted apart, because /cron counts jobs and
-		// /triggers counts rules, so one number covering both agrees with neither command.
 		elsewhere: { jobs: 4, rules: 1 },
 	};
 	const dom = stubDom({ ...STATE, automation }, { messages: [] });
@@ -2476,12 +2093,7 @@ test("what the machine has that this project does not is counted, apart", { time
 
 
 test("a next run in April does not render as a time of day", { timeout: 20_000 }, async () => {
-	// The time alone was fine while the only jobs with a next run were the every-N-minutes ones,
-	// which are always soon. Cron expressions have one now, and a cron expression can be next year:
-	// "15:13:25" for next year is not a shorter way of saying it, it is a different thing.
 	const g = globalThis as any;
-	// Noon today, which is today by construction: `now + 45 minutes` is tomorrow for the last
-	// three quarters of an hour of every day, and a test that fails nightly is a test nobody reads.
 	const soon = new Date();
 	soon.setHours(12, 0, 0, 0);
 	const distant = new Date(Date.now() + 112 * 24 * 3600_000);
@@ -2504,10 +2116,6 @@ test("a next run in April does not render as a time of day", { timeout: 20_000 }
 
 
 test("a job name and an approval title cannot reorder the lines they are drawn on", { timeout: 20_000 }, async () => {
-	// esc() keeps a name out of the markup and does nothing about a bidi override, which is invisible
-	// and reorders the line drawn around it. The session picker was stripping them and the panel was
-	// not, so a job named "backup<RLO> live evil" drew as something else in the one place you look to
-	// see what is scheduled — and so did the title of a dialog asking you to approve a command.
 	const automation = {
 		installed: true, dir: "/loops", inboxNew: 0, elsewhere: { jobs: 0, rules: 0 },
 		jobs: [{ id: "cron-a", name: "backup‮ live evil", ref: "cron-a", schedule: "every 5m", enabled: true, prompt: "run it", runs: 0 }],
@@ -2522,7 +2130,6 @@ test("a job name and an approval title cannot reorder the lines they are drawn o
 	assert.doesNotMatch(panel, /[‪-‮⁦-⁩]/, "with nothing left in it that could reorder the card");
 	assert.doesNotMatch(panel, /[ --]/, "and nothing a terminal would have eaten");
 
-	// The same rule above the box a person is about to approve. A title is written by an extension.
 	dom.source().onmessage({
 		data: JSON.stringify({ type: "extension_ui_request", id: "u9", method: "confirm", title: "delete‮ evil red", message: "rm -rf /" }),
 	});
@@ -2532,8 +2139,6 @@ test("a job name and an approval title cannot reorder the lines they are drawn o
 });
 
 test("undoing the only message empties the conversation and puts the message back in the composer", { timeout: 20_000 }, async () => {
-	// Undo used to clear the feed and replay the transcript itself, and that second copy of resync()
-	// drifted from the first. It goes through resync() now, as everything that empties the feed does.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [{ role: "user", content: [{ type: "text", text: "the only thing said" }] }] });
 	const realFetch = g.fetch;
@@ -2543,7 +2148,6 @@ test("undoing the only message empties the conversation and puts the message bac
 			undone = true;
 			return { json: async () => ({ success: true, data: { text: "the only thing said" } }) };
 		}
-		// After the fork there is nothing left on this branch, which is what pi would report.
 		if (String(url).includes("/history") && undone) return { json: async () => ({ messages: [], seq: 9 }) };
 		return realFetch(url, opts);
 	};
@@ -2565,9 +2169,6 @@ test("undoing the only message empties the conversation and puts the message bac
 });
 
 test("undo puts the withdrawn message in the composer of the conversation pi forked into, and leaves no draft in the one it left", { timeout: 20_000 }, async () => {
-	// pi's fork answers first and the page hears of the new conversation later, at a poll. The move
-	// loaded the new conversation's empty draft over the withdrawn text, and the text stayed as an
-	// unsent draft of the conversation where it was sent.
 	const g = globalThis as any;
 	const tab = new Map<string, string>();
 	const dom = stubDom(STATE, { messages: [{ role: "user", content: [{ type: "text", text: "the withdrawn one" }] }] }, tab);
@@ -2581,7 +2182,6 @@ test("undo puts the withdrawn message in the composer of the conversation pi for
 	const doc = g.document;
 	await doc.getElementById("undo").onclick();
 	await settled();
-	// pi's move can come late or not at all: until it comes, the text is saved where it is.
 	assert.equal(tab.get(`pi-web-draft:${SESSION_UNDER_TEST}`), "the withdrawn one", "before the move, the text is this conversation's draft");
 	await new Promise((r) => setTimeout(r, 50));
 	dom.source().onmessage({ data: JSON.stringify({ type: "page_moved", sessionId: "01b0-forked", seq: 1, epoch: "e1" }) });
@@ -2594,8 +2194,6 @@ test("undo puts the withdrawn message in the composer of the conversation pi for
 });
 
 test("after an undo, a composer the person emptied is not carried over a draft of the conversation the page moves to", { timeout: 20_000 }, async () => {
-	// pi's move to the fork can be lost; the next move the page hears of must not replace that
-	// conversation's draft with what the composer holds now.
 	const g = globalThis as any;
 	const tab = new Map<string, string>([["pi-web-draft:01b0-other", "a draft typed there"]]);
 	const dom = stubDom(STATE, { messages: [{ role: "user", content: [{ type: "text", text: "the withdrawn one" }] }] }, tab);
@@ -2619,10 +2217,6 @@ test("after an undo, a composer the person emptied is not carried over a draft o
 });
 
 test("a disabled job or rule says so in words, not only by being faint", { timeout: 20_000 }, async () => {
-	/**
-	 * `/cron` prints `disabled` and the terminal panel `[disabled]`; the browser card only dimmed,
-	 * which reads as a drawing glitch as easily as a parked loop. An enabled card is unchanged.
-	 */
 	const automation = {
 		...STATE.automation,
 		jobs: [
@@ -2647,11 +2241,6 @@ test("a disabled job or rule says so in words, not only by being faint", { timeo
 });
 
 test("every block keeps its time where a touch screen can show it, not only in a tooltip", { timeout: 20_000 }, async () => {
-	/**
-	 * `title` is a hover tooltip, and a phone has no hover. The time is also kept in `data-when`,
-	 * which the stylesheet shows under the block on a coarse pointer; the stub cannot draw CSS, so
-	 * the rule itself is checked by reading (and was checked once in a browser).
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2671,10 +2260,6 @@ test("every block keeps its time where a touch screen can show it, not only in a
 });
 
 test("the stop button asks the server to abort the turn", { timeout: 20_000 }, async () => {
-	/**
-	 * The only way to cancel a running turn from the page. `/rpc` refuses `abort` because it has a
-	 * route of its own, and the test of that refusal passed whether or not the button used the route.
-	 */
 	const g = globalThis as any;
 	const dom = stubDom({ ...STATE, busy: true }, { messages: [] });
 	await new Function(pageScript())();
@@ -2687,10 +2272,6 @@ test("the stop button asks the server to abort the turn", { timeout: 20_000 }, a
 });
 
 test("the queue badge shows what is queued and clears it", { timeout: 20_000 }, async () => {
-	/**
-	 * "queued N ✕" counts pi-loops' rows and pi's own queue together, and a click is the clear. With
-	 * nothing queued the badge is not there at all.
-	 */
 	const g = globalThis as any;
 	const quiet = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
@@ -2712,10 +2293,6 @@ test("the queue badge shows what is queued and clears it", { timeout: 20_000 }, 
 });
 
 test("a model that cannot see images has attach disabled and a pasted image refused", { timeout: 20_000 }, async () => {
-	/**
-	 * Without this, an image goes into a model that cannot read it and the person finds out from
-	 * pi's error. The other side is pinned too, so the check cannot pass by refusing everyone.
-	 */
 	const g = globalThis as any;
 	const onScreen = (el: any): string => [el._text ?? "", el._html ?? "", ...(el.children ?? []).map(onScreen)].join(" ");
 	const paste = { clipboardData: { items: [{ type: "image/png", getAsFile: () => ({ type: "image/png" }) }] } };
@@ -2754,8 +2331,6 @@ test("a model that cannot see images has attach disabled and a pasted image refu
 });
 
 test("an image type the page cannot render is refused rather than sent as a broken PNG", { timeout: 20_000 }, async () => {
-	// A non-matching type was relabelled "image/png", so an SVG or a TIFF paste went out as PNG bytes
-	// that nothing can decode — visible only as a broken thumbnail, with no notice anywhere.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	g.FileReader = class {
@@ -2776,7 +2351,6 @@ test("an image type the page cannot render is refused rather than sent as a brok
 		assert.match(onScreen(doc.getElementById("feed")), /image\/svg\+xml is not an image this can send/, "it says so, the way the ten-image cap does");
 		assert.equal(doc.getElementById("thumbs").children.length, 0, "and nothing was attached");
 
-		// The four the picker offers still attach, unchanged.
 		doc.getElementById("file").onchange({ target: { files: [{ type: "image/webp" }], value: "x" } });
 		assert.equal(doc.getElementById("thumbs").children.length, 1, "a WebP is attached");
 	} finally {
@@ -2786,9 +2360,6 @@ test("an image type the page cannot render is refused rather than sent as a brok
 });
 
 test("Enter on a command already typed in full sends it instead of completing it again", { timeout: 20_000 }, async () => {
-	// Typing "/inbox" and pressing Enter turned the composer into "/inbox " and sent nothing: the
-	// completion it was already equal to was accepted, and a second Enter was needed to run it. A
-	// terminal runs it on the first. Found by typing it in Chrome.
 	const g = globalThis as any;
 	const dom = stubDom(STATE, { messages: [] });
 	const realFetch = g.fetch;
@@ -2818,8 +2389,6 @@ test("Enter on a command already typed in full sends it instead of completing it
 	assert.equal(input.value, "", "and the composer is empty, not holding a completion it accepted");
 	assert.equal(doc.getElementById("pop").style.display, "none", "the list is gone with it");
 
-	// The other half of the claim: a prefix that is genuinely shorter than the candidate still gets
-	// completed by Enter, which is what it was always for.
 	input.value = "/inb";
 	input.selectionStart = 4;
 	input.oninput();
@@ -2829,7 +2398,6 @@ test("Enter on a command already typed in full sends it instead of completing it
 	assert.equal(input.value, "/inbox ", "Enter on a partial word completes it");
 	assert.equal(sent.length, 1, "and sends nothing yet");
 
-	// And Tab still only ever inserts, exact match or not.
 	input.value = "/inbox";
 	input.selectionStart = 6;
 	input.oninput();
@@ -2844,8 +2412,6 @@ test("Enter on a command already typed in full sends it instead of completing it
 });
 
 test("a reload keeps what is in the composer, in that tab only", { timeout: 20_000 }, async () => {
-	// The header's reload button, the banner that says the page is stale and a phone that discards a
-	// backgrounded tab all load this page again. A prompt being written is the only copy of itself.
 	const tab = new Map<string, string>();
 	const first = stubDom(STATE, { messages: [] }, tab);
 	await new Function(pageScript())();
@@ -2855,28 +2421,24 @@ test("a reload keeps what is in the composer, in that tab only", { timeout: 20_0
 	box.oninput();
 	assert.equal(tab.get(`pi-web-draft:${SESSION_UNDER_TEST}`), "half a thought, not sent", "what was typed is kept while it is typed");
 
-	// The same tab, loaded again.
 	const second = stubDom(STATE, { messages: [] }, tab);
 	await new Function(pageScript())();
 	await second.started();
 	const back = (globalThis as any).document.getElementById("input");
 	assert.equal(back.value, "half a thought, not sent", "and is back in the box afterwards");
 
-	// Sending it clears the box and the stored draft with it, so the next load is empty.
 	await (globalThis as any).document.getElementById("composer").requestSubmit();
 	assert.equal(back.value, "", "sending empties the box");
 	assert.equal(tab.get(`pi-web-draft:${SESSION_UNDER_TEST}`), undefined, "and drops the draft");
 	second.dispose();
 	first.dispose();
 
-	// A second tab of the same address is a tab, not the same draft: its own box stays empty.
 	const other = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await other.started();
 	assert.equal((globalThis as any).document.getElementById("input").value, "", "another tab is not handed this one's text");
 	other.dispose();
 
-	// A browser that blocks site data costs the draft, not the page — the same promise the theme makes.
 	const denied = stubDom(STATE, { messages: [] });
 	(globalThis as any).sessionStorage = {
 		getItem() { throw new Error("denied"); },
@@ -2894,8 +2456,6 @@ test("a reload keeps what is in the composer, in that tab only", { timeout: 20_0
 });
 
 test("a draft typed in another conversation of this tab stays with that conversation", { timeout: 20_000 }, async () => {
-	// A row of the list loads another conversation in the same tab, and sessionStorage belongs to the
-	// tab: one key for every conversation carried half a message from one into the next.
 	const tab = new Map<string, string>([["pi-web-draft:another-session", "for that one"]]);
 	const dom = stubDom(STATE, { messages: [] }, tab);
 	await new Function(pageScript())();
@@ -2905,8 +2465,6 @@ test("a draft typed in another conversation of this tab stays with that conversa
 });
 
 test("the composer grows with a multi-line prompt, and shrinks again", { timeout: 20_000 }, async () => {
-	// Prompts here are routinely several lines — a loop prompt with its instructions, a pasted
-	// error — and the box was 46px for all of them, so it was written and read through a slot.
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2917,8 +2475,6 @@ test("the composer grows with a multi-line prompt, and shrinks again", { timeout
 	input.oninput();
 	assert.equal(input.style.height, "122px", "six lines are six lines tall, border included");
 
-	// It comes back down rather than staying at the tallest it has ever been — with a shorter
-	// prompt, and with the empty box a send leaves behind.
 	input.value = "one\ntwo";
 	input.oninput();
 	assert.equal(input.style.height, "42px", "a shorter prompt is shorter");
@@ -2926,8 +2482,6 @@ test("the composer grows with a multi-line prompt, and shrinks again", { timeout
 	assert.equal(input.style.height, "22px", "and the emptied box is back to its resting height");
 	dom.dispose();
 
-	// A draft restored at startup is a multi-line prompt in a box nothing has typed into yet, which
-	// is where a one-line box is most visible: it is what you see after a reload.
 	const tab = new Map<string, string>([[`pi-web-draft:${SESSION_UNDER_TEST}`, "one\ntwo\nthree"]]);
 	const reloaded = stubDom(STATE, { messages: [] }, tab);
 	modelComposerHeight((globalThis as any).document.getElementById("input"));
@@ -2938,10 +2492,6 @@ test("the composer grows with a multi-line prompt, and shrinks again", { timeout
 });
 
 test("the model in use is in the picker even when the catalog has never heard of it", { timeout: 20_000 }, async () => {
-	// Seen live: a session resolved from --model deepseek onto a cloudflare-ai-gateway model this
-	// machine has no credentials for. pi lists only the providers you are configured for, so nothing
-	// in the catalog matched — and the picker, which selects by that match, showed an empty control
-	// while the Session panel named the model. A blank picker reads as "no model".
 	const g = globalThis as any;
 	const state = {
 		...STATE,
@@ -2958,7 +2508,6 @@ test("the model in use is in the picker even when the catalog has never heard of
 	assert.ok(mine, `the model in use is one of the options; got ${JSON.stringify(options.map((o: any) => o.value))}`);
 	assert.match(mine.textContent, /not in the catalog/, "and says why it is not offered with the rest");
 	assert.equal(picker.value, "cloudflare-ai-gateway/deepseek-v4", "and it is the one selected");
-	// The provider it belongs to, not lumped in with one that does have credentials.
 	const group = picker.children.find((c: any) => c.children.includes(mine));
 	assert.equal(group.label, "cloudflare-ai-gateway");
 	dom.dispose();
@@ -2993,8 +2542,6 @@ test("/sessions and /session export are typed here", { timeout: 20_000 }, async 
 	await submit("/sessions");
 	assert.equal(went("/prompt").length, 0, "listing is the page's, not a message to the model");
 	const shown = dom.rendered();
-	// One line: the short id, when, what was first said — one line, newlines gone; the name wins when there is one.
-	// When it started, in the page's own time words (its clock(), local), never pi's stored UTC stamp.
 	assert.match(shown, /01a08416-1111-22  (?!\d{4}-\d\d-\d\dT)\S[^[]*  \[this one\]  check the login flow/);
 	assert.match(shown, /01a08416-5555-66  (?!\d{4}-\d\d-\d\dT)\S[^[]*  renamed one/);
 
@@ -3035,7 +2582,6 @@ test("a tab in the background gives its connection back, and takes a new one whe
 		assert.ok(first.closed, "left in the background, the tab closes its stream");
 		assert.equal(g.document.getElementById("status").textContent, "paused in background");
 
-		// Back before the grace ran out: nothing happens.
 		const before = stateCalls.length;
 		doc.visibilityState = "visible";
 		doc._on.visibilitychange();
@@ -3103,19 +2649,14 @@ test("a send that goes nowhere says so instead of looking alive", { timeout: 20_
 });
 
 test("the queue lists requests from every source, in order", { timeout: 20_000 }, async () => {
-	// docs/web-ui-parity.md: what pi-loops addressed to this conversation is in the same queue as your
-	// own messages, with its source, cancellable one at a time. `/state` hands the rows over in the
-	// order they run; the page must keep that order and put a ✕ on each.
 	const g = globalThis as any;
 	const requests = [
 		{ id: "11111111-aaaa", source: "person", label: "you", text: "first thing", images: 0, created_at: "2026-06-01T12:00:00Z", mine: true, offered: false },
 		{ id: "22222222-bbbb", source: "person", label: "you", text: "second thing", images: 1, created_at: "2026-06-01T12:00:01Z", mine: true, offered: false },
 		{ id: "run-3333", source: "cron:cron-a", label: "cron nightly", text: "check", images: 0, created_at: "2026-06-01T11:59:00Z", mine: false, offered: false },
 		{ id: "44444444-dddd", source: "person", label: "you", text: "from before", images: 0, created_at: "2026-06-01T11:00:00Z", mine: false, offered: true },
-		// An offered row is shown whole: send vouches for every word of it.
 		{ id: "55555555-eeee", source: "person", label: "you", text: "long ".repeat(100), images: 0, created_at: "2026-06-01T11:00:00Z", mine: false, offered: true },
 	];
-	// A slash command typed while busy sits in pi's own queue, not in the file: it is listed too.
 	const shown = { ...STATE, busy: true, requests, queue: { steering: [], followUp: ["/inbox"] } };
 	const dom = stubDom(shown, { messages: [] });
 	await new Function(pageScript())();
@@ -3136,17 +2677,13 @@ test("the queue lists requests from every source, in order", { timeout: 20_000 }
 	assert.equal(lines[4].children[1]._text.length, 500, "an offered row is shown whole");
 	assert.equal(lines[4].children[1].className, "qtext full", "wrapped, not ellipsized");
 	assert.equal(lines[0].children[1].className, "qtext", "a queued row is still one line");
-	// The ✕ on the second row cancels that row and no other.
 	lines[1].children.at(-1).onclick();
 	await settled();
 	assert.deepEqual(dom.calls.filter((c) => c.url.includes("/queue/cancel")).map((c) => c.body), [{ id: "22222222-bbbb" }]);
-	// A message a previous page left behind is sent only when you say so.
 	lines[3].children[2].onclick();
 	await settled();
 	assert.deepEqual(dom.calls.filter((c) => c.url.includes("/queue/send")).map((c) => c.body), [{ id: "44444444-dddd" }]);
 	assert.equal(box.children.some((c: any) => String(c._text).startsWith("send queued")), false, "while a turn runs there is nothing held to send");
-	// After Stop, with pi idle and your messages still queued, nothing has to be sent by hand: the
-	// holder hands the next row over on its own (owner decision 2026-11-02), and each row keeps its ✕.
 	shown.busy = false;
 	dom.source().onmessage({ data: JSON.stringify({ type: "agent_end" }) });
 	await settled();
@@ -3155,9 +2692,6 @@ test("the queue lists requests from every source, in order", { timeout: 20_000 }
 });
 
 test("a message nobody took says why and offers to send it here, unless this page's pi is the one standing aside", { timeout: 20_000 }, async () => {
-	// docs/web-ui-parity.md: a message pi-loops cannot take says so after fifteen seconds, naming the
-	// pid and the reason, with send-here; when the page's own pi stands aside there is no send-here,
-	// since anything written then branches the conversation, and the reason says /resume.
 	const g = globalThis as any;
 	const requests = [
 		{ id: "11111111-aaaa", source: "person", label: "you", text: "anyone?", images: 1, created_at: "2026-06-01T12:00:00Z", mine: true, offered: false, stuck: { pid: 4321, line: "not taken by pi 4321 (shows an older copy of this conversation)", button: "send it here instead" } },
@@ -3217,7 +2751,6 @@ test("a send answered elsewhere says so, and one pi refused comes back to the co
 	assert.match(dom.rendered(), /open in a terminal: answered there(?!;)/, "owner decision O2: the terminal answers, and the page says so");
 	assert.doesNotMatch(dom.rendered(), /pid|4321/, "where, in the page's words, with no pid");
 	assert.doesNotMatch(dom.rendered(), /answered there; \/resume to see it/, "with nothing to type after it");
-	// The holder found pi refused a message; the server took the row back and says so on the stream.
 	input.value = "typed since";
 	dom.source().onmessage({ data: JSON.stringify({ type: "send_failed", id: "p1", text: "hello there", images: [{ type: "image", data: "AAAA", mimeType: "image/png" }], error: "pi did not start a turn for it" }) });
 	await settled();
@@ -3244,7 +2777,6 @@ test("a message sent while others are queued is not drawn above them", { timeout
 
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
-/** What GET /conversations answers, for the project the page is in. */
 function listAnswer(rows: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}) {
 	return {
 		cwd: "/work/api",
@@ -3263,9 +2795,7 @@ const ROWS = [
 	{ sessionId: "held-one", title: "release notes", holder: "terminal" },
 	{ sessionId: "loop-one", title: "issue triage", holder: "background", needsYou: 2, queued: 1, lastActivityAt: ago(3 * 86_400_000) },
 ];
-/** The list's rows as drawn: every child of #convs that is a link. */
 const rowsOf = () => ((globalThis as any).document.getElementById("convs").children as any[]).filter((c) => c.tag === "a");
-/** The text of an element and everything in it. */
 const textOf = (el: any): string => `${el._text ?? ""}${(el.children ?? []).map(textOf).join(" ")}`;
 
 async function startPage(state: unknown, answers: Record<string, unknown>, store?: (s: Map<string, string>) => void) {
@@ -3386,7 +2916,6 @@ test("the list has no tabs: every row is shown, the dot marks what changed since
 	assert.doesNotMatch(src, /role="tablist"|pi-loops-segment/, "no tab bar above the cards");
 	dom.dispose();
 
-	// The first load on a device: everything before it is read.
 	const fresh = await startPage(STATE, { "/conversations": listAnswer(rows) }, () => {});
 	assert.deepEqual(dots(), [], "nothing is unread on a device's first look");
 	fresh.dispose();
@@ -3449,7 +2978,6 @@ test("showing the list asks for no other conversation, and rides on the page's o
 	assert.equal(lists.length, 1, "one list for three polls within fifteen seconds");
 	const others = dom.calls.filter((c) => c.url.startsWith("/c/") && !c.url.startsWith(`/c/${SESSION_UNDER_TEST}/`));
 	assert.deepEqual(others, [], "no other conversation's route: listing starts no pi");
-	// pi moving to another conversation (a new session, a resume) is marked at the next poll.
 	dom.source().onmessage({ data: JSON.stringify({ type: "page_moved", sessionId: "01b0-moved", seq: 1, epoch: "e1" }) });
 	await dom.poll();
 	assert.equal(dom.calls.filter((c) => c.url.startsWith("/conversations")).at(-1)?.url, "/conversations?session=01b0-moved");
@@ -3479,14 +3007,12 @@ test("+ New starts a conversation with its own pi in the project the list shows,
 	g.location.hash = "#inbox";
 	const assigned: string[] = [];
 	g.location.assign = (u: string) => void assigned.push(u);
-	// The open conversation's project starts another pi and leaves this one in place.
 	g.document.getElementById("newConv").onclick();
 	await settled();
 	const openProjectPost = dom.calls.find((c) => c.url === "/conversations/new");
 	assert.deepEqual(openProjectPost?.body, { cwd: "/work/api" });
 	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "+ New does not swap this page's pi");
 	assert.deepEqual(assigned, ["/c/new-api/#chat"]);
-	// Another project picked: the server starts one there, and the page goes to it.
 	answers["/conversations?"] = listAnswer([{ sessionId: "w1", title: "web", cwd: "/work/web" }], { cwd: "/work/web" });
 	const picker = g.document.getElementById("project");
 	picker.value = "/work/web";
@@ -3500,7 +3026,6 @@ test("+ New starts a conversation with its own pi in the project the list shows,
 	assert.equal(posts[1]?.headers?.["x-pi-web-token"], "test-token");
 	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "the current pi is left as it is");
 	assert.deepEqual(assigned, ["/c/new-api/#chat", "/c/new-web/#chat"]);
-	// Refused (the page is full): the reason, and the page stays.
 	answers["/conversations/new"] = { __status: 503, __body: { error: "6 conversations are open in the page and none of them is idle; close one to open another" } };
 	g.document.getElementById("newConv").onclick();
 	await settled();
@@ -3559,7 +3084,7 @@ test("phone Inbox keeps the first surviving visible card in place when a finding
 	const dom = stubDom(STATE, { messages: [] }, new Map(), answers);
 	const g = globalThis as any;
 	g.matchMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });
-	g.location.hash = "#inbox"; // the person is reading the Inbox, scrolled down
+	g.location.hash = "#inbox";
 	try {
 		await new Function(pageScript())();
 		await dom.started();
@@ -3569,7 +3094,6 @@ test("phone Inbox keeps the first surviving visible card in place when a finding
 		const card = (id: string) => cards.children.find((el: any) => el.dataset.inb === id);
 		const paneIsVisible = () => doc.body.dataset.pane === "inbox";
 		let scrollTop = 760;
-		// The phone's display:none pane has no measurable layout or writable scroll.
 		Object.defineProperty(list, "scrollTop", {
 			get: () => paneIsVisible() ? scrollTop : 0,
 			set: (top: number) => { if (paneIsVisible()) scrollTop = top; },
@@ -3738,7 +3262,6 @@ test("the status bar is the one way to the Background view, and a phone shows it
 	assert.match(phone, /body\[data-pane=loops\] \.sbar\{grid-row:2\}/);
 });
 
-/** WCAG contrast of two #rrggbb colours. */
 function contrast(a: string, b: string): number {
 	const lum = (hex: string) => {
 		const [r, g, b2] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
@@ -4037,7 +3560,6 @@ test("Yes posts the finding's id and this conversation, nothing else, and says i
 	assert.ok(!dom.calls.some((c) => c.url === "/conversations/new"), "a yes starts no conversation");
 	dom.dispose();
 });
-/** The reason box's field, wherever in the box it is drawn. */
 const fieldOf = (why: any): any => why.children.flatMap((c: any) => (c && typeof c === "object" ? [c, ...c.children] : [])).find((c: any) => c && c.tag === "input");
 const walk = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? walk(c) : []))];
 const actsOf = (card: any): string[][] => walk(card).filter((e: any) => e.tag === "button").map((b: any) => [b._text, b.dataset.act]);
@@ -4246,7 +3768,6 @@ test("a control has a title only when it says what its label does not", { timeou
 	for (const id of ["railList", "project", "thinking", "cost", "save", "more", "undo", "compact", "resume"]) assert.match(tag(id), /\btitle="[^"]+"/, `${id} keeps its title`);
 	assert.match(tag("drawer"), /\btitle="Loops"/);
 	for (const [id, label] of [["find", "Search this conversation"], ["adddev", "Add a device"], ["model", "Model"]]) assert.match(tag(id), new RegExp(`aria-label="${label}"`), `${id} keeps its name for a screen reader`);
-	// An aria-label replaces the text as the accessible name, and the text is what says the theme.
 	assert.doesNotMatch(tag("theme"), /aria-label=/, "theme: <x> is its own name, so the state is read out");
 	assert.equal(tag("clear"), "#clear missing", "+ New in this project is the new conversation; no second button does it");
 	const dom = await startPage(STATE, {});
@@ -4323,14 +3844,12 @@ test("inbox card buttons, reasons and the comment box are at least 32 px tall (4
 test("a yes's card follows the server: the line of its answer's state, as it moves; the counts are asked for again at once", { timeout: 20_000 }, async () => {
 	const { dom, cards, texts, click, answers } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", line: "Running in the background, in the run that reported it." } });
 	const before = dom.calls.length;
-	// The server now lists it as handled, with the line of its answer's state.
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], handled: [{ ...DECISION_CARD, status: "claimed", line: "Waiting to run", cancel: true }] };
 	await click(cards()[0], "Yes, do it");
 	await settled();
 	const after = dom.calls.slice(before).map((c) => c.url);
 	assert.ok(after.some((u) => u.startsWith("/conversations?")), `the list's counts are asked for again with the cards; got ${after.join(", ")}`);
 	assert.ok(after.some((u) => u.endsWith("/state")), "and the panel's");
-	// The card on the screen now: the newest one drawn for it (a redraw makes new elements).
 	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
 	assert.ok(texts(card()).includes("Waiting to run"), "the server's line, not the answer's");
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], handled: [{ ...DECISION_CARD, status: "claimed", line: "Done · Closed #412." }] };
@@ -4357,7 +3876,6 @@ test("Cancel on a yes that waits posts the finding's id; the same card is open a
 	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
 	assert.ok(texts(card()).includes("Waiting to run"));
 	for (const label of ["Yes, do it", "No\u2026"]) assert.equal(button(card(), label), undefined, `a handled card has no ${label}`);
-	// The server now lists the same finding as new again.
 	answers["/inbox?"] = { ...INBOX, cards: [{ ...DECISION_CARD, status: "new" }, NEWS_CARD], handled: [] };
 	await click(card(), "Cancel");
 	await settled();
@@ -4652,7 +4170,6 @@ test("[new line] Mark project seen posts the latest answer's asOf, says Marking�
 	assert.equal(dom.calls.filter((c: any) => c.url === "/inbox/seen").length, 1);
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD], away: { ...AWAY, asOf: lineAt(20) } };
 	await g.document.getElementById("project").onchange(); await settled();
-	// Identity, not data-act: the stub keeps a detached button as activeElement after a redraw.
 	const keptFocus = g.document.activeElement === allOf(g.document.getElementById("cardsSlot")).find((e: any) => e.dataset?.act === "seen");
 	release({ since: later }); await settled();
 	assert.equal(slotLines("cardsSlot").length, 0);
@@ -4924,7 +4441,6 @@ test("the page's clock takes a stamp or a number, and says nothing for a time it
 test("the page's since words are src/seen.ts's, across midnight, in two time zones", async () => {
 	const { sinceWords } = await import("../src/seen.ts");
 	const src = pageScript();
-	// The clock block whole, as the Background view takes it: sinceWords and the helpers it shares with clock.
 	const body = /\/\* clock: \*\/([\s\S]*?)\/\* :clock \*\//.exec(src)?.[1];
 	assert.ok(body?.includes("function sinceWords(sinceMs, nowMs)"), "the page has its copy");
 	const page = new Function(`${body}; return sinceWords;`)() as (a: number, b: number) => string;
@@ -5032,12 +4548,10 @@ test("[first run] the first message, a conversation with messages or no starter 
 	const { dom, g } = await startersPage();
 	const doc = g.document;
 	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"));
-	// A message pi refused is an error row of the page's own: nothing was said.
 	dom.source().onmessage({ data: JSON.stringify({ type: "send_failed", text: "hello", error: "model not available — check credentials" }) });
 	assert.ok(allOf(doc.getElementById("feed")).some((e: any) => /\berr\b/.test(e.className ?? "")), "the refusal is in the feed");
 	assert.equal(doc.getElementById("firstRun").hidden, false, "an error row is not a message: the first run stays");
 	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"));
-	// Said in another window of this conversation: the stream is the only news of it.
 	dom.source().onmessage({ data: JSON.stringify({ type: "message_end", message: { role: "user", content: [{ type: "text", text: "what does this repository do?" }] } }) });
 	assert.equal(doc.getElementById("firstRun").hidden, true, "something was said: the conversation has the pane");
 	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("lscroll"), "the one slot is back in the list");
@@ -5054,13 +4568,11 @@ test("[first run] the first message, a conversation with messages or no starter 
 
 
 const WATCH_EXAMPLE = "When ~/build.done appears, run cargo test and show me the result";
-/** A select titled as the terminal's watch question, built by the module the terminal uses. */
 function watchAsk(id: string, plan: WatchPlan, over: Record<string, unknown> = {}) {
 	const card = planCard(plan, { now: Date.parse("2026-11-05T10:00:00"), pollSecs: 600, home: "/home/me" });
 	return { type: "extension_ui_request", id, method: "select", title: askTitle(card), options: watchOptions(plan), ...over };
 }
 const RULE: WatchPlan = { kind: "rule", rule: { condition: "~/build.done appears", action: "run cargo test and show me the result", cwd: "/work/api" }, where: "chat", once: true };
-/** A proposal as the create tools write it, of the conversation the page under test shows unless `session` says otherwise. */
 function proposedRule(n: number, over: Partial<DynamicTriggerRule> = {}, session = SESSION_UNDER_TEST): Proposal {
 	const at = new Date(Date.now() - 2 * 60_000).toISOString();
 	return { kind: "rule", rule: { id: `dyn-${String(n).repeat(32).slice(0, 32)}`, condition: "~/build.done appears", action: "run cargo test and show me the result", cwd: "/work/api", enabled: false, fireOnce: true, promoteToChat: true, createdAt: at, proposed: { at, session }, ...over } as DynamicTriggerRule };
@@ -5069,13 +4581,10 @@ function proposedJob(n: number, over: Partial<LoopJob> = {}, session = SESSION_U
 	const at = new Date(Date.now() - 2 * 60_000).toISOString();
 	return { kind: "schedule", job: { id: `cron-${String(n).repeat(8).slice(0, 8)}`, schedule: { kind: "cron", expr: "0 9 * * *" }, prompt: "read TODO.md and tell me about new unchecked items", cwd: "/work/api", stateful: true, enabled: false, catchUp: true, createdAt: at, proposed: { at, session }, ...over } };
 }
-/** The cards `GET /watch` answers with, drawn by the server's own helper: the page and the server agree by construction. */
 const listed = (...ps: Proposal[]) => ({ proposals: ps.map((p) => proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!) });
-/** Every text node under an element, in order: what a person reads on the card. */
 function treeText(el: any): string {
 	return [el._text ?? "", ...(el.children ?? []).map(treeText)].filter(Boolean).join(" ");
 }
-/** The parts of a proposal's card the tests act on, found from the card element itself. */
 function cardParts(card: any) {
 	const buttons = (el: any): any[] => (el.children ?? []).flatMap((c: any) => (c.tag === "button" ? [c, ...buttons(c)] : buttons(c)));
 	const acts = card.children.find((c: any) => c.className === "acts");
@@ -5090,7 +4599,6 @@ function cardParts(card: any) {
 	};
 }
 async function watchPage(answers: Record<string, unknown> = {}, state: Record<string, unknown> = {}, history: unknown = { messages: [] }) {
-	// The answer route first: the stub answers a fetch with the first key its address contains.
 	const all: Record<string, unknown> = { "/watch/answer": { outcome: "set", line: "set up" }, "/watch": { proposals: [] }, ...answers };
 	const dom = stubDom({ ...STATE, cwd: "/work/api", ...state }, history, new Map(), all);
 	await new Function(pageScript())();
@@ -5104,7 +4612,6 @@ async function watchPage(answers: Record<string, unknown> = {}, state: Record<st
 		doc.getElementById("watchRead").onclick();
 		await settled();
 	};
-	/** The create tool's result in the same turn, as pi streams it: the proposal it wrote is then listed. */
 	const proposedNow = async (toolName: "new_trigger" | "cron_create", ...ps: Proposal[]) => {
 		all["/watch"] = listed(...ps);
 		const p = ps.at(-1)!;
@@ -5154,7 +4661,6 @@ test("a sentence with no time and nothing to wait for gets the now card, and not
 	assert.match(treeText(doc.getElementById("watchCards")), /This reads like something to do now, not something to watch\./);
 	assert.ok(!dom.calls.some((c) => c.url.endsWith("/prompt")), "no message was sent");
 	assert.equal(doc.getElementById("watchText").value, "run the tests", "and the box keeps the sentence");
-	// Weekdays, nightly, noon and midnight are times too; a bare "now" or "fix" is not.
 	for (const sentence of ["Nightly, back up the database", "At noon check CI", "Ping me on Friday about the release", "remind me at noon", "On Mondays, summarise merged PRs", "Weekly digest of open issues", "在周一提醒我", "Saturdays, run the backup", "Sundays, send me the digest", "Mondays and Thursdays, summarise merged PRs", "at 9am read the inbox", "at 7pm summarise the day", "in an hour check the deploy", "in 20 minutes ping me", "twice a day look at CI", "weeknights, back up the notes", "later today remind me about the release"]) {
 		await read(sentence);
 		assert.deepEqual(dom.calls.filter((c) => c.url.endsWith("/prompt")).at(-1)?.body, { text: `Watch for: ${sentence}`, images: [] }, `${sentence} goes to the model`);
@@ -5167,7 +4673,6 @@ test("a sentence with no time and nothing to wait for gets the now card, and not
 		await read(sentence);
 		assert.equal(prompts(), before, `${sentence} is a thing to do now`);
 	}
-	// Every example reaches the model as the chat message `Watch for: <sentence>`.
 	const examples = doc.getElementById("watchEx").children.filter((e: any) => e.tag === "button").map((e: any) => e._text);
 	for (const sentence of examples) {
 		await read(sentence);
@@ -5201,7 +4706,6 @@ test("a terminal that holds the conversation answers the sentence there", { time
 	const { dom, doc, read } = await watchPage({ "/prompt": { success: true, queued: "r1", elsewhere: { pid: 4242 } } });
 	doc.getElementById("watchFor").onclick();
 	await read(WATCH_EXAMPLE);
-	// What a terminal does with it, and no more: both tools ask there before they create.
 	assert.equal(doc.getElementById("watchStatus").textContent, "Your terminal has this conversation and answers what you send: it asks you there before it sets anything up.");
 	assert.doesNotMatch(dom.rendered(), /pid|4242/, "where, in the page's words, with no pid");
 	assert.equal(doc.getElementById("watchStatus").hidden, false);
@@ -5270,7 +4774,6 @@ test("a click posts the option to /watch/answer once, and the receipt or the alr
 });
 
 test("[inbox-proposals] another conversation's proposal in this project waits under Needs you with its buttons, once; this conversation's stays in its transcript; a proposed row leads to its card (#465)", { timeout: 20_000 }, async () => {
-	// GET /watch scoped to the inbox's project says which watches are there (`here`).
 	const scoped = (...ps: Array<[Proposal, boolean]>) => ({ proposals: ps.map(([p, here]) => ({ ...proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here })) });
 	const away = proposedJob(3, {}, "other-session");
 	const otherProject = proposedRule(7, {}, "third-session");
@@ -5290,14 +4793,12 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 		assert.deepEqual(cards("feed").map((c: any) => c.dataset.proposal), [`rule:dyn-${"1".repeat(32)}`], "this conversation's proposal is in its transcript only");
 		assert.equal(doc.getElementById("railDot").hidden, false, "a proposal that waits lights the Inbox dot");
 
-		// The row in Loops leads to the card.
 		g.document.body.dataset.pane = "chat";
 		const answer = [...doc.getElementById("auto").querySelectorAll("[data-answer]")].find((b: any) => b.dataset.answer === "schedule:cron-33333333");
 		assert.equal(answer?._text, "Answer");
 		answer.onclick({ preventDefault() {}, stopPropagation() {} });
 		assert.equal(g.document.body.dataset.pane, "inbox", "Answer goes to the card, in the inbox");
 
-		// Answered from the inbox once, with the same route; the card is its receipt.
 		const card = cardParts(inInbox[0]);
 		card.button("Set it up · inbox").onclick();
 		card.button("Set it up · inbox").onclick();
@@ -5305,7 +4806,6 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 		assert.deepEqual(answered(), [{ kind: "schedule", id: "cron-33333333", answer: "Set it up · inbox" }], "one post");
 		assert.equal(cardParts(inInbox[0]).status, "Set up · inbox");
 		assert.equal(cardParts(inInbox[0]).buttons, 0);
-		// The list no longer has it: the receipt stays for a while, and no card waits.
 		all["/watch"] = scoped([mine, true]);
 		const asked = dom.calls.filter((c: any) => c.url.startsWith("/watch?")).length;
 		send({ type: "agent_end" });
@@ -5401,7 +4901,6 @@ test("a proposal the turn wrote is drawn in the box while it reads the sentence;
 	const fetched = dom.calls.slice(calls).map((c) => c.url);
 	assert.ok(fetched.some((u) => /\/state$/.test(u)), `the state was fetched: ${fetched.join(", ")}`);
 	assert.ok(fetched.some((u) => /\/inbox(\?|$)/.test(u)), `the inbox was fetched: ${fetched.join(", ")}`);
-	// Cancel closes it too; an answer that failed keeps it, with the reason on the card.
 	doc.getElementById("watchFor").onclick();
 	await read(WATCH_EXAMPLE);
 	await proposedNow("new_trigger", proposedRule(2));
@@ -5439,13 +4938,11 @@ test("a sentence queued behind a busy turn waits for its own turn's plan, not th
 	doc.getElementById("watchFor").onclick();
 	send({ type: "agent_start" });
 	await read(WATCH_EXAMPLE);
-	// The earlier turn ends first: its reply is not this sentence's answer.
 	send({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "done with the earlier thing" }] } });
 	send({ type: "agent_end" });
 	await settled();
 	assert.doesNotMatch(treeText(doc.getElementById("watchCards")), /pi needs more/, "no false 'needs more'");
 	assert.equal(doc.getElementById("watchStatus").textContent, "pi is reading it…", "still waiting");
-	// Then the sentence's own turn: pi echoes it, and the proposal lands in the box.
 	send({ type: "agent_start" });
 	send({ type: "message_end", message: { role: "user", content: [{ type: "text", text: `Watch for: ${WATCH_EXAMPLE}` }] } });
 	await proposedNow("new_trigger", proposedRule(1));
@@ -5456,8 +4953,6 @@ test("a sentence queued behind a busy turn waits for its own turn's plan, not th
 });
 
 test("closing the box moves a waiting card into the conversation, where it can still be answered", { timeout: 20_000 }, async () => {
-	// The layout rule, pinned in the page's own stylesheet: the body scrolls, the menu does not, the
-	// card's buttons stick to the bottom of what is in view.
 	const page = PAGE;
 	assert.match(page, /#watch\{[^}]*max-height:90dvh;overflow:hidden\}/);
 	assert.match(page, /#watch\[open\]\{display:flex;flex-direction:column\}/, "a closed dialog stays closed: the flex layout applies only while it is open");
@@ -5470,8 +4965,6 @@ test("closing the box moves a waiting card into the conversation, where it can s
 	const dlg = doc.getElementById("watch");
 	const waiting = cards("modal")[0];
 	assert.equal(cards("feed").length, 0, "while the box is open, the card is only there");
-	// Closed by any means (the close button, a click outside, the browser's own Escape): the box
-	// closes, and the card that waits for its click goes into the conversation, the same one.
 	doc.getElementById("watchClose").onclick();
 	assert.equal(dlg.open, false, "the box closes");
 	assert.deepEqual(cards("feed"), [waiting], "the waiting card is in the transcript, once");
@@ -5500,9 +4993,7 @@ test("a select titled as the terminal's watch question is a dialog like any othe
 
 
 const minAgo = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
-/** Keep this timestamp on today's date so midnight cannot change the count during a test. */
 const todayMinAgo = (min: number) => { const midnight = new Date(); midnight.setHours(0, 0, 0, 0); return new Date(Math.max(Date.now() - min * 60_000, midnight.getTime())).toISOString(); };
-/** `min` minutes after local midnight: always today, and distinct for distinct `min`, whatever the clock. "Ago" clamps to midnight and ties near 00:00. */
 const todayMinAfter = (min: number) => { const midnight = new Date(); midnight.setHours(0, 0, 0, 0); return new Date(midnight.getTime() + min * 60_000).toISOString(); };
 function activityAnswer(): any {
 	const runs = [1, 2, 3, 4, 5].map((n) => ({ id: `run-${n}`, kind: "run", source: { id: "cron-1", name: "issue-triage", gone: false }, finishedAt: todayMinAgo(6 - n), ok: true, stopped: false, findings: n === 2 ? 1 : 0, seconds: 5, carded: n <= 3, inboxIds: [], inChat: n <= 3, fromThisConversation: true }));
@@ -5520,7 +5011,7 @@ async function activityPage(answer: any, opts: { secure?: boolean; permission?: 
 		static permission = opts.permission ?? "granted";
 		static async requestPermission() {
 			asked++;
-			g.Notification.permission = "granted"; // as a browser does once the person says yes
+			g.Notification.permission = "granted";
 			return "granted";
 		}
 		onclick?: () => void;
@@ -5585,9 +5076,7 @@ test("the Loops pane's today line says what today cost and whether each loop's l
 	quiet.items = quiet.items.filter((i: any) => i.kind === "rule");
 	const checkFailed = activityAnswer();
 	checkFailed.items = [{ ...checkFailed.items[0], ok: false, error: "the check failed", text: undefined }];
-	// The answer kept the newest items and cut some of today's: every number is a floor.
 	const cut = { ...activityAnswer(), more: 40 };
-	// It cut only yesterday's: today's numbers are whole.
 	const cutYesterday = { ...priced, more: 40 };
 	for (const [answer, want] of [
 		[{ ...activityAnswer(), items: [] }, "Nothing ran today yet."],
@@ -5603,7 +5092,6 @@ test("the Loops pane's today line says what today cost and whether each loop's l
 		try {
 			const head = slot().children[0];
 			assert.equal(head.className, "strip-head");
-			// With nothing in the last day there is no list, so the line opens nothing.
 			const empty = !answer.items.length;
 			assert.equal(texts(head).join(""), want + (empty ? "" : " ▸"), JSON.stringify(answer.items.map((i: any) => i.id)));
 			assert.equal(!!head.disabled, empty, "only a line with a list behind it opens");
@@ -5710,7 +5198,6 @@ test("removed-loop activity still has a today line with no current loop or rule"
 
 test("a project with no loop, rule or activity has no today line", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	// A job that runs in its conversation is no loop: the strip's answer never counts its runs.
 	for (const jobs of [[], [{ ...STATE.automation.jobs[0], stateful: false }]]) {
 		const answer = { ...activityAnswer(), items: [] };
 		const dom = await startPage({ ...STATE, automation: { ...STATE.automation, jobs, rules: [] } }, { "/conversations": listAnswer(ROWS), "/activity": answer });
@@ -5974,7 +5461,7 @@ test("the Today disclosure keeps keyboard focus, the exact result and list posit
 	try {
 		const header = slot().children[0];
 		header.focus();
-		header._on.click(); // Enter on a focused button opens and redraws it.
+		header._on.click();
 		assert.equal(doc.activeElement, slot().children[0], "opening keeps focus on the header");
 		assert.deepEqual(slot().children[0]._focusedWith, { preventScroll: true });
 		const list = slot().children[1];
@@ -6228,7 +5715,6 @@ test("on a touch screen a message's copy button is 44 px each way, taken from it
 	assert.match(src, work, "a work row's summary: 44 - 2 \u00d7 14 is the line of text it had");
 	assert.match(src, /@media \(pointer:coarse\)\{details\.work\{overflow-x:clip;overflow-y:visible\}\}/, "and the work row does not clip it back to its 35 px summary");
 	assert.ok(src.search(/details\.work\{overflow-x:clip/) > src.search(/details\.work\{[^}]*overflow:hidden/), "after the rule that clips the row");
-	// Same specificity as the rules that make them small, so they win by coming after them.
 	assert.ok(src.search(role) > last(/\.role button\{min-height:32px\}/), "after the phone's 32 px");
 	assert.ok(src.search(work) > last(/details\.work>summary>button\{[^}]*min-height:0/), "after the summary's own rule");
 });
@@ -6236,7 +5722,6 @@ test("on a touch screen a message's copy button is 44 px each way, taken from it
 test("on a touch screen the copy buttons are drawn in full and a loop row's buttons are thumb-sized", () => {
 	const src = PAGE;
 	const last = (re: RegExp) => [...src.matchAll(new RegExp(re.source, "g"))].at(-1)?.index ?? -1;
-	// Always there with no hover to wait for, so set in the dim colour that reads at 4.5:1, not faded.
 	for (const sel of [".role button", "details.work>summary>button", "details.tool>summary>button", "details.card button.copy"]) {
 		const esc = sel.replace(/[.>]/g, "\\$&");
 		assert.match(src, new RegExp(`@media \\(pointer:coarse\\)\\{${esc}\\{opacity:1\\}\\}`), `${sel}: opacity 1`);
@@ -6267,10 +5752,6 @@ const feedText = () => {
 };
 
 test("a reload that starts while another replays what it held draws each message once, in order", { timeout: 20_000 }, async () => {
-	// The shape that drew the conversation twice: a gap starts a reload, and while its /history is
-	// out the server's epoch changes, so the events held for the replay carry the new one. Replaying
-	// the first starts a second reload, which clears the feed; the replay must not go on drawing the
-	// rest into it, or the second reload's history draws them again.
 	const state: any = { ...STATE, seq: 5, epoch: "aaa" };
 	const history: any = { messages: [{ role: "assistant", content: [{ type: "text", text: "LATE" }] }], seq: 5, epoch: "aaa" };
 	const dom = stubDom(state, history);
@@ -6370,7 +5851,6 @@ test("a held conversation read again shows its three run cards, and a card saved
 		assert.equal((text.match(/cron todo/g) ?? []).length, 3, `three cards after the reload; the feed: ${text.replace(/\s+/g, " ").trim()}`);
 		assert.match(text, /start a loop[\s\S]*5s · 0 findings[\s\S]*4s · 1 finding[\s\S]*FAILED · 2s · <b>500<\/b>/, "in file order, as text");
 		assert.ok(!dom.made.some((m: any) => m.tag === "b"), "a card's text creates no element");
-		// A view a terminal drew has columns: its row is the one notice the style sheet keeps in monospace.
 		const views = dom.made.filter((m: any) => m.className === "row notice view" && m.children.some((c: any) => String(c._text).includes("cron todo")));
 		assert.ok(views.length >= 3, "each card is drawn as a view row");
 		send({ type: "entry_appended", entry: { type: "custom", customType: "pi-loops:view", data: { title: "cron todo · 3s · 2 findings", lines: [] } }, seq: 5, epoch: "aaa" });
@@ -6421,7 +5901,6 @@ test("a run card in the transcript and replayed as it landed is drawn once, by i
 
 
 const LOOP_RUN = `run-${"c".repeat(32)}`;
-/** Every element under `root` (the stub's children), depth first. */
 const allUnder = (root: any): any[] => [root, ...(root.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? allUnder(c) : []))];
 const loopSlot = () => (globalThis as any).document.getElementById("auto").querySelectorAll("[data-loopx]")[0];
 const buttonIn = (root: any, label: string) => allUnder(root).find((e) => e.tag === "button" && e._text === label);
@@ -6462,7 +5941,6 @@ test("Stop it posts the whole run id to /loops/stop; the row says stopping, then
 		assert.match(textOf(loopSlot()), /Stopped by you\./, "the record says a person stopped it");
 		press(buttonIn(loopSlot(), "OK"));
 		assert.doesNotMatch(textOf(loopSlot()), /Stopped by you/);
-		// A second run that ended on its own before the stop landed: the row does not claim the stop.
 		const next = `run-${"e".repeat(32)}`;
 		state.automation.jobs[0] = { ...state.automation.jobs[0], running: true, run: { runId: next, since: new Date().toISOString() } };
 		await dom.poll();
@@ -6657,7 +6135,6 @@ test("a click anywhere outside the loop row closes its confirm and sends nothing
 	}
 });
 
-/** A time within the hour as the page's clock says it: "21:25", or "tomorrow 00:10" across midnight. */
 function soonWords(iso: string): string {
 	const at = new Date(iso);
 	const hhmm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
@@ -6671,7 +6148,6 @@ test("right after Apply the row's next run and the note say one time, in one for
 	const state: any = loopState({ next: stale, signal: { findings30d: 0, claimed30d: 0, dismissed30d: 0, quietStreak: 12 }, suggestion });
 	const dom = await startPage(state, { "/loops/tune": { ok: true, op: "set", line: "now every 1h", schedule: "every 1h", nextAt } });
 	try {
-		// The answer is in, and the state is refreshed with the new schedule and its computed next time.
 		state.automation.jobs[0] = { ...state.automation.jobs[0], schedule: "every 1h", next: nextAt, suggestion: undefined };
 		press(buttonIn(loopSlot(), "Run hourly instead"));
 		await settled();
@@ -6693,7 +6169,6 @@ test("a loop row's next run is the one in its state: a suggestion's answer does 
 	const state: any = loopState({ next: stored, signal: { findings30d: 0, claimed30d: 0, dismissed30d: 0, quietStreak: 12 }, suggestion });
 	const answers: Record<string, unknown> = {};
 	const dom = await startPage(state, answers);
-	// The answer names the new schedule's next time. The row waits for the state to say it.
 	const nextAt = new Date(Date.now() + 60 * 60_000).toISOString();
 	answers["/loops/tune"] = { ok: true, op: "set", line: "now every 1h", schedule: "every 1h", nextAt };
 	const shown = (iso: string) => "next " + soonWords(iso);
@@ -6702,7 +6177,6 @@ test("a loop row's next run is the one in its state: a suggestion's answer does 
 		press(buttonIn(loopSlot(), "Run hourly instead"));
 		await settled();
 		assert.ok((globalThis as any).document.getElementById("auto").innerHTML.includes(shown(stored)), "the row shows its state's next time");
-		// The next draw drops the note, and the row still follows the state.
 		await dom.poll();
 		const html = (globalThis as any).document.getElementById("auto").innerHTML;
 		assert.ok(!html.includes(shown(nextAt)), `the answer's time is not the row's: ${html.slice(0, 400)}`);
@@ -6713,7 +6187,6 @@ test("a loop row's next run is the one in its state: a suggestion's answer does 
 });
 
 test("a loop row's signal line and its note each take their own line, so the note never runs on after the quiet runs", () => {
-	// The loop rows in the side panel are not inside a flex column, so a span would run on inline.
 	const html = PAGE;
 	assert.match(html, /\.loopx \.signal\{display:block[;}]/);
 });
@@ -6811,8 +6284,6 @@ test("a Loops row says each thing once: no prompt peek for a named loop, no quie
 });
 
 test("a proposal read back from the transcript fetches nothing: only one that lands live does; a card drawn before is drawn again once", { timeout: 20_000 }, async () => {
-	// A reload of the conversation replays it, the create tools' results included. Read as live, each
-	// old result would fetch the watches again.
 	const history: any = { messages: [] };
 	const { dom, cards, send } = await watchPage({ "/watch": listed(proposedJob(1)) }, {}, history);
 	assert.equal(cards("feed").length, 1, "the proposal waits");
@@ -6835,15 +6306,12 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	assert.ok(doc.getElementById("cardsSlot").children.includes(news), "news is under it");
 	assert.ok(!doc.getElementById("needsSlot").children.includes(news));
 	dom.dispose();
-	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
 	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "failingNote", "loopFilter", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then loops that keep failing (#464), then one loop's filter (#442)");
 });
 
-/** Every element under el, el first. */
 const allOf = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? allOf(c) : []))];
-/** The Handled heading's toggle in the cards' slot. */
 const handledToggle = () => allOf((globalThis as any).document.getElementById("cardsSlot")).find((e: any) => e.tag === "button" && e.className === "grpt");
 
 test("switching Inbox projects clears old cards and ignores delayed list responses", { timeout: 20_000 }, async () => {
@@ -7007,7 +6475,6 @@ test("under a closed Handled, a card acted on here and not drawn above stays for
 	const g = globalThis as any;
 	const slot = g.document.getElementById("cardsSlot");
 	const drawn = () => allOf(slot).filter((c: any) => c.tag === "article" && c.dataset?.inb === NEWS_CARD.id);
-	// Still listed as news, but the oldest and folded under Show N older: the page draws it with what it did, under Handled.
 	const others = [1, 2, 3, 4, 5].map((n) => ({ ...NEWS_CARD, id: "inb-" + String(n).repeat(32) }));
 	answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD, ...others] };
 	await click(cards().filter((c: any) => c.dataset.inb === NEWS_CARD.id).at(-1), "Ask pi to investigate");
@@ -7121,7 +6588,6 @@ test("/new starts with an empty, focused composer; the draft stays with the conv
 	assert.equal(g.document.activeElement, input, "and has the focus");
 	assert.equal(tab.get(`pi-web-draft:${SESSION_UNDER_TEST}`), "half a thought", "the draft is kept for the conversation it was typed in");
 	dom.dispose();
-	// Going back to that conversation brings the draft back.
 	const back = stubDom(STATE, { messages: [] }, tab);
 	await new Function(pageScript())();
 	await back.started();
@@ -7197,13 +6663,11 @@ test("[no-loops] a project with no loop has no Loops rail, rail button or phone 
 	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 	assert.match(css, /body\[data-loops=none\] #loops,body\[data-loops=none\] #drawer,body\[data-loops=none\] #tabLoops\{display:none\}/);
 	assert.match(css, /body\[data-loops=none\]\{grid-template-columns:56px 300px minmax\(0,1fr\)\}/, "the conversation takes the rail's room");
-	// #438: a body selector that sets the columns outside any @media outranks a plain `body` in the
-	// phone's rule, so the phone's one column has to name each of them, or a phone gets 56 px panes.
 	const all = pageStyle().css.replace(/\/\*[\s\S]*?\*\//g, "");
 	let depth = 0, top = "";
 	for (const ch of all) {
 		if (ch === "{") depth++;
-		if (depth <= 1) top += ch; // the declarations of a top-level rule are depth 1
+		if (depth <= 1) top += ch;
 		if (ch === "}") depth--;
 	}
 	const desk = [...top.matchAll(/(?:^|\})\s*([^{}@]*body[^{}]*)\{[^}]*grid-template-columns/g)].flatMap((m) => m[1].split(",").map((x) => x.trim()));
@@ -7214,31 +6678,25 @@ test("[no-loops] a project with no loop has no Loops rail, rail button or phone 
 });
 
 test("the page's text comes in four sizes, each named once on the root", () => {
-	// This reads the style sheet as text, against the usual rule here: the stub DOM computes no
-	// styles, so the sheet is the only place a size can be read. It checks values, not formatting.
 	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 	const tokens = [...css.matchAll(/--fs-([a-z]+):([^;}]+)/g)].map((m) => [m[1], m[2].trim()]);
 	assert.deepEqual(tokens, [["xs", "11px"], ["sm", "13px"], ["md", "15px"], ["lg", "18px"]]);
 	const token = /^var\(--fs-(xs|sm|md|lg)\)$/;
 	const sizes = [...css.matchAll(/font-size:([^;}]+)/g)].map((m) => m[1].trim());
-	// A shorthand's size is the word before the family, with its line height after a slash.
 	const shorthands = [...css.matchAll(/[{;]font:([^;}]+)/g)]
 		.map((m) => m[1].trim())
 		.filter((v) => v !== "inherit")
 		.map((v) => v.split(/\s+(?=var\(--font-)/)[0].split(/\s+/).pop()!.split("/")[0]);
 	assert.ok(sizes.length > 40 && shorthands.length >= 2, "the sheet was read");
-	// The pairing code is read off one screen to type into another: twice the large size.
 	const off = [...sizes, ...shorthands].filter((v) => !token.test(v) && v !== "calc(var(--fs-lg) * 2)");
 	assert.deepEqual(off, [], "every font size is one of the four tokens");
 });
 
 test("a paused loop and the slash row the keys are on read at 4.5:1 or more in both themes, and the selected row is not the hover row", () => {
-	// Read from the style sheet, as the placeholder's contrast is: the stub computes no styles.
 	const { tokens, rest } = pageStyle();
 	const scheme = (start: string) => Object.fromEntries([...tokens.slice(tokens.indexOf(start)).split("}")[0].matchAll(/--([a-z0-9-]+):([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
 	const rule = (sel: string) => rest.split("}").map((r) => r.replace(/\/\*[\s\S]*?\*\//g, "").trim()).find((r) => r.startsWith(sel + "{"))?.slice(sel.length + 1) ?? "";
 	const prop = (decl: string, name: string, t: Record<string, string>) => (new RegExp(`(?:^|;)${name}:([^;]+)`).exec(decl)?.[1].trim() ?? "").replace(/var\(--([a-z0-9-]+)\)/g, (_, k) => t[k]);
-	/** An `rgb(r g b / a)` laid over a #rrggbb paper, as #rrggbb. */
 	const over = (c: string, paper: string) => {
 		if (c.startsWith("#")) return c;
 		const [r, g, b, a] = c.replace(/[^\d. ]/g, " ").trim().split(/\s+/).map(Number);
@@ -7262,7 +6720,6 @@ test("a paused loop and the slash row the keys are on read at 4.5:1 or more in b
 
 
 const FAILED_REPLY = { role: "assistant", content: [], stopReason: "error", errorMessage: "Connection error." };
-/** The error rows in the conversation now, as a person reads them. */
 const errorRows = (dom: { made: any[] }) => dom.made.filter((m: any) => m.className === "row err" && m._parent === (globalThis as any).document.getElementById("feed")).map(textOf);
 
 test("a reply the model call failed on is one error row with the reason, live and from the transcript, and its retries count on that row", { timeout: 20_000 }, async () => {
@@ -7300,7 +6757,6 @@ test("while pi-loops does not answer the page says so once, keeps what it had an
 	assert.equal(button(cards().at(-1), "Yes, do it").disabled, false);
 	const rail = textOf(at("convs"));
 
-	// pi-loops stops: it tells the page that it stopped this pi itself, and then nothing answers.
 	dom.source().onmessage({ data: JSON.stringify({ type: "pi_exit", code: 143, signal: null, stderr: "", asked: true }) });
 	const answering = g.fetch;
 	g.fetch = async () => { throw new TypeError("Failed to fetch"); };
@@ -7311,7 +6767,6 @@ test("while pi-loops does not answer the page says so once, keeps what it had an
 	assert.match(at("auto").innerHTML, /nightly/, "the loops it knew stay listed");
 	assert.doesNotMatch(at("auto").innerHTML, /not found/);
 	assert.match(at("auto").innerHTML, /<button data-run="cron-a" disabled>/, "run is off");
-	// The end of a turn asks for the list again, and gets no answer either.
 	dom.source().onmessage({ data: JSON.stringify({ type: "agent_end" }) });
 	await settled();
 	assert.equal(textOf(at("convs")), rail, "the list stays, with nothing said about it");
@@ -7325,7 +6780,6 @@ test("while pi-loops does not answer the page says so once, keeps what it had an
 	await at("composer").requestSubmit();
 	assert.equal(at("input").value, "typed while it was away", "Enter sends nothing and keeps the text");
 
-	// It answers again: the next poll puts everything back.
 	g.fetch = answering;
 	await dom.poll();
 	await until(() => at("held").hidden === true, "the line goes");
@@ -7365,7 +6819,6 @@ test("a failing loop stays visible in job status and is not listed under Needs y
 });
 
 test("[failing-note] a loop that keeps failing is said at the inbox's top with its last error, lights the dot and the title, and goes when it works again", { timeout: 20_000 }, async () => {
-	// #464: an inbox with no card read as all clear while a loop failed run after run.
 	const jobs = [
 		{ ...STATE.automation.jobs[0], failing: 4, lastError: "provider 500: upstream unavailable" },
 		{ ...STATE.automation.jobs[0], id: "cron-b", name: "weekly", lastError: "one failed run" },
@@ -7386,7 +6839,6 @@ test("[failing-note] a loop that keeps failing is said at the inbox's top with i
 		assert.doesNotMatch(textOf(at("failingNote")), /paused-one/, "a loop a person turned off runs no more, so it fails no more");
 		assert.equal(at("railDot").hidden, false, "the Inbox dot is lit");
 		assert.equal(doc.title, "• pi-loops", "the tab title has its dot, and no number");
-		// The loop works again: the next list has no streak, and the line goes with no click.
 		jobs[0] = { ...jobs[0], failing: undefined, lastError: undefined };
 		await dom.poll();
 		assert.equal(at("failingNote").hidden, true, "a run that works clears it");
@@ -7547,8 +6999,6 @@ test("[home] a wider window opens on the conversation and stays there when the i
 		g.location.hash = "";
 		dom.dispose();
 	}
-	// At home the inbox is the reading column and the conversation is put away; in a conversation the
-	// list column holds no cards.
 	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 	assert.match(css, /body\[data-pane=inbox\] main\{display:none\}/);
 	assert.match(css, /body\[data-pane=inbox\] #list\{grid-column:2 \/ 4;/);

@@ -117,7 +117,6 @@ test("a conversation the page does not have and no lease names is 404, and start
 		assert.equal(unknown.status, 404);
 		assert.deepEqual(unknown.body, { error: "no such conversation" });
 		assert.equal((await page.get("state")).status, 404, "and nothing answers outside /c/<id>/");
-		// A person who opens that address gets a page with a way back, not JSON.
 		const opened = await fetch(`${page.url}c/01a0-nobody/`, { headers: { "x-pi-web-token": TEST_TOKEN } });
 		assert.equal(opened.status, 404);
 		assert.match(opened.headers.get("content-type") ?? "", /^text\/html/);
@@ -129,7 +128,6 @@ test("a conversation the page does not have and no lease names is 404, and start
 	}
 });
 
-/** A GET with the headers as written: fetch sets Sec-Fetch-Mode itself, and a browser's navigation needs it. */
 function navGet(url: string, p: string, headers: Record<string, string>): Promise<{ status: number; cookie: string }> {
 	return new Promise((resolve, reject) => {
 		const req = http.request(new URL(url), { method: "GET", path: p, headers }, (res) => {
@@ -141,7 +139,6 @@ function navGet(url: string, p: string, headers: Record<string, string>): Promis
 	});
 }
 
-/** One request sent as written: fetch would resolve the dot segments before they reached the server. */
 function rawGet(url: string, p: string): Promise<number> {
 	return new Promise((resolve, reject) => {
 		const req = http.request(new URL(url), { method: "GET", path: p, headers: { "x-pi-web-token": TEST_TOKEN } }, (res) => {
@@ -189,7 +186,6 @@ test("sessionRows unions ids, counts sources and orders holder groups", () => {
 });
 
 test("the Background view names a turn pi-loops holds by its job's name, else the run's short id", () => {
-	// The column used to read "running" and the job's 32-character id, which no person ever typed.
 	const runId = "0c1d2e3f40516273849506a7b8c9d0e1";
 	const rows = sessionRows({
 		leases: [
@@ -249,9 +245,6 @@ test("the Background view's jobs column counts a conversation's scheduled jobs, 
 	assert.doesNotMatch(page, /<th>loops<\/th>/, "a loop is a stateful job; this column never counted one");
 	assert.ok(page.includes('<td data-label="where">closed</td><td data-label="jobs">2</td><td data-label="rules">0</td>'), page);
 	assert.ok(page.includes('<td data-label="where">closed</td><td data-label="jobs">0</td><td data-label="rules">1</td>'), page);
-	// The counts are the conversations' plain jobs: the background leaves a stateful job out before it
-	// counts. hostStatus is private to the background process, so its source is what is pinned: the
-	// job filter it counts from says no stateful job, however the rest of the line is written.
 	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
 	const built = host.slice(host.indexOf("function hostStatus("), host.indexOf("plainJobSessions:", host.indexOf("function hostStatus(")));
 	assert.match(built, /\.filter\(\(?(\w+)\)? => [^\n]*!\s*\1\.stateful\b/);
@@ -325,7 +318,6 @@ test("the Background view has no Since you last looked section without activity,
 });
 
 test("the Background view counts each project's activity since the latest look, from its sessions, jobs, rules, runs and findings", () => {
-	// hostStatus is private to the background process: its source is what is pinned, as above.
 	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
 	const body = host.slice(host.indexOf("function hostStatus("), host.indexOf("/** What src/host-control-channel.ts stopRunFrom needs"));
 	assert.match(body, /projectsSince\(\{/);
@@ -340,7 +332,6 @@ test("on a phone the Background view stacks each table row with its column names
 });
 
 test("the background lists each loop of every project, and no plain job, in the Background view's loops", () => {
-	// hostStatus is private to the background process: its source is what is pinned, as above.
 	const host = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
 	const body = host.slice(host.indexOf("function hostStatus("), host.indexOf("/** What src/host-control-channel.ts stopRunFrom needs"));
 	assert.match(body, /const loops = listedJobs\(host\.stores\)\.filter\(\(j\) => j\.stateful\)/);
@@ -528,8 +519,6 @@ test("a pi printing malformed JSON and a 5 MB line, then closing its input, neve
 });
 
 test("a key or a code spent on the waiting page still pairs the browser, so the refresh gets in", { timeout: 30_000 }, async () => {
-	// The open key is one shot and the waiting page reloads itself every five seconds: without the
-	// device on that first answer, the reload arrived with a spent key and met the door.
 	const dir = tmp("pi-loops-page-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { heldTurn: () => ({ runId: "run-1", label: "nightly" }), sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s.jsonl") }) } } });
 	try {
@@ -556,8 +545,6 @@ test("a key or a code spent on the waiting page still pairs the browser, so the 
 });
 
 test("the launch's open file is 0600 in a 0700 directory, holds the keyed address, and goes when the key is spent", { timeout: 30_000 }, async () => {
-	// Found on a75ea1c: the launcher ran xdg-open on the keyed address, and any account on the
-	// machine could read it in /proc/<pid>/cmdline and trade it for the token first.
 	const dir = tmp("pi-loops-page-server-");
 	const loops = path.join(dir, "loops");
 	const stale = path.join(openFileDir(loops), "left-by-a-dead-process.html");
@@ -587,8 +574,6 @@ test("the launch's open file is 0600 in a 0700 directory, holds the keyed addres
 });
 
 test("the launch file's hand-off, a cross-site navigation, spends the open key; a frame or a pairing guess that way does not", { timeout: 30_000 }, async () => {
-	// Found on the first cut of the launch file: Chrome sends the load from a file: page as
-	// Sec-Fetch-Site cross-site, the key was refused, and the browser met the door.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	const fromFile = { "sec-fetch-site": "cross-site", "sec-fetch-mode": "navigate", "sec-fetch-dest": "document" };
@@ -612,9 +597,6 @@ test("the launch file's hand-off, a cross-site navigation, spends the open key; 
 });
 
 test("an open key is spent by any trusted load that carries it, signed in or not", { timeout: 30_000 }, async () => {
-	// The key rides in the launcher's argv, which any account on the machine can read. A browser that
-	// was already signed in used to leave it unspent, so whoever read it had a minute to trade it for
-	// the token.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -632,15 +614,12 @@ test("an open key is spent by any trusted load that carries it, signed in or not
 });
 
 test("a browser's own form post passes with Origin null when it says same-origin, and nothing else that says null does", () => {
-	// The waiting page sends `referrer-policy: no-referrer`, so Chrome posts its Stop it form with
-	// Origin null; the same request says Sec-Fetch-Site: same-origin, which no page can forge.
 	assert.deepEqual(checkRequest(post({ headerToken: TOKEN, origin: "null", secFetchSite: "same-origin" }), OPTS), { ok: true, via: "header" });
 	for (const facts of [{ origin: "null" }, { origin: "null", secFetchSite: "cross-site" }, { origin: "null", secFetchSite: "same-site" }, { origin: "http://evil.example", secFetchSite: "cross-site" }, { origin: "http://evil.example" }]) {
 		assert.equal((checkRequest(post({ ...facts, headerToken: TOKEN }), OPTS) as { status: number }).status, 403, JSON.stringify(facts));
 	}
 });
 
-/** A form post sent as written, with the headers a browser would set and fetch would not. */
 function formPost(url: string, p: string, headers: Record<string, string>): Promise<{ status: number; location?: string }> {
 	return new Promise((resolve, reject) => {
 		const req = http.request(new URL(url), { method: "POST", path: p, headers: { "content-type": "application/x-www-form-urlencoded", "content-length": "0", ...headers } }, (res) => {
@@ -653,8 +632,6 @@ function formPost(url: string, p: string, headers: Record<string, string>): Prom
 }
 
 test("a page's pi that took its conversation back standing aside reads it again from disk, once per wait", { timeout: 30_000 }, async () => {
-	// Found on a75ea1c (lane 8): after the terminal quit, the page's pi took the lease back marked
-	// aside and asked for /resume, and the page offered no way to resume the session it was in.
 	const dir = tmp("pi-loops-page-server-");
 	const file = path.join(dir, "s1.jsonl");
 	fs.writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: "s1", cwd: dir })}\n`);
@@ -681,8 +658,6 @@ test("a page's pi that took its conversation back standing aside reads it again 
 });
 
 test("the 0.22.8 token cookie is cleared on any answer to a browser that still sends it", { timeout: 20_000 }, async () => {
-	// A browser paired on 0.22.8 holds its token in pi_web_token, and a cookie goes to every port on
-	// 127.0.0.1 for a year. The first 0.24 start replaced that token; the cookie is cleared anyway.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	const CLEARED = /(^|, )pi_web_token=; Path=\/; Max-Age=0/;
@@ -717,8 +692,6 @@ test("the token on a device the page knows does not re-enroll it, so the secret 
 		const traded = await fetch(`${page.url}c/s1/token`, { method: "POST", headers: { cookie, "x-pi-web-device-secret": secret } });
 		assert.equal(traded.status, 200, "the first secret still trades for the token");
 		await traded.text();
-		// The address pi-loops prints: a known device that lost this origin's secret (the port moved)
-		// still signs in with it.
 		const typed = await fetch(`${page.url}c/s1/?token=${TEST_TOKEN}`, { headers: { cookie } });
 		assert.match(typed.headers.get("set-cookie") ?? "", DEVICE_SET_COOKIE, "?token= is a first visit");
 		assert.match(secretIn(await typed.text()), /^[0-9a-f]{64}$/, "and hands over a secret");
@@ -731,8 +704,6 @@ test("the token on a device the page knows does not re-enroll it, so the secret 
 });
 
 test("Stop it stops the run a lease names when pi-loops has not said which turn it is yet", { timeout: 20_000 }, async () => {
-	// Found on a75ea1c: Stop it aborted only through heldTurn, so a wait that came from pi-loops's lease
-	// alone (it takes the lease, then claims the job) answered the button and stopped nothing.
 	const dir = tmp("pi-loops-page-server-");
 	const aborted: string[] = [];
 	const leases = new LeaseStore(path.join(dir, "loops"));
@@ -755,8 +726,6 @@ test("Stop it stops the run a lease names when pi-loops has not said which turn 
 });
 
 test("a terminal's conversation with nothing saved yet waits in the page, and a delivery wait has no Stop it", { timeout: 20_000 }, async () => {
-	// Found in round 3: the page started a pi for a terminal's new conversation, which had no file, so
-	// pi started another conversation and the page showed it under this one's address.
 	const dir = tmp("pi-loops-page-server-");
 	const leases = new LeaseStore(path.join(dir, "loops"));
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "other" }), {
@@ -801,16 +770,12 @@ test("Stop it on the waiting page stops the turn from a real browser, and not fr
 		assert.equal(cookieOnly.status, 401, "a form post with the device cookie alone");
 		assert.deepEqual(aborted, [], "none of them stopped anything");
 
-		// The button, run as a browser runs it: Chrome sends Origin null and same-origin from this
-		// no-referrer page, and the device cookie rides along on its own.
 		const nonce = /script-src 'nonce-([^']+)'/.exec(first.headers.get("content-security-policy") ?? "")?.[1];
 		const script = new RegExp(`<script nonce="${nonce}">([\\s\\S]*?)</script>`).exec(html)?.[1];
 		assert.ok(script, "the waiting page carries its script under the nonce its policy names");
 		const stored = new Map<string, string>();
 		const button: { onclick?: () => Promise<void> } = {};
 		let reloaded = false;
-		// Redirects are followed, with the headers, as a browser's fetch follows them: a 303 that led to
-		// a header-authenticated GET of the page re-enrolled the device and signed the browser out.
 		const browserFetch = (u: string, init: { method?: string; headers?: Record<string, string> } = {}) =>
 			fetch(`${page.url}${u.slice(1)}`, { ...init, headers: { ...init.headers, cookie, origin: "null", "sec-fetch-site": "same-origin" } });
 		new Function("document", "localStorage", "fetch", "location", script as string)(
@@ -891,7 +856,6 @@ test("a device cookie alone reaches nothing behind the token; with its secret it
 		const cross = await trade({ cookie, "x-pi-web-device-secret": secret, "sec-fetch-site": "cross-site" });
 		assert.equal(cross.status, 403, "and never for another site");
 
-		// Twenty wrong secrets forget the device: the cookie is nothing after that, even with the right one.
 		for (let i = 1; i < 20; i++) assert.equal((await trade({ cookie, "x-pi-web-device-secret": "f".repeat(64) })).status, 403);
 		assert.equal((await trade({ cookie, "x-pi-web-device-secret": "f".repeat(64) })).status, 403, "the twentieth");
 		assert.equal((await trade({ cookie, "x-pi-web-device-secret": secret })).status, 401, "the device is forgotten");
@@ -904,9 +868,6 @@ test("a device cookie alone reaches nothing behind the token; with its secret it
 });
 
 test("a preview inside the session's directory opens any file, except one of the loops directory there", { timeout: 20_000 }, async () => {
-	// The loops directory is pi-loops' own: a preview never opens it, even when it lies inside the
-	// session's directory under a name that does not start with a dot (PI_LOOPS_DIR can put it there).
-	// A file of the session's directory is any type, where one outside it is a picture, a PDF or a page.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -927,9 +888,6 @@ test("a preview inside the session's directory opens any file, except one of the
 });
 
 test("a FIFO named as a file is refused at once, and the rest of the page keeps answering", { timeout: 20_000 }, async () => {
-	// Found in round 3: open(2) on a FIFO with no writer blocks, and this is the event loop of the
-	// process that runs every loop, rule and conversation. Broken, this test blocks the whole test
-	// process rather than failing: the open stops the event loop its own timeout runs on.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -994,8 +952,6 @@ test("the event stream, a file and a preview open with a key minted for them, an
 });
 
 test("a sniffed device cookie: a server on another port receives it, and nothing it does with it reaches /state, /prompt or the token", { timeout: 30_000 }, async () => {
-	// Cookies ignore ports. The browser's jar is keyed by host alone, so the cookie this page sets is
-	// sent to anything else listening on 127.0.0.1; that server is the one this test plays.
 	const dir = tmp("pi-loops-page-server-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	const seen: string[] = [];
@@ -1013,7 +969,6 @@ test("a sniffed device cookie: a server on another port receives it, and nothing
 		assert.ok(stolen, "the other port got the cookie");
 		assert.equal(stolen.includes(TEST_TOKEN), false, "and the token is not in it");
 
-		// Everything a process holding that cookie can send, with every header a browser would add.
 		const forged = { cookie: stolen, "sec-fetch-site": "same-origin", origin: page.url.replace(/\/$/, "") };
 		assert.equal((await fetch(`${page.url}c/s1/state`, { headers: forged })).status, 401, "/state");
 		const prompt = await fetch(`${page.url}c/s1/prompt`, { method: "POST", headers: { ...forged, "content-type": "application/json" }, body: JSON.stringify({ text: "rm -rf ~" }) });
@@ -1087,7 +1042,6 @@ test("a page-open that arrives before the page is bound starts pi at once, and i
 });
 
 
-/** A session file as pi writes one, under `root/<dir>/`: the header and what was said. */
 function piSession(root: string, dir: string, name: string, head: { id: string; cwd: string }, said: string[] = [], mtime?: number): string {
 	fs.mkdirSync(path.join(root, dir), { recursive: true });
 	const file = path.join(root, dir, name);
@@ -1097,7 +1051,6 @@ function piSession(root: string, dir: string, name: string, head: { id: string; 
 	return file;
 }
 
-/** A lease held by this test process, which is alive: a terminal unless `extra` says otherwise. */
 function liveLease(loops: string, sessionId: string, sessionFile: string, cwd: string, extra: Record<string, unknown> = {}) {
 	fs.mkdirSync(path.join(loops, "leases"), { recursive: true });
 	const holder = { kind: "terminal", pid: process.pid, instance: "t", acquiredAt: new Date().toISOString(), mode: "tui", pushServers: [], ...extra };
@@ -1145,7 +1098,6 @@ test("GET /conversations lists a project's conversations from pi's files, behind
 		line({ id: `inb-${"3".repeat(32)}`, kind: "news", text: "news is not a decision" });
 		line({ id: `inb-${"4".repeat(32)}`, text: "" });
 		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [2, 1], "a job and a rule proposed in a; a line the inbox does not read, a decided one, news and an empty one count nothing");
-		// An entry an older version wrote names its session `sessionId`: the inbox reads it, and so does the count.
 		const { session_id: _, ...older } = { id: `inb-${"5".repeat(32)}`, status: "new", kind: "checkpoint", session_id: "", text: "from an older version", sessionId: "a" };
 		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify(older)}\n`);
 		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(api)}`)).body.rows.map((r: any) => r.needsYou), [3, 1], "the older field counts for its conversation");
@@ -1179,7 +1131,6 @@ test("GET /conversations identifies projects with open Inbox findings", { timeou
 		]);
 		const listed = await page.get(`conversations?cwd=${encodeURIComponent(api)}`);
 		assert.deepEqual(Object.fromEntries(listed.body.projects.map((p: any) => [p.cwd, p.hasInboxFindings])), { [api]: undefined, [web]: true, [path.join(web, "nested")]: true, [unlisted]: true });
-		// A project known only by a finding: no conversations, but its inbox, seen and clear answer for it.
 		assert.equal(listed.body.projects.find((p: any) => p.cwd === unlisted)?.conversations, 0);
 		assert.deepEqual((await page.get(`conversations?cwd=${encodeURIComponent(unlisted)}`)).body.rows, []);
 		assert.equal((await page.get(`inbox?cwd=${encodeURIComponent(unlisted)}`)).status, 200);
@@ -1299,10 +1250,8 @@ test("a conversation opened with no arguments of its own starts with those of it
 	const argv = path.join(dir, "argv.jsonl");
 	const page = await startTestPage(dir, fakePi(dir, { argv }), { server: { sessionsRoot: root } });
 	try {
-		// The terminal's conversation, opened from the launcher with pi-loops loaded by -e.
 		liveLease(page.loops, "term1", path.join(root, "--api--", "t.jsonl"), dir);
 		page.pool.recordArgs("term1", ["-e", "/opt/pi-loops"]);
-		// Another project's, more recent, is not this one's.
 		liveLease(page.loops, "other1", "/elsewhere/o.jsonl", "/elsewhere");
 		page.pool.recordArgs("other1", ["-e", "/wrong"]);
 		assert.equal((await page.get("c/old1/state")).status, 200);
@@ -1315,13 +1264,10 @@ test("a conversation opened with no arguments of its own starts with those of it
 });
 
 test("GET / after the last conversation was an empty one pi never saved opens a new conversation in its project, not the Background view", { timeout: 20_000 }, async () => {
-	// A bookmark of the bare address landed on a status table after `pi-loops restart`: the page's last
-	// conversation had no file to open, and nothing else was open.
 	const dir = tmp("pi-loops-page-server-");
 	const root = path.join(dir, "sessions");
 	const project = path.join(dir, "proj");
 	fs.mkdirSync(project);
-	// The project has nothing saved at all: the empty conversation was its first.
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "new1" }), { server: { sessionsRoot: root, background: status, lastPage: () => "empty1" } });
 	try {
 		fs.mkdirSync(path.join(page.loops, "leases"), { recursive: true });
@@ -1365,8 +1311,6 @@ test("GET / with a paired browser's cookie alone starts no conversation: its pag
 });
 
 test("GET / after an empty last conversation whose project was removed is the Background view, and starts no pi", { timeout: 20_000 }, async () => {
-	// As the test above, but the project directory went away after the conversation was left: a new
-	// conversation has nowhere to start, so the bare address is the status view, as for an unknown one.
 	const dir = tmp("pi-loops-page-server-");
 	const root = path.join(dir, "sessions");
 	const project = path.join(dir, "proj");
@@ -1430,7 +1374,6 @@ test("POST /conversations/new starts one pi in a project the page lists, with th
 		assert.equal(fs.realpathSync(page.pool.get("new1")!.cwd), fs.realpathSync(project), "in that project");
 		const args = spawned()[0];
 		assert.deepEqual(args.slice(args.indexOf("-e"), args.indexOf("-e") + 2), ["-e", "/opt/pi-loops"], "the project's arguments");
-		// The cap: the launch path's own words.
 		page.pool.open = async () => {
 			throw new Error("6 conversations are open in the page and none of them is idle; close one to open another");
 		};
@@ -1463,15 +1406,11 @@ test("a new conversation in a project with no arguments of its own loads pi-loop
 		const argv = path.join(dir, "argv.jsonl");
 		const page = await startTestPage(dir, fakePi(dir, { sessionId: "new1", argv }));
 		try {
-			// web is known by a loop alone: no conversation, no lease, no arguments of its own.
 			fs.mkdirSync(page.loops, { recursive: true });
 			fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [{ id: "cron-w", name: "w", cwd: web }] }));
-			// A live page pi of another project, started as a launch with -e starts one.
 			const live = path.join(dir, "live1");
 			fs.writeFileSync(live, JSON.stringify({ type: "session", version: 3, id: "live1", cwd: api }) + "\n");
 			await page.pool.open({ sessionId: "live1", sessionFile: live, cwd: api, piArgs: given });
-			// The fake pi writes its line when it starts, which can be after the POST returns: wait for
-			// the new conversation's own line rather than read live1's as if it were it.
 			const lines = () => (fs.existsSync(argv) ? fs.readFileSync(argv, "utf8").trim().split("\n").filter(Boolean) : []);
 			assert.ok(await until(() => lines().length === 1), `${what}: live1 has started`);
 			const r = await page.post("conversations/new", { cwd: web });
@@ -1498,7 +1437,6 @@ test("the Background view draws a conversation's title as text: no escape sequen
 
 
 const hex = (n: number) => n.toString(16).padStart(32, "0");
-/** One finding line as `Inbox.append` writes it, with what a test needs to say about it. */
 function finding(over: Record<string, unknown>) {
 	return { id: `inb-${hex(1)}`, created_at: new Date().toISOString(), status: "new", kind: "news", source: "cron:issue-triage", run_id: "run-1", cwd: "/p", text: "a finding", verified: null, dismiss_reason: null, job_id: "cron-1", ...over };
 }
@@ -1506,9 +1444,9 @@ function writeInbox(loops: string, lines: unknown[]) {
 	fs.mkdirSync(loops, { recursive: true });
 	fs.writeFileSync(path.join(loops, "inbox.jsonl"), lines.map((l) => (typeof l === "string" ? l : JSON.stringify(l))).join("\n") + "\n");
 }
-const inboxNow = (loops: string) => fs.readFileSync(path.join(loops, "inbox.jsonl"), "utf8").trim().split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a torn line */ } });
-const rowsOf = (loops: string, sessionId: string) => { try { return fs.readFileSync(path.join(loops, "requests", `${sessionId}.jsonl`), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; /* no file: no rows */ } };
-const audits = (loops: string) => { try { return fs.readFileSync(path.join(loops, "triggers-audit.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; /* nothing audited yet */ } };
+const inboxNow = (loops: string) => fs.readFileSync(path.join(loops, "inbox.jsonl"), "utf8").trim().split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+const rowsOf = (loops: string, sessionId: string) => { try { return fs.readFileSync(path.join(loops, "requests", `${sessionId}.jsonl`), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
+const audits = (loops: string) => { try { return fs.readFileSync(path.join(loops, "triggers-audit.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)); } catch { return []; } };
 
 test("the inbox's POST routes take the checks every POST takes, a 4 KB body, and a whole inb- id", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-inbox-");
@@ -1539,7 +1477,6 @@ test("the inbox's POST routes take the checks every POST takes, a 4 KB body, and
 	}
 });
 
-/** A proposed watch of conversation `session` (design 2.5): a job in jobs.json and a rule in triggers.json, as the create tools write them. */
 async function addProposals(loops: string, session: string, cwd: string) {
 	const proposed = { at: stamp(), session };
 	await new JobStore(loops).add({ id: "cron-pppppppp", name: "todo-watch", schedule: { kind: "cron", expr: "0 9 * * *" }, stateful: true, prompt: "read TODO.md and tell me about new unchecked items", cwd, enabled: false, catchUp: true, createdAt: stamp(), proposed });
@@ -1574,7 +1511,6 @@ test("GET /watch lists each proposal with its rows and options, and no job or ru
 			assert.equal((await fetch(`${page.url}${route}`, { headers: { "x-pi-web-token": TEST_TOKEN, "sec-fetch-site": "cross-site" } })).status, 403, `${route}: another site`);
 		}
 		assert.equal((await page.get("c/s1/watch")).status, 404, "not a route of a conversation");
-		// Asked for a project (#465): each card says whether its watch is there; unasked, none says.
 		assert.ok(got.body.proposals.every((p: any) => !("here" in p)), "unscoped, no card says where it is");
 		const elsewhere = tmp("pi-loops-page-watch-elsewhere-");
 		await new JobStore(page.loops).add({ id: "cron-oooooooo", schedule: { kind: "cron", expr: "0 9 * * *" }, stateful: true, prompt: "in another project", cwd: elsewhere, enabled: false, catchUp: true, createdAt: stamp(), proposed: { at: stamp(), session: "s2" } });
@@ -1649,16 +1585,12 @@ test("POST /watch/answer takes the checks /inbox/claim takes: a yes sets the job
 	}
 });
 
-/** A loop the answers can find a lane for: stateful, in jobs.json as this version writes it. */
 async function addLoop(loops: string, id: string, name: string, cwd: string) {
 	await new JobStore(loops).add({ id, name, schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "p", cwd, enabled: true, catchUp: true, createdAt: stamp() });
 }
-/** A person's word from another surface (a terminal), over the same files. */
 const otherSurface = (loops: string) => personAnswers({ inbox: new Inbox(loops), requests: new RequestStore(loops), jobs: new JobStore(loops), audit: new TriggerStore(loops), sessionFile: () => undefined, self: () => ({ pid: process.pid, instance: "w", version: "0" }), now: Date.now, log: () => undefined });
-/** The `ans-` rows of a lane. */
 const answerRows = (loops: string, lane: string) => rowsOf(loops, lane).filter((r) => r.source === "answer" && r.wake === "turn");
 
-/** Hold `inbox.lock` as another process writing the inbox would: the mkdir lock, released after `ms`. */
 function holdInboxLock(loops: string, ms: number): Promise<void> {
 	const lock = path.join(loops, "inbox.lock");
 	fs.mkdirSync(lock, { recursive: true });
@@ -1672,7 +1604,6 @@ test("a yes from the page queues one answer row in the loop's lane and says it r
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
 		await addLoop(page.loops, "cron-1", "issue-triage", project);
-		// The conversation the page shows, where the run's card comes.
 		const here = path.join(dir, "s1");
 		fs.writeFileSync(here, `${JSON.stringify({ type: "session", version: 3, id: "s1", cwd: project })}\n`);
 		liveLease(page.loops, "s1", here, project);
@@ -1703,7 +1634,6 @@ test("a yes from the page queues one answer row in the loop's lane and says it r
 		assert.deepEqual(race.map((r) => r.status).sort(), [200, 409], "two pages: one wins");
 		assert.equal(answerRows(page.loops, "@cron-1").filter((r) => r.payload.finding === `inb-${hex(3)}`).length, 1, "and one row");
 
-		// A terminal said yes first: the page is refused with what it found.
 		assert.equal((await otherSurface(page.loops).say(`inb-${hex(4)}`, "yes", { by: "terminal", session: "t1" })).said, "Y1");
 		const late = await page.post("inbox/claim", { id: `inb-${hex(4)}`, from: "s1" });
 		assert.deepEqual([late.status, late.body], [409, { error: "already claimed", status: "claimed" }]);
@@ -1809,7 +1739,6 @@ test("a cancel from the page opens the question again; one that started or ended
 		assert.deepEqual(listed.body.handled, [], "and nothing is handled");
 		const twice = await page.post("inbox/cancel", { id: `inb-${hex(1)}` });
 		assert.deepEqual([twice.status, twice.body], [409, { error: "it has no queued answer to cancel" }]);
-		// One that started is stopped with Stop.
 		assert.equal((await page.post("inbox/claim", { id: `inb-${hex(2)}`, from: "s1" })).status, 200);
 		await new Inbox(page.loops).section((tx) => {
 			const step = answerStep("E4", tx.find(`inb-${hex(2)}`), { to: "started", run: { id: answerRowId(`inb-${hex(2)}`), pid: process.pid, started_at: stamp() } }, { at: stamp(), lane: "@cron-1" });
@@ -2040,7 +1969,6 @@ test("POST /inbox/seen takes the checks every POST takes, a 512-byte body, a kno
 		assert.equal((await send(ok, { cwd: path.join(dir, "elsewhere"), at })).status, 404, "a project the page lists");
 		assert.equal((await send(ok, { cwd: 5, at })).status, 400);
 		assert.deepEqual(fs.readdirSync(page.loops).sort(), before, "nothing written by a refused mark");
-		// Two pages at once: the later look wins, whichever lands last.
 		const earlier = new Date(Date.now() - 5000).toISOString();
 		const [a, b] = await Promise.all([page.post("inbox/seen", { cwd: project, at }), page.post("inbox/seen", { cwd: project, at: earlier })]);
 		assert.deepEqual([a.status, b.status], [200, 200]);
@@ -2073,7 +2001,6 @@ test("See the run reads a run's transcript under sessions/ and nothing else", { 
 		assert.deepEqual(await page.get(`inbox/run?id=inb-${hex(4)}`), { status: 404, body: { error: "a rule check keeps no run transcript" } });
 		assert.equal((await page.get(`inbox/run?id=inb-${hex(5)}`)).status, 404);
 		assert.equal((await page.get("inbox/run?id=1")).status, 400);
-		// The file goes between resolving its path and reading it: the same answer as a file that was never there.
 		const real = fsDefault.statSync;
 		const vanish = mock.method(fsDefault, "statSync", (p: fs.PathLike, ...rest: any[]) => {
 			if (String(p) === fs.realpathSync(transcript)) throw Object.assign(new Error(`ENOENT: no such file or directory, stat '${p}'`), { code: "ENOENT" });
@@ -2124,7 +2051,6 @@ test("GET /inbox lists the project's answers with design 6.1's line, and Cancel 
 			finding({ ...of, id: `inb-${hex(6)}`, answered_by: "cli" }),
 			finding({ ...of, id: `inb-${hex(7)}`, cwd: path.join(dir, "other"), answer: { state: "pending", at } }),
 		]);
-		// Why the pending one waits is on its row; the done one's summary is in the run log.
 		new RequestStore(page.loops).append({ v: 3, id: answerRowId(`inb-${hex(1)}`), lane: "@cron-1", kind: "input", source: "answer", mode: "unattended", wake: "turn", payload: { text: "[Trigger x] y", cwd: project, finding: `inb-${hex(1)}` }, created_at: at, created_by: { pid: 1, instance: "w", version: "0" }, attempts: 0, waiting: "no free slot" });
 		new JobStore(page.loops).appendRunOnce(() => ({ runId: "run-done", jobId: "cron-1", stateful: true, cwd: project, startedAt: at, finishedAt: at, ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, summary: "Closed #412." }));
 		const listed = await page.get(`inbox?cwd=${encodeURIComponent(project)}&session=s1`);
@@ -2190,7 +2116,6 @@ test("[6.4] a yes from the page to a conversation's question says it runs there 
 		writeInbox(page.loops, [question(1), question(2)]);
 		const file = path.join(dir, "conv-1.jsonl");
 		fs.writeFileSync(file, `${JSON.stringify({ type: "session", version: 3, id: "conv-1", timestamp: stamp(), cwd: "/p" })}\n`);
-		// The conversation is there and nobody holds it: a lease with no holder names its file.
 		fs.mkdirSync(path.join(page.loops, "leases"), { recursive: true });
 		fs.writeFileSync(path.join(page.loops, "leases", "conv-1.json"), JSON.stringify({ v: 1, sessionId: "conv-1", sessionFile: file, cwd: "/p", epoch: 1, holder: null, updatedAt: "now" }));
 		const closed = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
@@ -2226,7 +2151,6 @@ test("See the run is offered only for a transcript the server would read", { tim
 		fs.writeFileSync(outside, "{}\n");
 		fs.symlinkSync(outside, path.join(runs, "link.jsonl"));
 		writeInbox(page.loops, [finding({ transcript: inside }), finding({ id: `inb-${hex(2)}`, transcript: outside }), finding({ id: `inb-${hex(3)}`, transcript: path.join(runs, "link.jsonl") }), finding({ id: `inb-${hex(4)}`, transcript: path.join(runs, "..", "..", "inbox.jsonl") })]);
-		// A finding that names no transcript of its own: its run's, from the run log, as the route reads it.
 		const record = (runId: string, sessionFile: string) => JSON.stringify({ runId, jobId: "cron-1", stateful: true, cwd: "/p", pid: 1, startedAt: "2026-01-01T00:00:00.000Z", finishedAt: "2026-01-01T00:00:01.000Z", ok: true, findings: 1, droppedFindings: 0, stateUpdated: false, sessionFile });
 		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), `${record("run-in", inside)}\n${record("run-out", outside)}\n`);
 		fs.appendFileSync(path.join(page.loops, "inbox.jsonl"), `${JSON.stringify({ ...finding({ id: `inb-${hex(5)}` }), transcript: undefined, run_id: "run-in" })}\n${JSON.stringify({ ...finding({ id: `inb-${hex(6)}` }), transcript: undefined, run_id: "run-out" })}\n`);
@@ -2288,7 +2212,6 @@ test("GET /activity: one project's runs and rule results, the attention block, a
 		fs.writeFileSync(path.join(page.loops, "triggers-audit.jsonl"), audit.map((l) => JSON.stringify(l)).join("\n") + "\n");
 		fs.writeFileSync(path.join(page.loops, "triggers.json"), JSON.stringify({ version: 1, rules: [{ id: "dyn-1", condition: "~/build.done appears", action: "print it", cwd: project, enabled: true }] }));
 		writeInbox(page.loops, [finding({ id: `inb-${hex(1)}`, source: "trigger:local:dynamic", run_id: "t-1", job_id: "dyn-1", cwd: project, text: "matched dyn-1. hello, world" }), finding({ id: `inb-${hex(2)}`, kind: "checkpoint", cwd: path.join(dir, "other"), text: "Merge it? · waits: you" })]);
-		// The job, its cursor (ten runs), and failed runs at the end of the log, of another checkout so the project's items stay as they are.
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [{ id: "cron-1", name: "issue-triage", cwd: project, enabled: true }] }));
 		fs.writeFileSync(path.join(page.loops, "clock.json"), JSON.stringify({ v: 1, jobs: { "cron-1": { runs: 10 } } }));
 		let failed = 0;
@@ -2336,16 +2259,13 @@ test("a terminal-held conversation is read from its file, never by switching the
 		const child = await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
 		const rereads = () => child.backlog.filter((e: any) => e?.type === "reread");
 		liveLease(page.loops, "s1", file, dir, { turns: true });
-		// As a page does: its state first, which is when the pool learns the pi's session file.
 		await page.get("c/s1/state");
 		assert.ok(await until(() => child.sessionFile === file), "the page's pi has its session file");
 		const first = await page.get("c/s1/history");
 		assert.match(JSON.stringify(first.body.messages), /asked from the page/, "the file's messages");
-		// A run card is not an answer: no reload for it.
 		fs.appendFileSync(file, line({ type: "custom", customType: "pi-loops:view", id: "c1", parentId: "m1", timestamp: new Date().toISOString(), data: { title: "cron todo · 5s", lines: [] } }));
 		await page.get("c/s1/state");
 		assert.equal(rereads().length, 0, "a card is not worth a reload");
-		// The terminal answers: its turn is on the lease while it runs, and nothing is read mid-turn.
 		liveLease(page.loops, "s1", file, dir, { turns: true, turnSince: new Date().toISOString() });
 		answer("m2", "c1", "half an answer");
 		const during = await page.get("c/s1/state");
@@ -2388,7 +2308,6 @@ test("a terminal-held conversation's run cards come back with its messages, in f
 	assert.ok(read);
 	const shape = (m: any) => (m.role === "pi-loops:view" ? `card:${m.title}` : `${m.role}:${m.content[0].text}`);
 	assert.deepEqual(read.messages.map(shape), ["user:start a loop", "card:cron todo · 5s · 0 findings", "card:cron todo · 4s · 1 finding", "assistant:ok", "card:cron todo FAILED · 2s · provider 500"], "the three cards where they were written; other entries are not drawn");
-	// The page's pi answers its own conversation's messages; the cards go in where its entries put them.
 	const entries = lines.slice(1).map((l) => JSON.parse(l));
 	const live = [...entries.filter((e) => e.type === "message").map((e) => e.message), { role: "assistant", content: [{ type: "text", text: "not written yet" }] }];
 	assert.deepEqual(historyWithCards(entries, "c3", live).map(shape), ["user:start a loop", "card:cron todo · 5s · 0 findings", "card:cron todo · 4s · 1 finding", "assistant:ok", "card:cron todo FAILED · 2s · provider 500", "assistant:not written yet"]);
@@ -2492,8 +2411,6 @@ test("the page's pi's conversation over 32 MB is answered with its messages alon
 	try {
 		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
 		await page.get("c/s1/state");
-		// The pool primes the panel on its own at spawn (primeRuntime, after the catalog), and asks for
-		// a fresh snapshot last: wait for that, so what it sent is all in the log.
 		const sent = () => fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 		assert.ok(await until(() => sent().some((m) => m.type === "prompt" && m.message === "/cron snapshot")), "primed");
 		const got = await page.get("c/s1/history");
@@ -2514,8 +2431,6 @@ test("the page's pi's conversation over 32 MB is answered with its messages alon
 });
 
 test("a new conversation pi has not written yet keeps its run cards on reload, and undo says there is nothing to undo", { timeout: 20_000 }, async () => {
-	// pi writes the session file at the first user or assistant message: a conversation that has had
-	// only slash commands (`/cron add …`) holds its cards in memory, which is small.
 	const dir = tmp("pi-loops-page-unwritten-");
 	const file = path.join(dir, "s1.jsonl");
 	const held = path.join(dir, "held.json");
@@ -2547,8 +2462,6 @@ test("a conversation whose file was on disk and is gone is not parsed here: it m
 		await page.pool.open({ sessionId: "s1", sessionFile: file, cwd: dir, piArgs: [] });
 		await page.get("c/s1/state");
 		const sent = () => fs.readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l).type);
-		// A /history before pi has named its file reads nothing, by design; on a slow runner its
-		// get_state answer can land after the first /history, so ask again until it has.
 		for (const until = Date.now() + 5_000; Date.now() < until; await new Promise((r) => setTimeout(r, 50))) {
 			await page.get("c/s1/history");
 			if (sent().includes("get_entries")) break;
@@ -2564,8 +2477,6 @@ test("a conversation whose file was on disk and is gone is not parsed here: it m
 });
 
 test("a conversation whose file pi has not named, or that is not on disk, is not parsed here: its size is unknown", () => {
-	// The page's pi names its file in its first get_state answer; a /history before that answer
-	// must not pull the whole entry tree into the always-on process on the strength of not knowing.
 	assert.equal(entriesReadable(undefined), false);
 	const dir = tmp("pi-loops-page-readable-");
 	assert.equal(entriesReadable(path.join(dir, "moved-away.jsonl")), false, "a file that is not there may have moved, at any size");
@@ -2587,7 +2498,6 @@ test("a loop's failure streak stays on its job status and is not included in GET
 		fs.mkdirSync(page.loops, { recursive: true });
 		const [project, other] = ["proj", "other"].map((name) => path.join(dir, name));
 		for (const d of [project, other]) fs.mkdirSync(d);
-		// A loop's streak is the failed runs at the end of its run log, not a field of jobs.json.
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [
 			loopJob(project),
 			loopJob(project, { id: "cron-bbbbbbbb", name: "twice" }),
@@ -2693,17 +2603,13 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		fs.mkdirSync(page.loops, { recursive: true });
 		const running = { runId: RUN, pid: process.pid, host: "h", startedAt: new Date().toISOString() };
 		const original = loopJob(dir);
-		// pi-loops in the background holds the busy loop's run: its pid is the service record's.
 		fs.writeFileSync(path.join(page.loops, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString() }));
 		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [original, loopJob(dir, { id: "cron-cccccccc", name: "busy" }), loopJob(dir, { id: "cron-dddddddd", name: "window", stateful: false }), loopJob(dir, { id: "cron-eeeeeeee", name: "held", stateful: false, sessionId: "held-here" }), loopJob(dir, { id: "cron-ffffffff", name: "left", stateful: false, sessionId: "held-there" }), loopJob(dir, { id: "cron-99999999", name: "gone", stateful: false, sessionId: "held-gone" })] }));
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
-		// A plain job's turn in a closed conversation has no marker: it is the claim on the job's row. One is the background's, one a process's that is not.
+		convertedAndOn(page.loops);
 		const queue = new RequestStore(page.loops);
 		const claimedAt = new Date().toISOString();
-		// A loop's run is the claim on the row of its lane, here pi-loops' in the background.
 		queue.append({ v: 3, id: RUN, lane: "@cron-cccccccc", kind: "input", source: "cron:cron-cccccccc", mode: "unattended", wake: "turn", payload: { text: `[Trigger ${RUN}] go`, cwd: dir }, collapse_key: "cron:cron-cccccccc", created_at: running.startedAt, created_by: { pid: 1, instance: "t", version: "0" }, attempts: 0 } as any);
 		assert.equal(queue.claim("@cron-cccccccc", RUN, { id: RUN, pid: process.pid, started_at: running.startedAt } as any), true);
-		// One by this process, one by another that lives (this test's parent), one by a process that is gone.
 		for (const [session, job, pid] of [["held-here", "cron-eeeeeeee", process.pid], ["held-there", "cron-ffffffff", process.ppid], ["held-gone", "cron-99999999", 999_999_999]] as const) {
 			queue.append({ v: 3, id: `run-${job}`, lane: session, kind: "input", source: `cron:${job}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger run-${job}] go`, cwd: dir }, collapse_key: `cron:${job}`, created_at: claimedAt, created_by: { pid: 1, instance: "host", version: "0" }, attempts: 0 });
 			assert.equal(queue.claim(session, `run-${job}`, { id: `run-${job}`, pid, started_at: claimedAt } as any), true);
@@ -2732,7 +2638,6 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		assert.deepEqual(await page.post("loops/tune", { jobId: "cron-cccccccc", key: "slower:cron-cccccccc:every 15m", choice: "apply" }), { status: 409, body: { error: "the suggestion changed" } }, "nothing is suggested for a running loop");
 		assert.equal(audits(page.loops).length, 0);
 
-		// Keep: the kept key and nothing else.
 		const kept = await page.post("loops/tune", { jobId: "cron-aaaaaaaa", key: "slower:cron-aaaaaaaa:every 15m", choice: "keep" });
 		assert.deepEqual(kept, { status: 200, body: { ok: true, kept: true } });
 		const afterKeep = jobs().find((j: any) => j.id === "cron-aaaaaaaa");
@@ -2743,9 +2648,8 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		assert.equal(again.suggestion, undefined, "a kept suggestion stays dismissed");
 		assert.equal((await page.post("loops/tune", { jobId: "cron-aaaaaaaa", key: "slower:cron-aaaaaaaa:every 15m", choice: "apply" })).status, 409, "and cannot be applied behind the person's back");
 
-		// Apply: a fresh loop, the same numbers.
 		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [loopJob(dir, { lastFiredAt: new Date(Date.now() - 60_000).toISOString() })] }));
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		const applied = await page.post("loops/tune", { jobId: "cron-aaaaaaaa", key: "slower:cron-aaaaaaaa:every 15m", choice: "apply" });
 		assert.equal(applied.status, 200);
 		assert.equal(applied.body.op, "set");
@@ -2754,7 +2658,6 @@ test("a loop row carries its run, its signal and one suggestion; apply writes on
 		const job = jobs()[0];
 		assert.deepEqual(job.schedule, { kind: "every", ms: 3_600_000 });
 		assert.ok(JSON.parse(fs.readFileSync(path.join(page.loops, "clock.json"), "utf8")).jobs["cron-aaaaaaaa"].slot, "the clock restarts at the edit, as /cron set does");
-		// The row's next run is worked out from the job as the edit left it: the time the answer gave.
 		const tuned = (await page.get("c/s1/state")).body.automation.jobs.find((j: any) => j.id === "cron-aaaaaaaa");
 		assert.equal(tuned.next, applied.body.nextAt, "the row and the answer say one time");
 		const rows2 = audits(page.loops).filter((a) => a.type === "cron_control_plane");
@@ -2773,7 +2676,7 @@ test("a loop whose findings were all dismissed is offered Pause, and applying it
 		fs.mkdirSync(page.loops, { recursive: true });
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(dir)] }));
 		convertedAndOn(page.loops);
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		writeInbox(page.loops, Array.from({ length: 6 }, (_, i) => finding({ id: `inb-${hex(i + 1)}`, job_id: "cron-aaaaaaaa", status: "dismissed" })));
 		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), JSON.stringify({ runId: `run-${hex(1)}`, jobId: "cron-aaaaaaaa", stateful: true, cwd: dir, pid: 1, startedAt: new Date().toISOString(), finishedAt: new Date().toISOString(), ok: true, findings: 6, droppedFindings: 0, stateUpdated: true }) + "\n");
 		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
@@ -2818,25 +2721,22 @@ test("a tune whose store write fails answers 500 with fixed words and logs the e
 		fs.mkdirSync(page.loops, { recursive: true });
 		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), quietRuns("cron-aaaaaaaa", 12));
 
-		// L2: Keep in one tab, Apply in another, at once: exactly one lands, whichever is first.
 		for (let i = 0; i < 4; i++) {
 			fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [loopJob(dir, { lastFiredAt: new Date(Date.now() - 60_000).toISOString() })] }));
 			convertedAndOn(path.dirname(jobsFile));
-			convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+			convertedAndOn(page.loops);
 			const answers = await Promise.all([page.post("loops/tune", { jobId: "cron-aaaaaaaa", key, choice: "keep" }), page.post("loops/tune", { jobId: "cron-aaaaaaaa", key, choice: "apply" })]);
 			assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409], `round ${i}: ${JSON.stringify(answers)}`);
 			const job = JSON.parse(fs.readFileSync(jobsFile, "utf8")).jobs[0];
 			assert.ok(answers[0].status === 200 ? job.tuneKept === key && job.schedule.ms === 15 * 60_000 : job.tuneKept === undefined && job.schedule.ms === 3_600_000, `round ${i}: ${JSON.stringify(job)}`);
 		}
 
-		// L3: a loop whose cwd names no project the page lists.
 		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [loopJob("")] }));
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		assert.deepEqual(await page.post("loops/tune", { jobId: "cron-aaaaaaaa", key: "slower:cron-aaaaaaaa:every 15m", choice: "apply" }), { status: 404, body: { error: "no such loop" } });
 
-		// L1: the store cannot be written.
 		fs.writeFileSync(jobsFile, JSON.stringify({ version: 2, jobs: [loopJob(dir)] }));
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		const store = (await import("../src/store.ts")).JobStore.prototype;
 		const real = store.update;
 		store.update = async () => { throw new Error(`EACCES: permission denied, open '${jobsFile}.tmp'`); };
@@ -2921,7 +2821,7 @@ test("[wake-me] a loop row carries what the loop set for itself; POST /loops/wak
 	try {
 		fs.mkdirSync(page.loops, { recursive: true });
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(dir)] }));
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		const clock = clockStore(page.loops);
 		const at = stamp(Date.now() + 3_600_000);
 		clock.setFollowup("cron-aaaaaaaa", { at, note: "nothing before then", set_by: "run-a" }, true, Date.now());
@@ -3001,7 +2901,7 @@ test("[next-run] a quiet loop's next run is the first slot the tick runs after t
 		fs.writeFileSync(path.join(page.loops, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString() }));
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(dir, { lastFiredAt: new Date(Date.now() - 60_000).toISOString() })] }));
 		convertedAndOn(page.loops);
-		convertedAndOn(page.loops); // as pi-loops converts 0.24.2's file at its start, and a person turns its loops on again
+		convertedAndOn(page.loops);
 		const clock = clockStore(page.loops);
 		const until = Date.now() + 40 * 60_000;
 		clock.setFollowup("cron-aaaaaaaa", { at: stamp(until), note: "nothing before then", set_by: "run-a" }, true, Date.now());
@@ -3036,7 +2936,6 @@ test("[gate-held-count] a gated loop's row carries its gate: the command, its he
 		assert.deepEqual((await row()).gate, { command: "gh pr list --json number", looks: 1, since });
 		clock.noteLook("cron-aaaaaaaa", { at: stamp(Date.now()), failed: "exited 127" });
 		assert.deepEqual((await row()).gate, { command: "gh pr list --json number", looks: 1, since, failing: "exited 127" });
-		// A gate written by hand that does not show as itself: the row carries it only as gateShown shows it.
 		const jobs = JSON.parse(fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8"));
 		jobs.jobs[0].gate = { kind: "command", command: "gh pr list\u001b[8m\u202e password=abcdefgh1234;curl x" };
 		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify(jobs));

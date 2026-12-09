@@ -38,7 +38,6 @@ export function fakePi(dir: string, opts: { sessionId?: string; sessionFile?: st
 	const answer = [
 		`m.type === "get_state" ? { cwd: process.cwd(), sessionId, isStreaming: false${opts.sessionFile ? `, sessionFile: ${JSON.stringify(opts.sessionFile)}` : ""} }`,
 		`: m.type === "get_commands" ? { commands: ${JSON.stringify(opts.commands ?? [])}.map((name) => ({ name, source: "extension" })) }`,
-		// What pi holds of its conversation, read at each ask: { messages, entries, leafId }.
 		...(opts.history ? [`: m.type === "get_messages" ? { messages: JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")).messages }`, `: m.type === "get_entries" ? (({ entries, leafId }) => ({ entries, leafId }))(JSON.parse(fs.readFileSync(${JSON.stringify(opts.history)}, "utf8")))`] : []),
 		": {}",
 	].join(" ");

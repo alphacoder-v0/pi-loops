@@ -57,8 +57,6 @@ test("opening reuses, waits for a turn pi-loops is running, refuses after the cr
 });
 
 test("opening waits while the lease says pi-loops is busy there, before its turn is known", () => {
-	// pi-loops takes the lease, then claims the job, then runs the turn: a page opened in between
-	// would start a second writer on the file.
 	const host = (over: Partial<LeaseHolder> = {}): { holder: LeaseHolder } => ({ holder: { kind: "host", pid: 100, procStart: "server-start", instance: "host", acquiredAt: "at", pushServers: [], busy: { runId: "run-0123456789abcdef", jobId: "cron-1", since: "at" }, ...over } });
 	const live = probe({ 100: "server-start" });
 	assert.deepEqual(decideOpen({ lease: host(), crashes: [], now: NOW }, live), { kind: "wait-background", runId: "run-0123456789abcdef", label: "run-01234567" });
@@ -126,8 +124,6 @@ test("two opens of one conversation share one start, and each spawn has its own 
 
 test("JSONL from pi is split on newlines only, and a huge line arrives whole", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-pages-");
-	// U+2028 is legal inside a JSON string, and a split there desyncs the stream; the long line is
-	// multi-byte, so its bytes cross chunk boundaries.
 	const huge = "é你".repeat(400_000);
 	const lines = [{ type: "test_event", text: "one two three" }, { type: "test_event", text: huge }, { type: "test_event", text: "after" }];
 	const { pool: p } = pool(dir, fakePi(dir, { lines }));
@@ -152,7 +148,6 @@ test("pi's lines are cut on newlines only, across chunks, and one over the cap i
 	assert.deepEqual(split("789abc"), [{ overlong: true, head: "0123456789abc" }], "told once, the moment it passes the cap");
 	assert.deepEqual(split("def\nok\n"), ["ok"], "the rest of that line is dropped, and the next line is read");
 	assert.deepEqual(split("0123456789abcdef\nok\n"), [{ overlong: true, head: "0123456789abcdef" }, "ok"], "a long line inside one chunk too");
-	// The \r of a CRLF line ends the line; it is not part of what the cap counts.
 	assert.deepEqual(jsonlLines(5)("abcde\r\n"), ["abcde"]);
 	const crlf = jsonlLines(5);
 	assert.deepEqual([crlf("abcde\r"), crlf("\n")], [[], ["abcde"]], "with the \r waiting for its newline in the next chunk");
@@ -258,7 +253,6 @@ test("[handover] a pool looks again for what a pi-loops that has left since left
 	const dir = tmp("pi-loops-pages-");
 	const loops = path.join(dir, "loops");
 	fs.mkdirSync(path.join(loops, "pages"), { recursive: true });
-	// The older pi-loops, alive while the pool is built, and a pi of its page that it does not stop on its way out.
 	const older = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { stdio: "ignore" });
 	const olderExit = new Promise((r) => older.on("exit", r));
 	const left = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"], { detached: true, stdio: "ignore" });
@@ -272,7 +266,6 @@ test("[handover] a pool looks again for what a pi-loops that has left since left
 		older.kill("SIGKILL");
 		await olderExit;
 		await p.reapLeft();
-		// Bounded: a child that is never stopped must fail this test, not keep its process waiting.
 		await Promise.race([leftExit, new Promise((r) => setTimeout(r, 10_000))]);
 		assert.equal(left.signalCode, "SIGTERM", "after the take it is nobody's, and is stopped as an orphan is");
 		assert.deepEqual(fs.readdirSync(path.join(loops, "pages")), [], "and its record is gone");
@@ -284,8 +277,6 @@ test("[handover] a pool looks again for what a pi-loops that has left since left
 });
 
 test("a conversation the page starts again gets the pi arguments of the launch that opened it", { timeout: 30_000 }, async () => {
-	// `pi-loops -- --model x` opens the conversation; fifteen idle minutes stop its pi; the next load
-	// of its page starts another. That one used to start with no arguments at all, on pi's default model.
 	const dir = tmp("pi-loops-pages-");
 	const argv = path.join(dir, "argv.jsonl");
 	const page = await startTestPage(dir, fakePi(dir, { argv }), { server: { sessions: { known: () => ({ cwd: dir, sessionFile: path.join(dir, "s1") }) } } });
@@ -299,7 +290,6 @@ test("a conversation the page starts again gets the pi arguments of the launch t
 		assert.ok(await until(() => starts().length === 2));
 		assert.deepEqual(starts()[1].slice(-2), ["--model", "x"], `the second start; got ${JSON.stringify(starts()[1])}`);
 
-		// A later launch's arguments, recorded while the conversation is not running, are the ones it gets next.
 		await page.pool.stop("s1", "idle");
 		page.pool.recordArgs("s1", ["--model", "y"]);
 		assert.equal((await page.get("c/s1/state")).status, 200);
@@ -310,7 +300,6 @@ test("a conversation the page starts again gets the pi arguments of the launch t
 	}
 });
 
-/** Every `data:` event of an `/events` stream until `done` holds for one, or the time runs out. */
 async function eventsUntil(url: string, done: (ev: any) => boolean, timeoutMs: number): Promise<any[]> {
 	const ac = new AbortController();
 	const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -344,8 +333,6 @@ async function eventsUntil(url: string, done: (ev: any) => boolean, timeoutMs: n
 }
 
 test("every slow streamed delta reaches a live page and one that joins mid-turn, in order, with no gap in seq", { timeout: 30_000 }, async () => {
-	// A turn that streams a word every 300 ms once showed only its first word on the page. That was
-	// the stand-in model, not the page; this keeps the page's half of it true.
 	const dir = tmp("pi-loops-pages-");
 	const words = ["slow ", "w1 ", "w2 ", "w3 ", "w4 ", "w5 ", "w6 ", "w7 ", "done."];
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "slow", stream: { words, stepMs: 300, afterMs: 800 } }));
@@ -370,14 +357,11 @@ test("every slow streamed delta reaches a live page and one that joins mid-turn,
 });
 
 test("a conversation whose file pi has not written yet is opened once, as a new one, and stays one pi", { timeout: 30_000 }, async () => {
-	// Found on a75ea1c (lane 7): the lease named a file pi had not written yet. `--session` on it made
-	// pi start another conversation in that file, the pool kept the pi under the new id, and the next
-	// request for the old id started another pi: four in 1.4 s, all writing one file.
 	const dir = tmp("pi-loops-page-children-");
 	const argv = path.join(dir, "argv.jsonl");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "new-one", argv }));
 	try {
-		const missing = path.join(dir, "sessions", "old-one"); // the stand-in names its session after the file
+		const missing = path.join(dir, "sessions", "old-one");
 		const how = { sessionId: "old-one", sessionFile: missing, cwd: dir, piArgs: [] };
 		const first = await page.pool.open(how);
 		assert.equal(await page.pool.named(first), "new-one", "pi names the conversation it started");
@@ -390,12 +374,10 @@ test("a conversation whose file pi has not written yet is opened once, as a new 
 		assert.equal(args.length, 1);
 		assert.equal(args[0].includes("--session"), false, "no --session on a path that is not there");
 		assert.equal(fs.existsSync(missing), false, "and nothing is written at it");
-		// Every way to reach a conversation's pi follows it, not only get().
 		assert.equal(page.pool.has("old-one"), true, "has");
 		first.lastClientAt = 0;
 		page.pool.touch("old-one");
 		assert.ok(first.lastClientAt > 0, "touch");
-		// The old conversation gets a file of its own: it opens as itself, with --session.
 		fs.mkdirSync(path.dirname(missing), { recursive: true });
 		fs.writeFileSync(missing, `${JSON.stringify({ type: "session", version: 3, id: "old-one", cwd: dir })}\n`);
 		const itself = await page.pool.open(how);
@@ -406,7 +388,6 @@ test("a conversation whose file pi has not written yet is opened once, as a new 
 		await page.pool.stop("old-one", "test");
 		assert.equal(itself.alive, false, "stop reaches it");
 		assert.equal(first.alive, true, "and not the other");
-		// A move of any other kind is not followed: the conversation it left still opens as itself.
 		assert.equal(page.pool.rekey("new-one", "elsewhere"), true);
 		assert.equal(page.pool.get("new-one"), undefined, "a pi that moved on by /resume is not found under the id it left");
 		await page.pool.stop("elsewhere", "test");
@@ -443,8 +424,6 @@ test("opening waits for a terminal's new conversation until it has a file, rathe
 });
 
 test("a child is busy from agent_start until agent_settled, and through a compaction, as pi sends them", { timeout: 30_000 }, async () => {
-	// Found on a75ea1c: busy ended at agent_end, so the idle sweep and the cap could stop a child
-	// that was still retrying, compacting or continuing.
 	const dir = tmp("pi-loops-page-children-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -466,9 +445,6 @@ test("a child is busy from agent_start until agent_settled, and through a compac
 });
 
 test("a dialog a tool asked is dropped when the run ends: pi answered it already, and a later tab is not offered it", { timeout: 30_000 }, async () => {
-	// pi resolves a dialog its tool aborted or timed out and tells nobody; the page replayed it as a
-	// live card to the next tab, and an answer to it went nowhere. A dialog a slash command opened
-	// during the run (/session-share) is not a tool's: it waits for its answer past the run's end.
 	const dir = tmp("pi-loops-page-children-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
 	try {
@@ -479,7 +455,6 @@ test("a dialog a tool asked is dropped when the run ends: pi answered it already
 		child.observe({ type: "agent_start" });
 		child.observe({ type: "tool_execution_start", toolCallId: "call-1", toolName: "cron_create", args: {} });
 		child.observe(ask("in-tool"));
-		// /session-share typed while the watch card waits: pi's confirm, with no timeout, during the tool call.
 		child.observe({ type: "extension_ui_request", id: "share-during-tool", method: "confirm", title: "Upload this transcript to a gist?", message: "" });
 		child.observe({ type: "tool_execution_end", toolCallId: "call-1", toolName: "cron_create", result: {}, isError: false });
 		child.observe(ask("slash-command"));
@@ -496,9 +471,6 @@ test("a dialog a tool asked is dropped when the run ends: pi answered it already
 });
 
 test("a page child stays one across the extension factory's re-runs, and its tools do not inherit the flag", () => {
-	// pi runs the extension factory again in the same process on every session replacement (a new
-	// session, a resume, /reload). The variable is read once and dropped, so a `bash` call or a
-	// nested `pi -p` does not inherit it; a mark on the process answers the next run.
 	const env: NodeJS.ProcessEnv = { PI_LOOPS_PAGE_CHILD: "1" };
 	const proc = {};
 	assert.equal(claimPageChild(env, proc), true);
