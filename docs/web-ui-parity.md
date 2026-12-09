@@ -1063,6 +1063,11 @@ weaker, and worth converting whenever one of them breaks.
       arrow keys, Home and End move between rows, Enter opens one, and focus is shown.
       `test/web-page.test.ts`: *the keyboard moves through the list one row at a time, and Enter opens
       the row*.
+- [x] A recipe's hand-over in the conversation (`/recipe add` asking for a tracker description,
+      `/recipe update` asking about a merge) is folded to its first sentence; a click opens the
+      whole brief, and copy takes all of it (#434). Other pi-loops turns show whole.
+      `test/web-page.test.ts`: *[recipe-brief] a recipe's hand-over is folded to its first sentence
+      and opens on a click; another pi-loops turn is shown whole (#434)*.
 - [x] A wider window has the same Inbox and Chat panes, side by side with the rail and the Loops
       rail (#434). Inbox is home: the list takes the conversation's place, at the conversation's
       measure, with Needs you and News first and their cards at the conversation's text size. In

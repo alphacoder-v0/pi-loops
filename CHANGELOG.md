@@ -18,6 +18,8 @@ All notable changes to pi-loops are documented here. The format follows
   the list's + Watch for… and the starters stay (#434).
 - The conversation's header keeps its title, Steps, Find and its status. The model and thinking
   pickers, Undo, Compact and Resume are behind ⋯ on a desk too, with Reload, Save and Share (#434).
+- A recipe's long hand-over message in the conversation is folded to its first sentence. Click it
+  to read the whole brief (#434).
 
 ### Fixed
 
