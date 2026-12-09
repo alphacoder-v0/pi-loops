@@ -76,6 +76,9 @@ export async function run(ctx) {
 	}, 120000);
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
+	// The cards came after the page opened, so it stayed in the conversation and the rail's dot says
+	// they are there: the rail's Inbox goes home to them.
+	ctx.browser("click", "#railList");
 	// The page marks new cards in each group, newest first; only its first line carries Mark project seen.
 	const shown = await ctx.waitFor("the new lines", () => {
 		const now = lines();
@@ -121,9 +124,10 @@ export async function run(ctx) {
 	// A finding after the mark: one finding, and no run counted again.
 	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${finding(4, { created_at: new Date().toISOString(), session_id: "conversation-b", source: "cron:pr-watch", job_id: B, text: "PR #8 has a conflict" })}\n`);
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
-	const fresh = await ctx.waitFor("the one new line", () => {
+	// Opened with something new, the page is home by itself.
+	const fresh = await ctx.waitFor("the one new line, at home", () => {
 		const now = lines();
-		return { ok: now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
+		return { ok: page(`document.body.dataset.pane`) === "inbox" && now.length === 1 && now[0].slot === "cardsSlot" && now[0].next === `inb-${hex(0xb4)}`, last: now, value: now };
 	}, 45000);
 	if (fresh[0].buttons.join("|") !== "Mark project seen") throw new Error(`the line's buttons: ${fresh[0].buttons.join("|")}`);
 	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);

@@ -1060,6 +1060,16 @@ weaker, and worth converting whenever one of them breaks.
       arrow keys, Home and End move between rows, Enter opens one, and focus is shown.
       `test/web-page.test.ts`: *the keyboard moves through the list one row at a time, and Enter opens
       the row*.
+- [x] A wider window has the same Inbox and Chat panes, side by side with the rail and the Loops
+      rail (#434). Inbox is home: the list takes the conversation's place, at the conversation's
+      measure, with Needs you and News first and their cards at the conversation's text size. In
+      Chat the list column holds the conversations only, and the rail's Inbox dot says that
+      something waits at home. The rail's **Inbox** goes home and is lit there only. A page opened
+      with no pane in its address starts in the conversation and goes home the first time the inbox
+      draws with something new, unless the person has already picked a pane or typed. A row,
+      + New and redirects open on Chat. `test/web-page.test.ts`: *[home] a wider window opens on
+      the conversation and goes home when the inbox has something new; the rail's Inbox goes home
+      and a row comes back (#434)*.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before, and an address with no pane
       defaults to Inbox. A row, + New and redirects open on Chat. Moving conversations preserves the

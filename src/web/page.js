@@ -2092,7 +2092,7 @@ async function swap(call, body, why) {
   // turn it is about is already visible.
   // A conversation already open in the page has one pi, in another tab or child: the refusal says
   // where, and going there is the switch that was asked for.
-  if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url + (phone() ? "#chat" : "")); return; }
+  if (!r.success && typeof r.url === "string" && r.url.startsWith("/c/")) { swapWhy = ""; note.textContent = "open in another tab: going to it…"; location.assign(r.url + "#chat"); return; }
   if (!r.success) { swapWhy = ""; note.textContent = plain(r.error || "could not switch conversation"); return; }
   if (r.data?.cancelled) { swapWhy = ""; note.textContent = "an extension stopped the switch"; return; }
   // The feed is not cleared here. The epoch changed under the page, and the reload that follows is
@@ -2871,7 +2871,7 @@ function holderTag(r) {
   return tag;
 }
 
-const rowHref = (id) => "/c/" + encodeURIComponent(id) + "/" + (phone() ? "#chat" : "");
+const rowHref = (id) => "/c/" + encodeURIComponent(id) + "/" + "#chat";
 
 function convRow(r) {
   const a = document.createElement("a");
@@ -3606,6 +3606,12 @@ function drawInboxAttention() {
     $(id).setAttribute("aria-label", label);
   }
   $("railList").title = label;
+  // A window opened with no pane named starts in the conversation; the first time the inbox draws
+  // with something new, it goes home instead, unless the person has already chosen or typed (#434).
+  if (homeUndecided) {
+    homeUndecided = false;
+    if (attention && !$("input").value) showPane("inbox");
+  }
 }
 
 /** A run's transcript, read-only: the lines the server folded and redacted, as text. */
@@ -3976,7 +3982,7 @@ $("newConv").onclick = () => {
   const project = listSelection.cwd || listedProject() || cwd || undefined;
   const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
   startConversationIn(project)
-    .then((r) => (r.url ? location.assign(r.url + (phone() ? "#chat" : "")) : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
+    .then((r) => (r.url ? location.assign(r.url + "#chat") : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
     .catch(() => {});
 };
 function focusInboxList() {
@@ -3985,7 +3991,12 @@ function focusInboxList() {
   list.focus({ preventScroll: true });
 }
 
+// The rail's Inbox is the way home from a conversation (#434), as the tab is on a phone.
 $("railList").onclick = () => {
+  if (document.body.dataset.pane !== "inbox") {
+    if (history.pushState) history.pushState(null, "", "#inbox");
+    showPane("inbox");
+  }
   if ($("needsSlot").children.length || $("cardsSlot").children.length) focusInboxList();
   else moveFocus(focusAt, { preventScroll: true });
   $("lscroll").scrollTop = 0;
@@ -4399,11 +4410,14 @@ $("notifyMe").addEventListener("click", async () => {
 });
 drawNotifyToggle();
 
-/** On a phone, which pane shows: the address says, Inbox when it says nothing. */
+/** Which pane shows: the address says; with no word from it, Inbox on a phone and the conversation on a wider window. */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
+/** Whether the page may still go home by itself: set where the first pane is chosen, below. */
+var homeUndecided = false;
 let savedInboxPosition;
 function showPane(pane) {
-  const p = PANES[pane] ? pane : "inbox";
+  // No pane named: Inbox on a phone, the conversation on a wider window.
+  const p = PANES[pane] ? pane : phone() ? "inbox" : "chat";
   const previous = document.body.dataset.pane;
   const switchingOnPhone = previous !== p && phone();
   if (switchingOnPhone && previous === "inbox") {
@@ -4412,6 +4426,8 @@ function showPane(pane) {
   }
   document.body.dataset.pane = p;
   for (const [k, el] of Object.entries(PANES)) el.className = k === p ? "on" : "";
+  // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
+  $("railList").classList.toggle("on", p === "inbox");
   if (switchingOnPhone && previous && p === "inbox") {
     const position = savedInboxPosition;
     savedInboxPosition = undefined;
@@ -4433,14 +4449,18 @@ for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
     // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
+    homeUndecided = false;
     const samePane = document.body.dataset.pane === k;
     if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
     showPane(k);
     if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
   };
 }
+// A phone opens on Inbox. A wider window opens on the conversation, and goes home at the inbox's
+// first draw when something there is new (`homeUndecided`).
+homeUndecided = !location.hash && !phone();
 showPane((location.hash || "").slice(1));
-if (window.addEventListener) window.addEventListener("popstate", () => showPane((location.hash || "").slice(1)));
+if (window.addEventListener) window.addEventListener("popstate", () => { homeUndecided = false; showPane((location.hash || "").slice(1)); });
 
 /**
  * The sentence is a chat message ('Watch for: …'), queued and cancellable like any other. The model

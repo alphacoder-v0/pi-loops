@@ -62,6 +62,8 @@ export async function run(ctx) {
 	};
 	/** A press on a card's button, scrolled into view first as a person would: the list scrolls on its own. */
 	const press = (selector) => {
+		// The cards are at home: a page in its conversation goes there first, as a person would.
+		ctx.browser("eval", `document.body.dataset.pane === "inbox" || document.getElementById("railList").click()`);
 		ctx.browser("scrollintoview", selector);
 		ctx.browser("click", selector);
 	};
@@ -132,6 +134,8 @@ export async function run(ctx) {
 	// 6. A conversation the page holds open: the person talks in it, so its window is the page's pi.
 	const sessionId = page(`location.pathname`).split("/")[2];
 	const lease = () => { try { return JSON.parse(fs.readFileSync(path.join(loops, "leases", `${sessionId}.json`), "utf8")); } catch { return undefined; /* being rewritten */ } };
+	// Back to the conversation from home, as its row would take a person there.
+	ctx.browser("eval", `location.hash = "chat"`);
 	ctx.browser("fill", "#input", "hello before the deploy check");
 	ctx.browser("press", "Enter");
 	await ctx.waitFor("the reply in the page", () => { const text = ctx.browser("get", "text", "body"); return { ok: text.includes(ctx.reply), last: text.slice(-400) }; }, 30000);
