@@ -1503,15 +1503,10 @@ function renderSidebar(s) {
     // The activity answer counts loop runs and rule results, not conversation jobs.
     hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
     drawStrip();
-    if (none) {
-      const add = document.createElement("button");
-      add.type = "button";
-      add.id = "addLoop";
-      add.textContent = "+ Watch for…";
-      add.onclick = () => openWatch();
-      box.insertBefore(add, box.firstChild);
-      box.insertBefore(textEl("p", "notice", "No loops in this project yet."), add);
-    }
+    // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
+    // list's + Watch for… and the starters are where a loop is made.
+    document.body.dataset.loops = none ? "none" : "some";
+    if (none && document.body.dataset.pane === "loops") showPane("inbox");
     const slots = [...box.querySelectorAll("[data-loopx]")];
     for (const j of a.jobs) {
       const slot = slots.find((el) => el.dataset.loopx === str(j.id));

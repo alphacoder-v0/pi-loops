@@ -819,8 +819,7 @@ to ship the queue, the guard and the inbox together in 0.24.3.
   The rule also keeps `web-token` away from a run.
 - `pi-loops inbox list --json` does not mark a question, so a script that claims every new
   finding stops at a question with exit 1.
-- On the page, a project with no loop and no rule shows "No loops in this project yet." and
-  "+ Watch for…" in place of the runtime box, so its MCP servers and an `mcp.toml` error are not shown there. Loops and rules are
+- On the page, a project with no loop and no rule has no Loops rail and no runtime box, so its MCP servers and an `mcp.toml` error are not shown there. Loops and rules are
   what use those servers, and `pi-loops status` lists the servers pi-loops connected. During a turn Stop takes the place of Send, and only Enter queues a message. A watch's
   receipt shows as a raw `pi-loops:trigger` message with its `[Trigger rcp-…]` id, and after a
   reload it is folded into the step group. While a terminal runs a turn that the page sent, the

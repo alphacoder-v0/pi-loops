@@ -13,6 +13,9 @@ All notable changes to pi-loops are documented here. The format follows
   the rail's dot says when something new waits at home. A page opened with something new in the
   inbox starts at home; otherwise it starts in the conversation. A conversation's row opens on the
   conversation.
+- A project with no loop and no rule has no Loops rail, no rail button for it and no Loops tab on a
+  phone. Before, an empty rail said "No loops in this project yet." beside a second + Watch for…;
+  the list's + Watch for… and the starters stay (#434).
 
 ### Fixed
 
