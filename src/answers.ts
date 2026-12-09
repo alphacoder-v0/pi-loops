@@ -1,11 +1,3 @@
-/**
- * The writers of every transition of an answer (`.docs/redesign-0243/answer-protocol.md`). The one
- * module that holds `inbox.lock` and a lane's lock together, in that order. It decides nothing: the
- * pure deciders of src/ask.ts do, and this module makes their writes in the order the protocol lists
- * (`PROTOCOL` of test/answer-protocol.ts holds it to that).
- * It starts no run and takes no slot: the executor that calls `meet` does, so a window can use it
- * with an executor of its own.
- */
 import * as fs from "node:fs";
 import {
 	type Ask,
@@ -44,69 +36,35 @@ import type { JobStore, RunRecord } from "./store.ts";
 import type { TriggerStore } from "./triggers.ts";
 import { errorText } from "./error-text.ts";
 
-/** The audit states of an answer row's exits (design 2.1). `converted` is the conversion's. */
 export type AnswerExit = "stale" | "job-removed" | "refused" | "dead" | "cancelled" | "converted";
 
 export interface AnswersDeps {
 	inbox: Pick<Inbox, "file" | "section" | "list">;
 	requests: Pick<RequestStore, "appendIfAbsent" | "claim" | "remove" | "update" | "removeIf" | "list">;
-	/** `jobs.json`, read before `inbox.lock`; the run log for C1. */
 	jobs: Pick<JobStore, "load" | "appendRunOnce" | "listRuns" | "sessionDirFor">;
 	audit: Pick<TriggerStore, "appendAudit">;
-	/** A conversation's session file (`conversationFile`); undefined when there is none. */
 	sessionFile(id: ConversationId): string | undefined;
-	/** The entries of a session file, or undefined when the file is gone. */
 	entries(file: string): readonly unknown[] | undefined;
-	/** Where a check lane's transcripts are: `checkSessionDir` of src/check-run.ts, from the resolved path of `cwd`. */
 	checkSessionDir(cwd: string): string;
-	/** `checkLane` of src/lane.ts, given as a function so that a test can name a check lane of its own. */
 	checkLaneOf(cwd: string): LaneId | undefined;
-	/**
-	 * C2: `run_end` for `record`, on `lane`, a loop's lane. It makes a hook runner for the loop the lane
-	 * names when the run's own is gone (F2 after a restart), and fires nothing for a record of another job.
-	 */
 	runEnd(record: RunRecord, lane: LaneId): void;
-	/** This process, as the `created_by` of a row it appends. */
 	self(): Row["created_by"];
 	now(): number;
 	log(message: string): void;
 }
 
-/** What `meet` asks the executor that calls it. */
 export interface AnswerExecutor {
-	/**
-	 * Why E4 waits in this lane now, asked before the locks, for the finding as read then: the loop's
-	 * job is disabled (a parked loop among them), the directory missing, the budget, no free slot,
-	 * another run of the lane, the transcript held by a live pi, a window or the page holds the
-	 * conversation. `transcript` is pi's session id of the transcript the run would resume, when
-	 * `laneTranscript` found it in the lane's own directory. undefined: E4 may start.
-	 */
 	blocked(lane: Lane, finding: Finding | undefined, transcript?: string): string | undefined;
-	/** Whether the process of the claim is there and still runs the row. A claim of this process whose run left the list is not live. */
 	live(row: ClaimedRow): boolean;
-	/**
-	 * E4a, inside both locks: the lane asked again (`blocked`, as it is now: a run of the lane may have
-	 * started since the read before the locks), a slot, then the claim with `lock`. undefined: the lane
-	 * is held, no slot, or the row left; `meet` then asks `blocked` for why. The run is in the list from here.
-	 */
 	claim(row: UnclaimedRow, finding: Finding, lock: LockOptions, now: number): ClaimedRow | undefined;
-	/** E4b threw: the run leaves the list and gives its slot back. The claim stays on the row, and the next `meet` finds it not live (F1). */
 	release(runId: string): void;
 }
 
-/** What a run of an answer row starts from. Only `meet` makes one, after E4b is written. */
 export interface AnswerStart {
 	readonly row: ClaimedRow;
-	/** The finding as E4b wrote it: `started`, with this claim. */
 	readonly finding: Finding;
 	readonly grant?: Grant;
-	/**
-	 * The transcript to open: the one in the lane's own directory whose header names the ask's
-	 * `session_id`, or for another finding its `transcript_id` (`laneTranscript`). Absent: a new
-	 * session with the finding's text (never for a question: E3 refuses one with no transcript).
-	 */
 	readonly resume?: Resume;
-	/** The `jobId` of this run's record: the loop's id, the check lane's id, or for a conversation the finding's `job_id` or the empty string. */
 	readonly jobId: string;
 }
 
@@ -126,17 +84,12 @@ export type MeetOutcome =
 	| { met: "F2" | "F3"; state: FinalState | "none" }
 	| { met: "nothing" };
 
-/** What a person's surface does with an answer: a yes, a no, a clear, a cancel. A window, the page and the CLI each make one (`personAnswers`). */
 export interface PersonAnswers {
-	/** A person's yes or no (Y1, Y2, YC, N1). The row of Y1 and N1 is appended after `inbox.lock`; an append that throws is `queued: false` or `told: false`, and H1 appends the row of a yes at the next tick. */
 	say(id: string, word: "yes" | "no", from: Answerer, opts?: { reason?: string }): Promise<SayOutcome>;
-	/** `/inbox clear`: N1 for every `new` finding `match` takes that is no question, in one section and one rewrite; then the `no-` rows. A question is left for a person to answer. Returns the findings dismissed. */
 	clear(match: ((finding: Finding) => boolean) | undefined, from: Answerer): Promise<Finding[]>;
-	/** A person cancels a queued yes (V2, V1): the row leaves, and the finding is `new` again under its own id. `ref` is the finding's id or its `ans-` row's id. */
 	cancel(ref: string): Promise<{ cancelled: Finding } | { refusal: StepRefusal }>;
 }
 
-/** What `personAnswers` reads and writes: no transcript, no hook and no check lane, since a surface starts no run. */
 export interface PersonAnswersDeps {
 	inbox: Pick<Inbox, "section" | "list">;
 	requests: Pick<RequestStore, "appendIfAbsent" | "remove">;
@@ -149,24 +102,12 @@ export interface PersonAnswersDeps {
 }
 
 export interface Answers extends PersonAnswers {
-	/** The executor meets one `ans-` row: section E, W1, F1 to F3, the deleted conversation. */
 	meet(lane: Lane, rowId: string, executor: AnswerExecutor, now: number): Promise<MeetOutcome>;
-	/**
-	 * The case `meet` would decide for one `ans-` row, from a read made without a lock, and no write.
-	 * A conversation's drain asks it before it takes the conversation's lease: only `E4` needs one.
-	 */
 	foresee(lane: Lane, rowId: string, executor: AnswerExecutor, now: number): Met["case"] | "nothing";
-	/** The closing of a run of an answer row (C1 to C4): by the process that ran it, with `ended`, and by `meet` for F2. Each write is safe to repeat. */
 	close(row: ClaimedRow, now: number, ended?: RunRecord): Promise<{ state: FinalState | "none"; record: RunRecord }>;
-	/** H1, at every tick of a process that executes lanes. Returns the ids of the rows appended. */
 	repair(executes: (lane: Lane) => boolean, now: number): Promise<string[]>;
 }
 
-/**
- * Whether the prompt of an answer's run was written: a user message of `entries` carries
- * `[Trigger <rowId>] `, as a held turn writes it, or a custom message carries the row's mark, as a
- * window hands the turn to pi (src/window-executor.ts `answerTurn`).
- */
 function holdsPrompt(entries: readonly unknown[], rowId: string): boolean {
 	const head = `[Trigger ${rowId}] `;
 	return entries.some((entry) => {
@@ -188,12 +129,6 @@ const finalOf = (finding: Finding | undefined): FinalState | "none" => {
 	return state !== undefined && finalStates.has(state) ? (state as FinalState) : "none";
 };
 
-/**
- * A conversation's session file, as every surface finds it: the file its lease names, while it is
- * there; else the file pi's sessions directory has under that id (`index`, as the page's
- * `ConversationIndex.byId`). A lease is swept when nothing refers to the conversation, and a
- * conversation without one is not deleted for that.
- */
 export function conversationFile(leases: Pick<LeaseStore, "read">, index: { byId(id: string): { sessionFile: string } | undefined } | undefined): (id: ConversationId) => string | undefined {
 	return (id) => {
 		const leased = leases.read(id)?.sessionFile;
@@ -203,10 +138,8 @@ export function conversationFile(leases: Pick<LeaseStore, "read">, index: { byId
 	};
 }
 
-/** No lane can be read for a row whose finding is missing: `meetAnswerRow` gives E1 before it reads this. */
 const NO_LANE: LaneFact = { there: false, why: WHY.nowhere };
 
-/** A conversation's lane is there while its session file is. */
 function sessionFileThereOf(deps: Pick<PersonAnswersDeps, "sessionFile">): (id: ConversationId) => boolean {
 	return (id) => {
 		const file = deps.sessionFile(id);
@@ -214,12 +147,10 @@ function sessionFileThereOf(deps: Pick<PersonAnswersDeps, "sessionFile">): (id: 
 	};
 }
 
-/** The audit line of an answer row's exit: after the locks, as the engine writes a row's. */
 function auditExit(deps: Pick<PersonAnswersDeps, "audit">, rowId: string, lane: LaneId, finding: string, exit: AnswerExit, cwd: string, why?: string): void {
 	deps.audit.appendAudit({ cwd, type: "request", traceId: rowId, state: exit, sourceLabel: "answer", eventLabel: lane, details: { session_id: lane, kind: "input", finding, ...(why ? { reason: why } : {}) } });
 }
 
-/** A row appended after `inbox.lock`: one that throws is logged, and H1 appends a yes's row at the next tick. */
 function appendAfterLock(deps: Pick<PersonAnswersDeps, "requests" | "log">, row: UnclaimedRow): boolean {
 	try {
 		deps.requests.appendIfAbsent(row);
@@ -230,7 +161,6 @@ function appendAfterLock(deps: Pick<PersonAnswersDeps, "requests" | "log">, row:
 	}
 }
 
-/** A person's yes, no, clear and cancel over a directory's stores. `createAnswers` has these too. */
 export function personAnswers(deps: PersonAnswersDeps): PersonAnswers {
 	const { inbox, requests, jobs } = deps;
 	const sessionFileThere = sessionFileThereOf(deps);
@@ -263,7 +193,6 @@ export function personAnswers(deps: PersonAnswersDeps): PersonAnswers {
 			const at = stamp(deps.now());
 			const dismissed = await inbox.section((tx) => {
 				const writes = tx.list().flatMap((finding) => {
-					// A no to a question refuses its command for 14 days: a clear is not that no.
 					if (finding.status !== "new" || finding.ask || (match && !match(finding))) return [];
 					const step = answerStep("N1", finding, { to: "none", by: from.by }, { at, lane: undefined });
 					return "refused" in step ? [] : [step];
@@ -293,9 +222,6 @@ export function personAnswers(deps: PersonAnswersDeps): PersonAnswers {
 				const finding = tx.find(id);
 				const step = answerStep("V1", finding, { to: "none" }, { at, lane });
 				if ("refused" in step) return { refusal: step };
-				// V2 before V1, both under inbox.lock: the row of the yes leaves its lane first, so a stop
-				// between the two leaves the yes waiting (H1 puts its row back), never a finding that is
-				// open again beside the row of the answer it had.
 				const rowLane = finding?.lane ?? lane;
 				if (rowLane !== undefined && parseLane(rowLane)) requests.remove(rowLane, [answerRowId(id)], UNDER_INBOX_LOCK);
 				return { cancelled: tx.write(step), rowLane };
@@ -312,11 +238,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 	const person = personAnswers(deps);
 	const sessionFileThere = sessionFileThereOf(deps);
 
-	/**
-	 * The transcript of `lane` whose header names `sessionId`, in the lane's own directory as pi-loops
-	 * derives it from the lane: a loop's sessions, the check sessions of the project the lane is, the
-	 * conversation's own file as its lease names it, for its own id. Never a path from the inbox.
-	 */
 	const laneOwns = (lane: Lane, sessionId: string, finding: Finding): string | undefined => {
 		if (lane.kind === "conversation") {
 			const own = sessionId === lane.id ? deps.sessionFile(lane.id) : undefined;
@@ -326,13 +247,10 @@ export function createAnswers(deps: AnswersDeps): Answers {
 		return laneTranscript(lane.kind === "loop" ? jobs.sessionDirFor(lane.id.slice(1)) : deps.checkSessionDir(finding.cwd), sessionId);
 	};
 
-	/** The session id of the transcript an answer to `finding` resumes: the ask's, or the run's that filed it. */
 	const transcriptIdOf = (finding: Finding): string | undefined => (finding.ask ? finding.ask.session_id : finding.transcript_id);
 
-	/** E3's check, and what C3 reads: the ask's transcript, found by `laneOwns` and read once, outside every lock. */
 	const transcriptFacts = (lane: Lane, finding: Finding & { ask: Ask }, rowId: string): TranscriptFacts => {
 		const id = finding.ask.session_id;
-		// A question an older version wrote names a path, not a session: nothing proves its call now.
 		if (id === undefined) return { check: "no-call", prompt: false };
 		if (lane.kind === "conversation" && id !== lane.id) return { check: "outside", prompt: false };
 		const file = laneOwns(lane, id, finding);
@@ -341,7 +259,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 		return { check: blockedCall(entries, finding.ask.call), prompt: holdsPrompt(entries, rowId) };
 	};
 
-	/** What `meet` and `foresee` read before the locks: jobs.json, the row and the finding as they are now, the transcript, and what blocks the lane. undefined: the row is no answer row of the lane. */
 	const readBefore = (lane: Lane, rowId: string, executor: AnswerExecutor) => {
 		const all = jobs.load();
 		const before = requests.list(lane.id).find((r) => r.id === rowId);
@@ -366,7 +283,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 		const seen = inbox.list().find((f) => f.id === findingId);
 		const claimedAt = Date.parse(row.run.started_at);
 
-		// C1: the record this claim's run wrote, else the one in hand, else one that says the process died.
 		let found: RunRecord | undefined;
 		const interrupted: RunRecord = {
 			runId: row.run.id,
@@ -399,10 +315,8 @@ export function createAnswers(deps: AnswersDeps): Answers {
 			record = fresh;
 		}
 
-		// C2: a loop's run fires hooks.
 		if (lane?.kind === "loop") deps.runEnd(record, lane.id);
 
-		// C3: the transcript is read before the lock; the step is decided on the finding under it.
 		const transcript = lane && seen?.ask ? transcriptFacts(lane, seen as Finding & { ask: Ask }, row.id) : undefined;
 		const state = await inbox.section((tx): FinalState | "none" => {
 			const finding = tx.find(findingId);
@@ -412,7 +326,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 			return finalOf(tx.write(step));
 		});
 
-		// C4: the row leaves last, and only with this claim on it.
 		requests.removeIf(row.lane, row.id, (r) => r.run?.id === row.run.id);
 		return { state, record };
 	};
@@ -463,12 +376,9 @@ export function createAnswers(deps: AnswersDeps): Answers {
 					case "hold":
 						return { out: { met: "hold", why: met.why }, row };
 					case "E4": {
-						// meetAnswerRow gives E4 only for a row with no claim and a finding it read.
 						const unclaimed = row as UnclaimedRow;
-						// The run list shows its label and preview: the finding as a reader gets it.
 						const seen = screenFinding(finding!);
 						const claimed = executor.claim(unclaimed, seen, UNDER_INBOX_LOCK, now);
-						// The claim asks the lane again under the lock: what holds it now is why it waits.
 						if (!claimed) return { out: { met: "hold", why: executor.blocked(lane, seen, resume?.sessionId) ?? "no free slot" }, row };
 						try {
 							const step = answerStep("E4", finding, { to: "started", run: claimed.run }, { at, lane: lane.id });
@@ -521,7 +431,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 		close,
 
 		repair: (() => {
-			// The ids of the findings whose answer is open, and the inbox file's mark when they were read.
 			let open = new Set<string>();
 			let mark: string | undefined;
 			return async (executes: (lane: Lane) => boolean, now: number): Promise<string[]> => {
@@ -530,7 +439,7 @@ export function createAnswers(deps: AnswersDeps): Answers {
 					const st = fs.statSync(inbox.file);
 					seenMark = `${st.size}:${st.mtimeMs}`;
 				} catch {
-					seenMark = "none"; // no inbox yet: nothing is open
+					seenMark = "none";
 				}
 				if (seenMark === mark && open.size === 0) return [];
 				const at = stamp(now);

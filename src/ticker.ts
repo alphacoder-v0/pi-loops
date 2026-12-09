@@ -3,11 +3,6 @@ export const DEFAULT_TICK_MS = 30_000;
 
 export const HOST_RIDERS = ["hold", "still-named", "auto-leave", "conversation-sweep", "page-sweep", "page-bind", "heartbeat", "channel-heal"] as const;
 export const RUNTIME_RIDERS = ["stray-leases", "closed-conversations", "rule-checks", "removed-jobs", "dead-sessions", "clock", "answers", "check-lanes", "loop-lanes", "notices"] as const;
-/**
- * The look at the copy on disk (src/handover.ts). It is the last rider of a tick: it counts the runs
- * in flight before it starts the newer copy, and a rider after it would start a run that the count
- * did not see.
- */
 export const HANDOVER_RIDER = "newer-copy";
 export const BACKGROUND_RIDERS = [...HOST_RIDERS, ...RUNTIME_RIDERS, HANDOVER_RIDER] as const;
 export const WINDOW_RIDERS = ["hold", "lease", "finished-runs", "snapshot", "background", "clock"] as const;

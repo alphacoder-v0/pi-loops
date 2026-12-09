@@ -19,7 +19,6 @@ import type { Disabled, LoopJob, ProcessStop, RunRecord } from "./store.ts";
 import { errorText } from "./error-text.ts";
 import type { RunClose } from "./clock.ts";
 
-/** The warning of an ok run whose reply had no closed `<loop-state>` block, and of one whose reply was empty. */
 export const NO_LOOP_STATE_WARNING = "the reply had no complete <loop-state> block; the notes are unchanged";
 export const EMPTY_REPLY_WARNING = "the reply was empty; the notes are unchanged";
 
@@ -33,7 +32,6 @@ export interface LoopSinks {
 	log(message: string, level?: "info" | "warning", job?: Pick<LoopJob, "cwd">): void;
 }
 
-/** The job a loop lane's row names: the clock's slot, a person's `/cron run`, or the loop's follow-up. */
 export function rowJob(source: Row["source"]): string {
 	return jobOf(source) ?? source;
 }
@@ -49,11 +47,9 @@ export interface LoopRunDeps {
 	readonly engine: () => EngineSinks;
 	readonly sinks: LoopSinks;
 	readonly now?: () => number;
-	/** `events.jsonl`: the gate reading a row names (`payload.events`), for the `[gate]` block and for `seen`. */
 	readonly events?: Pick<EventLog, "get">;
 }
 
-/** The gate reading a row names, read back from `events.jsonl`, with when it was stored. Undefined when the row names none or the log no longer has it. */
 export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, "get"> | undefined): { reading: CommandReading; at: string } | undefined {
 	const id = row.payload?.events?.[0];
 	const event = id === undefined ? undefined : events?.get(id);
@@ -82,12 +78,10 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		let reported: string[] = [];
 		let asked: string[] = [];
 		try {
-			// Only what the two blocks read: this loop's own findings and the questions of its lane.
 			const findings = deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
 			reported = reportedFor(findings, job.id, now());
 			asked = askedLines(findings, row.lane);
 		} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }
-		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
 		const timeoutMs = job.timeoutMs;
 		let gate: string[] | undefined;
 		try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
@@ -107,7 +101,6 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		const thinking = job.thinking ?? session.thinking;
 		const abort = running?.ctrl.signal;
 		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
-		// The guard's seat: a dangerous call files a question in this lane. The cap is the job's as jobs.json has it, and the runner runs it.
 		const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job) };
 		let result: RunnerResult;
 		try {
@@ -129,11 +122,9 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		const parsed = parseRunOutput(result.text);
 		let stateUpdated = false;
 		let notesCut: RunRecord["notesCut"];
-		// A failed or stopped run leaves the index as it was; files it wrote in its notes directory stay.
 		if (stillThere && result.ok && parsed.state !== undefined) {
 			const notes = notesWrite(parsed.state);
 			try {
-				// The whole text first: an index that says "the whole text is in overflow.md" is never on disk without it.
 				if (notes.overflow !== undefined) deps.stores.jobs.writeOverflow(job.id, notes.overflow);
 				deps.stores.jobs.writeState(job.id, notes.index);
 				stateUpdated = true;
@@ -143,7 +134,6 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 				}
 			} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
 		}
-		// An ok reply that wrote no notes files nothing and looks like a quiet run, so it says why.
 		const noNotes = stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
 		let checker: RunRecord["checker"];
 		let reviewed: ReviewedFinding[] = parsed.findings;
@@ -192,7 +182,6 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 			...(aborted ? { aborted: true as const } : {}),
 			...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
 		};
-		// As main, before the record: the newest transcripts are kept, and those a finding points at.
 		try { deps.stores.jobs.pruneSessions(job.id, undefined, deps.stores.inbox.pinnedTranscripts({ job: job.id }, deps.stores.jobs.sessionDirFor(job.id))); }
 		catch (error) { deps.sinks.log(`loop ${job.id}: transcript pruning failed: ${errorText(error)}`, "info", job); }
 		await closeLoopRun(row, deps, now(), record);
@@ -201,9 +190,6 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 		deps.sinks.log(`loop ${job.id}: run failed: ${errorText(error)}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
-		// A closing that threw before it wrote the row: the run happened, so its slot is spent now, as
-		// main's end of a run clears its marker whatever failed. The lane's drain does the same for a
-		// claim this misses.
 		try {
 			if (deps.stores.requests.list(row.lane).some((item) => item.id === row.id && item.run?.id === runId)) {
 				deps.stores.requests.remove(row.lane, [row.id]);
@@ -215,12 +201,6 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 	}
 }
 
-/**
- * The ordinal of the run that ends now: one more than the count so far, which is the highest of the
- * run log's ordinals and the cursor's count (a directory 0.24.2 left brings its count in the cursor,
- * and its run log may be gone). A run log that cannot be read leaves it out; the closing counts the
- * run from what it can read.
- */
 function nextOrdinal(jobId: string, deps: Pick<LoopRunDeps, "stores" | "sinks">): number | undefined {
 	try { return Math.max(deps.stores.history().get(jobId)?.ordinal ?? 0, deps.stores.clock.read().jobs[jobId]?.runs ?? 0) + 1; }
 	catch (error) {
@@ -303,7 +283,6 @@ export type RowStep = { readonly write: "row"; readonly fate: Fate };
 export type ClosePlan = readonly [...CloseStep[], RowStep];
 export interface CloseInput {
 	readonly row: ClaimedRow; readonly job: LoopJob | undefined; readonly record: RunRecord; readonly history: JobHistory; readonly self: Row["created_by"]; readonly now: number;
-	/** The gate reading the row named (`gateReadingOf`): `seen` when the run succeeded and the reading is of the job's gate as it is now. */
 	readonly gate?: { readonly reading: CommandReading; readonly at: string };
 }
 
@@ -311,7 +290,6 @@ export function closeSteps(input: CloseInput): ClosePlan {
 	const { row, job, record, history, self, now } = input;
 	const settled: LoopSettlement = settleLoop(row, job, loopEnd(record, history), aloneIn(record));
 	const end = runEnd(record);
-	// `seen` only after a run that did not fail (design 3.3): a failed one leaves it, and the same change wakes the loop again.
 	const digest = input.gate && end.how === "succeeded" && input.gate.reading.command === job?.gate?.command ? readingDigest(input.gate.reading) : undefined;
 	const close: RunClose = {
 		...(end.how === "succeeded" || end.how === "failed" ? { ordinal: history.ordinal } : {}),
@@ -332,16 +310,12 @@ export function closeSteps(input: CloseInput): ClosePlan {
 
 export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "engine" | "sinks" | "holder" | "events">, now: number, ended?: RunRecord): Promise<ClosedLoopRun> {
 	const fail = (what: string, error: unknown): void => deps.sinks.log(`loop run ${row.id}: ${what} failed: ${errorText(error)}`, "warning");
-	// A run that ended here closes on what it holds, as main's end of a run does: a store that cannot be
-	// read or written now is logged, and the row is still written last. Whatever still throws before the
-	// row is written, the loop lane's drain spends the slot of a claim of this process whose run has left
-	// the list (src/background-executor.ts), so the lane does not stay "running" and the slot runs once.
 	let record: RunRecord;
 	let recorded = true;
 	try {
 		record = ensureRecord(row, deps, now, ended);
 	} catch (error) {
-		if (!ended) throw error; // a closing for a process that is gone writes nothing it cannot record
+		if (!ended) throw error;
 		fail("run log append", error);
 		record = ended;
 		recorded = false;
@@ -351,10 +325,8 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 	try { job = deps.stores.book().jobs.find((candidate) => candidate.id === jobId); }
 	catch (error) { fail("jobs read", error); }
 	let history: JobHistory = { ordinal: 0, streak: 0, interrupted: [], spent: new Set<string>() };
-	// A run whose record could not be written still counts, as main counts it in its own field.
 	try { history = (recorded ? deps.stores.history() : runHistory([...deps.stores.jobs.allRuns(), record])).get(jobId) ?? history; }
 	catch (error) { fail("run history read", error); }
-	// The row as the lane holds it now: a slot that collapsed onto it while it ran is on this copy only.
 	let current = row;
 	try { current = (deps.stores.requests.list(row.lane).find((item) => item.id === row.id && item.run?.started_at === row.run.started_at) as ClaimedRow | undefined) ?? row; }
 	catch (error) { fail("row read", error); }

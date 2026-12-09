@@ -1,4 +1,3 @@
-/** How a terminal draws a turn row's custom message (`pi-loops:turn`): as it draws a message the person typed, its images counted. */
 import { UserMessageComponent, type MessageRenderOptions } from "@earendil-works/pi-coding-agent";
 import type { Component } from "@earendil-works/pi-tui";
 

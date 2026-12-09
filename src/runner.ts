@@ -1,10 +1,3 @@
-/**
- * Sub-agent runs. A run is a fresh conversation (no parent history)
- * with the parent's tools, model and skills, executed by a `SubagentRunner`. The production
- * runner (`sdk-runner.ts`) opens the conversation *inside the interactive pi process* through
- * pi's SDK, in-process, so the parent's live MCP servers, `-e`
- * extensions and system prompt are shared. Tests inject a fake runner.
- */
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { GuardReport, GuardSeed } from "./guard.ts";
@@ -12,7 +5,6 @@ import type { GuardReport, GuardSeed } from "./guard.ts";
 export interface RunnerUsage {
 	input: number;
 	output: number;
-	/** Cached prompt tokens (pi bills them differently from `input`); optional — a fake runner may omit them. */
 	cacheRead?: number;
 	cacheWrite?: number;
 	cost: number;
@@ -22,53 +14,25 @@ export interface RunnerUsage {
 export interface RunnerResult {
 	ok: boolean;
 	timedOut: boolean;
-	/** Final assistant text (last assistant message with text content). */
 	text: string;
 	errorMessage?: string;
 	stopReason?: string;
-	/**
-	 * The run finished, but not as configured — a pinned model that no longer resolves, say. Kept
-	 * apart from `errorMessage` so a self-healed run is not reported as a failure.
-	 */
 	warning?: string;
 	model?: string;
-	/** What the run had to do to get through: silent provider retries and context compactions. */
 	retries?: number;
 	compactions?: number;
 	usage: RunnerUsage;
 	sessionId?: string;
-	/** Transcript file when `sessionDir` was given. */
 	sessionFile?: string;
-	/** Kept for run records: 0 on success, 1 on failure (there is no child process any more). */
 	exitCode?: number;
-	/** What the guard knew at the end. Absent for a run with no seat, and for a run that failed before its session existed. */
 	guard?: GuardReport;
 }
 
-/**
- * A request opens an existing session in one of two ways, and never both: `sessionFile` (a held
- * turn's conversation) or `resume` (an answer's transcript). The union makes the two together a
- * compile error.
- *
- * `sessionFile`: a held turn runs `prompt` in this existing conversation instead of a new
- * transcript. Its own model and thinking level are kept unless the request pins them. `sessionId` is
- * pi's session id of that conversation: just before it is opened the file must be there and a regular
- * file, and once open it must be that session, or the run fails before any prompt. The runner never
- * makes the file.
- *
- * `resume`: an answer's run opens this transcript in place of a new one, and keeps its `kind`, so a
- * resumed loop run shares the loaded resources of its directory and gets the `customTools` of a loop
- * run. Its model and thinking level are the transcript's own unless the request pins them, and its
- * cost is its own, not the transcript's. `resume.sessionId` is the session `laneTranscript` chose the
- * file for: a file that is not there, or is no longer a regular file, fails the run before any session
- * is made, and a file that opens as another session fails it before any prompt.
- */
 export type Reopen =
 	| { readonly sessionFile?: undefined; readonly sessionId?: undefined; readonly resume?: undefined }
 	| { readonly sessionFile: string; readonly sessionId: string; readonly resume?: undefined }
 	| { readonly sessionFile?: undefined; readonly sessionId?: undefined; readonly resume: Resume };
 
-/** The transcript an answer's run resumes, and pi's session id it must open as. */
 export interface Resume {
 	readonly file: string;
 	readonly sessionId: string;
@@ -77,37 +41,19 @@ export interface Resume {
 interface RequestFields {
 	cwd: string;
 	prompt: string;
-	/** "provider/id"; undefined → the interactive session's current model. */
 	model?: string;
 	thinking?: string;
-	/** Allowlist of tool names (built-in, MCP and automation tools alike). */
 	tools?: string[];
-	/** Without `tools`: the built-in tools to leave active; every other tool stays as it is. */
 	builtinTools?: string[];
-	/**
-	 * A held turn: pi's own saved decision for its conversation's directory, or a parent of it, read
-	 * for this run. Loops and rule checks leave it unset and need saved trust for that exact directory.
-	 */
 	trusted?: boolean;
-	/**
-	 * Called once the sub-session's transcript file exists, so a run in flight can be inspected
-	 * while it is still going (`/cron trace <job> live`) rather than only after it finishes.
-	 */
 	onSessionFile?: (file: string) => void;
 	timeoutMs?: number;
 	signal?: AbortSignal;
-	/** Keep the transcript here (a pi session file); omit for an in-memory run. */
 	sessionDir?: string;
-	/** Trigger hop: 1 for a sub-agent of the interactive pi, for cycle suppression. */
 	hop: number;
-	/** The interactive session this run acts for; plain cron jobs it schedules bind to it. */
 	parentSessionId?: string;
 	parentCwd?: string;
 	kind: "loop" | "checker" | "trigger" | "held";
-	/**
-	 * Asked on every agent event but streaming deltas: false means the conversation was taken back
-	 * (a window opened it), and the turn stops there.
-	 */
 	stillHolds?: () => boolean;
 	jobId?: string;
 	runId?: string;
@@ -116,13 +62,11 @@ interface RequestFields {
 
 export type SubagentRequest = RequestFields &
 	Reopen & {
-		/** This run's seat in the guard. The runner enters it with the session file once the session exists, and leaves it when the run ends. */
 		readonly guard?: GuardSeed;
 	};
 
 export type SubagentRunner = (req: SubagentRequest) => Promise<RunnerResult>;
 
-/** The existing file a request opens: a held turn's conversation, or a resumed transcript. */
 export const opensExisting = (req: Pick<SubagentRequest, "sessionFile" | "resume">): string | undefined => req.sessionFile ?? req.resume?.file;
 
 export function failedRun(message: string, extra: Partial<RunnerResult> = {}): RunnerResult {
@@ -130,7 +74,6 @@ export function failedRun(message: string, extra: Partial<RunnerResult> = {}): R
 }
 
 
-/** What the interactive pi was started with that a sub-agent should share. */
 export interface ParentRuntimeFlags {
 	extensionPaths: string[];
 	skillPaths: string[];
@@ -143,12 +86,6 @@ export interface ParentRuntimeFlags {
 	noPromptTemplates: boolean;
 }
 
-/**
- * A sub-agent may run in another project's cwd, and pi resolves `-e ./ext.ts` against its cwd
- * and loads explicit `-e` paths regardless of trust — so a relative path is pinned to the
- * parent's cwd here, or a same-named file in an untrusted project would be executed. Package
- * specs (`npm:…`, `git:…`, bare names) are left alone.
- */
 export function absolutizeFlagValue(value: string, parentCwd: string): string {
 	if (/^(npm|git|https?|file):/.test(value)) return value;
 	if (value.startsWith("~/")) return path.join(process.env.HOME ?? "", value.slice(2));
@@ -157,7 +94,6 @@ export function absolutizeFlagValue(value: string, parentCwd: string): string {
 	return value;
 }
 
-/** Parse the parent pi's argv for the flags a sub-agent inherits. Secrets, identity, mode and tool selection stay with the job. */
 export function parentRuntimeFlags(argv: string[], parentCwd = process.cwd()): ParentRuntimeFlags {
 	const out: ParentRuntimeFlags = { extensionPaths: [], skillPaths: [], promptTemplatePaths: [], appendSystemPrompt: [], noSkills: false, noExtensions: false, noContextFiles: false, noPromptTemplates: false };
 	const valued = new Set(["-e", "--extension", "--skill", "--prompt-template", "--append-system-prompt", "--system-prompt"]);
