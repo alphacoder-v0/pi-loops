@@ -1534,6 +1534,7 @@ function renderSidebar(s) {
     $("runtimeBox").hidden = none;
     // The activity answer counts loop runs and rule results, not conversation jobs.
     hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
+    drawFailingNote(a.jobs);
     drawStrip();
     // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
     // list's + Watch for… and the starters are where a loop is made.
@@ -3644,7 +3645,7 @@ function hasOtherProjectFindings() {
 }
 
 function inboxAttention(otherProjects = hasOtherProjectFindings()) {
-  if ($("needsSlot").children.length || !$("pausedNote").hidden) return "needs attention";
+  if ($("needsSlot").children.length || !$("pausedNote").hidden || !$("failingNote").hidden) return "needs attention";
   if (seenLines) return "something new";
   return otherProjects ? "new in other projects" : "";
 }
@@ -4170,6 +4171,52 @@ function drawFrame(s) {
   drawStarters();
 }
 
+/**
+ * The loops here that are failing, by the server's rule (`failing` on a row: the scheduler's backoff
+ * threshold, so one failed run is not here). A failing loop's findings stop, and an inbox with no
+ * card read as all clear (#464): the inbox says it at its top, with the loop's last error, lights its
+ * dot and the tab title, and leads to the loop's card. It goes with the next run that works.
+ */
+let failingHere = [];
+function drawFailingNote(jobs) {
+  const was = failingHere.length > 0;
+  failingHere = jobs.filter((j) => j.enabled && num(j.failing) > 0).sort((x, y) => num(y.failing) - num(x.failing));
+  const note = $("failingNote");
+  note.innerHTML = "";
+  note.hidden = !failingHere.length;
+  for (const j of failingHere) {
+    const line = document.createElement("p");
+    line.className = "failing-line";
+    const name = plain(str(j.label || j.name || j.id));
+    const err = plain(str(j.lastError || ""));
+    line.append(spanOf("", name + " has failed " + num(j.failing) + " times in a row" + (err ? ": " + err : ".")));
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "sm";
+    open.textContent = "Open the loop";
+    open.onclick = () => openLoopCard(str(j.id));
+    line.append(open);
+    note.append(line);
+  }
+  if (inboxAnswer) drawInboxAttention();
+  // Only a change redraws the title: each draw sets or clears the installed page's badge.
+  if (activityAnswer && was !== failingHere.length > 0) drawTabTitle(activityAnswer.attention);
+}
+/** A loop's card in Loops, opened: the Loops pane on a phone, the rail beside the inbox on a desk. */
+function openLoopCard(id) {
+  const key = "job:" + id;
+  openCards.add(key);
+  if (phone() && document.body.dataset.pane !== "loops") {
+    homeUndecided = false;
+    if (history.pushState) history.pushState(null, "", "#loops");
+    showPane("loops");
+  }
+  const card = [...$("auto").querySelectorAll("details[data-key]")].find((d) => d.dataset.key === key);
+  if (!card) return;
+  card.open = true;
+  if (card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
+}
+
 /** The page's Resume pi-loops: `POST /resume`. A refusal (an older pi-loops still runs here) is said in the line. */
 async function resumeFromPage(button) {
   if (!TOKEN) await tokenReady;
@@ -4413,14 +4460,15 @@ function drawStripInto(slot) {
 }
 
 /**
- * The tab title: "• pi-loops" while this conversation's project has a new decision or news, else
- * "pi-loops". A dot, never a count (PRODUCT.md principle 6); an installed page wears a plain badge.
+ * The tab title: "• pi-loops" while this conversation's project has a new decision or news, or a
+ * loop here that is failing, else "pi-loops". A dot, never a count (PRODUCT.md principle 6); an
+ * installed page wears a plain badge.
  */
-function tabTitle(att) {
-  return num(att && att.decisions) || num(att && att.news) ? "• pi-loops" : "pi-loops";
+function tabTitle(att, failing = 0) {
+  return num(att && att.decisions) || num(att && att.news) || failing ? "• pi-loops" : "pi-loops";
 }
 function drawTabTitle(att) {
-  const title = tabTitle(att);
+  const title = tabTitle(att, failingHere.length);
   document.title = title;
   try {
     const set = title !== "pi-loops" ? navigator.setAppBadge && navigator.setAppBadge() : navigator.clearAppBadge && navigator.clearAppBadge();

@@ -286,6 +286,10 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *a disabled job or rule says so in words, not only by being faint*.
 - [x] A loop that failed three or more times in a row says `failing ×N` beside its schedule. Its
       repeated failures stay visible in the job status and do not appear under **Needs you**. The
+      inbox says it at its top, above **Needs you**, with the loop's last error and **Open the loop**,
+      and lights the Inbox dot and the tab title's dot, so an inbox with no card does not read as all
+      clear. It goes with the next run that works (#464). `test/web-page.test.ts`: *[failing-note]*;
+      J6 checks it at 390 px. The
       server decides which loops count, with the rule `/cron` and the Background view use
       (`src/job-health.ts`); the page only draws it. `test/web-page.test.ts`: *a failing loop stays
       visible in job status and is not listed under Needs you*;

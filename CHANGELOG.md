@@ -5,6 +5,13 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A loop that failed run after run, enough for the scheduler to back it off, was said only on its
+  row in Loops: an inbox with no card read as all clear. The inbox now says it at its top, with the
+  loop's last error and Open the loop, and lights the Inbox dot and the tab title. A single failed
+  run does not, and the next run that works clears it (#464).
+
 ## [0.26.0] - 2026-12-09
 
 ### Changed

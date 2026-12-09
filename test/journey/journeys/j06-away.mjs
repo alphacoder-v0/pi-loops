@@ -172,6 +172,21 @@ export async function run(ctx) {
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
 	shot("phone-new-line.png");
 
+	// A loop that keeps failing is said at the inbox's top, in view at once, and leads to its card (#464).
+	const failingLine = await ctx.waitFor("the failing loop's line at the inbox's top", () => {
+		const now = page(`(() => { const n = document.getElementById("failingNote"); const r = n.getBoundingClientRect(); return { shown: !n.hidden && !!n.offsetParent, text: n.textContent, inView: r.top >= 0 && r.bottom <= innerHeight, dot: !document.getElementById("tabDot").hidden, title: document.title }; })()`);
+		return { ok: now.shown && now.inView && /stalled-watch has failed 3 times in a row: probe failed/.test(now.text) && now.dot && now.title === "• pi-loops", last: now, value: now };
+	}, 30000);
+	if (/away-a|pr-watch/.test(failingLine.text)) throw new Error(`a loop that is not failing is named: ${failingLine.text}`);
+	shot("phone-failing.png");
+	ctx.browser("eval", `document.querySelector("#failingNote button").click()`);
+	await ctx.waitFor("the failing loop's card in Loops", () => {
+		const now = page(`({ pane: document.body.dataset.pane, open: !!document.querySelector('#auto details[data-key="job:${C}"]')?.open })`);
+		return { ok: now.pane === "loops" && now.open, last: now };
+	}, 30000);
+	ctx.browser("click", "#tabInbox");
+	await ctx.waitFor("the inbox again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox", last: page(`document.body.dataset.pane`) }), 30000);
+
 	const scrollFindings = Array.from({ length: 12 }, (_, i) => finding(i + 10, {
 		created_at: new Date(Date.now() - (12 - i) * 1000).toISOString(),
 		text: `scroll finding ${i + 10}`,

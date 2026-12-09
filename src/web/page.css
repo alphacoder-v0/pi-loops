@@ -200,6 +200,7 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 /* Loops that cannot run: the ink of a sentence, not a colour of its own (#437). */
 .lnote.paused{color:var(--fg);margin:0 0 6px}
 .lnote.paused button{margin-left:8px}
+.lnote .failing-line{margin:0 0 4px}
 #loopFilter button{margin-left:8px}
 
 /* Above the composer: who answers what you send, when it is not this page's pi. */
