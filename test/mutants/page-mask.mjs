@@ -1,6 +1,3 @@
-// The mutants of what the page masks (src/page-children.ts `maskSecrets`): every field that leaves
-// for the browser goes through `redact`, the list the terminal and a shared gist use. Run them with
-// `node scripts/mutate.mjs page-mask`; the format is in scripts/mutate.mjs.
 const TEST = "test/web.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],

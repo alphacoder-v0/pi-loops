@@ -14,11 +14,9 @@ const CANCELLED = "Cancelled. The question is open again";
 
 export const id = "J3", title = "Act on a decision from the page: a yes runs in the background, in the run that reported it", expect = "head", active = true, milestone = "M5a", page = "new", tui = false, needs = ["agent-browser"];
 export function seed(dirs) {
-	// A stateful loop the page's findings came from, disabled until the journey wants it to run.
 	fs.writeFileSync(path.join(dirs.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [{ id: JOB, name: "issue-triage", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt: FIRST_PROMPT, cwd: dirs.project, enabled: false, catchUp: true, createdAt: new Date(Date.now() + 120000).toISOString() }] }));
 }
 
-/** The run that filed the first decision, as pi writes a session: a header, then a tree of entries. */
 function runTranscript(cwd) {
 	const at = new Date(Date.now() - 120000).toISOString();
 	const usage = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, totalTokens: 15, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
@@ -44,7 +42,6 @@ export async function run(ctx) {
 		finding({ id: DISMISSED, kind: "checkpoint", text: "#15 looks like a crash in the parser — recommend a fix · waits: your label · if not: it stays open" }),
 	].map((l) => JSON.stringify(l)).join("\n") + "\n");
 
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
 	const cards = () => page(`[...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => ({ id: c.dataset.inb, text: c.textContent, html: c.innerHTML.includes("<b>bold"), line: c.querySelector(".cstat")?.textContent ?? "", acts: [...c.querySelectorAll(".acts button")].map((b) => b.dataset.act), needs: !!c.closest("#needsSlot") }))`);
 	const card = (cardId) => cards().find((c) => c.id === cardId);
@@ -53,17 +50,14 @@ export async function run(ctx) {
 		ctx.browser("screenshot", file);
 		ctx.addEvidence(file);
 	};
-	/** A press on a card's button, scrolled into view first as a person would: the list scrolls on its own. */
 	const press = (selector) => {
 		ctx.browser("scrollintoview", selector);
 		ctx.browser("click", selector);
 	};
 	const modelLog = path.join(ctx.boot.root, "logs", "model.jsonl");
-	const requests = () => (fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }) : []);
+	const requests = () => (fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }) : []);
 	const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c.text ?? "").join(""));
 	const lastUser = (r) => textOf([...(r.messages ?? [])].reverse().find((x) => x.role === "user"));
-	// Every line a card's status showed, in order, recorded by the page as it draws: a line the next
-	// poll replaces at once is still a line a person saw.
 	const watchLines = () => ctx.browser("eval", `(() => { window.__lines = []; const last = new Map(); const seen = () => { for (const c of document.querySelectorAll("[data-inb]")) { const t = c.querySelector(".cstat")?.textContent; if (t && last.get(c.dataset.inb) !== t) { last.set(c.dataset.inb, t); window.__lines.push([c.dataset.inb, t]); } } }; new MutationObserver(seen).observe(document.body, { subtree: true, childList: true, characterData: true }); return true; })()`);
 	const linesOf = (cardId) => page(`(window.__lines ?? []).filter((l) => l[0] === ${JSON.stringify(cardId)}).map((l) => l[1])`);
 
@@ -91,7 +85,6 @@ export async function run(ctx) {
 		return { ok: open === false, last: open };
 	}, 10000);
 
-	// A yes while the loop is off waits to run, and Cancel takes it back: the same card, open again.
 	watchLines();
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
 	if (card(CLAIMED).acts.includes("undo")) throw new Error("the yes offered Undo after the press");
@@ -113,7 +106,6 @@ export async function run(ctx) {
 	if (cards().filter((c) => c.id !== CLAIMED && c.text.includes("#14 brief posted")).length) throw new Error(`the cancel filed another card: ${JSON.stringify(cards())}`);
 	shot("cancelled.png");
 
-	// No… opens the reason form; its option and comment go together at Submit.
 	const reasons = () => page(`getComputedStyle(document.querySelector('[data-inb="${DISMISSED}"] .why')).display`);
 	if (reasons() !== "none") throw new Error("the reason form shows before No… is pressed");
 	press(`[data-inb="${DISMISSED}"] [data-act="no"]`);
@@ -133,7 +125,6 @@ export async function run(ctx) {
 		return { ok: !!now && now.text.includes("goes to issue-triage's next run"), last: now };
 	}, 15000);
 
-	// The loop is turned on and due: its next run, started by pi-loops in the background, hears the reason.
 	const jobsFile = path.join(loops, "jobs.json");
 	const store = JSON.parse(fs.readFileSync(jobsFile, "utf8"));
 	const job = store.jobs.find((j) => j.id === JOB);
@@ -146,7 +137,6 @@ export async function run(ctx) {
 	if (start.error) throw start.error;
 	if (start.status !== 0 && !/already running|a start is in progress/.test(start.stdout)) throw new Error(`pi-loops start exited ${start.status}: ${start.stdout}${start.stderr}`);
 
-	// The yes again, on the card the cancel opened: it runs in the background, in the loop's own run.
 	if (!reopened.acts.includes("claim")) throw new Error("the reopened card has no Yes");
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
 	await ctx.waitFor("the card says the yes runs in the background again", () => ({ ok: linesOf(CLAIMED).filter((l) => l === YES_LINE).length === 2, last: linesOf(CLAIMED) }), 15000);
@@ -167,7 +157,6 @@ export async function run(ctx) {
 	}, 120000);
 	shot("claim.png");
 
-	// The conversation the page shows got no hand-over: no message of the finding, and no turn of it reached the model.
 	const handed = requests().map(lastUser).filter((t) => t.replace(/^\[Trigger [^\]]+\] /, "").startsWith("#14 brief posted") || t.includes("(from loop issue-triage in "));
 	if (handed.length) throw new Error(`the claim was handed to a conversation: ${JSON.stringify(handed)}`);
 	const feed = page(`[...document.querySelectorAll("#feed .row.user")].map((r) => r.textContent)`);

@@ -1,4 +1,3 @@
-// The new inbox line and its Mark project seen action. Run with `node scripts/mutate.mjs away-line`.
 const TEST = "test/web-page.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],

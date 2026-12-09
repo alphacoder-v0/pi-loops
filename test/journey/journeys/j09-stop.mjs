@@ -8,17 +8,15 @@ const LOOP = "cron-9a9a9a9a";
 const SPARE = "cron-9b9b9b9b";
 const job = (id, name, cwd) => ({ id, name, schedule: { kind: "every", ms: 10 * 60_000 }, stateful: true, prompt: "wait for the build, then report", cwd, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 20 * 60_000).toISOString() });
 
-/** Two loops due at once; the stand-in answers each run with one `sleep 120`, which holds it open until stopped. */
 export function seed(dirs) {
 	fs.writeFileSync(path.join(dirs.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [job(LOOP, "pr-watch", dirs.project), job(SPARE, "nightly", dirs.project)] }));
 	return { modelEnv: { FAKE_MODEL_TOOL_COMMAND: "sleep 120" } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
+const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch { return []; } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
-	// What runs is what `pi-loops status` says runs: `running <loop> (<the start of the run's id>) since …`, by loop.
 	const running = () => {
 		const said = spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["status"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 20000 }).stdout ?? "";
 		return Object.fromEntries([...said.matchAll(/^  running (\S+) \((run-[0-9a-f]+)\) since /gm)].map((m) => [m[1], m[2]]));
@@ -33,14 +31,12 @@ export async function run(ctx) {
 		ctx.addEvidence(file);
 	};
 
-	// 1. Both loops are running in the background, each held by its sleep.
 	const run = await ctx.waitFor("both loops running", () => { const now = running(); return { ok: !!now["pr-watch"] && !!now.nightly, last: now, value: now["pr-watch"] }; }, 90000);
 	ctx.browser("set", "viewport", "1280", "800");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	await ctx.waitFor("Stop this run on the loop's row", () => page(`!!document.querySelector(${JSON.stringify(`${row(LOOP)} button[data-act=stop]`)})`), 30000);
 	shot("stop-row.png");
 
-	// 2. Stop this run, then Keep running: the confirm closes, nothing is sent, the run goes on.
 	ctx.browser("click", `${row(LOOP)} button[data-act=stop]`);
 	const asked = await ctx.waitFor("the confirm", () => { const t = rowText(LOOP); return { ok: t.includes("Stop this run of pr-watch?"), last: t, value: t }; }, 10000);
 	if (!asked.includes("The next run happens on schedule.")) throw new Error(`the confirm does not say when it runs next: ${asked}`);
@@ -51,7 +47,6 @@ export async function run(ctx) {
 	if (runs(LOOP).length) throw new Error(`a record after Keep running: ${JSON.stringify(runs(LOOP))}`);
 	shot("stop-cancel.png");
 
-	// 3. Stop this run, then Stop it: the record says a person stopped it, within 5 s.
 	ctx.browser("click", `${row(LOOP)} button[data-act=stop]`);
 	await ctx.waitFor("the confirm again", () => page(`!!document.querySelector(${JSON.stringify(`${row(LOOP)} button[data-act=stop-confirm]`)})`), 10000);
 	const clicked = Date.now();
@@ -64,13 +59,10 @@ export async function run(ctx) {
 	await ctx.waitFor("the row says so", () => { const t = rowText(LOOP); return { ok: t.includes("Stopped by you."), last: t }; }, 15000);
 	shot("stop.png");
 
-	// That the slot is spent, and that no tick after the stop runs it again, is a scene with the clock
-	// as a parameter: [stop-spends-slot] in test/clock-scenes.test.ts.
 	const evidence = path.join(ctx.dir, "stop.txt");
 	fs.writeFileSync(evidence, `clicked -> record ${tookMs}ms\nrecord ${JSON.stringify(record)}\n`);
 	ctx.addEvidence(evidence);
 
-	// 4. A phone: the other loop's confirm fits, nothing scrolls sideways, buttons are at least 32 px tall.
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("click", "#tabLoops");
 	await ctx.waitFor("the Loops pane", () => page(`document.body.dataset.pane === "loops"`), 10000);

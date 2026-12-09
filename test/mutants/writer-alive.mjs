@@ -1,7 +1,3 @@
-// The mutants of `writerAlive` (src/lease.ts), the one rule for "the process that wrote this record
-// still runs": a lease's holder, a row's producer, the background's service record, an older
-// background and a version 2 run marker all ask it. Run them with
-// `node scripts/mutate.mjs writer-alive`; the format is in scripts/mutate.mjs.
 const run = (...files) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", ...files],
 	files,

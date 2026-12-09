@@ -6,16 +6,11 @@ const HELD = "Your terminal has this conversation. What you send here is answere
 
 export const id = "J2", title = "A terminal holds a conversation; the page says so, and a page message is answered in the terminal (O2)", expect = "head", active = true, milestone = "M2", page = "attach", tui = true, needs = ["agent-browser"];
 export async function run(ctx) {
-	// A second conversation in the project, written by pi itself with no pi-loops in it: no lease
-	// names it, so the list finds it in pi's own files and the page opens it from there.
 	const seeded = spawnSync(path.join(ctx.boot.root, "bin", "pi"), ["-p", "a second conversation", "--no-extensions", "--model", "fake/fake-model"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 60000, stdio: ["ignore", "pipe", "pipe"] });
 	if (seeded.status !== 0) throw new Error(`pi -p did not write a second conversation: ${seeded.stderr || seeded.stdout}`);
 	const held = ctx.boot.sessionId;
 	if (!held) throw new Error("the terminal's conversation has no id");
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	// Read while the page may still be loading (after a click or Back): an element not there yet reads
-	// as empty, so the wait goes on instead of the journey failing on a half-built page.
 	const shown = () => page(`{ url: location.pathname, on: (document.querySelector("#convs .conv.on") || { dataset: {} }).dataset.conv, title: document.getElementById("title")?.textContent ?? "", held: !document.getElementById("held") || document.getElementById("held").hidden ? "" : document.getElementById("held").textContent, rows: [...document.querySelectorAll("#convs [data-conv]")].map((a) => [a.dataset.conv, (a.querySelector(".who") || {}).textContent || ""]) }`);
 
 	const before = ctx.term.screen();
@@ -64,7 +59,6 @@ export async function run(ctx) {
 	ctx.addEvidence(screenshot);
 	ctx.addEvidence(text);
 
-	// ⋯ holds the pickers on a desk: the thinking picker says what it sets, not a bare "off" (#441).
 	ctx.browser("click", "#more");
 	const menu = await ctx.waitFor("the menu with the thinking picker", () => {
 		const now = JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify((() => { const t = document.getElementById("thinking"); return { inMenu: !!t.closest("#menu"), shown: t.selectedOptions[0]?.textContent ?? "", name: t.getAttribute("aria-label"), visible: t.getBoundingClientRect().width > 0 }; })())`).trim()));

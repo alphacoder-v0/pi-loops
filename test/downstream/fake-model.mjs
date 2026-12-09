@@ -1,22 +1,3 @@
-// A stand-in for a model, on loopback: an OpenAI-compatible chat endpoint that streams the way pi
-// reads it. It is what lets a loop run end to end with no provider and no network. Not this
-// package's code, and it imports none of it.
-//
-//   node fake-model.mjs <port-file>     writes the port it listens on to <port-file>, then serves
-//
-// FAKE_MODEL_REPLY is what it says. FAKE_MODEL_LOG=<file> appends each raw request body as one JSON line.
-// With FAKE_MODEL_TOOL_COMMAND set, a conversation that has no tool result yet is answered with one
-// `bash` call running that command, and the conversation that
-// comes back with the result gets FAKE_MODEL_REPLY — one tool call, then the reply, the shape of a
-// run that does one thing and reports it.
-// With FAKE_MODEL_TOOL_SCRIPT set to a JSON list of {match, tool, args}, a conversation whose last
-// user message contains `match` and has no tool result after it is answered with that one tool
-// call; with the result back, FAKE_MODEL_REPLY. The first entry that matches wins.
-// With FAKE_MODEL_RULE_PATHS set, a rule check (a prompt with "Dynamic trigger rules:") is answered
-// as a model that looked would answer it: `matched <ids>` for the rules whose condition names a
-// ~/ or $HOME/ path that exists under $HOME, else the no-match sentence.
-// FAKE_MODEL_FINISH is the finish reason of a reply (default `stop`): `length` is a reply cut at the
-// output token limit.
 import * as fs from "node:fs";
 import * as http from "node:http";
 
@@ -35,7 +16,6 @@ const usage = { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 };
 const sse = (res, delta, finish) => res.write(`data: ${JSON.stringify({ ...chunk, choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage } : {}) })}\n\n`);
 const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => (typeof c === "string" ? c : c?.text ?? "")).join(""));
 
-/** The scripted call for this conversation, or undefined: the last user message's text picks it, unless a tool result already followed it. */
 function scripted(messages) {
 	let last = -1;
 	for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") { last = i; break; }
@@ -44,7 +24,6 @@ function scripted(messages) {
 	return toolScript.find((s) => text.includes(s.match));
 }
 
-/** The answer to a rule check, from the paths its rules name; undefined for any other conversation. */
 function ruleCheckReply(messages) {
 	const user = [...messages].reverse().find((m) => m.role === "user");
 	const listed = user && /Dynamic trigger rules:\n(\[[\s\S]*?\n\])/.exec(textOf(user));
@@ -53,7 +32,7 @@ function ruleCheckReply(messages) {
 	try {
 		rules = JSON.parse(listed[1]);
 	} catch {
-		return undefined; // not the list a check carries: answered as any other conversation
+		return undefined;
 	}
 	const hits = rules.filter((r) => {
 		const p = /(?:~|\$HOME)\/(\S+)/.exec(String(r.condition ?? ""));
@@ -76,7 +55,6 @@ const server = http.createServer((req, res) => {
 		try {
 			messages = JSON.parse(body).messages ?? [];
 		} catch {
-			/* not JSON: answered like an empty conversation */
 		}
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		const call = toolCommand && !messages.some((m) => m.role === "tool") ? { tool: "bash", args: { command: toolCommand } } : scripted(messages);
@@ -95,7 +73,6 @@ const server = http.createServer((req, res) => {
 		res.end();
 	});
 });
-// Written beside it and renamed: a reader that waits for the file to be there never finds it empty.
 server.listen(0, "127.0.0.1", () => {
 	fs.writeFileSync(`${portFile}.tmp`, `${server.address().port}\n`);
 	fs.renameSync(`${portFile}.tmp`, portFile);

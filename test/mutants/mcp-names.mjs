@@ -1,6 +1,3 @@
-// The mutant of the names an MCP tool may not take (src/mcp.ts `mcpTaken`): pi's built-ins first.
-// A tool named as a built-in otherwise replaces it in every run it is given to. Run it with
-// `node scripts/mutate.mjs mcp-names`; the format is in scripts/mutate.mjs.
 const TEST = "test/mcp.test.ts";
 
 export default [

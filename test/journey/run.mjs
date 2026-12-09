@@ -18,7 +18,6 @@ for (let i = 0; i < process.argv.length - 2; i++) {
 	else if (arg === "--receipt") options.receipt = valueAt(++i);
 	else if (arg === "--criterion") options.criterion = valueAt(++i);
 	else if (arg === "--produced-by") options.producedBy = valueAt(++i);
-	// From lanes.mjs, to one lane of several: the stamp its rows share, and that the person asked for all.
 	else if (arg === "--invocation") options.invocation = valueAt(++i);
 	else if (arg === "--of-all") options.ofAll = true;
 	else if (arg.startsWith("--")) usage();
@@ -33,9 +32,6 @@ if (selected.some((journey) => !journey)) usage();
 const outRoot = path.resolve(process.env.PI_JOURNEY_OUT ?? path.join(os.tmpdir(), `pi-loops-journey-${process.getuid?.() ?? "u"}`));
 fs.mkdirSync(outRoot, { recursive: true, mode: 0o700 });
 if (!process.env.PI_JOURNEY_OUT && process.getuid) {
-	// The default is a fixed name in a temporary directory that other users can write. mkdir does not
-	// change a directory that another user made first, so refuse one that is not ours alone, and one
-	// whose parent lets another user rename it away (not sticky and not ours).
 	const st = fs.lstatSync(outRoot);
 	const parent = fs.statSync(path.dirname(outRoot));
 	const parentHolds = parent.uid === process.getuid() || (parent.mode & 0o1000) !== 0 || (parent.mode & 0o022) === 0;
@@ -69,7 +65,6 @@ const invocation = options.invocation ?? new Date().toISOString();
 const appendResult = (row) => fs.appendFileSync(resultFile, `${JSON.stringify({ invocation, ...row })}\n`);
 fs.writeFileSync(resultFile, "", { flag: "a" });
 let interruptPromise;
-/** Every journey has run and the exit code is set: an interrupt now cuts nothing short. */
 let finished = false;
 const interrupt = () => interruptPromise ??= (async () => {
 	interrupting = true;
@@ -119,8 +114,6 @@ for (const journey of selected) {
 	}
 	const dir = path.join(runRoot, journey.id);
 	fs.mkdirSync(dir, { recursive: true });
-	// This run's evidence only: an earlier run's screenshots beside it read as this one's. A sandbox
-	// reapStale kept (a survivor still in it) stays for its SURVIVOR line.
 	for (const entry of fs.readdirSync(dir)) if (entry !== "sandbox") fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
 	const sandbox = path.join(dir, "sandbox");
 	fs.mkdirSync(sandbox, { recursive: true });
@@ -137,7 +130,6 @@ for (const journey of selected) {
 	let outcome = "PASS";
 	let reason;
 	try {
-		// A journey may carry its own stand-in answer (J5's check names its rule); --reply still wins.
 		const reply = options.reply ?? journey.reply ?? effectiveReply;
 		activeRun.bootPromise = boot({ out: sandbox, runId, against: options.against, page: journey.page, tui: journey.tui, reply, seed: journey.seed, signal: controller.signal });
 		current = await activeRun.bootPromise;
@@ -160,7 +152,6 @@ for (const journey of selected) {
 					}
 					await new Promise((resolve) => setTimeout(resolve, 100));
 				}
-				// The end of it: a terminal probe returns the whole screen, which captureFailure saves whole.
 				const detail = typeof last === "string" ? last : JSON.stringify(last) ?? String(last);
 				const tail = detail.length > 200 ? `…${detail.slice(-200)}` : detail;
 				throw new Error(`timed out waiting for ${what}; last value: ${tail}`);
@@ -219,7 +210,6 @@ for (const journey of selected) {
 	activeJourney = undefined;
 }
 if (options.receipt) writeReceipt(options.receipt, { results, resultFile, all, failed, missing, explicitlyPending, against: options.against, producedBy: options.producedBy, sha, repo });
-// An interrupt that ended the last journey in its boot leaves this loop before the handler exits: 130 here too.
 process.exitCode = interrupting ? 130 : missing || explicitlyPending ? 3 : failed ? 1 : 0;
 finished = true;
 
@@ -263,10 +253,10 @@ function captureFailure({ booted, journey, dir, evidence, pageOpen }) {
 		addEvidence(journey.id, copy, evidence);
 	}
 	if (booted.term) {
-		try { const file = path.join(dir, "failure-terminal.txt"); fs.writeFileSync(file, booted.term.screen({ history: 200 })); addEvidence(journey.id, file, evidence); } catch { /* terminal may have exited before failure capture */ }
+		try { const file = path.join(dir, "failure-terminal.txt"); fs.writeFileSync(file, booted.term.screen({ history: 200 })); addEvidence(journey.id, file, evidence); } catch { }
 	}
 	if (pageOpen) {
-		try { const file = path.join(dir, "failure-page.png"); browser(["screenshot", file], booted.browserSession); addEvidence(journey.id, file, evidence); } catch { /* page may have exited before failure capture */ }
+		try { const file = path.join(dir, "failure-page.png"); browser(["screenshot", file], booted.browserSession); addEvidence(journey.id, file, evidence); } catch { }
 	}
 }
 function writeReceipt(file, state) {

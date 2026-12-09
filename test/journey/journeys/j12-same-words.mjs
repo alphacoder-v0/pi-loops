@@ -5,17 +5,16 @@ export const id = "J12", title = "Two messages with the same words from the page
 
 const WORDS = "check the build again";
 
-/** The stand-in holds the first turn open with a `sleep`, so the second message waits in the queue behind it. */
 export function seed() {
 	return { modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify([{ match: WORDS, tool: "bash", args: { command: "sleep 6" } }]) } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
+const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch { return []; } };
 const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => c.text ?? "").join(""));
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
-	const leases = () => { try { return fs.readdirSync(path.join(loops, "leases")).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return [JSON.parse(fs.readFileSync(path.join(loops, "leases", f), "utf8"))]; } catch { return []; /* being rewritten */ } }); } catch { return []; /* no lease yet */ } };
+	const leases = () => { try { return fs.readdirSync(path.join(loops, "leases")).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return [JSON.parse(fs.readFileSync(path.join(loops, "leases", f), "utf8"))]; } catch { return []; } }); } catch { return []; } };
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	ctx.browser("fill", "#input", WORDS);
 	ctx.browser("press", "Enter");

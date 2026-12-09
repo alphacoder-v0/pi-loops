@@ -1,9 +1,5 @@
-// The mutants of src/settle.ts, the table of how a turn ends: what becomes of its row and of its
-// job. Each one is killed by the test of test/settle.test.ts that its command names. Run them with
-// `node scripts/mutate.mjs settle`; the format is in scripts/mutate.mjs.
 const SRC = "src/settle.ts";
 const TEST = "test/settle.test.ts";
-/** One test of test/settle.test.ts, picked by a regular expression on its name. */
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],
 	files: [TEST],

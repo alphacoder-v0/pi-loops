@@ -3,11 +3,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-/**
- * Runs `command` (argv) in a pseudo-terminal of `rows` x `cols` through test/journey/terminal.py and
- * keeps its screen. `dir` is a directory the driver owns (its key pipe and screen files go there).
- * Every method is synchronous.
- */
 export function openTerminal({ dir, command, cwd, env, rows = 40, cols = 120 }) {
 	fs.mkdirSync(dir, { recursive: true });
 	const keys = path.join(dir, "keys");
@@ -18,7 +13,6 @@ export function openTerminal({ dir, command, cwd, env, rows = 40, cols = 120 }) 
 		stdio: "ignore",
 	});
 	child.unref();
-	// Read and write: an open for writing alone waits for a reader, and would wait forever if the driver never started.
 	const keyFd = fs.openSync(keys, fs.constants.O_RDWR);
 	let stopped = false;
 	const write = (data) => { if (!stopped) fs.writeFileSync(keyFd, data); };
@@ -35,7 +29,7 @@ export function openTerminal({ dir, command, cwd, env, rows = 40, cols = 120 }) 
 		screen({ history = 0, joined = false } = {}) {
 			let state;
 			try { state = JSON.parse(fs.readFileSync(path.join(dir, "screen.json"), "utf8")); }
-			catch { return ""; /* the driver has not published its first screen */ }
+			catch { return ""; }
 			const lines = [...state.history.slice(-history), ...state.rows];
 			const wraps = [...state.historyWrapped.slice(-history), ...state.wrapped];
 			if (joined) {
@@ -54,7 +48,7 @@ export function openTerminal({ dir, command, cwd, env, rows = 40, cols = 120 }) 
 			if (this.alive()) request({ stop: true });
 			const deadline = Date.now() + 5000;
 			while (Date.now() < deadline && child.exitCode === null && child.signalCode === null && processAlive(child.pid)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
-			if (child.exitCode === null && child.signalCode === null && processAlive(child.pid)) { try { process.kill(child.pid, "SIGKILL"); } catch { /* driver exited */ } }
+			if (child.exitCode === null && child.signalCode === null && processAlive(child.pid)) { try { process.kill(child.pid, "SIGKILL"); } catch { } }
 			stopped = true;
 			fs.closeSync(keyFd);
 		},
@@ -74,7 +68,7 @@ function processAlive(pid) {
 		try {
 			const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
 			return stat.slice(stat.lastIndexOf(") ") + 2)[0] !== "Z";
-		} catch { return false; /* process exited while it was checked */ }
+		} catch { return false; }
 	}
 	const result = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
 	return result.status === 0 && !result.stdout.trim().startsWith("Z");

@@ -4,7 +4,6 @@ import * as path from "node:path";
 
 export const id = "J1", title = "Close the terminal that started the page; the phone page still answers", expect = "head", active = true, milestone = "M1", page = "new", tui = false, needs = ["agent-browser"];
 export async function run(ctx) {
-	// The launcher printed the page and exited: there is no terminal left to close.
 	const code = await ctx.waitFor("pi-loops to exit after opening the page", () => {
 		const exit = ctx.boot.pageExitCode();
 		return { ok: exit !== null, last: exit, value: String(exit) };

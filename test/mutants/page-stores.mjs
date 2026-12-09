@@ -1,6 +1,3 @@
-// The mutants of how the page reads jobs and rules (src/page-server.ts `readFor`, through the stores
-// /cron and /triggers use) and the shared run-history cache (src/stores.ts `historyOf`). Run them with
-// `node scripts/mutate.mjs page-stores`; the format is in scripts/mutate.mjs.
 const web = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, "test/web.test.ts"],
 	files: ["test/web.test.ts"],

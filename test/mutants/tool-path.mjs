@@ -1,6 +1,3 @@
-// The mutants of `expandToolPath` (src/danger.ts): how a tool's `path` input is read before the
-// dangerous-command policy resolves it, for the loops directory and for a git setup alike. Run them
-// with `node scripts/mutate.mjs tool-path`; the format is in scripts/mutate.mjs.
 const run = (...files) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", ...files],
 	files,

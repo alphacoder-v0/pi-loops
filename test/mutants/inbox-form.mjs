@@ -1,4 +1,3 @@
-// Mutations of the inbox form and immediate card answers. Run them with `node scripts/mutate.mjs inbox-form`.
 const TEST = "test/web-page.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],

@@ -1,4 +1,3 @@
-// The page's Clear: the route, project menu and receipt. Run with `node scripts/mutate.mjs inbox-clear`.
 const CARD = "test/inbox-card.test.ts";
 const PAGE = "test/web-page.test.ts";
 const SERVER = "test/page-server.test.ts";

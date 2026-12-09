@@ -1,4 +1,3 @@
-// The Background view's Since you last looked section. Run with `node scripts/mutate.mjs since-looked`.
 const SEEN = "test/seen.test.ts";
 const PAGE = "test/page-server.test.ts";
 const named = (pattern, file) => ({

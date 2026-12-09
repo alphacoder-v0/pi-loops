@@ -1,4 +1,3 @@
-// Mutations of which runs card in a conversation. Run them with `node scripts/mutate.mjs run-card`.
 const TEST = "test/run-card.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],

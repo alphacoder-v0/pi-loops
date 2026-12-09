@@ -1,7 +1,3 @@
-// The mutants of the one path-containment check (src/paths.ts `isInsideDir`) and the one reader of a
-// session file's header id (src/session-head.ts `headerId`). The page's sites take the directory
-// first and the path second; a pair swapped widens what a mention, a completion or a preview reads.
-// Run them with `node scripts/mutate.mjs containment`; the format is in scripts/mutate.mjs.
 const run = (file, pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", ...(pattern ? [`--test-name-pattern=${pattern}`] : []), file],
 	files: [file],

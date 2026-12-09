@@ -1,8 +1,3 @@
-/**
- * The hand-over with real processes: a newer version takes over, a checkout is not followed, a copy
- * that is not newer starts nothing, and a person's stop wins.
- * The scenes and what they share: test/slow/handover-world.ts.
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -43,15 +38,12 @@ test("[handover] a newer version on disk takes over: the old process leaves only
 			tookOverLine({ pid: first, version: BASE }),
 		]);
 		assert.equal(logOf(w).includes("did not start"), false);
-		// Every window hears of it once, also one whose code is older than the hand-over.
 		assert.deepEqual((now.snap.notices ?? []).map((n) => n.text), [handedLine(NEXT, BASE)]);
-		// Not a restart by a person, and not a crash: no mark, no count, and nothing holds older clients back any more.
 		const spawns = readSpawnLog(w.dir);
 		assert.deepEqual(spawns.crashes ?? [], []);
 		assert.equal(spawns.upgradedBy, undefined);
 		assert.deepEqual(spawns.attempts, []);
 		assert.equal(readUiPrefs(w.dir).host, undefined, "neither stopped nor started");
-		// The copy it runs is the copy on disk now: nothing to hand over.
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "none" });
 	} finally {
 		await end(w);
@@ -59,7 +51,6 @@ test("[handover] a newer version on disk takes over: the old process leaves only
 });
 
 test("[handover] a newer version in a checkout is not followed: the process says once that a restart runs it, and starts nothing, whoever asks", { timeout: 90_000, skip }, async () => {
-	// `git checkout` of a branch with a higher version: nobody asked for that branch to run unattended.
 	const w = world("checkout");
 	const first = inEnv(w, () => spawnHost({ dir: w.dir, packageDir: w.copy }));
 	try {
@@ -87,7 +78,6 @@ test("[handover] the same version with other files, a lower version and a copy t
 	try {
 		await up(w, { started: first });
 		const none = { ok: true, handover: "none" };
-		// Written again: the file's time is new, the version is not.
 		setVersion(w, BASE);
 		fs.appendFileSync(path.join(w.copy, "src", "push.ts"), "\n// changed\n");
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), none, "the same version");
@@ -113,7 +103,6 @@ test("[handover] a person's pi-loops stop during the hand-over wins: nothing run
 		await up(w, { started: first });
 		setVersion(w, NEXT);
 		assert.deepEqual(await askHost(w.dir, { op: "handover" }), { ok: true, handover: "go" });
-		// The command a person types, while the newer version is still starting.
 		const stop = spawn(process.execPath, [path.join(w.copy, "src", "cli-entry.mjs"), "stop"], { env: { ...process.env, ...w.env }, stdio: ["ignore", "pipe", "pipe"] });
 		let said = "";
 		stop.stdout!.on("data", (d) => (said += d));
@@ -121,7 +110,6 @@ test("[handover] a person's pi-loops stop during the hand-over wins: nothing run
 		await until("pi-loops stop has ended", w, () => gone(stop), SOON_MS);
 		assert.equal(stop.exitCode, 0, said);
 		assert.equal(pidAlive(first), false, "the old process left at once");
-		// The newer one gets to its claim, finds the stop, and leaves.
 		await until("the newer version found the stop", w, () => logOf(w).includes("pi-loops was stopped by hand while it started; leaving"), STARTS_MS, () => logOf(w).includes(`pi-loops ${NEXT} started`) && "it runs");
 		await until("no record is left", w, () => readHostService(w.dir) === undefined, SOON_MS);
 		assert.equal(readUiPrefs(w.dir).host, "stopped");

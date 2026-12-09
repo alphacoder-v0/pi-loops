@@ -1,4 +1,3 @@
-// Each change below breaks one thing src/platform.ts or its callers promise; a named test must fail.
 const named = (test, pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, test],
 	files: [test],

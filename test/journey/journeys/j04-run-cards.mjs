@@ -8,8 +8,8 @@ const JOB = "cron-journey-run-card";
 export function seed(dirs) {
 	fs.writeFileSync(path.join(dirs.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [{ id: JOB, name: "journey-card", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt: "report the journey run", cwd: dirs.project, enabled: false, catchUp: true, createdAt: new Date(Date.now() + 120000).toISOString() }] }));
 }
-const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; /* the lease holder exited */ } };
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch { return []; } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
@@ -25,22 +25,18 @@ export async function run(ctx) {
 	const runsFile = path.join(loops, "runs.jsonl");
 	const runs = () => jsonl(runsFile).filter((r) => r.jobId === JOB);
 	await ctx.waitFor("the loop's first run", () => ({ ok: runs().length >= 1, last: runs().length }), 90000);
-	// Four more, asked from the terminal as a person would (`/cron run`), one after another.
 	for (let n = 2; n <= 5; n++) {
 		await ctx.waitFor(`run ${n - 1} finished and nothing running`, () => {
-			// A loop's run is the claim on the row of its lane (src/requests.ts: one row per line).
 			const claim = jsonl(path.join(loops, "requests", `@${JOB}.jsonl`)).find((r) => r.run)?.run;
 			return { ok: runs().length >= n - 1 && !claim, last: { runs: runs().length, running: claim } };
 		}, 60000);
-		if (runs().length >= n) continue; // the clock ran it already
+		if (runs().length >= n) continue;
 		ctx.term.type("/cron run journey-card");
 		ctx.term.press("Enter");
 		await ctx.waitFor(`run ${n}`, () => ({ ok: runs().length >= n, last: runs().length }), 60000);
 	}
 	const five = runs().slice(0, 5);
 	if (five.map((r) => r.ordinal).join(",") !== "1,2,3,4,5" || five.some((r) => !r.ok || r.forSession !== ctx.boot.sessionId)) throw new Error(`the five runs are not ordinals 1..5 of this conversation's loop: ${JSON.stringify(five.map((r) => [r.ordinal, r.ok, r.forSession]))}`);
-	// A run asked for with /cron run carries the conversation that asked, and cards there whatever its
-	// number; one the clock ran past the first is quiet.
 	const asked = five.filter((r) => r.requestedBy);
 	if (asked.some((r) => r.requestedBy.sessionId !== ctx.boot.sessionId)) throw new Error(`a run asked from this terminal names another conversation: ${JSON.stringify(asked.map((r) => r.requestedBy))}`);
 	if (!asked.some((r) => r.ordinal > 1)) throw new Error(`no run past the first was asked for, so nothing here shows that it cards: ${JSON.stringify(five.map((r) => [r.ordinal, r.requestedBy]))}`);
@@ -53,10 +49,8 @@ export async function run(ctx) {
 			const liveTerminal = lease.holder?.kind === "terminal" && lease.holder.mode === "tui" && alive(lease.holder.pid);
 			const rows = jsonl(lease.sessionFile).filter((row) => row.type === "custom" && row.customType === "pi-loops:view" && row.data?.title?.startsWith("journey-card"));
 			return { ok: liveTerminal && rows.length >= carded && /Runs/.test(screen), last: { rows: rows.length, screen }, value: { rows, screen } };
-		} catch { return { ok: false, last: screen }; /* lease or transcript may be mid-write */ }
+		} catch { return { ok: false, last: screen }; }
 	}, 60000);
-	// The count as the fifth run shows. That no later tick cards a run again is held where the cursor is
-	// a value: test/run-card.test.ts, "fresh once, by the instant, and the cursor it gives back finds nothing".
 	const after = cards.rows;
 	if (after.length !== carded) throw new Error(`the conversation has ${after.length} run cards, not ${carded}: ${after.map((r) => r.data.title).join(" | ")}`);
 	const replies = after.filter((r) => (r.data.lines ?? []).some((line) => line.includes(DEFAULT_REPLY))).length;
@@ -74,7 +68,6 @@ export async function run(ctx) {
 		ctx.browser("screenshot", file);
 		ctx.addEvidence(file);
 	};
-	// The conversation that created the loop, where its cards are: only there do they say "in chat".
 	ctx.browser("open", `${ctx.boot.url}c/${ctx.boot.sessionId}/?token=${ctx.boot.token}`);
 	await ctx.waitFor("the today line says all ok", () => {
 		const text = page(`document.getElementById("activitySlot").textContent`);

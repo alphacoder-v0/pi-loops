@@ -9,49 +9,40 @@ const JOB = "cron-11111111111111111111111111111111";
 const PROMPT = "wait for the build, then say so";
 const NOTICE = "pi-loops was answering a scheduled job in this conversation when you opened it, and stopped";
 
-/** The stand-in holds the job's turn open with one `sleep`, in the background and in the terminal alike; every other message gets the reply at once. */
 export function seed() {
 	return { modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify([{ match: PROMPT, tool: "bash", args: { command: "sleep 40" } }]) } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
+const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); } catch { return []; } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
-	// The conversation the terminal holds, not one the page opened: its holder is a terminal in tui mode.
-	const leases = () => fs.readdirSync(path.join(loops, "leases")).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return [JSON.parse(fs.readFileSync(path.join(loops, "leases", f), "utf8"))]; } catch { return []; /* being rewritten */ } });
+	const leases = () => fs.readdirSync(path.join(loops, "leases")).filter((f) => f.endsWith(".json")).flatMap((f) => { try { return [JSON.parse(fs.readFileSync(path.join(loops, "leases", f), "utf8"))]; } catch { return []; } });
 	const session = leases().find((l) => l.holder?.kind === "terminal" && l.holder.mode === "tui" && l.sessionFile)?.sessionId;
 	if (!session) throw new Error(`no conversation is held by the terminal: ${JSON.stringify(leases().map((l) => l.holder))}`);
 	const screen = () => ctx.term.screen({ history: 200, joined: true });
-	const lease = () => { try { return JSON.parse(fs.readFileSync(path.join(loops, "leases", `${session}.json`), "utf8")); } catch { return undefined; /* being rewritten */ } };
+	const lease = () => { try { return JSON.parse(fs.readFileSync(path.join(loops, "leases", `${session}.json`), "utf8")); } catch { return undefined; } };
 	const rows = () => jsonl(path.join(loops, "requests", `${session}.jsonl`)).filter((r) => r.source === `cron:${JOB}`);
 	const runs = () => jsonl(path.join(loops, "runs.jsonl")).filter((r) => r.jobId === JOB);
 	const sessionFile = lease()?.sessionFile;
 	if (!sessionFile) throw new Error(`the terminal's lease names no session file: ${JSON.stringify(lease())}`);
-	/** The conversation's messages; a window's prompt is a `pi-loops:turn` custom message, read here as the user message the model takes it for. */
 	const messages = () => jsonl(sessionFile).flatMap((e) => (e.type === "message" ? [e] : e.type === "custom_message" && e.customType === "pi-loops:turn" ? [{ ...e, type: "message", message: { role: "user", content: e.content } }] : []));
-	/** The job's prompts in the conversation, by the id each carries: the background's as a user message, the window's as a custom one. */
 	const prompts = () => messages().filter((e) => e.message?.role === "user").map((e) => (typeof e.message.content === "string" ? e.message.content : (e.message.content ?? []).map((c) => c.text ?? "").join(""))).filter((t) => t.includes(PROMPT)).map((t) => /^\[Trigger ([^\]]+)\]/.exec(t)?.[1] ?? "no id");
 
-	// 1. The terminal closes: nobody holds the conversation, and pi-loops in the background knows its file.
 	ctx.term.stop();
 	await ctx.waitFor("the terminal's process to end", () => { const holder = lease()?.holder; return { ok: !holder || spawnSync("kill", ["-0", String(holder.pid)], { stdio: "ignore" }).status !== 0, last: holder }; }, 30000);
 
-	// 2. A plain job of that conversation whose slot is due. Written as a person's `/cron add` leaves it.
 	const jobsFile = path.join(loops, "jobs.json");
 	const store = fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, "utf8")) : { version: 3, jobs: [] };
 	store.jobs.push({ id: JOB, name: "build-watch", schedule: { kind: "every", ms: 60 * 60_000 }, stateful: false, sessionId: session, prompt: PROMPT, cwd: ctx.boot.project, enabled: true, catchUp: true, createdAt: new Date(Date.now() - 61 * 60_000).toISOString() });
 	fs.writeFileSync(`${jobsFile}.journey`, JSON.stringify(store));
 	fs.renameSync(`${jobsFile}.journey`, jobsFile);
 
-	// 3. pi-loops in the background starts the turn: the job's row has a claim, and the lease names the run.
-	//    It leaves a file that was written in the last two minutes alone, so this can take a few ticks.
 	const claimed = await ctx.waitFor("the held turn's claim", () => { const row = rows().find((r) => r.run); return { ok: !!row && lease()?.holder?.kind === "host", last: { rows: rows(), holder: lease()?.holder }, value: row }; }, 300000);
 	await ctx.waitFor("the prompt in the conversation", () => ({ ok: prompts().includes(claimed.id), last: prompts() }), 30000);
 	const status = spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["status"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 10000 });
 	if (!status.stdout.includes("running build-watch")) throw new Error(`pi-loops status does not list the turn:\n${status.stdout}${status.stderr}`);
 
-	// 4. A person opens the conversation in a terminal while the turn runs.
 	ctx.term = openTerminal({
 		dir: path.join(ctx.dir, "terminal-again"),
 		command: [path.join(ctx.boot.root, "bin", "pi-loops"), "--tui", "--no-extensions", "-e", path.join(ctx.boot.root, "product"), "--model", "fake/fake-model", "--session", sessionFile],
@@ -62,15 +53,12 @@ export async function run(ctx) {
 	});
 	const took = await ctx.waitFor("the terminal to hold the conversation", () => { const holder = lease()?.holder; return { ok: holder?.kind === "terminal", last: holder, value: Date.parse(holder?.acquiredAt ?? "") }; }, 60000);
 
-	// 5. The turn stops: its record says it was handed back, by no person.
 	const record = await ctx.waitFor("the record of the turn that was taken back", () => { const r = runs().find((x) => x.runId === claimed.run.id); return { ok: !!r, last: runs(), value: r }; }, 30000);
 	if (record.aborted !== true || record.stoppedBy !== undefined) throw new Error(`the record does not say the turn was handed back: ${JSON.stringify(record)}`);
 	const said = await ctx.waitFor("the window's notice", () => { const s = screen(); return { ok: s.replace(/\s+/g, " ").includes(NOTICE), last: s, value: s }; }, 30000);
 
-	// 6. The prompt is asked once more, in the terminal: the turn's own prompt was written, so a successor row asks again.
 	const again = await ctx.waitFor("the successor's prompt in the conversation", () => { const ids = prompts(); return { ok: ids.length === 2 && ids[0] === claimed.id && ids[1] !== claimed.id, last: ids, value: ids }; }, 120000);
 	await ctx.waitFor("the job's queue to be empty", () => ({ ok: rows().length === 0, last: rows() }), 120000);
-	// The successor's own answer: an assistant message that ends the turn, after the successor's prompt.
 	const entries = messages;
 	const text = (e) => (typeof e.message.content === "string" ? e.message.content : (e.message.content ?? []).map((c) => c.text ?? "").join(""));
 	await ctx.waitFor("the successor's answer in the conversation", () => {
@@ -80,15 +68,9 @@ export async function run(ctx) {
 		return { ok: asked !== -1 && answered, last: all.slice(-4).map((e) => `${e.message.role}: ${text(e).slice(0, 60)}`) };
 	}, 180000);
 	if (runs().length !== 1) throw new Error(`the background ran the job again: ${JSON.stringify(runs())}`);
-	// What the background wrote into the conversation after the window took it: what pi writes when a
-	// turn is aborted, and no more. The result of the tool that was running, and the turn's error.
 	const all = entries();
 	const first = all.findIndex((e) => e.message.role === "user" && text(e).includes(`[Trigger ${claimed.id}]`));
 	const second = all.findIndex((e) => e.message.role === "user" && text(e).includes(`[Trigger ${again[1]}]`));
-	// Counted: every answer or tool result from the first prompt to the end of the file that was
-	// written after the take-back and does not follow from the successor's prompt. So a second
-	// answer by the background is counted wherever it is: after the successor's prompt, or on the
-	// branch that leads to it.
 	const parents = new Map(jsonl(sessionFile).map((e) => [e.id, e.parentId]));
 	const followsSuccessor = (e) => { for (let at = e.id; at; at = parents.get(at)) if (at === all[second].id) return true; return false; };
 	const late = all.slice(first + 1).filter((e) => (e.message.role === "assistant" || e.message.role === "toolResult") && !followsSuccessor(e) && Date.parse(e.timestamp ?? "") >= took).map((e) => `${e.message.role}${e.message.stopReason ? `(${e.message.stopReason})` : ""}: ${text(e).slice(0, 60)}`);

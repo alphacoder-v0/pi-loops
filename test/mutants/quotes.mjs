@@ -1,6 +1,3 @@
-// The mutants of the one reading of shell quotes the dangerous-command policy shares
-// (src/danger.ts `readQuotes`). Run them with `node scripts/mutate.mjs quotes`; the format is in
-// scripts/mutate.mjs.
 const TEST = "test/danger.test.ts";
 const all = { argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", TEST], files: [TEST] };
 

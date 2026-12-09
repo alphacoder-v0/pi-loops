@@ -1,4 +1,3 @@
-// Failures stay in job status. Only pending decisions notify the person.
 const page = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, "test/web-page.test.ts"],
 	files: ["test/web-page.test.ts"],

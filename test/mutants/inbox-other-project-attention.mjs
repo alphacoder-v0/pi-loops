@@ -1,4 +1,3 @@
-// The other-project Inbox cue and its place before News. Run with `node scripts/mutate.mjs inbox-other-project-attention`.
 const TEST = "test/web-page.test.ts";
 const attention = {
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=^\\[other-project attention\\]", TEST],

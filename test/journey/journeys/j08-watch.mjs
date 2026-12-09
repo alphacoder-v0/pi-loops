@@ -3,7 +3,6 @@ import * as path from "node:path";
 
 export const id = "J8", title = "One sentence proposes a schedule or a rule, answered from one card in the page or pi's selector in a terminal", expect = "head", active = true, milestone = "M6", page = "new", tui = true, needs = ["agent-browser"];
 
-/** What the stand-in model answers each example with: the tool call a real model would make (test/downstream/fake-model.mjs). */
 export const modelTools = [
 	{ match: "build.done", tool: "new_trigger", args: { condition: "~/build.done appears", action: "run cargo test and show me the result" } },
 	{ match: "TODO.md", tool: "cron_create", args: { schedule: "0 9 * * *", action: "read TODO.md and tell me about new unchecked items", stateful: true } },
@@ -12,7 +11,6 @@ export const modelTools = [
 	{ match: "review asking for changes", tool: "new_trigger", args: { condition: "a PR of mine gets a review asking for changes", action: "tell me" } },
 ];
 
-/** Handed to the stand-in model by the harness (test/journey/boot.mjs). */
 export const seed = async () => ({ modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(modelTools) } });
 
 const EXAMPLES = {
@@ -32,7 +30,6 @@ export async function run(ctx) {
 	const rules = () => (fs.existsSync(rulesFile) ? JSON.parse(fs.readFileSync(rulesFile, "utf8")).rules : []);
 	const jobs = () => (fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, "utf8")).jobs : []);
 	const modelCalls = () => (fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").split("\n").filter(Boolean).length : 0);
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
 	const cardsIn = (where) => page(`[...document.querySelectorAll(${JSON.stringify(where)})].map((c) => ({ id: c.dataset.proposal || "", text: c.textContent, buttons: [...c.querySelectorAll(".acts:not(.others) button")].map((b) => b.textContent), status: (c.querySelector(".cstat") || {}).textContent || "" }))`);
 	const cards = () => cardsIn("#watchCards .proposal");
@@ -50,18 +47,15 @@ export async function run(ctx) {
 	const cancel = () => ctx.browser("click", "#watchCards .proposal .acts:not(.others) button:last-child");
 	const waitFeedReceipt = (what, id, re) => ctx.waitFor(what, () => { const now = feedCards().filter((c) => c.id === id); return { ok: now.length === 1 && re.test(now[0].status) && now[0].buttons.length === 0, last: now, value: now[0] }; }, 30000);
 	const boxClosed = (what) => ctx.waitFor(what, () => { const s = page(`({ open: document.getElementById("watch").open, focus: document.activeElement && document.activeElement.id })`); return { ok: s.open === false && s.focus === "input", last: s }; }, 10000);
-	/** The conversation the page shows now. */
 	const sessionId = () => page(`location.pathname`).split("/")[2];
 	const lease = (sid) => JSON.parse(fs.readFileSync(path.join(loops, "leases", `${sid}.json`), "utf8"));
 	const sessionLines = () => fs.readFileSync(lease(sessionId()).sessionFile, "utf8").split("\n");
-	/** The receipts a conversation got, by id: a row that waits in its queue, or delivered into its session file. */
 	const receipts = (sid) => {
 		const queued = path.join(loops, "requests", `${sid}.jsonl`);
 		const text = [queued, lease(sid).sessionFile].filter((f) => f && fs.existsSync(f)).map((f) => fs.readFileSync(f, "utf8")).join("\n");
 		return [...new Set([...text.matchAll(/\[Trigger (rcp-[0-9a-f]{32})\]/g)].map((m) => m[1]))];
 	};
 
-	// 1. The box, with its examples, on a short laptop screen: every click lands without scrolling.
 	ctx.browser("set", "viewport", "1280", "577");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	await ctx.waitFor("the Watch for… button", () => page(`!!document.getElementById("watchFor")`), 30000);
@@ -71,8 +65,6 @@ export async function run(ctx) {
 	ctx.browser("screenshot", boxShot);
 	ctx.addEvidence(boxShot);
 
-	// 2. A rule from the build.done example: the model proposes it, and its card is in the box. The
-	// rule is written, off, and waits for the person.
 	await readSentence(EXAMPLES.buildDone, "#watchEx button:nth-of-type(2)");
 	const ruleCard = await waitCard("the rule's card", (c) => c.text.includes("Set up this watch?") && c.text.includes("~/build.done appears") && c.text.includes("every 10 minutes") && !c.text.includes("/new-trigger") && c.buttons[0] === "Set it up · this conversation · once" && c.buttons.includes("Other…") && c.buttons.at(-1) === "Cancel");
 	const proposed = rules();
@@ -84,8 +76,6 @@ export async function run(ctx) {
 	ctx.browser("screenshot", ruleShot);
 	ctx.addEvidence(ruleShot);
 
-	// 3. Set it up: the rule is on, in this conversation, once; the box closes and the receipt is in the
-	// transcript once; one receipt row in the conversation; the tool's result in the session file.
 	setItUp();
 	await waitFeedReceipt("the rule's receipt in the transcript", ruleCard.id, /^Set up · this conversation · once$/);
 	await boxClosed("the box closed and the composer focused");
@@ -95,8 +85,6 @@ export async function run(ctx) {
 	if (!sessionLines().some((l) => l.includes('"toolName":"new_trigger"') && l.includes(`proposed dynamic trigger ${made[0].id}`))) throw new Error("the tool's proposed result is not in the session file");
 	if (sessionLines().some((l) => l.includes('"pi-loops:watch"'))) throw new Error("a pi-loops:watch note is in the session file");
 
-	// 3b. /new starts a new session in the same pi (pi runs the extension again in the same process): it
-	// is still the page's, on its lease and in what the tools do.
 	const first = sessionId();
 	ctx.browser("fill", "#input", "/new");
 	ctx.browser("press", "Enter");
@@ -112,7 +100,6 @@ export async function run(ctx) {
 	await waitFeedReceipt("its cancel receipt", again.id, /^Cancelled\. Nothing runs\.$/);
 	if (rules().length !== 1) throw new Error(`Cancel left the new conversation's rule: ${JSON.stringify(rules())}`);
 
-	// 4. A schedule from the morning sentence: Set it up · inbox makes a stateful cron job.
 	ctx.browser("click", "#watchFor");
 	await readSentence(EXAMPLES.morning);
 	const daily = await waitCard("the daily card", (c) => c.text.includes("every day at 09:00") && c.buttons[0] === "Set it up · inbox");
@@ -121,7 +108,6 @@ export async function run(ctx) {
 	const dailyJob = jobs().find((j) => `schedule:${j.id}` === daily.id);
 	if (!dailyJob || dailyJob.schedule.expr !== "0 9 * * *" || dailyJob.stateful !== true || dailyJob.enabled !== true || dailyJob.proposed) throw new Error(`expected a stateful 0 9 * * * job, set up: ${JSON.stringify(jobs())}`);
 
-	// 5. Cancel: the helloworld rule is removed, and nothing ran.
 	ctx.browser("click", "#watchFor");
 	await readSentence(EXAMPLES.hello);
 	const hello = await waitCard("the helloworld card", (c) => c.text.includes("$HOME/helloworld exists"));
@@ -129,7 +115,6 @@ export async function run(ctx) {
 	await waitFeedReceipt("the cancel receipt", hello.id, /^Cancelled\. Nothing runs\.$/);
 	if (rules().some((r) => r.condition.includes("helloworld"))) throw new Error(`Cancel left the rule: ${JSON.stringify(rules())}`);
 
-	// 6. Other…: the inbox, every time (fire_once false).
 	ctx.browser("click", "#watchFor");
 	await readSentence(EXAMPLES.review);
 	const review = await waitCard("the review card", (c) => c.text.includes("review asking for changes"));
@@ -139,7 +124,6 @@ export async function run(ctx) {
 	const repeating = rules().find((r) => r.condition.includes("review asking for changes"));
 	if (!repeating || repeating.fireOnce !== false || repeating.promoteToChat !== false || repeating.enabled !== true) throw new Error(`expected a repeating inbox rule: ${JSON.stringify(rules())}`);
 
-	// 7. Something to do now: the card says so, no model call, nothing written.
 	const callsBefore = modelCalls();
 	const storesBefore = [bytes(jobsFile), bytes(rulesFile)];
 	ctx.browser("click", "#watchFor");
@@ -150,7 +134,6 @@ export async function run(ctx) {
 	if (JSON.stringify([bytes(jobsFile), bytes(rulesFile)]) !== JSON.stringify(storesBefore)) throw new Error("the now card wrote to a store");
 	ctx.browser("click", "#watchClose");
 
-	// 8. The step-3 answer again, from another surface: already answered, nothing written; the old route is gone.
 	const origin = new URL(ctx.boot.pageUrl).origin;
 	const headers = { "x-pi-web-token": ctx.boot.token, "content-type": "application/json" };
 	const rulesBytes = bytes(rulesFile);
@@ -166,7 +149,6 @@ export async function run(ctx) {
 	fs.writeFileSync(replayFile, `/watch/answer ${replay.status} ${JSON.stringify(replayed)}\n/c/<session>/watch ${oldRoute.status}\n`);
 	ctx.addEvidence(replayFile);
 
-	// 9. A reload: every proposal here was answered, so no card is drawn, and nothing waits.
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	await ctx.waitFor("the page again", () => page(`!!document.getElementById("watchFor") && document.querySelectorAll("#feed .row").length > 0`), 30000);
 	await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -176,10 +158,7 @@ export async function run(ctx) {
 	ctx.browser("screenshot", reloadShot);
 	ctx.addEvidence(reloadShot);
 
-	// 10. A phone: the box and a card, nothing scrolling sideways, buttons at least 32 px tall. The
-	// card left waiting is in the transcript after a reload, as its record says.
 	ctx.browser("set", "viewport", "390", "844");
-	// On a phone the conversation list is the Inbox pane, which is where the box opens from.
 	ctx.browser("click", "#tabInbox");
 	await ctx.waitFor("the inbox pane", () => page(`document.body.dataset.pane === "inbox"`), 10000);
 	ctx.browser("click", "#watchFor");
@@ -195,10 +174,6 @@ export async function run(ctx) {
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
 	await ctx.waitFor("the waiting card in the transcript after a reload", () => { const now = feedCards().filter((c) => c.id === phoneCard.id); return { ok: now.length === 1 && now[0].buttons[0] === "Set it up · this conversation · once", last: now }; }, 30000);
 
-	// 11. The terminal: the same sentence proposes, and when the turn settles pi's selector asks by
-	// itself, the card's rows as its title and the same options, the model's choice first. Enter sets
-	// it up. The schedule's question: Esc leaves it proposed and says how to ask again; `/cron enable`
-	// asks again, and Esc there leaves it proposed too.
 	const term = (what) => ctx.waitFor(what.name, () => { const screen = ctx.term.screen(); return { ok: what.ok(screen), last: screen, value: screen }; }, 30000);
 	const proposedRule = (sid) => rules().find((r) => r.proposed && r.proposed.session !== sid);
 	ctx.term.type(EXAMPLES.buildDone);
@@ -235,9 +210,6 @@ export async function run(ctx) {
 	fs.writeFileSync(dismissedFile, ctx.term.screen());
 	ctx.addEvidence(dismissedFile);
 
-	// 12. The terminal's proposal waits in the page's inbox, which is another conversation's (#465):
-	// under Needs you on a desk and on a phone, once, not in this conversation's transcript. Its row in
-	// Loops leads to it, and Set it up there sets it up.
 	const key = `schedule:${termJob.id}`;
 	const inboxCard = () => page(`(() => { const c = document.querySelector('#needsSlot [data-proposal="${key}"]'); return c ? { text: c.textContent, shown: !!c.offsetParent, buttons: [...c.querySelectorAll(".acts:not(.others) button")].map((b) => b.textContent) } : null; })()`);
 	ctx.browser("set", "viewport", "1280", "800");

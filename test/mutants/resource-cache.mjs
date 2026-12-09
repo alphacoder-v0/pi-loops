@@ -1,7 +1,3 @@
-// The mutants of the one cache of loaded sub-session resources (src/sdk-runner.ts): a loop's and a
-// check's set per project, a held turn's per conversation, all released when idle and when pi-loops
-// stops, and only conversations counted against HELD_RESOURCES_MAX. Run them with
-// `node scripts/mutate.mjs resource-cache`; the format is in scripts/mutate.mjs.
 const TEST = "test/sdk-runner.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],

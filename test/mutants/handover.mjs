@@ -1,10 +1,3 @@
-// The mutants of the hand-over: pi-loops in the background follows its own copy on disk
-// (src/handover.ts and its wiring in src/host.ts, src/host-control.ts, src/cli.ts and the lists
-// that print it, and what holds runs back meanwhile). Each one is killed by the test its command names, the cheapest that sees it: the
-// pure decision in test/handover.test.ts, a module's own test, a scene with real processes in
-// test/slow/handover-*.test.ts, and for the rider's wiring test/downstream/handover.sh, the
-// one check that waits for the tick. Run them with `node scripts/mutate.mjs handover`; the format
-// is in scripts/mutate.mjs.
 const H = "src/handover.ts";
 const HOST = "src/host.ts";
 const CONTROL = "src/host-control.ts";
@@ -13,7 +6,6 @@ const SCENES = "test/slow/handover-scenes.test.ts";
 const FAILED = "test/slow/handover-failed-scenes.test.ts";
 const LATE = "test/slow/handover-late-scenes.test.ts";
 const START = "test/slow/handover-start-scenes.test.ts";
-/** A test file, or the tests of it that a regular expression on their names picks. */
 const tests = (file, pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", ...(pattern ? [`--test-name-pattern=${pattern}`] : []), file],
 	files: [file],
@@ -27,7 +19,6 @@ const foreground = tests(START, "under pi-loops start --foreground");
 const hangs = tests(LATE, "hangs before it is ready");
 const asksLate = tests(LATE, "asks to take over after it was stopped");
 const lastCrash = tests("test/cli.test.ts", "why pi-loops last went away");
-/** The check sets its own loops directory and needs the background on, so the two variables every command gets are taken out. */
 const byItsTick = { argv: ["env", "-u", "PI_LOOPS_HOST", "-u", "PI_LOOPS_DIR", "sh", "test/downstream/handover.sh"], files: ["test/downstream/handover.sh"] };
 
 const RULE1 = "if (!look || compareVersions(look.version, facts.running) <= 0)";

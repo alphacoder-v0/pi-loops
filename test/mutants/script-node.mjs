@@ -1,7 +1,3 @@
-// The mutants of the node that runs a script for pi-loops (src/host-control.ts `scriptNode`, and the
-// launcher's node in src/cli.ts): a pi that is not node (bun, a single executable application) must
-// never hand its own binary a script. Run them with `node scripts/mutate.mjs script-node`; the format
-// is in scripts/mutate.mjs.
 const run = (file, pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, file],
 	files: [file],

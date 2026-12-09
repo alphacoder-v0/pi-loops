@@ -15,7 +15,6 @@ export async function run(ctx) {
 	const project = ctx.boot.project;
 	const mine = ctx.boot.sessionId;
 	if (!mine) throw new Error("the terminal's conversation has no id");
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
 	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
 	const lines = () => page(`[...document.querySelectorAll(".seenline")].filter((l) => l.querySelector("h4")).map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
 	const shot = (name) => {
@@ -23,10 +22,8 @@ export async function run(ctx) {
 		ctx.browser("screenshot", file);
 		ctx.addEvidence(file);
 	};
-	/** The terminal's screen with wrapped lines joined and runs of space collapsed. */
 	const screen = () => ctx.term.screen({ history: 200, joined: true }).replace(/\s+/g, " ");
 	const starts = () => fs.readdirSync(path.join(loops, "logs")).reduce((n, f) => n + (fs.readFileSync(path.join(loops, "logs", f), "utf8").match(/session start:/g) ?? []).length, 0);
-	/** Start the terminal's pi again on the same conversation: its session-start line is the one to read. */
 	const restartTerminal = async () => {
 		const was = starts();
 		ctx.term.stop();
@@ -41,11 +38,9 @@ export async function run(ctx) {
 
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
 	await ctx.waitFor("the page", () => page(`!!document.getElementById("cardsSlot")`), 30000);
-	// The cursor is yesterday in the browser's own time zone.
 	const cursor = page(`(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate() - 1, 23, 10).toISOString(); })()`);
 	const after = (m) => new Date(Date.now() - m * 60_000).toISOString();
 
-	// The project has two reporting loops and a third whose last three runs failed before the cursor.
 	fs.writeFileSync(path.join(loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [
 		{ id: A, name: "away-a", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "look around", cwd: project, enabled: true, catchUp: true, createdAt: after(120), createdBy: { sessionId: mine, cwd: project } },
 		{ id: B, name: "pr-watch", recipe: "pr-watch", schedule: { kind: "every", ms: 3_600_000 }, stateful: true, prompt: "watch", cwd: project, enabled: false, catchUp: false, createdAt: after(120), createdBy: { sessionId: "conversation-b", cwd: project } },
@@ -65,21 +60,17 @@ export async function run(ctx) {
 		finding(3, { kind: "checkpoint", text: "#14 is ready — recommend merging · waits: your review · if not: it stays open" }),
 	].join("\n") + "\n");
 
-	// One real run of this conversation's loop, by pi-loops in the background: a written record counts too.
 	const start = spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["start"], { cwd: project, env: ctx.boot.env, encoding: "utf8", timeout: 10000 });
 	if (start.error) throw start.error;
 	if (start.status !== 0 && !/already running|a start is in progress/.test(start.stdout)) throw new Error(`pi-loops start exited ${start.status}: ${start.stdout}${start.stderr}`);
 	const real = await ctx.waitFor("the loop's real run in runs.jsonl", () => {
-		const recs = fs.readFileSync(path.join(loops, "runs.jsonl"), "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } });
+		const recs = fs.readFileSync(path.join(loops, "runs.jsonl"), "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
 		const found = recs.find((r) => r.jobId === A && !String(r.runId).startsWith("seeded-"));
 		return { ok: !!found, last: recs.length, value: found };
 	}, 120000);
 	const failed = 1 + (!real.ok && !real.aborted ? 1 : 0);
 
-	// The cards came after the page opened, so it stayed in the conversation and the rail's dot says
-	// they are there: the rail's Inbox goes home to them.
 	ctx.browser("click", "#railList");
-	// The page marks new cards in each group, newest first; only its first line carries Mark project seen.
 	const shown = await ctx.waitFor("the new lines", () => {
 		const now = lines();
 		return { ok: now.length === 2 && now.some((l) => l.slot === "needsSlot" && l.next === `inb-${hex(0xb3)}` && l.buttons.join("|") === "Mark project seen") && now.some((l) => l.slot === "cardsSlot" && l.next === `inb-${hex(0xb2)}` && l.buttons.length === 0), last: now, value: now };
@@ -88,8 +79,6 @@ export async function run(ctx) {
 	if (page(`document.getElementById("needsSlot").textContent.includes("stalled-watch")`)) throw new Error("A failure appeared among pending decisions.");
 	shot("new-line.png");
 
-	// Home puts the Loops rail away behind one line (#467): it counts the loops and the failing one,
-	// and a click opens the rail beside the inbox; the rail button puts it away again.
 	const rail = () => page(`(() => { const s = document.getElementById("loopsSummary"); return { line: s.hidden ? "" : s.textContent, shown: getComputedStyle(document.getElementById("loops")).display !== "none" }; })()`);
 	const folded = rail();
 	if (folded.shown || !/^\d+ loops? · 1 failing/.test(folded.line)) throw new Error(`home does not put the rail away behind its line: ${JSON.stringify(folded)}`);
@@ -99,7 +88,6 @@ export async function run(ctx) {
 	ctx.browser("click", "#drawer");
 	await ctx.waitFor("the rail put away again", () => { const now = rail(); return { ok: !now.shown && now.line !== "", last: now }; }, 10000);
 
-	// The terminal's session-start line: the same counts.
 	await restartTerminal();
 	const line = await ctx.waitFor("the terminal's since-you-looked line", () => {
 		const now = screen();
@@ -111,7 +99,6 @@ export async function run(ctx) {
 	fs.writeFileSync(path.join(ctx.dir, "terminal-line.txt"), `${line}\n`);
 	ctx.addEvidence(path.join(ctx.dir, "terminal-line.txt"));
 
-	// Mark project seen uses the latest answer, so wait until the page asked after the real run ended.
 	await ctx.waitFor("the page's answer newer than the real run", () => {
 		const asOf = page(`typeof inboxAnswer === "object" && inboxAnswer && inboxAnswer.away ? inboxAnswer.away.asOf : null`);
 		return { ok: !!asOf && Date.parse(asOf) > Date.parse(real.finishedAt), last: asOf };
@@ -124,7 +111,6 @@ export async function run(ctx) {
 	const stored = JSON.parse(fs.readFileSync(path.join(loops, "seen.json"), "utf8")).projects[fs.realpathSync(project)];
 	if (!(Date.parse(stored) > Date.parse(cursor))) throw new Error(`seen.json was not moved: ${stored}`);
 
-	// The terminal again: nothing new, so no line.
 	await restartTerminal();
 	await new Promise((r) => setTimeout(r, 4000));
 	const quiet = screen();
@@ -132,11 +118,8 @@ export async function run(ctx) {
 	fs.writeFileSync(path.join(ctx.dir, "seen-sync.txt"), `${screen()}\nseen.json ${fs.realpathSync(project)}: ${stored}\n`);
 	ctx.addEvidence(path.join(ctx.dir, "seen-sync.txt"));
 
-	// A finding after the mark: one finding, and no run counted again.
 	fs.appendFileSync(path.join(loops, "inbox.jsonl"), `${finding(4, { created_at: new Date().toISOString(), session_id: "conversation-b", source: "cron:pr-watch", job_id: B, text: "PR #8 has a conflict" })}\n`);
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}`);
-	// Opened with something new, the page stays where it opened and lights the rail's Inbox dot; the
-	// person goes home (#452).
 	await ctx.waitFor("the Inbox dot, in the conversation", () => {
 		const now = page(`{ pane: document.body.dataset.pane, dot: !document.getElementById("railDot").hidden }`);
 		return { ok: now.pane === "chat" && now.dot, last: now };
@@ -150,10 +133,8 @@ export async function run(ctx) {
 	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
 	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
-	// A loop a person turned off offers Resume on its row, not run (#443).
 	const verbs = page(`Object.fromEntries([...document.querySelectorAll("#auto details.job")].map((d) => [d.querySelector("summary b").textContent, [...d.querySelector("summary").querySelectorAll("button")].map((b) => b.textContent).filter((t) => t === "run" || t === "Resume")]))`);
 	if (JSON.stringify(verbs["pr-watch"]) !== '["Resume"]' || JSON.stringify(verbs["stalled-watch"]) !== '["run"]') throw new Error(`a loop row's verb does not follow its state: ${JSON.stringify(verbs)}`);
-	// A loop row's findings count leads home to that loop's findings (#442).
 	const link = `[...document.querySelectorAll("#auto button.signal.count")].find((b) => b.closest("details").querySelector("summary b").textContent === "pr-watch")`;
 	if (!page(`!!${link}`)) throw new Error(`no findings count on pr-watch's row: ${page(`document.getElementById("auto").textContent`)}`);
 	ctx.browser("eval", `${link}.click()`);
@@ -167,7 +148,6 @@ export async function run(ctx) {
 		const now = page(`{ note: document.getElementById("loopFilter").hidden, count: document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]").length }`);
 		return { ok: now.note && now.count > filtered.cards.length, last: now };
 	}, 30000);
-	// From home the rail's Conversation is one click back to this conversation, in the first view (#452).
 	const back = page(`(() => { const r = document.getElementById("railChat").getBoundingClientRect(); return { label: document.getElementById("railChat").getAttribute("aria-label"), top: r.top, bottom: r.bottom, h: innerHeight }; })()`);
 	if (back.label !== "Conversation" || !(back.top >= 0 && back.bottom <= back.h)) throw new Error(`no labelled way back in view: ${JSON.stringify(back)}`);
 	ctx.browser("click", "#railChat");
@@ -179,7 +159,6 @@ export async function run(ctx) {
 	ctx.browser("click", "#railList");
 	await ctx.waitFor("home again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox", last: page(`document.body.dataset.pane`) }), 30000);
 
-	// The new line stays in view on a phone, with the first new card after it.
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
 	const phone = await ctx.waitFor("the new line on a phone", () => {
@@ -189,7 +168,6 @@ export async function run(ctx) {
 	if (phone.wide > phone.width) throw new Error(`the page scrolls sideways at 390 px: ${phone.wide} > ${phone.width}`);
 	shot("phone-new-line.png");
 
-	// A loop that keeps failing is said at the inbox's top, in view at once, and leads to its card (#464).
 	const failingLine = await ctx.waitFor("the failing loop's line at the inbox's top", () => {
 		const now = page(`(() => { const n = document.getElementById("failingNote"); const r = n.getBoundingClientRect(); return { shown: !n.hidden && !!n.offsetParent, text: n.textContent, inView: r.top >= 0 && r.bottom <= innerHeight, dot: !document.getElementById("tabDot").hidden, title: document.title }; })()`);
 		return { ok: now.shown && now.inView && /stalled-watch has failed 3 times in a row: probe failed/.test(now.text) && now.dot && now.title === "• pi-loops", last: now, value: now };
@@ -204,8 +182,6 @@ export async function run(ctx) {
 	ctx.browser("click", "#tabInbox");
 	await ctx.waitFor("the inbox again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox", last: page(`document.body.dataset.pane`) }), 30000);
 
-	// Between 761 and 1100 px the rail is a drawer: Open the loop opens it at that card and takes the
-	// focus there, and the rail button says the drawer is open only while it is (#474).
 	ctx.browser("set", "viewport", "1024", "800");
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
 	await ctx.waitFor("the failing line at 1024 px", () => ({ ok: page(`!document.getElementById("failingNote").hidden && document.getElementById("drawer").getAttribute("aria-expanded") === "false"`), last: page(`document.getElementById("drawer").getAttribute("aria-expanded")`) }), 30000);

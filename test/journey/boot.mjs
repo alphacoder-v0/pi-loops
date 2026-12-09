@@ -8,8 +8,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { openTerminal } from "./terminal.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-// The sandbox PATH has no npm and its pi is a link, so pi's package is found here, outside it, the
-// way pi-loops finds it (a managed install, then the global one), and named to the sandbox directly.
 const { piPackage } = await import(pathToFileURL(path.join(repo, "src", "pi-resolver.mjs")).href);
 export const DEFAULT_REPLY = "pong from the stand-in";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -25,7 +23,7 @@ function printSurvivors(survivors, root) {
 }
 function startToken(pid) {
 	if (process.platform === "linux") {
-		try { const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"); return stat.slice(stat.lastIndexOf(") ") + 2).split(/\s+/)[19]; } catch { return undefined; /* process exited before its start token was read */ }
+		try { const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8"); return stat.slice(stat.lastIndexOf(") ") + 2).split(/\s+/)[19]; } catch { return undefined; }
 	}
 	const result = spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 10000 });
 	if (result.error || result.status !== 0) return undefined;
@@ -38,7 +36,7 @@ const executable = (name) => {
 	return found;
 };
 const request = (url) => new Promise((resolve) => {
-	http.get(url, (res) => { res.resume(); resolve(res.statusCode); }).on("error", () => resolve(0)); /* a page that is still binding is not a boot failure */
+	http.get(url, (res) => { res.resume(); resolve(res.statusCode); }).on("error", () => resolve(0));
 });
 function markerPids(root, runId, browserSession) {
 	const markers = [`PI_JOURNEY_RUN=${runId}`, ...(browserSession ? [`AGENT_BROWSER_SESSION=${browserSession}`] : [])];
@@ -57,7 +55,7 @@ function markerPids(root, runId, browserSession) {
 					const args = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
 					if (cwd.startsWith(`${root}/`) || args.includes(root)) diagnostic.push({ pid, cmd: args });
 				}
-			} catch { /* process exited during the scan */ }
+			} catch { }
 		}
 		return { found, diagnostic };
 	}
@@ -69,7 +67,6 @@ function markerPids(root, runId, browserSession) {
 		const pid = Number(match[1]);
 		if (pid === process.pid) continue;
 		if (markers.some((marker) => match[2].includes(marker))) found.add(pid);
-		// -E puts the environment in this column; report only the program so no secret reaches the output.
 		else if (match[2].includes(root)) diagnostic.push({ pid, cmd: match[2].split(/\s+/)[0] });
 	}
 	return { found, diagnostic };
@@ -84,7 +81,7 @@ export async function sweep(root, runId, browserSession) {
 		const scan = markerPids(root, runId, browserSession);
 		found = scan.found;
 		for (const match of scan.diagnostic) diagnostic.set(match.pid, match.cmd);
-		for (const pid of found) try { process.kill(pid, "SIGKILL"); } catch { /* process exited after the marker scan */ }
+		for (const pid of found) try { process.kill(pid, "SIGKILL"); } catch { }
 		if (found.size) {
 			emptyScans = 0;
 			await sleep(100);
@@ -102,11 +99,10 @@ function pidAlive(pid) {
 	try { process.kill(pid, 0); return true; } catch (error) { return error?.code === "EPERM"; }
 }
 
-/** Remove agent-browser session files left by a journey whose harness process is gone. */
 function removeStaleSessionFiles() {
 	const dir = path.join(os.homedir(), ".agent-browser");
 	let names = [];
-	try { names = fs.readdirSync(dir); } catch { return; /* the tool was never run here */ }
+	try { names = fs.readdirSync(dir); } catch { return; }
 	for (const name of names) {
 		const pid = Number(/^journey-(\d+)-/.exec(name)?.[1]);
 		if (!pid || pidAlive(pid)) continue;
@@ -124,7 +120,7 @@ export async function reapStale(outRoot) {
 			const recordFile = path.join(sandbox, "harness.json");
 			if (!fs.existsSync(recordFile)) continue;
 			let record;
-			try { record = JSON.parse(fs.readFileSync(recordFile, "utf8")); } catch { continue; /* incomplete harness record is left for boot() to refuse */ }
+			try { record = JSON.parse(fs.readFileSync(recordFile, "utf8")); } catch { continue; }
 			if (sameProcess(record.pid, record.startToken)) continue;
 			if (record.stopped) continue;
 			if (record.browserSession) closeBrowser(record.browserSession);
@@ -205,7 +201,7 @@ export async function boot({ out, against, page = "new", tui = false, reply = DE
 	const stop = () => stopPromise ??= (async () => {
 		closeBrowser(browserSession);
 		if (pageProcess && pageProcess.exitCode === null) {
-			try { process.kill(-pageProcess.pid, "SIGTERM"); } catch { /* launched detached, but the group may already be gone */ }
+			try { process.kill(-pageProcess.pid, "SIGTERM"); } catch { }
 		}
 		if (instance?.term) instance.term.stop();
 		else term?.stop();
@@ -216,7 +212,7 @@ export async function boot({ out, against, page = "new", tui = false, reply = DE
 			await new Promise((resolve) => model.close(() => resolve()));
 		} else {
 			if (model.exitCode === null) {
-				try { model.kill("SIGTERM"); } catch { /* stand-in exited before its stop signal */ }
+				try { model.kill("SIGTERM"); } catch { }
 			}
 			await waitChildExit(model, 5000);
 		}
@@ -240,7 +236,7 @@ export async function boot({ out, against, page = "new", tui = false, reply = DE
 			throwIfAborted(signal);
 			term.press("Enter");
 			await until(() => fs.existsSync(path.join(dirs.loops, "leases")) && fs.readdirSync(path.join(dirs.loops, "leases")).some((name) => {
-				try { const lease = JSON.parse(fs.readFileSync(path.join(dirs.loops, "leases", name), "utf8")); return lease.holder?.kind === "terminal" && lease.sessionFile && fs.existsSync(lease.sessionFile); } catch { return false; /* lease may be rewritten while pi starts */ }
+				try { const lease = JSON.parse(fs.readFileSync(path.join(dirs.loops, "leases", name), "utf8")); return lease.holder?.kind === "terminal" && lease.sessionFile && fs.existsSync(lease.sessionFile); } catch { return false; }
 			}), 45000, "terminal exchange did not create a session", signal);
 		}
 		throwIfAborted(signal);
@@ -263,12 +259,6 @@ export async function boot({ out, against, page = "new", tui = false, reply = DE
 	}
 }
 
-/**
- * The stand-in model in this process, for a journey whose seed returns `answer(messages)`: what it
- * returns, `{ tool, args }`, is answered as that one tool call, and undefined as `reply`. It speaks
- * and logs as test/downstream/fake-model.mjs does, so a journey can script calls that one cannot,
- * such as the same call twice after one prompt.
- */
 function scriptedModel(answer, reply, logFile, portFile) {
 	let calls = 0;
 	const server = http.createServer((req, res) => {
@@ -277,12 +267,11 @@ function scriptedModel(answer, reply, logFile, portFile) {
 		req.on("end", () => {
 			fs.appendFileSync(logFile, `${body}\n`);
 			let messages = [];
-			try { messages = JSON.parse(body).messages ?? []; } catch { /* not JSON: answered as an empty conversation */ }
+			try { messages = JSON.parse(body).messages ?? []; } catch { }
 			let call;
 			try { call = answer(messages); } catch (error) { res.writeHead(500); res.end(String(error?.message ?? error)); return; }
 			const send = (delta, finish) => res.write(`data: ${JSON.stringify({ id: "chatcmpl-journey", object: "chat.completion.chunk", created: 0, model: "fake-model", choices: [{ index: 0, delta, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } } : {}) })}\n\n`);
 			res.writeHead(200, { "content-type": "text/event-stream" });
-			// Each call has an id of its own: a transcript with the same call twice must tell them apart.
 			if (call) send({ role: "assistant", tool_calls: [{ index: 0, id: `call_${++calls}`, type: "function", function: { name: call.tool, arguments: JSON.stringify(call.args ?? {}) } }] }, null);
 			else send({ role: "assistant", content: reply }, null);
 			send({}, call ? "tool_calls" : "stop");
@@ -299,16 +288,14 @@ function sessionIdFor(dirs) {
 		try {
 			const row = JSON.parse(fs.readFileSync(path.join(dirs.loops, "leases", file), "utf8"));
 			if (row.holder?.kind === "terminal" && row.sessionFile && fs.existsSync(row.sessionFile)) return row.sessionId;
-		} catch { /* lease file may be rewritten during session start */ }
+		} catch { }
 	}
 	return undefined;
 }
 
-/** The `pi-loops:` link line a resident page prints before `pi-loops` exits (`pi-loops page:` in 0.24.0); trees before it print `web on`. */
 const READY_RESIDENT = /pi-loops(?: page)?: (http:\/\/127\.0\.0\.1:\d+\/)c\/[^/\s?]+\//;
 const READY_LEGACY = /web on (http:\/\/127\.0\.0\.1:\d+\/)/;
 
-/** Whether the product under test serves the page from pi-loops in the background (0.24 on). */
 function residentPage(product) {
 	return fs.existsSync(path.join(product, "src", "page-server.ts")) && !fs.existsSync(path.join(product, "src", "web-entry.mjs"));
 }
@@ -316,17 +303,16 @@ function residentPage(product) {
 function startPage(dirs, options, sessionId) {
 	const piArgs = [...(options.page === "attach" && sessionId ? ["--session", sessionId] : []), "--no-extensions", "-e", dirs.product, "--model", "fake/fake-model"];
 	const ours = options.resident ? ["--web", "--no-open"] : ["--web", "--port", "0", "--no-open"];
-	return spawn(path.join(dirs.bin, "pi-loops"), [...ours, "--", ...piArgs], { cwd: dirs.project, env: options.env, stdio: ["ignore", "pipe", "pipe"], detached: true }); /* a legacy launcher and its page share one group to stop */
+	return spawn(path.join(dirs.bin, "pi-loops"), [...ours, "--", ...piArgs], { cwd: dirs.project, env: options.env, stdio: ["ignore", "pipe", "pipe"], detached: true });
 }
 
-/** The checkout's files as they are, untracked ones included; a symlink is copied as a link, dangling or not. */
 export function copyHeadProduct(git, product, from) {
 	const listing = spawnSync(git, ["ls-files", "-co", "--exclude-standard", "-z"], { cwd: from, encoding: null, maxBuffer: 32 * 1024 * 1024 });
 	if (listing.status !== 0) throw new Error(`git ls-files failed: ${listing.stderr?.toString()}`);
 	for (const rel of listing.stdout.toString().split("\0").filter(Boolean)) {
 		const source = path.join(from, rel);
 		let stat;
-		try { stat = fs.lstatSync(source); } catch { continue; /* tracked path was deleted from this checkout */ }
+		try { stat = fs.lstatSync(source); } catch { continue; }
 		const target = path.join(product, rel);
 		fs.mkdirSync(path.dirname(target), { recursive: true });
 		if (stat.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(source), target);
@@ -364,7 +350,6 @@ function collect(child, ms, reason, signal, logFile, readyLine) {
 		child.once("error", (error) => done(error));
 		child.once("close", () => { child.stdout.off("data", take); child.stderr.off("data", take); });
 		const timer = setTimeout(() => { child.kill("SIGTERM"); done(new Error(`${reason}: ${output}`)); }, ms);
-		/* `close`, not `exit`: a resident launcher exits once it has printed, and its last output can arrive after `exit` */
 		child.once("close", (code) => { if (!ready) done(new Error(`${reason} (exit ${code}): ${output}`)); });
 		if (signal?.aborted) abort(); else signal?.addEventListener("abort", abort, { once: true });
 	});

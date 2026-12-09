@@ -1,4 +1,3 @@
-// Mutations of the conversation header menu. Run them with `node scripts/mutate.mjs header-menu`.
 const TEST = "test/web-page.test.ts";
 const named = (pattern) => ({
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", `--test-name-pattern=${pattern}`, TEST],
