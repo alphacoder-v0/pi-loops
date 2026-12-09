@@ -1694,7 +1694,8 @@ function drawThinking(levels, current) {
   if (picker.dataset.levels !== list.join(",")) {
     picker.dataset.levels = list.join(",");
     picker.innerHTML = "";
-    for (const l of list) picker.append(new Option(l, l));
+    // The shown text names the setting: in ⋯, and on a phone with no tooltip, "off" alone says nothing (#441).
+    for (const l of list) picker.append(new Option("Thinking: " + l, l));
   }
   if (current) picker.value = current;
 }
