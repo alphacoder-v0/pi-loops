@@ -2520,15 +2520,17 @@ const side = $("loops");
  */
 function applyPanel(hidden) {
   side.classList.toggle("hidden", hidden);
-  $("drawer").setAttribute("aria-expanded", String(!hidden));
+  // Up to 1100 px the button opens a drawer, and it says whether that drawer is open, not the wide
+  // column's remembered choice (#474).
+  $("drawer").setAttribute("aria-expanded", String(narrowDesk() ? side.classList.contains("open") : !hidden));
 }
 let panelHidden = remembered("panel", "shown") === "hidden";
 // At home the rail starts put away, said in one line, so the inbox is what is read (#467); its own
 // choice is remembered apart from the conversation's.
 let homePanelHidden = remembered("homePanel", "hidden") === "hidden";
 applyPanel(panelHidden);
-const atHome = () => document.body.dataset.pane === "inbox";
-const narrowDesk = () => !!(window.matchMedia && window.matchMedia("(max-width:1100px)").matches);
+function atHome() { return document.body.dataset.pane === "inbox"; }
+function narrowDesk() { return !!(window.matchMedia && window.matchMedia("(max-width:1100px)").matches); }
 /** The rail as the pane that shows wants it: home's choice at home, the conversation's elsewhere. */
 function applyPanelHere() {
   applyPanel(atHome() ? homePanelHidden : panelHidden);
@@ -2561,6 +2563,8 @@ function drawLoopsSummary() {
   el.title = "Show the loops";
 }
 $("loopsSummary").onclick = () => showLoopsRail();
+// Crossing 1100 px turns the column into the drawer or back: the button and the line follow.
+window.matchMedia?.("(max-width:1100px)")?.addEventListener?.("change", () => applyPanelHere());
 /** Open or shut, in one place, so the scrim can never disagree with the drawer. */
 function setDrawer(open) {
   side.classList.toggle("open", open);
@@ -4270,6 +4274,8 @@ function openLoopCard(id) {
   if (!card) return;
   card.open = true;
   if (card.scrollIntoView) card.scrollIntoView({ block: "nearest" });
+  // Where the card opened is where the keyboard and a screen reader go next (#474).
+  card.querySelector("summary")?.focus?.({ preventScroll: true });
 }
 
 /** The page's Resume pi-loops: `POST /resume`. A refusal (an older pi-loops still runs here) is said in the line. */
