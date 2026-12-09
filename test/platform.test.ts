@@ -113,7 +113,8 @@ test("a setup script runs in bash, as a file: $0 is the script, a path with quot
 	fs.mkdirSync(odd);
 	const script = path.join(odd, "setup.sh");
 	fs.writeFileSync(script, '[[ a == a ]] && echo "bash ran $0 in $(pwd)"; echo oops >&2; exit 3\n');
-	assert.deepEqual(await runShellScript(script, odd), { code: 3, output: `bash ran ${script} in ${odd}\noops` });
+	// `pwd` prints the real path: on macOS the temporary directory /var is /private/var.
+	assert.deepEqual(await runShellScript(script, odd), { code: 3, output: `bash ran ${script} in ${fs.realpathSync(odd)}\noops` });
 	assert.deepEqual(fs.readdirSync(dir), [path.basename(odd)], "nothing in the path ran");
 });
 
