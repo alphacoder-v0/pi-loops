@@ -95,6 +95,8 @@ test("collect(): ok, timed out, aborted, model error, no reply, thrown", () => {
 	assert.deepEqual([a.ok, a.errorMessage], [false, "aborted"]);
 	const e = collect(mk([asst("error", "", { errorMessage: "rate limited" })]), req, false);
 	assert.deepEqual([e.ok, e.errorMessage, e.stopReason], [false, "rate limited", "error"]);
+	const envelope = collect(mk([asst("error", "", { errorMessage: '500: {"message":"upstream provider overloaded: retry later","type":"server_error"}' })]), req, false);
+	assert.equal(envelope.errorMessage, "500: upstream provider overloaded: retry later", "a provider's JSON envelope is recorded as its sentence (#444)");
 	const cut = collect(mk([asst("length", "done <inbox>half a find")]), req, false);
 	assert.deepEqual([cut.ok, cut.errorMessage, cut.stopReason, cut.text], [false, LENGTH_STOP_MESSAGE, "length", "done <inbox>half a find"], "a reply cut at the output limit is a failed run, not an interruption, and keeps what it said");
 	const taken = collect(mk([{ role: "user" }]), req, false, undefined, { retries: 0, compactions: 0, cut: true });

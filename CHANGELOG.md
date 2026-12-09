@@ -23,6 +23,11 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- A run whose model call failed recorded the provider's raw answer as its error, such as
+  `500: {"message":"upstream provider overloaded: retry later","type":"server_error"}`, and every
+  list showed it that way. The error is now the message in the answer with its status (`500:
+  upstream provider overloaded: retry later`), and a web page or an empty answer is said in words.
+  The whole answer stays in the run's transcript (#444).
 - When loops and checks cannot run, during the upgrade's pause or while pi-loops is not running,
   the page's inbox says so at its top and lights its dot; the upgrade's pause has Resume pi-loops
   there. Before, a phone said it only in Chat's line or the status bar under Loops, so an empty
