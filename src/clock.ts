@@ -131,23 +131,59 @@ export interface GateClocks {
 /** The file belongs to a newer version and must not be replaced. */
 export class ClockNewer extends Error {}
 
+/** A non-negative integer count, the shape this build writes for `runs` and `collapsed`. */
+function validCount(value: unknown): boolean {
+	return Number.isInteger(value) && (value as number) >= 0;
+}
+
+/** A stamp field that is present but malformed. */
+function badStampField(entry: Record<string, unknown>, key: string): boolean {
+	return entry[key] !== undefined && !validStamp(entry[key]);
+}
+
+/** The shape this build writes for a clock note. */
+function validNoteShape(note: unknown): boolean {
+	return !!note && typeof note === "object" && !Array.isArray(note) && validStamp((note as ClockNote).at) && typeof (note as ClockNote).text === "string";
+}
+
+/** The fields whose bad shape drops the whole entry: what this build wrote itself. */
+function validEntryCore(entry: Record<string, unknown>): boolean {
+	if (!validCount(entry.runs)) return false;
+	for (const key of ["slot", "fired", "cleared", "cwdMissing"]) if (badStampField(entry, key)) return false;
+	if (entry.collapsed !== undefined && !validCount(entry.collapsed)) return false;
+	if (entry.note !== undefined && !validNoteShape(entry.note)) return false;
+	return true;
+}
+
+/** The shape this build writes for a `wake_me` follow-up. */
+function validFollowupShape(followup: unknown): boolean {
+	if (!followup || typeof followup !== "object") return false;
+	const f = followup as Record<string, unknown>;
+	return typeof f.id === "string" && validStamp(f.at) && typeof f.note === "string" && typeof f.set_by === "string" && validStamp(f.created_at);
+}
+
+/** The shape this build writes for a quiet pair. */
+function validQuietShape(entry: Record<string, unknown>): boolean {
+	return validStamp(entry.quietUntil) && typeof entry.quietWhy === "string";
+}
+
+/** Which of the entry's droppable fields are malformed: a bad one leaves alone, the cursor stays. */
+function droppedFields(entry: Record<string, unknown>): { badGate: boolean; badFollowup: boolean; badQuiet: boolean } {
+	return {
+		// A gate entry this build does not read is dropped alone: the next look starts it again.
+		badGate: entry.gate !== undefined && validGate(entry.gate) === undefined,
+		// A wake that is not the shape this build writes is dropped, and the cursor stays.
+		badFollowup: entry.followup !== undefined && !validFollowupShape(entry.followup),
+		badQuiet: (entry.quietUntil !== undefined || entry.quietWhy !== undefined) && !validQuietShape(entry),
+	};
+}
+
 /** Drop malformed entries while preserving the valid jobs in the clock file. */
 export function validEntry(value: unknown): JobClock | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const entry = value as Record<string, unknown>;
-	if (!Number.isInteger(entry.runs) || (entry.runs as number) < 0) return undefined;
-	if (entry.slot !== undefined && !validStamp(entry.slot)) return undefined;
-	if (entry.fired !== undefined && !validStamp(entry.fired)) return undefined;
-	if (entry.cleared !== undefined && !validStamp(entry.cleared)) return undefined;
-	if (entry.cwdMissing !== undefined && !validStamp(entry.cwdMissing)) return undefined;
-	if (entry.collapsed !== undefined && (!Number.isInteger(entry.collapsed) || (entry.collapsed as number) < 0)) return undefined;
-	if (entry.note !== undefined && (!entry.note || typeof entry.note !== "object" || Array.isArray(entry.note) || !validStamp((entry.note as ClockNote).at) || typeof (entry.note as ClockNote).text !== "string")) return undefined;
-	// A gate entry this build does not read is dropped alone: the next look starts it again.
-	const badGate = entry.gate !== undefined && validGate(entry.gate) === undefined;
-	// A wake that is not the shape this build writes is dropped, and the cursor stays.
-	const followup = entry.followup as Record<string, unknown> | undefined;
-	const badFollowup = followup !== undefined && (!followup || typeof followup !== "object" || typeof followup.id !== "string" || !validStamp(followup.at) || typeof followup.note !== "string" || typeof followup.set_by !== "string" || !validStamp(followup.created_at));
-	const badQuiet = (entry.quietUntil !== undefined || entry.quietWhy !== undefined) && (!validStamp(entry.quietUntil) || typeof entry.quietWhy !== "string");
+	if (!validEntryCore(entry)) return undefined;
+	const { badGate, badFollowup, badQuiet } = droppedFields(entry);
 	if (!badFollowup && !badQuiet && !badGate) return value as JobClock;
 	const kept = { ...entry } as unknown as JobClock;
 	if (badGate) delete kept.gate;

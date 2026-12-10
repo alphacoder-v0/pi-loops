@@ -160,18 +160,47 @@ export function runCount(stateful: boolean, clock: Pick<JobClock, "runs"> | unde
 	return stateful ? Math.max(history?.ordinal ?? 0, clock?.runs ?? 0) : clock?.runs ?? 0;
 }
 
-export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, now: number): JobStatus {
-	const state = job.proposed ? "proposed" : job.enabled ? "enabled" : "disabled";
-	let next: number | undefined;
-	if (state === "enabled") {
-		try { next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), fired: clock?.fired === undefined ? undefined : Date.parse(clock.fired) }, now); }
-		catch { next = undefined; }
-	}
+/** The job's next scheduled run as a number, when it is enabled and its schedule computes one. */
+function nextRun(job: LoopJob, clock: JobClock | undefined, now: number, state: string): number | undefined {
+	if (state !== "enabled") return undefined;
+	try { return computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), fired: clock?.fired === undefined ? undefined : Date.parse(clock.fired) }, now); }
+	catch { return undefined; }
+}
+
+/** The job's own input rows: a loop's lane rows, or a plain job's rows under its collapse key. */
+function jobRows(job: LoopJob, rows: readonly Row[]): { runningRow: Row | undefined; queuedRow: Row | undefined } {
 	const key = job.stateful ? undefined : plainCollapseKey(job.id);
 	const mine = rows.filter((row) => row.kind === "input" && (job.stateful ? row.lane === loopLane(job.id) : row.collapse_key === key));
 	const runningRow = mine.find((row) => row.run);
 	const queuedRow = mine.filter((row) => !row.run).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+	return { runningRow, queuedRow };
+}
+
+/** The `running` field of the status, while a claimed row's run is going. */
+function runningStatus(row: Row | undefined): JobStatus["running"] | undefined {
+	return row?.run ? { runId: row.run.id, since: row.run.started_at } : undefined;
+}
+
+/** The `queued` field of the status: the oldest unclaimed row, with its backoff while it applies. */
+function queuedStatus(row: Row | undefined, now: number): JobStatus["queued"] | undefined {
+	if (!row) return undefined;
+	return { since: row.created_at, ...(row.not_before && Date.parse(row.not_before) > now ? { why: `backing off${row.last_error ? `: ${row.last_error}` : ""}` } : {}), attempts: row.attempts };
+}
+
+/** The `error` field of the status: the last failure's streak, with its retry time while the pause holds. */
+function errorStatus(history: JobHistory | undefined, now: number): JobStatus["error"] | undefined {
+	if (!history?.failed) return undefined;
 	const retryAt = failurePauseEnds(history);
+	return { text: history.failed.error, streak: history.streak, ...(retryAt !== undefined && retryAt > now ? { retryAt } : {}) };
+}
+
+export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, now: number): JobStatus {
+	const state = job.proposed ? "proposed" : job.enabled ? "enabled" : "disabled";
+	const next = nextRun(job, clock, now, state);
+	const { runningRow, queuedRow } = jobRows(job, rows);
+	const running = runningStatus(runningRow);
+	const queued = queuedStatus(queuedRow, now);
+	const error = errorStatus(history, now);
 	return {
 		state,
 		...(state === "disabled" && job.disabled ? { disabled: job.disabled } : {}),
@@ -179,9 +208,9 @@ export function jobStatus(job: LoopJob, clock: JobClock | undefined, rows: reado
 		...(clock?.slot === undefined ? {} : { slot: clock.slot }),
 		...(clock?.fired === undefined ? {} : { fired: clock.fired }),
 		...(history?.finished === undefined ? {} : { finished: history.finished }),
-		...(runningRow?.run ? { running: { runId: runningRow.run.id, since: runningRow.run.started_at } } : {}),
-		...(queuedRow ? { queued: { since: queuedRow.created_at, ...(queuedRow.not_before && Date.parse(queuedRow.not_before) > now ? { why: `backing off${queuedRow.last_error ? `: ${queuedRow.last_error}` : ""}` } : {}), attempts: queuedRow.attempts } } : {}),
-		...(history?.failed ? { error: { text: history.failed.error, streak: history.streak, ...(retryAt !== undefined && retryAt > now ? { retryAt } : {}) } } : {}),
+		...(running ? { running } : {}),
+		...(queued ? { queued } : {}),
+		...(error ? { error } : {}),
 		...(clock?.note ? { note: clock.note.text } : {}),
 		runs: runCount(job.stateful, clock, history),
 	};
