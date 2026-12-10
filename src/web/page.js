@@ -4739,6 +4739,8 @@ function showProposal(key) {
  * is in the box), and, once it was answered here, the line it shows as a receipt until a reload.
  */
 const proposalCards = new Map();
+/** Ties each note under Other… to its button (aria-describedby). */
+let watchNoteSeq = 0;
 /** Set once the transcript is drawn: a card drawn before it would land above the conversation. */
 let historyDrawn = false;
 /**
@@ -4900,6 +4902,9 @@ async function refreshWatch() {
     const elsewhere = valid.filter((p) => p.session !== SESSION && p.here === true);
     const was = proposalsElsewhere.map(proposalKey).join(" ");
     proposalsElsewhere = elsewhere;
+    for (const p of elsewhere) {
+      if (inboxProposals.has(proposalKey(p))) proposalFresh(inboxProposals.get(proposalKey(p)), p);
+    }
     if (inboxAnswer && was !== elsewhere.map(proposalKey).join(" ")) drawInbox();
   }
   const keys = new Set(valid.map(proposalKey));
@@ -4924,7 +4929,7 @@ function drawProposals() {
   }
   for (const p of proposalsHere) {
     const key = proposalKey(p);
-    if (proposalCards.has(key)) continue;
+    if (proposalCards.has(key)) { proposalFresh(proposalCards.get(key), p); continue; }
     const rec = { p, card: undefined, row: undefined, modal: false, line: "", posting: false, stat: undefined, buttons: [], acts: [] };
     rec.card = proposalCardEl(rec);
     proposalCards.set(key, rec);
@@ -4934,8 +4939,9 @@ function drawProposals() {
 }
 /**
  * The card of one proposal, in the inbox question's grammar: the flag, the headline, its age, the
- * rows the server drew from the record (src/watch-plan.ts proposalCard), the first option as the one
- * primary button, Other… for the rest, and Cancel. Every fact is drawn as text.
+ * rows the server drew from the record (src/watch-plan.ts proposalCard) with the next run in the
+ * page's clock words after the first row, the first option as the one primary button, Other… for the
+ * rest with one consequence line under each, and Cancel. Every fact is drawn as text.
  */
 function proposalCardEl(rec) {
   const p = rec.p;
@@ -4949,11 +4955,17 @@ function proposalCardEl(rec) {
   when.title = clock(p.at);
   head.append(when);
   const dl = document.createElement("dl");
-  for (const r of Array.isArray(p.rows) ? p.rows : []) {
-    if (!Array.isArray(r)) continue;
+  (Array.isArray(p.rows) ? p.rows : []).forEach((r, i) => {
+    if (!Array.isArray(r)) return;
     dl.append(textEl("dt", "", r[0]));
-    dl.append(textEl("dd", r[0] === "Careful" ? "bad" : "", r[1]));
-  }
+    const dd = textEl("dd", r[0] === "Careful" ? "bad" : "", r[1]);
+    dl.append(dd);
+    if (i === 0) {
+      rec.whenDd = dd;
+      rec.whenBase = str(r[1]);
+    }
+  });
+  proposalNext(rec);
   const options = (Array.isArray(p.options) ? p.options : []).map(str);
   const sets = options.filter((o) => o !== "Cancel");
   const acts = document.createElement("div");
@@ -4961,17 +4973,34 @@ function proposalCardEl(rec) {
   const others = document.createElement("div");
   others.className = "acts others";
   others.hidden = true;
+  const made = [];
   const button = (label, value, primary) => {
     const b = inboxButton(label, "watch", primary);
     b.onclick = () => { watchAnswer(rec, value).catch(() => {}); };
+    made.push(b);
     return b;
   };
+  const notes = p.notes && typeof p.notes === "object" ? p.notes : {};
   if (sets.length) acts.append(button(sets[0], sets[0], true));
   if (sets.length > 1) {
     const other = inboxButton("Other…", "other");
     other.onclick = () => { others.hidden = !others.hidden; };
+    made.push(other);
     acts.append(other);
-    for (const o of sets.slice(1)) others.append(button(o, o, false));
+    for (const o of sets.slice(1)) {
+      const choice = document.createElement("div");
+      choice.className = "choice";
+      const b = button(o, o, false);
+      choice.append(b);
+      const note = Object.prototype.hasOwnProperty.call(notes, o) ? str(notes[o]) : "";
+      if (note) {
+        const n = textEl("div", "choice-note", note);
+        n.id = "watch-note-" + ++watchNoteSeq;
+        b.setAttribute("aria-describedby", n.id);
+        choice.append(n);
+      }
+      others.append(choice);
+    }
   }
   acts.append(button("Cancel", "Cancel", false));
   const stat = textEl("div", "cstat", "");
@@ -4979,8 +5008,27 @@ function proposalCardEl(rec) {
   card.append(head, dl, acts, others, stat);
   rec.stat = stat;
   rec.acts = [acts, others];
-  rec.buttons = [...acts.children, ...others.children];
+  rec.buttons = made;
   return card;
+}
+/**
+ * The next run after the card's first row (src/watch-plan.ts ProposalCard nextAt), in the page's
+ * clock words; none once it is past, until GET /watch says the one after.
+ */
+function proposalNext(rec) {
+  if (!rec.whenDd) return;
+  const at = Date.parse(str(rec.p.nextAt));
+  rec.whenDd.textContent = plain(rec.whenBase + (at > Date.now() ? " · next " + clock(at) : ""));
+}
+/**
+ * A card still waiting takes each listing's When row and next run, so its words hold past midnight and
+ * past a slot, and a once that is past says its time again (src/watch-plan.ts planCard).
+ */
+function proposalFresh(rec, p) {
+  if (rec.line || rec.posting) return;
+  rec.p = { ...rec.p, nextAt: p.nextAt };
+  if (Array.isArray(p.rows) && Array.isArray(p.rows[0])) rec.whenBase = str(p.rows[0][1]);
+  proposalNext(rec);
 }
 /** One answer per card: the buttons wait for the server, which applies the first answer from any surface. */
 async function watchAnswer(rec, value) {
@@ -4996,7 +5044,9 @@ async function watchAnswer(rec, value) {
     rec.stat.textContent = "Not answered: " + plain(str(o.error) || "pi-loops did not answer");
     return;
   }
-  const line = o.outcome === "set" ? "Set up · " + value.replace(/^Set it up · /, "") : o.outcome === "cancelled" ? "Cancelled. Nothing runs." : plain(str(o.line));
+  const line =
+    o.outcome === "set" ? plain(str(o.receipt) || str(o.line))
+      : o.outcome === "cancelled" ? "Cancelled. Nothing runs." : plain(str(o.line));
   watchSettle(rec, line, o.outcome === "set");
 }
 /**

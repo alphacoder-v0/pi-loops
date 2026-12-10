@@ -38,8 +38,10 @@ export interface WatchCard {
 	kind: WatchPlan["kind"];
 	/** "every day at 09:00" for a schedule; the condition for a rule. */
 	when: string;
-	/** A schedule's next run, in local time. */
+	/** A cron's or a once's next run, in local time. An every-schedule has none: it counts from the answer. */
 	next?: string;
+	/** The same next run (ms), which the page says in its own clock words. */
+	nextAt?: number;
 	/** A rule: how often the background looks (`[triggers] poll_interval_secs`). */
 	looksEverySecs?: number;
 	/** The action, whole, redacted: the card is the consent, so it shows all of what would run. */
@@ -101,12 +103,15 @@ const quoted = (value: string) => `'${value.replace(/[\\']/g, (c) => `\\${c}`)}'
  */
 export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; home?: string }): WatchCard {
 	if (plan.kind === "schedule") {
-		const next = computeNext({ schedule: plan.job.schedule, createdAt: ctx.now }, ctx.now);
+		const { schedule } = plan.job;
+		// An every-schedule counts from the answer (`proposalPatch` sets `createdAt`): its next run is not known yet.
+		const next = schedule.kind === "every" ? undefined : computeNext({ schedule, createdAt: ctx.now }, ctx.now);
 		const spec = plan.job.schedule.kind === "cron" ? plan.job.schedule.expr : plan.job.schedule.kind === "every" ? `every ${formatDuration(plan.job.schedule.ms)}` : `at ${stamp(plan.job.schedule.at).slice(0, 16)}`;
 		return {
 			kind: "schedule",
-			when: scheduleWords(plan.job.schedule),
+			when: plan.job.schedule.kind === "once" && next !== undefined ? "once" : scheduleWords(plan.job.schedule),
 			next: next === undefined ? undefined : formatLocal(next),
+			nextAt: next,
 			does: shownLines(plan.job.prompt),
 			verify: plan.job.verify || undefined,
 			danger: actionDanger(plan.job.prompt, ctx.home),
@@ -139,17 +144,20 @@ function checksFirst(command: string): [string, string] {
 	return ["Checks first", `runs \`${command}\` first; no model call while it says the same`];
 }
 
-/** The card's rows, as label and value: what a terminal's question and the page's card both show. */
+/**
+ * The card's rows, as label and value: what a terminal's question and the page's card both show. The
+ * first row is always When: the page puts `ProposalCard.nextAt` after it.
+ */
 function cardRows(card: WatchCard): [string, string][] {
 	const rows: [string, string][] = [];
 	if (card.kind === "rule") {
-		rows.push(["Waits for", card.when], ["Looks", looksWords(card.looksEverySecs ?? DEFAULT_TRIGGER_POLL_INTERVAL_SECS)]);
+		rows.push(["When", card.when], ["Looks", looksWords(card.looksEverySecs ?? DEFAULT_TRIGGER_POLL_INTERVAL_SECS)]);
 		if (card.gate !== undefined) rows.push(checksFirst(card.gate));
-		rows.push(["Then", card.does]);
+		rows.push(["What it does", card.does]);
 	} else {
-		rows.push(["Runs", `${card.when}${card.next ? ` · next ${card.next}` : ""}`]);
+		rows.push(["When", `${card.when}${card.next ? ` · next ${card.next}` : ""}`]);
 		if (card.gate !== undefined) rows.push(checksFirst(card.gate));
-		rows.push(["Does", card.does]);
+		rows.push(["What it does", card.does]);
 	}
 	if (card.danger) rows.push(["Careful", `When this runs and reaches ${card.danger}, pi-loops does not run it: it asks you in the inbox and goes on without it.`]);
 	rows.push(["Command", card.command]);
@@ -169,40 +177,150 @@ export function askTitle(card: WatchCard): string {
 export type WatchChoice = { verdict: "cancel" } | { verdict: "set"; where: WatchWhere; once: boolean; checks: boolean };
 export type SetChoice = Extract<WatchChoice, { verdict: "set" }>;
 
-const WHERE_WORDS: Record<WatchWhere, string> = { chat: "this conversation", inbox: "inbox" };
-const SCHEDULE_CHOICES: SetChoice[] = [
-	{ verdict: "set", where: "inbox", once: true, checks: false },
-	{ verdict: "set", where: "inbox", once: true, checks: true },
-	{ verdict: "set", where: "chat", once: true, checks: false },
+/**
+ * Every word one choice uses, each written out: no surface cuts one from another, and the terminal's
+ * selector, the page's card and the receipt read the same entry (#471).
+ */
+interface ChoiceWords {
+	choice: SetChoice;
+	/** The option the person picks. */
+	option: string;
+	/** The page's status line after a yes. */
+	receipt: string;
+	/** The tail of the `set up:` line. */
+	line: string;
+	/** The page's line under the option: true on any card, so it never says this conversation. */
+	note: string;
+}
+const SCHEDULE_CHOICES: ChoiceWords[] = [
+	{
+		choice: { verdict: "set", where: "inbox", once: true, checks: false },
+		option: "Set it up in the background",
+		receipt: "Set up in the background",
+		line: "in the background",
+		note: "Runs in the background; findings go to your inbox with no checker.",
+	},
+	{
+		choice: { verdict: "set", where: "inbox", once: true, checks: true },
+		option: "Set it up, checked first",
+		receipt: "Set up, checked first",
+		line: "in the background, checked first",
+		note: "Runs in the background; a checker reviews findings before they reach your inbox.",
+	},
+	{
+		choice: { verdict: "set", where: "chat", once: true, checks: false },
+		option: "Set it up in this conversation",
+		receipt: "Set up in this conversation",
+		line: "in this conversation",
+		note: "Runs in the conversation that proposed it; results appear there.",
+	},
 ];
-const RULE_CHOICES: SetChoice[] = [
-	{ verdict: "set", where: "chat", once: true, checks: false },
-	{ verdict: "set", where: "chat", once: false, checks: false },
-	{ verdict: "set", where: "inbox", once: true, checks: false },
-	{ verdict: "set", where: "inbox", once: false, checks: false },
+const RULE_CHOICES: ChoiceWords[] = [
+	{
+		choice: { verdict: "set", where: "chat", once: true, checks: false },
+		option: "Set it up in this conversation, once",
+		receipt: "Set up in this conversation, once",
+		line: "in this conversation, once",
+		note: "Acts the first time it happens; the result appears in the conversation that proposed it.",
+	},
+	{
+		choice: { verdict: "set", where: "chat", once: false, checks: false },
+		option: "Set it up in this conversation, every time",
+		receipt: "Set up in this conversation, every time",
+		line: "in this conversation, every time",
+		note: "Acts every time it happens; results appear in the conversation that proposed it.",
+	},
+	{
+		choice: { verdict: "set", where: "inbox", once: true, checks: false },
+		option: "Set it up in the background, once",
+		receipt: "Set up in the background, once",
+		line: "in the background, once",
+		note: "Acts the first time it happens; the result goes to your inbox.",
+	},
+	{
+		choice: { verdict: "set", where: "inbox", once: false, checks: false },
+		option: "Set it up in the background, every time",
+		receipt: "Set up in the background, every time",
+		line: "in the background, every time",
+		note: "Acts every time it happens; results go to your inbox.",
+	},
 ];
+/**
+ * A chat schedule with checks maps to the chat entry: only a hand-made answer reaches it, and
+ * `proposalPatch` drops `verify` there.
+ */
+function wordsOf(kind: WatchPlan["kind"], c: SetChoice): ChoiceWords {
+	if (kind === "rule") return RULE_CHOICES.find((w) => w.choice.where === c.where && w.choice.once === c.once)!;
+	const same = (w: ChoiceWords) => w.choice.where === c.where && (c.where === "chat" || w.choice.checks === c.checks);
+	return SCHEDULE_CHOICES.find(same)!;
+}
 function optionText(kind: WatchPlan["kind"], c: SetChoice): string {
-	const extra = kind === "rule" ? (c.once ? " · once" : " · every time") : c.checks ? " · with checks" : "";
-	return `Set it up · ${WHERE_WORDS[c.where]}${extra}`;
+	return wordsOf(kind, c).option;
 }
 /** Every answer that sets a watch up, and what it means: the whole vocabulary, so nothing else parses. */
-const VOCABULARY = new Map<string, SetChoice>([...SCHEDULE_CHOICES.map((c) => [optionText("schedule", c), c] as const), ...RULE_CHOICES.map((c) => [optionText("rule", c), c] as const)]);
-
+const VOCABULARY = new Map<string, SetChoice>([...SCHEDULE_CHOICES, ...RULE_CHOICES].map((w) => [w.option, w.choice]));
 /**
- * The dialog's options: one per combination of the card's choices, so the page's chips are the axes
- * of this set and Set it up sends the one option they name. The same strings every time; the plan's
- * own defaults come first, which is what a terminal's selector highlights and the page's chips start on.
+ * The options before #471, each with the option it now is. A page tab loaded before an update keeps
+ * its cards (src/web/page.js `drawProposals` never redraws one) and posts them, and `checkAge` shows
+ * no bar after a same-version update. The owner kept these words accepted (#471). Remove them once no
+ * page from before #471 can still be open, for example at the next minor release.
  */
-export function watchOptions(plan: WatchPlan): string[] {
-	// A gate is a loop's (design 3.3): a gated schedule is not offered as a plain job of this conversation.
-	const all = plan.kind === "rule" ? RULE_CHOICES : plan.job.gate ? SCHEDULE_CHOICES.filter((c) => c.where === "inbox") : SCHEDULE_CHOICES;
-	const first = plan.kind === "rule" ? all.find((c) => c.where === plan.where && c.once === plan.once)! : all.find((c) => c.where === plan.where && c.checks === (plan.where === "inbox" && plan.job.verify === true))!;
-	return [first, ...all.filter((c) => c !== first)].map((c) => optionText(plan.kind, c)).concat(WATCH_CANCEL);
+const OLD_OPTIONS = new Map([
+	["Set it up · inbox", "Set it up in the background"],
+	["Set it up · inbox · with checks", "Set it up, checked first"],
+	["Set it up · this conversation", "Set it up in this conversation"],
+	["Set it up · this conversation · once", "Set it up in this conversation, once"],
+	["Set it up · this conversation · every time", "Set it up in this conversation, every time"],
+	["Set it up · inbox · once", "Set it up in the background, once"],
+	["Set it up · inbox · every time", "Set it up in the background, every time"],
+]);
+/** The option an answer means: itself, or the option that words from before #471 now are. */
+function optionOf(answer: string): string {
+	return OLD_OPTIONS.get(answer) ?? answer;
 }
 
-/** The answer pi's select gave (`undefined` for Esc, an abort or the timeout), as the card's choices. Anything outside the vocabulary is a cancel. */
+/** The plan's choices, its own default first. */
+function offeredChoices(plan: WatchPlan): ChoiceWords[] {
+	if (plan.kind === "rule") {
+		const first = RULE_CHOICES.find((w) => w.choice.where === plan.where && w.choice.once === plan.once)!;
+		return [first, ...RULE_CHOICES.filter((w) => w !== first)];
+	}
+	// A gate is a loop's (design 3.3): a gated schedule is not offered as a plain job of this conversation.
+	const all = plan.job.gate ? SCHEDULE_CHOICES.filter((w) => w.choice.where === "inbox") : SCHEDULE_CHOICES;
+	const checks = plan.where === "inbox" && plan.job.verify === true;
+	const first = all.find((w) => w.choice.where === plan.where && w.choice.checks === checks)!;
+	return [first, ...all.filter((w) => w !== first)];
+}
+
+/**
+ * The dialog's options: the same strings on every surface, the plan's own default first. A terminal's
+ * selector highlights that one, and the page's primary button carries it.
+ */
+export function watchOptions(plan: WatchPlan): string[] {
+	return offeredChoices(plan)
+		.map((w) => w.option)
+		.concat(WATCH_CANCEL);
+}
+
+/**
+ * The answer pi's select gave (`undefined` for Esc, an abort or the timeout), as the card's choices.
+ * The words before #471 mean their new option. Anything else outside the vocabulary is a cancel, so
+ * callers check first that it was offered (`answerRefusal`, `askProposal`).
+ */
 export function watchChoice(answer: string | undefined): WatchChoice {
-	return (answer !== undefined && VOCABULARY.get(answer)) || { verdict: "cancel" };
+	return (answer !== undefined && VOCABULARY.get(optionOf(answer))) || { verdict: "cancel" };
+}
+
+/**
+ * Why a page's answer is refused, or undefined when it is taken. While the watch is proposed, only its
+ * own options are taken, in their words before #471 too; once it is not, any option of the vocabulary
+ * is, and finds it already answered.
+ */
+export function answerRefusal(p: Proposal | undefined, answer: string): string | undefined {
+	const option = optionOf(answer);
+	const offered = p ? watchOptions(planOf(p)).includes(option) :
+		option === WATCH_CANCEL || watchChoice(option).verdict === "set";
+	return offered ? undefined : "not one of the watch's options";
 }
 
 /** A proposed job or rule: the record its question is drawn from. */
@@ -224,7 +342,10 @@ export function planOf(p: Proposal): WatchPlan {
 	return { kind: "schedule", job: { schedule: j.schedule, prompt: j.prompt, name: j.name, cwd: j.cwd, verify: j.verify, catchUp: j.catchUp, model: j.model, thinking: j.thinking, tools: j.tools, timeoutMs: j.timeoutMs, checkerModel: j.checkerModel, ...(j.gate ? { gate: j.gate } : {}) }, where: j.stateful ? "inbox" : "chat" };
 }
 
-/** A proposal as the page draws it (`GET /watch`): the terminal's rows without its Command line, and the options in the order the terminal offers them. */
+/**
+ * A proposal as the page draws it (`GET /watch`): the terminal's rows without the Command line and
+ * without the next run, and the options in the order the terminal offers them.
+ */
 export interface ProposalCard {
 	kind: Proposal["kind"];
 	id: string;
@@ -234,6 +355,10 @@ export interface ProposalCard {
 	label: string;
 	rows: [string, string][];
 	options: string[];
+	/** One line per set option, keyed by the option: what it does on a yes. The page shows it under Other…. */
+	notes: Record<string, string>;
+	/** A cron's or a once's next run (ISO), for the first row, When: the page says it in its own clock words. */
+	nextAt?: string;
 }
 
 /** The card of a record that is still proposed; undefined for one that is not. Every text is redacted as `askTitle`'s. */
@@ -241,8 +366,19 @@ export function proposalCard(p: Proposal, ctx: { now: number; pollSecs: number; 
 	const record = p.kind === "schedule" ? p.job : p.rule;
 	if (!record.proposed) return undefined;
 	const plan = planOf(p);
-	const rows = cardRows(planCard(plan, ctx)).filter(([label]) => label !== "Command");
-	return { kind: p.kind, id: record.id, session: record.proposed.session, at: record.proposed.at, label: gateShown(proposalLabel(p)), rows, options: watchOptions(plan) };
+	const card = planCard(plan, ctx);
+	const rows = cardRows({ ...card, next: undefined }).filter(([label]) => label !== "Command");
+	return {
+		kind: p.kind,
+		id: record.id,
+		session: record.proposed.session,
+		at: record.proposed.at,
+		label: gateShown(proposalLabel(p)),
+		rows,
+		options: watchOptions(plan),
+		notes: Object.fromEntries(offeredChoices(plan).map((w) => [w.option, w.note])),
+		...(card.nextAt === undefined ? {} : { nextAt: stamp(card.nextAt) }),
+	};
 }
 
 /**
@@ -311,7 +447,7 @@ export function receiptRow(p: Proposal, session: string, choice: WatchChoice, no
 }
 
 export type WatchAnswered =
-	| { outcome: "set"; proposal: Proposal; line: string }
+	| { outcome: "set"; proposal: Proposal; line: string; receipt: string }
 	| { outcome: "cancelled"; proposal: Proposal; line: string }
 	| { outcome: "already"; was: "set up" | "cancelled"; line: string };
 
@@ -374,7 +510,9 @@ export async function answerProposal(stores: ProposalStores, ref: { kind: Propos
 	const label = gateShown(proposalLabel(before));
 	if (!after || choice.verdict === "cancel") return { outcome: "cancelled", proposal: before, line: `cancelled: ${label} is removed and nothing ran` };
 	const when = after.kind === "schedule" ? scheduleWords(after.job.schedule) : `waits for ${previewRedacted(after.rule.condition, 60)}`;
-	return { outcome: "set", proposal: after, line: `set up: ${label} · ${when} · ${optionText(after.kind, choice).slice("Set it up · ".length)}` };
+	const words = wordsOf(after.kind, choice);
+	const line = `set up: ${label} · ${when} · ${words.line}`;
+	return { outcome: "set", proposal: after, line, receipt: words.receipt };
 }
 
 /**

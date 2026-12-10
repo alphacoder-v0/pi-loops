@@ -1562,12 +1562,15 @@ test("GET /watch lists each proposal with its rows and options, and no job or ru
 		const [job, rule] = got.body.proposals;
 		assert.equal(got.body.proposals.length, 2, "the two proposals, and neither watch that is set up");
 		assert.deepEqual([job.kind, job.id, job.session, job.label], ["schedule", jobId, "s1", "todo-watch"]);
-		assert.deepEqual(job.rows.map((r: string[]) => r[0]), ["Runs", "Does"], "the terminal's rows, without its Command line");
-		assert.match(job.rows[0][1], /^every day at 09:00 · next /);
-		assert.deepEqual(job.options, ["Set it up · inbox", "Set it up · inbox · with checks", "Set it up · this conversation", "Cancel"]);
+		assert.deepEqual(job.rows.map((r: string[]) => r[0]), ["When", "What it does"], "the terminal's rows, without its Command line");
+		assert.equal(job.rows[0][1], "every day at 09:00", "the next run goes as nextAt");
+		assert.ok(Number.isFinite(Date.parse(job.nextAt)), job.nextAt);
+		assert.deepEqual(job.options, ["Set it up in the background", "Set it up, checked first", "Set it up in this conversation", "Cancel"]);
+		assert.deepEqual(Object.keys(job.notes), job.options.slice(0, -1), "one note per set option");
 		assert.deepEqual([rule.kind, rule.id, rule.session], ["rule", ruleId, "s1"]);
-		assert.deepEqual(rule.rows, [["Waits for", "~/build.done appears"], ["Looks", "every 10 minutes"], ["Then", "run cargo test and show me the result"]]);
-		assert.equal(rule.options[0], "Set it up · this conversation · once");
+		assert.deepEqual(rule.rows, [["When", "~/build.done appears"], ["Looks", "every 10 minutes"], ["What it does", "run cargo test and show me the result"]]);
+		assert.equal(rule.options[0], "Set it up in this conversation, once");
+		assert.equal(rule.nextAt, undefined);
 		for (const route of ["watch", "inbox"]) {
 			assert.equal((await fetch(`${page.url}${route}`)).status, 401, `${route}: no token`);
 			assert.equal((await fetch(`${page.url}${route}`, { headers: { "x-pi-web-token": TEST_TOKEN, origin: "https://evil.example" } })).status, 403, `${route}: another origin`);
@@ -1598,7 +1601,7 @@ test("POST /watch/answer takes the checks /inbox/claim takes: a yes sets the job
 		const before = stores();
 		const json = { "content-type": "application/json" };
 		const ok = { ...json, "x-pi-web-token": TEST_TOKEN };
-		const send = (headers: Record<string, string>, b: unknown = { kind: "schedule", id: jobId, answer: "Set it up · inbox" }, at = "watch/answer") => fetch(`${page.url}${at}`, { method: "POST", headers, body: typeof b === "string" ? b : JSON.stringify(b) });
+		const send = (headers: Record<string, string>, b: unknown = { kind: "schedule", id: jobId, answer: "Set it up in the background" }, at = "watch/answer") => fetch(`${page.url}${at}`, { method: "POST", headers, body: typeof b === "string" ? b : JSON.stringify(b) });
 		assert.equal((await send(json)).status, 401, "no token");
 		assert.equal((await send({ ...json, "x-pi-web-token": "b".repeat(32) })).status, 403, "a wrong token");
 		assert.equal((await send({ ...ok, "sec-fetch-site": "cross-site" })).status, 403, "another site");
@@ -1610,12 +1613,12 @@ test("POST /watch/answer takes the checks /inbox/claim takes: a yes sets the job
 		assert.equal((await send(ok, "[]")).status, 400, "not an object");
 		const refused = [
 			{ kind: "schedule", id: jobId },
-			{ kind: "schedule", id: jobId, answer: "Set it up · inbox", extra: 1 },
+			{ kind: "schedule", id: jobId, answer: "Set it up in the background", extra: 1 },
 			{ kind: "loop", id: jobId, answer: "Cancel" },
 			{ kind: "schedule", id: "../jobs", answer: "Cancel" },
 			{ kind: "rule", id: jobId, answer: "Cancel" },
-			{ kind: "schedule", id: jobId, answer: "Set it up · inbox · once" },
-			{ kind: "rule", id: ruleId, answer: "Set it up · inbox" },
+			{ kind: "schedule", id: jobId, answer: "Set it up in the background, once" },
+			{ kind: "rule", id: ruleId, answer: "Set it up in the background" },
 			{ kind: "schedule", id: jobId, answer: "yes" },
 			{ kind: "schedule", id: jobId, answer: 7 },
 		];
@@ -1623,13 +1626,13 @@ test("POST /watch/answer takes the checks /inbox/claim takes: a yes sets the job
 		assert.equal(stores(), before, "nothing refused changed a store");
 		assert.deepEqual(rowsOf(page.loops, "s1"), [], "and nothing was queued");
 
-		const yes = await page.post("watch/answer", { kind: "schedule", id: jobId, answer: "Set it up · inbox · with checks" });
-		assert.deepEqual([yes.status, yes.body], [200, { outcome: "set", line: "set up: todo-watch · every day at 09:00 · inbox · with checks" }]);
+		const yes = await page.post("watch/answer", { kind: "schedule", id: jobId, answer: "Set it up, checked first" });
+		assert.deepEqual([yes.status, yes.body], [200, { outcome: "set", line: "set up: todo-watch · every day at 09:00 · in the background, checked first", receipt: "Set up, checked first" }]);
 		const job = new JobStore(page.loops).load().find((j) => j.id === jobId)!;
 		assert.deepEqual([job.enabled, job.proposed, job.stateful, job.verify], [true, undefined, true, true], "the option's fields, and no longer proposed");
 		const receipts = () => rowsOf(page.loops, "s1").filter((r) => r.source === "answer" && r.id.startsWith("rcp-"));
 		assert.equal(receipts().length, 1, "one receipt, in the conversation it was proposed in");
-		assert.match(receipts()[0].payload.text, /The person answered "Set up this watch\?": Set it up · inbox · with checks\./);
+		assert.match(receipts()[0].payload.text, /The person answered "Set up this watch\?": Set it up, checked first\./);
 		assert.deepEqual(audits(page.loops).filter((a) => a.type === "cron_control_plane").map((a) => [a.state, a.sourceLabel, a.eventLabel]), [["enable", "page", jobId]]);
 		const set = stores();
 		const again = await page.post("watch/answer", { kind: "schedule", id: jobId, answer: "Cancel" });
@@ -1644,6 +1647,32 @@ test("POST /watch/answer takes the checks /inbox/claim takes: a yes sets the job
 		const never = await page.post("watch/answer", { kind: "schedule", id: "cron-nothere", answer: "Cancel" });
 		assert.deepEqual([never.status, never.body], [200, { outcome: "already", was: "cancelled", line: "already answered: cancelled" }], "an id that never was a proposal reads as answered");
 		assert.equal((await page.get("watch")).body.proposals.length, 0, "nothing is proposed any more");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("[watch-words] POST /watch/answer takes a card from before the update in its new words, and sends the receipt words with a yes", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-watch-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		const { jobId, ruleId } = await addProposals(page.loops, "s1", dir);
+		const before = fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8");
+		const answer = (kind: string, id: string, words: string) => page.post("watch/answer", { kind, id, answer: words });
+		const wrong = await answer("schedule", jobId, "Set it up · inbox · once");
+		const refusal = { error: "not one of the watch's options" };
+		assert.deepEqual([wrong.status, wrong.body], [400, refusal], "a rule's old words on a schedule");
+		assert.equal(fs.readFileSync(path.join(page.loops, "jobs.json"), "utf8"), before, "a refused answer changes nothing");
+		const yes = await answer("schedule", jobId, "Set it up · inbox · with checks");
+		assert.deepEqual([yes.status, yes.body.outcome, yes.body.receipt], [200, "set", "Set up, checked first"]);
+		assert.match(yes.body.line, / · in the background, checked first$/);
+		const job = new JobStore(page.loops).load().find((j) => j.id === jobId)!;
+		assert.deepEqual([job.enabled, job.stateful, job.verify, job.proposed], [true, true, true, undefined]);
+		const rule = await answer("rule", ruleId, "Set it up · this conversation · every time");
+		const ruleSet = [rule.status, rule.body.outcome, rule.body.receipt];
+		assert.deepEqual(ruleSet, [200, "set", "Set up in this conversation, every time"]);
+		const again = await answer("schedule", jobId, "Set it up · inbox");
+		assert.deepEqual([again.status, again.body.outcome], [200, "already"], "an answered watch says already");
 	} finally {
 		await page.stop();
 	}
@@ -2243,7 +2272,7 @@ test("See the run is offered only for a transcript the server would read", { tim
 test("/ui-response carries a select's chosen option to pi, and no watch route is under /c/<session>/", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-page-watch-");
 	const log = path.join(dir, "child.log");
-	const ask = { type: "extension_ui_request", id: "ask-1", method: "select", title: "Set up this watch?\nWaits for: ~/build.done appears", options: ["Set it up · this conversation · once", "Cancel"], timeout: 60_000 };
+	const ask = { type: "extension_ui_request", id: "ask-1", method: "select", title: "Set up this watch?\nWhen: ~/build.done appears", options: ["Set it up in this conversation, once", "Cancel"], timeout: 60_000 };
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1", commands: ["pi-loops"], log, lines: [ask] }));
 	try {
 		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
@@ -2251,10 +2280,10 @@ test("/ui-response carries a select's chosen option to pi, and no watch route is
 		assert.ok(await until(() => page.pool.views().find((v) => v.sessionId === "s1")?.pendingAsks === 1), "pi asked");
 		const state = await page.get("c/s1/state");
 		assert.deepEqual(state.body.pendingAsks.map((a: any) => [a.id, a.method, a.options]), [["ask-1", "select", ask.options]], "offered to a tab that opens now");
-		const r = await page.post("c/s1/ui-response", { id: "ask-1", value: "Set it up · this conversation · once", type: "prompt", message: "/cron add" });
+		const r = await page.post("c/s1/ui-response", { id: "ask-1", value: "Set it up in this conversation, once", type: "prompt", message: "/cron add" });
 		assert.equal(r.status, 200);
 		assert.ok(await until(() => written().some((m) => m.type === "extension_ui_response")), "the answer reached pi");
-		assert.deepEqual(written().filter((m) => m.type === "extension_ui_response"), [{ type: "extension_ui_response", id: "ask-1", value: "Set it up · this conversation · once" }], "named fields only");
+		assert.deepEqual(written().filter((m) => m.type === "extension_ui_response"), [{ type: "extension_ui_response", id: "ask-1", value: "Set it up in this conversation, once" }], "named fields only");
 		assert.ok(!written().some((m) => m.type === "prompt"), "nothing else was written");
 		assert.equal(page.pool.views().find((v) => v.sessionId === "s1")?.pendingAsks, 0, "answered: not offered again");
 		const gone = await page.post("c/s1/watch", { planId: "wp-0123456789abcdef", verdict: "set", where: "chat", once: true });
