@@ -2581,7 +2581,11 @@ function drawLoopsSummary() {
 // The line declares the drawer it controls, so it is a true toggle: a second press shuts it (#485).
 $("loopsSummary").onclick = () => (narrowDesk() && side.classList.contains("open") ? shutDrawer() : showLoopsRail());
 // Crossing 1100 px turns the column into the drawer or back: the button and the line follow.
-window.matchMedia?.("(max-width:1100px)")?.addEventListener?.("change", () => applyPanelHere());
+window.matchMedia?.("(max-width:1100px)")?.addEventListener?.("change", () => {
+  // Past 1100 px the column is no drawer: one left open would keep taking Escape from the page.
+  if (!narrowDesk() && side.classList.contains("open")) setDrawer(false);
+  applyPanelHere();
+});
 /** Open or shut, in one place, so the scrim can never disagree with the drawer. */
 let drawerOpener = null;
 function setDrawer(open) {
@@ -2607,7 +2611,7 @@ function shutDrawer() {
 $("scrim").onclick = () => setDrawer(false);
 // A dialog over the drawer takes its own Escape first.
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || e.defaultPrevented || !side.classList.contains("open")) return;
+  if (e.key !== "Escape" || e.defaultPrevented || !narrowDesk() || !side.classList.contains("open")) return;
   if (e.target?.closest?.("dialog")) return;
   e.preventDefault();
   shutDrawer();
@@ -4120,7 +4124,8 @@ function conversationEmpty() {
  */
 function placeStarters() {
   const first = $("firstRun"), slot = $("startersSlot");
-  first.hidden = !(offeredStarters().length && conversationEmpty());
+  // Home hides the conversation, so there the starters are in the list, where home can show them.
+  first.hidden = !(offeredStarters().length && conversationEmpty() && !atHome());
   if (!first.hidden && slot.parentElement !== first) first.insertBefore(slot, $("firstRunWatch"));
   else if (first.hidden && slot.parentElement === first) $("lscroll").append(slot);
 }
@@ -4236,6 +4241,9 @@ function forgetProjectViews() {
   wakeNote.clear();
   stateNote.clear();
   failingHere = [];
+  // Proposals of other conversations are the project's left, until /watch answers for the next one.
+  proposalsElsewhere = [];
+  inboxProposals.clear();
   $("failingNote").hidden = true;
   $("failingNote").innerHTML = "";
   loopCounts = { loops: 0, rules: 0 };
@@ -4247,6 +4255,7 @@ function forgetProjectViews() {
   if (state.automation) drawFrame(state);
   refreshRail().catch(() => {});
   refreshActivity().catch(() => {});
+  refreshWatch().catch(() => {});
 }
 $("project").onchange = () => {
   const selected = $("project").value;
@@ -4822,6 +4831,7 @@ function showPane(pane) {
   // The rail's Inbox is lit at home only: in a conversation its dot alone says something waits.
   $("railList").classList.toggle("on", p === "inbox");
   $("railChat").classList.toggle("on", p === "chat");
+  drawStarters();
   applyPanelHere();
   if (switchingOnPhone && previous && p === "inbox") {
     const position = savedInboxPosition;
@@ -5091,9 +5101,8 @@ async function refreshWatch() {
   if (!body || !Array.isArray(body.proposals)) return;
   const valid = body.proposals.filter((p) => p && typeof p === "object" && (p.kind === "schedule" || p.kind === "rule") && typeof p.id === "string");
   proposalsHere = valid.filter((p) => p.session === SESSION);
-  // An answer asked for another project than the one shown now is not drawn; one asked by the
-  // conversation alone is its project's, which the list shows until a person picks another.
-  if (selection.cwd === undefined || selection.cwd === listSelection.cwd) {
+  // An answer asked before the picker last changed is for a project not shown now: it is not drawn.
+  if (selection === listSelection) {
     const elsewhere = valid.filter((p) => p.session !== SESSION && p.here === true);
     const was = proposalsElsewhere.map(proposalKey).join(" ");
     proposalsElsewhere = elsewhere;

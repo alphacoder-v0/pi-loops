@@ -5156,6 +5156,35 @@ test("[first run] the first message, a conversation with messages or no starter 
 });
 
 
+test("[first run] at home the starters are in the list, where home shows them, and they go back to the conversation's place in Chat (#484)", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [], rules: [] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [], starters: STARTERS } });
+	g.location.hash = "#inbox";
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	const doc = g.document;
+	const cards = () => dom.made.filter((m: any) => m.dataset?.starter && doc.getElementById("startersSlot").children.includes(m));
+	const heads = () => allOf(doc.getElementById("startersSlot")).filter((e: any) => e.className === "grp").map(textOf);
+	try {
+		assert.equal(doc.body.dataset.pane, "inbox");
+		assert.equal(doc.getElementById("firstRun").hidden, true, "home hides the conversation, so the first run is not where the starters wait");
+		assert.notEqual(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "the starters stay in the list");
+		assert.deepEqual(heads(), ["Start with a loop"], "under their list heading");
+		assert.equal(cards().length, 3);
+		doc.getElementById("tabChat").onclick({ preventDefault() {} });
+		assert.equal(doc.getElementById("firstRun").hidden, false, "Chat shows the first run");
+		assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "with the starters in it");
+		assert.deepEqual(heads(), [], "its own heading says it");
+		doc.getElementById("tabInbox").onclick({ preventDefault() {} });
+		assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("lscroll"), "home again: the list");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
 const WATCH_EXAMPLE = "When ~/build.done appears, run cargo test and show me the result";
 /** A select titled as the terminal's watch question, built by the module the terminal uses. */
 function watchAsk(id: string, plan: WatchPlan, over: Record<string, unknown> = {}) {
@@ -8132,6 +8161,52 @@ test("[narrow-open-loop] between 761 and 1100 px Open the loop opens the drawer,
 	}
 });
 
+test("[narrow-drawer-dismiss] past 1100 px a drawer left open shuts, and Escape stays with the page", {
+	timeout: 20_000,
+}, async () => {
+	const g = globalThis as any;
+	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/inbox?": INBOX });
+	let narrow = true;
+	const changes: Array<() => void> = [];
+	g.matchMedia = (q: string) => ({
+		get matches() { return /max-width:1100px/.test(q) && narrow; },
+		addEventListener: (_: string, f: () => void) => { if (/max-width:1100px/.test(q)) changes.push(f); },
+	});
+	g.location.hash = "#inbox";
+	const doc = g.document;
+	const drawer = doc.getElementById("loops");
+	const classes = new Set<string>();
+	drawer.classList = {
+		add: (c: string) => classes.add(c),
+		remove: (c: string) => classes.delete(c),
+		toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)),
+		contains: (c: string) => classes.has(c),
+	};
+	drawer.contains = (x: unknown) => x === drawer;
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	const escape = () => {
+		const e = { key: "Escape", target: doc.getElementById("input"), defaultPrevented: false,
+			preventDefault() { e.defaultPrevented = true; } };
+		doc._on.keydown(e);
+		return e;
+	};
+	try {
+		doc.getElementById("loopsSummary").onclick();
+		assert.ok(classes.has("open"), "the drawer is open in the narrow range");
+		narrow = false;
+		for (const f of changes) f();
+		assert.ok(!classes.has("open"), "a window made wider shuts the drawer it no longer shows");
+		assert.equal(doc.getElementById("scrim").hidden, true);
+		classes.add("open");
+		assert.equal(escape().defaultPrevented, false, "a wide window's Escape belongs to what has the focus");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
 test("[narrow-drawer-dismiss] in the drawer range the Loops line is a toggle and Escape gives the focus back (#485)", {
 	timeout: 20_000,
 }, async () => {
@@ -8302,6 +8377,45 @@ test("choosing another project asks /automation and /activity for it and draws o
 		assert.doesNotMatch(railHtml(), /nightly/, "no row of the conversation's project");
 		assert.match(railHtml(), /web · not this conversation's project/, "the rail names the project it shows");
 		assert.match(treeText(g.document.getElementById("failingNote")), /web-check/, "the failing note is the shown project's");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("choosing another project drops the proposals of the project left, and a /watch answer asked before the pick is not drawn [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const away = proposedJob(3, {}, "other-session");
+	const listed = { proposals: [{ ...proposalCard(away, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here: true }] };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] }, "/watch?": listed };
+	const dom = await startPage(STATE, answers);
+	const proposals = () => g.document.getElementById("needsSlot").children.filter((c: any) => /\bproposal\b/.test(c.className ?? ""));
+	try {
+		assert.equal(proposals().length, 1, "the conversation's project has another conversation's proposal");
+		// A /watch asked for the conversation's project is still on its way when the person picks another.
+		let late: (v: unknown) => void = () => {};
+		answers["/watch?"] = new Promise((r) => (late = r));
+		dom.source().onmessage({ data: JSON.stringify({ type: "agent_end" }) });
+		await settled();
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		const pending = answers["/watch?"];
+		delete answers["/watch?"];
+		const picked = `/watch?session=${encodeURIComponent(SESSION_UNDER_TEST)}&cwd=`;
+		let answer: (v: unknown) => void = () => {};
+		answers[picked] = new Promise((r) => (answer = r));
+		answers["/watch?"] = pending;
+		await pickProject("/work/web");
+		await settled();
+		assert.equal(proposals().length, 0, "the one of the project left is gone at the pick, before the next answer");
+		answers[picked] = { proposals: [] };
+		answer({ proposals: [] });
+		await settled();
+		assert.equal(proposals().length, 0, "the project picked has none");
+		assert.ok(dom.calls.some((c: any) => c.url.startsWith("/watch?") && c.url.includes("cwd=")), "the proposals are asked for the project picked");
+		answers["/watch?"] = listed;
+		late(listed);
+		await settled();
+		assert.equal(proposals().length, 0, "the late answer for the project left is not drawn");
 	} finally {
 		dom.dispose();
 	}
