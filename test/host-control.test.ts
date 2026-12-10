@@ -126,8 +126,10 @@ test("spawnHost: detached node process with the loops dir and pi's package in it
 	assert.ok(pid > 0);
 	assert.equal(readHostService(dir), undefined, "the host writes its own record once it knows it is the only one");
 	const end = Date.now() + 5000;
-	while (!fs.existsSync(out) && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
-	const seen = JSON.parse(fs.readFileSync(out, "utf8"));
+	// writeFileSync creates the file before it writes the bytes, so the file can be there and still empty.
+	const written = () => (fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "");
+	while (!written().endsWith("}") && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
+	const seen = JSON.parse(written());
 	assert.equal(seen.dir, dir);
 	assert.equal(seen.pi, "/fake/pi");
 	assert.equal(seen.model, "p/m", "a model handed over in the environment is still honoured");
