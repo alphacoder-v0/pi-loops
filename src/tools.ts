@@ -403,41 +403,71 @@ function runningRunForTool(job: ListedJob, host: Pick<ToolHost, "stores">): stri
 	return runningRun(job, !job.stateful && job.sessionId ? requestsOf(host).list(job.sessionId) : []);
 }
 
+function cronJobHeaderLine(job: ListedJob, host: Pick<ToolHost, "session">): string {
+	return `- ${job.id}${job.name ? ` "${job.name}"` : ""} [${job.proposed ? "proposed" : job.enabled ? "enabled" : "disabled"}${job.stateful ? ", stateful" : ""}${job.verify ? ", verify" : ""}] schedule: ${formatSchedule(job.schedule)} action: ${previewRedacted(job.prompt, 120)}${job.cwd !== host.session().cwd ? ` cwd: ${job.cwd}` : ""}`;
+}
+
+function asleepToolLine(job: ListedJob, view: OwnerView): string | undefined {
+	const asleep = asleepNote(job, view);
+	const kind = whereRuns(job, view).kind;
+	if (!asleep) return undefined;
+	return `  ${asleep}${kind === "asleep" ? " (no next run here)" : kind === "paused" ? " (no next run until pi-loops starts again)" : kind === "aside" ? "" : " (runs there, not here)"}`;
+}
+
+function cronTimingLines(job: ListedJob, host: Pick<ToolHost, "stores">, now: number, next: number | undefined): string[] {
+	const lines: string[] = [];
+	if (next) lines.push(`  next_run: ${stamp(next)}`);
+	const run = runningRunForTool(job, host);
+	if (run) lines.push(`  running_run_id: ${run}`);
+	const queued = queuedForTool(job, host, now);
+	if (queued) lines.push(`  queued: ${formatWait(now - Date.parse(queued.since))} (since ${queued.since})${queued.reason ? ` — ${queued.reason}` : ""}`);
+	return lines;
+}
+
+// The fact `/cron` says under the job, as a field (design 6.8): last_error, note or queued.
+function cronStatusLines(job: ListedJob, now: number, next: number | undefined): string[] {
+	const lines: string[] = [];
+	const word = statusWord(job, now, next);
+	if (word) lines.push(`  ${statusField(word, now)}`);
+	if (job.status.streak) lines.push(`  consecutive_failures: ${job.status.streak}`);
+	if (job.status.collapsed) lines.push(`  skipped_overlap_count: ${job.status.collapsed}`);
+	for (const field of wakeFields(job, now)) lines.push(`  ${field}`);
+	for (const field of gateFields(job)) lines.push(`  ${field}`);
+	return lines;
+}
+
+function loopSignalLines(job: ListedJob, runs: Parameters<typeof loopSignal>[1], inbox: Parameters<typeof loopSignal>[2], now: number): string[] {
+	if (!job.stateful) return [];
+	// The same two facts `/cron` shows, so the model can say "this loop's findings are all
+	// dismissed" or "it has found nothing in 12 runs" when the user asks about their automation.
+	const s = loopSignal(job.id, runs, inbox, now - SIGNAL_WINDOW_MS);
+	const lines: string[] = [];
+	if (s.findings) lines.push(`  signal_30d: findings=${s.findings} claimed=${s.claimed} dismissed=${s.dismissed}`);
+	if (s.quiet >= QUIET_MARK_AFTER) lines.push(`  quiet_streak: ${s.quiet} (consecutive runs with no finding)`);
+	return lines;
+}
+
+function cronJobLines(job: ListedJob, host: Pick<ToolHost, "session" | "stores" | "owner">, now: number, runs: Parameters<typeof loopSignal>[1], inbox: Parameters<typeof loopSignal>[2]): string[] {
+	const view = ownerOf(host);
+	const asleep = asleepToolLine(job, view);
+	const next = nextRunForTool(job, now, view);
+	return [
+		cronJobHeaderLine(job, host),
+		...(asleep ? [asleep] : []),
+		...cronTimingLines(job, host, now, next),
+		...cronStatusLines(job, now, next),
+		...loopSignalLines(job, runs, inbox, now),
+	];
+}
+
 /** Cron jobs, rendered for a tool result. */
 function renderCronJobsForTool(jobs: readonly ListedJob[], host: Pick<ToolHost, "session" | "stores" | "owner">): string {
 	if (!jobs.length) return "cron jobs: none";
 	const now = Date.now();
-	const lines = [`cron jobs: ${jobs.length}`];
 	// Read once for the listing, as `/cron` does; only loops have a signal to report.
 	const runs = jobs.some((j) => j.stateful) ? jobsOf(host).allRuns() : [];
 	const inbox = jobs.some((j) => j.stateful) ? inboxOf(host).list() : [];
-	for (const job of jobs) {
-		lines.push(`- ${job.id}${job.name ? ` "${job.name}"` : ""} [${job.proposed ? "proposed" : job.enabled ? "enabled" : "disabled"}${job.stateful ? ", stateful" : ""}${job.verify ? ", verify" : ""}] schedule: ${formatSchedule(job.schedule)} action: ${previewRedacted(job.prompt, 120)}${job.cwd !== host.session().cwd ? ` cwd: ${job.cwd}` : ""}`);
-		const view = ownerOf(host);
-		const asleep = asleepNote(job, view);
-		const kind = whereRuns(job, view).kind;
-		if (asleep) lines.push(`  ${asleep}${kind === "asleep" ? " (no next run here)" : kind === "paused" ? " (no next run until pi-loops starts again)" : kind === "aside" ? "" : " (runs there, not here)"}`);
-		const next = nextRunForTool(job, now, view);
-		if (next) lines.push(`  next_run: ${stamp(next)}`);
-		const run = runningRunForTool(job, host);
-		if (run) lines.push(`  running_run_id: ${run}`);
-		const queued = queuedForTool(job, host, now);
-		if (queued) lines.push(`  queued: ${formatWait(now - Date.parse(queued.since))} (since ${queued.since})${queued.reason ? ` — ${queued.reason}` : ""}`);
-		// The fact `/cron` says under the job, as a field (design 6.8): last_error, note or queued.
-		const word = statusWord(job, now, next);
-		if (word) lines.push(`  ${statusField(word, now)}`);
-		if (job.status.streak) lines.push(`  consecutive_failures: ${job.status.streak}`);
-		if (job.status.collapsed) lines.push(`  skipped_overlap_count: ${job.status.collapsed}`);
-		for (const field of wakeFields(job, now)) lines.push(`  ${field}`);
-		for (const field of gateFields(job)) lines.push(`  ${field}`);
-		if (job.stateful) {
-			// The same two facts `/cron` shows, so the model can say "this loop's findings are all
-			// dismissed" or "it has found nothing in 12 runs" when the user asks about their automation.
-			const s = loopSignal(job.id, runs, inbox, now - SIGNAL_WINDOW_MS);
-			if (s.findings) lines.push(`  signal_30d: findings=${s.findings} claimed=${s.claimed} dismissed=${s.dismissed}`);
-			if (s.quiet >= QUIET_MARK_AFTER) lines.push(`  quiet_streak: ${s.quiet} (consecutive runs with no finding)`);
-		}
-	}
+	const lines = [`cron jobs: ${jobs.length}`, ...jobs.flatMap((job) => cronJobLines(job, host, now, runs, inbox))];
 	// Each line through `plainLine` as its last step, as `/cron` does: a field added later is cleaned too.
 	return lines.map(plainLine).join("\n");
 }

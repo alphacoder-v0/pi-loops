@@ -929,43 +929,56 @@ const sameClaim = (a: AnswerClaim, b: AnswerClaim): boolean => a.id === b.id && 
  * at `DEAD_AFTER_ATTEMPTS`; `started` with this claim: F2; a final state: F3, with `run_end` when
  * the answer has a claim.
  */
-export function meetAnswerRow(row: Row, finding: Finding | undefined, facts: MeetFacts): Met {
-	if (!finding) return { case: "E1", why: "the finding is missing" };
-	if (!realYes(finding)) return { case: "E1", why: "the finding is not a yes from a person" };
-	if (row.id !== answerRowId(finding.id)) return { case: "E1", why: "the row is not the finding's" };
-	if (row.payload?.requested_by !== finding.claimed_by) return { case: "E1", why: "the row is an earlier yes's" };
-	if (finding.ask && !carriesAsk(finding as Finding & { ask: Ask })) return { case: "E1", why: "the finding is not its question's" };
-	if (facts.lane.lane !== row.lane || !facts.ownProject) return { case: "E1", why: "the row is not in the finding's lane" };
+function answerRowPrecondition(row: Row, finding: Finding | undefined, facts: MeetFacts): { stale: Met } | { finding: Finding; answer: Answer } {
+	if (!finding) return { stale: { case: "E1", why: "the finding is missing" } };
+	if (!realYes(finding)) return { stale: { case: "E1", why: "the finding is not a yes from a person" } };
+	if (row.id !== answerRowId(finding.id)) return { stale: { case: "E1", why: "the row is not the finding's" } };
+	if (row.payload?.requested_by !== finding.claimed_by) return { stale: { case: "E1", why: "the row is an earlier yes's" } };
+	if (finding.ask && !carriesAsk(finding as Finding & { ask: Ask })) return { stale: { case: "E1", why: "the finding is not its question's" } };
+	if (facts.lane.lane !== row.lane || !facts.ownProject) return { stale: { case: "E1", why: "the row is not in the finding's lane" } };
 	const answer = finding.answer;
-	if (!answer || answer.state === "unreadable") return { case: "E1", why: "the answer cannot be read" };
-	const ctx = { at: facts.at, lane: row.lane };
+	if (!answer || answer.state === "unreadable") return { stale: { case: "E1", why: "the answer cannot be read" } };
+	return { finding, answer };
+}
 
-	if (!row.run) {
-		if (answer.state !== "pending") return { case: "E1", why: `the answer is ${answer.state}` };
-		if (!facts.lane.there) {
-			const gone = facts.lane.why === WHY.conversationDeleted;
-			const write = gone ? answerStep("GONE", finding, { to: "not_run" }, ctx) : answerStep("E2", finding, { to: "not_run" }, ctx);
-			if (!isWrite(write)) return { case: "E1", why: write.refused };
-			return gone ? { case: "GONE", write } : { case: "E2", write };
-		}
-		let grant: Grant | undefined;
-		if (finding.ask) {
-			// The proof was read before the lock for the ask as it was then; an ask it does not name is not proved yet.
-			if (facts.proof?.ask !== finding.ask.id) return { case: "hold", why: "the transcript is not checked yet" };
-			const check = facts.proof.check;
-			if (check !== "there") {
-				const write = answerStep("E3", finding, { to: "not_run", why: CHECK_WHY[check] }, ctx);
-				return isWrite(write) ? { case: "E3", write, check } : { case: "E1", why: write.refused };
-			}
-			grant = { finding: finding.id, ask: finding.ask.id, call: finding.ask.call } as Grant;
-		}
-		if (facts.blocked !== undefined) return { case: "hold", why: facts.blocked };
-		// F1's backoff: an E4 that did not finish is tried again after `not_before`, not at the next tick.
-		if (row.not_before !== undefined && Date.parse(row.not_before) > Date.parse(facts.at)) return { case: "hold", why: `backing off until ${row.not_before}` };
-		return grant ? { case: "E4", grant } : { case: "E4" };
+function missingLaneAnswer(finding: Finding, lane: Extract<LaneFact, { there: false }>, ctx: { at: string; lane: LaneId | undefined }): Met {
+	const gone = lane.why === WHY.conversationDeleted;
+	const write = gone ? answerStep("GONE", finding, { to: "not_run" }, ctx) : answerStep("E2", finding, { to: "not_run" }, ctx);
+	if (!isWrite(write)) return { case: "E1", why: write.refused };
+	return gone ? { case: "GONE", write } : { case: "E2", write };
+}
+
+function questionProof(finding: Finding, facts: MeetFacts, ctx: { at: string; lane: LaneId | undefined }): { grant?: Grant; met?: Met } {
+	if (!finding.ask) return {};
+	// The proof was read before the lock for the ask as it was then; an ask it does not name is not proved yet.
+	if (facts.proof?.ask !== finding.ask.id) return { met: { case: "hold", why: "the transcript is not checked yet" } };
+	const check = facts.proof.check;
+	if (check !== "there") {
+		const write = answerStep("E3", finding, { to: "not_run", why: CHECK_WHY[check] }, ctx);
+		return { met: isWrite(write) ? { case: "E3", write, check } : { case: "E1", why: write.refused } };
 	}
+	return { grant: { finding: finding.id, ask: finding.ask.id, call: finding.ask.call } as Grant };
+}
 
-	if ((answer.state === "started" || answer.state === "done" || answer.state === "unfinished") && !sameClaim(answer.run, row.run)) return { case: "E1", why: "the row's claim is not the answer's" };
+function unclaimedAnswerRow(row: Row, finding: Finding, answer: Answer, facts: MeetFacts, ctx: { at: string; lane: LaneId | undefined }): Met {
+	if (answer.state !== "pending") return { case: "E1", why: `the answer is ${answer.state}` };
+	if (!facts.lane.there) return missingLaneAnswer(finding, facts.lane, ctx);
+	let grant: Grant | undefined;
+	if (finding.ask) {
+		const proof = questionProof(finding, facts, ctx);
+		if (proof.met) return proof.met;
+		grant = proof.grant;
+	}
+	if (facts.blocked !== undefined) return { case: "hold", why: facts.blocked };
+	// F1's backoff: an E4 that did not finish is tried again after `not_before`, not at the next tick.
+	if (row.not_before !== undefined && Date.parse(row.not_before) > Date.parse(facts.at)) return { case: "hold", why: `backing off until ${row.not_before}` };
+	return grant ? { case: "E4", grant } : { case: "E4" };
+}
+
+function claimedAnswerRow(row: ClaimedRow, finding: Finding, answer: Answer, facts: MeetFacts, ctx: { at: string; lane: LaneId | undefined }): Met {
+	if (answer.state === "started" || answer.state === "done" || answer.state === "unfinished") {
+		if (!sameClaim(answer.run, row.run)) return { case: "E1", why: "the row's claim is not the answer's" };
+	}
 	if (facts.live) return { case: "W1" };
 	switch (answer.state) {
 		case "pending": {
@@ -979,6 +992,14 @@ export function meetAnswerRow(row: Row, finding: Finding | undefined, facts: Mee
 		default:
 			return { case: "F3", runEnd: answer.state === "done" || answer.state === "unfinished" };
 	}
+}
+
+export function meetAnswerRow(row: Row, finding: Finding | undefined, facts: MeetFacts): Met {
+	const gate = answerRowPrecondition(row, finding, facts);
+	if ("stale" in gate) return gate.stale;
+	const ctx = { at: facts.at, lane: row.lane };
+	if (!row.run) return unclaimedAnswerRow(row, gate.finding, gate.answer, facts, ctx);
+	return claimedAnswerRow(row, gate.finding, gate.answer, facts, ctx);
 }
 
 /** What C3 reads of the transcript: E3's check on it, and whether it holds `[Trigger <row id>] `. */
