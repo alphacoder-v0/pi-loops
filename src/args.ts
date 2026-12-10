@@ -175,62 +175,104 @@ export interface SetOptions {
  * created (re-reading the parent session's model every run is the alternative; here a pin is explicit and editable).
  * `--model -` (or `current`) removes the pin.
  */
+interface SetValue {
+	value: string;
+	clear: boolean;
+	quoted: boolean;
+}
+
+type SetFlagHandler = (out: SetArgs, arg: SetValue) => void;
+
+const COMMON_SET_FLAGS: Record<string, SetFlagHandler> = {
+	"--model": (out, arg) => {
+		out.model = arg.clear ? null : arg.value;
+	},
+	"--cwd": (out, arg) => {
+		if (arg.clear) throw new Error("--cwd cannot be cleared: every job and rule has a directory");
+		out.cwd = arg.value;
+	},
+	"--thinking": (out, arg) => {
+		out.thinking = arg.clear ? null : requireThinkingLevel(arg.value);
+	},
+	"--timeout": (out, arg) => {
+		out.timeoutMs = arg.clear ? null : parseDuration(arg.value);
+	},
+	"--name": (out, arg) => {
+		out.name = arg.clear ? null : arg.value;
+	},
+};
+
+function requireJobValue(flag: string, arg: SetValue): void {
+	// `-` clears a *pin*, and there is nothing to fall back to here: a job always has a prompt
+	// and a schedule. Refusing beats erasing the prompt of a working loop; a quoted "-" is still
+	// available to anyone who really means that text.
+	if (arg.clear && !arg.quoted) throw new Error(`${flag} cannot be cleared: every job has one (quote the value to pass it literally)`);
+}
+
+const JOB_SET_FLAGS: Record<string, SetFlagHandler> = {
+	// A plain job's `--tools` was inert in 0.22 and caps its turns since 0.23: `-` is how such a job
+	// is uncapped without remove-and-re-add. A rule has no tools of its own.
+	"--tools": (out, arg) => {
+		out.tools = arg.clear ? null : arg.value.split(",").map((s) => s.trim()).filter(Boolean);
+	},
+	// A wake is the loop's to set (`wake_me`); a person can only take it away.
+	"--wake": (out, arg) => {
+		if (arg.value !== "-") throw new Error("--wake takes - : it removes the wake a loop set for itself (a loop sets one with wake_me)");
+		out.wake = null;
+	},
+	// A gate is a person's to set (design 3.3); `-` unquoted removes it, as `-` clears a pin.
+	"--gate": (out, arg) => {
+		out.gate = arg.value === "-" && !arg.quoted ? null : arg.value;
+	},
+	// Rewording a loop or moving it to another hour used to mean remove-and-re-add, which mints a
+	// new id — and the notes a stateful loop has been accumulating live at `state/<id>.md`.
+	"--prompt": (out, arg) => {
+		requireJobValue("--prompt", arg);
+		if (!arg.value.trim()) throw new Error("--prompt cannot be empty");
+		out.prompt = arg.value;
+	},
+	"--schedule": (out, arg) => {
+		requireJobValue("--schedule", arg);
+		const schedule = parseSchedule(arg.value);
+		// A one-shot is spent the moment the job has any fired/due stamp, and the scheduler
+		// deletes a `once` job after it runs — with the notes this edit exists to preserve.
+		if (schedule.kind === "once") throw new Error("--schedule takes a recurring schedule (5-field cron, an alias, or `every <dur>`); `/cron run <id>` fires this job once");
+		out.schedule = schedule;
+	},
+};
+
+function readSetRef(out: SetArgs, value: string, usage: string): void {
+	// A prompt or a schedule with spaces has to be one quoted token; unquoted, its second word
+	// arrives here looking like a second job ref, and the bare usage line does not explain that.
+	if (out.ref && (out.prompt !== undefined || out.schedule !== undefined)) throw new Error(`quote a value that contains spaces: --prompt "check the CI and report only what changed"`);
+	if (out.ref) throw new Error(usage);
+	out.ref = value;
+}
+
+function applySetFlag(tokens: Token[], index: number, out: SetArgs, job: boolean): number {
+	const flag = tokens[index].value;
+	const arg = tokens[index + 1];
+	const val = arg?.value;
+	if (val === undefined) throw new Error(`${flag} needs a value (or - to clear)`);
+	const handler = COMMON_SET_FLAGS[flag] ?? (job ? JOB_SET_FLAGS[flag] : undefined);
+	if (!handler) throw new Error(`unknown flag ${flag}`);
+	handler(out, { value: val, clear: val === "-" || val.toLowerCase() === "current", quoted: arg.quoted });
+	return index + 1;
+}
+
 export function parseSetArgs(input: string, opts: SetOptions = {}): SetArgs {
 	const usage = `usage: /cron|/triggers set <id> [--model <provider/id>|-] [--thinking <level>|-] [--timeout <dur>|-] [--name <n>|-] [--cwd <dir>]${opts.job ? ' [--tools a,b|-] [--prompt "<text>"] [--schedule "<expr>"] [--wake -] [--gate \'<command>\'|-]' : ""}`;
 	const tokens = tokenize(input);
 	const out: SetArgs = { ref: "" };
 	let touched = 0;
 	for (let i = 0; i < tokens.length; i++) {
-		const t = tokens[i].value;
-		if (!t.startsWith("--")) {
-			// A prompt or a schedule with spaces has to be one quoted token; unquoted, its second word
-			// arrives here looking like a second job ref, and the bare usage line does not explain that.
-			if (out.ref && (out.prompt !== undefined || out.schedule !== undefined)) throw new Error(`quote a value that contains spaces: --prompt "check the CI and report only what changed"`);
-			if (out.ref) throw new Error(usage);
-			out.ref = t;
+		const value = tokens[i].value;
+		if (!value.startsWith("--")) {
+			readSetRef(out, value, usage);
 			continue;
 		}
-		const arg = tokens[++i];
-		const val = arg?.value;
-		if (val === undefined) throw new Error(`${t} needs a value (or - to clear)`);
-		const clear = val === "-" || val.toLowerCase() === "current";
+		i = applySetFlag(tokens, i, out, opts.job === true);
 		touched++;
-		if (t === "--model") out.model = clear ? null : val;
-		else if (t === "--cwd") {
-			if (clear) throw new Error("--cwd cannot be cleared: every job and rule has a directory");
-			out.cwd = val;
-		}
-		else if (t === "--thinking") out.thinking = clear ? null : requireThinkingLevel(val);
-		else if (t === "--timeout") out.timeoutMs = clear ? null : parseDuration(val);
-		else if (t === "--name") out.name = clear ? null : val;
-		// A plain job's `--tools` was inert in 0.22 and caps its turns since 0.23: `-` is how such a job
-		// is uncapped without remove-and-re-add. A rule has no tools of its own.
-		else if (opts.job && t === "--tools") out.tools = clear ? null : val.split(",").map((s) => s.trim()).filter(Boolean);
-		// A wake is the loop's to set (`wake_me`); a person can only take it away.
-		else if (opts.job && t === "--wake") {
-			if (val !== "-") throw new Error("--wake takes - : it removes the wake a loop set for itself (a loop sets one with wake_me)");
-			out.wake = null;
-		}
-		// A gate is a person's to set (design 3.3); `-` unquoted removes it, as `-` clears a pin.
-		else if (opts.job && t === "--gate") out.gate = val === "-" && !arg.quoted ? null : val;
-		// Rewording a loop or moving it to another hour used to mean remove-and-re-add, which mints a
-		// new id — and the notes a stateful loop has been accumulating live at `state/<id>.md`.
-		else if (opts.job && (t === "--prompt" || t === "--schedule")) {
-			// `-` clears a *pin*, and there is nothing to fall back to here: a job always has a prompt
-			// and a schedule. Refusing beats erasing the prompt of a working loop; a quoted "-" is still
-			// available to anyone who really means that text.
-			if (clear && !arg.quoted) throw new Error(`${t} cannot be cleared: every job has one (quote the value to pass it literally)`);
-			if (t === "--prompt") {
-				if (!val.trim()) throw new Error("--prompt cannot be empty");
-				out.prompt = val;
-			} else {
-				const schedule = parseSchedule(val);
-				// A one-shot is spent the moment the job has any fired/due stamp, and the scheduler
-				// deletes a `once` job after it runs — with the notes this edit exists to preserve.
-				if (schedule.kind === "once") throw new Error("--schedule takes a recurring schedule (5-field cron, an alias, or `every <dur>`); `/cron run <id>` fires this job once");
-				out.schedule = schedule;
-			}
-		} else throw new Error(`unknown flag ${t}`);
 	}
 	if (!out.ref) throw new Error(usage);
 	if (!touched) throw new Error(`nothing to change; ${usage}`);
