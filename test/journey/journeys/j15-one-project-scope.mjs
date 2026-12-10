@@ -80,6 +80,12 @@ export async function run(ctx) {
 	page(`(() => { document.querySelector('#auto [data-state="${BETA}"][data-on="0"]').click(); return true; })()`);
 	await ctx.waitFor("beta-loop paused in jobs.json", () => { const now = jobs(); const beta = now.find((j) => j.id === BETA); return { ok: beta?.enabled === false, last: now.map((j) => [j.id, j.enabled]) }; }, 15000);
 	if (jobs().find((j) => j.id === ALPHA)?.enabled !== true) throw new Error("pausing beta-loop paused alpha-loop as well");
+	// Resume it from the same row, so it is failing again for the phone's failing note in step 6.
+	await ctx.waitFor("beta-loop's Resume", () => {
+		const ok = page(`(() => { const b = document.querySelector('#auto [data-state="${BETA}"][data-on="1"]'); if (b) b.click(); return !!b; })()`);
+		return { ok, last: ok };
+	}, 15000);
+	await ctx.waitFor("beta-loop resumed in jobs.json", () => { const beta = jobs().find((j) => j.id === BETA); return { ok: beta?.enabled === true, last: beta?.enabled }; }, 15000);
 
 	// 4. Chat: the picker and the rail return to the conversation's project.
 	ctx.browser("click", "#railChat");
@@ -100,7 +106,10 @@ export async function run(ctx) {
 	// 6. A phone: pick the other project from the Inbox, then the Loops tab lists its loop, and Open the loop opens its card.
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#inbox`);
 	ctx.browser("set", "viewport", "390", "844");
-	await ctx.waitFor("the page on a phone", () => { const v = otherValue(); return { ok: !!v && rail().includes("alpha-loop"), last: v }; }, 30000);
+	// The address opens the newest conversation, the one + New made in the other project; start from home.
+	await ctx.waitFor("the page on a phone", () => { const v = otherValue(); return { ok: !!v && /loop/.test(rail()), last: v }; }, 30000);
+	await pick(home);
+	await ctx.waitFor("alpha-loop on the phone", () => { const t = rail(); return { ok: t.includes("alpha-loop") && !t.includes("beta-loop"), last: t }; }, 20000);
 	await pick(other);
 	await ctx.waitFor("the failing note of the other project", () => { const t = page(`document.getElementById("failingNote").textContent`); return { ok: t.includes("beta-loop"), last: t }; }, 20000);
 	ctx.browser("click", "#tabLoops");
