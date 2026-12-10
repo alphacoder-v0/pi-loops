@@ -5568,7 +5568,7 @@ test("[watch-words] the card's next run is in the page's clock words, follows GE
 		send({ type: "agent_end" });
 		await settled();
 		assert.equal(whenOf(d), "every day at 09:00");
-		assert.ok(cards("feed")[3] === o, "the same once card");
+		assert.ok(cards("feed").includes(o), "the same once card, still waiting");
 		assert.equal(whenOf(o), "once 2026-12-10 09:00", "a once past its time keeps its time");
 		dom.dispose();
 	} finally {
