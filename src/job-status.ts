@@ -3,7 +3,7 @@ import { claimAlive, plainCollapseKey } from "./engine.ts";
 import { loopLane, parseLane } from "./lane.ts";
 import { runEnd } from "./settle.ts";
 import type { ClockFile, JobClock } from "./clock.ts";
-import type { ClaimedRow, RequestStore, Row } from "./requests.ts";
+import type { ClaimedRow, RequestStore, Row, UnclaimedRow } from "./requests.ts";
 import { computeNext, formatLocal, nextRunAt } from "./schedule.ts";
 import { plural } from "./plural.ts";
 import { DISABLED_BY_PERSON, type Disabled, type JobStore, type LoopJob, type RunningMarker, type RunRecord } from "./store.ts";
@@ -293,55 +293,98 @@ export function firedBy(row: Pick<Row, "source" | "collapsed_slot"> & { readonly
  * A plain job's values come from its cursor and its run log in the same way; its last error stays
  * until a success, as its turns wrote it.
  */
-export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, live: (row: ClaimedRow) => boolean = claimAlive): ListedJob {
-	const cleared = clock?.cleared;
-	const afterEnable = (at: string) => !(cleared && Date.parse(at) <= Date.parse(cleared));
-	// A note older than the last run that ended is gone: main's launch, and a plain turn's success, cleared the field.
-	const note = job.enabled && clock?.note && !(history?.completed && Date.parse(clock.note.at) <= Date.parse(history.completed)) ? clock.note : undefined;
-	// The last failure stays until a run succeeds; a later clock note does not hide why the job fails (#229).
-	type Word = { readonly text: string; readonly is?: ListedStatus["errorIs"] };
-	const lastWord = (failed: { readonly at: string; readonly error: string } | undefined, retrying: boolean): Word | undefined =>
-		failed ? { text: retrying ? `${failed.error} (one-shot: retrying once)` : failed.error, is: { kind: "failed", at: failed.at } } : note ? { text: note.text, is: { kind: "note" } } : undefined;
-	const word = (w: Word | string | undefined): Pick<ListedStatus, "error" | "errorIs"> => (typeof w === "string" ? { error: w } : w ? { error: w.text, ...(w.is ? { errorIs: w.is } : {}) } : {});
-	// A person's disable wrote no error on main; any other disable wrote its reason.
-	const offWord = (failed: { readonly error: string } | undefined): string | undefined =>
-		job.disabled && job.disabled.why !== DISABLED_BY_PERSON ? job.disabled.why : failed?.error ?? clock?.note?.text;
-	const counts = { runs: runCount(job.stateful, clock, history), collapsed: clock?.collapsed ?? 0, streak: history?.streak ?? 0 };
-	if (!job.stateful) {
-		// A plain job's turns kept their last error until the next success; a stop did not clear it.
-		const failed = history?.failed && afterEnable(history.failed.at) ? history.failed : undefined;
-		const error = word(job.enabled ? lastWord(failed, job.schedule?.kind === "once" && history?.streak === 1) : offWord(failed));
-		return { ...job, status: { ...(clock?.slot ? { due: clock.slot } : {}), ...(clock?.fired ? { fired: clock.fired } : {}), ...(history?.settled ? { completed: history.settled } : {}), ...counts, ...(error.error ? error : {}) } };
-	}
+type ListedWord = { readonly text: string; readonly is?: ListedStatus["errorIs"] };
+type ListedFailure = { readonly at: string; readonly error: string };
+
+function afterEnable(cleared: string | undefined, at: string): boolean {
+	return !(cleared && Date.parse(at) <= Date.parse(cleared));
+}
+
+// A note older than the last run that ended is gone: main's launch, and a plain turn's success, cleared the field.
+function listedNote(job: LoopJob, clock: JobClock | undefined, history: JobHistory | undefined): JobClock["note"] {
+	return job.enabled && clock?.note && !(history?.completed && Date.parse(clock.note.at) <= Date.parse(history.completed)) ? clock.note : undefined;
+}
+
+// The last failure stays until a run succeeds; a later clock note does not hide why the job fails (#229).
+function lastErrorWord(note: JobClock["note"], failed: ListedFailure | undefined, retrying: boolean): ListedWord | undefined {
+	if (failed) return { text: retrying ? `${failed.error} (one-shot: retrying once)` : failed.error, is: { kind: "failed", at: failed.at } };
+	if (note) return { text: note.text, is: { kind: "note" } };
+	return undefined;
+}
+
+function listedErrorFields(w: ListedWord | string | undefined): Pick<ListedStatus, "error" | "errorIs"> {
+	if (typeof w === "string") return { error: w };
+	if (w) return { error: w.text, ...(w.is ? { errorIs: w.is } : {}) };
+	return {};
+}
+
+// A person's disable wrote no error on main; any other disable wrote its reason.
+function disabledWord(job: LoopJob, clock: JobClock | undefined, failed: Pick<ListedFailure, "error"> | undefined): string | undefined {
+	return job.disabled && job.disabled.why !== DISABLED_BY_PERSON ? job.disabled.why : failed?.error ?? clock?.note?.text;
+}
+
+function listedCounts(job: LoopJob, clock: JobClock | undefined, history: JobHistory | undefined): Pick<ListedStatus, "runs" | "collapsed" | "streak"> {
+	return { runs: runCount(job.stateful, clock, history), collapsed: clock?.collapsed ?? 0, streak: history?.streak ?? 0 };
+}
+
+function plainListedJob(job: LoopJob, clock: JobClock | undefined, history: JobHistory | undefined, note: JobClock["note"], counts: Pick<ListedStatus, "runs" | "collapsed" | "streak">): ListedJob {
+	// A plain job's turns kept their last error until the next success; a stop did not clear it.
+	const failed = history?.failed && afterEnable(clock?.cleared, history.failed.at) ? history.failed : undefined;
+	const error = listedErrorFields(job.enabled ? lastErrorWord(note, failed, job.schedule?.kind === "once" && history?.streak === 1) : disabledWord(job, clock, failed));
+	return { ...job, status: { ...(clock?.slot ? { due: clock.slot } : {}), ...(clock?.fired ? { fired: clock.fired } : {}), ...(history?.settled ? { completed: history.settled } : {}), ...counts, ...(error.error ? error : {}) } };
+}
+
+function laneRows(rows: readonly Row[], live: (row: ClaimedRow) => boolean): { claim?: ClaimedRow; waiting?: UnclaimedRow } {
 	const mine = rows.filter((row) => row.kind === "input");
 	const claim = mine.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow));
-	const waiting = mine.filter((row) => !row.run).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
-	// Main cleared the error at every launch: a failure shows while it is the newest run that ended with a record of its own.
-	const failed = history?.failed && history.failed.at === history.completed && afterEnable(history.failed.at) ? history.failed : undefined;
-	const oneShotRetry = job.schedule?.kind === "once" && waiting !== undefined && failed !== undefined && (history?.streak ?? 0) === 1;
-	const parked = !job.enabled && job.disabled?.code === "interrupted";
-	const owedAgain = parked || (!claim && waiting !== undefined && (waiting.attempts > 0 || oneShotRetry));
+	const waiting = mine.filter((row): row is UnclaimedRow => !row.run).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))[0];
+	return { ...(claim ? { claim } : {}), ...(waiting ? { waiting } : {}) };
+}
+
+// Main cleared the error at every launch: a failure shows while it is the newest run that ended with a record of its own.
+function statefulFailure(clock: JobClock | undefined, history: JobHistory | undefined): ListedFailure | undefined {
+	return history?.failed && history.failed.at === history.completed && afterEnable(clock?.cleared, history.failed.at) ? history.failed : undefined;
+}
+
+function oneShotRetrying(job: LoopJob, waiting: UnclaimedRow | undefined, failed: ListedFailure | undefined, history: JobHistory | undefined): boolean {
+	return job.schedule?.kind === "once" && waiting !== undefined && failed !== undefined && (history?.streak ?? 0) === 1;
+}
+
+function statefulTimes(clock: JobClock | undefined, claim: ClaimedRow | undefined, waiting: UnclaimedRow | undefined, owedAgain: boolean): { due?: string; fired?: string } {
 	let fired = clock?.fired;
 	const claimFired = claim ? firedBy(claim) : undefined;
 	if (claimFired && (!fired || Date.parse(claimFired) > Date.parse(fired))) fired = claimFired;
 	let due = clock?.slot;
 	if (owedAgain || (!claim && waiting)) due = undefined;
 	if (owedAgain) fired = undefined;
-	const error = word(((): Word | string | undefined => {
-		if (!job.enabled) return offWord(failed);
-		if (waiting && !claim) {
-			if (typeof waiting.waiting === "string" && waiting.waiting) return { text: waiting.waiting, is: { kind: "waiting", since: waiting.created_at } };
-			if (waiting.attempts > 0) return "cleared stale running state (previous pi process ended mid-run); the run will be retried";
-		}
-		// Only a slot counted while this run went is a skip (`Row.skipped`): not one counted while the row waited or its process was gone.
-		if (claim) return claim.skipped ? "skipped: previous run still active" : undefined;
-		return lastWord(failed, oneShotRetry);
-	})());
+	return { ...(due === undefined ? {} : { due }), ...(fired === undefined ? {} : { fired }) };
+}
+
+function statefulErrorWord(job: LoopJob, clock: JobClock | undefined, note: JobClock["note"], failed: ListedFailure | undefined, claim: ClaimedRow | undefined, waiting: UnclaimedRow | undefined, retrying: boolean): ListedWord | string | undefined {
+	if (!job.enabled) return disabledWord(job, clock, failed);
+	if (waiting && !claim) {
+		if (typeof waiting.waiting === "string" && waiting.waiting) return { text: waiting.waiting, is: { kind: "waiting", since: waiting.created_at } };
+		if (waiting.attempts > 0) return "cleared stale running state (previous pi process ended mid-run); the run will be retried";
+	}
+	// Only a slot counted while this run went is a skip (`Row.skipped`): not one counted while the row waited or its process was gone.
+	if (claim) return claim.skipped ? "skipped: previous run still active" : undefined;
+	return lastErrorWord(note, failed, retrying);
+}
+
+export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: readonly Row[], history: JobHistory | undefined, live: (row: ClaimedRow) => boolean = claimAlive): ListedJob {
+	const note = listedNote(job, clock, history);
+	const counts = listedCounts(job, clock, history);
+	if (!job.stateful) return plainListedJob(job, clock, history, note, counts);
+	const { claim, waiting } = laneRows(rows, live);
+	const failed = statefulFailure(clock, history);
+	const retrying = oneShotRetrying(job, waiting, failed, history);
+	const parked = !job.enabled && job.disabled?.code === "interrupted";
+	const owedAgain = parked || (!claim && waiting !== undefined && (waiting.attempts > 0 || retrying));
+	const error = listedErrorFields(statefulErrorWord(job, clock, note, failed, claim, waiting, retrying));
 	return {
 		...job,
 		status: {
-			...(due === undefined ? {} : { due }),
-			...(fired === undefined ? {} : { fired }),
+			...statefulTimes(clock, claim, waiting, owedAgain),
 			...(history?.completed === undefined ? {} : { completed: history.completed }),
 			...counts,
 			...error,

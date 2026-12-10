@@ -421,6 +421,70 @@ export interface PanelInput {
 	hookEvents: string[];
 }
 
+type PanelLine = { text: string; tone: PanelTone };
+type PanelClip = (x: string, n: number) => string;
+
+function cappedPanelLines(lines: PanelLine[], count: number): PanelLine[] {
+	if (count > PANEL_ROW_LIMIT) lines.push({ text: `… ${count - PANEL_ROW_LIMIT} more`, tone: "dim" });
+	return lines;
+}
+
+function rulePanelLines(i: PanelInput, clip: PanelClip): PanelLine[] {
+	if (!i.rules.length) return [];
+	const lines: PanelLine[] = [{ text: "Rules", tone: "head" }];
+	for (const r of i.rules.slice(0, PANEL_ROW_LIMIT)) {
+		const marks = [r.proposed ? "[proposed]" : r.enabled ? "" : "[disabled]", r.fireOnce ? "" : "[every time]", r.failureMark ?? ""].filter(Boolean);
+		lines.push({ text: `${clip(r.condition, 40)} → ${clip(r.action, 40)}${marks.map((m) => `  ${m}`).join("")}`, tone: r.failureMark ? "warn" : r.enabled ? "ok" : "dim" });
+	}
+	return cappedPanelLines(lines, i.rules.length);
+}
+
+function checkPanelLines(i: PanelInput): PanelLine[] {
+	if (!i.poll || i.poll.outcome === "no match" || /^matched \d+$/.test(i.poll.outcome)) return [];
+	return [{ text: `Last check  ${timeWords(Date.parse(i.poll.at), i.now)} · ${i.poll.outcome}`, tone: "warn" }];
+}
+
+function loopPanelHead(jobs: PanelInput["jobs"]): PanelLine {
+	// A proposal waits for its yes (design 6.3): it is counted as proposed, not as disabled.
+	const proposed = jobs.filter((j) => j.proposed).length;
+	const disabled = jobs.filter((j) => !j.enabled && !j.proposed).length;
+	return { text: `Loops  ${jobs.length}${disabled ? ` · ${disabled} disabled` : ""}${proposed ? ` · ${proposed} proposed` : ""}`, tone: "head" };
+}
+
+function loopPanelRow(j: PanelInput["jobs"][number], clip: PanelClip): PanelLine {
+	const mark = j.proposed ? "  [proposed]" : j.enabled ? "" : "  [disabled]";
+	const collapsed = j.status.collapsed ? `  skipped overlaps ${j.status.collapsed}` : "";
+	return { text: `${loopLabel(j)}  ${formatSchedule(j.schedule)}  ${clip(j.prompt, 48)}${mark}${collapsed}`, tone: j.status.collapsed ? "warn" : j.enabled ? "ok" : "dim" };
+}
+
+function loopPanelLines(i: PanelInput, clip: PanelClip): PanelLine[] {
+	if (!i.jobs.length) return [];
+	const lines: PanelLine[] = [loopPanelHead(i.jobs)];
+	for (const j of i.jobs.slice(0, PANEL_ROW_LIMIT)) lines.push(loopPanelRow(j, clip));
+	return cappedPanelLines(lines, i.jobs.length);
+}
+
+function runPanelLines(i: PanelInput): PanelLine[] {
+	if (!i.runs.length) return [];
+	const lines: PanelLine[] = [{ text: "Runs", tone: "head" }];
+	const names = new Map(i.jobs.map((j) => [j.id, j.name]));
+	for (const r of i.runs.slice(-PANEL_RUN_LIMIT).reverse()) lines.push({ text: `${timeWords(Date.parse(r.finishedAt), i.now)} ${i.runText(r, names.get(r.jobId))}`, tone: r.ok ? "ok" : r.aborted ? "dim" : "warn" });
+	if (i.runs.length > PANEL_RUN_LIMIT) lines.push({ text: "… /cron runs", tone: "dim" });
+	return lines;
+}
+
+function sourcePanelLines(i: PanelInput): PanelLine[] {
+	if (!i.sources.length) return [];
+	const head: PanelLine = { text: `MCP  servers ${i.sources.length} · tools ${i.sources.reduce((n, s) => n + s.tools, 0)}`, tone: "head" };
+	const tone: PanelTone = i.sources.some((s) => s.state !== "connected" && s.state !== "disabled") ? "warn" : i.sources.some((s) => s.state === "connected") ? "ok" : "dim";
+	return [head, { text: `  ${i.sources.map((s) => `${s.name} ${s.state}${s.tools ? ` · ${plural(s.tools, "tool")}` : ""}`).join("  ")}`, tone }];
+}
+
+function hookPanelLines(i: PanelInput): PanelLine[] {
+	if (!i.hookEvents.length) return [];
+	return [{ text: `Hooks  cli_hooks ${plural(i.hookEvents.length, "rule")} (${[...new Set(i.hookEvents)].join(", ")})`, tone: "head" }];
+}
+
 /**
  * The widget's lines, each with the tone the theme colours it in; none when there is nothing to
  * show. A row carries a mark only where it differs (`[disabled]`, `[every time]`): the inbox count
@@ -429,39 +493,14 @@ export interface PanelInput {
 export function panelLines(i: PanelInput): { text: string; tone: PanelTone }[] {
 	if (!i.rules.length && !i.jobs.length && !i.sources.length && !i.runs.length) return [];
 	const clip = (x: string, n: number) => previewRedacted(x, n);
-	const lines: { text: string; tone: PanelTone }[] = [];
-	const more = (n: number) => n > PANEL_ROW_LIMIT && lines.push({ text: `… ${n - PANEL_ROW_LIMIT} more`, tone: "dim" });
-	if (i.rules.length) {
-		lines.push({ text: "Rules", tone: "head" });
-		for (const r of i.rules.slice(0, PANEL_ROW_LIMIT)) {
-			const marks = [r.proposed ? "[proposed]" : r.enabled ? "" : "[disabled]", r.fireOnce ? "" : "[every time]", r.failureMark ?? ""].filter(Boolean);
-			lines.push({ text: `${clip(r.condition, 40)} → ${clip(r.action, 40)}${marks.map((m) => `  ${m}`).join("")}`, tone: r.failureMark ? "warn" : r.enabled ? "ok" : "dim" });
-		}
-		more(i.rules.length);
-	}
-	if (i.poll && i.poll.outcome !== "no match" && !/^matched \d+$/.test(i.poll.outcome)) lines.push({ text: `Last check  ${timeWords(Date.parse(i.poll.at), i.now)} · ${i.poll.outcome}`, tone: "warn" });
-	if (i.jobs.length) {
-		// A proposal waits for its yes (design 6.3): it is counted as proposed, not as disabled.
-		const proposed = i.jobs.filter((j) => j.proposed).length;
-		const disabled = i.jobs.filter((j) => !j.enabled && !j.proposed).length;
-		lines.push({ text: `Loops  ${i.jobs.length}${disabled ? ` · ${disabled} disabled` : ""}${proposed ? ` · ${proposed} proposed` : ""}`, tone: "head" });
-		for (const j of i.jobs.slice(0, PANEL_ROW_LIMIT))
-			lines.push({ text: `${loopLabel(j)}  ${formatSchedule(j.schedule)}  ${clip(j.prompt, 48)}${j.proposed ? "  [proposed]" : j.enabled ? "" : "  [disabled]"}${j.status.collapsed ? `  skipped overlaps ${j.status.collapsed}` : ""}`, tone: j.status.collapsed ? "warn" : j.enabled ? "ok" : "dim" });
-		more(i.jobs.length);
-	}
-	if (i.runs.length) {
-		lines.push({ text: "Runs", tone: "head" });
-		const names = new Map(i.jobs.map((j) => [j.id, j.name]));
-		for (const r of i.runs.slice(-PANEL_RUN_LIMIT).reverse()) lines.push({ text: `${timeWords(Date.parse(r.finishedAt), i.now)} ${i.runText(r, names.get(r.jobId))}`, tone: r.ok ? "ok" : r.aborted ? "dim" : "warn" });
-		if (i.runs.length > PANEL_RUN_LIMIT) lines.push({ text: "… /cron runs", tone: "dim" });
-	}
-	if (i.sources.length) {
-		lines.push({ text: `MCP  servers ${i.sources.length} · tools ${i.sources.reduce((n, s) => n + s.tools, 0)}`, tone: "head" });
-		const tone: PanelTone = i.sources.some((s) => s.state !== "connected" && s.state !== "disabled") ? "warn" : i.sources.some((s) => s.state === "connected") ? "ok" : "dim";
-		lines.push({ text: `  ${i.sources.map((s) => `${s.name} ${s.state}${s.tools ? ` · ${plural(s.tools, "tool")}` : ""}`).join("  ")}`, tone });
-	}
-	if (i.hookEvents.length) lines.push({ text: `Hooks  cli_hooks ${plural(i.hookEvents.length, "rule")} (${[...new Set(i.hookEvents)].join(", ")})`, tone: "head" });
-	return lines;
+	return [
+		...rulePanelLines(i, clip),
+		...checkPanelLines(i),
+		...loopPanelLines(i, clip),
+		...runPanelLines(i),
+		...sourcePanelLines(i),
+		...hookPanelLines(i),
+	];
 }
 
 /**
