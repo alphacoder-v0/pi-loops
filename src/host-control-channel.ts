@@ -717,29 +717,69 @@ export function openConversations(n: number): string {
 	return n === 0 ? "no conversation open" : n === 1 ? "1 open conversation" : `${n} open conversations`;
 }
 
-/** The lines `/cron host` shows for a live host. `now` is for the ages of the queued requests. */
-export function renderHostSnapshot(s: HostSnapshot, now = Date.now()): string[] {
-	const lines = [
+function snapshotHeaderLines(s: HostSnapshot): string[] {
+	return [
 		`  pid ${line(s.pid)} on ${line(s.host)}, started ${localTime(s.startedAt)}${s.model ? `, model ${line(s.model)}` : ""}`,
 		`  ${s.version ? `pi-loops ${line(s.version)} · ` : ""}${line(s.jobs?.enabled)}/${line(s.jobs?.total)} loops, ${line(s.rules?.enabled)}/${line(s.rules?.total)} rules enabled · inbox: ${line(s.inboxNew)} new`,
 		...(s.handover ? [`  ${s.handover.failed ? "! " : ""}${line(s.handover.line)}`] : []),
 		...(s.startedBy ? [`  started by ${line(s.startedBy)}`] : []),
 	];
-	for (const h of s.sessions ?? []) {
+}
+
+function snapshotSessionLines(s: HostSnapshot): string[] {
+	return (s.sessions ?? []).map((h) => {
 		const which = line(conversationLabel(String(h.sessionId ?? ""), typeof h.title === "string" ? h.title : undefined));
-		if (h.page) lines.push(`  conversation ${which} open in the page (pid ${line(h.pid)}, ${line(h.page.tabs)} ${Number(h.page.tabs) === 1 ? "tab" : "tabs"}, idle ${formatWait(Number(h.page.idleMs))})`);
-		else lines.push(`  conversation ${which} open in pid ${line(h.pid)}${h.mode ? ` (${line(h.mode)})` : ""}`);
-	}
-	for (const r of s.runs ?? []) lines.push(`  running ${line(r.label)} (${line(r.runId).slice(0, 12)}) since ${localTime(r.startedAt)}: ${line(r.promptPreview)}`);
-	for (const c of s.checks ?? []) lines.push(`  checking ${line(c.sourceLabel)}/${line(c.eventLabel)} (${line(c.traceId).slice(0, 8)}) in ${line(c.cwd)}`);
-	for (const m of s.mcp ?? []) lines.push(`  mcp ${line(m.name)}: ${line(m.state)}${m.lastError ? ` — ${line(m.lastError)}` : ""}`);
-	if (!s.runs?.length && !s.checks?.length) lines.push(`  nothing running right now${s.nextDue ? ` · next due ${localTime(s.nextDue)}` : ""}`);
-	if (s.budget && Number(s.budget.cap) > 0) lines.push(`  spent today: $${money(s.budget.spent, 2)} of $${money(s.budget.cap, 2)}${Number(s.budget.spent) >= Number(s.budget.cap) ? " — dispatching is paused" : ""}`);
-	for (const f of s.failing ?? []) lines.push(`  ! ${line(snapshotLoopLabel(String(f.job ?? "")))}: ${line(f.error)}`);
-	if (s.page) lines.push(`  page: ${line(s.page)}${s.pageOpen === undefined ? "" : ` · ${openConversations(Number(s.pageOpen) || 0)}`}`);
-	else if (s.pageWaiting) lines.push(`  page: ${line(s.pageWaiting)}`);
+		if (h.page) return `  conversation ${which} open in the page (pid ${line(h.pid)}, ${line(h.page.tabs)} ${Number(h.page.tabs) === 1 ? "tab" : "tabs"}, idle ${formatWait(Number(h.page.idleMs))})`;
+		return `  conversation ${which} open in pid ${line(h.pid)}${h.mode ? ` (${line(h.mode)})` : ""}`;
+	});
+}
+
+function snapshotActivityLines(s: HostSnapshot): string[] {
+	return [
+		...(s.runs ?? []).map((r) => `  running ${line(r.label)} (${line(r.runId).slice(0, 12)}) since ${localTime(r.startedAt)}: ${line(r.promptPreview)}`),
+		...(s.checks ?? []).map((c) => `  checking ${line(c.sourceLabel)}/${line(c.eventLabel)} (${line(c.traceId).slice(0, 8)}) in ${line(c.cwd)}`),
+		...(s.mcp ?? []).map((m) => `  mcp ${line(m.name)}: ${line(m.state)}${m.lastError ? ` — ${line(m.lastError)}` : ""}`),
+	];
+}
+
+function snapshotIdleLines(s: HostSnapshot): string[] {
+	if (s.runs?.length || s.checks?.length) return [];
+	return [`  nothing running right now${s.nextDue ? ` · next due ${localTime(s.nextDue)}` : ""}`];
+}
+
+function snapshotBudgetLines(s: HostSnapshot): string[] {
+	if (!s.budget || Number(s.budget.cap) <= 0) return [];
+	return [`  spent today: $${money(s.budget.spent, 2)} of $${money(s.budget.cap, 2)}${Number(s.budget.spent) >= Number(s.budget.cap) ? " — dispatching is paused" : ""}`];
+}
+
+function snapshotPageLines(s: HostSnapshot): string[] {
+	if (s.page) return [`  page: ${line(s.page)}${s.pageOpen === undefined ? "" : ` · ${openConversations(Number(s.pageOpen) || 0)}`}`];
+	if (s.pageWaiting) return [`  page: ${line(s.pageWaiting)}`];
+	return [];
+}
+
+function snapshotStateLines(s: HostSnapshot): string[] {
+	return [
+		...snapshotIdleLines(s),
+		...snapshotBudgetLines(s),
+		...(s.failing ?? []).map((f) => `  ! ${line(snapshotLoopLabel(String(f.job ?? "")))}: ${line(f.error)}`),
+		...snapshotPageLines(s),
+	];
+}
+
+function snapshotRecentLines(s: HostSnapshot): string[] {
 	// A stopped run is neither ok nor a failure.
-	for (const r of s.recent ?? []) lines.push(`  ${r.ok ? "ok  " : r.stopped ? "stop" : "FAIL"} ${localTime(r.at)}  ${line(snapshotLoopLabel(String(r.job ?? "")))}${r.cost ? ` · $${money(r.cost, 3)}` : ""}${r.byPerson ? " — stopped by you" : r.error ? ` — ${line(r.error)}` : ""}`);
-	lines.push(...requestLines(s.requests ?? [], now));
-	return lines;
+	return (s.recent ?? []).map((r) => `  ${r.ok ? "ok  " : r.stopped ? "stop" : "FAIL"} ${localTime(r.at)}  ${line(snapshotLoopLabel(String(r.job ?? "")))}${r.cost ? ` · $${money(r.cost, 3)}` : ""}${r.byPerson ? " — stopped by you" : r.error ? ` — ${line(r.error)}` : ""}`);
+}
+
+/** The lines `/cron host` shows for a live host. `now` is for the ages of the queued requests. */
+export function renderHostSnapshot(s: HostSnapshot, now = Date.now()): string[] {
+	return [
+		...snapshotHeaderLines(s),
+		...snapshotSessionLines(s),
+		...snapshotActivityLines(s),
+		...snapshotStateLines(s),
+		...snapshotRecentLines(s),
+		...requestLines(s.requests ?? [], now),
+	];
 }
