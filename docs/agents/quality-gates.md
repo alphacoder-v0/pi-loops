@@ -22,7 +22,7 @@ Run these from the repository root. CI runs the same check command.
 | `duplication` | Duplicate blocks | 50 tokens, at least 5 lines, at least 2 occurrences |
 | `dead-code` | Unused files, exports, types, class members, enum members, and dependencies | — |
 
-The gate engine is `scripts/quality-gate.py`; `scripts/fallow-adapter.mjs` turns fallow's JSON into the one-finding-per-line contract in `.quality-gate.json`. Fingerprinting ignores line numbers, so moving code does not make baselined debt look new. The first number in a complexity or duplication message is the tracked metric: raising it is worsened debt.
+The gate engine is `scripts/quality-gate.py`; `scripts/fallow-adapter.mjs` turns fallow's JSON into the one-finding-per-line contract in `.quality-gate.json`. Fingerprinting ignores line numbers, so moving code does not make baselined debt look new. The first number in a complexity or duplication message is the tracked metric: raising it is worsened debt. When several occurrences share one fingerprint, their sorted metrics are compared as a group so one occurrence cannot hide another's regression behind the shared maximum.
 
 ## When the gate fails
 

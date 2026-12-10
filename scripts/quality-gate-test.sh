@@ -38,6 +38,24 @@ bad()  { echo "  FAIL $1"; fail=$((fail+1)); }
 
 echo "quality-gate self-test"
 
+if python3 - <<'PY'
+import importlib.util
+spec = importlib.util.spec_from_file_location("quality_gate", "scripts/quality-gate.py")
+qg = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(qg)
+def entry(metrics):
+    return {"count": len(metrics), "metric": max(metrics), "metrics": sorted(metrics)}
+assert qg.metric_comparison(entry([21, 30]), entry([20, 30]))[0]
+assert qg.metric_comparison(entry([31]), entry([20, 30]))[0]
+assert qg.metric_comparison(entry([20, 20]), entry([20, 30]))[1]
+assert not qg.metric_comparison(entry([20, 30]), entry([20, 30]))[0]
+PY
+then
+  ok "grouped metrics catch a regression hidden by the maximum"
+else
+  bad "grouped metrics did not catch a regression hidden by the maximum"
+fi
+
 if run_gate check >/dev/null 2>&1; then ok "clean tree passes with the current baseline"; else bad "clean tree should pass (is the baseline pruned?)"; fi
 
 printf '%s\n' "$FIXTURE_BODY" > "$FIXTURE_PATH"
