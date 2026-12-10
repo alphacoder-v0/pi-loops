@@ -139,7 +139,9 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard.risky{box-shadow:inset 0 0 0 1.5px var(--bad)}
 .icard .risk{flex:none;font-size:var(--fs-xs);font-weight:600;color:var(--bad);background:var(--bad-soft);border-radius:999px;padding:1px 8px}
 .icard .vf,.icard .when{color:var(--dim);font-size:var(--fs-xs);flex:none}
-.icard .chip{flex:none;font-size:var(--fs-xs);color:var(--dim);background:var(--hover);border-radius:999px;padding:1px 8px}
+/* --btn-ink, not --dim: a starter's cost is what you agree to pay, and --dim on the chip's fill reads at
+   3.7:1 in dark (#483). */
+.icard .chip{flex:none;font-size:var(--fs-xs);color:var(--btn-ink);background:var(--hover);border-radius:999px;padding:1px 8px}
 .icard .ib{margin:0;color:var(--fg)}
 .icard .ib.clamp:not(.open){display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .icard>.news-read{justify-self:start}
