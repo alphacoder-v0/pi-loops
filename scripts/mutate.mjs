@@ -34,6 +34,7 @@
 // one SURVIVED or is INVALID; 2 when the run could not start (a list, an argument, a command that
 // fails green, git) or a file could not be put back.
 import { spawn, spawnSync } from "node:child_process";
+import { guardMemory, memoryLimitMb } from "./memory-guard.mjs";
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -245,6 +246,14 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]
 	});
 }
 
+let limitMb;
+try {
+	limitMb = memoryLimitMb();
+} catch (err) {
+	console.error(`scripts/mutate.mjs: ${err.message}`);
+	process.exit(2);
+}
+
 const show = (c) => c.argv.map((a) => (a === process.execPath ? "node" : a)).join(" ").replace(" --import ./src/register-pi.mjs", "");
 const keyOf = (c) => JSON.stringify([c.argv, c.env ?? {}]);
 
@@ -262,12 +271,17 @@ function run(c, deadlineMs) {
 		child = spawn(c.argv[0], c.argv.slice(1), { cwd: ROOT, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 		child.stdout.on("data", (d) => (out += d));
 		child.stderr.on("data", (d) => (out += d));
+		const stopGuard = guardMemory(child.pid, {
+			limitMb,
+			onKill: (k) => (out += `\nstopped process ${k.pid} at ${k.mb} MB, over the ${limitMb} MB limit (PI_LOOPS_TEST_MEMORY_MB)\n`),
+		});
 		const timer = deadlineMs === undefined ? undefined : setTimeout(() => {
 			late = true;
 			killChild();
 		}, deadlineMs);
 		const done = (code) => {
 			clearTimeout(timer);
+			stopGuard();
 			child = undefined;
 			resolve({ code, late, ms: Date.now() - started, out });
 		};
