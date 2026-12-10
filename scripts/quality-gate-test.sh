@@ -47,8 +47,14 @@ def entry(metrics):
     return {"count": len(metrics), "metric": max(metrics), "metrics": sorted(metrics)}
 assert qg.metric_comparison(entry([21, 30]), entry([20, 30]))[0]
 assert qg.metric_comparison(entry([31]), entry([20, 30]))[0]
+assert qg.metric_comparison(entry([29]), entry([20, 30])) == (True, False)
+assert not qg.metric_comparison(entry([15]), entry([20, 30]))[0]
 assert qg.metric_comparison(entry([20, 20]), entry([20, 30]))[1]
 assert not qg.metric_comparison(entry([20, 30]), entry([20, 30]))[0]
+base = {"check": "complexity", "rule": "complexity-cognitive", "file": "src/x.ts", "sample": "x", **entry([20, 30])}
+cur = {"check": "complexity", "rule": "complexity-cognitive", "file": "src/x.ts", "sample": "x", **entry([29])}
+cmp = qg.compare({"k": cur}, {"entries": {"k": base}})
+assert cmp["worsened"] and not cmp["improved"]
 PY
 then
   ok "grouped metrics catch a regression hidden by the maximum"

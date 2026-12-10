@@ -233,12 +233,14 @@ def metric_comparison(cur: Dict[str, Any], base: Dict[str, Any]) -> Tuple[bool, 
         return False, False
     worsened = max(cur_metrics) > max(base_metrics)
     improved = max(cur_metrics) < max(base_metrics)
-    if len(cur_metrics) == len(base_metrics):
+    # Missing occurrences are compared with the smallest baselines: if the largest
+    # occurrences were the ones removed, any rise in a remaining occurrence still fails.
+    if len(cur_metrics) <= len(base_metrics):
         pairs = zip(cur_metrics, base_metrics)
         worsened = worsened or any(c > b for c, b in pairs)
         pairs = zip(cur_metrics, base_metrics)
         improved = improved or any(c < b for c, b in pairs)
-    return worsened, improved
+    return worsened, improved and not worsened
 
 
 def compare(current: Dict[str, Dict[str, Any]], baseline: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
