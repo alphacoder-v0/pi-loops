@@ -73,6 +73,7 @@ function checkout(): string {
 	fs.mkdirSync(path.join(dir, "scripts"));
 	fs.mkdirSync(path.join(dir, "test", "mutants"), { recursive: true });
 	fs.copyFileSync(MUTATE, path.join(dir, "scripts", "mutate.mjs"));
+	fs.copyFileSync(path.join(path.dirname(MUTATE), "memory-guard.mjs"), path.join(dir, "scripts", "memory-guard.mjs"));
 	fs.writeFileSync(path.join(dir, "lib.mjs"), LIB);
 	fs.writeFileSync(path.join(dir, "fast.test.mjs"), FAST);
 	fs.writeFileSync(path.join(dir, "slow.test.mjs"), SLOW);
