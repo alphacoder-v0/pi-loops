@@ -151,6 +151,31 @@ function matcher(cwd: string, inProject: (entryCwd: string, cwd: string) => bool
 	};
 }
 
+/** The run counts and cost inside the window, in run-log order. */
+function runTotals(runs: AwayInput["runs"], here: (entryCwd: unknown) => boolean, after: (at: unknown) => boolean): { runs: number; failedRuns: number; costUsd: number } {
+	let runsSince = 0;
+	let failedRuns = 0;
+	let costUsd = 0;
+	for (const r of runs) {
+		if (!r.stateful || !here(r.cwd) || !after(r.finishedAt)) continue;
+		runsSince++;
+		if (!r.ok && !r.aborted) failedRuns++;
+		costUsd += (typeof r.usage?.cost === "number" ? r.usage.cost : 0) + (typeof r.checker?.cost === "number" ? r.checker.cost : 0);
+	}
+	return { runs: runsSince, failedRuns, costUsd };
+}
+
+/** The window's findings in their result groups. A rule check files one finding per conversation it was for (src/check-run.ts): one result. */
+function findingGroups(findings: readonly InboxEntry[], findingHere: (f: InboxEntry) => boolean, after: (at: unknown) => boolean): InboxEntry[][] {
+	const groups = new Map<string, InboxEntry[]>();
+	for (const f of findings) {
+		if (!isListed(f) || !findingHere(f) || !after(f.created_at)) continue;
+		const key = typeof f.source === "string" && f.source.startsWith("trigger:") && f.run_id ? `rule:${f.run_id}` : `id:${f.id}`;
+		groups.set(key, [...(groups.get(key) ?? []), f]);
+	}
+	return [...groups.values()];
+}
+
 /** The one summary behind the page's New since you last looked line and the session-start line. Pure: the caller reads the files. */
 export function awayFor(input: AwayInput): AwaySummary {
 	const here = matcher(input.cwd, input.inProject);
@@ -172,33 +197,18 @@ export function awayFor(input: AwayInput): AwaySummary {
 		const ms = typeof at === "string" ? Date.parse(at) : NaN;
 		return ms > cursor.sinceMs && ms <= input.now;
 	};
-	let runsSince = 0;
-	let failedRuns = 0;
-	let costUsd = 0;
-	for (const r of runs) {
-		if (!r.stateful || !here(r.cwd) || !after(r.finishedAt)) continue;
-		runsSince++;
-		if (!r.ok && !r.aborted) failedRuns++;
-		costUsd += (typeof r.usage?.cost === "number" ? r.usage.cost : 0) + (typeof r.checker?.cost === "number" ? r.checker.cost : 0);
-	}
-	// A rule check files one finding per conversation it was for (src/check-run.ts): one result.
-	const groups = new Map<string, InboxEntry[]>();
-	for (const f of findings) {
-		if (!isListed(f) || !findingHere(f) || !after(f.created_at)) continue;
-		const key = typeof f.source === "string" && f.source.startsWith("trigger:") && f.run_id ? `rule:${f.run_id}` : `id:${f.id}`;
-		groups.set(key, [...(groups.get(key) ?? []), f]);
-	}
-	const results = [...groups.values()];
+	const totals = runTotals(runs, here, after);
+	const results = findingGroups(findings, findingHere, after);
 	return {
 		cwd: input.cwd,
 		since: cursor.looked ? stamp(cursor.sinceMs) : null,
 		asOf: stamp(input.now),
-		runs: runsSince,
-		failedRuns,
+		runs: totals.runs,
+		failedRuns: totals.failedRuns,
 		findings: results.length,
 		decisions: results.filter((g) => g.some((f) => f.kind === "checkpoint")).length,
 		fromThisConversation: input.sessionId ? results.filter((g) => g.some((f) => f.session_id === input.sessionId)).length : 0,
-		costUsd: Math.round(costUsd * 100) / 100,
+		costUsd: Math.round(totals.costUsd * 100) / 100,
 	};
 }
 
