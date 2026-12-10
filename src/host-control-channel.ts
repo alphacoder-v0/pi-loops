@@ -748,7 +748,7 @@ function snapshotIdleLines(s: HostSnapshot): string[] {
 }
 
 function snapshotBudgetLines(s: HostSnapshot): string[] {
-	if (!s.budget || Number(s.budget.cap) <= 0) return [];
+	if (!s.budget || !(Number(s.budget.cap) > 0)) return [];
 	return [`  spent today: $${money(s.budget.spent, 2)} of $${money(s.budget.cap, 2)}${Number(s.budget.spent) >= Number(s.budget.cap) ? " — dispatching is paused" : ""}`];
 }
 
