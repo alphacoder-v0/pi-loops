@@ -134,70 +134,108 @@ export function hostEnv(): "off" | "on" | undefined {
 	return envFlag("LOOPS_HOST") ? "on" : undefined;
 }
 
+function positiveIntSetting(cfg: LoopsConfig, file: string, section: string, key: string, v: unknown, apply: (n: number) => void): void {
+	if (v === undefined) return;
+	if (typeof v === "number" && v >= 1) apply(Math.floor(v));
+	else cfg.errors.push(`${section}: ignoring invalid ${key} in ${file}: \`[${section}] ${key}\` must be at least 1`);
+}
+
+function triggerSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const t = doc.triggers as any;
+	if (t && t.poll_interval_secs !== undefined) {
+		if (typeof t.poll_interval_secs === "number" && t.poll_interval_secs >= 1) cfg.triggerPollIntervalSecs = Math.floor(t.poll_interval_secs);
+		else cfg.errors.push(`triggers: ignoring invalid poll interval in ${file}: \`[triggers] poll_interval_secs\` must be at least 1`);
+	}
+	positiveIntSetting(cfg, file, "triggers", "run_timeout_secs", t?.run_timeout_secs, (n) => (cfg.triggerRunTimeoutMs = n * 1000));
+}
+
+function cronSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const c = doc.cron as any;
+	if (c && c.catch_up !== undefined) {
+		if (typeof c.catch_up === "boolean") cfg.cronCatchUp = c.catch_up;
+		else cfg.errors.push(`cron: ignoring invalid catch_up in ${file}: must be true or false`);
+	}
+	positiveIntSetting(cfg, file, "cron", "max_concurrent_runs", c?.max_concurrent_runs, (n) => (cfg.maxConcurrentRuns = n));
+}
+
+function dangerSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const dg = doc.danger as any;
+	if (!dg || dg.allow === undefined) return;
+	if (Array.isArray(dg.allow) && dg.allow.every((x: unknown) => typeof x === "string")) cfg.allowCommands = dg.allow as string[];
+	else cfg.errors.push(`danger: ignoring invalid allow in ${file}: [danger] allow must be a list of command prefixes`);
+}
+
+function limitSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const lim = doc.limits as any;
+	if (!lim || lim.daily_budget_usd === undefined) return;
+	const n = lim.daily_budget_usd;
+	if (typeof n === "number" && Number.isFinite(n) && n >= 0) cfg.dailyBudgetUsd = n;
+	else cfg.errors.push(`limits: ignoring invalid daily_budget_usd in ${file}: must be a number of dollars ≥ 0 (0 = no cap)`);
+}
+
+function hostSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const ho = doc.host as any;
+	if (!ho || ho.auto === undefined) return;
+	if (typeof ho.auto === "boolean") cfg.hostAuto = ho.auto;
+	else cfg.errors.push(`[host] auto: ignoring an invalid value in ${file}: must be true or false`);
+}
+
+function retiredEngineSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	// [engine] held one key, retired in 0.24.3: the table is read and each key in it ignored, with a line.
+	const en = doc.engine as any;
+	if (!en || typeof en !== "object") return;
+	for (const key of Object.keys(en)) cfg.errors.push(`[engine] ${key}: no longer a setting in 0.24.3; a scheduled turn that wants a dangerous command asks you in /inbox. Remove the line from ${file}`);
+}
+
+function pagePortSetting(pg: any, cfg: LoopsConfig, file: string): void {
+	if (pg.port === undefined) return;
+	if (Number.isInteger(pg.port) && pg.port >= 1 && pg.port <= 65535) {
+		cfg.pagePort = pg.port;
+		cfg.pagePortSet = true;
+	} else cfg.errors.push(`[page] port: ignoring an invalid value in ${file}: must be a port number from 1 to 65535`);
+}
+
+function pageHostSetting(pg: any, cfg: LoopsConfig, file: string): void {
+	if (pg.host === undefined) return;
+	if (typeof pg.host === "string" && pg.host.trim()) cfg.pageHost = pg.host.trim();
+	else cfg.errors.push(`[page] host: ignoring an invalid value in ${file}: must be an address to bind, such as "127.0.0.1"`);
+}
+
+function pageAllowHostsSetting(pg: any, cfg: LoopsConfig, file: string): void {
+	if (pg.allow_host === undefined) return;
+	if (Array.isArray(pg.allow_host) && pg.allow_host.every((x: unknown) => typeof x === "string")) cfg.pageAllowHosts = pg.allow_host as string[];
+	else cfg.errors.push(`[page] allow_host: ignoring an invalid value in ${file}: must be a list of host names`);
+}
+
+function pageSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const pg = doc.page as any;
+	if (!pg) return;
+	pagePortSetting(pg, cfg, file);
+	pageHostSetting(pg, cfg, file);
+	pageAllowHostsSetting(pg, cfg, file);
+}
+
+function hookSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const h = doc.hooks as any;
+	if (!h || h.mode === undefined) return;
+	if (h.mode === "sync" || h.mode === "async") cfg.hooksMode = h.mode;
+	else cfg.errors.push(`hooks: ignoring invalid mode in ${file}: \`[hooks] mode\` must be "sync" or "async"`);
+}
+
 export function loadConfig(dir: string): LoopsConfig {
 	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
 	const file = path.join(dir, "config.toml");
-	const positiveInt = (section: string, key: string, v: unknown, apply: (n: number) => void) => {
-		if (v === undefined) return;
-		if (typeof v === "number" && v >= 1) apply(Math.floor(v));
-		else cfg.errors.push(`${section}: ignoring invalid ${key} in ${file}: \`[${section}] ${key}\` must be at least 1`);
-	};
 	try {
 		const doc = parseToml(fs.readFileSync(file, "utf8"));
 		if (doc.allow_project_hooks === true) cfg.allowProjectHooks = true;
-		const t = doc.triggers as any;
-		if (t && t.poll_interval_secs !== undefined) {
-			if (typeof t.poll_interval_secs === "number" && t.poll_interval_secs >= 1) cfg.triggerPollIntervalSecs = Math.floor(t.poll_interval_secs);
-			else cfg.errors.push(`triggers: ignoring invalid poll interval in ${file}: \`[triggers] poll_interval_secs\` must be at least 1`);
-		}
-		positiveInt("triggers", "run_timeout_secs", t?.run_timeout_secs, (n) => (cfg.triggerRunTimeoutMs = n * 1000));
-		const c = doc.cron as any;
-		if (c && c.catch_up !== undefined) {
-			if (typeof c.catch_up === "boolean") cfg.cronCatchUp = c.catch_up;
-			else cfg.errors.push(`cron: ignoring invalid catch_up in ${file}: must be true or false`);
-		}
-		positiveInt("cron", "max_concurrent_runs", c?.max_concurrent_runs, (n) => (cfg.maxConcurrentRuns = n));
-		const dg = doc.danger as any;
-		if (dg && dg.allow !== undefined) {
-			if (Array.isArray(dg.allow) && dg.allow.every((x: unknown) => typeof x === "string")) cfg.allowCommands = dg.allow as string[];
-			else cfg.errors.push(`danger: ignoring invalid allow in ${file}: [danger] allow must be a list of command prefixes`);
-		}
-		const lim = doc.limits as any;
-		if (lim && lim.daily_budget_usd !== undefined) {
-			const n = lim.daily_budget_usd;
-			if (typeof n === "number" && Number.isFinite(n) && n >= 0) cfg.dailyBudgetUsd = n;
-			else cfg.errors.push(`limits: ignoring invalid daily_budget_usd in ${file}: must be a number of dollars ≥ 0 (0 = no cap)`);
-		}
-		const ho = doc.host as any;
-		if (ho && ho.auto !== undefined) {
-			if (typeof ho.auto === "boolean") cfg.hostAuto = ho.auto;
-			else cfg.errors.push(`[host] auto: ignoring an invalid value in ${file}: must be true or false`);
-		}
-		// [engine] held one key, retired in 0.24.3: the table is read and each key in it ignored, with a line.
-		const en = doc.engine as any;
-		if (en && typeof en === "object") {
-			for (const key of Object.keys(en)) cfg.errors.push(`[engine] ${key}: no longer a setting in 0.24.3; a scheduled turn that wants a dangerous command asks you in /inbox. Remove the line from ${file}`);
-		}
-		const pg = doc.page as any;
-		if (pg && pg.port !== undefined) {
-			if (Number.isInteger(pg.port) && pg.port >= 1 && pg.port <= 65535) {
-				cfg.pagePort = pg.port;
-				cfg.pagePortSet = true;
-			} else cfg.errors.push(`[page] port: ignoring an invalid value in ${file}: must be a port number from 1 to 65535`);
-		}
-		if (pg && pg.host !== undefined) {
-			if (typeof pg.host === "string" && pg.host.trim()) cfg.pageHost = pg.host.trim();
-			else cfg.errors.push(`[page] host: ignoring an invalid value in ${file}: must be an address to bind, such as "127.0.0.1"`);
-		}
-		if (pg && pg.allow_host !== undefined) {
-			if (Array.isArray(pg.allow_host) && pg.allow_host.every((x: unknown) => typeof x === "string")) cfg.pageAllowHosts = pg.allow_host as string[];
-			else cfg.errors.push(`[page] allow_host: ignoring an invalid value in ${file}: must be a list of host names`);
-		}
-		const h = doc.hooks as any;
-		if (h && h.mode !== undefined) {
-			if (h.mode === "sync" || h.mode === "async") cfg.hooksMode = h.mode;
-			else cfg.errors.push(`hooks: ignoring invalid mode in ${file}: \`[hooks] mode\` must be "sync" or "async"`);
-		}
+		triggerSettings(doc, cfg, file);
+		cronSettings(doc, cfg, file);
+		dangerSettings(doc, cfg, file);
+		limitSettings(doc, cfg, file);
+		hostSettings(doc, cfg, file);
+		retiredEngineSettings(doc, cfg, file);
+		pageSettings(doc, cfg, file);
+		hookSettings(doc, cfg, file);
 	} catch (err: any) {
 		if (err?.code !== "ENOENT") cfg.errors.push(`${file}: ${errorText(err)}`);
 	}

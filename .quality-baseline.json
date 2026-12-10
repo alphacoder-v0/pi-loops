@@ -536,32 +536,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9f788edd9f67af3e": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/config.ts",
-      "count": 1,
-      "metric": 47,
-      "metrics": [
-        47
-      ],
-      "sample": "47 cyclomatic complexity in loadConfig",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6dd1c056d5094045": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/config.ts",
-      "count": 1,
-      "metric": 61,
-      "metrics": [
-        61
-      ],
-      "sample": "61 cognitive complexity in loadConfig",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "0f2dc9220a60151c": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -741,32 +715,6 @@
         62
       ],
       "sample": "62 cognitive complexity in eventsCommand",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4c70d65917825337": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/mcp.ts",
-      "count": 1,
-      "metric": 42,
-      "metrics": [
-        42
-      ],
-      "sample": "42 cyclomatic complexity in parseOneServer",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "8c89a9266c32a48b": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/mcp.ts",
-      "count": 1,
-      "metric": 47,
-      "metrics": [
-        47
-      ],
-      "sample": "47 cognitive complexity in parseOneServer",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1365,32 +1313,6 @@
         33
       ],
       "sample": "33 cognitive complexity in messageStarted",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b72e8408f9684ff0": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/recipe.ts",
-      "count": 1,
-      "metric": 34,
-      "metrics": [
-        34
-      ],
-      "sample": "34 cyclomatic complexity in parseManifest",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "c6b87bc36c911c0e": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/recipe.ts",
-      "count": 1,
-      "metric": 41,
-      "metrics": [
-        41
-      ],
-      "sample": "41 cognitive complexity in parseManifest",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -9218,6 +9140,12 @@
     },
     {
       "at": "2026-12-10T18:12:41+00:00",
+      "event": "prune",
+      "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-10T19:14:39+00:00",
       "event": "prune",
       "removed": 6,
       "tightened": 0
