@@ -83,13 +83,18 @@ function complexity(data) {
   }
 }
 
+function lettersOnly(value) {
+  return [...Buffer.from(String(value), "utf8")]
+    .map((byte) => String.fromCharCode(97 + (byte >> 4)) + String.fromCharCode(97 + (byte & 15)))
+    .join("");
+}
+
 function duplication(data) {
   for (const group of data.clone_groups ?? []) {
-    const instances = group.instances ?? [];
-    for (const inst of instances) {
-      const others = [...new Set(instances.filter((o) => o !== inst).map((o) => o.file))].sort();
-      const peers = others.length ? others.join(", ") : "itself";
-      emit(inst.file, inst.start_line, "code-duplication", `${group.line_count} duplicated lines shared with ${peers}`);
+    // The gate ignores digits in messages, so encode the stable clone id as letters.
+    const clone = group.fingerprint ? `clone-${lettersOnly(group.fingerprint)}` : "unidentified clone";
+    for (const inst of group.instances ?? []) {
+      emit(inst.file, inst.start_line, "code-duplication", `${group.line_count} duplicated lines in ${clone}`);
     }
   }
 }
