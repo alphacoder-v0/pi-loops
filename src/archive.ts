@@ -343,8 +343,16 @@ export function inspectArchive(archivePath: string): { schema: string; createdAt
 	};
 }
 
-export function importSession(input: ImportInput): ImportSummary {
-	const files = readTar(fs.readFileSync(input.archivePath));
+type ParsedSessionArchive = ReturnType<typeof parseSessionJsonl>;
+
+interface SessionArchiveRead {
+	files: Map<string, Buffer>;
+	manifest: Manifest;
+	parsed: ParsedSessionArchive;
+}
+
+function readSessionArchive(archivePath: string): SessionArchiveRead {
+	const files = readTar(fs.readFileSync(archivePath));
 	for (const name of files.keys()) validateArchivePath(name);
 	const manifestBytes = files.get(MANIFEST_PATH);
 	if (!manifestBytes) throw new Error("archive has no manifest.json");
@@ -355,25 +363,16 @@ export function importSession(input: ImportInput): ImportSummary {
 	if (!sessionBytes) throw new Error("archive has no session.jsonl");
 	if (sessionBytes.length > MAX_SESSION_BYTES) throw new Error("session.jsonl exceeds the 50 MiB cap");
 	if (sha256(sessionBytes) !== manifest.content?.session_jsonl_sha256) throw new Error("session.jsonl does not match the manifest checksum");
-	const parsed = parseSessionJsonl(sessionBytes.toString("utf8"));
+	return { files, manifest, parsed: parseSessionJsonl(sessionBytes.toString("utf8")) };
+}
 
-	// Fresh id + local cwd; provenance kept in the header as `importedFrom`.
-	const now = (input.now ?? (() => new Date()))();
-	const sessionId = randomUUID();
-	// Match the UTC timestamp pi writes in a new session header.
-	const timestamp = now.toISOString();
+function importedSessionHeader(parsed: ParsedSessionArchive, manifest: Manifest, input: ImportInput, sessionId: string, timestamp: string): Record<string, unknown> {
 	const { parentSession: _parent, parentSessionPath: _parentPath, ...headerRest } = parsed.header as Record<string, unknown>;
-	const header = { ...headerRest, id: sessionId, cwd: input.targetCwd, timestamp, importedFrom: { session_id: parsed.header.id, cwd: manifest.source?.cwd, exported_at: manifest.created_at, pi_version: manifest.pi_version, pi_loops_version: manifest.pi_loops_version } };
-	const sessionPath = path.join(input.sessionDir, piSessionFileName(timestamp, sessionId));
+	return { ...headerRest, id: sessionId, cwd: input.targetCwd, timestamp, importedFrom: { session_id: parsed.header.id, cwd: manifest.source?.cwd, exported_at: manifest.created_at, pi_version: manifest.pi_version, pi_loops_version: manifest.pi_loops_version } };
+}
 
-	// Every sidecar is staged and validated before anything is committed: a rejected archive
-	// must not leave an orphan session file behind.
-	const dedup = new Dedup(input);
-	// The archive's author set its gates, not the person importing: each one gets the whole check a
-	// gate gets where a person sets it, and every gate that comes in, or does not, is said out loud.
-	const gateNotes: string[] = [];
-	const gatePolicy = input.gatePolicy ?? defaultGatePolicy();
-	const checkedGate = (value: unknown, what: string): CommandGate | undefined => {
+function importGateChecker(gatePolicy: GatePolicy, gateNotes: string[]): (value: unknown, what: string) => CommandGate | undefined {
+	return (value: unknown, what: string): CommandGate | undefined => {
 		const gate = commandGateOf(value);
 		if (!gate) return undefined;
 		const why = gateCommandWhy(gate.command, gatePolicy);
@@ -384,80 +383,110 @@ export function importSession(input: ImportInput): ImportSummary {
 		gateNotes.push(`${what} runs \`${gateShown(gate.command)}\` before each run (its gate)`);
 		return gate;
 	};
-	const idMap = new Map<string, string>();
-	const jobs: LoopJob[] = [];
-	const carry: Record<string, RunClose> = {};
-	const originallyEnabledJobs: string[] = [];
+}
+
+function validateArchiveJob(raw: LoopJob): void {
+	if (!raw || typeof raw.id !== "string" || typeof raw.prompt !== "string") throw new Error("cron sidecar contains an invalid job");
+	// The schedule drives `computeDue` on every tick in every pi: a malformed one from a
+	// hand-made archive would throw there, and the tick has no per-job recovery upstream.
+	if (!isValidSchedule(raw.schedule)) throw new Error(`cron sidecar contains an invalid schedule for job ${raw.id}`);
+	// And one that parses but can never match ("0 0 30 2 *"): the job would go quiet with nothing
+	// to see, and every scan for its next run walks the whole lookahead window on the scheduler's
+	// tick. `/cron add` and `/cron set` have refused it since they existed; an archive is user
+	// input at the same boundary. Only cron is asked — a `once` whose time has passed is due now.
+	if (raw.schedule.kind === "cron" && computeNext({ schedule: raw.schedule, createdAt: Date.parse(raw.createdAt) || Date.now() }, Date.now()) === undefined) {
+		throw new Error(`cron sidecar contains a schedule with no next run for job ${raw.id}: ${formatSchedule(raw.schedule)}`);
+	}
+	if (!SAFE_ID.test(raw.id)) throw new Error("cron sidecar contains an invalid job id");
+}
+
+function archiveJobProjection(raw: LoopJob, input: ImportInput, parsed: ParsedSessionArchive, manifest: Manifest, sessionId: string): { job: LoopJob; theirGate: unknown } {
+	// Automation off unless activated, stale run bookkeeping cleared.
+	// A `host` stamp from a pre-0.19.0 archive is dropped: pi-loops runs on one machine.
+	// `createdBy` is left as the archive carries it: it names the session that created the job,
+	// which is what lets a second import of the same archive recognise itself. Re-stamping it
+	// with the fresh import session would make every import look new and double the automation.
+	// A job the project owns stays the project's; one with no owner at all is from before
+	// `createdBy` and counts as the exporting conversation's.
+	const { host: _legacyHost, owner: _owner, createdBy: _createdBy, disabled: _disabled, gate: theirGate, ...rawJob } = fromV2(raw as unknown as V2Job).job as LoopJob & { host?: unknown };
+	const projectOwned = raw.owner === "project";
+	const enabled = raw.enabled && input.activate;
+	const job: LoopJob = {
+		...rawJob,
+		cwd: input.targetCwd,
+		enabled,
+		...(enabled ? {} : { disabled: { code: "person" as const, why: DISABLED_BY_PERSON, at: stamp() } }),
+		sessionId: raw.stateful ? undefined : sessionId,
+		...(projectOwned ? { owner: "project" as const } : { createdBy: raw.createdBy ?? { sessionId: parsed.header.id, cwd: manifest.source?.cwd ?? input.targetCwd } }),
+	};
+	return { job, theirGate };
+}
+
+interface CronProjection {
+	jobs: LoopJob[];
+	carry: Record<string, RunClose>;
+	originallyEnabledJobs: string[];
+	idMap: Map<string, string>;
+}
+
+function projectCronJobs(files: Map<string, Buffer>, input: ImportInput, parsed: ParsedSessionArchive, manifest: Manifest, sessionId: string, dedup: Dedup, checkedGate: (value: unknown, what: string) => CommandGate | undefined): CronProjection {
+	const out: CronProjection = { jobs: [], carry: {}, originallyEnabledJobs: [], idMap: new Map() };
 	const cronBytes = files.get(CRON_PATH);
-	if (cronBytes) {
-		if (cronBytes.length > MAX_SIDECAR_BYTES) throw new Error("cron sidecar exceeds cap");
-		const file = JSON.parse(cronBytes.toString("utf8"));
-		if (!Array.isArray(file?.jobs)) throw new Error("cron sidecar has no jobs array");
-		for (const raw of file.jobs as LoopJob[]) {
-			if (!raw || typeof raw.id !== "string" || typeof raw.prompt !== "string") throw new Error("cron sidecar contains an invalid job");
-			// The schedule drives `computeDue` on every tick in every pi: a malformed one from a
-			// hand-made archive would throw there, and the tick has no per-job recovery upstream.
-			if (!isValidSchedule(raw.schedule)) throw new Error(`cron sidecar contains an invalid schedule for job ${raw.id}`);
-			// And one that parses but can never match ("0 0 30 2 *"): the job would go quiet with nothing
-			// to see, and every scan for its next run walks the whole lookahead window on the scheduler's
-			// tick. `/cron add` and `/cron set` have refused it since they existed; an archive is user
-			// input at the same boundary. Only cron is asked — a `once` whose time has passed is due now.
-			if (raw.schedule.kind === "cron" && computeNext({ schedule: raw.schedule, createdAt: Date.parse(raw.createdAt) || Date.now() }, Date.now()) === undefined) {
-				throw new Error(`cron sidecar contains a schedule with no next run for job ${raw.id}: ${formatSchedule(raw.schedule)}`);
-			}
-			if (!SAFE_ID.test(raw.id)) throw new Error("cron sidecar contains an invalid job id");
-			// Automation off unless activated, stale run bookkeeping cleared.
-			// A `host` stamp from a pre-0.19.0 archive is dropped: pi-loops runs on one machine.
-			// `createdBy` is left as the archive carries it: it names the session that created the job,
-			// which is what lets a second import of the same archive recognise itself. Re-stamping it
-			// with the fresh import session would make every import look new and double the automation.
-			// A job the project owns stays the project's; one with no owner at all is from before
-			// `createdBy` and counts as the exporting conversation's.
-			const { host: _legacyHost, owner: _owner, createdBy: _createdBy, disabled: _disabled, gate: _theirGate, ...rawJob } = fromV2(raw as unknown as V2Job).job as LoopJob & { host?: unknown };
-			const projectOwned = raw.owner === "project";
-			const enabled = raw.enabled && input.activate;
-			const job: LoopJob = {
-				...rawJob,
-				cwd: input.targetCwd,
-				enabled,
-				...(enabled ? {} : { disabled: { code: "person" as const, why: DISABLED_BY_PERSON, at: stamp() } }),
-				sessionId: raw.stateful ? undefined : sessionId,
-				...(projectOwned ? { owner: "project" as const } : { createdBy: raw.createdBy ?? { sessionId: parsed.header.id, cwd: manifest.source?.cwd ?? input.targetCwd } }),
-			};
-			if (dedup.hasJob(job)) continue;
-			// A loop's gate travels with it when it passes the check; one this build does not read, or one on a plain job, is dropped.
-			const gate = raw.stateful ? checkedGate(_theirGate, `loop "${previewRedacted(gateShown(String(rawJob.name ?? raw.id)), 60)}"`) : undefined;
-			if (gate) job.gate = gate;
-			if (input.existingJobIds.has(job.id)) job.id = newId("cron");
-			idMap.set(raw.id, job.id);
-			carry[job.id] = fromArchiveCarry(raw);
-			if (raw.enabled) originallyEnabledJobs.push(job.id);
-			jobs.push(job);
-		}
+	if (!cronBytes) return out;
+	if (cronBytes.length > MAX_SIDECAR_BYTES) throw new Error("cron sidecar exceeds cap");
+	const file = JSON.parse(cronBytes.toString("utf8"));
+	if (!Array.isArray(file?.jobs)) throw new Error("cron sidecar has no jobs array");
+	for (const raw of file.jobs as LoopJob[]) {
+		validateArchiveJob(raw);
+		const { job, theirGate } = archiveJobProjection(raw, input, parsed, manifest, sessionId);
+		if (dedup.hasJob(job)) continue;
+		// A loop's gate travels with it when it passes the check; one this build does not read, or one on a plain job, is dropped.
+		const gate = raw.stateful ? checkedGate(theirGate, `loop "${previewRedacted(gateShown(String(job.name ?? raw.id)), 60)}"`) : undefined;
+		if (gate) job.gate = gate;
+		if (input.existingJobIds.has(job.id)) job.id = newId("cron");
+		out.idMap.set(raw.id, job.id);
+		out.carry[job.id] = fromArchiveCarry(raw);
+		if (raw.enabled) out.originallyEnabledJobs.push(job.id);
+		out.jobs.push(job);
 	}
-	const rules: DynamicTriggerRule[] = [];
-	const originallyEnabledRules: string[] = [];
+	return out;
+}
+
+function validateArchiveRule(raw: DynamicTriggerRule): void {
+	if (!raw || typeof raw.id !== "string" || typeof raw.condition !== "string" || typeof raw.action !== "string") throw new Error("trigger sidecar contains an invalid rule");
+	if (!SAFE_ID.test(raw.id)) throw new Error("trigger sidecar contains an invalid rule id");
+}
+
+interface RulesProjection {
+	rules: DynamicTriggerRule[];
+	originallyEnabledRules: string[];
+}
+
+function projectTriggerRules(files: Map<string, Buffer>, input: ImportInput, parsed: ParsedSessionArchive, dedup: Dedup, checkedGate: (value: unknown, what: string) => CommandGate | undefined): RulesProjection {
+	const out: RulesProjection = { rules: [], originallyEnabledRules: [] };
 	const trigBytes = files.get(TRIGGERS_PATH);
-	if (trigBytes) {
-		if (trigBytes.length > MAX_SIDECAR_BYTES) throw new Error("trigger sidecar exceeds cap");
-		const file = JSON.parse(trigBytes.toString("utf8"));
-		if (!Array.isArray(file?.rules)) throw new Error("trigger sidecar has no rules array");
-		for (const raw of file.rules as DynamicTriggerRule[]) {
-			if (!raw || typeof raw.id !== "string" || typeof raw.condition !== "string" || typeof raw.action !== "string") throw new Error("trigger sidecar contains an invalid rule");
-			if (!SAFE_ID.test(raw.id)) throw new Error("trigger sidecar contains an invalid rule id");
-			const { host: _legacyRuleHost, precheck: _theirPrecheck, gate: _theirGate, ...rawRule } = raw as typeof raw & { host?: unknown };
-			const rule: DynamicTriggerRule = { ...rawRule, cwd: input.targetCwd, enabled: raw.enabled && input.activate, createdBy: raw.createdBy ?? { sessionId: parsed.header.id } };
-			// A command gate is the rule's when it passes the check; a path is read again here,
-			// against this project and this home: the archive's was resolved on the machine that wrote it.
-			if (dedup.hasRule(rule)) continue;
-			const command = checkedGate(_theirGate, `rule "${previewRedacted(gateShown(raw.condition), 60)}"`);
-			if (command) rule.gate = command;
-			else Object.assign(rule, pathGateAt(rule.condition, input.targetCwd));
-			if (input.existingRuleIds.has(rule.id)) rule.id = newRuleId();
-			if (raw.enabled) originallyEnabledRules.push(rule.id);
-			rules.push(rule);
-		}
+	if (!trigBytes) return out;
+	if (trigBytes.length > MAX_SIDECAR_BYTES) throw new Error("trigger sidecar exceeds cap");
+	const file = JSON.parse(trigBytes.toString("utf8"));
+	if (!Array.isArray(file?.rules)) throw new Error("trigger sidecar has no rules array");
+	for (const raw of file.rules as DynamicTriggerRule[]) {
+		validateArchiveRule(raw);
+		const { host: _legacyRuleHost, precheck: _theirPrecheck, gate: theirGate, ...rawRule } = raw as typeof raw & { host?: unknown };
+		const rule: DynamicTriggerRule = { ...rawRule, cwd: input.targetCwd, enabled: raw.enabled && input.activate, createdBy: raw.createdBy ?? { sessionId: parsed.header.id } };
+		// A command gate is the rule's when it passes the check; a path is read again here,
+		// against this project and this home: the archive's was resolved on the machine that wrote it.
+		if (dedup.hasRule(rule)) continue;
+		const command = checkedGate(theirGate, `rule "${previewRedacted(gateShown(raw.condition), 60)}"`);
+		if (command) rule.gate = command;
+		else Object.assign(rule, pathGateAt(rule.condition, input.targetCwd));
+		if (input.existingRuleIds.has(rule.id)) rule.id = newRuleId();
+		if (raw.enabled) out.originallyEnabledRules.push(rule.id);
+		out.rules.push(rule);
 	}
+	return out;
+}
+
+function projectLoopStates(files: Map<string, Buffer>, idMap: Map<string, string>): Record<string, string> {
 	const states: Record<string, string> = {};
 	for (const [name, data] of files) {
 		if (!name.startsWith(LOOPS_DIR) || !name.endsWith(".md")) continue;
@@ -466,25 +495,53 @@ export function importSession(input: ImportInput): ImportSummary {
 		const id = idMap.get(original);
 		if (id) states[id] = capChars(data.toString("utf8"), LOOP_STATE_MAX_CHARS);
 	}
+	return states;
+}
 
-	fs.mkdirSync(input.sessionDir, { recursive: true });
+function writeImportedSession(sessionDir: string, sessionPath: string, header: Record<string, unknown>, parsed: ParsedSessionArchive): void {
+	fs.mkdirSync(sessionDir, { recursive: true });
 	const fd = fs.openSync(sessionPath, "wx", 0o600);
 	try {
 		fs.writeFileSync(fd, `${[JSON.stringify(header), ...parsed.rest].join("\n")}\n`);
 	} finally {
 		fs.closeSync(fd);
 	}
+}
+
+export function importSession(input: ImportInput): ImportSummary {
+	const { files, manifest, parsed } = readSessionArchive(input.archivePath);
+
+	// Fresh id + local cwd; provenance kept in the header as `importedFrom`.
+	const now = (input.now ?? (() => new Date()))();
+	const sessionId = randomUUID();
+	// Match the UTC timestamp pi writes in a new session header.
+	const timestamp = now.toISOString();
+	const header = importedSessionHeader(parsed, manifest, input, sessionId, timestamp);
+	const sessionPath = path.join(input.sessionDir, piSessionFileName(timestamp, sessionId));
+
+	// Every sidecar is staged and validated before anything is committed: a rejected archive
+	// must not leave an orphan session file behind.
+	const dedup = new Dedup(input);
+	// The archive's author set its gates, not the person importing: each one gets the whole check a
+	// gate gets where a person sets it, and every gate that comes in, or does not, is said out loud.
+	const gateNotes: string[] = [];
+	const checkedGate = importGateChecker(input.gatePolicy ?? defaultGatePolicy(), gateNotes);
+	const cron = projectCronJobs(files, input, parsed, manifest, sessionId, dedup, checkedGate);
+	const triggers = projectTriggerRules(files, input, parsed, dedup, checkedGate);
+	const states = projectLoopStates(files, cron.idMap);
+
+	writeImportedSession(input.sessionDir, sessionPath, header, parsed);
 	return {
 		sessionId,
 		sessionPath,
 		originalSessionId: parsed.header.id,
 		entryCount: parsed.entryCount,
-		jobs,
-		rules,
+		jobs: cron.jobs,
+		rules: triggers.rules,
 		states,
-		carry,
-		originallyEnabledJobs,
-		originallyEnabledRules,
+		carry: cron.carry,
+		originallyEnabledJobs: cron.originallyEnabledJobs,
+		originallyEnabledRules: triggers.originallyEnabledRules,
 		automationEnabled: input.activate,
 		manifest,
 		skippedJobs: dedup.jobs,

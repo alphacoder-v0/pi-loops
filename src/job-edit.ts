@@ -72,7 +72,7 @@ export interface JobEditContext {
  * Apply `edit` to `job`. Throws — leaving the caller nothing to write — when the result would be a
  * job that cannot run or cannot be referred to.
  */
-export function applyJobEdit(job: LoopJob, clock: JobClock | undefined, edit: JobEdit, ctx: JobEditContext): AppliedJobEdit {
+function validateJobEdit(job: LoopJob, edit: JobEdit, ctx: JobEditContext): void {
 	if (edit.prompt !== undefined) {
 		if (!edit.prompt.trim()) throw new Error("cron action cannot be empty");
 		if (Buffer.byteLength(edit.prompt, "utf8") > ctx.maxPromptBytes) throw new Error(`cron action exceeds ${ctx.maxPromptBytes} bytes`);
@@ -85,62 +85,90 @@ export function applyJobEdit(job: LoopJob, clock: JobClock | undefined, edit: Jo
 	if (edit.gate !== undefined && !job.stateful) throw new Error("--gate is for a loop: a plain job's turn is not gated");
 	const gateWhy = typeof edit.gate === "string" ? gateCommandWhy(edit.gate) : undefined;
 	if (gateWhy) throw new Error(gateWhy);
+}
 
-	const patch: Partial<LoopJob> = {};
-	let slot: string | undefined;
-	const changed: string[] = [];
-	if (edit.cwd !== undefined && edit.cwd !== job.cwd) {
-		patch.cwd = edit.cwd;
-		changed.push(`cwd changed from ${job.cwd} to ${edit.cwd}`);
-	}
+function patchCwd(job: LoopJob, edit: JobEdit, patch: Partial<LoopJob>, changed: string[]): void {
+	if (edit.cwd === undefined || edit.cwd === job.cwd) return;
+	patch.cwd = edit.cwd;
+	changed.push(`cwd changed from ${job.cwd} to ${edit.cwd}`);
+}
+
+function patchScalarFields(edit: JobEdit, patch: Partial<LoopJob>): void {
 	if (edit.model !== undefined) patch.model = edit.model ?? undefined;
 	if (edit.thinking !== undefined) patch.thinking = edit.thinking ?? undefined;
 	if (edit.timeoutMs !== undefined) patch.timeoutMs = edit.timeoutMs ?? undefined;
 	if (edit.name !== undefined) patch.name = edit.name ?? undefined;
-	if (edit.tools !== undefined) {
-		patch.tools = edit.tools ?? undefined;
-		// The old list is what the job's turns were capped to, and the edit is what uncapped them.
-		changed.push(`tools changed from ${job.tools ? job.tools.join(",") : "(none)"} to ${edit.tools ? edit.tools.join(",") : "(none)"}`);
-	}
-	if (edit.prompt !== undefined) {
-		patch.prompt = edit.prompt;
-		// The old wording is otherwise unrecoverable, and it is what ties "this loop started
-		// behaving differently" to the edit that caused it. Only when it actually changed.
-		if (edit.prompt !== job.prompt) changed.push(`prompt changed from ${JSON.stringify(job.prompt)} to ${JSON.stringify(edit.prompt)}`);
-	}
-	if (edit.gate !== undefined) {
-		patch.gate = edit.gate === null ? undefined : { kind: "command", command: edit.gate };
-		// The old command is what held the loop; a person reading why it ran (or did not) needs it.
-		// Through gateShown, as every surface shows a gate: an old one written by hand may not show as itself.
-		if (edit.gate !== (job.gate?.command ?? null)) changed.push(`gate changed from ${job.gate ? `"${gateShown(job.gate.command)}"` : "(none)"} to ${edit.gate === null ? "(none)" : `"${gateShown(edit.gate)}"`}`);
-	}
+}
 
-	const schedule = edit.schedule ?? job.schedule;
+function patchTools(job: LoopJob, edit: JobEdit, patch: Partial<LoopJob>, changed: string[]): void {
+	if (edit.tools === undefined) return;
+	patch.tools = edit.tools ?? undefined;
+	// The old list is what the job's turns were capped to, and the edit is what uncapped them.
+	changed.push(`tools changed from ${job.tools ? job.tools.join(",") : "(none)"} to ${edit.tools ? edit.tools.join(",") : "(none)"}`);
+}
+
+function patchPrompt(job: LoopJob, edit: JobEdit, patch: Partial<LoopJob>, changed: string[]): void {
+	if (edit.prompt === undefined) return;
+	patch.prompt = edit.prompt;
+	// The old wording is otherwise unrecoverable, and it is what ties "this loop started
+	// behaving differently" to the edit that caused it. Only when it actually changed.
+	if (edit.prompt !== job.prompt) changed.push(`prompt changed from ${JSON.stringify(job.prompt)} to ${JSON.stringify(edit.prompt)}`);
+}
+
+function patchGate(job: LoopJob, edit: JobEdit, patch: Partial<LoopJob>, changed: string[]): void {
+	if (edit.gate === undefined) return;
+	patch.gate = edit.gate === null ? undefined : { kind: "command", command: edit.gate };
+	// The old command is what held the loop; a person reading why it ran (or did not) needs it.
+	// Through gateShown, as every surface shows a gate: an old one written by hand may not show as itself.
+	if (edit.gate !== (job.gate?.command ?? null)) changed.push(`gate changed from ${job.gate ? `"${gateShown(job.gate.command)}"` : "(none)"} to ${edit.gate === null ? "(none)" : `"${gateShown(edit.gate)}"`}`);
+}
+
+function jobFieldPatch(job: LoopJob, edit: JobEdit): { patch: Partial<LoopJob>; changed: string[] } {
+	const patch: Partial<LoopJob> = {};
+	const changed: string[] = [];
+	patchCwd(job, edit, patch, changed);
+	patchScalarFields(edit, patch);
+	patchTools(job, edit, patch, changed);
+	patchPrompt(job, edit, patch, changed);
+	patchGate(job, edit, patch, changed);
+	return { patch, changed };
+}
+
+function scheduleEdit(job: LoopJob, clock: JobClock | undefined, edit: JobEdit, ctx: JobEditContext, patch: Partial<LoopJob>, changed: string[]): string | undefined {
+	if (edit.schedule === undefined) return undefined;
+	const schedule = edit.schedule;
 	const createdAt = Date.parse(job.createdAt);
 	const fired = clock?.fired ? Date.parse(clock.fired) : undefined;
-	if (edit.schedule !== undefined) {
-		// An expression can parse and still never match ("0 0 30 2 *"): the job would go quiet with
-		// nothing to see. Refuse it, so the caller writes nothing.
-		if (computeNext({ schedule, createdAt, fired }, ctx.now) === undefined) {
-			throw new Error(`${formatSchedule(edit.schedule)} has no next run; the job is unchanged`);
-		}
-		patch.schedule = edit.schedule;
-		// A cron job owes every slot its expression matched since its last slot, so moving a daily job
-		// to "*/5 * * * *" at noon would owe a run at once — for a slot that only existed
-		// retroactively. Restart the clock at the edit; the first run under the new expression is its
-		// next one. An `every <dur>` job is measured from its last fire, which is real bookkeeping and
-		// is left alone: "every 30m" means at most 30 minutes apart, so one that last ran an hour ago
-		// is genuinely overdue and should fire on the next tick.
-		slot = stamp(ctx.now);
-		changed.push(`schedule changed from ${formatSchedule(job.schedule)} to ${formatSchedule(edit.schedule)}`);
+	// An expression can parse and still never match ("0 0 30 2 *"): the job would go quiet with
+	// nothing to see. Refuse it, so the caller writes nothing.
+	if (computeNext({ schedule, createdAt, fired }, ctx.now) === undefined) {
+		throw new Error(`${formatSchedule(schedule)} has no next run; the job is unchanged`);
 	}
+	patch.schedule = schedule;
+	// A cron job owes every slot its expression matched since its last slot, so moving a daily job
+	// to "*/5 * * * *" at noon would owe a run at once — for a slot that only existed
+	// retroactively. Restart the clock at the edit; the first run under the new expression is its
+	// next one. An `every <dur>` job is measured from its last fire, which is real bookkeeping and
+	// is left alone: "every 30m" means at most 30 minutes apart, so one that last ran an hour ago
+	// is genuinely overdue and should fire on the next tick.
+	const slot = stamp(ctx.now);
+	changed.push(`schedule changed from ${formatSchedule(job.schedule)} to ${formatSchedule(edit.schedule)}`);
+	return slot;
+}
 
+function wakeEditLines(clock: JobClock | undefined, edit: JobEdit, changed: string[]): void {
+	if (edit.wake !== null) return;
+	const wake = clock?.followup;
+	if (wake || clock?.quietUntil !== undefined) changed.push(`wake removed${wake ? ` (it was ${wake.at}: ${JSON.stringify(wake.note)})` : ""}${clock?.quietUntil !== undefined ? ` (quiet until ${clock.quietUntil})` : ""}`);
+}
+
+export function applyJobEdit(job: LoopJob, clock: JobClock | undefined, edit: JobEdit, ctx: JobEditContext): AppliedJobEdit {
+	validateJobEdit(job, edit, ctx);
+	const { patch, changed } = jobFieldPatch(job, edit);
+	const slot = scheduleEdit(job, clock, edit, ctx, patch, changed);
 	const merged = { ...job, ...patch };
 	const cursor = slot === undefined ? clock : { ...(clock ?? { runs: 0 }), slot };
-	if (edit.wake === null) {
-		const wake = clock?.followup;
-		if (wake || clock?.quietUntil !== undefined) changed.push(`wake removed${wake ? ` (it was ${wake.at}: ${JSON.stringify(wake.note)})` : ""}${clock?.quietUntil !== undefined ? ` (quiet until ${clock.quietUntil})` : ""}`);
-	}
+	wakeEditLines(clock, edit, changed);
 	return { patch, ...(slot === undefined ? {} : { slot }), changed, ...(edit.wake === null ? { clearWake: true as const } : {}), nextRun: nextRunOf(merged, cursor, ctx.now) };
 }
 
