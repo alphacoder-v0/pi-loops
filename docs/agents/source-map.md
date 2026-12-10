@@ -166,5 +166,5 @@ test/mutate.test.ts         scripts/mutate.mjs on a checkout of its own: cheapes
 test/check-exits.test.ts    what runs the checks exits non-zero when a check fails: scripts/test.mjs (a failed test, a test over its budget, report mode, the load factor), side-by-side.sh, and lanes.mjs beside a stand-in run.mjs (each exit, SIGHUP)
 test/extension-harness.ts   the extension as pi loads it: src/pi-loops.ts called with a stand-in ExtensionAPI and context, in a loops directory, agent directory and project of its own; a test fires pi's events, runs commands and reads what it said, appended and wrote
 test/tmp.ts                 every test's temporary directory: removed when the test passes, kept and named when it fails (PI_LOOPS_KEEP_TMP=1 keeps all), strays it started ended
-scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs, test.mjs, mutate.mjs (the mutation pass over the lists of test/mutants/) — TypeScript comes through npx, nothing is a dependency
+scripts/                    typecheck.mjs, lint.mjs, check-docs.mjs, test.mjs, mutate.mjs (the mutation pass over the lists of test/mutants/), quality-gate.py plus fallow-adapter.mjs and quality-gate-test.sh (the regression-aware debt gate) — TypeScript and fallow come through pinned npx package names, nothing is a dependency
 ```

@@ -44,6 +44,7 @@ For a repository change, follow these steps in order. Stop at the last action th
 - Use pi's public exports. The sole runtime patch is `subSessionResources` in `src/sdk-runner.ts`.
 - Run automation sub-agents in process through pi's SDK. They share the host's MCP clients, extensions, and model, receive automation tools at hop 1, and exclude this extension from their resources. A held turn opens the leased conversation with its conversation-specific resources. A yes resumes the run that asked by opening its original transcript.
 - Append each incoming payload unchanged with its source and receive time before processing. Read the stored event for downstream work. Replay from the event log after a crash.
+- Run `npm run quality:check` before finishing a code change. Never edit `.quality-baseline.json` by hand, create or extend it, or approve it; baseline creation, extension, and approval are human review decisions. When `check` reports stale entries, run `npm run quality:prune` and commit the prune. The commands and failure meanings are in [the quality-gate guide](docs/agents/quality-gates.md).
 
 ## Write locations
 
@@ -63,6 +64,7 @@ Write under `~/.pi/agent/loops/` or its `PI_LOOPS_DIR` override. The following e
 | During an edit or in a worker brief | Run the affected test file, for example `PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/job-edit.test.ts`. |
 | Documentation or source-map change | `npm run check:docs` |
 | Before a commit | `npm test` |
+| Before finishing a code change | `npm run quality:check` |
 | Before a push | `npm run ci` (Linux and macOS in CI). Leave `PI_LOOPS_HOST` unset for the downstream and contract checks. |
 | Page or request-engine change | `npm run journey -- --changed main` runs all browser journeys for the [listed paths](test/journey/paths.mjs). Add new paths read by the page or engine there. Update the [parity list](docs/web-ui-parity.md) for an added or withdrawn action. |
 | Before a release | `npm run journey -- all` with `agent-browser`. CI does not run the journeys. |
