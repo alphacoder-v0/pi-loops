@@ -170,46 +170,56 @@ export function personInput(source: InputSource, handed: Slot | undefined): bool
  * - A slot whose row left the file (`left`) never goes into `gone`.
  * - Other slots leave with no stop or on a stop in a terminal, and stay on a stop in the page's pi.
  */
+type SlotFate = { keep?: Slot; gone?: Gone };
+
+function unwrittenSlot(slot: { stop?: true }, how: { aborted: boolean; terminal: boolean }): Gone {
+	return slot.stop ? "stopped" : how.aborted ? "dropped" : "lost";
+}
+
+function otherSlotFate(slot: OtherSlot, keeps: boolean): SlotFate {
+	return keeps ? { keep: slot } : {};
+}
+
+function turnSlotFate(slot: TurnSlot, keeps: boolean, how: { aborted: boolean; terminal: boolean }, landed: (mark: RowMark) => boolean): SlotFate {
+	if ((slot.at === "started" || (!slot.left && !slot.answer)) && landed(slot.mark)) return {};
+	if (slot.at === "unstarted" || (slot.at === "held" && keeps)) return { keep: slot };
+	return { gone: slot.at === "started" && !slot.stop ? "lost" : unwrittenSlot(slot, how) };
+}
+
+function appendSlotFate(slot: AppendSlot, keeps: boolean, how: { aborted: boolean; terminal: boolean }, landed: (mark: RowMark) => boolean): SlotFate {
+	// Pi wrote it: the entry carries its mark, and the slot is done with.
+	if (landed(slot.mark)) return {};
+	return keeps ? { keep: slot } : { gone: unwrittenSlot(slot, how) };
+}
+
+function personSlotFate(slot: PersonSlot, keeps: boolean, how: { aborted: boolean; terminal: boolean }, landed: (mark: RowMark) => boolean): SlotFate {
+	// Pi wrote it: the entry carries its mark, and the slot is done with.
+	if (landed(slot.mark)) return {};
+	const phase = slot.phase.is === "writing" ? "queued" : slot.phase.is;
+	// A refused prompt that a run with no stop did not write is not coming; a stop in a terminal cleared it out of pi.
+	if (phase === "refused" && !keeps) return {};
+	if (phase === "pending" || phase === "refused") return { keep: slot };
+	if (phase === "written") return { gone: slot.stop ? "stopped" : "lost" };
+	if (keeps) return { keep: slot.phase.is === "writing" ? { ...slot, phase: { is: "queued" } } : slot };
+	return { gone: unwrittenSlot(slot, how) };
+}
+
+function slotFate(slot: Slot, keeps: boolean, how: { aborted: boolean; terminal: boolean }, landed: (mark: RowMark) => boolean): SlotFate {
+	if (slot.whose === "other") return otherSlotFate(slot, keeps);
+	if (slot.whose === "turn") return turnSlotFate(slot, keeps, how, landed);
+	if (slot.whose === "append") return appendSlotFate(slot, keeps, how, landed);
+	return personSlotFate(slot, keeps, how, landed);
+}
+
 export function settleSlots(slots: readonly Slot[], how: { aborted: boolean; terminal: boolean }, landed: (mark: RowMark) => boolean): Settled {
 	const kept: Slot[] = [];
 	const goneOf = new Map<string, Gone>();
 	const keeps = how.aborted && !how.terminal;
 	for (const slot of slots) {
-		if (slot.whose === "other") {
-			if (keeps) kept.push(slot);
-			continue;
-		}
-		const gone = slot.whose !== "append" && slot.left ? new Map<string, Gone>() : goneOf;
-		const unwritten = slot.stop ? "stopped" : how.aborted ? "dropped" : "lost";
-		if (slot.whose === "turn") {
-			if ((slot.at === "started" || (!slot.left && !slot.answer)) && landed(slot.mark)) continue;
-			if (slot.at === "unstarted" || (slot.at === "held" && keeps)) kept.push(slot);
-			else gone.set(slot.mark.id, slot.at === "started" && !slot.stop ? "lost" : unwritten);
-			continue;
-		}
-		// Pi wrote it: the entry carries its mark, and the slot is done with.
-		if (landed(slot.mark)) continue;
-		if (slot.whose === "append") {
-			if (keeps) kept.push(slot);
-			else gone.set(slot.mark.id, unwritten);
-			continue;
-		}
-		const phase = slot.phase.is === "writing" ? "queued" : slot.phase.is;
-		// A refused prompt that a run with no stop did not write is not coming; a stop in a terminal cleared it out of pi.
-		if (phase === "refused" && !keeps) continue;
-		if (phase === "pending" || phase === "refused") {
-			kept.push(slot);
-			continue;
-		}
-		if (phase === "written") {
-			gone.set(slot.mark.id, slot.stop ? "stopped" : "lost");
-			continue;
-		}
-		if (keeps) {
-			kept.push(slot.phase.is === "writing" ? { ...slot, phase: { is: "queued" } } : slot);
-			continue;
-		}
-		gone.set(slot.mark.id, unwritten);
+		const fate = slotFate(slot, keeps, how, landed);
+		if (fate.keep) kept.push(fate.keep);
+		// A slot whose row left the file never goes into `gone`.
+		else if (fate.gone && slot.whose !== "other" && !(slot.whose !== "append" && slot.left)) goneOf.set(slot.mark.id, fate.gone);
 	}
 	return { slots: kept, gone: goneOf };
 }
