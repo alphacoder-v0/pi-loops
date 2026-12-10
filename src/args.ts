@@ -67,7 +67,97 @@ export interface AddArgs {
 	gate?: string;
 }
 
-const VALUE_FLAGS = new Set(["--name", "--cwd", "--model", "--thinking", "--tools", "--timeout", "--checker-model", "--gate"]);
+type AddArgsDraft = Partial<AddArgs> & { stateful: boolean; catchUp?: boolean; verify: boolean };
+type AddBooleanFlagHandler = (out: AddArgsDraft) => void;
+type AddValueFlagHandler = (out: AddArgsDraft, value: string) => void;
+
+const markStateful: AddBooleanFlagHandler = (out) => {
+	out.stateful = true;
+};
+
+const ADD_BOOLEAN_FLAGS: Record<string, AddBooleanFlagHandler> = {
+	"--inject": (out) => {
+		out.stateful = false;
+	},
+	"--no-catchup": (out) => {
+		out.catchUp = false;
+	},
+	"--catchup": (out) => {
+		out.catchUp = true;
+	},
+	"--verify": (out) => {
+		out.verify = true;
+		markStateful(out); // a checker only makes sense for loop findings
+	},
+	"--stateful": markStateful,
+	"--loop": markStateful,
+};
+
+const ADD_VALUE_FLAGS: Record<string, AddValueFlagHandler> = {
+	"--name": (out, value) => {
+		out.name = value;
+	},
+	"--cwd": (out, value) => {
+		out.cwd = value;
+	},
+	"--model": (out, value) => {
+		out.model = value;
+	},
+	"--thinking": (out, value) => {
+		out.thinking = requireThinkingLevel(value);
+	},
+	"--tools": (out, value) => {
+		out.tools = value.split(",").map((s) => s.trim()).filter(Boolean);
+	},
+	"--timeout": (out, value) => {
+		out.timeoutMs = parseDuration(value);
+	},
+	"--checker-model": (out, value) => {
+		out.checkerModel = value;
+	},
+	"--gate": (out, value) => {
+		out.gate = value;
+		markStateful(out); // a gate holds a loop's runs; a plain job's turn is not gated
+	},
+};
+
+function readAddFlags(tokens: Token[]): { index: number; out: AddArgsDraft } {
+	const out: AddArgsDraft = { stateful: false, verify: false };
+	let index = 0;
+	while (index < tokens.length && tokens[index].value.startsWith("--") && !tokens[index].quoted) {
+		const flag = tokens[index].value;
+		const booleanHandler = ADD_BOOLEAN_FLAGS[flag];
+		if (booleanHandler) {
+			booleanHandler(out);
+			index++;
+			continue;
+		}
+		const valueHandler = ADD_VALUE_FLAGS[flag];
+		if (!valueHandler) throw new Error(`unknown flag ${flag}`);
+		const value = tokens[index + 1]?.value;
+		if (value === undefined) throw new Error(`${flag} needs a value`);
+		valueHandler(out, value);
+		index += 2;
+	}
+	return { index, out };
+}
+
+function scheduleTokenCount(head: Token): number {
+	const lower = head.value.toLowerCase();
+	const singleAlias = normalizeScheduleAlias(head.value) !== undefined && !["every"].includes(lower);
+	if (head.quoted || lower.startsWith("@") || singleAlias) return 1;
+	if (lower === "every" || lower === "in" || lower === "at") return 2;
+	return 5;
+}
+
+function readScheduleTokens(tokens: Token[], index: number): Token[] {
+	const count = scheduleTokenCount(tokens[index]);
+	const scheduleTokens = tokens.slice(index, index + count);
+	if (scheduleTokens.length < count) {
+		throw new Error(`incomplete schedule (quote cron expressions: "0 9 * * *"); ${CRON_ADD_USAGE}`);
+	}
+	return scheduleTokens;
+}
 
 /**
  * The usage line for `/cron add`, printed by the errors below — one line, because it arrives as a
@@ -85,49 +175,11 @@ export const CRON_ADD_USAGE = 'usage: /cron add [--stateful] [--verify] "<minute
 
 export function parseAddArgs(input: string, now: number = Date.now()): AddArgs {
 	const tokens = tokenize(input);
-	let idx = 0;
-	const out: Partial<AddArgs> & { stateful: boolean; catchUp?: boolean; verify: boolean } = { stateful: false, verify: false };
-	while (idx < tokens.length && tokens[idx].value.startsWith("--") && !tokens[idx].quoted) {
-		const flag = tokens[idx].value;
-		if (flag === "--inject") out.stateful = false;
-		else if (flag === "--no-catchup") out.catchUp = false;
-		else if (flag === "--catchup") out.catchUp = true;
-		else if (flag === "--verify") {
-			out.verify = true;
-			out.stateful = true; // a checker only makes sense for loop findings
-		}
-		else if (flag === "--stateful" || flag === "--loop") out.stateful = true;
-		else if (VALUE_FLAGS.has(flag)) {
-			const val = tokens[idx + 1]?.value;
-			if (val === undefined) throw new Error(`${flag} needs a value`);
-			idx++;
-			if (flag === "--name") out.name = val;
-			else if (flag === "--cwd") out.cwd = val;
-			else if (flag === "--model") out.model = val;
-			else if (flag === "--thinking") out.thinking = requireThinkingLevel(val);
-			else if (flag === "--tools") out.tools = val.split(",").map((s) => s.trim()).filter(Boolean);
-			else if (flag === "--timeout") out.timeoutMs = parseDuration(val);
-			else if (flag === "--checker-model") out.checkerModel = val;
-			else if (flag === "--gate") {
-				out.gate = val;
-				out.stateful = true; // a gate holds a loop's runs; a plain job's turn is not gated
-			}
-		} else throw new Error(`unknown flag ${flag}`);
-		idx++;
-	}
+	const { index, out } = readAddFlags(tokens);
 	if (out.gate !== undefined && !out.stateful) throw new Error("--gate is for a loop: drop --inject");
-	if (idx >= tokens.length) throw new Error(`missing schedule; ${CRON_ADD_USAGE}`);
+	if (index >= tokens.length) throw new Error(`missing schedule; ${CRON_ADD_USAGE}`);
 
-	let scheduleTokens: Token[];
-	const head = tokens[idx];
-	const lower = head.value.toLowerCase();
-	const singleAlias = normalizeScheduleAlias(head.value) !== undefined && !["every"].includes(lower);
-	if (head.quoted || lower.startsWith("@") || singleAlias) scheduleTokens = [head];
-	else if (lower === "every" || lower === "in" || lower === "at") scheduleTokens = tokens.slice(idx, idx + 2);
-	else scheduleTokens = tokens.slice(idx, idx + 5);
-	if (scheduleTokens.length < (head.quoted || lower.startsWith("@") || singleAlias ? 1 : lower === "every" || lower === "in" || lower === "at" ? 2 : 5)) {
-		throw new Error(`incomplete schedule (quote cron expressions: "0 9 * * *"); ${CRON_ADD_USAGE}`);
-	}
+	const scheduleTokens = readScheduleTokens(tokens, index);
 	const scheduleText = scheduleTokens.map((t) => t.value).join(" ");
 	const schedule = parseSchedule(scheduleText, now);
 	const promptStart = scheduleTokens[scheduleTokens.length - 1].end;
