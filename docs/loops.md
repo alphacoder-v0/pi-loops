@@ -407,8 +407,9 @@ A run writes into the conversation that created its loop only when there is some
   entries would hold up every page. A conversation a terminal holds also shows, in the page, the
   pi-loops views that terminal wrote into it (`/cron`, `/inbox`), redacted and cut at 4000 characters;
 - every other run writes nothing into the conversation. A terminal lists the latest three loop runs of
-  the project in the panel above the editor (`Runs`), the page lists the project's runs and rule results
-  of the last day in the Loops pane, and `/cron runs` has them all. Its today line gives the day's
+  the project in the panel above the editor (`Runs`), the page lists the runs and rule results of the
+  last day in the Loops pane for the project the page shows, which the picker above the list chooses,
+  and `/cron runs` has them all. Its today line gives the day's
   spend and whether the latest run of each loop and rule is ok, and names the ones that failed; open
   it to read each result.
 
@@ -541,6 +542,8 @@ counts in every project, as `/inbox` lists it. The time is local: `09:14` today,
 
 Listing `/inbox` clears the line for the project, in every conversation of it and in the page;
 `/inbox --all` clears it for every project. The page marks what came in the same window with a **New since you last looked** line above the new cards at the top of Needs you and of News (the page reads them newest first), and its **Mark project seen** clears the terminal's line too: the next session start says nothing until something new happens. Marking moves only the cursor; the findings stay new. To dismiss open findings, open **Project actions** beside the project picker and select **Dismiss open findings in this project**. This runs the equivalent of `/inbox clear` for the selected project. Tool approvals stay open. The page reports how many findings it dismissed and how many approvals still need an answer.
+The Loops rail, its today line and the failing-loop and paused notes follow the picker as well.
+Opening a conversation, or its Chat, moves the picker back to that conversation's project.
 The terminal's `/inbox` marks the time it finished listing, so a finding filed in the milliseconds
 while it listed counts as seen; the page sends the time of the answer its line was drawn from, so
 what arrived after that is still counted.

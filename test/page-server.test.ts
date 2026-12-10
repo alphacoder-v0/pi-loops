@@ -2323,6 +2323,136 @@ test("GET /activity: one project's runs and rule results, the attention block, a
 	}
 });
 
+/** Two projects with a loop and a rule each, a plain job of s1's in `proj`, and a page that counts the pis it opens. */
+async function twoProjects(prefix: string) {
+	const dir = tmp(prefix);
+	const [project, other] = ["proj", "other"].map((name) => path.join(dir, name));
+	for (const d of [project, other]) fs.mkdirSync(d);
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	let opens = 0;
+	const open = page.pool.open.bind(page.pool);
+	page.pool.open = (how) => (opens++, open(how));
+	fs.mkdirSync(page.loops, { recursive: true });
+	fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [
+		loopJob(project),
+		loopJob(project, { id: "cron-bbbbbbbb", name: "window", stateful: false, sessionId: "s1" }),
+		loopJob(other, { id: "cron-dddddddd", name: "elsewhere" }),
+	] }));
+	convertedAndOn(page.loops);
+	fs.writeFileSync(path.join(page.loops, "triggers.json"), JSON.stringify({ version: 1, rules: [
+		{ id: "dyn-1", condition: "proj builds", action: "say", cwd: project, enabled: true },
+		{ id: "dyn-2", condition: "other builds", action: "say", cwd: other, enabled: false },
+	] }));
+	return { dir, project, other, page, opens: () => opens };
+}
+
+test("GET /automation gives the asked project's loops and rules, counts the conversation's as in other projects, and starts no pi [one-scope]", { timeout: 20_000 }, async () => {
+	const { project, other, page, opens } = await twoProjects("pi-loops-page-automation-");
+	try {
+		new LeaseStore(page.loops).acquire("s1", { kind: "terminal", pid: 999_999_999, instance: "gone", acquiredAt: new Date().toISOString(), mode: "tui", pushServers: [] }, { cwd: project });
+		assert.equal((await fetch(`${page.url}automation?session=s1`)).status, 401, "behind the token");
+		const got = await page.get(`automation?cwd=${encodeURIComponent(other)}&session=s1`);
+		assert.equal(got.status, 200);
+		assert.deepEqual([got.body.cwd, got.body.own], [other, false], "another project than the conversation's");
+		assert.deepEqual(got.body.automation.jobs.map((j: any) => j.name), ["elsewhere"]);
+		assert.deepEqual(got.body.automation.rules.map((r: any) => r.id), ["dyn-2"]);
+		assert.deepEqual(got.body.automation.elsewhere, { jobs: 2, rules: 1 }, "counted from the project shown");
+		assert.equal(opens(), 0, "a file read: it opened no pi");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /automation without cwd answers for the conversation's project with the same rows as its /state [one-scope]", { timeout: 20_000 }, async () => {
+	const { project, page } = await twoProjects("pi-loops-page-automation-same-");
+	try {
+		await page.pool.open({ sessionId: "s1", cwd: project, piArgs: [] });
+		const state = (await page.get("c/s1/state")).body.automation;
+		const got = await page.get("automation?session=s1");
+		assert.equal(got.status, 200);
+		assert.deepEqual([got.body.cwd, got.body.own], [project, true]);
+		for (const key of ["jobs", "rules", "elsewhere", "paused"]) assert.deepEqual(got.body.automation[key], state[key], key);
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /automation: an unknown project is 404, neither cwd nor session is 400, and a conversation in no project gets no rows [one-scope]", { timeout: 20_000 }, async () => {
+	const { dir, page } = await twoProjects("pi-loops-page-automation-bad-");
+	try {
+		assert.deepEqual(await page.get(`automation?cwd=${encodeURIComponent(path.join(dir, "nowhere"))}&session=s1`), { status: 404, body: { error: "no such project" } });
+		assert.deepEqual(await page.get("automation"), { status: 400, body: { error: "cwd or session is required" } });
+		const lost = await page.get("automation?session=nobody-knows-this-one");
+		assert.equal(lost.status, 200);
+		assert.deepEqual([lost.body.cwd, lost.body.own, lost.body.automation.jobs, lost.body.automation.rules], [null, true, [], []], "no project's rows, not the whole machine's");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /automation keeps the open window's own plain job here while its pi is open, and never opens a closed one [one-scope]", { timeout: 20_000 }, async () => {
+	const { project, page, opens } = await twoProjects("pi-loops-page-automation-own-");
+	try {
+		fs.writeFileSync(path.join(page.loops, "host-service.json"), JSON.stringify({ v: 1, pid: process.pid, startedAt: new Date().toISOString() }));
+		const leases = new LeaseStore(page.loops);
+		leases.acquire("s2", { kind: "terminal", pid: process.ppid, instance: "t", acquiredAt: new Date().toISOString(), mode: "tui", pushServers: [] }, { cwd: project });
+		const closed = await page.get("automation?session=s2");
+		assert.equal(closed.status, 200);
+		assert.equal(closed.body.cwd, project);
+		assert.equal(opens(), 0, "a closed conversation stays closed");
+		const child = await page.pool.open({ sessionId: "s1", cwd: project, piArgs: [] });
+		assert.ok("lease" in leases.acquire("s1", { kind: "terminal", pid: child.pid, instance: "page-pi", acquiredAt: new Date().toISOString(), mode: "rpc", pushServers: [] }, { cwd: project }));
+		const window = (await page.get("automation?session=s1")).body.automation.jobs.find((j: any) => j.name === "window");
+		assert.equal(window.asleep, undefined, "the window holds its own conversation: the job runs here");
+		assert.ok(window.next, "and says when");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /automation: the paused reason is the open window's, and another project's paused note is set only when that project has an enabled loop or rule [one-scope]", { timeout: 20_000 }, async () => {
+	const { project, other, page } = await twoProjects("pi-loops-page-automation-paused-");
+	try {
+		const child = await page.pool.open({ sessionId: "s1", cwd: project, piArgs: [] });
+		(child as any).live.runtime = { paused: "pi-loops is stopped — /pi-loops start" };
+		assert.equal((await page.get("automation?session=s1")).body.automation.paused, "pi-loops is stopped — /pi-loops start");
+		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(project), loopJob(other, { id: "cron-dddddddd", name: "elsewhere", enabled: false })] }));
+		convertedAndOn(page.loops);
+		assert.equal((await page.get(`automation?cwd=${encodeURIComponent(other)}&session=s1`)).body.automation.paused, undefined, "nothing on there to pause");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /activity for another project puts that project's own cards in its windows, not in the asking conversation's chat [one-scope]", { timeout: 20_000 }, async () => {
+	const { other, page } = await twoProjects("pi-loops-page-activity-chat-");
+	try {
+		new LeaseStore(page.loops).acquire("s1", { kind: "terminal", pid: 999_999_999, instance: "gone", acquiredAt: new Date().toISOString(), mode: "tui", pushServers: [] }, { cwd: path.join(path.dirname(other), "proj") });
+		const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+		const record = (runId: string, over: Record<string, unknown> = {}) => ({ runId, jobId: "cron-dddddddd", jobName: "elsewhere", stateful: true, cwd: other, pid: 1, startedAt: ago(10), finishedAt: ago(9), ok: false, error: "x", findings: 0, droppedFindings: 0, stateUpdated: true, ...over });
+		fs.writeFileSync(path.join(page.loops, "runs.jsonl"), [record("other-fail"), record("asked", { requestedBy: { sessionId: "s1" } })].map((l) => JSON.stringify(l)).join("\n") + "\n");
+		const got = await page.get(`activity?cwd=${encodeURIComponent(other)}&session=s1`);
+		assert.equal(got.status, 200);
+		assert.deepEqual(Object.fromEntries(got.body.items.map((i: any) => [i.id, i.inChat])), { "other-fail": false, asked: true }, "other's failure cards in other's windows; a run s1 asked for is in s1's chat");
+	} finally {
+		await page.stop();
+	}
+});
+
+test("GET /automation says own when the asked project is the conversation's under another spelling [one-scope]", { timeout: 20_000 }, async () => {
+	const { dir, project, page } = await twoProjects("pi-loops-page-automation-link-");
+	try {
+		const link = path.join(dir, "link");
+		fs.symlinkSync(project, link);
+		new LeaseStore(page.loops).acquire("s1", { kind: "terminal", pid: 999_999_999, instance: "gone", acquiredAt: new Date().toISOString(), mode: "tui", pushServers: [] }, { cwd: link });
+		const got = await page.get(`automation?cwd=${encodeURIComponent(project)}&session=s1`);
+		assert.equal(got.status, 200);
+		assert.equal(got.body.own, true, "a symlink to the project is the same project");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("a terminal-held conversation is read from its file, never by switching the page's pi, and read again once when the terminal's turn ends", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-page-viewer-");
 	const file = path.join(dir, "s1.jsonl");

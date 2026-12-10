@@ -21,6 +21,11 @@ All notable changes to pi-loops are documented here. The format follows
 - A tool approval that waits in the page's inbox has a **Risky command** label and a red edge, says
   that Yes runs the command once as written, and is listed before the other decisions. Before, it
   looked like any recommendation, and a newer one pushed it down. Yes stays one click (#466).
+- The project picker now scopes the whole page. The Loops rail and its actions, its today line, the
+  failing-loop and paused notes, and home's Loops line show the chosen project, and the rail names it
+  when it is not the open conversation's. Opening a conversation, or its Chat, moves the picker to
+  that conversation's project. Before, they showed the open conversation's project beside another
+  project's Inbox (#473).
 
 ### Fixed
 

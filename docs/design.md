@@ -954,6 +954,32 @@ The cost:
   (`/proc`, then `ps`), the launcher directory in `src/cli.ts`, and the browser opener and the
   clipboard in `src/browser-open.ts`. Each already gives "unknown" or an answer for each system.
 
+### 34. One project scope on the page
+
+The project picker scopes every project surface of the page (#473): the inbox, the conversation
+rows, the Loops rail and its actions, Today, the failing-loop and paused notes, and home's Loops
+line. The rail reads `GET /automation`, a file read scoped by the same rule as `/inbox`, `/activity`
+and `/watch`: the asked project, else the conversation's lease project, else its file's. It never
+opens a pi. The server says whether the project shown is the conversation's own (`own`), so the page
+never compares paths. Every change of selection forgets the rail and Today and asks again; an answer
+for an earlier request is not drawn. Opening a conversation, or its Chat, moves the picker back to
+the conversation's project, because the rail beside a conversation shows its own loops.
+
+The cost:
+
+- `automation()` runs twice on each poll of each tab: `/c/<id>/state` keeps it for older tabs and
+  for the machine's facts (the background process, the upgrade's pause), and `/automation` gives the
+  rows. A project picked adds one scan of the project index.
+- **run** on another project's loop sends `/cron run` to this conversation, so its card comes here,
+  as `/cron run` does in a terminal.
+- While another project is shown, the runtime box and the last check are hidden: they are this
+  conversation's pi.
+- The tab title's dot follows the project shown.
+
+Rejected: a `cwd` on `/c/<id>/state`, because a project gone would fail the conversation's own poll,
+and an answer for an earlier project could not be told from the current one. A page-only run route,
+because a run nobody asked for from a conversation leaves no card (`src/run-card.ts`).
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It
