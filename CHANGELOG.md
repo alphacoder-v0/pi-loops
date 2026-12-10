@@ -41,6 +41,11 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Fixed
 
+- Between 761 and 1100 px, the Loops drawer could be shut only with a click on the dimmed page, and
+  home's Loops line said the drawer was shut while it was open. Now Escape shuts the drawer, and a
+  second press of the line shuts it too. The focus moves into the drawer when it opens and goes back
+  to the control that opened it when Escape or the line shuts it. The line says whether the drawer
+  is open (#485).
 - An approval for a call with no command, such as `cron_remove`, said **Risky command** and offered
   **Yes, run it once** on the page. It now says **Risky action**, "Yes allows this action once, as
   written." and **Yes, allow it once**. A shell command keeps its wording (#477).

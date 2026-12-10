@@ -2578,16 +2578,40 @@ function drawLoopsSummary() {
   el.append(spanOf("chev", " ▸"));
   el.title = "Show the loops";
 }
-$("loopsSummary").onclick = () => showLoopsRail();
+// The line declares the drawer it controls, so it is a true toggle: a second press shuts it (#485).
+$("loopsSummary").onclick = () => (narrowDesk() && side.classList.contains("open") ? shutDrawer() : showLoopsRail());
 // Crossing 1100 px turns the column into the drawer or back: the button and the line follow.
 window.matchMedia?.("(max-width:1100px)")?.addEventListener?.("change", () => applyPanelHere());
 /** Open or shut, in one place, so the scrim can never disagree with the drawer. */
+let drawerOpener = null;
 function setDrawer(open) {
+  const was = side.classList.contains("open");
   side.classList.toggle("open", open);
   $("scrim").hidden = !open;
   $("drawer").setAttribute("aria-expanded", String(open));
+  $("loopsSummary").setAttribute("aria-expanded", String(open));
+  if (!open || was) return;
+  // The drawer covers the page like a dialog, so the keyboard goes where the eye goes, and comes
+  // back to what opened it when it shuts (#485).
+  const at = document.activeElement;
+  drawerOpener = at && !side.contains?.(at) ? at : null;
+  side.tabIndex = -1;
+  side.focus?.({ preventScroll: true });
+}
+/** Shut the drawer from the keyboard: the focus goes back to the control that opened it. */
+function shutDrawer() {
+  setDrawer(false);
+  drawerOpener?.focus?.({ preventScroll: true });
+  drawerOpener = null;
 }
 $("scrim").onclick = () => setDrawer(false);
+// A dialog over the drawer takes its own Escape first.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || !side.classList.contains("open")) return;
+  if (e.target?.closest?.("dialog")) return;
+  e.preventDefault();
+  shutDrawer();
+});
 
 // The one button that is always the right answer when something looks wrong.
 $("reload").onclick = () => location.reload();

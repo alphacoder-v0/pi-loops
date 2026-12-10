@@ -7980,6 +7980,78 @@ test("[narrow-open-loop] between 761 and 1100 px Open the loop opens the drawer,
 	}
 });
 
+test("[narrow-drawer-dismiss] in the drawer range the Loops line is a toggle and Escape gives the focus back (#485)", {
+	timeout: 20_000,
+}, async () => {
+	const g = globalThis as any;
+	const failing = { ...STATE.automation.jobs[0], failing: 3, lastError: "exit 1" };
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [failing] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": INBOX });
+	g.matchMedia = (q: string) => ({ matches: /max-width:1100px/.test(q), addEventListener() {} });
+	g.location.hash = "#inbox";
+	const doc = g.document;
+	const drawer = doc.getElementById("loops");
+	// The stub's classList answers "no" to everything; the drawer's open state is what this test reads.
+	const classes = new Set<string>();
+	drawer.classList = {
+		add: (c: string) => classes.add(c),
+		remove: (c: string) => classes.delete(c),
+		toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)),
+		contains: (c: string) => classes.has(c),
+	};
+	drawer.contains = (x: unknown) => x === drawer;
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	const summary = doc.getElementById("loopsSummary");
+	const expanded = () => summary._attrs?.["aria-expanded"];
+	const escape = (target: unknown = drawer) => {
+		const e = { key: "Escape", target, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+		doc._on.keydown(e);
+		return e;
+	};
+	try {
+		assert.equal(summary.hidden, false, "the line shows in the narrow range");
+		assert.match(PAGE, /id="loopsSummary"[^>]*aria-controls="loops" aria-expanded="false"/, "the line starts shut");
+		summary.focus();
+		summary.onclick();
+		assert.ok(classes.has("open"), "the line opens the drawer");
+		assert.equal(expanded(), "true", "and says it is open");
+		assert.equal(doc.activeElement, drawer, "the focus goes into the drawer");
+		assert.equal(drawer._attrs?.tabindex ?? String(drawer.tabIndex), "-1", "which takes the focus without a Tab stop");
+		const e = escape();
+		assert.ok(!classes.has("open"), "Escape shuts the drawer");
+		assert.ok(e.defaultPrevented, "and the key goes no further");
+		assert.equal(expanded(), "false", "the line says it is shut");
+		assert.equal(doc.getElementById("scrim").hidden, true, "the scrim goes with it");
+		assert.equal(doc.activeElement, summary, "the focus is back on the line that opened it");
+		summary.onclick();
+		assert.equal(expanded(), "true");
+		summary.focus();
+		summary.onclick();
+		assert.ok(!classes.has("open"), "a second press of the line shuts the drawer: a keyboard path that needs no scrim");
+		assert.equal(expanded(), "false");
+		assert.equal(doc.activeElement, summary);
+		escape();
+		assert.equal(doc.activeElement, summary, "Escape with the drawer shut does nothing");
+		summary.onclick();
+		const again = doc.getElementById("failingNote").children[0].children.find((c: any) => c.tag === "button");
+		again.onclick();
+		assert.ok(classes.has("open"), "Open the loop inside an open drawer keeps it open");
+		escape();
+		assert.equal(doc.activeElement, summary, "and the focus still goes back to the line that opened the drawer");
+		summary.onclick();
+		const dialog = { closest: (s: string) => (s === "dialog" ? {} : null) };
+		escape(dialog);
+		assert.ok(classes.has("open"), "a dialog over the drawer takes its own Escape");
+		doc.getElementById("scrim").onclick();
+		assert.equal(expanded(), "false", "the scrim shuts it as before, and the line says so");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
 test("[desk-chat] the rail's Conversation goes back to this conversation from home, and the page never moves by itself (#452)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	assert.match(PAGE, /<button type="button" id="railList"[\s\S]*?<\/button>\s*<button type="button" id="railChat" title="Conversation" aria-label="Conversation">/, "Inbox, then the conversation, then Loops");

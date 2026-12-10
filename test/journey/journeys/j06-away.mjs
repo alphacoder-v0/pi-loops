@@ -217,6 +217,33 @@ export async function run(ctx) {
 	shot("narrow-open-loop.png");
 	ctx.browser("click", "#scrim");
 	await ctx.waitFor("the drawer shut", () => ({ ok: page(`!document.getElementById("loops").classList.contains("open") && document.getElementById("drawer").getAttribute("aria-expanded") === "false"`), last: drawer }), 10000);
+	// The Loops line opens the same drawer from the keyboard (#485): the line says it is open, the
+	// focus goes into the drawer, and Escape shuts it and gives the focus back to the line.
+	const lineState = () => page(`(() => {
+		const s = document.getElementById("loopsSummary");
+		const d = document.getElementById("loops");
+		return {
+			shown: !s.hidden, open: d.classList.contains("open"), visible: getComputedStyle(d).visibility === "visible",
+			expanded: s.getAttribute("aria-expanded"), inside: d.contains(document.activeElement),
+			onLine: document.activeElement === s, scrim: !document.getElementById("scrim").hidden,
+		};
+	})()`);
+	await ctx.waitFor("the Loops line at 1024 px", () => {
+		const now = lineState();
+		return { ok: now.shown && !now.open && now.expanded === "false", last: now };
+	}, 10000);
+	page(`(document.getElementById("loopsSummary").focus(), true)`);
+	ctx.browser("press", "Enter");
+	const opened = await ctx.waitFor("the drawer open from the line", () => {
+		const now = lineState();
+		return { ok: now.open && now.visible && now.scrim && now.expanded === "true" && now.inside, last: now, value: now };
+	}, 10000);
+	shot("narrow-line-open.png");
+	ctx.browser("press", "Escape");
+	await ctx.waitFor("Escape shuts the drawer and the focus is back on the line", () => {
+		const now = lineState();
+		return { ok: !now.open && !now.scrim && now.expanded === "false" && now.onLine, last: { opened, now } };
+	}, 10000);
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("open", `${ctx.boot.pageUrl}?token=${ctx.boot.token}#inbox`);
 	await ctx.waitFor("the phone's inbox again", () => ({ ok: page(`document.body.dataset.pane`) === "inbox" && page(`!!document.querySelector("#cardsSlot [data-inb]")`), last: page(`document.body.dataset.pane`) }), 30000);
