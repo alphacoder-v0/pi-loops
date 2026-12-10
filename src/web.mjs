@@ -103,6 +103,7 @@ ${css}</style>
       <button id="more" popovertarget="menu" title="Conversation actions" aria-label="Conversation actions">⋯</button>
     </span>
   </header>
+  <button type="button" id="chatAttention" hidden></button>
   <div id="findbar" hidden><input id="findq" placeholder="search this conversation…" ><span id="findn" class="notice"></span></div>
   <button id="stale" hidden></button>
   <section id="firstRun" hidden aria-labelledby="firstRunH">

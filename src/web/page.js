@@ -3385,6 +3385,10 @@ function appendCardActions(card, reading, actions) {
   card.append(acts);
 }
 
+function riskyApproval(c) {
+  return c.kind === "decision" && !!c.question && typeof c.question === "object" && c.status === "new";
+}
+
 /** One card. "done" is the line an action here was answered with. */
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
@@ -3392,7 +3396,7 @@ function inboxCardEl(c, done, reopened) {
   // A tool approval that waits asks to run a command the unattended policy held back (#466): it is
   // marked before its text is read, so an ordinary recommendation beside it cannot pass for it. One
   // already answered, under Handled, is not marked. Yes stays one click.
-  const risky = decision && !!c.question && typeof c.question === "object" && c.status === "new";
+  const risky = riskyApproval(c);
   card.className = "icard" + (decision ? " decision" : " news") + (risky ? " risky" : "");
   card.dataset.inb = str(c.id);
   const head = document.createElement("div");
@@ -3851,6 +3855,29 @@ function drawInboxAttention() {
     $(id).setAttribute("aria-label", label);
   }
   $("railList").title = label;
+  drawChatAttention();
+}
+
+/**
+ * A phone shows one pane, so in Chat only the Inbox tab's dot said that a risky command or a failing
+ * loop waits there (#479). One line at the top of the conversation names the strongest of them, with
+ * no count (PRODUCT.md principle 6), and leads to the Inbox. News alone keeps the dot only. The page
+ * stays where it opened (#452). The CSS shows the line at phone width only.
+ */
+function chatAttentionText() {
+  const waiting = (inboxAnswer?.cards || []).filter((c) => c && c.kind === "decision" && !inboxDone.has(c.id));
+  const risky = waiting.find(riskyApproval);
+  if (risky) return (risky.question.command !== undefined ? "A risky command" : "A risky action")
+    + " waits in Inbox ›";
+  if (waiting.length) return "A decision waits in Inbox ›";
+  if (proposalsElsewhere.length) return "A proposal waits in Inbox ›";
+  const loop = failingHere[0];
+  return loop ? plain(str(loop.label || loop.name || loop.id)) + " is failing — Inbox ›" : "";
+}
+function drawChatAttention() {
+  const line = $("chatAttention");
+  line.textContent = chatAttentionText();
+  line.hidden = !line.textContent;
 }
 
 /** A run's transcript, read-only: the lines the server folded and redacted, as text. */
@@ -4813,16 +4840,21 @@ function showPane(pane) {
     if (atBottom) feed.scrollTop = feed.scrollHeight;
   }
 }
+/** What a tab at the bottom does: the pane, kept in the address so Back returns. */
+function goToPane(k) {
+  // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
+  const samePane = document.body.dataset.pane === k;
+  if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
+  showPane(k);
+  if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
+}
 for (const [k, el] of Object.entries(PANES)) {
   el.onclick = (e) => {
     e.preventDefault();
-    // pushState, not the hash itself: #loops is also the loops rail's id, and a browser scrolls to it.
-    const samePane = document.body.dataset.pane === k;
-    if (history.pushState && !samePane) history.pushState(null, "", "#" + k);
-    showPane(k);
-    if (samePane && k === "inbox") $("lscroll").scrollTop = 0;
+    goToPane(k);
   };
 }
+$("chatAttention").onclick = () => goToPane("inbox");
 // A page opens on the conversation, where a first run shows what a loop is. It stays there: the Inbox
 // dot says that something new waits at home (#452).
 // + Watch for… in another project lands here once: the box opens, and the address names the pane it shows.
