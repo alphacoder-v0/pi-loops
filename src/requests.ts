@@ -171,40 +171,108 @@ export function parseRow(line: string): Row | undefined {
 	return readLine(line)?.row;
 }
 
-/** The one reader of a line: its row, and the version the line was written in. */
-function readLine(line: string): { row: Row; version: 2 | 3 } | undefined {
+function isObjectRecord(value: unknown): value is Record<string, unknown> {
+	return Boolean(value) && typeof value === "object";
+}
+
+function parseLineObject(line: string): Record<string, unknown> | undefined {
 	let value: unknown;
 	try {
 		value = JSON.parse(line);
 	} catch {
 		return undefined; // a torn last line, or not ours
 	}
-	if (!value || typeof value !== "object") return undefined;
-	const parsed = value as Record<string, unknown>;
-	const lane = parsed.v === ROW_VERSION ? parsed.lane : parsed.v === 2 ? parsed.session_id : undefined;
-	if ((parsed.v !== ROW_VERSION && parsed.v !== 2) || typeof parsed.id !== "string" || typeof lane !== "string" || typeof parsed.kind !== "string" || !KINDS.has(parsed.kind)) return undefined;
-	const row = (parsed.v === 2 ? (({ session_id: _, ...rest }) => ({ ...rest, v: ROW_VERSION, lane }))(parsed) : parsed) as Partial<Row>;
-	// The file is ours, but anything could have written it: a row whose fields are not the shape the
-	// engine reads is skipped like a newer one, rather than thrown on in the middle of a drain.
-	if (typeof row.source !== "string" || typeof row.mode !== "string") return undefined;
-	const by = row.created_by as unknown as Record<string, unknown> | undefined;
-	if (!by || typeof by !== "object" || typeof by.pid !== "number" || typeof by.instance !== "string" || (by.left !== undefined && typeof by.left !== "string")) return undefined;
-	if (row.payload !== undefined && (!row.payload || typeof row.payload !== "object" || typeof row.payload.text !== "string")) return undefined;
-	const images = row.payload?.images as unknown;
-	if (images !== undefined && (!Array.isArray(images) || !images.every((i) => !!i && typeof i === "object" && typeof (i as ImageRef).mimeType === "string" && typeof (i as ImageRef).sha256 === "string"))) return undefined;
-	if (typeof row.created_at !== "string" || (row.handed_at !== undefined && typeof row.handed_at !== "string")) return undefined;
-	for (const list of [row.payload?.woken, row.payload?.woken_ids, row.payload?.events, row.payload?.rules, row.payload?.prechecked] as unknown[]) if (list !== undefined && (!Array.isArray(list) || !list.every((s) => typeof s === "string"))) return undefined;
-	const seen = row.payload?.seen as unknown;
-	if (seen !== undefined && (!Array.isArray(seen) || !seen.every((x) => x && typeof x === "object" && typeof x.rule === "string" && typeof x.digest === "string" && typeof x.at === "string"))) return undefined;
-	const target = row.target as unknown;
-	if (target !== undefined && !(target && typeof target === "object" && (typeof (target as { id?: unknown }).id === "string" || ((target as { current?: unknown }).current === true && typeof (target as { started_before?: unknown }).started_before === "string")))) return undefined;
-	// A claim of the wrong shape is not a free row: the line is kept, unread, as a newer one is. Only
-	// an input is ever a run, so a claim on a stop or a cancel is a wrong shape too. So is a claim on
-	// a version 2 line: no version writes one, and the version that reads such a line sees no claim.
-	const run = (row as { run?: unknown }).run as Record<string, unknown> | null | undefined;
-	if (run !== undefined && (parsed.v === 2 || row.kind !== "input" || !run || typeof run !== "object" || typeof run.id !== "string" || typeof run.pid !== "number" || typeof run.started_at !== "string" || (run.procStart !== undefined && typeof run.procStart !== "string"))) return undefined;
+	return isObjectRecord(value) ? value : undefined;
+}
+
+function normalizeLine(parsed: Record<string, unknown>): { row: Partial<Row>; version: 2 | 3 } | undefined {
+	const version = parsed.v === ROW_VERSION ? ROW_VERSION : parsed.v === 2 ? 2 : undefined;
+	if (version === undefined) return undefined;
+	const lane = version === ROW_VERSION ? parsed.lane : parsed.session_id;
+	if (typeof parsed.id !== "string" || typeof lane !== "string" || typeof parsed.kind !== "string" || !KINDS.has(parsed.kind)) return undefined;
+	const row = (version === 2 ? (({ session_id: _, ...rest }) => ({ ...rest, v: ROW_VERSION, lane }))(parsed) : parsed) as Partial<Row>;
+	return { row, version };
+}
+
+function validCreatedBy(value: unknown): boolean {
+	if (!isObjectRecord(value) || typeof value.pid !== "number" || typeof value.instance !== "string") return false;
+	return value.left === undefined || typeof value.left === "string";
+}
+
+function validImageRef(image: unknown): boolean {
+	return isObjectRecord(image) && typeof image.mimeType === "string" && typeof image.sha256 === "string";
+}
+
+function validPayload(payload: unknown): boolean {
+	if (payload === undefined) return true;
+	if (!isObjectRecord(payload) || typeof payload.text !== "string") return false;
+	const images = payload.images;
+	return images === undefined || (Array.isArray(images) && images.every(validImageRef));
+}
+
+function validStringList(value: unknown): boolean {
+	return value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+}
+
+function validSeenEntry(entry: unknown): boolean {
+	return isObjectRecord(entry) && typeof entry.rule === "string" && typeof entry.digest === "string" && typeof entry.at === "string";
+}
+
+function validPayloadDetails(payload: unknown): boolean {
+	if (!validPayload(payload)) return false;
+	if (!isObjectRecord(payload)) return true;
+	const lists = [payload.woken, payload.woken_ids, payload.events, payload.rules, payload.prechecked];
+	if (!lists.every(validStringList)) return false;
+	const seen = payload.seen;
+	return seen === undefined || (Array.isArray(seen) && seen.every(validSeenEntry));
+}
+
+function validTarget(target: unknown): boolean {
+	if (target === undefined) return true;
+	if (!isObjectRecord(target)) return false;
+	if (typeof target.id === "string") return true;
+	return target.current === true && typeof target.started_before === "string";
+}
+
+function validBaseShape(row: Partial<Row>): boolean {
+	return typeof row.source === "string" &&
+		typeof row.mode === "string" &&
+		validCreatedBy(row.created_by) &&
+		typeof row.created_at === "string" &&
+		(row.handed_at === undefined || typeof row.handed_at === "string");
+}
+
+// A claim of the wrong shape is not a free row: the line is kept, unread, as a newer one is. Only
+// an input is ever a run, so a claim on a stop or a cancel is a wrong shape too. So is a claim on
+// a version 2 line: no version writes one, and the version that reads such a line sees no claim.
+function validClaim(run: unknown, kind: unknown, version: 2 | 3): boolean {
+	if (run === undefined) return true;
+	if (version === 2 || kind !== "input" || !isObjectRecord(run)) return false;
+	if (typeof run.id !== "string" || typeof run.pid !== "number" || typeof run.started_at !== "string") return false;
+	return run.procStart === undefined || typeof run.procStart === "string";
+}
+
+// The file is ours, but anything could have written it: a row whose fields are not the shape the
+// engine reads is skipped like a newer one, rather than thrown on in the middle of a drain.
+function validRowShape(row: Partial<Row>, version: 2 | 3): boolean {
+	if (!validBaseShape(row)) return false;
+	if (!validPayloadDetails(row.payload)) return false;
+	if (!validTarget(row.target)) return false;
+	return validClaim((row as { run?: unknown }).run, row.kind, version);
+}
+
+function finishLine(row: Partial<Row>, version: 2 | 3): { row: Row; version: 2 | 3 } {
 	const { line: _line, ...version3 } = row;
-	return { row: { ...version3, ...(parsed.v === 2 ? { line: 2 } : {}), attempts: typeof row.attempts === "number" ? row.attempts : 0 } as Row, version: parsed.v === 2 ? 2 : 3 };
+	return { row: { ...version3, ...(version === 2 ? { line: 2 } : {}), attempts: typeof row.attempts === "number" ? row.attempts : 0 } as Row, version };
+}
+
+/** The one reader of a line: its row, and the version the line was written in. */
+function readLine(line: string): { row: Row; version: 2 | 3 } | undefined {
+	const parsed = parseLineObject(line);
+	if (!parsed) return undefined;
+	const normalized = normalizeLine(parsed);
+	if (!normalized || !validRowShape(normalized.row, normalized.version)) return undefined;
+	return finishLine(normalized.row, normalized.version);
 }
 
 /**
