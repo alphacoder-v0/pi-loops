@@ -35,6 +35,54 @@ function describeToolCall(name: string, args: Record<string, unknown>): string {
 	}
 }
 
+function userTranscriptLine(msg: any, width: number): TranscriptLine {
+	const content = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "";
+	// The loop prompt is long and known; show only the job text, which protocol.ts knows how to find.
+	const body = jobTextOf(content);
+	return { kind: "user", text: `› ${previewRedacted(body, width)}` };
+}
+
+function assistantTranscriptLines(msg: any, width: number): TranscriptLine[] {
+	const lines: TranscriptLine[] = [];
+	for (const part of Array.isArray(msg.content) ? msg.content : []) {
+		if (part?.type === "text" && part.text?.trim()) {
+			const shown = stripProtocolTags(part.text) || part.text;
+			lines.push({ kind: "assistant", text: previewRedacted(shown, width * 2) });
+		} else if (part?.type === "toolCall") {
+			lines.push({ kind: "tool", text: previewRedacted(describeToolCall(part.name, part.arguments ?? {}), width) });
+		}
+	}
+	return lines;
+}
+
+function toolResultTranscriptLine(msg: any, width: number): TranscriptLine {
+	const out = Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n") : "";
+	const first = out.split("\n").find((l: string) => l.trim()) ?? "";
+	const total = out.split("\n").filter((l: string) => l.trim()).length;
+	return { kind: "result", text: `  ${msg.isError ? "✗" : "→"} ${previewRedacted(first, width)}${total > 1 ? `  (+${total - 1} lines)` : ""}` };
+}
+
+function transcriptEntryLines(raw: string, width: number): TranscriptLine[] {
+	let entry: any;
+	try {
+		entry = JSON.parse(raw);
+	} catch {
+		return [];
+	}
+	if (entry?.type !== "message" || !entry.message) return [];
+	const msg = entry.message;
+	if (msg.role === "user") return [userTranscriptLine(msg, width)];
+	if (msg.role === "assistant") return assistantTranscriptLines(msg, width);
+	if (msg.role === "toolResult") return [toolResultTranscriptLine(msg, width)];
+	return [];
+}
+
+function cappedTranscriptLines(lines: TranscriptLine[], maxLines: number): TranscriptLine[] {
+	if (lines.length <= maxLines) return lines;
+	const dropped = lines.length - maxLines;
+	return [{ kind: "meta", text: `(… ${dropped} earlier lines omitted)` }, ...lines.slice(-maxLines)];
+}
+
 /** Parse a session JSONL into display lines. Unparseable lines are skipped. Never throws on content. */
 export function summarizeSessionFile(file: string, opts: { maxLines?: number; width?: number } = {}): TranscriptLine[] {
 	const width = opts.width ?? 160;
@@ -48,38 +96,7 @@ export function summarizeSessionFile(file: string, opts: { maxLines?: number; wi
 	const lines: TranscriptLine[] = [];
 	for (const raw of text.split("\n")) {
 		if (!raw.trim()) continue;
-		let entry: any;
-		try {
-			entry = JSON.parse(raw);
-		} catch {
-			continue;
-		}
-		if (entry?.type !== "message" || !entry.message) continue;
-		const msg = entry.message;
-		if (msg.role === "user") {
-			const content = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "";
-			// The loop prompt is long and known; show only the job text, which protocol.ts knows how to find.
-			const body = jobTextOf(content);
-			lines.push({ kind: "user", text: `› ${previewRedacted(body, width)}` });
-		} else if (msg.role === "assistant") {
-			for (const part of Array.isArray(msg.content) ? msg.content : []) {
-				if (part?.type === "text" && part.text?.trim()) {
-					const shown = stripProtocolTags(part.text) || part.text;
-					lines.push({ kind: "assistant", text: previewRedacted(shown, width * 2) });
-				} else if (part?.type === "toolCall") {
-					lines.push({ kind: "tool", text: previewRedacted(describeToolCall(part.name, part.arguments ?? {}), width) });
-				}
-			}
-		} else if (msg.role === "toolResult") {
-			const out = Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join("\n") : "";
-			const first = out.split("\n").find((l: string) => l.trim()) ?? "";
-			const total = out.split("\n").filter((l: string) => l.trim()).length;
-			lines.push({ kind: "result", text: `  ${msg.isError ? "✗" : "→"} ${previewRedacted(first, width)}${total > 1 ? `  (+${total - 1} lines)` : ""}` });
-		}
+		lines.push(...transcriptEntryLines(raw, width));
 	}
-	if (lines.length > maxLines) {
-		const dropped = lines.length - maxLines;
-		return [{ kind: "meta", text: `(… ${dropped} earlier lines omitted)` }, ...lines.slice(-maxLines)];
-	}
-	return lines;
+	return cappedTranscriptLines(lines, maxLines);
 }
