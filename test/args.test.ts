@@ -54,7 +54,7 @@ test("every flag /cron add accepts is either on the usage line or left to /cron 
 	// Read the accepted flags out of the parser rather than keeping a third list by hand: the usage
 	// line said `--stateful` was the only one for as long as the two could drift silently.
 	const source = fs.readFileSync(path.join(import.meta.dirname, "..", "src", "args.ts"), "utf8");
-	const parser = source.slice(source.indexOf("export function parseAddArgs"), source.indexOf("export function splitCommand"));
+	const parser = source.slice(source.indexOf("const ADD_BOOLEAN_FLAGS"), source.indexOf("export function splitCommand"));
 	const accepted = [...new Set([...parser.matchAll(/"(--[a-z][a-z-]*)"/g)].map((m) => m[1]))].sort();
 	assert.deepEqual(accepted, [...ON_THE_USAGE_LINE, ...LEFT_TO_CRON_HELP].sort(), "a flag /cron add accepts belongs on one of the two lists above");
 	// And each of them really parses, so a stale list cannot pass by naming a flag nothing accepts.

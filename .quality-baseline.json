@@ -1108,32 +1108,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9c878184d8546bd7": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/args.ts",
-      "count": 1,
-      "metric": 39,
-      "metrics": [
-        39
-      ],
-      "sample": "39 cyclomatic complexity in parseAddArgs",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4848687fc099a3ba": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/args.ts",
-      "count": 1,
-      "metric": 40,
-      "metrics": [
-        40
-      ],
-      "sample": "40 cognitive complexity in parseAddArgs",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "021a1e1a68f957c7": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -9390,6 +9364,12 @@
     },
     {
       "at": "2026-12-10T12:14:37+00:00",
+      "event": "prune",
+      "removed": 2,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-10T13:10:44+00:00",
       "event": "prune",
       "removed": 2,
       "tightened": 0
