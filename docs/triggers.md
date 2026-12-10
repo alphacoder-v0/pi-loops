@@ -44,7 +44,9 @@ proposal `[proposed: waits for your yes]`, with `/triggers enable <n|id> asks ag
 remove <n|id> cancels it` under it; `list_triggers` gives `[proposed]`; `/triggers enable --all`
 passes over it and `set_trigger_state` refuses it. The page's **Watch for…** box sends one sentence as the chat message
 `Watch for: <sentence>`; a sentence with no time and nothing to wait for is answered by the page
-itself ("this reads like something to do now") and reaches no model. A sub-agent has no
+itself ("this reads like something to do now") and reaches no model. The box works in the project
+that the page's project picker shows, as **+ New** does: with another project picked, it starts a
+new conversation there and opens in it. The line under the field names the project. A sub-agent has no
 `new_trigger`. See [approval for a proposed watch](design.md#24-approval-for-a-proposed-watch).
 
 The model-facing tools see the calling project only: `list_triggers` takes `all_projects: true`

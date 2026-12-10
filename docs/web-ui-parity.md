@@ -846,11 +846,24 @@ weaker, and worth converting whenever one of them breaks.
       waiting for the person, which runs only after they set it up.
       `test/web-page.test.ts`: *the Watch for… box opens with three examples and no caption, and an
       example fills it*.
-- [x] Under the sentence field, before the examples, one dim line says where the sentence goes: "pi
-      reads this in this conversation and shows you the watch it would set up. Nothing runs until
-      you say yes." The field names it with `aria-describedby`. It hides with the examples while a
-      proposal's card shows in the box. `test/web-page.test.ts`: *the Watch for… box says the
-      sentence goes into this conversation and nothing runs before a yes*.
+- [x] Under the sentence field, before the examples, one dim line says where the sentence goes and
+      names the conversation's project: "pi reads this in this conversation, in api, and shows you
+      the watch it would set up. Nothing runs until you say yes." The field names it with
+      `aria-describedby`. It hides with the examples while a proposal's card shows in the box.
+      `test/web-page.test.ts`: *the Watch for… box says the sentence goes into this conversation and
+      nothing runs before a yes*.
+- [x] `+ Watch for…` and *Describe your own…* follow the project the list shows, as + New does. In
+      the open conversation's project they open the box in place. In another project they start a
+      conversation there through `POST /conversations/new`, with the same *starting a new
+      conversation in …* line and the same refusal, and go to it at `#watch`. A page opened at
+      `#watch` opens the box once it knows its project and puts `#chat` in the address. A watch is
+      set up in the project of the pi that reads the sentence, so the box never sends a sentence to
+      another project's conversation (#490). `test/web-page.test.ts`: *[watch-scope] + Watch for…
+      and Describe your own… open the box here when the picker shows this conversation's project,
+      and the box names it*; *[watch-scope] with another project picked, + Watch for… and Describe
+      your own… start a conversation there, as + New does, and go to it with the box open*;
+      *[watch-scope] a page opened at #watch opens the box once it knows its project, and its
+      address says the pane it shows*; journey J15.
 - [x] A sentence with no time word and nothing to wait for gets the card "This reads like something
       to do now, not something to watch." from the page itself: nothing is sent and no model is
       called. `test/web-page.test.ts`: *a sentence with no time and nothing to wait for gets the now
@@ -1136,7 +1149,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] + New always starts a conversation with its own pi in the project the list shows, including
       the open conversation's project, through `POST /conversations/new`, then goes to it or says
       why not. Other tabs stay on their conversations. `/clear` and `/new` typed start a new
-      conversation in place. `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
+      conversation in place. `+ Watch for…` follows the same project (#490). `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
       the list shows, the open one's too, and goes to it; other tabs stay*; `test/page-server.test.ts`:
       *POST /conversations/new starts one pi in a project the page lists, with that project's
       arguments, and refuses any other cwd without starting one*. A project with no arguments of its
@@ -1444,7 +1457,7 @@ weaker, and worth converting whenever one of them breaks.
 - **The Watch for… box's label, its "For example" caption, its project in the title, and the plan
   card's "Not right?" line.** The title and the placeholder say what the box takes, the examples
   are examples, and *Read it* reads the edited sentence again. The project is the one the list
-  shows above the button.
+  shows above the button, and the line under the field names it.
 - **The Watch card's chips (Result, Repeats, Checks), its kind heading (*On a schedule*, *When
   something happens*) and its *Remembers what changed since the last run* row.** The card has the
   inbox question's grammar (M5b.4 prototype, variant C): the first option is the one button,
