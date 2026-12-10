@@ -7,6 +7,10 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
+- **+ Watch for…** and **Describe your own…** on the page follow the project picker, as **+ New**
+  does. With another project picked, they start a new conversation in that project and open the
+  Watch for… box there. Before, the sentence went to the open conversation, and its watch was set
+  up in that conversation's project. The box now names the project under the field (#490).
 - A page opened with no pane in its address stays on the conversation. Before, it moved home by
   itself the first time the inbox had something new. The Inbox dot still says that something waits
   (#452).

@@ -4190,14 +4190,31 @@ async function startConversationIn(project) {
   if (!m) return { error: plain(str(r.body && r.body.error) || "the server did not answer") };
   return { url: r.body.url, id: decodeURIComponent(m[1]) };
 }
-/** + New starts a conversation with its own pi in the listed project and goes to it, leaving other tabs where they are. Typed /clear and /new start a new session in place. */
-$("newConv").onclick = () => {
-  const project = listSelection.cwd || listedProject() || cwd || undefined;
-  const note = row("notice", "", "starting a new conversation in " + projectName(project) + "…");
+/** The project + New and + Watch for… act in: the one the picker shows, as the rest of the page does (#490). */
+const creationProject = () => listSelection.cwd || listedProject() || cwd || undefined;
+/** Goes to a new conversation with its own pi in `project`, at `hash`; other tabs stay where they are. */
+function goToNewConversation(project, hash) {
+  const name = projectName(project);
+  const note = row("notice", "", "starting a new conversation in " + name + "…");
   startConversationIn(project)
-    .then((r) => (r.url ? location.assign(r.url + "#chat") : void (note.textContent = "No new conversation in " + projectName(project) + ": " + r.error)))
+    .then((r) => {
+      if (r.url) location.assign(r.url + hash);
+      else note.textContent = "No new conversation in " + name + ": " + r.error;
+    })
     .catch(() => {});
-};
+}
+/** Typed /clear and /new start a new session in place; + New leaves this one as it is. */
+$("newConv").onclick = () => goToNewConversation(creationProject(), "#chat");
+/**
+ * A watch is set up by the pi that reads the sentence, in its own project. Another project picked:
+ * the sentence goes to a new conversation there, which opens with this box (#490).
+ */
+function watchFor() {
+  const project = creationProject();
+  // The rail's answer for the picked project says whether it is this one where the two paths are spelled apart.
+  if (!project || !cwd || project === cwd || railAnswer?.own === true) return openWatch();
+  goToNewConversation(project, "#watch");
+}
 function focusInboxList() {
   const list = $("lscroll");
   list.tabIndex = -1;
@@ -4753,7 +4770,10 @@ for (const [k, el] of Object.entries(PANES)) {
 }
 // A page opens on the conversation, where a first run shows what a loop is. It stays there: the Inbox
 // dot says that something new waits at home (#452).
-showPane((location.hash || "").slice(1));
+// + Watch for… in another project lands here once: the box opens, and the address names the pane it shows.
+const watchOnArrival = location.hash === "#watch";
+if (watchOnArrival) history.replaceState(null, "", "/c/" + SESSION + "/#chat");
+showPane(watchOnArrival ? "chat" : (location.hash || "").slice(1));
 if (window.addEventListener) window.addEventListener("popstate", () => { showPane((location.hash || "").slice(1)); });
 
 /**
@@ -4855,6 +4875,9 @@ function openWatch(prefill) {
     ex.append(b);
   }
   watchPlanShown(false);
+  const where = cwd ? ", in " + projectName(cwd) + "," : "";
+  $("watchHow").textContent = "pi reads this in this conversation" + where
+    + " and shows you the watch it would set up. Nothing runs until you say yes.";
   if (prefill !== undefined) $("watchText").value = prefill;
   // The now card or the needs-more card goes. A proposal's card is never here while the box is
   // closed: closing the box moved it into the conversation.
@@ -5184,8 +5207,8 @@ function watchRedrawn() {
     else if (!rec.modal) watchToFeed(rec);
   }
 }
-$("watchFor").onclick = () => openWatch();
-$("firstRunWatch").onclick = () => openWatch();
+$("watchFor").onclick = watchFor;
+$("firstRunWatch").onclick = watchFor;
 $("watchRead").onclick = () => { readWatch().catch((e) => watchSay(String(e), true)); };
 $("watchClose").onclick = () => watchDialog().close();
 watchDialog().addEventListener("close", watchBoxClosed);
@@ -5202,6 +5225,8 @@ $("watchText").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.
   historyDrawn = true;
   drawProposals();
   feed.scrollTop = feed.scrollHeight;
+  // After the first state, so the box names this conversation's project.
+  if (watchOnArrival) openWatch();
   // Only what happened after the transcript we just replayed. The server numbers every event and
   // told us which number that was, so this is exact: a turn that is running right now keeps
   // streaming into the page instead of being dropped for being too early.
