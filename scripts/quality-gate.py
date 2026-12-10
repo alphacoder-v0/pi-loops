@@ -403,12 +403,17 @@ def cmd_baseline(args: argparse.Namespace) -> int:
         if errors:
             die("refusing to prune while checks fail to run: " + "; ".join(errors))
         cmp = compare(aggregate(findings), existing)
+        selected = set(args.only) if args.only else None
         removed = 0
         tightened = 0
         for e in cmp["stale"]:
+            if selected is not None and e["check"] not in selected:
+                continue
             del existing["entries"][e["key"]]
             removed += 1
         for e in cmp["improved"]:
+            if selected is not None and e["check"] not in selected:
+                continue
             entry = existing["entries"][e["key"]]
             entry["count"] = e["count"]
             if e["metric"] is not None:
@@ -469,7 +474,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="quality-gate.py", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=None, help=f"config path (default: ./{CONFIG_DEFAULT})")
     p.add_argument("--baseline", default=None, help="override baseline path from config")
-    p.add_argument("--only", nargs="*", default=None, help="run only these checks")
+    p.add_argument("--only", action="append", default=None, help="run only this check; repeat for several")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("report", help="show all findings grouped by new / worsened / stale / baselined")

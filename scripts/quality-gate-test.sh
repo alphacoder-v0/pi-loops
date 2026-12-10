@@ -70,16 +70,23 @@ python3 - "$TMP_BASELINE" <<'PY'
 import json, sys
 p = sys.argv[1]
 d = json.load(open(p))
-d["entries"]["deadbeefdeadbeef"] = {"check": "complexity", "rule": "complexity", "file": "src/__no_such_file__",
-                                    "count": 1, "metric": 42, "sample": "stale fixture", "added_at": "1970-01-01T00:00:00+00:00", "reason": "self-test"}
+for key, check in (("deadbeefdeadbeef", "complexity"), ("deadbeefdeadbeec", "duplication")):
+    d["entries"][key] = {"check": check, "rule": check, "file": "src/__no_such_file__",
+                         "count": 1, "metric": 42, "sample": "stale fixture", "added_at": "1970-01-01T00:00:00+00:00", "reason": "self-test"}
 json.dump(d, open(p, "w"), indent=2)
 PY
 if run_gate check >/dev/null 2>&1; then bad "stale entry should fail check"; else ok "stale entry fails check"; fi
-run_gate baseline --prune >/dev/null 2>&1 || true
-if python3 -c 'import json,sys; sys.exit(0 if "deadbeefdeadbeef" not in json.load(open(sys.argv[1]))["entries"] else 1)' "$TMP_BASELINE"; then
-  ok "prune removed the stale entry"
+run_gate --only complexity baseline --prune >/dev/null 2>&1 || true
+if python3 -c 'import json,sys; e=json.load(open(sys.argv[1]))["entries"]; sys.exit(0 if "deadbeefdeadbeef" not in e and "deadbeefdeadbeec" in e else 1)' "$TMP_BASELINE"; then
+  ok "selective prune leaves other checks untouched"
 else
-  bad "prune did not remove the stale entry"
+  bad "selective prune did not leave other checks untouched"
+fi
+run_gate baseline --prune >/dev/null 2>&1 || true
+if python3 -c 'import json,sys; e=json.load(open(sys.argv[1]))["entries"]; sys.exit(0 if "deadbeefdeadbeef" not in e and "deadbeefdeadbeec" not in e else 1)' "$TMP_BASELINE"; then
+  ok "prune removed the stale entries"
+else
+  bad "prune did not remove the stale entries"
 fi
 if run_gate check >/dev/null 2>&1; then ok "check passes after prune"; else bad "check should pass after prune"; fi
 
