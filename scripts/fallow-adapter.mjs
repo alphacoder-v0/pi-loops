@@ -106,21 +106,30 @@ function isGatingFinding(item) {
   return Boolean(item?.finding_id) && (!item.effective_severity || item.effective_severity === "error");
 }
 
-function deadCodeFinding(item, fallbackRule) {
+function deadCodeLocations(item) {
+  if (Array.isArray(item.locations) && item.locations.length) {
+    return item.locations.map((location) => ({ file: location.path || "package.json", line: location.line }));
+  }
+  const files = Array.isArray(item.files) ? item.files : [];
+  return [{ file: item.path || files[0] || "package.json", line: item.line }];
+}
+
+function deadCodeFinding(item, fallbackRule, location) {
   const rule = item.finding_id.split(":")[1] || fallbackRule;
   const files = Array.isArray(item.files) ? item.files : [];
-  const file = item.path || files[0] || "package.json";
   const name = NAME_KEYS.map((k) => item[k]).find((v) => typeof v === "string" && v);
-  const subject = name || (files.length ? files.join(" -> ") : file);
-  return { file, line: item.line, rule, message: `${rule.replace(/-/g, " ")}: ${subject}` };
+  const subject = name || (files.length ? files.join(" -> ") : location.file);
+  return { file: location.file, line: location.line, rule, message: `${rule.replace(/-/g, " ")}: ${subject}` };
 }
 
 function deadCode(data) {
   const lists = Object.entries(data).filter(([, items]) => Array.isArray(items));
   for (const [key, items] of lists) {
     for (const item of items.filter(isGatingFinding)) {
-      const f = deadCodeFinding(item, key);
-      emit(f.file, f.line, f.rule, f.message);
+      for (const location of deadCodeLocations(item)) {
+        const f = deadCodeFinding(item, key, location);
+        emit(f.file, f.line, f.rule, f.message);
+      }
     }
   }
 }
