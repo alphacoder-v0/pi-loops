@@ -229,7 +229,7 @@ function valueAt(index) {
 	return value;
 }
 function usage() {
-	console.error("usage: npm run journey -- <J1..J14|all> [--lanes <n>] [--against <ref>] [--reply <text>] [--receipt <file> --criterion journeys --produced-by <name>]");
+	console.error("usage: npm run journey -- <J1..J15|all> [--lanes <n>] [--against <ref>] [--reply <text>] [--receipt <file> --criterion journeys --produced-by <name>]");
 	process.exit(2);
 }
 function installLine(tool) {

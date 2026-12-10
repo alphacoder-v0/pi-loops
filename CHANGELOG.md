@@ -29,6 +29,11 @@ All notable changes to pi-loops are documented here. The format follows
   run like the page's other times, such as `tomorrow 09:00`, and a watch that repeats every few
   minutes no longer shows a next run before you answer. The receipt reads *Set up in the
   background*. A card drawn before the update still answers in its old words (#471).
+- The project picker now scopes the whole page. The Loops rail and its actions, its today line, the
+  failing-loop and paused notes, and home's Loops line show the chosen project, and the rail names it
+  when it is not the open conversation's. Opening a conversation, or its Chat, moves the picker to
+  that conversation's project. Before, they showed the open conversation's project beside another
+  project's Inbox (#473).
 
 ### Fixed
 

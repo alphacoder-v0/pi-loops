@@ -142,6 +142,13 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					button.dataset.state = m[1]; button.dataset.on = m[2]; button._text = m[3];
 					e._stateButtons.push(button);
 				}
+				e._runButtons = [];
+				const runs = /<button\b[^>]*data-run="([^"]*)"[^>]*>([^<]*)<\/button>/g;
+				while ((m = runs.exec(e._html))) {
+					const button = el("button");
+					button.dataset.run = m[1]; button._text = m[2];
+					e._runButtons.push(button);
+				}
 				e._answerButtons = [];
 				const answers = /<button\b[^>]*data-answer="([^"]*)"[^>]*>([^<]*)<\/button>/g;
 				while ((m = answers.exec(e._html))) {
@@ -168,9 +175,9 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			get innerHTML() { return e._html ?? ""; },
 			querySelector: () => el(),
-			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel === "[data-answer]" ? (e._answerButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
+			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel === "[data-run]" ? (e._runButtons ?? []) : sel === "[data-answer]" ? (e._answerButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
-			removeAttribute() {},
+			removeAttribute(k: string) { if (e._attrs) delete e._attrs[k]; },
 			// What a browser does with Enter in a form, and the page's only way to send a line
 			// without a click: it asks the form to submit itself.
 			requestSubmit() {
@@ -287,7 +294,9 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			json: async () =>
 				answered !== undefined
 					? withStatus ? given.__body : answers[answered]
-					: String(url).includes("/state")
+					: String(url).includes("/automation")
+						? { cwd: state?.cwd ?? null, own: true, automation: state?.automation }
+						: String(url).includes("/state")
 						? state
 						: String(url).includes("/history")
 							? history
@@ -6249,7 +6258,7 @@ test("the Loops activity row reveals its card in closed Handled", { timeout: 20_
 	}
 });
 
-test("the Loops activity row restores its finding's project and focuses that card", { timeout: 20_000 }, async () => {
+test("the Loops activity row opens its finding in the project shown and focuses that card", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const activity = activityAnswer();
 	activity.items[0].inboxIds = [NEWS_CARD.id];
@@ -6258,21 +6267,19 @@ test("the Loops activity row restores its finding's project and focuses that car
 	try {
 		const picker = g.document.getElementById("project");
 		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
-		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web" };
+		answers["/activity"] = { ...activity, cwd: "/work/web" };
 		picker.value = "/work/web";
 		picker.onchange();
 		await settled();
-		answers["/conversations"] = listAnswer(ROWS);
-		answers["/inbox?"] = INBOX;
 		const slot = g.document.getElementById("activitySlot");
 		slot.children[0]._on.click();
 		const row = slot.children[1].children.find((li: any) => li.dataset.inb === NEWS_CARD.id);
 		row._on.click();
 		await settled();
-		assert.equal(g.document.activeElement.dataset.inb, NEWS_CARD.id, "the project reset loads and focuses the linked finding");
-		assert.equal(picker.value, "/work/api", "the picker returns to the session's project");
-		assert.equal(dom.calls.filter((c) => c.url.startsWith("/conversations?")).at(-1)?.url, `/conversations?session=${SESSION_UNDER_TEST}`, "the restored list query carries no cwd");
-		assert.equal(dom.calls.filter((c) => c.url.startsWith("/inbox?")).at(-1)?.url, `/inbox?session=${SESSION_UNDER_TEST}`, "the restored inbox query carries no cwd");
+		assert.equal(g.document.activeElement.dataset.inb, NEWS_CARD.id, "the linked finding is focused");
+		assert.equal(picker.value, "/work/web", "the picker stays on the project shown");
+		assert.equal(dom.calls.filter((c) => c.url.startsWith("/inbox?")).at(-1)?.url, `/inbox?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fweb`, "the inbox stays on that project");
 	} finally {
 		dom.dispose();
 	}
@@ -6315,11 +6322,10 @@ test("the Loops activity row drops a delayed result after a newer project select
 		const picker = g.document.getElementById("project");
 		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
 		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		answers["/activity"] = { ...activity, cwd: "/work/web" };
 		picker.value = "/work/web";
 		picker.onchange();
 		await settled();
-		answers["/conversations"] = listAnswer(ROWS);
-		answers["/inbox?"] = INBOX;
 		const originalFetch = g.fetch;
 		let release: (value: unknown) => void = () => {};
 		let blockNextInbox = true;
@@ -6334,15 +6340,14 @@ test("the Loops activity row drops a delayed result after a newer project select
 		slot.children[0]._on.click();
 		const row = slot.children[1].children.find((li: any) => li.dataset.inb === NEWS_CARD.id);
 		row._on.click();
-		await until(() => !blockNextInbox, "the return to the conversation project is waiting for its Inbox");
-		assert.equal(picker.value, "/work/api", "the picker shows the destination while its cards load");
+		await until(() => !blockNextInbox, "the finding waits for the Inbox to list it");
 		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/tools" });
 		answers["/inbox?"] = { ...INBOX, cwd: "/work/tools", cards: [] };
 		picker.value = "/work/tools";
 		picker.onchange();
 		picker.focus();
 		await settled();
-		release({ json: async () => INBOX });
+		release({ json: async () => ({ ...INBOX, cwd: "/work/web" }) });
 		await settled();
 		assert.equal(picker.value, "/work/tools", "the newer picker selection remains active");
 		assert.equal(g.document.activeElement, picker, "the delayed navigation leaves the picker focused");
@@ -7949,6 +7954,439 @@ test("a failed assertion on a drawn node prints that node, not the page, so its 
 		})();
 		assert.ok(err, "two different nodes are not equal");
 		assert.ok(err.message.length < 100_000, `the message is ${err.message.length} characters`);
+	} finally {
+		dom.dispose();
+	}
+});
+
+// #473: the picker scopes the whole page. The rail comes from GET /automation for the project shown.
+const WEB_Q = `?session=${SESSION_UNDER_TEST}&cwd=%2Fwork%2Fweb`;
+const WEB_JOB = { id: "cron-w", name: "web-check", schedule: "every 15m", stateful: true, enabled: true, prompt: "look", runs: 5, failing: 3, lastError: "exit 2" };
+const webRail = (jobs: unknown[] = [WEB_JOB], extra: Record<string, unknown> = {}) => ({ cwd: "/work/web", own: false, automation: { installed: true, dir: "/loops", jobs, rules: [], elsewhere: { jobs: 1, rules: 0 }, ...extra } });
+const railHtml = () => String((globalThis as any).document.getElementById("auto")._html ?? "");
+/** A page opened at `hash`, which the stub's location takes only once it is made. */
+async function startAt(hash: string, state: unknown, answers: Record<string, unknown>) {
+	const dom = stubDom(state, { messages: [] }, new Map(), answers);
+	(globalThis as any).location.hash = hash;
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	return dom;
+}
+async function pickProject(cwd: string) {
+	const picker = (globalThis as any).document.getElementById("project");
+	picker.value = cwd;
+	picker.onchange();
+	await settled();
+	return picker;
+}
+
+test("choosing another project asks /automation and /activity for it and draws only its loops, its failing note and its scope line [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(STATE, answers);
+	try {
+		assert.match(railHtml(), /nightly/, "the conversation's project first");
+		assert.ok(dom.calls.some((c) => c.url === `/automation?session=${SESSION_UNDER_TEST}`), "asked with no cwd while nothing is picked");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		await pickProject("/work/web");
+		assert.ok(dom.calls.some((c) => c.url === "/automation" + WEB_Q), "the rail asks for the project picked");
+		assert.ok(dom.calls.some((c) => c.url === "/activity" + WEB_Q), "and so does Today");
+		assert.match(railHtml(), /web-check/);
+		assert.doesNotMatch(railHtml(), /nightly/, "no row of the conversation's project");
+		assert.match(railHtml(), /web · not this conversation's project/, "the rail names the project it shows");
+		assert.match(treeText(g.document.getElementById("failingNote")), /web-check/, "the failing note is the shown project's");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the rail draws from /automation, not from the conversation's state, on every poll and redraw [one-scope]", { timeout: 20_000 }, async () => {
+	const api = { cwd: "/work/api", own: true, automation: { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], id: "cron-api", name: "api-loop" }] } };
+	const dom = await startPage(STATE, { ["/automation" + WEB_Q]: webRail(), "/automation?": api, "/conversations": listAnswer(ROWS), "/inbox?": INBOX });
+	try {
+		assert.match(railHtml(), /api-loop/);
+		assert.doesNotMatch(railHtml(), /nightly/, "the state's own automation is not drawn");
+		await dom.poll();
+		assert.match(railHtml(), /api-loop/, "after a poll");
+		assert.doesNotMatch(railHtml(), /nightly/);
+		await pickProject("/work/web");
+		await pickProject("/work/api");
+		assert.match(railHtml(), /api-loop/, "after the picker comes back");
+		assert.doesNotMatch(railHtml(), /nightly/);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("switching projects empties the rail, the failing note and Today at once and ignores delayed answers for the earlier project [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	let release: (v: unknown) => void = () => {};
+	const state = { ...STATE, automation: { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], failing: 3, lastError: "exit 1" }] } };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise((r) => { release = r; }), "/conversations": listAnswer(ROWS), "/inbox?": INBOX, "/activity": activityAnswer() };
+	const dom = await startPage(state, answers);
+	try {
+		assert.match(railHtml(), /nightly/);
+		assert.equal(g.document.getElementById("failingNote").hidden, false, "the conversation's project has a failing loop");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		answers["/activity"] = new Promise(() => {});
+		await pickProject("/work/web");
+		assert.equal(railHtml(), "", "no row from the project left");
+		assert.equal(g.document.getElementById("auto")._attrs["aria-busy"], "true", "the rail says it is waiting");
+		assert.equal(g.document.getElementById("failingNote").hidden, true, "nor its failing note");
+		assert.equal(treeText(g.document.getElementById("activitySlot")), "", "nor its Today");
+		answers["/conversations"] = listAnswer(ROWS);
+		answers["/inbox?"] = INBOX;
+		await pickProject("/work/api");
+		assert.match(railHtml(), /nightly/, "back on the conversation's project");
+		assert.equal(g.document.getElementById("auto")._attrs["aria-busy"], undefined, "and no longer says it is waiting");
+		release(webRail());
+		await settled();
+		assert.doesNotMatch(railHtml(), /web-check/, "the late answer for web does not draw");
+		assert.match(railHtml(), /nightly/);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("an in-place move to another conversation returns the picker, the rail and Today to its project, and drops a late answer for the project picked earlier [one-scope]", { timeout: 20_000 }, async () => {
+	let release: (v: unknown) => void = () => {};
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise((r) => { release = r; }), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(STATE, answers);
+	try {
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		answers["/inbox?"] = { ...INBOX, cwd: "/work/web", cards: [] };
+		await pickProject("/work/web");
+		answers["/conversations"] = listAnswer(ROWS);
+		answers["/inbox?"] = INBOX;
+		const before = dom.calls.length;
+		dom.source().onmessage({ data: JSON.stringify({ type: "page_moved", sessionId: "01b0-moved", seq: 1, epoch: "e1" }) });
+		await settled();
+		const after = dom.calls.slice(before).map((c) => c.url);
+		for (const route of ["/conversations?", "/inbox?", "/automation?", "/activity?"]) {
+			const asked = after.filter((u) => u.startsWith(route));
+			assert.ok(asked.length > 0, `${route} is asked again`);
+			assert.ok(asked.every((u) => u === `${route}session=01b0-moved`), `${route} with no cwd; got ${asked.join(", ")}`);
+		}
+		assert.match(railHtml(), /nightly/, "the moved-to conversation's project");
+		release(webRail());
+		await settled();
+		assert.doesNotMatch(railHtml(), /web-check/, "the answer for the project picked earlier does not draw");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("an older Loops answer does not overwrite a newer one for the same selection [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const dom = await startPage(STATE, { "/conversations": listAnswer(ROWS), "/inbox?": INBOX });
+	try {
+		const originalFetch = g.fetch;
+		let release: (v: unknown) => void = () => {};
+		let blocked = false;
+		g.fetch = (url: unknown, opts?: unknown) => {
+			if (!blocked && String(url).startsWith("/automation?")) {
+				blocked = true;
+				return new Promise((resolve) => { release = resolve; });
+			}
+			return originalFetch(url, opts);
+		};
+		const older = { cwd: "/work/api", own: true, automation: { ...STATE.automation, jobs: [{ ...STATE.automation.jobs[0], name: "older" }] } };
+		await dom.poll();
+		await dom.poll();
+		assert.match(railHtml(), /nightly/, "the newer answer is drawn");
+		release({ json: async () => older });
+		await settled();
+		assert.doesNotMatch(railHtml(), /older/, "the older answer lands after it and is dropped");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("a project that disappears returns the picker to the conversation's project and the conversation keeps polling [one-scope]", { timeout: 20_000 }, async () => {
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: { __status: 404, __body: { error: "no such project" } }, "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(STATE, answers);
+	try {
+		const picker = await pickProject("/work/web");
+		await settled();
+		assert.equal(picker.value, "/work/api", "the picker is back on the conversation's project");
+		assert.match(railHtml(), /nightly/);
+		const before = dom.calls.length;
+		await dom.poll();
+		assert.ok(dom.calls.slice(before).some((c) => c.url === `/c/${SESSION_UNDER_TEST}/state`), "the conversation still polls its state");
+		assert.ok(dom.calls.slice(before).some((c) => c.url === `/automation?session=${SESSION_UNDER_TEST}`), "and its own project's loops");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("another project's rail hides this conversation's runtime box and last check [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const state = { ...STATE, lastPoll: { state: "ok", at: new Date().toISOString() } };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(state, answers);
+	try {
+		assert.equal(g.document.getElementById("runtimeBox").hidden, false);
+		assert.match(railHtml(), /last check: ok/, "the conversation's last check");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(g.document.getElementById("runtimeBox").hidden, true, "the runtime is this conversation's pi, not web's");
+		assert.doesNotMatch(railHtml(), /last check/);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the paused note follows the shown project, while the upgrade hold and the background status stay [one-scope][paused-note]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } };
+	const dom = await startPage({ ...STATE, automation: { ...STATE.automation, hostPid: undefined, paused: "pi-loops is not running" } }, answers);
+	try {
+		assert.match(treeText(g.document.getElementById("pausedNote")), /Loops and checks are paused/);
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(g.document.getElementById("pausedNote").hidden, true, "web has nothing paused to say");
+		assert.match(treeText(g.document.getElementById("sbHost")), /pi-loops is not running/);
+	} finally {
+		dom.dispose();
+	}
+	let release: (v: unknown) => void = () => {};
+	const later: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise((r) => { release = r; }), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const up = await startPage({ ...STATE, automation: { ...STATE.automation, hostPid: 77 } }, later);
+	try {
+		await pickProject("/work/web");
+		assert.match(treeText(g.document.getElementById("sbHost")), /pi-loops running in the background/, "the machine's fact does not wait for the rail");
+		release(webRail());
+		await settled();
+		assert.match(treeText(g.document.getElementById("sbHost")), /pi-loops running in the background/);
+	} finally {
+		up.dispose();
+	}
+});
+
+test("a project with no loops hides the rail only once its own answer arrives, and a phone on Loops stays there meanwhile [one-scope][no-loops]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	let release: (v: unknown) => void = () => {};
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise((r) => { release = r; }), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startAt("#loops", STATE, answers);
+	try {
+		assert.equal(g.document.body.dataset.pane, "loops");
+		await pickProject("/work/web");
+		assert.equal(g.document.body.dataset.loops, "some", "nothing is decided while the answer is on its way");
+		assert.equal(g.document.body.dataset.pane, "loops");
+		release(webRail([]));
+		await settled();
+		assert.equal(g.document.body.dataset.loops, "none", "web has none");
+		assert.equal(g.document.body.dataset.pane, "inbox");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
+test("run, Pause and Stop this run on another project's row act on that project's loop [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const running = { ...WEB_JOB, failing: undefined, lastError: undefined, running: true, run: { runId: LOOP_RUN, since: new Date(Date.now() - 60_000).toISOString() } };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail([running]), "/loops/state": { ok: true, enabled: false, line: "paused" }, "/loops/stop": { ok: true }, "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(STATE, answers);
+	try {
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		const auto = g.document.getElementById("auto");
+		press(auto.querySelectorAll("[data-run]")[0]);
+		press(auto.querySelectorAll("[data-state]")[0]);
+		await settled();
+		press(buttonIn(loopSlot(), "Stop this run"));
+		press(buttonIn(loopSlot(), "Stop it"));
+		await settled();
+		assert.deepEqual(dom.calls.filter((c) => c.url === `/c/${SESSION_UNDER_TEST}/trigger/immediate`).map((c) => c.body), [{ id: "cron-w" }], "run asks this conversation to run web's loop: its card comes here");
+		assert.deepEqual(dom.calls.filter((c) => c.url === "/loops/state").map((c) => c.body), [{ jobId: "cron-w", enabled: false }]);
+		assert.deepEqual(dom.calls.filter((c) => c.url === "/loops/stop").map((c) => c.body), [{ runId: LOOP_RUN }]);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("a Stop this run confirm does not follow the rail into another project [one-scope]", { timeout: 20_000 }, async () => {
+	const run = { runId: LOOP_RUN, since: new Date(Date.now() - 60_000).toISOString() };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail([{ ...WEB_JOB, failing: undefined, running: true, run }]), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(loopState({ running: true, run }), answers);
+	try {
+		press(buttonIn(loopSlot(), "Stop this run"));
+		assert.ok(buttonIn(loopSlot(), "Stop it"), "the confirm is open on the conversation's loop");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.match(railHtml(), /web-check/);
+		assert.equal(buttonIn(loopSlot(), "Stop it"), undefined, "web's row with the same run opens with no confirm");
+		assert.ok(buttonIn(loopSlot(), "Stop this run"));
+		assert.equal(dom.calls.filter((c) => c.url === "/loops/stop").length, 0);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("Chat brings the picker back to the conversation's project and its loops [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startAt("#inbox", STATE, answers);
+	try {
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		const picker = await pickProject("/work/web");
+		assert.match(railHtml(), /web-check/);
+		answers["/conversations"] = listAnswer(ROWS);
+		g.history.pushState = () => {};
+		g.document.getElementById("tabChat").onclick({ preventDefault() {} });
+		await settled();
+		assert.equal(picker.value, "/work/api");
+		assert.match(railHtml(), /nightly/, "the rail beside the conversation is its own project's");
+		assert.doesNotMatch(railHtml(), /web-check/);
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
+test("a notification opens its decision's project and the rail follows it [one-scope]", { timeout: 20_000 }, async () => {
+	const answer = activityAnswer();
+	const finding = { ...DECISION_CARD, id: "inb-notified", headline: "Deploy the site?" };
+	const answers: Record<string, unknown> = {
+		["/automation" + WEB_Q]: webRail(),
+		["/conversations" + WEB_Q]: listAnswer([], { cwd: "/work/web" }),
+		["/inbox" + WEB_Q]: { ...INBOX, cwd: "/work/web", cards: [finding] },
+		"/conversations?": listAnswer(ROWS),
+		"/inbox?": INBOX,
+	};
+	const { dom, doc, notifications, done } = await activityPage(answer, {}, answers);
+	try {
+		await doc.getElementById("notifyMe")._on.click();
+		doc.visibilityState = "hidden";
+		answer.attention = { ...answer.attention, newDecisions: [{ id: finding.id, cwd: "/work/web", headline: finding.headline }] };
+		await dom.poll();
+		notifications[0].onclick?.();
+		await settled();
+		assert.equal(doc.getElementById("project").value, "/work/web");
+		assert.match(railHtml(), /web-check/, "the rail shows the decision's project");
+	} finally {
+		done();
+	}
+});
+
+test("the home Loops line counts the shown project's loops, rules and failing ones [one-scope][home-rail]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail([WEB_JOB, { ...WEB_JOB, id: "cron-w2", name: "web-two", failing: undefined }]), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startAt("#inbox", STATE, answers);
+	try {
+		const summary = g.document.getElementById("loopsSummary");
+		assert.equal(treeText(summary).replace(/\s+/g, " "), "1 loop ▸");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(treeText(summary).replace(/\s+/g, " "), "2 loops · 1 failing ▸", "web's loops, not the conversation's");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
+test("a late Today answer for the project left is not drawn [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const web = activityAnswer();
+	web.cwd = "/work/web";
+	web.items = web.items.map((i: any) => ({ ...i, source: { ...i.source, name: "web-check" } }));
+	const answers: Record<string, unknown> = { ["/activity" + WEB_Q]: web, "/conversations": listAnswer(ROWS), "/inbox?": INBOX, "/activity": activityAnswer() };
+	const dom = await startPage(STATE, answers);
+	try {
+		const originalFetch = g.fetch;
+		let release: (v: unknown) => void = () => {};
+		let blocked = false;
+		g.fetch = (url: unknown, opts?: unknown) => {
+			if (!blocked && String(url) === `/activity?session=${SESSION_UNDER_TEST}`) {
+				blocked = true;
+				return new Promise((resolve) => { release = resolve; });
+			}
+			return originalFetch(url, opts);
+		};
+		void dom.poll();
+		await until(() => blocked, "the poll asks for the conversation's Today");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		release({ json: async () => activityAnswer() });
+		await settled();
+		const slot = g.document.getElementById("activitySlot");
+		slot.children[0]._on.click();
+		assert.match(treeText(slot), /web-check/, "Today is web's");
+		assert.doesNotMatch(treeText(slot), /issue-triage/, "the late answer for the project left is dropped");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the runtime box goes while the rail waits for the picked project's answer, and says nothing false meanwhile [one-scope]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	let release: (v: unknown) => void = () => {};
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise((r) => { release = r; }), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(STATE, answers);
+	try {
+		assert.equal(g.document.getElementById("runtimeBox").hidden, false, "the conversation's runtime first");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(g.document.getElementById("runtimeBox").hidden, true, "no runtime while nobody knows whose project is shown");
+		assert.notEqual(g.document.getElementById("runtime").textContent, "no snapshot yet", "the conversation has a snapshot");
+		release(webRail());
+		await settled();
+		assert.equal(g.document.getElementById("runtimeBox").hidden, true, "web's rail is not this conversation's");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the paused note shows once the picked project's answer says its loops are paused [one-scope][paused-note]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail([WEB_JOB], { paused: "pi-loops is not running" }), "/conversations": listAnswer(ROWS), "/inbox?": { ...INBOX, cards: [] } };
+	const dom = await startPage({ ...STATE, automation: { ...STATE.automation, hostPid: undefined } }, answers);
+	try {
+		assert.equal(g.document.getElementById("pausedNote").hidden, true, "the conversation's project has nothing paused");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(g.document.getElementById("pausedNote").hidden, false, "drawn when the answer lands, not at the next poll");
+		assert.match(treeText(g.document.getElementById("pausedNote")), /paused/);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("the home Loops line does not count the project left while the picked one's answer is on its way [one-scope][home-rail]", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: new Promise(() => {}), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startAt("#inbox", STATE, answers);
+	try {
+		const summary = g.document.getElementById("loopsSummary");
+		assert.equal(treeText(summary).replace(/\s+/g, " "), "1 loop ▸");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		assert.equal(summary.hidden, true, "no count, the conversation's least of all, for a project not yet answered");
+	} finally {
+		g.location.hash = "";
+		dom.dispose();
+	}
+});
+
+test("a row's note does not come back with its project after the picker leaves and returns [one-scope]", { timeout: 20_000 }, async () => {
+	const run = { runId: LOOP_RUN, since: new Date(Date.now() - 60_000).toISOString() };
+	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail(), "/loops/stop": { __status: 500, __body: { error: "no answer from the run" } }, "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(loopState({ running: true, run }), answers);
+	try {
+		press(buttonIn(loopSlot(), "Stop this run"));
+		press(buttonIn(loopSlot(), "Stop it"));
+		await settled();
+		assert.match(treeText(loopSlot()), /Could not stop it: no answer from the run/, "the note is on the conversation's row");
+		answers["/conversations"] = listAnswer(ROWS, { cwd: "/work/web" });
+		await pickProject("/work/web");
+		answers["/conversations"] = listAnswer(ROWS);
+		await pickProject("/work/api");
+		assert.match(railHtml(), /pr-watch/, "back on the conversation's loop");
+		assert.doesNotMatch(treeText(loopSlot()), /Could not stop it/, "the note went with the project left");
 	} finally {
 		dom.dispose();
 	}
