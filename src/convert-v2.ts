@@ -124,6 +124,93 @@ function convertRules(dir: string, log: (line: string) => void): number {
 }
 
 
+interface ConvertibleJobsFile {
+	text: string;
+	jobs: V2Job[];
+	dropped: number;
+}
+
+function readConvertibleJobsFile(jobsFile: string): ConvertibleJobsFile | undefined {
+	let text: string;
+	try { text = fs.readFileSync(jobsFile, "utf8"); }
+	catch (err: any) { if (err?.code === "ENOENT") return undefined; throw err; }
+	let parsed: { version?: unknown; jobs?: unknown };
+	// A file that does not parse is not converted: the store says what is wrong with it, as it did before.
+	try { parsed = JSON.parse(text) as typeof parsed; }
+	catch { return undefined; }
+	if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.jobs)) return undefined;
+	// Only a file that says it is version 2 or older is converted: a version that is not a number is not one this code wrote.
+	if (typeof parsed.version !== "number" || parsed.version >= JOBS_FILE_VERSION) return undefined;
+	const jobs = (parsed.jobs as unknown[]).filter((job): job is V2Job => !!job && typeof job === "object" && !Array.isArray(job) && typeof (job as V2Job).id === "string");
+	return { text, jobs, dropped: parsed.jobs.length - jobs.length };
+}
+
+function runningMarkerOf(job: V2Job): RunningMarker | undefined {
+	const running = job.running as unknown;
+	return running && typeof running === "object" && typeof (running as RunningMarker).runId === "string" && Number.isInteger((running as RunningMarker).pid) && validStamp((running as RunningMarker).startedAt) ? (running as RunningMarker) : undefined;
+}
+
+function jobLane(job: V2Job): string | undefined {
+	// The lane its owed run goes to: the loop's own, or the conversation a plain job names when that is a conversation's id.
+	return job.stateful ? loopLane(job.id) : typeof job.sessionId === "string" && parseLane(job.sessionId)?.kind === "conversation" ? job.sessionId : undefined;
+}
+
+function recoverRunningMarker(job: V2Job, entry: JobClock, marker: RunningMarker, lastDue: string | undefined, lane: string | undefined, requests: RequestStore, records: ReturnType<JobStore["allRuns"]>, log: (line: string) => void): string | undefined {
+	const record = records.find((r) => r.runId === marker.runId);
+	if (record) {
+		entry.runs = Math.max(entry.runs, record.ordinal ?? entry.runs + 1);
+		return undefined;
+	}
+	const alive = marker.pid === process.pid || writerAlive(marker.pid, undefined, marker.startedAt);
+	if (alive) {
+		log(`cron ${job.name ?? job.id}: an older pi-loops process still runs it; its record will come`);
+		return undefined;
+	}
+	if (job.stateful) return lastDue ?? marker.startedAt;
+	if (lane && !promptWritten(requests, lane, marker.runId)) return lastDue ?? marker.startedAt;
+	if (lane && !requests.list(lane).some((row) => row.id === marker.runId)) entry.runs++;
+	return undefined;
+}
+
+function conversionEntries(jobs: V2Job[], requests: RequestStore, records: ReturnType<JobStore["allRuns"]>, log: (line: string) => void): { entries: Record<string, JobClock>; owed: Array<{ job: V2Job; slot: string }> } {
+	// Step 1: the cursors. The version 2 file is the truth until step 5 writes version 3, so an entry a partial attempt left is written again.
+	const entries: Record<string, JobClock> = {};
+	const owed: Array<{ job: V2Job; slot: string }> = [];
+	for (const job of jobs) {
+		const entry = { ...fromV2(job).clock };
+		if (validStamp(job.cwdMissingSince)) entry.cwdMissing = job.cwdMissingSince;
+		const lane = jobLane(job);
+		const marker = runningMarkerOf(job);
+		const lastDue = validStamp(job.lastDueAt) ? job.lastDueAt : undefined;
+		let slot = validStamp(job.owedSlot) ? job.owedSlot : undefined;
+		if (marker) {
+			const recovered = recoverRunningMarker(job, entry, marker, lastDue, lane, requests, records, log);
+			slot ??= recovered;
+		}
+		entries[job.id] = entry;
+		if (slot) owed.push({ job, slot });
+	}
+	return { entries, owed };
+}
+
+function writeConvertedJobs(jobsFile: string, text: string, jobs: V2Job[], dropped: number, log: (line: string) => void): void {
+	// Step 5: the version 2 text kept beside, then the definitions as version 3, each as on or off as it
+	// was. This write is the upgrade's one commit point: a start that stops before it does every step
+	// again, and one after it finds version 3 and does none.
+	const v3 = jobs.map((job) => {
+		const { host: _host, ...rest } = job as V2Job & { host?: unknown };
+		return fromV2(rest as V2Job).job;
+	});
+	writeFileAtomic(`${jobsFile}.v2.bak`, text);
+	const converted = `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: v3 }, null, 2)}
+`;
+	// The store's own backup (`jobs.json.bak`, what it tells a person to restore) is version 2 too
+	// while 0.24.2 wrote it last: restored, it would be an upgrade again. It becomes this version's.
+	writeFileAtomic(`${jobsFile}.bak`, converted);
+	writeFileAtomic(jobsFile, converted);
+	log(`jobs.json: version 2 converted to version 3 (${jobs.length} job(s)${dropped ? `, ${dropped} entr${dropped === 1 ? "y" : "ies"} with no id left out` : ""}); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here`);
+}
+
 function convertJobs(dir: string, log: (line: string) => void): { jobs: number; held: boolean } {
 	const none = { jobs: 0, held: false };
 	const jobsFile = path.join(dir, JOBS_FILE);
@@ -134,74 +221,27 @@ function convertJobs(dir: string, log: (line: string) => void): { jobs: number; 
 		return withFileLockSync(path.join(dir, JOBS_LOCK), () => {
 			if (fs.existsSync(jobsFile)) return none; // another process did it meanwhile
 			holdUpgrade(dir);
-			writeFileAtomic(jobsFile, `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: [] }, null, 2)}\n`);
+			writeFileAtomic(jobsFile, `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: [] }, null, 2)}
+`);
 			log("jobs.json: an older pi-loops worked here with rules only; pi-loops is paused until no older pi-loops runs here");
 			return { jobs: 0, held: true };
 		});
 	}
 	return withFileLockSync(path.join(dir, JOBS_LOCK), () => {
-		let text: string;
-		try { text = fs.readFileSync(jobsFile, "utf8"); }
-		catch (err: any) { if (err?.code === "ENOENT") return none; throw err; }
-		let parsed: { version?: unknown; jobs?: unknown };
-		// A file that does not parse is not converted: the store says what is wrong with it, as it did before.
-		try { parsed = JSON.parse(text) as typeof parsed; }
-		catch { return none; }
-		if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.jobs)) return none;
-		// Only a file that says it is version 2 or older is converted: a version that is not a number is not one this code wrote.
-		if (typeof parsed.version !== "number" || parsed.version >= JOBS_FILE_VERSION) return none;
-		const jobs = (parsed.jobs as unknown[]).filter((job): job is V2Job => !!job && typeof job === "object" && !Array.isArray(job) && typeof (job as V2Job).id === "string");
-		const dropped = parsed.jobs.length - jobs.length;
+		const file = readConvertibleJobsFile(jobsFile);
+		if (!file) return none;
 		const requests = new RequestStore(dir);
 		const store = new JobStore(dir);
 		const records = store.allRuns();
-		// Step 1: the cursors. The version 2 file is the truth until step 5 writes version 3, so an entry a partial attempt left is written again.
-		const entries: Record<string, JobClock> = {};
-		const owed: Array<{ job: V2Job; slot: string }> = [];
-		for (const job of jobs) {
-			const entry = { ...fromV2(job).clock };
-			if (validStamp(job.cwdMissingSince)) entry.cwdMissing = job.cwdMissingSince;
-			// The lane its owed run goes to: the loop's own, or the conversation a plain job names when that is a conversation's id.
-			const lane = job.stateful ? loopLane(job.id) : typeof job.sessionId === "string" && parseLane(job.sessionId)?.kind === "conversation" ? job.sessionId : undefined;
-			const running = job.running as unknown;
-			const marker = running && typeof running === "object" && typeof (running as RunningMarker).runId === "string" && Number.isInteger((running as RunningMarker).pid) && validStamp((running as RunningMarker).startedAt) ? running as RunningMarker : undefined;
-			const lastDue = validStamp(job.lastDueAt) ? job.lastDueAt : undefined;
-			let slot = validStamp(job.owedSlot) ? job.owedSlot : undefined;
-			if (marker) {
-				const record = records.find((r) => r.runId === marker.runId);
-				if (record) entry.runs = Math.max(entry.runs, record.ordinal ?? entry.runs + 1);
-				else {
-					const alive = marker.pid === process.pid || writerAlive(marker.pid, undefined, marker.startedAt);
-					if (alive) log(`cron ${job.name ?? job.id}: an older pi-loops process still runs it; its record will come`);
-					else if (job.stateful) slot ??= lastDue ?? marker.startedAt;
-					else if (lane && !promptWritten(requests, lane, marker.runId)) slot ??= lastDue ?? marker.startedAt;
-					else if (lane && !requests.list(lane).some((row) => row.id === marker.runId)) entry.runs++;
-				}
-			}
-			entries[job.id] = entry;
-			if (slot) owed.push({ job, slot });
-		}
+		const { entries, owed } = conversionEntries(file.jobs, requests, records, log);
 		clockStore(dir).seed(entries);
 		// Step 2, the owed slots: none is queued. The upgrade's pause holds every job until it ends
 		// (src/upgrade-hold.ts); then the loop runs as a loop turned on again does.
 		for (const { job, slot } of owed) log(`cron ${job.name ?? job.id}: its owed run of ${slot} is not queued: once the pause ends the loop runs as a loop turned on again does`);
 		// Step 3: the pause, before the commit point, so a start that stops between the two holds anyway.
 		holdUpgrade(dir);
-		// Step 5: the version 2 text kept beside, then the definitions as version 3, each as on or off as it
-		// was. This write is the upgrade's one commit point: a start that stops before it does every step
-		// again, and one after it finds version 3 and does none.
-		const v3 = jobs.map((job) => {
-			const { host: _host, ...rest } = job as V2Job & { host?: unknown };
-			return fromV2(rest as V2Job).job;
-		});
-		writeFileAtomic(`${jobsFile}.v2.bak`, text);
-		const converted = `${JSON.stringify({ version: JOBS_FILE_VERSION, jobs: v3 }, null, 2)}\n`;
-		// The store's own backup (`jobs.json.bak`, what it tells a person to restore) is version 2 too
-		// while 0.24.2 wrote it last: restored, it would be an upgrade again. It becomes this version's.
-		writeFileAtomic(`${jobsFile}.bak`, converted);
-		writeFileAtomic(jobsFile, converted);
-		log(`jobs.json: version 2 converted to version 3 (${jobs.length} job(s)${dropped ? `, ${dropped} entr${dropped === 1 ? "y" : "ies"} with no id left out` : ""}); the version 2 file is jobs.json.v2.bak; pi-loops is paused until no older pi-loops runs here`);
-		return { jobs: jobs.length, held: true };
+		writeConvertedJobs(jobsFile, file.text, file.jobs, file.dropped, log);
+		return { jobs: file.jobs.length, held: true };
 	});
 }
 

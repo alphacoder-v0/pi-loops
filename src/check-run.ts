@@ -169,13 +169,20 @@ export interface CheckOutcome {
 /** Characters of what a check said that its run record keeps. */
 const RECORD_SUMMARY_CHARS = 200;
 
-export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<CheckOutcome> {
+function noRulesCheck(deps: CheckDeps, trigger: Trigger, cwd: string): CheckOutcome {
+	deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: trigger.traceId, state: "no_rules", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", ...envelopeOf(trigger) } });
+	return { state: "no_rules", ok: true, matchedRules: [], summary: "no enabled dynamic trigger rules", cost: 0, promoted: false };
+}
+
+interface CheckRunResult {
+	startedAt: string;
+	result: RunnerResult;
+	model: string | undefined;
+	lane: string | undefined;
+}
+
+async function executeCheckRunner(deps: CheckDeps, input: CheckInput, cwd: string): Promise<CheckRunResult> {
 	const { trigger, rules, gates, signal } = input;
-	const cwd = trigger.cwd ?? deps.session.cwd;
-	if (!rules.length) {
-		deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: trigger.traceId, state: "no_rules", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", ...envelopeOf(trigger) } });
-		return { state: "no_rules", ok: true, matchedRules: [], summary: "no enabled dynamic trigger rules", cost: 0, promoted: false };
-	}
 	const startedAt = stamp(deps.now());
 	const prompt = renderDynamicTriggerPrompt(trigger, [...rules]);
 	deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: trigger.traceId, state: "running", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, details: { rule_count: rules.length, cwd, ...(gates?.prechecked?.length ? { prechecked: gates.prechecked } : {}), ...(gates?.events?.length ? { events: gates.events } : {}), ...envelopeOf(trigger) } });
@@ -200,6 +207,80 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	// does not exist and silently keeps everything.
 	// A transcript a finding points at, or an open answer resumes, is kept.
 	deps.jobs.pruneSessions(triggerSessionKey(cwd), TRIGGER_SESSIONS_KEPT, lane === undefined ? undefined : deps.inbox?.pinnedTranscripts({ lane }, checkSessionDir(deps.jobs, cwd)));
+	return { startedAt, result, model, lane };
+}
+
+async function fileMatchedFindings(deps: CheckDeps, input: CheckInput, cwd: string, lane: string | undefined, result: RunnerResult, matchedRules: readonly DynamicTriggerRule[], summary: string): Promise<{ inboxDecision: "filed" | "repeat" | undefined; filed: number }> {
+	let inboxDecision: "filed" | "repeat" | undefined;
+	let filed = 0;
+	if (!result.ok || !matchedRules.length || !deps.inbox) return { inboxDecision, filed };
+	const { trigger } = input;
+	const source = `trigger:${trigger.sourceLabel}`;
+	for (const [forSession, group] of byCreator(matchedRules)) {
+		try {
+			const there = await deps.inbox.appendOnce({ source, text: summary, run_id: trigger.traceId, job_id: group[0].id, cwd, session_id: forSession, lane, transcript: result.sessionFile, transcript_id: result.sessionId }, { run_id: trigger.traceId, source, session_id: forSession }, { unlessRepeat: true });
+			if (there.run_id === trigger.traceId) filed++;
+			inboxDecision = there.run_id === trigger.traceId ? "filed" : (inboxDecision ?? "repeat");
+		} catch (err: any) {
+			deps.log(`trigger ${trigger.traceId.slice(0, 8)}: inbox append failed: ${errorText(err)}`);
+		}
+	}
+	return { inboxDecision, filed };
+}
+
+function appendResultAudit(deps: CheckDeps, input: CheckInput, cwd: string, state: "completed" | "failed" | "aborted", result: RunnerResult, matchedIds: string[], matchedRules: readonly DynamicTriggerRule[], quiet: boolean, summary: string, inboxDecision: "filed" | "repeat" | undefined): void {
+	const { trigger } = input;
+	deps.rules.appendAudit({
+		cwd,
+		type: "trigger_result",
+		traceId: trigger.traceId,
+		state,
+		sourceLabel: trigger.sourceLabel,
+		eventLabel: trigger.eventLabel,
+		summary: result.ok ? summary || EMPTY_CHECK_REPLY : result.errorMessage,
+		// `matched_rule_ids` are this project's rules the check named; `named_rule_ids` is every id it
+		// wrote, a made-up one or another project's included, which only `/triggers audit` shows.
+		details: { delivery: "sub_agent", matched_rule_ids: matchedRules.map((r) => r.id), named_rule_ids: matchedIds, quiet, cost_usd: result.usage.cost, exit_code: result.exitCode, session_file: result.sessionFile, ...(inboxDecision ? { inbox: inboxDecision } : {}), ...envelopeOf(trigger) },
+	});
+}
+
+function markGateReadings(deps: CheckDeps, input: CheckInput, result: RunnerResult, aborted: boolean): void {
+	if (!result.ok || aborted) return;
+	// A command gate's reading is `seen` only after a check that did not fail: a failed one leaves
+	// it, so the same change opens the next check again.
+	for (const seen of input.gates?.seen ?? []) {
+		try {
+			deps.clock.seeGate(seen.rule, { digest: seen.digest, at: seen.at });
+		} catch (err: any) {
+			deps.log(`rule ${seen.rule}: its gate's seen reading was not written: ${errorText(err)}`);
+		}
+	}
+}
+
+async function promoteMatchedRules(deps: CheckDeps, input: CheckInput, cwd: string, result: RunnerResult, matchedRules: readonly DynamicTriggerRule[], summary: string): Promise<boolean> {
+	const { trigger } = input;
+	let promoted = false;
+	const promoteRules = matchedRules.filter((r) => r.promoteToChat);
+	if (result.ok && promoteRules.length) {
+		// One check covers every rule of the project, and two conversations in one repo each get the
+		// result of their own rules: one promotion per creating conversation.
+		for (const [forSession, group] of byCreator(promoteRules)) {
+			const target = await deps.promote(promotionSummaryBody(trigger, summary), trigger, forSession);
+			promoted ||= target !== "inbox";
+			deps.rules.appendAudit({ cwd, type: "trigger_promotion", traceId: trigger.traceId, state: target === "inbox" ? "redirected" : "promoted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary, details: { prefix_injected: true, rule_ids: group.map((r) => r.id), to: target, template_name: "default", ...envelopeOf(trigger) } });
+		}
+	} else if (result.ok && matchedRules.length) {
+		deps.rules.appendAudit({ cwd, type: "trigger_promotion", traceId: trigger.traceId, state: "skipped", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, details: { reason: "no matched rule has promote_to_chat", ...envelopeOf(trigger) } });
+	}
+	return promoted;
+}
+
+export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<CheckOutcome> {
+	const { trigger, rules, signal } = input;
+	const cwd = trigger.cwd ?? deps.session.cwd;
+	if (!rules.length) return noRulesCheck(deps, trigger, cwd);
+	const run = await executeCheckRunner(deps, input, cwd);
+	const { result, lane } = run;
 
 	const summary = result.text.trim();
 	// A check killed by the run timeout (or aborted) has usually already *executed* the matching
@@ -216,57 +297,11 @@ export async function runCheck(deps: CheckDeps, input: CheckInput): Promise<Chec
 	// and file nothing more (checkDecidedFinding). The text is what the check said, unedited. It is
 	// news: what a check says comes from outside, and `· waits:` in it must not make it a decision.
 	// A repeating rule that says again what its latest new finding says files nothing.
-	let inboxDecision: "filed" | "repeat" | undefined;
-	let filed = 0;
-	if (result.ok && matchedRules.length && deps.inbox) {
-		const source = `trigger:${trigger.sourceLabel}`;
-		for (const [forSession, group] of byCreator(matchedRules)) {
-			try {
-				const there = await deps.inbox.appendOnce({ source, text: summary, run_id: trigger.traceId, job_id: group[0].id, cwd, session_id: forSession, lane, transcript: result.sessionFile, transcript_id: result.sessionId }, { run_id: trigger.traceId, source, session_id: forSession }, { unlessRepeat: true });
-				if (there.run_id === trigger.traceId) filed++;
-				inboxDecision = there.run_id === trigger.traceId ? "filed" : (inboxDecision ?? "repeat");
-			} catch (err: any) {
-				deps.log(`trigger ${trigger.traceId.slice(0, 8)}: inbox append failed: ${errorText(err)}`);
-			}
-		}
-	}
-	deps.rules.appendAudit({
-		cwd,
-		type: "trigger_result",
-		traceId: trigger.traceId,
-		state,
-		sourceLabel: trigger.sourceLabel,
-		eventLabel: trigger.eventLabel,
-		summary: result.ok ? summary || EMPTY_CHECK_REPLY : result.errorMessage,
-		// `matched_rule_ids` are this project's rules the check named; `named_rule_ids` is every id it
-		// wrote, a made-up one or another project's included, which only `/triggers audit` shows.
-		details: { delivery: "sub_agent", matched_rule_ids: matchedRules.map((r) => r.id), named_rule_ids: matchedIds, quiet, cost_usd: result.usage.cost, exit_code: result.exitCode, session_file: result.sessionFile, ...(inboxDecision ? { inbox: inboxDecision } : {}), ...envelopeOf(trigger) },
-	});
-	const record = lane === undefined ? undefined : writeRecord(deps, input, { lane, cwd, startedAt, result, model, aborted, filed, said: summary });
-	// A command gate's reading is `seen` only after a check that did not fail: a failed one leaves
-	// it, so the same change opens the next check again.
-	if (result.ok && !aborted)
-		for (const seen of gates?.seen ?? []) {
-			try {
-				deps.clock.seeGate(seen.rule, { digest: seen.digest, at: seen.at });
-			} catch (err: any) {
-				deps.log(`rule ${seen.rule}: its gate's seen reading was not written: ${errorText(err)}`);
-			}
-		}
-
-	let promoted = false;
-	const promoteRules = matchedRules.filter((r) => r.promoteToChat);
-	if (result.ok && promoteRules.length) {
-		// One check covers every rule of the project, and two conversations in one repo each get the
-		// result of their own rules: one promotion per creating conversation.
-		for (const [forSession, group] of byCreator(promoteRules)) {
-			const target = await deps.promote(promotionSummaryBody(trigger, summary), trigger, forSession);
-			promoted ||= target !== "inbox";
-			deps.rules.appendAudit({ cwd, type: "trigger_promotion", traceId: trigger.traceId, state: target === "inbox" ? "redirected" : "promoted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary, details: { prefix_injected: true, rule_ids: group.map((r) => r.id), to: target, template_name: "default", ...envelopeOf(trigger) } });
-		}
-	} else if (result.ok && matchedRules.length) {
-		deps.rules.appendAudit({ cwd, type: "trigger_promotion", traceId: trigger.traceId, state: "skipped", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, details: { reason: "no matched rule has promote_to_chat", ...envelopeOf(trigger) } });
-	}
+	const filing = await fileMatchedFindings(deps, input, cwd, lane, result, matchedRules, summary);
+	appendResultAudit(deps, input, cwd, state, result, matchedIds, matchedRules, quiet, summary, filing.inboxDecision);
+	const record = lane === undefined ? undefined : writeRecord(deps, input, { lane, cwd, startedAt: run.startedAt, result, model: run.model, aborted, filed: filing.filed, said: summary });
+	markGateReadings(deps, input, result, aborted);
+	const promoted = await promoteMatchedRules(deps, input, cwd, result, matchedRules, summary);
 	return { state, ok: result.ok, matchedRules, summary, ...(result.ok ? {} : { error: result.errorMessage }), cost: result.usage.cost, promoted, sessionFile: result.sessionFile, ...(record ? { record } : {}) };
 }
 
