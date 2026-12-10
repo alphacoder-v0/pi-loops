@@ -38,6 +38,10 @@ All notable changes to pi-loops are documented here. The format follows
   when it is not the open conversation's. Opening a conversation, or its Chat, moves the picker to
   that conversation's project. Before, they showed the open conversation's project beside another
   project's Inbox (#473).
+- An empty inbox on the page says that nothing needs you, which loop is watching and when it runs
+  next, such as `Nothing needs you. daily-digest is watching · next tomorrow 09:00.` With several
+  loops it counts them. A project with no loop says `Nothing is watching yet`. Before, an empty
+  inbox was blank, the same as a project with nothing set up (#484).
 
 ### Fixed
 

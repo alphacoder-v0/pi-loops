@@ -211,6 +211,7 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 .lnote.paused button{margin-left:8px}
 .lnote .failing-line{margin:0 0 4px}
 #loopFilter button{margin-left:8px}
+#allClear{margin:0}
 
 /* Above the composer: who answers what you send, when it is not this page's pi. */
 .held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}

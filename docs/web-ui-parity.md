@@ -296,6 +296,13 @@ weaker, and worth converting whenever one of them breaks.
       visible in job status and is not listed under Needs you*;
       `test/page-server.test.ts`: *a loop's failure streak stays on its job status and is not
       included in GET /inbox*.
+- [x] An inbox with no card, proposal, failing note or paused note says so in one line where its
+      cards would be: *Nothing needs you. daily-digest is watching · next tomorrow 09:00.* One loop is
+      named; more are counted, such as *2 loops and 1 rule are watching*, with the soonest next run. A
+      project whose loops are all off says *Nothing needs you, and no loop here is on.* A project with
+      none says *Nothing is watching yet. Use + Watch for… to start a loop.*, unless the starters show.
+      The line is the project shown's, lights no dot, and goes when anything needs you (#484).
+      `test/web-page.test.ts`: *[all-clear]*; J16 checks it at 1400 px and 390 px.
 - [x] **What this project has is what this project has, and the rest is counted rather than
       dropped.** The store is machine-wide and this list is not, so a job made in another directory
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is

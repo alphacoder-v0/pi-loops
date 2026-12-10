@@ -3801,7 +3801,38 @@ function inboxAttention(otherProjects = hasOtherProjectFindings()) {
   return otherProjects ? "new in other projects" : "";
 }
 
+/**
+ * An inbox with nothing for the person says so in one line (#484): silence alone reads the same as
+ * nothing set up or the wrong project. A card, a proposal, a failing or a paused note replaces it.
+ */
+function allClearWords() {
+  const a = inboxAnswer;
+  const r = railState();
+  if (!a || !r || r.cwd !== a.cwd || loopFilter || !r.automation?.installed) return "";
+  if ($("needsSlot").children.length || a.cards.length || num(a.more)) return "";
+  if (!$("pausedNote").hidden || !$("failingNote").hidden) return "";
+  const listOf = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
+  const [allJobs, allRules] = [listOf(r.automation.jobs), listOf(r.automation.rules)];
+  const jobs = allJobs.filter((j) => j.enabled);
+  const rules = allRules.filter((x) => x.enabled);
+  if (!jobs.length && !rules.length) {
+    if (allJobs.length || allRules.length) return "Nothing needs you, and no loop here is on.";
+    // The starters say how to begin, in the list or in the conversation's place: one way is enough.
+    return offeredStarters().length ? "" : "Nothing is watching yet. Use + Watch for… to start a loop.";
+  }
+  // A count of what watches is a fact that grows only when the person adds a loop, not an unread count.
+  const counted = [jobs.length ? plural(jobs.length, "loop") : "", rules.length ? plural(rules.length, "rule") : ""];
+  const who = jobs.length === 1 && !rules.length
+    ? plain(str(jobs[0].label || jobs[0].name || jobs[0].id)) + " is watching"
+    : counted.filter(Boolean).join(" and ") + (jobs.length + rules.length === 1 ? " is" : " are") + " watching";
+  const ahead = jobs.map((j) => Date.parse(j.next)).filter((at) => at > Date.now());
+  return "Nothing needs you. " + who + (ahead.length ? " · next " + clock(Math.min(...ahead)) : "") + ".";
+}
+
 function drawInboxAttention() {
+  const said = allClearWords();
+  $("allClear").hidden = !said;
+  $("allClear").textContent = said;
   const slot = $("cardsSlot");
   const first = slot.children[0];
   const notice = first?.dataset?.otherProjects === "true" ? first : undefined;
