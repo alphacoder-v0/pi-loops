@@ -12,9 +12,9 @@ export default [
 		commands: [named("the Loops activity row unfolds an older News finding")],
 	},
 	{
-		id: "02", title: "the list stays in the wrong project", file: "src/web/page.js",
-		find: "    setListProject(undefined);", replace: "    setListProject(listSelection.cwd);",
-		commands: [named("the Loops activity row restores its finding's project")],
+		id: "02", title: "the activity row opens its finding in the conversation's project", file: "src/web/page.js",
+		find: "openInboxFinding(li.dataset.inb, a.cwd)", replace: "openInboxFinding(li.dataset.inb, state.cwd)",
+		commands: [named("the Loops activity row opens its finding in the project shown")],
 	},
 	{
 		id: "03", title: "delayed activity navigation takes focus from a newer project", file: "src/web/page.js",

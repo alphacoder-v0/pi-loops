@@ -1294,7 +1294,7 @@ const STOP_SLOW_MS = 8000;
 document.addEventListener("click", (e) => {
   if (!confirming.size || (e && e.target && e.target.closest && e.target.closest(".loopx"))) return;
   confirming.clear();
-  renderSidebar(state);
+  renderSidebar();
 });
 
 function rowButton(label, primary, onclick, act) {
@@ -1322,14 +1322,14 @@ async function sendStop(j, runId) {
   confirming.delete(runId);
   stopping.set(runId, { jobId: j.id, at: Date.now() });
   stopNote.delete(j.id);
-  renderSidebar(state);
+  renderSidebar();
   const r = await inboxPost("/loops/stop", { runId });
   if (r.status === 200 && r.body && r.body.ok) followStop(runId);
   else {
     stopping.delete(runId);
     stopNote.set(j.id, r.body && r.body.finished ? "It finished before the stop reached it." : "Could not stop it: " + str(r.body && r.body.error || "no answer"));
   }
-  renderSidebar(state);
+  renderSidebar();
 }
 
 async function sendTune(j, choice) {
@@ -1391,7 +1391,7 @@ function drawLoopRow(slot, j) {
     line.append(textEl("span", "", "running " + ago(run.since)));
     const sent = stopping.get(run.runId);
     if (sent) line.append(textEl("span", "", Date.now() - sent.at > STOP_SLOW_MS ? "· stopping is taking longer than usual" : "· stopping…"));
-    else if (!confirming.has(run.runId)) line.append(rowButton("Stop this run", false, () => { confirming.set(run.runId, j.id); stopNote.delete(j.id); renderSidebar(state); }, "stop"));
+    else if (!confirming.has(run.runId)) line.append(rowButton("Stop this run", false, () => { confirming.set(run.runId, j.id); stopNote.delete(j.id); renderSidebar(); }, "stop"));
     slot.append(line);
     if (confirming.has(run.runId)) {
       const box = document.createElement("span");
@@ -1399,7 +1399,7 @@ function drawLoopRow(slot, j) {
       box.append(textEl("span", "", "Stop this run of " + name + "? Its notes are not updated. " + (str(j.schedule).startsWith("once") ? "It will not run again by itself." : "The next run happens on schedule.")));
       const acts = document.createElement("span");
       acts.className = "acts";
-      acts.append(rowButton("Stop it", true, () => sendStop(j, run.runId).catch(() => {}), "stop-confirm"), rowButton("Keep running", false, () => { confirming.delete(run.runId); renderSidebar(state); }, "stop-cancel"));
+      acts.append(rowButton("Stop it", true, () => sendStop(j, run.runId).catch(() => {}), "stop-confirm"), rowButton("Keep running", false, () => { confirming.delete(run.runId); renderSidebar(); }, "stop-cancel"));
       box.append(acts);
       box.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
       slot.append(box);
@@ -1409,7 +1409,7 @@ function drawLoopRow(slot, j) {
   if (note) {
     const done = document.createElement("span");
     done.className = "confirm";
-    done.append(textEl("span", "", note), rowButton("OK", false, () => { stopNote.delete(j.id); renderSidebar(state); }, "ok"));
+    done.append(textEl("span", "", note), rowButton("OK", false, () => { stopNote.delete(j.id); renderSidebar(); }, "ok"));
     done.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
     slot.append(done);
   }
@@ -1419,9 +1419,9 @@ function drawLoopRow(slot, j) {
   // The loop's gate (design 6.7): no model call while its command says the same, or why it is failing.
   if (j.gate && typeof j.gate.command === "string") slot.append(textEl("span", "runline", gateWords(j.gate)));
   const woke = wakeNote.get(j.id);
-  if (woke) { slot.append(textEl("span", "signal note", woke)); wakeNote.delete(j.id); }
+  if (woke) slot.append(textEl("span", "signal note", woke));
   const changed = stateNote.get(j.id);
-  if (changed) { slot.append(textEl("span", "signal note", changed)); stateNote.delete(j.id); }
+  if (changed) slot.append(textEl("span", "signal note", changed));
   const g = j.signal;
   // Only what is not zero: a row with nothing to say about its month says nothing.
   const said = g ? [
@@ -1440,7 +1440,7 @@ function drawLoopRow(slot, j) {
     slot.append(link);
   } else if (said) slot.append(textEl("span", "signal", said));
   const told = tuneNote.get(j.id);
-  if (told) { slot.append(textEl("span", "signal note", told)); tuneNote.delete(j.id); }
+  if (told) slot.append(textEl("span", "signal note", told));
   else if (j.suggestion && j.suggestion.key) {
     const acts = document.createElement("span");
     acts.className = "acts suggest";
@@ -1455,12 +1455,22 @@ function runsLine(j) {
   return said ? '<span class="m">' + said + "</span>" : "";
 }
 
-function renderSidebar(s) {
-  const a = s.automation || {};
+function renderSidebar() {
+  const r = railState();
   const box = $("auto");
-  if (!a.installed) { box.innerHTML = '<div class="notice">pi-loops not found in ' + safeText(a.dir || "") + "</div>"; }
+  const a = r ? r.automation : {};
+  if (!r) {
+    // No answer for the project shown yet: drawing the last project's rows would put them under another name.
+    box.innerHTML = "";
+    box.setAttribute("aria-busy", "true");
+    // Whose runtime it would be is not known until the answer says whether the project is the conversation's.
+    $("runtimeBox").hidden = true;
+    hasLoopsHere = false;
+  }
+  else if (!a.installed) { box.innerHTML = '<div class="notice">pi-loops not found in ' + safeText(a.dir || "") + "</div>"; }
   else {
-    let html = "";
+    let html = r.own ? ""
+      : '<div class="notice" data-scope>' + esc(projectName(r.cwd)) + " · not this conversation's project</div>";
     for (const j of a.jobs) {
       // An unnamed loop is told apart by its prompt: a two-line peek in the summary, the whole of it
       // in the body, rather than once and cut. A named loop's name says what it is, so no peek.
@@ -1520,12 +1530,12 @@ function renderSidebar(s) {
     // The store is machine-wide and this list is not: without these lines, a job made in another
     // directory is indistinguishable from a job that is gone. Counted and labelled apart, because
     // /cron counts jobs and /triggers counts rules: one number covering both agrees with neither.
-    // The project switcher above the list is the way to the other project.
+    // The project picker above the list chooses which project these rows are.
     const jobsAway = num(a.elsewhere?.jobs);
     const rulesAway = num(a.elsewhere?.rules);
     if (jobsAway) html += '<div class="notice">+ ' + plural(jobsAway, "loop") + " in other projects</div>";
     if (rulesAway) html += '<div class="notice">+ ' + plural(rulesAway, "rule") + " in other projects</div>";
-    const check = s.lastPoll || a.lastCheck;
+    const check = r.lastPoll || a.lastCheck;
     if (check) html += '<div class="notice">last check: ' + safeText(check.state || "") + " · " + esc(clock(check.at)) + "</div>";
     // The open state survives the redraw by being read out before the panel is rebuilt and put back
     // after: the cards themselves are new elements each time, so the flag has to live in this set.
@@ -1535,7 +1545,8 @@ function renderSidebar(s) {
     box.innerHTML = html;
     // A project with no loop and no rule: the one thing to do here is make one, not read counters.
     const none = !a.jobs.length && !a.rules.length;
-    $("runtimeBox").hidden = none;
+    // The runtime is this conversation's pi: under another project's loops it would read as theirs.
+    $("runtimeBox").hidden = none || !r.own;
     // The activity answer counts loop runs and rule results, not conversation jobs.
     hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
     drawFailingNote(a.jobs);
@@ -1586,9 +1597,13 @@ function renderSidebar(s) {
       copyOnClick(b, () => card?.querySelector?.("pre.full")?.textContent ?? "");
     });
   }
-  renderRuntime(s.runtime, s.automation);
-  $("goalBox").hidden = !s.goal;
-  $("goal").textContent = s.goal ? plain((s.goal.condition || "") + " — " + (s.goal.status || "") + " (" + (s.goal.iterations ?? 0) + ")") : "";
+  if (r) {
+    box.removeAttribute("aria-busy");
+    renderRuntime(r.runtime);
+  }
+  const goal = state.goal;
+  $("goalBox").hidden = !goal;
+  $("goal").textContent = goal ? plain((goal.condition || "") + " — " + (goal.status || "") + " (" + (goal.iterations ?? 0) + ")") : "";
 }
 
 // What only the pi process knows: which servers connected, what they exposed, whether pi-loops runs.
@@ -1723,7 +1738,7 @@ function drawThinking(levels, current) {
   if (current) picker.value = current;
 }
 
-function renderRuntime(rt, auto) {
+function renderRuntime(rt) {
   const box = $("runtime");
   // The panel is redrawn every few seconds; without this the lists behind it accumulate for as long
   // as the tab is open.
@@ -1766,11 +1781,12 @@ function setDown(now) {
   if (atBottom) feed.scrollTop = feed.scrollHeight;
   drawInbox();
   drawStarters();
-  if (state.automation) renderSidebar(state);
+  renderSidebar();
   if (!down) refreshList().catch(() => {});
 }
 
 async function refresh() {
+  refreshRail().catch(() => {});
   const s = await api("/state");
   // No answer is not a state: what is on the screen stays, and the page asks again on its poll.
   if (s.unreachable) return setDown(true);
@@ -1791,7 +1807,7 @@ async function refresh() {
   $("attach").title = takesImages ? "Attach images" : (state.model?.id || "this model") + " does not take images";
   busy = state.busy;
   setStatus();
-  renderSidebar(state);
+  renderSidebar();
   drawFrame(state);
   markOpenRead();
   // The list rides on this poll rather than a timer of its own: at most every fifteen seconds, and
@@ -2827,6 +2843,9 @@ function moveTo(id) {
   else $("input").value = savedDraft();
   autoGrow();
   $("input").focus();
+  // Opening a conversation moves the picker to its project (#473); a new selection drops answers still on their way.
+  listSelection = { cwd: undefined };
+  forgetProjectViews();
   refreshList().catch(() => {});
 }
 
@@ -2869,6 +2888,45 @@ function applyEvent(ev) {
 const LIST_EVERY_MS = 15000;
 /** The last answer, when the list was last asked for, and a project chosen in the switcher (else the open conversation's). */
 let listAnswer, listAt = 0, listSelection = { cwd: undefined };
+/**
+ * The last GET /automation answer for the selection shown. Every change of selection forgets it and asks
+ * again, so the newest request is the only one whose answer may draw.
+ */
+let railAnswer, railSeq = 0, notesShown = [];
+async function refreshRail() {
+  const selection = listSelection;
+  const seq = ++railSeq;
+  // A row's note stays through the draws of the first answer asked for after it was set, and goes with the next one.
+  const notes = [tuneNote, wakeNote, stateNote].map((m) => [m, [...m]]);
+  if (!TOKEN) await tokenReady;
+  const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
+  let body;
+  try {
+    body = await fetch("/automation" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
+  } catch (e) {
+    return; // the status bar says pi-loops is not answering; the rail drawn stays
+  }
+  if (seq !== railSeq) return;
+  if (body && body.error === "no such project") {
+    setListProject(undefined);
+    refreshList().catch(() => {});
+    return;
+  }
+  if (!body || !body.automation) return;
+  for (const [m, said] of notesShown) for (const [k, v] of said) if (m.get(k) === v) m.delete(k);
+  notesShown = notes;
+  railAnswer = body;
+  renderSidebar();
+  if (state.automation) drawFrame(state);
+}
+/** The Loops answer for the project shown, with this conversation's runtime only when it is that project. */
+function railState() {
+  if (!railAnswer) return undefined;
+  const own = railAnswer.own !== false;
+  const mine = (v) => (own ? v : undefined);
+  const { automation, cwd } = railAnswer;
+  return { automation, cwd, own, lastPoll: mine(state.lastPoll), runtime: mine(state.runtime) };
+}
 /**
  * The rows on the screen, in order. Kept here rather than asked of the DOM, so the keys that move
  * through them never depend on a selector query.
@@ -3026,9 +3084,10 @@ function drawProjects(projects, current) {
   }
   if (rebuild) {
     picker.dataset.n = key;
-    picker.value = selectedCwd;
     picker.title = plain(selectedCwd);
   }
+  // A pick the server could not list (a project gone) leaves the same options: the value is set back all the same.
+  if (rebuild || picker.value !== selectedCwd) picker.value = selectedCwd;
 }
 
 function drawList() {
@@ -3257,7 +3316,7 @@ async function refreshInbox() {
   drawStarters();
   restoreVisibleInboxCards(list, visibleCards);
   // The panel's inbox count is these cards' (renderSidebar).
-  if (state && state.automation) renderSidebar(state);
+  renderSidebar();
 }
 
 const inboxPost = (route, b) =>
@@ -4077,12 +4136,35 @@ $("convs").addEventListener("keydown", (e) => {
 function setListProject(cwd) {
   if (cwd === (listSelection.cwd ?? listedProject())) return;
   listSelection = { cwd };
+  forgetProjectViews();
+}
+// Loops, Today and the notes follow the picker, as the inbox does (#473).
+function forgetProjectViews() {
   $("lscroll").scrollTop = 0;
   $("convs").innerHTML = "";
   convRows.length = 0;
   inboxAnswer = undefined;
+  railAnswer = undefined;
+  activityAnswer = undefined;
+  // A confirm or a note is about a row of the project left: none of them may act or speak under the next one.
+  confirming.clear();
+  stopping.clear();
+  stopNote.clear();
+  tuneNote.clear();
+  wakeNote.clear();
+  stateNote.clear();
+  failingHere = [];
+  $("failingNote").hidden = true;
+  $("failingNote").innerHTML = "";
+  loopCounts = { loops: 0, rules: 0 };
+  drawLoopsSummary();
+  renderSidebar();
+  drawStrip();
   drawInbox();
   drawStarters();
+  if (state.automation) drawFrame(state);
+  refreshRail().catch(() => {});
+  refreshActivity().catch(() => {});
 }
 $("project").onchange = () => {
   const selected = $("project").value;
@@ -4203,16 +4285,18 @@ function drawFrame(s) {
   else if (beside) line.append(spanOf("", "⌨"), spanOf("", BESIDE_LINE));
   $("input").placeholder = held ? "Message (answered in your terminal)…" : PLACEHOLDER;
   const a = s.automation || {};
+  // Whether loops are paused is said for the project shown; the background process is the machine's.
+  const paused = railState()?.automation?.paused;
   const up = !down && !!a.installed && a.hostPid !== undefined && a.hostPid !== null;
   const host = $("sbHost");
   host.innerHTML = "";
-  host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : a.paused ? "loops and checks are paused: " + plain(str(a.paused)) : "pi-loops is not running"));
+  host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : paused ? "loops and checks are paused: " + plain(str(paused)) : "pi-loops is not running"));
   // Loops that cannot run are said where the person looks first, the inbox, and not only in a line a
   // phone hides outside Chat or Loops (#437): the upgrade's pause with its Resume, or pi-loops not
   // running while a loop or rule here is on (the server says so only then). A lost connection is
   // said there too, beside the buttons it turns off (#455).
   const note = $("pausedNote");
-  const why = down ? DOWN_LINE + " Actions are off until it answers." : hold ? plain(hold) : a.paused ? "Loops and checks are paused: " + plain(str(a.paused)) + (str(a.paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
+  const why = down ? DOWN_LINE + " Actions are off until it answers." : hold ? plain(hold) : paused ? "Loops and checks are paused: " + plain(str(paused)) + (str(paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
   note.hidden = !why;
   note.innerHTML = "";
   if (why) note.append(spanOf("", why));
@@ -4300,7 +4384,7 @@ async function resumeFromPage(button) {
 }
 
 /**
- * The runs and rule results of this conversation's project over the last day, in the Loops pane:
+ * The runs and rule results of the project the page shows over the last day, in the Loops pane:
  * one line closed, a list open. A run that carded is in the conversation as well; every
  * other one is only here. The same answer counts the tab title and decides the hidden tab's
  * notifications. It rides the eight-second poll, visible or not: a browser slows a hidden tab's
@@ -4312,14 +4396,16 @@ const STRIP_KEY = "pi-loops-strip";
 let stripOpen = remembered(STRIP_KEY, "closed") === "open";
 
 async function refreshActivity() {
+  const selection = listSelection;
   if (!TOKEN) await tokenReady;
   let body;
   try {
-    body = await fetch("/activity?session=" + encodeURIComponent(SESSION), { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
+    const q = "?session=" + encodeURIComponent(SESSION) + (selection.cwd !== undefined ? "&cwd=" + encodeURIComponent(selection.cwd) : "");
+    body = await fetch("/activity" + q, { headers: { "x-pi-web-token": TOKEN } }).then((r) => r.json());
   } catch (e) {
     return; // the status bar says pi-loops is not answering; the last strip stays
   }
-  if (!body || !Array.isArray(body.items)) return;
+  if (selection !== listSelection || !body || !Array.isArray(body.items)) return;
   activityAnswer = body;
   drawStrip();
   drawTabTitle(body.attention);
@@ -4396,21 +4482,15 @@ function drawStrip() {
 }
 
 let inboxNavigationRevision = 0;
-async function openInboxFinding(id, project, { followConversationProject = false } = {}) {
+async function openInboxFinding(id, project) {
   const revision = ++inboxNavigationRevision;
   const currentProject = listSelection.cwd ?? listedProject();
   const differentProject = typeof project === "string" && project !== currentProject;
-  const returnToProject = followConversationProject && differentProject;
-  if (returnToProject) {
-    // Activity is scoped to this conversation. The implicit list selection follows that scope.
-    setListProject(undefined);
-    if (listAnswer?.projects?.some((p) => p.cwd === project)) $("project").value = project;
-  }
   showPane("inbox");
   let selection = listSelection;
   const navigationIsCurrent = () => revision === inboxNavigationRevision && selection === listSelection && document.body.dataset.pane === "inbox";
   const listed = () => [inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id));
-  if (!followConversationProject && differentProject && project) {
+  if (differentProject && project) {
     const projectsReady = await refreshList();
     if (!navigationIsCurrent()) return;
     if (!projectsReady || !listAnswer?.projects?.some((p) => p.cwd === project)) return focusInboxList();
@@ -4427,7 +4507,7 @@ async function openInboxFinding(id, project, { followConversationProject = false
       if (navigationIsCurrent()) focusInboxList();
       return;
     }
-  } else if (returnToProject || !inboxAnswer) await refreshList();
+  } else if (!inboxAnswer) await refreshList();
   else if (!cardParts.has(id) && !listed()) await refreshInbox();
   if (!navigationIsCurrent()) return;
 
@@ -4510,7 +4590,7 @@ function drawStripInto(slot) {
       if (li.dataset.activityId === focusedActivityId) focusTarget = li;
       li.tabIndex = 0;
       li.setAttribute("role", "link");
-      const go = () => openInboxFinding(li.dataset.inb, a.cwd, { followConversationProject: true }).catch(() => {});
+      const go = () => openInboxFinding(li.dataset.inb, a.cwd).catch(() => {});
       li.addEventListener("click", go);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     }
@@ -4523,7 +4603,7 @@ function drawStripInto(slot) {
 }
 
 /**
- * The tab title: "• pi-loops" while this conversation's project has a new decision or news, or a
+ * The tab title: "• pi-loops" while the project shown has a new decision or news, or a
  * loop here that is failing, else "pi-loops". A dot, never a count (PRODUCT.md principle 6); an
  * installed page wears a plain badge.
  */
@@ -4625,6 +4705,11 @@ let savedInboxPosition;
 function showPane(pane) {
   // No pane named: the conversation, where a first run's starters are (#435).
   const p = PANES[pane] ? pane : "chat";
+  // Inside a conversation the rail beside it shows its own project's loops (#473).
+  if (p === "chat" && listSelection.cwd !== undefined) {
+    setListProject(undefined);
+    refreshList().catch(() => {});
+  }
   const previous = document.body.dataset.pane;
   const switchingOnPhone = previous !== p && phone();
   if (switchingOnPhone && previous === "inbox") {
@@ -4911,7 +4996,7 @@ async function refreshWatch() {
   const changed = keys.size !== proposedKeys.size || [...keys].some((k) => !proposedKeys.has(k));
   proposedKeys = keys;
   drawProposals();
-  if (changed && state && state.automation) renderSidebar(state);
+  if (changed) renderSidebar();
 }
 /**
  * A card for each proposal listed and not drawn yet: in the box when it appeared while the box

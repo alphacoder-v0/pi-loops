@@ -288,7 +288,8 @@ weaker, and worth converting whenever one of them breaks.
       repeated failures stay visible in the job status and do not appear under **Needs you**. The
       inbox says it at its top, above **Needs you**, with the loop's last error and **Open the loop**,
       and lights the Inbox dot and the tab title's dot, so an inbox with no card does not read as all
-      clear. It goes with the next run that works (#464). `test/web-page.test.ts`: *[failing-note]*;
+      clear. It goes with the next run that works (#464). The note and the counts of other projects are
+      those of the project shown. `test/web-page.test.ts`: *[failing-note]*;
       J6 checks it at 390 px. The
       server decides which loops count, with the rule `/cron` and the Background view use
       (`src/job-health.ts`); the page only draws it. `test/web-page.test.ts`: *a failing loop stays
@@ -299,8 +300,10 @@ weaker, and worth converting whenever one of them breaks.
       dropped.** The store is machine-wide and this list is not, so a job made in another directory
       says so as a count — without it, a job somewhere else is indistinguishable from a job that is
       gone. Loops and rules are counted and labelled apart, each line counted as its command counts
-      it: one number covering both agrees with neither command. The project switcher above is the
-      way there; the terminal's `/cron all` and `/triggers rules --all` list them. The Inbox shows
+      it: one number covering both agrees with neither command. The project picker above is the
+      way there, and the rail then names the project it shows when that is not the conversation's
+      (`web · not this conversation's project`), and hides this conversation's runtime and last
+      check; the terminal's `/cron all` and `/triggers rules --all` list them. The Inbox shows
       "New in other projects" only when the project picker offers another project with open Inbox
       findings. The note appears below **Needs you** and before **News**. The Inbox dot also signals
       these findings when the local Inbox is quiet. The native project picker labels another project
@@ -412,11 +415,14 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
       **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
-      the first run, below). The Inbox, conversation rows and starters follow the selected project.
-      Switching projects clears the prior view at once. The page uses responses from the current
+      the first run, below). The Inbox, conversation rows, the Loops rail and its actions, Today, the
+      failing-loop and paused notes, and home's Loops line follow the selected project. Starters show only
+      for the open conversation's project. Opening a conversation, or its Chat, moves the picker to its
+      project (#473). Switching projects clears the prior view at once. The page uses responses from the current
       selection. A local receipt stays in the Inbox where you acted on it.
       `test/web-page.test.ts`: *switching Inbox projects clears old cards and ignores delayed list responses*,
-      *switching Inbox projects keeps a local receipt in its response project*. Needs you and News read
+      *switching Inbox projects keeps a local receipt in its response project*; the *[one-scope]* tests;
+      journey J15. Needs you and News read
       the newest first, as a feed does: a thread by its
       latest listed card, so a new reply brings its thread up, and a thread's replies stay under its
       root, the oldest first. Handled also shows the newest cards first by the time they were filed. The terminal and `pi-loops inbox list` keep the oldest first, the newest
@@ -678,7 +684,8 @@ weaker, and worth converting whenever one of them breaks.
       rule's latest run is ok: "Today: $0.35 · all ok", or "Today: $0.35 · issue-triage failed" in
       red while issue-triage's latest run failed; a loop that ran fine since is not named: the line
       says "all ok now", and its failed run stays a red row of the opened list. The line counts nothing: the runs are rows of
-      the opened list. When the answer omits some of today's items, the spend carries a `+`. When
+      the opened list. Today is the project shown's (#473). When the answer omits some of today's
+      items, the spend carries a `+`. When
       nothing ran, it says "Nothing ran today yet." Failures are named newest first, as text, up to
       three names, then "+1 more". While today's spend has reached `[limits] daily_budget_usd`
       (`attention.budget` of `GET /activity`), the line says "dispatching is paused until tomorrow"
@@ -690,13 +697,15 @@ weaker, and worth converting whenever one of them breaks.
       scroll position, returning focus to the disclosure if that row disappears. The line appears when the project has a stateful loop or rule;
       activity from a removed loop still shows its line. Open it for each loop run and matched or
       failed rule check from the last day, newest first, at most 100. A run carded in this
-      conversation says `in chat`; a removed loop says `(removed)`; rule rows name their condition
+      conversation says `in chat`, whatever project is shown; a removed loop says `(removed)`; rule
+      rows name their condition
       and point to their card. An activity row opens an available finding in its project and
-      unfolds its card when needed, including a handled reply under folded older News.
+      unfolds its card when needed, including a handled reply under folded older News. The picker
+      stays on the project shown.
       `test/web-page.test.ts`: *the Loops activity row unfolds an older News finding and focuses its
       exact card*; *the Loops activity row reveals a handled reply under folded News*; *the Loops
-      activity row reveals its card in closed Handled*; *the Loops activity row restores its
-      finding's project and focuses that card*;
+      activity row reveals its card in closed Handled*; *the Loops activity row opens its finding in
+      the project shown and focuses that card*;
       *the Loops activity row drops a delayed result after a newer project selection*. The row
       reads the Inbox once if it has not received the result yet. `test/web-page.test.ts`:
       *the Loops activity row refreshes an Inbox that has not seen its finding*. Pinned-model
@@ -718,7 +727,7 @@ weaker, and worth converting whenever one of them breaks.
       *the Loops pane's today line wraps and its rows do not scroll sideways on a phone*; *a today row
       that leads to a card takes the focus and opens the Inbox on Enter*. J4 checks at least 44 px on a coarse pointer;
       on a fine pointer it checks that the head is visible and the page does not scroll sideways.
-- [x] The tab title has a dot while this conversation's project has a new decision or other new
+- [x] The tab title has a dot while the project shown has a new decision or other new
       finding, and no number: `• pi-loops`, else `pi-loops`. A finding with no project marks every
       project, as the inbox lists it; a conversation in no project known is marked by nothing and gets
       no today rows. An installed page shows a badge with no number at the same time, and clears it
@@ -756,7 +765,8 @@ weaker, and worth converting whenever one of them breaks.
       words, ahead as well as behind*; *the page's since words are src/seen.ts's, across midnight,
       in two time zones*.
 - [x] Runtime: MCP servers and their state, hook count and events, tool count, last poll, snapshot
-      age and version, while the project has a loop or a rule. A project with neither has no Loops
+      age and version, while the project has a loop or a rule and is the conversation's own. A
+      project with neither has no Loops
       rail, no rail button for it and no phone Loops tab (#434): the list's **+ Watch for…** and the
       starters are the ways to add one, and an address that names the Loops pane opens Inbox. Whether
       pi-loops is running is the status bar's. On a phone such a project is one column at the
@@ -773,6 +783,14 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
       `test/web-page.test.ts`: *the Loops pane shows Goal only while a goal is set, and has no This
       conversation section*.
+- [x] The rail's rows come from `GET /automation`, a file read for the project shown that opens no
+      pi. Its run, Pause, Resume, tuning, wake and Stop this run act on the loop of the row, in any
+      project; **run** on another project's loop runs it, and its card comes to this conversation, as
+      `/cron run` does. A confirm or a row note does not follow the rail into another project.
+      `test/web-page.test.ts`: *run, Pause and Stop this run on another project's row act on that
+      project's loop*; *a Stop this run confirm does not follow the rail into another project*;
+      `test/page-server.test.ts`: *GET /automation gives the asked project's loops and rules,
+      counts the conversation's as in other projects, and starts no pi [one-scope]*.
 - [x] A malformed job in a store file does not blank the panel. `test/web-page.test.ts`: *a job
       with the wrong types in it does not blank the sidebar*.
 - [x] The panel is the loops rail, and it never disappears: what a loop is doing is the reason to
@@ -1112,7 +1130,8 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *a conversation row marks a waiting goal separately from an inbox decision*.
 - [x] Another project is one choice away: the switcher lists every project pi has conversations in,
       and those with only a loop or a lease, each by its folder's name with the whole path as its
-      title. It is the one place the page names the project. `test/web-page.test.ts`: *choosing
+      title. The page also names the project in the Loops rail's scope line when it is not the
+      conversation's, and in + New's *starting a new conversation in …*. `test/web-page.test.ts`: *choosing
       another project asks for that project's list by its cwd*.
 - [x] + New always starts a conversation with its own pi in the project the list shows, including
       the open conversation's project, through `POST /conversations/new`, then goes to it or says

@@ -76,6 +76,8 @@ export interface ActivityInput {
 	/** The project asked about, and how a path is matched to it; no cwd is the whole machine. */
 	cwd?: string;
 	inProject: (entryCwd: string, cwd: string) => boolean;
+	/** The open conversation's own project, which says whether a card is in its chat; without it, `cwd`. */
+	chatCwd?: string;
 	sessionId?: string;
 	sinceMs: number;
 	limit?: number;
@@ -108,6 +110,7 @@ export function activityFrom(input: ActivityInput): { items: ActivityItem[]; mor
 	// Matching a project resolves paths on disk, and this runs on every page's poll: once per distinct
 	// cwd, and only for a record inside the window.
 	const here = projectMatch(input.cwd, input.inProject);
+	const chatHere = input.chatCwd !== undefined ? projectMatch(input.chatCwd, input.inProject) : here;
 	const recent = (at: string | undefined) => typeof at === "string" && Date.parse(at) >= input.sinceMs;
 	const items: ActivityItem[] = [];
 	for (const r of input.runs) {
@@ -129,7 +132,7 @@ export function activityFrom(input: ActivityInput): { items: ActivityItem[]; mor
 			carded: runCardFor(r) === "card",
 			inboxIds: [],
 			// Where its card is: a run someone asked for cards where they asked, not where its loop was made.
-			inChat: runCardFor(r) === "card" && runCardsHere([r], { sessionId: input.sessionId, inProject: here }).length > 0,
+			inChat: runCardFor(r) === "card" && runCardsHere([r], { sessionId: input.sessionId, inProject: chatHere }).length > 0,
 			fromThisConversation: !!input.sessionId && r.forSession === input.sessionId,
 		});
 	}
@@ -164,7 +167,7 @@ export function activityFrom(input: ActivityInput): { items: ActivityItem[]; mor
 			...(a.state === "failed" ? { error: clip(a.summary) || "the check failed" } : { text: clip(ruleResultText(typeof a.summary === "string" ? a.summary : "")) }),
 			carded: false,
 			inboxIds: findings.map((f) => f.id),
-			inChat: inChat.has(a.traceId),
+			inChat: inChat.has(a.traceId) && chatHere(a.cwd),
 			fromThisConversation: !!input.sessionId && rule?.createdBy?.sessionId === input.sessionId,
 		});
 	}

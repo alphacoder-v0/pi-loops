@@ -476,6 +476,17 @@ function untaken(row: any, holder: any, now: number, idle: boolean, child: PageC
 }
 
 
+/**
+ * The conversation a Loops panel is read for: its plain jobs run here or aside, and its runtime says
+ * why things pause.
+ */
+interface ConversationFacts {
+	sessionId?: string;
+	sessionFile?: string;
+	pid?: number;
+	runtimePaused?: string;
+}
+
 /** What `checkRequest` judges, read off one request by `requestFacts`. */
 export interface RequestFacts {
 	method: string;
@@ -1201,7 +1212,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return { waitsFor: maskSecrets(w.raw), look: lookLine(last?.look, undefined, String), ...timed };
 	}
 
-	function automation(cwd: string, sessionId: any, child: PageChild) {
+	function automation(cwd: string, conv: ConversationFacts) {
 		// The directory is the evidence, not any one file in it: a project with rules and no cron jobs
 		// has no jobs.json at all, and reporting "pi-loops not found" there would be a lie.
 		if (!fs.existsSync(LOOPS_DIR)) return { installed: false, dir: LOOPS_DIR };
@@ -1209,7 +1220,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// whether that is this one, and the panel says "resume it" rather than promising a time.
 		// pi's own word first: before the first message there is no session file to read a header from,
 		// and the window's own plain job was marked as another session's.
-		const currentSession = sessionId || (child.sessionFile ? readSessionHead(child.sessionFile)?.id : undefined);
+		const currentSession = conv.sessionId || (conv.sessionFile ? readSessionHead(conv.sessionFile)?.id : undefined);
 		/**
 		 * This project's jobs, and the count of everything in other projects goes with it, because a
 		 * list that silently drops things is worse than a longer list.
@@ -1222,8 +1233,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// Read on every request, like hostPid: nothing runs a loop, or a closed conversation's plain job,
 		// while no background process is up. The reason is the window's (its runtime snapshot); without
 		// one yet, the plain fact.
-		const paused = hostUp ? undefined : child.live.runtime?.paused || "pi-loops is not running";
-		const view = pageOwnerView(currentSession, child, paused);
+		const paused = hostUp ? undefined : conv.runtimePaused || "pi-loops is not running";
+		const view = pageOwnerView(currentSession, conv.pid, paused);
 		const owned = (j: any) => ({ stateful: !!j.stateful, sessionId: typeof j.sessionId === "string" ? j.sessionId : undefined });
 		// A plain job's turn in a closed conversation: the claim on its row, read once per conversation.
 		const queues = new Map<string, Row[]>();
@@ -1589,7 +1600,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 */
 	async function snapshot(child: PageChild) {
 		catchUp(child);
-		const state = await child.snapshot({ requests: (sessionId, idle) => queuedRequests(sessionId, idle, child), automation: (cwd, sessionId) => automation(cwd, sessionId, child) });
+		const conv = (sessionId: any) => ({ sessionId, sessionFile: child.sessionFile, pid: child.pid, runtimePaused: child.live.runtime?.paused });
+		const state = await child.snapshot({ requests: (sessionId, idle) => queuedRequests(sessionId, idle, child), automation: (cwd, sessionId) => automation(cwd, conv(sessionId)) });
 		pool.follow(child);
 		// Whether a message sent here goes to the holder at all: only a pi with pi-loops in it writes a
 		// request row a terminal can take. Without, it answers the message itself, beside the terminal.
@@ -1876,6 +1888,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		return undefined;
 	}
 
+	/** The project a conversation is in, as the listings scope by it: its lease's, else its file's. */
+	const projectOf = (here: string | undefined) =>
+		(here ? (leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined) || undefined;
+
 	const jobNames = () => {
 		return new Map<string, { id: string; name?: string }>(loopsHere().flatMap((j) => (typeof j?.id === "string" ? [[j.id, typeof j.name === "string" ? { id: j.id, name: j.name } : { id: j.id }]] : [])));
 	};
@@ -1888,7 +1904,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	function activityListing(cwdAsked: string | null, sessionAsked: string | null): { status: number; body: Record<string, unknown> } {
 		if (cwdAsked && !knownProject(cwdAsked)) return { status: 404, body: { error: "no such project" } };
 		const here = sessionAsked ? idFrom(sessionAsked) : undefined;
-		const cwd = cwdAsked || (here ? (leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined) || undefined;
+		const cwd = cwdAsked || projectOf(here);
 		const jobList = listed(loopsHere());
 		const findings = inbox.list();
 		const attentionNow = (inCwd: string | undefined) => attentionFrom({ findings, jobs: jobList, cwd: inCwd, inProject: sameProject, budget: opts.budget?.(), day: stamp().slice(0, 10) });
@@ -1902,6 +1918,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			jobs: new Map(jobList.map((j) => [String(j.id), j])),
 			rules: new Map(ruleList.map((r) => [String(r.id), { condition: String(r.condition ?? ""), createdBy: r.createdBy }])),
 			cwd,
+			chatCwd: projectOf(here),
 			inProject: sameProject,
 			sessionId: here,
 			sinceMs: Date.now() - ACTIVITY_WINDOW_MS,
@@ -1909,6 +1926,35 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// A loop's row names it as every other surface does (src/job-lines.ts loopLabel); a rule's names its condition.
 		const items = activity.items.map((i) => (i.kind === "run" ? { ...i, source: { ...i.source, label: loopLabel(i.source) } } : i));
 		return { status: 200, body: { cwd: cwd ?? null, ...activity, items, attention: attentionNow(cwd) } };
+	}
+
+	/**
+	 * `GET /automation`: the Loops panel for one project, scoped as `GET /inbox` is. `own` says whether
+	 * that project is the conversation's own. A file read: it never opens a conversation's pi (#473).
+	 */
+	function automationListing(
+		cwdAsked: string | null,
+		sessionAsked: string | null,
+	): { status: number; body: Record<string, unknown> } {
+		if (cwdAsked && !knownProject(cwdAsked)) return { status: 404, body: { error: "no such project" } };
+		const here = sessionAsked ? idFrom(sessionAsked) : undefined;
+		if (!cwdAsked && !here) return { status: 400, body: { error: "cwd or session is required" } };
+		const home = projectOf(here);
+		const cwd = cwdAsked || home;
+		// A conversation in no project known: no project's rows, not the whole machine's.
+		if (!cwd) {
+			const none = { installed: fs.existsSync(LOOPS_DIR), dir: LOOPS_DIR, jobs: [], rules: [] };
+			return { status: 200, body: { cwd: null, own: true, automation: none } };
+		}
+		const child = here ? pool.get(here) : undefined;
+		const facts = {
+			sessionId: here,
+			sessionFile: child?.sessionFile,
+			pid: child?.pid,
+			runtimePaused: child?.live.runtime?.paused,
+		};
+		const own = !cwdAsked || (home !== undefined && sameProject(cwd, home));
+		return { status: 200, body: { cwd, own, automation: automation(cwd, facts) } };
 	}
 
 	/**
@@ -1923,7 +1969,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const here = sessionAsked ? idFrom(sessionAsked) : undefined;
 		const all = inbox.list();
 		const fresh = all.filter(isListed);
-		const cwd = cwdAsked || (here ? (leaseOf(here)?.cwd ?? conversationThere(here)?.cwd) : undefined) || undefined;
+		const cwd = cwdAsked || projectOf(here);
 		// Resolved on disk once per distinct cwd in this request, not once per finding: 2000 findings took
 		// about 24 ms a pass, for a handful of projects. `b` is always `cwd` here, so `a` is the key.
 		const matched = new Map<string, boolean>();
@@ -2256,7 +2302,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const ctx = { now: Date.now(), pollSecs: loadConfig(LOOPS_DIR).triggerPollIntervalSecs, home: process.env.HOME };
 		try {
 			const session = sessionAsked ? idFrom(sessionAsked) : undefined;
-			const cwd = cwdAsked || (session ? (leaseOf(session)?.cwd ?? conversationThere(session)?.cwd) : undefined) || undefined;
+			const cwd = cwdAsked || projectOf(session);
 			const asked = cwdAsked !== null || sessionAsked !== null;
 			const cards = proposals().flatMap((p) => {
 				const card = proposalCard(p, ctx);
@@ -2766,6 +2812,11 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					const listed = activityListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
 					return void json(res, listed.body, listed.status);
 				}
+				// The Loops panel of the project the page shows: a file read, so a project picked does not open a pi.
+				if (!prefixed && url.pathname === "/automation" && req.method === "GET") {
+					const listed = automationListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
+					return void json(res, listed.body, listed.status);
+				}
 				// A proposed watch (design 2.5): global like the inbox, since the page draws each card in the
 				// conversation it was proposed in, and answering one must not start this page's pi.
 				if (!prefixed && url.pathname === "/watch" && req.method === "GET") {
@@ -3268,7 +3319,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 * a live lease names the process holding a conversation (a terminal, the page's pi, pi-loops
 	 * answering in it), and a closed conversation whose file pi-loops knows runs in the background.
 	 */
-	function pageOwnerView(currentSession: string | undefined, child: PageChild, paused: string | undefined): OwnerView {
+	function pageOwnerView(currentSession: string | undefined, pid: number | undefined, paused: string | undefined): OwnerView {
 		const holder = (id: string) => {
 			if (parseLane(id)?.kind !== "conversation") return undefined;
 			const lease = leaseOf(id);
@@ -3277,8 +3328,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const own = currentSession ? holder(currentSession) : undefined;
 		return {
 			sessionId: currentSession,
-			holdsOwn: !own || own.pid === child.pid,
-			standsAside: own?.pid === child.pid && own.aside === true,
+			holdsOwn: !own || own.pid === pid,
+			standsAside: pid !== undefined && own?.pid === pid && own.aside === true,
 			holderOf: (id) => holder(id)?.pid,
 			holderKind: (id) => {
 				const h = holder(id);
