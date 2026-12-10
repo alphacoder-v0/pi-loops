@@ -78,6 +78,9 @@ test("[settle-probe] an agent_settled handler opens a selector in pi's terminal,
 		await until("the stand-in model did not start", () => fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim() !== "", 10000);
 		const port = fs.readFileSync(portFile, "utf8").trim();
 		fs.writeFileSync(path.join(dirs.agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
+		// pi 1.9.1 plays its one-time Radius introduction on a fresh agent directory; the probe is
+		// about the settled turn's selector, not that startup animation or the login it offers.
+		fs.writeFileSync(path.join(dirs.agent, "settings.json"), JSON.stringify({ radiusIntroShown: true }));
 		term = openTerminal({ dir: path.join(root, "terminal"), command: [pi!, "--no-session", "--no-extensions", "-e", probe, "--model", "fake/fake-model"], cwd: dirs.project, env });
 
 		// The selector takes the editor's slot: its title, the options with the cursor on the first, and its key hint.
