@@ -7697,6 +7697,89 @@ test("[all-clear] an empty inbox says what watches and its next run, and goes wh
 	}
 });
 
+test(
+	"[chat-attention] a phone's Chat names what needs you, risky first, no count; a tap opens Inbox (#479)",
+	{ timeout: 20_000 },
+	async () => {
+	const g = globalThis as any;
+	const question = { tool: "bash", command: "git push --force origin main", reason: "git push --force on main/master" };
+	const headline = "nightly asks to run a command";
+	const approval = { ...DECISION_CARD, id: "inb-" + "a".repeat(32), headline, question };
+	const actionAsk = { tool: "cron_remove", reason: "changes what pi-loops runs" };
+	const action = { ...approval, id: "inb-" + "c".repeat(32), question: actionAsk };
+	const decision = { ...DECISION_CARD, id: "inb-" + "b".repeat(32) };
+	const failingJob = { ...STATE.automation.jobs[0], name: "release-watch", failing: 4, lastError: "500" };
+	const failing = { ...STATE, automation: { ...STATE.automation, jobs: [failingJob] } };
+	const lineIn = async (state: unknown, inbox: unknown, more: Record<string, unknown> = {}) => {
+		const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": inbox, ...more });
+		g.location.hash = "";
+		await new Function(pageScript())();
+		await dom.started();
+		await settled();
+		const line = g.document.getElementById("chatAttention");
+		return { dom, line, said: line.hidden ? "" : line.textContent };
+	};
+	const cases: Array<[string, unknown, unknown, string]> = [
+		["a risky command first, before a newer decision and a failing loop", failing,
+			{ ...INBOX, cards: [decision, approval, NEWS_CARD] }, "A risky command waits in Inbox ›"],
+		["an approval with no command is a risky action", STATE, { ...INBOX, cards: [decision, action] },
+			"A risky action waits in Inbox ›"],
+		["a decision before a failing loop", failing, { ...INBOX, cards: [decision] }, "A decision waits in Inbox ›"],
+		["a failing loop by its name", failing, { ...INBOX, cards: [NEWS_CARD] }, "release-watch is failing — Inbox ›"],
+		["news alone: no line", STATE, { ...INBOX, cards: [NEWS_CARD], away: null }, ""],
+		["nothing: no line", STATE, { ...INBOX, cards: [] }, ""],
+	];
+	for (const [why, state, inbox, words] of cases) {
+		const { dom, said } = await lineIn(state, inbox);
+		assert.equal(said, words, why);
+		assert.doesNotMatch(said, /\d/, "no count (PRODUCT.md principle 6)");
+		dom.dispose();
+	}
+	const away = proposedJob(1, {}, "other-session");
+	const proposals = [{ ...listed(away).proposals[0], here: true }];
+	const proposal = await lineIn(STATE, { ...INBOX, cards: [] }, { "/watch": { proposals } });
+	await until(() => proposal.line.textContent, "the proposal is listed");
+	assert.equal(proposal.line.textContent, "A proposal waits in Inbox ›",
+		"a proposal of another conversation waits in Needs you");
+	proposal.dom.dispose();
+	const { dom, line } = await lineIn(failing, { ...INBOX, cards: [approval] });
+	try {
+		assert.equal(g.document.body.dataset.pane, "chat", "the page stays where it opened (#452)");
+		const pushed: string[] = [];
+		g.history.pushState = (_s: unknown, _t: string, url: string) => void pushed.push(url);
+		line.onclick();
+		assert.equal(g.document.body.dataset.pane, "inbox", "a tap goes to the Inbox");
+		assert.deepEqual(pushed, ["#inbox"], "as the Inbox tab does: Back returns to the conversation");
+	} finally {
+		dom.dispose();
+	}
+	// A desk shows the inbox beside Chat: the line is a phone's only, at the top of Chat, not over the composer.
+	assert.match(PAGE, /<\/header>\s*<button type="button" id="chatAttention" hidden><\/button>/);
+	assert.match(PAGE, /\n#chatAttention\{display:none\}/);
+	const phoneCss = PAGE.slice(PAGE.indexOf("@media (max-width:760px){"));
+	assert.match(phoneCss.slice(0, phoneCss.indexOf("\n}")), /#chatAttention:not\(\[hidden\]\)\{display:block;/);
+});
+
+test("[chat-attention] the line goes when nothing needs you any more, with no click (#479)", { timeout: 20_000 },
+	async () => {
+	const jobs = [{ ...STATE.automation.jobs[0], name: "release-watch", failing: 4, lastError: "500" }];
+	const state = { ...STATE, automation: { ...STATE.automation, jobs } };
+	const dom = stubDom(state, { messages: [] }, new Map(), { "/inbox?": { ...INBOX, cards: [] } });
+	await new Function(pageScript())();
+	await dom.started();
+	const line = (globalThis as any).document.getElementById("chatAttention");
+	try {
+		await dom.poll();
+		assert.equal(line.hidden, false);
+		assert.equal(line.textContent, "release-watch is failing — Inbox ›");
+		jobs[0] = { ...jobs[0], failing: undefined, lastError: undefined };
+		await dom.poll();
+		assert.equal(line.hidden, true, "a run that works clears it");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("a send takes the conversation to its end, wherever it was scrolled to", { timeout: 20_000 }, async () => {
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();

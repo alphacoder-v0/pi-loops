@@ -18,8 +18,8 @@ export default [
 	},
 	{
 		id: "03", title: "every decision is marked as a risky command", file: "src/web/page.js",
-		find: "  const risky = decision && !!c.question && typeof c.question === \"object\" && c.status === \"new\";",
-		replace: "  const risky = decision && c.status === \"new\";",
+		find: "  return c.kind === \"decision\" && !!c.question && typeof c.question === \"object\" && c.status === \"new\";",
+		replace: "  return c.kind === \"decision\" && c.status === \"new\";",
 		commands: [page],
 	},
 	{

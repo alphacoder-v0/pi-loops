@@ -1211,7 +1211,8 @@ weaker, and worth converting whenever one of them breaks.
       pane hash. Returning to Inbox follows the first surviving visible card, including findings that
       arrived while away. Tapping the active Inbox tab goes to the top without adding another history
       entry. The Inbox tab carries the rail's dot (above), the one
-      sign of the inbox in the other panes. Chat shown after another pane fits the composer to its draft
+      sign of the inbox in Loops; Chat also has the line below. Chat shown after another pane fits
+      the composer to its draft
       and, unless you had scrolled up, shows the newest message. `test/web-page.test.ts`: *on a phone
       one pane shows at a time, picked by the Inbox, Chat and Loops tabs, and a row opens on Chat*;
       *[phone-home] a phone with no pane in its address opens on the conversation, where a first
@@ -1219,6 +1220,17 @@ weaker, and worth converting whenever one of them breaks.
       #452)*;
       *on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and
       follows the feed's bottom*.
+- [x] On a phone, Chat has one line at its top, above the conversation and clear of the composer,
+      while the inbox has something that needs the person (#479). The line names the strongest item and
+      no count: *A risky command waits in Inbox ›* (or *A risky action*), then *A decision waits in
+      Inbox ›*, then *A proposal waits in Inbox ›* for a watch of another conversation, then
+      *<loop> is failing — Inbox ›*. News alone leaves the Inbox tab's dot as the only sign. A tap
+      goes to the Inbox as the tab does, and the line goes when nothing needs the person. The page
+      does not move by itself (#452). A wider window shows the inbox beside Chat and draws no line.
+      Journey J13 opens the bare page at 390 px with a risky approval waiting, reads the line and
+      taps it. `test/web-page.test.ts`: *[chat-attention] a phone's Chat names what needs you, risky
+      first, no count; a tap opens Inbox (#479)*; *[chat-attention] the line goes when nothing needs you any
+      more, with no click (#479)*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks
       are paused). It is the one place that says pi-loops runs, and its link to the Background view.
       `test/web-page.test.ts`: *the status bar follows the host file the server reads, not the

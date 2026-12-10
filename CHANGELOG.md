@@ -11,6 +11,10 @@ All notable changes to pi-loops are documented here. The format follows
   does. With another project picked, they start a new conversation in that project and open the
   Watch for… box there. Before, the sentence went to the open conversation, and its watch was set
   up in that conversation's project. The box now names the project under the field (#490).
+- On a phone, Chat shows one line at its top while the inbox has something that needs you, such as
+  *A risky command waits in Inbox ›* or *release-watch is failing — Inbox ›*. It names the most
+  important item without a count, and a tap opens the Inbox. Before, only an 8 px dot on the Inbox
+  tab said it. News alone still shows only the dot (#479).
 - A page opened with no pane in its address stays on the conversation. Before, it moved home by
   itself the first time the inbox had something new. The Inbox dot still says that something waits
   (#452).
