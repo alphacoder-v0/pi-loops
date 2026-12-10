@@ -579,18 +579,28 @@ export function slotDue(job: Pick<LoopJob, "id" | "stateful" | "schedule" | "cre
 	return slot === undefined || (entry?.slot !== undefined && slot <= Date.parse(entry.slot)) ? undefined : slot;
 }
 
-function decideSlot(job: LoopJob, input: TickInput): TickDecision {
+interface SlotSetup {
+	readonly mine: Mine;
+	readonly entry: JobClock | undefined;
+	readonly data: JobRead;
+	readonly lane: LaneId;
+}
+
+function decideOneShot(job: LoopJob, input: TickInput, entry: JobClock | undefined, data: JobRead | undefined): TickDecision | undefined {
+	if (job.schedule.kind !== "once" || (entry?.slot === undefined && entry?.fired === undefined)) return undefined;
+	if (!data) return { do: "pass", job: job.id, why: "unread" };
+	const status = jobStatus(job, entry, data.rows, data.history, input.view.now);
+	return oneShotDoneV3(job, status) ? { do: "retire", job: job.id } : undefined;
+}
+
+function decideSlotSetup(job: LoopJob, input: TickInput): SlotSetup | TickDecision {
 	const { view, clock } = input;
 	const mine = view.mine.get(job.id);
 	if (!mine) return { do: "pass", job: job.id, why: "not-mine" };
 	const entry = clock.jobs[job.id];
-	const readCursor = { ...(entry?.slot === undefined ? {} : { slot: entry.slot }), ...(entry?.fired === undefined ? {} : { fired: entry.fired }) };
 	const data = view.read.get(job.id);
-	if (job.schedule.kind === "once" && (entry?.slot !== undefined || entry?.fired !== undefined)) {
-		if (!data) return { do: "pass", job: job.id, why: "unread" };
-		const status = jobStatus(job, entry, data.rows, data.history, view.now);
-		if (oneShotDoneV3(job, status)) return { do: "retire", job: job.id };
-	}
+	const oneShot = decideOneShot(job, input, entry, data);
+	if (oneShot) return oneShot;
 	if (job.stateful && !loopLane(job.id)) return { do: "pass", job: job.id, why: "not-a-loop-id" };
 	if (job.proposed) return { do: "pass", job: job.id, why: "proposed" };
 	if (!job.enabled) return { do: "pass", job: job.id, why: "disabled" };
@@ -598,49 +608,122 @@ function decideSlot(job: LoopJob, input: TickInput): TickDecision {
 	const lane = job.stateful ? loopLane(job.id) : job.sessionId;
 	if (!lane) return { do: "pass", job: job.id, why: "no-lane" };
 	if (!data) return { do: "pass", job: job.id, why: "unread" };
-	let slot: number | undefined;
-	try { slot = slotDue(job, entry, data.rows, view.now); }
-	catch (error) { return { do: "disable", job: job.id, disabled: { code: "schedule", why: `disabled: ${errorText(error)}`, at: stamp(view.now) } }; }
-	if (slot === undefined) return { do: "pass", job: job.id, why: "not-due" };
-	const mineKind = mine.kind;
-	const owner = mineKind === "loop" ? mine : { kind: "plain" as const, session: job.sessionId!, epoch: mine.epoch };
-	const spend: SlotSpend = { job: job.id, lane, slot: stamp(slot), read: readCursor, at: stamp(view.now), owner };
+	return { mine, entry, data, lane };
+}
+
+interface SlotContext {
+	readonly job: LoopJob;
+	readonly view: TickView;
+	readonly entry: JobClock | undefined;
+	readonly data: JobRead;
+	readonly mineKind: Mine["kind"];
+	readonly spend: SlotSpend;
+	readonly id: string;
+	readonly slot: number;
+}
+
+interface SlotRows {
+	readonly refused: Row | undefined;
+	readonly collapseTarget: Row | undefined;
+	readonly missed: string | undefined;
+}
+
+function slotCursor(entry: JobClock | undefined): CursorRead {
+	return { ...(entry?.slot === undefined ? {} : { slot: entry.slot }), ...(entry?.fired === undefined ? {} : { fired: entry.fired }) };
+}
+
+function slotOwner(job: LoopJob, mine: Mine): SlotSpend["owner"] {
+	return mine.kind === "loop" ? mine : { kind: "plain", session: job.sessionId!, epoch: mine.epoch };
+}
+
+function decideBeforeQueued(context: SlotContext): TickDecision | undefined {
+	const { job, entry, data, mineKind, spend, id, slot } = context;
 	if (mineKind === "plain" && data.rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && row.run)) return { do: "pass", job: job.id, why: "running" };
-	const id = plainRunId(job.id, spend.slot);
 	if (data.rows.some((row) => row.id === id)) return { ...spend, do: "cursor", why: "own-row" };
 	if (data.history?.spent.has(id)) return { ...spend, do: "cursor", why: "spent" };
 	// The loop asked for no scheduled run before this time (`wake_me` with quiet): the slot is decided, and nothing runs.
 	if (mineKind === "loop" && entry?.quietUntil !== undefined && slot < Date.parse(entry.quietUntil)) return { ...spend, do: "skip", note: `quiet until ${formatLocal(Date.parse(entry.quietUntil))}, asked by the loop: "${entry.quietWhy ?? ""}"` };
+	return undefined;
+}
+
+function slotRows(context: SlotContext): SlotRows {
+	const { job, view, data, id, slot } = context;
 	const queued = data.rows.filter((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id));
 	const refused = view.kind === "window" ? queued.find((row) => row.id !== id && row.attempts > 0 && row.source.startsWith("cron:")) : undefined;
 	const collapseTarget = queued.find((row) => row !== refused && !(view.kind === "background" && row.mode === "attended" && !row.source.startsWith("cron-run:")));
 	const missed = slot < view.startedAt - view.tickMs ? stamp(slot) : undefined;
-	for (const rule of AFTER_OWN_ROW[mineKind]) {
-		if (rule === "missed" && missed && !(view.catchUp && job.catchUp)) return { ...spend, do: "skip", note: `missed ${formatLocal(slot)} while ${view.kind === "background" ? "pi-loops was not running" : "no pi was running"} (catch-up disabled)` };
-		if (rule === "missed" && missed && mineKind === "plain" && view.budgetOver) return { do: "pass", job: job.id, why: "budget" };
-		if (rule === "collapse" && mineKind === "plain" && view.budgetOver) return { do: "pass", job: job.id, why: "budget" };
-		if (rule === "collapse" && collapseTarget) return { ...spend, do: "collapse", onto: collapseTarget.id, overlap: mineKind === "plain" || !!collapseTarget.run };
+	return { refused, collapseTarget, missed };
+}
+
+function decideMissedSlot(context: SlotContext, rows: SlotRows): TickDecision | undefined {
+	const { job, view, mineKind, spend, slot } = context;
+	if (!rows.missed) return undefined;
+	if (!(view.catchUp && job.catchUp)) return { ...spend, do: "skip", note: `missed ${formatLocal(slot)} while ${view.kind === "background" ? "pi-loops was not running" : "no pi was running"} (catch-up disabled)` };
+	return mineKind === "plain" && view.budgetOver ? { do: "pass", job: job.id, why: "budget" } : undefined;
+}
+
+function decideCollapseSlot(context: SlotContext, rows: SlotRows): TickDecision | undefined {
+	const { job, view, mineKind, spend } = context;
+	if (mineKind === "plain" && view.budgetOver) return { do: "pass", job: job.id, why: "budget" };
+	if (!rows.collapseTarget) return undefined;
+	return { ...spend, do: "collapse", onto: rows.collapseTarget.id, overlap: mineKind === "plain" || !!rows.collapseTarget.run };
+}
+
+function decideAfterOwnRow(context: SlotContext, rows: SlotRows): TickDecision | undefined {
+	for (const rule of AFTER_OWN_ROW[context.mineKind]) {
+		const decision = rule === "missed" ? decideMissedSlot(context, rows) : decideCollapseSlot(context, rows);
+		if (decision) return decision;
 	}
-	// A loop's gate (design 3.3): looked at before the row, at most once a minute. A reading the run
-	// saw already holds the slot; one that opens it was stored first, and the row names it.
-	let events: string[] | undefined;
-	if (mineKind === "loop" && job.gate) {
-		const taken = view.looks?.get(job.id);
-		const seen = entry?.gate?.seen?.digest;
-		if (!taken) {
-			const last = Math.max(entry?.gate?.last ? Date.parse(entry.gate.last.at) : -Infinity, view.lookedAt?.get(job.id) ?? -Infinity);
-			if (view.now - last < GATE_LOOK_EVERY_MS) return { do: "pass", job: job.id, why: "gate-wait" };
-			return { do: "look", job: job.id, command: job.gate.command, cwd: job.cwd, ...(seen === undefined ? {} : { seen }) };
-		}
-		if (gateDecision(seen, taken.look) === "hold") return { ...spend, do: "gated" };
-		if (!taken.event) return { do: "pass", job: job.id, why: "gate-unstored" };
-		events = [taken.event];
+	return undefined;
+}
+
+interface GateSlot {
+	readonly decision?: TickDecision;
+	readonly events?: string[];
+}
+
+// A loop's gate (design 3.3): looked at before the row, at most once a minute. A reading the run
+// saw already holds the slot; one that opens it was stored first, and the row names it.
+function decideGate(context: SlotContext): GateSlot {
+	const { job, view, entry, mineKind, spend } = context;
+	if (mineKind !== "loop" || !job.gate) return {};
+	const taken = view.looks?.get(job.id);
+	const seen = entry?.gate?.seen?.digest;
+	if (!taken) {
+		const last = Math.max(entry?.gate?.last ? Date.parse(entry.gate.last.at) : -Infinity, view.lookedAt?.get(job.id) ?? -Infinity);
+		if (view.now - last < GATE_LOOK_EVERY_MS) return { decision: { do: "pass", job: job.id, why: "gate-wait" } };
+		return { decision: { do: "look", job: job.id, command: job.gate.command, cwd: job.cwd, ...(seen === undefined ? {} : { seen }) } };
 	}
+	if (gateDecision(seen, taken.look) === "hold") return { decision: { ...spend, do: "gated" } };
+	if (!taken.event) return { decision: { do: "pass", job: job.id, why: "gate-unstored" } };
+	return { events: [taken.event] };
+}
+
+function decideSlotRow(context: SlotContext, rows: SlotRows, events: string[] | undefined): TickDecision {
+	const { job, view, data, mineKind, spend, id, slot } = context;
 	const pauseEnds = job.stateful || view.kind === "background" ? failurePauseEnds(data.history) : undefined;
 	const not_before = pauseEnds === undefined ? undefined : stamp(pauseEnds);
-	const base = plainJobRow(job, id, `cron:${job.id}`, missed && mineKind === "plain" ? `\n(catching up a run due ${formatLocal(slot)})` : "", view.self, view.now);
-	const row: UnclaimedRow = { ...base, lane, payload: { ...base.payload!, slot: spend.slot, ...(missed && mineKind === "loop" ? { catch_up: true } : {}), ...(events ? { events } : {}) } as UnclaimedRow["payload"], ...(not_before ? { not_before } : {}) };
-	return { ...spend, do: "row", row, ...(refused ? { replaces: refused.id } : {}), ...(missed && view.catchUp && job.catchUp ? { missed } : {}) };
+	const base = plainJobRow(job, id, `cron:${job.id}`, rows.missed && mineKind === "plain" ? `\n(catching up a run due ${formatLocal(slot)})` : "", view.self, view.now);
+	const row: UnclaimedRow = { ...base, lane: spend.lane, payload: { ...base.payload!, slot: spend.slot, ...(rows.missed && mineKind === "loop" ? { catch_up: true } : {}), ...(events ? { events } : {}) } as UnclaimedRow["payload"], ...(not_before ? { not_before } : {}) };
+	return { ...spend, do: "row", row, ...(rows.refused ? { replaces: rows.refused.id } : {}), ...(rows.missed && view.catchUp && job.catchUp ? { missed: rows.missed } : {}) };
+}
+
+function decideSlot(job: LoopJob, input: TickInput): TickDecision {
+	const { view } = input;
+	const setup = decideSlotSetup(job, input);
+	if ("do" in setup) return setup;
+	let slot: number | undefined;
+	try { slot = slotDue(job, setup.entry, setup.data.rows, view.now); }
+	catch (error) { return { do: "disable", job: job.id, disabled: { code: "schedule", why: `disabled: ${errorText(error)}`, at: stamp(view.now) } }; }
+	if (slot === undefined) return { do: "pass", job: job.id, why: "not-due" };
+	const spend: SlotSpend = { job: job.id, lane: setup.lane, slot: stamp(slot), read: slotCursor(setup.entry), at: stamp(view.now), owner: slotOwner(job, setup.mine) };
+	const context: SlotContext = { job, view, entry: setup.entry, data: setup.data, mineKind: setup.mine.kind, spend, id: plainRunId(job.id, spend.slot), slot };
+	const rows = slotRows(context);
+	const existing = decideBeforeQueued(context) ?? decideAfterOwnRow(context, rows);
+	if (existing) return existing;
+	const gate = decideGate(context);
+	if (gate.decision) return gate.decision;
+	return decideSlotRow(context, rows, gate.events);
 }
 
 export interface TickStores { readonly requests: Pick<RequestStore, "appendIfAbsent" | "remove" | "addFollowup"> & { collapse(lane: LaneId, id: string, slot: string, overlap?: boolean): "counted" | "counted-before" | "missing" }; readonly clock: Clock; heldEpoch(sessionId: string): number | undefined }
