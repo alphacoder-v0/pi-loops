@@ -105,75 +105,127 @@ function projectMatch(cwd: string | undefined, inProject: (entryCwd: string, cwd
 	};
 }
 
-/** The strip's items, newest first, at most `limit`; `more` counts the rest, `failed` the failures among all. */
-export function activityFrom(input: ActivityInput): { items: ActivityItem[]; more: number; failed: number } {
+interface ActivityScope {
+	readonly here: (entryCwd: unknown) => boolean;
+	readonly chatHere: (entryCwd: unknown) => boolean;
+	readonly recent: (at: string | undefined) => boolean;
+}
+
+function activityScope(input: ActivityInput): ActivityScope {
 	// Matching a project resolves paths on disk, and this runs on every page's poll: once per distinct
 	// cwd, and only for a record inside the window.
 	const here = projectMatch(input.cwd, input.inProject);
-	const chatHere = input.chatCwd !== undefined ? projectMatch(input.chatCwd, input.inProject) : here;
-	const recent = (at: string | undefined) => typeof at === "string" && Date.parse(at) >= input.sinceMs;
-	const items: ActivityItem[] = [];
-	for (const r of input.runs) {
-		if (!r.stateful || typeof r.runId !== "string" || !recent(r.finishedAt) || !here(r.cwd)) continue;
-		const job = input.jobs.get(r.jobId);
-		items.push({
-			id: r.runId,
-			kind: "run",
-			source: { id: String(r.jobId), name: job?.name ?? (typeof r.jobName === "string" ? r.jobName : undefined), gone: !job },
-			finishedAt: r.finishedAt,
-			ok: r.ok === true,
-			stopped: !!r.aborted,
-			...(r.stoppedBy === "person" ? { stoppedBy: "person" as const } : {}),
-			findings: typeof r.findings === "number" ? r.findings : 0,
-			seconds: secondsBetween(r.startedAt, r.finishedAt),
-			...(typeof r.usage?.cost === "number" && r.usage.cost ? { costUsd: r.usage.cost } : {}),
-			...(!r.ok && r.error ? { error: clip(r.error) } : {}),
-			...(r.warning ? { warning: clip(r.warning) } : {}),
-			carded: runCardFor(r) === "card",
-			inboxIds: [],
-			// Where its card is: a run someone asked for cards where they asked, not where its loop was made.
-			inChat: runCardFor(r) === "card" && runCardsHere([r], { sessionId: input.sessionId, inProject: chatHere }).length > 0,
-			fromThisConversation: !!input.sessionId && r.forSession === input.sessionId,
-		});
-	}
+	return {
+		here,
+		chatHere: input.chatCwd !== undefined ? projectMatch(input.chatCwd, input.inProject) : here,
+		recent: (at) => typeof at === "string" && Date.parse(at) >= input.sinceMs,
+	};
+}
+
+function runActivityItem(r: RunRecord, input: ActivityInput, chatHere: (entryCwd: unknown) => boolean): ActivityItem {
+	const job = input.jobs.get(r.jobId);
+	const carded = runCardFor(r) === "card";
+	return {
+		id: r.runId!,
+		kind: "run",
+		source: { id: String(r.jobId), name: job?.name ?? (typeof r.jobName === "string" ? r.jobName : undefined), gone: !job },
+		finishedAt: r.finishedAt,
+		ok: r.ok === true,
+		stopped: !!r.aborted,
+		...(r.stoppedBy === "person" ? { stoppedBy: "person" as const } : {}),
+		findings: typeof r.findings === "number" ? r.findings : 0,
+		seconds: secondsBetween(r.startedAt, r.finishedAt),
+		...(typeof r.usage?.cost === "number" && r.usage.cost ? { costUsd: r.usage.cost } : {}),
+		...(!r.ok && r.error ? { error: clip(r.error) } : {}),
+		...(r.warning ? { warning: clip(r.warning) } : {}),
+		carded,
+		inboxIds: [],
+		// Where its card is: a run someone asked for cards where they asked, not where its loop was made.
+		inChat: carded && runCardsHere([r], { sessionId: input.sessionId, inProject: chatHere }).length > 0,
+		fromThisConversation: !!input.sessionId && r.forSession === input.sessionId,
+	};
+}
+
+function runActivityItems(input: ActivityInput, scope: ActivityScope): ActivityItem[] {
+	return input.runs.filter((r) => r.stateful && typeof r.runId === "string" && scope.recent(r.finishedAt) && scope.here(r.cwd)).map((r) => runActivityItem(r, input, scope.chatHere));
+}
+
+interface AuditIndex {
+	readonly started: Map<string, string>;
+	readonly inChat: Set<string>;
+}
+
+function auditIndex(audit: readonly AuditRecord[]): AuditIndex {
 	// A rule check is the `running` row and its result; a result that matched nothing is not news.
 	const started = new Map<string, string>();
 	const inChat = new Set<string>();
-	for (const a of input.audit) {
+	for (const a of audit) {
 		if (a.type === "trigger_result" && a.state === "running") started.set(a.traceId, a.ts);
 		if (a.type === "trigger_promotion" && (a.state === "promoted" || a.state === "appended")) inChat.add(a.traceId);
 	}
+	return { started, inChat };
+}
+
+function triggerFindings(findings: readonly InboxEntry[]): Map<string, InboxEntry[]> {
 	const filed = new Map<string, InboxEntry[]>();
-	for (const f of input.findings) if (typeof f.source === "string" && f.source.startsWith("trigger:")) filed.set(f.run_id, [...(filed.get(f.run_id) ?? []), f]);
+	for (const f of findings) if (typeof f.source === "string" && f.source.startsWith("trigger:")) filed.set(f.run_id, [...(filed.get(f.run_id) ?? []), f]);
+	return filed;
+}
+
+function matchedRuleIds(a: AuditRecord): string[] {
+	// This project's rules the check named (src/check-run.ts), not every id it wrote.
+	return Array.isArray(a.details?.matched_rule_ids) ? (a.details.matched_rule_ids as unknown[]).filter((id): id is string => typeof id === "string") : [];
+}
+
+function ruleResultEligible(a: AuditRecord, scope: ActivityScope, matched: readonly string[]): boolean {
+	if (a.type !== "trigger_result" || a.sourceLabel !== "local:dynamic" || typeof a.traceId !== "string" || !scope.recent(a.ts) || !scope.here(a.cwd)) return false;
+	return a.state === "failed" || (a.state === "completed" && matched.length > 0);
+}
+
+function ruleActivityItem(a: AuditRecord, input: ActivityInput, scope: ActivityScope, index: AuditIndex, filed: Map<string, InboxEntry[]>, matched: readonly string[]): ActivityItem {
+	const ruleId = matched[0] ?? "";
+	const rule = ruleId ? input.rules.get(ruleId) : undefined;
+	const findings = filed.get(a.traceId) ?? [];
+	const cost = typeof a.details?.cost_usd === "number" ? a.details.cost_usd : 0;
+	return {
+		id: a.traceId,
+		kind: "rule",
+		source: { id: ruleId, ...(rule ? { name: clip(rule.condition, 80) } : {}), gone: !!ruleId && !rule },
+		finishedAt: a.ts,
+		ok: a.state === "completed",
+		stopped: false,
+		findings: findings.length,
+		seconds: secondsBetween(index.started.get(a.traceId), a.ts),
+		...(cost ? { costUsd: cost } : {}),
+		...(a.state === "failed" ? { error: clip(a.summary) || "the check failed" } : { text: clip(ruleResultText(typeof a.summary === "string" ? a.summary : "")) }),
+		carded: false,
+		inboxIds: findings.map((f) => f.id),
+		inChat: index.inChat.has(a.traceId) && scope.chatHere(a.cwd),
+		fromThisConversation: !!input.sessionId && rule?.createdBy?.sessionId === input.sessionId,
+	};
+}
+
+function ruleActivityItems(input: ActivityInput, scope: ActivityScope): ActivityItem[] {
+	const index = auditIndex(input.audit);
+	const filed = triggerFindings(input.findings);
+	const items: ActivityItem[] = [];
 	for (const a of input.audit) {
-		if (a.type !== "trigger_result" || a.sourceLabel !== "local:dynamic" || typeof a.traceId !== "string" || !recent(a.ts) || !here(a.cwd)) continue;
-		// This project's rules the check named (src/check-run.ts), not every id it wrote.
-		const matched = Array.isArray(a.details?.matched_rule_ids) ? (a.details.matched_rule_ids as unknown[]).filter((id): id is string => typeof id === "string") : [];
-		if (!(a.state === "failed" || (a.state === "completed" && matched.length))) continue;
-		const ruleId = matched[0] ?? "";
-		const rule = ruleId ? input.rules.get(ruleId) : undefined;
-		const findings = filed.get(a.traceId) ?? [];
-		const cost = typeof a.details?.cost_usd === "number" ? a.details.cost_usd : 0;
-		items.push({
-			id: a.traceId,
-			kind: "rule",
-			source: { id: ruleId, ...(rule ? { name: clip(rule.condition, 80) } : {}), gone: !!ruleId && !rule },
-			finishedAt: a.ts,
-			ok: a.state === "completed",
-			stopped: false,
-			findings: findings.length,
-			seconds: secondsBetween(started.get(a.traceId), a.ts),
-			...(cost ? { costUsd: cost } : {}),
-			...(a.state === "failed" ? { error: clip(a.summary) || "the check failed" } : { text: clip(ruleResultText(typeof a.summary === "string" ? a.summary : "")) }),
-			carded: false,
-			inboxIds: findings.map((f) => f.id),
-			inChat: inChat.has(a.traceId) && chatHere(a.cwd),
-			fromThisConversation: !!input.sessionId && rule?.createdBy?.sessionId === input.sessionId,
-		});
+		const matched = matchedRuleIds(a);
+		if (ruleResultEligible(a, scope, matched)) items.push(ruleActivityItem(a, input, scope, index, filed, matched));
 	}
+	return items;
+}
+
+function finishActivityItems(items: ActivityItem[], inputLimit: number | undefined): { items: ActivityItem[]; more: number; failed: number } {
 	items.sort((x, y) => y.finishedAt.localeCompare(x.finishedAt));
-	const limit = input.limit ?? ACTIVITY_LIMIT;
+	const limit = inputLimit ?? ACTIVITY_LIMIT;
 	return { items: items.slice(0, limit), more: Math.max(0, items.length - limit), failed: items.filter((i) => !i.ok && !i.stopped).length };
+}
+
+/** The strip's items, newest first, at most `limit`; `more` counts the rest, `failed` the failures among all. */
+export function activityFrom(input: ActivityInput): { items: ActivityItem[]; more: number; failed: number } {
+	const scope = activityScope(input);
+	return finishActivityItems([...runActivityItems(input, scope), ...ruleActivityItems(input, scope)], input.limit);
 }
 
 /** The title's counts, the hidden tab's notifications and the budget line, from the same files. */
