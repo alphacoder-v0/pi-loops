@@ -5394,6 +5394,7 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 		assert.equal(inInbox[0].dataset.proposal, "schedule:cron-33333333");
 		assert.match(treeText(inInbox[0]), /Proposed in another conversation/);
 		assert.equal(needs.children[0]._text, "Needs you", "under Needs you, with no other decision there");
+		assert.equal(doc.getElementById("allClear").hidden, true, "a proposal needs you: the inbox is not all clear (#484)");
 		assert.deepEqual(cards("feed").map((c: any) => c.dataset.proposal), [`rule:dyn-${"1".repeat(32)}`], "this conversation's proposal is in its transcript only");
 		assert.equal(doc.getElementById("railDot").hidden, false, "a proposal that waits lights the Inbox dot");
 
@@ -7069,7 +7070,7 @@ test("the list reads the inbox as one block, what needs you, then news and what 
 	// The slots are the list's markup: their order is the order a person reads.
 	const html = PAGE;
 	const scroll = /<div class="lscroll" id="lscroll">([\s\S]*?)\n {2}<\/div>/.exec(html)?.[1] ?? "";
-	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "failingNote", "loopFilter", "needsSlot", "cardsSlot", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then loops that keep failing (#464), then one loop's filter (#442)");
+	assert.deepEqual([...scroll.matchAll(/id="([^"]+)"/g)].map((m) => m[1]), ["pausedNote", "failingNote", "loopFilter", "needsSlot", "cardsSlot", "allClear", "convs", "startersSlot"], "loops that cannot run lead the inbox (#437), then loops that keep failing (#464), then one loop's filter (#442); an empty inbox's all-clear stands where its cards would (#484)");
 });
 
 /** Every element under el, el first. */
@@ -7623,6 +7624,74 @@ test("[failing-note] a loop that keeps failing is said at the inbox's top with i
 		assert.equal(at("failingNote").hidden, true, "a run that works clears it");
 		assert.equal(at("railDot").hidden, true);
 		assert.equal(doc.title, "pi-loops");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("[all-clear] an empty inbox says what watches and its next run, and goes when anything needs you", { timeout: 20_000 }, async () => {
+	// #484: an empty inbox was a blank home, the same as nothing set up or the wrong project.
+	const tomorrow = new Date();
+	tomorrow.setDate(tomorrow.getDate() + 1);
+	tomorrow.setHours(9, 0, 0, 0);
+	const later = new Date(tomorrow.getTime() + 2 * 3600_000);
+	const jobs: any[] = [{ ...STATE.automation.jobs[0], name: "daily-digest", next: later.toISOString() }];
+	const rules: any[] = [];
+	const state = { ...STATE, automation: { ...STATE.automation, jobs, rules } };
+	const answers: Record<string, unknown> = { "/inbox?": { ...INBOX, cards: [] } };
+	const dom = stubDom(state, { messages: [] }, new Map(), answers);
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	const line = () => {
+		const el = doc.getElementById("allClear");
+		return el.hidden ? "" : textOf(el);
+	};
+	// A turn's end reads the list and the inbox again, as the poll reads the Loops answer.
+	const reread = async () => {
+		dom.source().onmessage({ data: JSON.stringify({ type: "agent_end" }) });
+		await dom.poll();
+	};
+	try {
+		await reread();
+		const at = later.toTimeString().slice(0, 5);
+		assert.equal(line(), `Nothing needs you. daily-digest is watching · next tomorrow ${at}.`, "one loop is named");
+		assert.equal(doc.getElementById("railDot").hidden, true, "an all-clear lights no dot");
+		jobs.push({ ...jobs[0], id: "cron-b", name: "weekly", next: tomorrow.toISOString() });
+		jobs.push({ ...jobs[0], id: "cron-c", name: "off-one", enabled: false, next: undefined });
+		rules.push({ id: "r1", condition: "a file changes", action: "say so", enabled: true, fireOnce: false });
+		await reread();
+		assert.equal(line(), "Nothing needs you. 2 loops and 1 rule are watching · next tomorrow 09:00.",
+			"several are counted, with the soonest run; a loop turned off does not watch");
+		answers["/inbox?"] = { ...INBOX, cards: [NEWS_CARD] };
+		await reread();
+		assert.equal(line(), "", "news replaces it");
+		answers["/inbox?"] = { ...INBOX, cards: [DECISION_CARD] };
+		await reread();
+		assert.equal(line(), "", "a decision replaces it");
+		answers["/inbox?"] = { ...INBOX, cards: [] };
+		jobs[0] = { ...jobs[0], failing: 3, lastError: "provider 500" };
+		await reread();
+		assert.equal(doc.getElementById("failingNote").hidden, false);
+		assert.equal(line(), "", "a failing loop is not all clear");
+		jobs[0] = { ...jobs[0], failing: undefined, lastError: undefined };
+		(state.automation as any).paused = "upgrading";
+		await reread();
+		assert.equal(doc.getElementById("pausedNote").hidden, false);
+		assert.equal(line(), "", "paused loops are not watching");
+		delete (state.automation as any).paused;
+		jobs[0] = { ...jobs[0], enabled: false };
+		jobs[1] = { ...jobs[1], enabled: false };
+		rules[0] = { ...rules[0], enabled: false };
+		await reread();
+		assert.equal(line(), "Nothing needs you, and no loop here is on.", "loops all off are not a project with none");
+		jobs.length = 0;
+		rules.length = 0;
+		await reread();
+		assert.equal(line(), "Nothing is watching yet. Use + Watch for… to start a loop.", "no loop is not all clear");
+		answers["/inbox?"] = { ...INBOX, cards: [], starters: [{ name: "daily-digest", line: "A digest each morning." }] };
+		await reread();
+		assert.equal(line(), "", "the starters already say how to begin");
 	} finally {
 		dom.dispose();
 	}

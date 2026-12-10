@@ -15,7 +15,7 @@ const runner = path.join(here, "run.mjs");
 /** Four at once passed at a load average of 30 to 60. More is not measured, and the 15 s that pi-loops waits for a new pi has run out under load before (AGENT-LESSONS.md, the journey boot tests). */
 const LANES = 4;
 /** The seconds each journey took in `results.jsonl` in a run of four lanes, read only to split them evenly. A journey that is not here counts as a minute. */
-const SECONDS = { J1: 12, J2: 17, J3: 100, J4: 48, J5: 71, J6: 66, J7: 12, J8: 49, J9: 22, J10: 72, J11: 187, J12: 30, J13: 190, J14: 102, J15: 18 };
+const SECONDS = { J1: 12, J2: 17, J3: 100, J4: 48, J5: 71, J6: 66, J7: 12, J8: 49, J9: 22, J10: 72, J11: 187, J12: 30, J13: 190, J14: 102, J15: 18, J16: 15 };
 const seconds = (id) => SECONDS[id] ?? 60;
 const TAKES_VALUE = ["--against", "--reply", "--receipt", "--criterion", "--produced-by"];
 
