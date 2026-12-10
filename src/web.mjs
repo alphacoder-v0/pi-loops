@@ -71,6 +71,7 @@ ${css}</style>
     <p id="loopFilter" class="lnote" hidden></p>
     <div id="needsSlot"></div>
     <div id="cardsSlot"></div>
+    <p id="allClear" class="lnote" hidden></p>
     <div id="convs"></div>
     <div id="startersSlot"></div>
   </div>
