@@ -5097,14 +5097,18 @@ function cardParts(card: any) {
 		text: treeText(card),
 		acts: (acts?.children ?? []).map((b: any) => b._text),
 		others,
+		otherOptions: (others?.children ?? []).map((c: any) => c.children?.[0]?._text),
+		notes: (others?.children ?? []).map((c: any) => c.children?.[1]?._text ?? ""),
 		button: (label: string) => buttons(card).find((b) => b._text === label),
 		buttons: buttons(card).length,
 		status: card.children.find((c: any) => c.className === "cstat")?._text ?? "",
 	};
 }
+/** The server's answer to a yes on a rule set up in this conversation, once. */
+const CONVERSATION_ONCE = { "/watch/answer": { outcome: "set", line: "set up", receipt: "Set up in this conversation, once" } };
 async function watchPage(answers: Record<string, unknown> = {}, state: Record<string, unknown> = {}, history: unknown = { messages: [] }) {
 	// The answer route first: the stub answers a fetch with the first key its address contains.
-	const all: Record<string, unknown> = { "/watch/answer": { outcome: "set", line: "set up" }, "/watch": { proposals: [] }, ...answers };
+	const all: Record<string, unknown> = { "/watch/answer": { outcome: "set", line: "set up", receipt: "Set up in the background" }, "/watch": { proposals: [] }, ...answers };
 	const dom = stubDom({ ...STATE, cwd: "/work/api", ...state }, history, new Map(), all);
 	await new Function(pageScript())();
 	await dom.started();
@@ -5230,41 +5234,41 @@ test("a proposal of the open conversation is drawn in the transcript as the ques
 	assert.notEqual(doc.getElementById("ask").open, true, "no dialog");
 	const card = cardParts(cards("feed")[0]);
 	assert.match(card.text, /^⚑ Set up this watch\? 2m /, "the question card's grammar: the flag, the headline, its age");
-	assert.match(card.text, /Waits for ~\/build\.done appears Looks every 10 minutes Then run cargo test and show me the result/);
+	assert.match(card.text, /When ~\/build\.done appears Looks every 10 minutes What it does run cargo test and show me the result/);
 	assert.doesNotMatch(card.text, /Command|\/new-trigger/, "the terminal keeps the command line");
-	assert.deepEqual(card.acts, ["Set it up · this conversation · once", "Other…", "Cancel"], "the first option is the one primary button");
-	assert.equal(card.button("Set it up · this conversation · once").className, "primary");
+	assert.deepEqual(card.acts, ["Set it up in this conversation, once", "Other…", "Cancel"], "the first option is the one primary button");
+	assert.equal(card.button("Set it up in this conversation, once").className, "primary");
 	assert.equal(card.others.hidden, true, "the other options wait behind Other…");
 	card.button("Other…").onclick();
 	assert.equal(card.others.hidden, false);
-	assert.deepEqual(card.others.children.map((b: any) => b._text), ["Set it up · this conversation · every time", "Set it up · inbox · once", "Set it up · inbox · every time"]);
+	assert.deepEqual(card.otherOptions, ["Set it up in this conversation, every time", "Set it up in the background, once", "Set it up in the background, every time"]);
 	assert.equal(cards("feed")[0]._parent.children.some((c: any) => c.className === "role"), false, "no role tag over it: the headline says what it is");
 	const careful = cards("feed")[1];
 	assert.match(treeText(careful), /Careful When this runs and reaches rm recursive\+force on \$HOME or ~, pi-loops does not run it: it asks you in the inbox/);
-	assert.match(treeText(careful), /Then rm -rf ~\/build\nCommand: fake/, "the action's second line stays in its row");
+	assert.match(treeText(careful), /What it does rm -rf ~\/build\nCommand: fake/, "the action's second line stays in its row");
 	assert.equal(careful.children.find((c: any) => c.tag === "dl").children.find((d: any) => d.className === "bad")?._text.startsWith("When this runs"), true, "the danger in the danger colour");
 	dom.dispose();
 });
 
 test("a click posts the option to /watch/answer once, and the receipt or the already-answered line replaces the buttons", { timeout: 20_000 }, async () => {
 	const ps = [proposedRule(1), proposedJob(2), proposedJob(4), proposedRule(5)];
-	const { dom, cards, answered, all } = await watchPage({ "/watch": listed(...ps) });
+	const { dom, cards, answered, all } = await watchPage({ ...CONVERSATION_ONCE, "/watch": listed(...ps) });
 	const [rule, job, cancelled, refused] = cards("feed");
 	const first = cardParts(rule);
-	first.button("Set it up · this conversation · once").onclick();
-	first.button("Set it up · this conversation · once").onclick();
+	first.button("Set it up in this conversation, once").onclick();
+	first.button("Set it up in this conversation, once").onclick();
 	await settled();
-	assert.deepEqual(answered(), [{ kind: "rule", id: `dyn-${"1".repeat(32)}`, answer: "Set it up · this conversation · once" }], "one post, with the option's own words");
+	assert.deepEqual(answered(), [{ kind: "rule", id: `dyn-${"1".repeat(32)}`, answer: "Set it up in this conversation, once" }], "one post, with the option's own words");
 	const receipt = cardParts(rule);
-	assert.equal(receipt.status, "Set up · this conversation · once");
+	assert.equal(receipt.status, "Set up in this conversation, once", "the server's receipt words");
 	assert.equal(receipt.buttons, 0, "a receipt has nothing to press");
-	assert.match(receipt.text, /Waits for ~\/build\.done appears/, "the rows stay, as text");
+	assert.match(receipt.text, /When ~\/build\.done appears/, "the rows stay, as text");
 
 	all["/watch/answer"] = { outcome: "already", was: "cancelled", line: "already answered: cancelled" };
 	cardParts(job).button("Other…").onclick();
-	cardParts(job).button("Set it up · inbox · with checks").onclick();
+	cardParts(job).button("Set it up, checked first").onclick();
 	await settled();
-	assert.deepEqual(answered().at(-1), { kind: "schedule", id: "cron-22222222", answer: "Set it up · inbox · with checks" });
+	assert.deepEqual(answered().at(-1), { kind: "schedule", id: "cron-22222222", answer: "Set it up, checked first" });
 	assert.equal(cardParts(job).status, "already answered: cancelled", "another surface answered first");
 	assert.equal(cardParts(job).buttons, 0);
 
@@ -5312,11 +5316,11 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 
 		// Answered from the inbox once, with the same route; the card is its receipt.
 		const card = cardParts(inInbox[0]);
-		card.button("Set it up · inbox").onclick();
-		card.button("Set it up · inbox").onclick();
+		card.button("Set it up in the background").onclick();
+		card.button("Set it up in the background").onclick();
 		await settled();
-		assert.deepEqual(answered(), [{ kind: "schedule", id: "cron-33333333", answer: "Set it up · inbox" }], "one post");
-		assert.equal(cardParts(inInbox[0]).status, "Set up · inbox");
+		assert.deepEqual(answered(), [{ kind: "schedule", id: "cron-33333333", answer: "Set it up in the background" }], "one post");
+		assert.equal(cardParts(inInbox[0]).status, "Set up in the background");
 		assert.equal(cardParts(inInbox[0]).buttons, 0);
 		// The list no longer has it: the receipt stays for a while, and no card waits.
 		all["/watch"] = scoped([mine, true]);
@@ -5333,13 +5337,13 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 });
 
 test("a proposal answered on another surface leaves the transcript; a receipt answered here stays", { timeout: 20_000 }, async () => {
-	const { dom, cards, send, all } = await watchPage({ "/watch": listed(proposedRule(1), proposedJob(2)) });
-	cardParts(cards("feed")[0]).button("Set it up · this conversation · once").onclick();
+	const { dom, cards, send, all } = await watchPage({ ...CONVERSATION_ONCE, "/watch": listed(proposedRule(1), proposedJob(2)) });
+	cardParts(cards("feed")[0]).button("Set it up in this conversation, once").onclick();
 	await settled();
 	all["/watch"] = listed();
 	send({ type: "agent_end" });
 	await settled();
-	assert.deepEqual(cards("feed").map((c: any) => cardParts(c).status), ["Set up · this conversation · once"], "the card that waited is gone, answered elsewhere; the receipt drawn here stays");
+	assert.deepEqual(cards("feed").map((c: any) => cardParts(c).status), ["Set up in this conversation, once"], "the card that waited is gone, answered elsewhere; the receipt drawn here stays");
 	dom.dispose();
 });
 
@@ -5375,7 +5379,7 @@ test("the Loops panel says proposed from the state's own field, before /watch ha
 
 test("a page moved to another conversation draws that conversation's proposals, and none of the one it left", { timeout: 20_000 }, async () => {
 	const { dom, cards, send, all } = await watchPage({ "/watch": listed(proposedRule(1), proposedJob(2)) });
-	cardParts(cards("feed")[0]).button("Set it up · this conversation · once").onclick();
+	cardParts(cards("feed")[0]).button("Set it up in this conversation, once").onclick();
 	await settled();
 	all["/watch"] = listed(proposedJob(2), proposedJob(3, {}, "01b0-moved"));
 	send({ type: "page_moved", sessionId: "01b0-moved", seq: 1, epoch: "e1" });
@@ -5388,7 +5392,7 @@ test("a page moved to another conversation draws that conversation's proposals, 
 
 test("a proposal the turn wrote is drawn in the box while it reads the sentence; Set it up closes the box, gives the composer back and refreshes the state and the inbox", { timeout: 20_000 }, async () => {
 	const before = proposedJob(9);
-	const { dom, doc, read, proposedNow, cards, all } = await watchPage({ "/watch": listed(before) });
+	const { dom, doc, read, proposedNow, cards, all } = await watchPage({ ...CONVERSATION_ONCE, "/watch": listed(before) });
 	const dlg = doc.getElementById("watch");
 	doc.getElementById("watchFor").onclick();
 	await read(WATCH_EXAMPLE);
@@ -5401,15 +5405,15 @@ test("a proposal the turn wrote is drawn in the box while it reads the sentence;
 	assert.equal(doc.getElementById("watchHow").hidden, true, "with the line that says where the sentence goes");
 	const card = cardParts(cards("modal")[0]);
 	const primaries = [doc.getElementById("watchRead"), ...cards("modal")[0].children.flatMap((c: any) => c.children ?? [])].filter((b: any) => b.className === "primary");
-	assert.deepEqual(primaries.map((b: any) => b._text), ["Set it up · this conversation · once"], "the first option is the one primary button while a plan is shown");
+	assert.deepEqual(primaries.map((b: any) => b._text), ["Set it up in this conversation, once"], "the first option is the one primary button while a plan is shown");
 	assert.deepEqual(cards("modal")[0]._scrolledTo, { block: "start" }, "the card is scrolled to the top of the box, so what it says comes before its buttons");
 	const calls = dom.calls.length;
-	card.button("Set it up · this conversation · once").onclick();
+	card.button("Set it up in this conversation, once").onclick();
 	await settled();
 	assert.equal(dlg.open, false, "closed once it is set up");
 	assert.equal(doc.activeElement, doc.getElementById("input"), "and the composer has the focus");
 	assert.equal(cards("feed").length, 2, "the receipt is in the transcript, once");
-	assert.equal(cardParts(cards("feed")[1]).status, "Set up · this conversation · once");
+	assert.equal(cardParts(cards("feed")[1]).status, "Set up in this conversation, once");
 	await settled();
 	const fetched = dom.calls.slice(calls).map((c) => c.url);
 	assert.ok(fetched.some((u) => /\/state$/.test(u)), `the state was fetched: ${fetched.join(", ")}`);
@@ -5426,7 +5430,7 @@ test("a proposal the turn wrote is drawn in the box while it reads the sentence;
 	await read("Every morning at 9, read TODO.md and tell me about new unchecked items");
 	await proposedNow("cron_create", proposedJob(3));
 	all["/watch/answer"] = { __status: 500, __body: { error: "could not answer the watch" } };
-	cardParts(cards("modal")[0]).button("Set it up · inbox").onclick();
+	cardParts(cards("modal")[0]).button("Set it up in the background").onclick();
 	await settled();
 	assert.equal(dlg.open, true, "the box stays");
 	assert.equal(cardParts(cards("modal")[0]).status, "Not answered: could not answer the watch");
@@ -5475,8 +5479,8 @@ test("closing the box moves a waiting card into the conversation, where it can s
 	assert.match(page, /#watch\{[^}]*max-height:90dvh;overflow:hidden\}/);
 	assert.match(page, /#watch\[open\]\{display:flex;flex-direction:column\}/, "a closed dialog stays closed: the flex layout applies only while it is open");
 	assert.match(page, /#watchBody\{overflow:auto;min-height:0;flex:1 1 auto\}/);
-	assert.match(page, /#watchCards \.proposal>\.acts\{position:sticky;bottom:0/, "the buttons stick to the bottom of the box");
-	const { dom, doc, read, proposedNow, cards, answered } = await watchPage();
+	assert.match(page, /#watchCards \.proposal>\.acts:not\(\.others\)\{position:sticky;bottom:0/, "the buttons stick to the bottom of the box, and Other…'s list scrolls");
+	const { dom, doc, read, proposedNow, cards, answered } = await watchPage(CONVERSATION_ONCE);
 	doc.getElementById("watchFor").onclick();
 	await read(WATCH_EXAMPLE);
 	await proposedNow("new_trigger", proposedRule(1));
@@ -5494,11 +5498,139 @@ test("closing the box moves a waiting card into the conversation, where it can s
 	assert.equal(doc.getElementById("watchEx").hidden, false, "with its examples");
 	assert.equal(doc.getElementById("watchHow").hidden, false, "and the line that says where the sentence goes");
 	assert.equal(doc.getElementById("watchRead").className, "primary", "and Read it as the button to press");
-	cardParts(waiting).button("Set it up · this conversation · once").onclick();
+	cardParts(waiting).button("Set it up in this conversation, once").onclick();
 	await settled();
-	assert.deepEqual(answered(), [{ kind: "rule", id: `dyn-${"1".repeat(32)}`, answer: "Set it up · this conversation · once" }], "answered from the conversation");
-	assert.equal(cardParts(waiting).status, "Set up · this conversation · once");
+	assert.deepEqual(answered(), [{ kind: "rule", id: `dyn-${"1".repeat(32)}`, answer: "Set it up in this conversation, once" }], "answered from the conversation");
+	assert.equal(cardParts(waiting).status, "Set up in this conversation, once");
 	assert.equal(cards("feed").length, 1, "its receipt is the same card");
+	dom.dispose();
+});
+
+test("[watch-words] each choice under Other… has its one consequence line tied to its button, and a posting card disables every choice", { timeout: 20_000 }, async () => {
+	let release: (v: unknown) => void = () => undefined;
+	const pending = new Promise((r) => (release = r));
+	const { dom, cards, answered } = await watchPage({ "/watch/answer": pending, "/watch": listed(proposedJob(1)) });
+	const el = cards("feed")[0];
+	const card = cardParts(el);
+	card.button("Other…").onclick();
+	assert.equal(card.others.hidden, false);
+	for (const c of card.others.children) {
+		assert.equal(c.className, "choice");
+		assert.deepEqual(c.children.map((x: any) => [x.tag, x.className ?? ""]), [["button", ""], ["div", "choice-note"]]);
+		assert.equal(c.children[0]._attrs?.["aria-describedby"], c.children[1].id, "the note describes its button");
+	}
+	assert.deepEqual(card.otherOptions, ["Set it up, checked first", "Set it up in this conversation"]);
+	assert.deepEqual(card.notes, ["Runs in the background; a checker reviews findings before they reach your inbox.", "Runs in the conversation that proposed it; results appear there."]);
+	card.button("Set it up, checked first").onclick();
+	await settled();
+	for (const label of ["Set it up in the background", "Other…", "Set it up, checked first", "Set it up in this conversation", "Cancel"]) assert.equal(card.button(label).disabled, true, `${label} waits for the server`);
+	release({ outcome: "set", line: "set up", receipt: "Set up, checked first" });
+	await settled();
+	await settled();
+	assert.deepEqual(answered(), [{ kind: "schedule", id: "cron-11111111", answer: "Set it up, checked first" }]);
+	assert.equal(cardParts(el).buttons, 0);
+	assert.equal(cardParts(el).status, "Set up, checked first");
+	dom.dispose();
+});
+
+test("[watch-words] the card's next run is in the page's clock words, follows GET /watch, and goes once it is past", { timeout: 20_000 }, async () => {
+	const wasTz = process.env.TZ;
+	const realNow = Date.now;
+	process.env.TZ = "Asia/Shanghai";
+	const start = realNow();
+	let shift = new Date("2026-12-09T15:00").getTime() - start;
+	Date.now = () => realNow() + shift;
+	try {
+		const daily = proposedJob(1);
+		const monday = proposedJob(2, { schedule: { kind: "cron", expr: "0 9 * * 1" } });
+		const rule = proposedRule(3);
+		const once = proposedJob(4, { schedule: { kind: "once", at: new Date("2026-12-10T09:00").getTime() } });
+		const { dom, cards, send, all } = await watchPage({ "/watch": listed(daily, monday, rule, once) });
+		const whenOf = (c: any) => c.children.find((x: any) => x.tag === "dl").children.find((x: any) => x.tag === "dd")._text;
+		const [d, m, r, o] = cards("feed");
+		assert.equal(whenOf(d), "every day at 09:00 · next tomorrow 09:00");
+		assert.doesNotMatch(treeText(d), /\d{4}-\d\d-\d\d/, "no terminal timestamp");
+		assert.equal(whenOf(m), "every Monday at 09:00 · next Mon 09:00");
+		assert.doesNotMatch(whenOf(r), / · next /, "a rule has no next run");
+		assert.equal(whenOf(o), "once · next tomorrow 09:00", "a once says its time once");
+		// A later listing moves the words on the card drawn already.
+		const card = listed(daily).proposals[0];
+		const onceBefore = listed(once).proposals[0];
+		all["/watch"] = { proposals: [{ ...card, nextAt: new Date("2026-12-11T09:00").toISOString() }, onceBefore] };
+		send({ type: "agent_end" });
+		await settled();
+		assert.ok(cards("feed")[0] === d, "the same card");
+		assert.equal(whenOf(d), "every day at 09:00 · next Fri 09:00");
+		// Past its next run, the card says none until a listing says the one after; a once past its
+		// time takes the listing's row, which says the time again.
+		shift = new Date("2026-12-11T10:00").getTime() - realNow();
+		all["/watch"] = { proposals: [{ ...card, nextAt: new Date("2026-12-11T09:00").toISOString() }, ...listed(once).proposals] };
+		send({ type: "agent_end" });
+		await settled();
+		assert.equal(whenOf(d), "every day at 09:00");
+		assert.ok(cards("feed")[3] === o, "the same once card");
+		assert.equal(whenOf(o), "once 2026-12-10 09:00", "a once past its time keeps its time");
+		dom.dispose();
+	} finally {
+		Date.now = realNow;
+		if (wasTz === undefined) delete process.env.TZ;
+		else process.env.TZ = wasTz;
+	}
+});
+
+test("[watch-words] the receipt is the server's words, and the server's line when it sends none", { timeout: 20_000 }, async () => {
+	const { dom, cards, all } = await watchPage({ "/watch/answer": { outcome: "set", line: "set up: x", receipt: "Set up X" }, "/watch": listed(proposedJob(1), proposedJob(2)) });
+	const [a, b] = cards("feed");
+	cardParts(a).button("Set it up in the background").onclick();
+	await settled();
+	assert.equal(cardParts(a).status, "Set up X");
+	all["/watch/answer"] = { outcome: "set", line: "set up: x" };
+	cardParts(b).button("Set it up in the background").onclick();
+	await settled();
+	assert.equal(cardParts(b).status, "set up: x");
+	dom.dispose();
+});
+
+test("[watch-words] a card from a server without notes or nextAt still draws its choices", { timeout: 20_000 }, async () => {
+	const at = new Date(Date.now() - 60_000).toISOString();
+	const old = { kind: "schedule", id: "cron-11111111", session: SESSION_UNDER_TEST, at, label: "todo", rows: [["When", "every day at 09:00"], ["What it does", "read TODO.md"]], options: ["Set it up in the background", "Set it up, checked first", "Cancel"] };
+	const { dom, cards } = await watchPage({ "/watch": { proposals: [old] } });
+	const card = cardParts(cards("feed")[0]);
+	card.button("Other…").onclick();
+	assert.deepEqual(card.others.children.map((c: any) => [c.className, c.children.length]), [["choice", 1]], "a plain choice, with no note");
+	assert.equal(card.otherOptions[0], "Set it up, checked first");
+	assert.match(card.text, /When every day at 09:00 What it does/, "no next run");
+	dom.dispose();
+});
+
+test("[watch-words] an inbox card of another conversation takes each listing's next run, as a card here does", { timeout: 20_000 }, async () => {
+	const away = proposedJob(1, {}, "other-session");
+	const at = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString();
+	const card = { ...listed(away).proposals[0], here: true };
+	const { dom, doc, send, all } = await watchPage({ "/watch": { proposals: [{ ...card, nextAt: at(2) }] }, "/inbox?": { ...INBOX, cards: [] } });
+	const [el] = doc.getElementById("needsSlot").children.filter((c: any) => c.className === "icard decision proposal");
+	const whenDd = el.children.find((x: any) => x.tag === "dl").children.find((x: any) => x.tag === "dd");
+	const first = whenDd._text;
+	assert.match(first, / · next /);
+	all["/watch"] = { proposals: [{ ...card, nextAt: at(4) }] };
+	send({ type: "agent_end" });
+	await settled();
+	assert.equal(doc.getElementById("needsSlot").children.filter((c: any) => c.className === "icard decision proposal")[0], el, "the same card");
+	assert.match(whenDd._text, / · next /);
+	assert.notEqual(whenDd._text, first, "the inbox card follows the listing");
+	dom.dispose();
+});
+
+test("[watch-words] an inbox card of another conversation says where its result goes without naming this conversation", { timeout: 20_000 }, async () => {
+	const away = proposedRule(3, {}, "other-session");
+	const scoped = { proposals: [{ ...proposalCard(away, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here: true }] };
+	const { dom, doc } = await watchPage({ "/watch": scoped, "/inbox?": { ...INBOX, cards: [] } });
+	const [el] = doc.getElementById("needsSlot").children.filter((c: any) => c.className === "icard decision proposal");
+	const card = cardParts(el);
+	card.button("Other…").onclick();
+	const chat = card.notes[card.otherOptions.indexOf("Set it up in this conversation, every time")];
+	assert.match(chat, /the conversation that proposed it/);
+	for (const n of card.notes) assert.doesNotMatch(n, /this conversation/, n);
 	dom.dispose();
 });
 
