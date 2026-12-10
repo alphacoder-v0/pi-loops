@@ -158,3 +158,14 @@ test("in chat follows where a run's card went: the conversation that asked for i
 	assert.deepEqual(inChat("asker"), { asked: true, first: false, quiet: false }, "the asker's strip has the run it asked for");
 	assert.deepEqual(inChat("creator"), { asked: false, first: true, quiet: false }, "the creator's has its loop's carded run, and not the one asked from elsewhere");
 });
+
+test("a run with no requester is in chat only when its loop is in the conversation's own project, whatever project is listed [one-scope]", () => {
+	const runs = [run({ runId: "web-fail", cwd: "/web", ok: false, error: "x" }), run({ runId: "asked", cwd: "/web", ok: false, error: "x", requestedBy: { sessionId: "conv-a" } as any })];
+	const audits = [audit({ traceId: "t-web", cwd: "/web", details: { matched_rule_ids: ["dyn-1"] } }), audit({ ts: at(4), type: "trigger_promotion", traceId: "t-web", cwd: "/web", state: "promoted" })];
+	const input = { runs, audit: audits, findings: [], jobs: new Map(), rules: new Map(), cwd: "/web", inProject: same, sessionId: "conv-a", sinceMs: NOW - 86_400_000 };
+	const listed = activityFrom({ ...input, chatCwd: "/api" });
+	const inChat = new Map(listed.items.map((i) => [i.id, i.inChat]));
+	assert.deepEqual(Object.fromEntries(inChat), { "web-fail": false, asked: true, "t-web": false }, "web's own cards are in web's windows, not this conversation's; a run asked for here is here");
+	const own = activityFrom(input);
+	assert.deepEqual(Object.fromEntries(own.items.map((i) => [i.id, i.inChat])), { "web-fail": true, asked: true, "t-web": true }, "without chatCwd the listed project is the conversation's");
+});
