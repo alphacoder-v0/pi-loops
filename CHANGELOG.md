@@ -5,6 +5,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-10
+
 ### Changed
 
 - **+ Watch for…** and **Describe your own…** on the page follow the project picker, as **+ New**
