@@ -150,7 +150,15 @@ for (const journey of selected) {
 				const deadline = Date.now() + ms;
 				let last;
 				while (Date.now() < deadline) {
-					const result = await probe();
+					let result;
+					try {
+						result = await probe();
+					} catch (error) {
+						// A probe that reads the page while it navigates finds no element yet: try again, and
+						// report the error only if the wait runs out.
+						if (interrupting || controller.signal.aborted) throw error;
+						result = { ok: false, last: `probe threw: ${error?.message ?? error}` };
+					}
 					if (result && typeof result === "object" && Object.hasOwn(result, "ok")) {
 						last = result.last;
 						if (result.ok) return result.value ?? result.last;
