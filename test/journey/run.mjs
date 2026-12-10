@@ -24,7 +24,7 @@ for (let i = 0; i < process.argv.length - 2; i++) {
 	else if (arg.startsWith("--")) usage();
 	else options.ids.push(arg);
 }
-if (!options.ids.length || (options.ids.includes("all") && options.ids.length !== 1) || options.ids.some((id) => id !== "all" && !/^J(?:[1-9]|1[0-4])$/.test(id))) usage();
+if (!options.ids.length || (options.ids.includes("all") && options.ids.length !== 1) || options.ids.some((id) => id !== "all" && !/^J[1-9]\d*$/.test(id))) usage();
 if (options.receipt && options.criterion !== "journeys") usage();
 if (!options.receipt && (options.criterion || options.producedBy)) usage();
 const all = options.ids[0] === "all";
