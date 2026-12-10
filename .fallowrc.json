@@ -1,0 +1,18 @@
+{
+  "minimumVersion": "3.56.0",
+  "entry": [
+    "src/cli.ts",
+    "src/host.ts",
+    "src/pi-loops.ts"
+  ],
+  "supportEntry": [
+    "examples/**/*.mjs",
+    "scripts/**/*.mjs",
+    "test/**/*.mjs",
+    "test/**/*.ts"
+  ],
+  "ignorePatterns": [
+    ".agents/**",
+    "scripts/fallow-adapter.mjs"
+  ]
+}
