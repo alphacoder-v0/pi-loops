@@ -82,20 +82,29 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		const at = kids?.indexOf(c) ?? -1;
 		if (at >= 0) kids.splice(at, 1);
 	};
+	// A failed assertion prints both sides with their getters called, then diffs the two. Through an
+	// enumerable _parent and parentElement, which makes a parent when there is none, one node printed
+	// as 160,000 lines and the diff of two took more than 20 GB of memory. Hidden, a node prints as itself.
+	const setParent = (c: any, p: any) => Object.defineProperty(c, "_parent", { value: p, writable: true, configurable: true, enumerable: false });
+	const hideAccessors = (e: any) => {
+		for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(e))) {
+			if (d.get || d.set) Object.defineProperty(e, k, { ...d, enumerable: false });
+		}
+	};
 	const el = (tag = "div"): any => {
 		const e: any = {
 			tag, tagName: tag.toUpperCase(), children: [], _text: "", className: "", style: {}, dataset: {}, hidden: false, options: [], value: "", _details: [],
 			// Adding a node that already has a parent moves it, in a browser and here: without that,
 			// the actions sheet test would pass with the buttons in two places at once.
 			append: (...cs: any[]) => {
-				for (const c of cs) { detach(c); if (c && typeof c === "object") c._parent = e; e.children.push(c); }
+				for (const c of cs) { detach(c); if (c && typeof c === "object") setParent(c, e); e.children.push(c); }
 			},
 			// Faithful enough to matter: the page removes nodes (the empty state, an image
 			// thumbnail) and moves them (the actions sheet), and a no-op remove() would let a test
 			// pass on a page that leaves both copies on the screen.
 			insertBefore: (child: any, ref: any) => {
 				detach(child);
-				if (child && typeof child === "object") child._parent = e;
+				if (child && typeof child === "object") setParent(child, e);
 				const at = e.children.indexOf(ref);
 				e.children.splice(at === -1 ? e.children.length : at, 0, child);
 			},
@@ -203,8 +212,12 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 				if (at >= 0) kids.splice(at, 1);
 			},
 			classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-			get parentElement() { return (e._parent ??= el()); },
+			get parentElement() {
+				if (!e._parent) setParent(e, el());
+				return e._parent;
+			},
 		};
+		hideAccessors(e);
 		made.push(e);
 		return e;
 	};
@@ -7782,6 +7795,28 @@ test("[project-name] the project picker names a project by its last folder on Wi
 		const picker = (globalThis as any).document.getElementById("project");
 		assert.deepEqual(picker.children.map((o: any) => o.textContent), ["pi-loops", "api", "web (a)", "web (b)"]);
 		assert.deepEqual(picker.children.map((o: any) => o.title), projects.map((p) => p.cwd), "the whole path stays the option's title");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("a failed assertion on a drawn node prints that node, not the page, so its diff stays small", { timeout: 20_000 }, async () => {
+	const dom = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const d = globalThis.document as any;
+	try {
+		// Each node of the stub reached the whole page through its parent, and the diff of two drawn
+		// nodes took more than 20 GB of memory before the test could fail.
+		const err = (() => {
+			try {
+				assert.equal(d.getElementById("auto"), d.getElementById("convs"));
+			} catch (e) {
+				return e as Error;
+			}
+		})();
+		assert.ok(err, "two different nodes are not equal");
+		assert.ok(err.message.length < 100_000, `the message is ${err.message.length} characters`);
 	} finally {
 		dom.dispose();
 	}

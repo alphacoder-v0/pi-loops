@@ -23,6 +23,7 @@ import { finished } from "node:stream/promises";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { guardMemory, memoryLimitMb } from "./memory-guard.mjs";
 
 const fail = (message) => {
 	console.error(`scripts/test.mjs: ${message}`);
@@ -62,6 +63,14 @@ const ordered = [...files].sort((a, b) => allowed(b) - allowed(a) || sizes.get(b
 const cores = os.availableParallelism();
 const loadAtStart = os.loadavg()[0];
 const started = Date.now();
+let limitMb;
+try {
+	limitMb = memoryLimitMb();
+} catch (err) {
+	fail(err.message);
+}
+const overMemory = [];
+const stopGuard = guardMemory(process.pid, { limitMb, onKill: (k) => overMemory.push(k) });
 const stream = run({
 	files: ordered,
 	concurrency: Math.max(1, cores - 1),
@@ -82,6 +91,7 @@ stream.on("test:summary", (data) => {
 const reporter = stream.compose(spec);
 reporter.pipe(process.stdout, { end: false });
 await finished(reporter);
+stopGuard();
 const runMs = Date.now() - started;
 const loadAtEnd = os.loadavg()[0];
 const factor = Math.max(1, loadAtStart / cores, loadAtEnd / cores);
@@ -111,4 +121,7 @@ if (problems.length) {
 		? "TEST_BUDGET=report: these do not fail the run."
 		: "Make it faster, split it, move it to test/slow/, or list the file in over with its limit and the reason.");
 }
-process.exitCode = success && (mode === "report" || !problems.length) ? 0 : 1;
+for (const k of overMemory) {
+	console.log(`\nstopped process ${k.pid} at ${k.mb} MB, over the ${limitMb} MB limit (PI_LOOPS_TEST_MEMORY_MB): ${k.args}`);
+}
+process.exitCode = success && !overMemory.length && (mode === "report" || !problems.length) ? 0 : 1;

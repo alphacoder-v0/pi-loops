@@ -29,6 +29,7 @@ Measure real pi behaviour before changing its simulated behaviour in `test/sim/w
 ## Diagnose a failed check
 
 - **Time budget.** `scripts/test.mjs` applies the test, file, and suite limits in `test/budget.json`, scaled by load per core. Speed up, split, or move a slow file to `test/slow/` before requesting an exception. CI sets `TEST_BUDGET=report` and reports times while still failing a failed test. A failed test's sandbox path is printed for inspection. `PI_LOOPS_KEEP_TMP=1` also keeps passing sandboxes.
+- **Memory limit.** `scripts/test.mjs` and `scripts/mutate.mjs` kill a test process whose resident memory passes 4096 MB and fail the run. `PI_LOOPS_TEST_MEMORY_MB` sets another limit; `0` turns it off. A failed assertion prints both values and diffs them, so a test that compares a large object can use more memory than the heap limit allows. The page stub keeps its parent links and accessors hidden from that print for this reason.
 - **Mutation.** `node scripts/mutate.mjs --check` checks that each find string matches once. An INVALID mutant needs a corrected list or a reviewed removal. Run a new untracked list by name. After a restore failure (exit 2), inspect the named file before continuing.
 - **Lint.** Await promises or handle their rejections. An unhandled rejection can end the pi process. Explain deliberately ignored exceptions, render local times with `stamp()`, and attach each doc comment to its declaration. Add a correctness rule when the same class of mistake has cost the project twice.
 
