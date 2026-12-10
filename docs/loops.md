@@ -449,6 +449,12 @@ Approval and investigation use `/inbox claim`. The card shows where the work wil
 For a scheduled turn in an open conversation, the approved action runs there after the current turn.
 While the action waits, **Cancel** takes the approval back.
 
+On a phone, the page shows one pane at a time. When the page shows Chat and the inbox has something
+that needs you, one line at the top of Chat names the most important item without a count. A risky
+command or action comes first, then another decision or a proposal, then a failing loop, for example
+*A risky command waits in Inbox ›* or *release-watch is failing — Inbox ›*. Tap the line to open the
+Inbox. The line goes when nothing needs you. News alone shows only the dot on the **Inbox** tab.
+
 **No…** on a decision and **Dismiss…** on news open a feedback form. Select **Submit** to dismiss
 the finding. You can choose a reason, add a comment, or leave both empty. The next loop run receives
 the reason and comment together, up to 500 characters. **Open the run** shows the transcript when

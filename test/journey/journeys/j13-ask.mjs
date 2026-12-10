@@ -100,6 +100,34 @@ export async function run(ctx) {
 	press("#railList");
 	shot("ask.png");
 
+	// 2b. On a phone the bare page opens in Chat (#452), and one line at its top says that a risky
+	// command waits, clear of the composer (#479). A tap goes to the Inbox, as its tab does.
+	ctx.browser("set", "viewport", "390", "844");
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	await ctx.waitFor("the line in Chat that names the risky command", () => {
+		const now = page(`(() => {
+			const l = document.getElementById("chatAttention"), r = l.getBoundingClientRect();
+			const c = document.getElementById("composer").getBoundingClientRect();
+			const shown = !l.hidden && getComputedStyle(l).display !== "none" && r.height > 0;
+			return { pane: document.body.dataset.pane, hash: location.hash, text: l.textContent, shown,
+				clear: r.bottom <= c.top, inView: r.top >= 0 };
+		})()`);
+		const ok = now.pane === "chat" && now.hash === "" && now.shown && now.clear && now.inView
+			&& now.text === "A risky command waits in Inbox ›";
+		return { ok, last: now };
+	}, 30000);
+	shot("phone-chat-attention.png");
+	ctx.browser("click", "#chatAttention");
+	await ctx.waitFor("the tap lands in the Inbox at the question", () => {
+		const now = page(`({ pane: document.body.dataset.pane, hash: location.hash,
+			card: !!document.querySelector('#needsSlot [data-inb="${asked.id}"]')?.offsetParent })`);
+		return { ok: now.pane === "inbox" && now.hash === "#inbox" && now.card, last: now };
+	}, 15000);
+	// A desk shows the inbox beside Chat, so the line is not drawn there.
+	ctx.browser("set", "viewport", "1280", "720");
+	const desk = page(`getComputedStyle(document.getElementById("chatAttention")).display`);
+	if (desk !== "none") throw new Error(`the Chat line shows at desk width: ${desk}`);
+
 	// 3. Yes: at a tick, the run that asked resumes its own transcript, and the allowed call runs once.
 	press(`[data-inb="${asked.id}"] [data-act="claim"]`);
 	const resumed = await ctx.waitFor("the run that asked resumes with the yes, carrying its first turn", () => {

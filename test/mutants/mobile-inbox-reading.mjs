@@ -9,8 +9,8 @@ export default [
 		id: "01",
 		title: "returning to Inbox jumps to the top",
 		file: "src/web/page.js",
-		find: "    if (samePane && k === \"inbox\") $(\"lscroll\").scrollTop = 0;",
-		replace: "    if (k === \"inbox\") $(\"lscroll\").scrollTop = 0;",
+		find: "  if (samePane && k === \"inbox\") $(\"lscroll\").scrollTop = 0;",
+		replace: "  if (k === \"inbox\") $(\"lscroll\").scrollTop = 0;",
 		commands: [named("^on a phone one pane")],
 	},
 	{
