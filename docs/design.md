@@ -685,6 +685,22 @@ nothing enforces it. A `pi --mode rpc` that the page did not start (another clie
 proposal and no question when a turn settles, but the tool result still says that the person
 sees a card; the proposal waits until a person runs `/cron enable` or `/triggers enable`. Such a client is not a surface this project serves.
 
+The words of each choice are in one table in `src/watch-plan.ts` (`ChoiceWords`): the option, the
+page's receipt, the tail of the `set up:` line and the page's note under the option. The
+terminal's selector, the page's card and the page's select dialog offer the same strings, and no
+surface cuts one word from another (#471). No store keeps an option, the model sends structured
+fields, and a terminal compares the answer in its own process, so only a page tab loaded before an
+update posts the words before #471. The owner kept them accepted: `POST /watch/answer` reads each
+as its new option, and takes it only where that option is offered. No surface offers them. The
+page gets a schedule's next run as `nextAt`, for a cron and a once only: an every-schedule counts
+from the answer, so neither surface shows a next run for it. The page says the time in the
+browser's clock words and zone, as the Loops pane does. The cost: on a device in another zone, `every day at 09:00 · next 17:00` mixes
+the server's zone with the browser's. The terminal and the page's select dialog keep
+`YYYY-MM-DD HH:MM`, and the dialog has no notes. A note never says *this conversation*, because the
+same card waits in another conversation's inbox. A window that still runs the old code shows the
+old words in its own selector, so the words match on every surface only after each window has
+restarted.
+
 ### 25. Run cards in the conversation
 
 A run writes into the conversation only when there is something to see. A loop's first

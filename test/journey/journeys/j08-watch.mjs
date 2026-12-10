@@ -74,7 +74,7 @@ export async function run(ctx) {
 	// 2. A rule from the build.done example: the model proposes it, and its card is in the box. The
 	// rule is written, off, and waits for the person.
 	await readSentence(EXAMPLES.buildDone, "#watchEx button:nth-of-type(2)");
-	const ruleCard = await waitCard("the rule's card", (c) => c.text.includes("Set up this watch?") && c.text.includes("~/build.done appears") && c.text.includes("every 10 minutes") && !c.text.includes("/new-trigger") && c.buttons[0] === "Set it up · this conversation · once" && c.buttons.includes("Other…") && c.buttons.at(-1) === "Cancel");
+	const ruleCard = await waitCard("the rule's card", (c) => c.text.includes("Set up this watch?") && c.text.includes("~/build.done appears") && c.text.includes("every 10 minutes") && !c.text.includes("/new-trigger") && c.buttons[0] === "Set it up in this conversation, once" && c.buttons.includes("Other…") && c.buttons.at(-1) === "Cancel");
 	const proposed = rules();
 	if (proposed.length !== 1 || proposed[0].enabled !== false || proposed[0].proposed?.session !== sessionId()) throw new Error(`expected one proposed rule of this conversation: ${JSON.stringify(proposed)}`);
 	if (ruleCard.id !== `rule:${proposed[0].id}`) throw new Error(`the card names ${ruleCard.id}, not the proposed rule`);
@@ -84,10 +84,11 @@ export async function run(ctx) {
 	ctx.browser("screenshot", ruleShot);
 	ctx.addEvidence(ruleShot);
 
-	// 3. Set it up: the rule is on, in this conversation, once; the box closes and the receipt is in the
-	// transcript once; one receipt row in the conversation; the tool's result in the session file.
+	// 3. Set it up in this conversation, once: the rule is on; the box closes and the server's receipt
+	// words are in the transcript once; one receipt row in the conversation; the tool's result in the
+	// session file.
 	setItUp();
-	await waitFeedReceipt("the rule's receipt in the transcript", ruleCard.id, /^Set up · this conversation · once$/);
+	await waitFeedReceipt("the rule's receipt in the transcript", ruleCard.id, /^Set up in this conversation, once$/);
 	await boxClosed("the box closed and the composer focused");
 	const made = rules();
 	if (made.length !== 1 || made[0].enabled !== true || made[0].proposed || made[0].promoteToChat !== true || made[0].fireOnce !== true) throw new Error(`expected one rule set up with promoteToChat and fireOnce: ${JSON.stringify(made)}`);
@@ -112,12 +113,13 @@ export async function run(ctx) {
 	await waitFeedReceipt("its cancel receipt", again.id, /^Cancelled\. Nothing runs\.$/);
 	if (rules().length !== 1) throw new Error(`Cancel left the new conversation's rule: ${JSON.stringify(rules())}`);
 
-	// 4. A schedule from the morning sentence: Set it up · inbox makes a stateful cron job.
+	// 4. A schedule from the morning sentence: Set it up in the background makes a stateful cron job.
+	// Its next run is in the page's clock words, with no terminal timestamp.
 	ctx.browser("click", "#watchFor");
 	await readSentence(EXAMPLES.morning);
-	const daily = await waitCard("the daily card", (c) => c.text.includes("every day at 09:00") && c.buttons[0] === "Set it up · inbox");
+	const daily = await waitCard("the daily card", (c) => c.text.includes("every day at 09:00") && c.buttons[0] === "Set it up in the background" && / · next /.test(c.text) && !/\d{4}-\d\d-\d\d/.test(c.text));
 	setItUp();
-	await waitFeedReceipt("the job's receipt", daily.id, /^Set up · inbox$/);
+	await waitFeedReceipt("the job's receipt", daily.id, /^Set up in the background$/);
 	const dailyJob = jobs().find((j) => `schedule:${j.id}` === daily.id);
 	if (!dailyJob || dailyJob.schedule.expr !== "0 9 * * *" || dailyJob.stateful !== true || dailyJob.enabled !== true || dailyJob.proposed) throw new Error(`expected a stateful 0 9 * * * job, set up: ${JSON.stringify(jobs())}`);
 
@@ -129,13 +131,14 @@ export async function run(ctx) {
 	await waitFeedReceipt("the cancel receipt", hello.id, /^Cancelled\. Nothing runs\.$/);
 	if (rules().some((r) => r.condition.includes("helloworld"))) throw new Error(`Cancel left the rule: ${JSON.stringify(rules())}`);
 
-	// 6. Other…: the inbox, every time (fire_once false).
+	// 6. Other…: each choice with its one consequence line; in the background, every time (fire_once false).
 	ctx.browser("click", "#watchFor");
 	await readSentence(EXAMPLES.review);
 	const review = await waitCard("the review card", (c) => c.text.includes("review asking for changes"));
-	ctx.browser("click", "#watchCards .proposal .acts:not(.others) button:nth-child(2)");
-	ctx.browser("click", "#watchCards .proposal .acts.others button:nth-child(3)");
-	await waitFeedReceipt("the repeating rule's receipt", review.id, /^Set up · inbox · every time$/);
+	ctx.browser("eval", `[...document.querySelectorAll("#watchCards .proposal .acts:not(.others) button")].find((b) => b.textContent === "Other…").click()`);
+	await ctx.waitFor("a consequence line under each other choice", () => { const n = page(`[...document.querySelectorAll("#watchCards .proposal .acts.others .choice .choice-note")].map((e) => e.textContent.trim())`); return { ok: n.length === 3 && n.every(Boolean), last: n }; }, 10000);
+	ctx.browser("eval", `[...document.querySelectorAll("#watchCards .proposal .acts.others button")].find((b) => b.textContent === "Set it up in the background, every time").click()`);
+	await waitFeedReceipt("the repeating rule's receipt", review.id, /^Set up in the background, every time$/);
 	const repeating = rules().find((r) => r.condition.includes("review asking for changes"));
 	if (!repeating || repeating.fireOnce !== false || repeating.promoteToChat !== false || repeating.enabled !== true) throw new Error(`expected a repeating inbox rule: ${JSON.stringify(rules())}`);
 
@@ -191,9 +194,42 @@ export async function run(ctx) {
 	const phoneShot = path.join(ctx.dir, "phone-watch.png");
 	ctx.browser("screenshot", phoneShot);
 	ctx.addEvidence(phoneShot);
+	// Other… opened on a phone: its list scrolls with the rows, so it never covers them.
+	ctx.browser("eval", `[...document.querySelectorAll("#watchCards .proposal .acts:not(.others) button")].find((b) => b.textContent === "Other…").click()`);
+	const others = page(`(() => { const o = document.querySelector("#watchCards .proposal .acts.others"); return o ? { hidden: o.hidden, position: getComputedStyle(o).position } : null; })()`);
+	if (!others || others.hidden || others.position === "sticky") throw new Error(`Other… on a phone is hidden or sticky: ${JSON.stringify(others)}`);
+	// The wrapped choices and their notes fit too: nothing sideways, no button under 32 px, and the
+	// sticky primary row leaves the card's first row in view.
+	const opened = page(`(() => {
+		const card = document.querySelector("#watchCards .proposal");
+		const box = (el) => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom }; };
+		return {
+			page: document.documentElement.scrollWidth,
+			dialog: document.getElementById("watch").scrollWidth,
+			choices: [...card.querySelectorAll(".acts.others .choice button")].map((b) => b.getBoundingClientRect().height),
+			notes: [...card.querySelectorAll(".acts.others .choice-note")].map((n) => n.textContent),
+			buttons: [...document.querySelectorAll("#watch button")].map((b) => b.getBoundingClientRect().height),
+			row: box(card.querySelector("dl dd")),
+			sticky: box(card.querySelector(".acts:not(.others)")),
+		};
+	})()`);
+	const shown = JSON.stringify(opened);
+	if (opened.page > 390 || opened.dialog > 390) throw new Error(`Other… scrolls sideways at 390px: ${shown}`);
+	if (opened.choices.length !== 3 || opened.notes.length !== 3 || opened.notes.some((n) => !n.trim())) {
+		throw new Error(`Other… on a phone lacks its choices or notes: ${shown}`);
+	}
+	if ([...opened.choices, ...opened.buttons].some((h) => h > 0 && h < 32)) {
+		throw new Error(`a button under Other… is under 32px: ${shown}`);
+	}
+	if (opened.row.bottom > opened.sticky.top && opened.row.top < opened.sticky.bottom) {
+		throw new Error(`the sticky buttons cover the first row: ${shown}`);
+	}
+	const phoneOthers = path.join(ctx.dir, "phone-watch-other.png");
+	ctx.browser("screenshot", phoneOthers);
+	ctx.addEvidence(phoneOthers);
 	ctx.browser("set", "viewport", "1280", "577");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
-	await ctx.waitFor("the waiting card in the transcript after a reload", () => { const now = feedCards().filter((c) => c.id === phoneCard.id); return { ok: now.length === 1 && now[0].buttons[0] === "Set it up · this conversation · once", last: now }; }, 30000);
+	await ctx.waitFor("the waiting card in the transcript after a reload", () => { const now = feedCards().filter((c) => c.id === phoneCard.id); return { ok: now.length === 1 && now[0].buttons[0] === "Set it up in this conversation, once", last: now }; }, 30000);
 
 	// 11. The terminal: the same sentence proposes, and when the turn settles pi's selector asks by
 	// itself, the card's rows as its title and the same options, the model's choice first. Enter sets
@@ -205,7 +241,7 @@ export async function run(ctx) {
 	ctx.term.press("Enter");
 	const termRule = await ctx.waitFor("the terminal's proposal", () => { const r = proposedRule(sessionId()); return { ok: !!r, last: rules().length, value: r }; }, 30000);
 	if (termRule.enabled !== false) throw new Error("the terminal's watch runs before it is answered");
-	const selector = await term({ name: "pi's selector at settle, with the card's rows and the options", ok: (s) => s.includes("Set up this watch?") && s.includes("Waits for: ~/build.done appears") && /→ Set it up · this conversation · once/.test(s) && s.includes("Set it up · inbox · every time") && s.includes("Cancel") });
+	const selector = await term({ name: "pi's selector at settle, with the card's rows and the options", ok: (s) => s.includes("Set up this watch?") && s.includes("When: ~/build.done appears") && /→ Set it up in this conversation, once/.test(s) && s.includes("Set it up in the background, every time") && s.includes("Cancel") });
 	if (!selector.includes("proposed dynamic trigger")) throw new Error("the model's line that the person sees a card is not on the screen above the selector");
 	const selectorFile = path.join(ctx.dir, "terminal-selector.txt");
 	fs.writeFileSync(selectorFile, selector);
@@ -219,14 +255,14 @@ export async function run(ctx) {
 	ctx.term.type(EXAMPLES.ci);
 	ctx.term.press("Enter");
 	const termJob = await ctx.waitFor("the terminal's schedule proposal", () => { const j = jobs().find((x) => x.proposed && x.schedule.kind === "every"); return { ok: !!j, last: jobs().length, value: j }; }, 30000);
-	await term({ name: "the schedule's selector at settle, the inbox first", ok: (s) => s.includes("Set up this watch?") && s.includes("Runs: every 30m") && /→ Set it up · inbox\b/.test(s) });
+	await term({ name: "the schedule's selector at settle, the background first", ok: (s) => s.includes("Set up this watch?") && s.includes("When: every 30m") && /→ Set it up in the background(?![,\w])/.test(s) });
 	const jobsBeforeEsc = bytes(jobsFile);
 	if (jobsBeforeEsc === jobsBeforeAsk) throw new Error("the proposal was not written before its selector");
 	ctx.term.press("Escape");
 	await term({ name: "Esc at settle leaves it proposed and says how to ask again", ok: (s) => !s.includes("↑↓ navigate") && s.includes("the watch stays proposed: /cron enable") });
 	ctx.term.type(`/cron enable ${termJob.id}`);
 	ctx.term.press("Enter");
-	await term({ name: "/cron enable asks again", ok: (s) => s.includes("Set up this watch?") && s.includes("Runs: every 30m") && /→ Set it up · inbox\b/.test(s) });
+	await term({ name: "/cron enable asks again", ok: (s) => s.includes("Set up this watch?") && s.includes("When: every 30m") && /→ Set it up in the background(?![,\w])/.test(s) });
 	ctx.term.press("Escape");
 	await term({ name: "the selector gone after Esc", ok: (s) => !s.includes("↑↓ navigate") });
 	await new Promise((resolve) => setTimeout(resolve, 1500));
@@ -242,7 +278,7 @@ export async function run(ctx) {
 	const inboxCard = () => page(`(() => { const c = document.querySelector('#needsSlot [data-proposal="${key}"]'); return c ? { text: c.textContent, shown: !!c.offsetParent, buttons: [...c.querySelectorAll(".acts:not(.others) button")].map((b) => b.textContent) } : null; })()`);
 	ctx.browser("set", "viewport", "1280", "800");
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#inbox`);
-	const desk = await ctx.waitFor("the terminal's proposal under Needs you on a desk", () => { const c = inboxCard(); return { ok: !!c && c.shown && c.text.includes("Proposed in another conversation") && c.buttons[0] === "Set it up · inbox", last: c, value: c }; }, 30000);
+	const desk = await ctx.waitFor("the terminal's proposal under Needs you on a desk", () => { const c = inboxCard(); return { ok: !!c && c.shown && c.text.includes("Proposed in another conversation") && c.buttons[0] === "Set it up in the background", last: c, value: c }; }, 30000);
 	if (feedCards().some((c) => c.id === key)) throw new Error(`another conversation's proposal is in this transcript too: ${JSON.stringify(desk)}`);
 	const deskShot = path.join(ctx.dir, "inbox-proposal-desk.png");
 	ctx.browser("screenshot", deskShot);
@@ -255,7 +291,7 @@ export async function run(ctx) {
 	const phoneProposal = path.join(ctx.dir, "inbox-proposal-phone.png");
 	ctx.browser("screenshot", phoneProposal);
 	ctx.addEvidence(phoneProposal);
-	ctx.browser("eval", `[...document.querySelectorAll('#needsSlot [data-proposal="${key}"] .acts:not(.others) button')].find((b) => b.textContent === "Set it up · inbox").click()`);
+	ctx.browser("eval", `[...document.querySelectorAll('#needsSlot [data-proposal="${key}"] .acts:not(.others) button')].find((b) => b.textContent === "Set it up in the background").click()`);
 	await ctx.waitFor("the terminal's schedule set up from the page's inbox", () => { const j = jobs().find((x) => x.id === termJob.id); return { ok: !!j && j.enabled === true && !j.proposed, last: j }; }, 30000);
-	await ctx.waitFor("its card a receipt with nothing to press", () => { const c = inboxCard(); return { ok: !!c && c.buttons.length === 0 && /Set up · inbox/.test(c.text), last: c }; }, 30000);
+	await ctx.waitFor("its card a receipt with nothing to press", () => { const c = inboxCard(); return { ok: !!c && c.buttons.length === 0 && /Set up in the background/.test(c.text), last: c }; }, 30000);
 }

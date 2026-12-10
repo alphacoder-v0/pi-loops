@@ -21,6 +21,14 @@ All notable changes to pi-loops are documented here. The format follows
 - A tool approval that waits in the page's inbox has a **Risky command** label and a red edge, says
   that Yes runs the command once as written, and is listed before the other decisions. Before, it
   looked like any recommendation, and a newer one pushed it down. Yes stays one click (#466).
+- A watch proposal says its choices in plain words, the same in the terminal and on the page:
+  *Set it up in the background*, *Set it up, checked first* and *Set it up in this conversation*; a
+  rule's choices end in *once* or *every time*. Its rows say *When* and *What it does*. On the page,
+  each choice under Other… has one line that says where results appear, whether a checker reviews
+  them first, and whether a rule acts once or every time. A daily or one-time watch shows its next
+  run like the page's other times, such as `tomorrow 09:00`, and a watch that repeats every few
+  minutes no longer shows a next run before you answer. The receipt reads *Set up in the
+  background*. A card drawn before the update still answers in its old words (#471).
 
 ### Fixed
 

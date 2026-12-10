@@ -32,8 +32,10 @@ alike (see "A proposed watch" in [loops.md](loops.md)). In the person's own turn
 no UI refuses it. The
 rule is in `triggers.json` with `enabled: false` and `proposed: { at, session }`; no check reads it,
 and it does not expire. The model reads `proposed dynamic trigger dyn-…: the person sees a card …`.
-The question's answers are Result, `promote_to_chat` (*this conversation*, the default in the
-person's own turn, or *inbox*), and Repeats, `fire_once` (*once*, the default, or *every time*).
+The question's choices name where the result appears, *in this conversation* (`promote_to_chat`,
+the default in the person's own turn) or *in the background* (the inbox), and whether it repeats,
+*once* (`fire_once`, the default) or *every time*: for example *Set it up in this conversation,
+once*. Its rows are *When*, *Looks* and *What it does*.
 `/triggers enable <n|id>` on a proposal asks it in pi's selector; Set it up applies the answer only
 while the rule is still proposed, then writes the audit line `enable` and a receipt in the
 conversation; Cancel removes the rule, with the audit line `remove` and a receipt. A second answer

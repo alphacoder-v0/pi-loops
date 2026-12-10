@@ -69,7 +69,7 @@ import { RequestStore, type Row } from "./requests.ts";
 import { awayIn, markProjectSeen, type ProjectSince } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
 import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
-import { type Proposal, WATCH_CANCEL, answerProposal, planOf, proposalCard, watchChoice, watchOptions } from "./watch-plan.ts";
+import { type Proposal, answerProposal, answerRefusal, proposalCard, watchChoice } from "./watch-plan.ts";
 import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { DOOR, ICON, PAGE, readPage, THEME_SCRIPT } from "./web.mjs";
@@ -2275,8 +2275,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	/**
 	 * `POST /watch/answer {kind, id, answer}`: Set it up with one of the proposal's options, or Cancel
-	 * (src/watch-plan.ts `answerProposal`, P2 and P3). While it is proposed, only its own options are
-	 * taken; once it is not, any option of the vocabulary is, and finds it already answered.
+	 * (src/watch-plan.ts `answerProposal`, P2 and P3). A yes also returns the receipt words the page
+	 * shows. A card drawn before #471 posts the options' old words, which mean their new option.
 	 */
 	async function answerWatch(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
 		const refused = exactly(b, ["kind", "id", "answer"]);
@@ -2286,8 +2286,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (!(kind === "schedule" ? PAGE_ID.test(id) : isId("dyn", id))) return { status: 400, body: { error: "bad id" } };
 		try {
 			const p = proposals().find((x) => (x.kind === "schedule" ? x.job.id : x.rule.id) === id && x.kind === kind);
-			const offered = p ? watchOptions(planOf(p)).includes(answer) : answer === WATCH_CANCEL || watchChoice(answer).verdict === "set";
-			if (!offered) return { status: 400, body: { error: "not one of the watch's options" } };
+			const refusal = answerRefusal(p, answer);
+			if (refusal) return { status: 400, body: { error: refusal } };
 			const done = await answerProposal({ jobs: jobStore, rules: audit, requests }, { kind, id }, watchChoice(answer), {
 				now: Date.now,
 				by: { pid: process.pid, instance: "page", procStart: procStart(process.pid), version: VERSION },
@@ -2296,7 +2296,13 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					audit.appendAudit({ cwd: before.cwd, type: "cron_control_plane", traceId: newTraceId(), state: op, sourceLabel: "page", eventLabel: before.id, summary: `${before.name ?? before.id}: ${op === "enable" ? "set up" : "cancelled"}`, details: { before_enabled: before.enabled, after_enabled: after?.enabled, removed: !after } });
 				},
 			});
-			return { status: 200, body: done.outcome === "already" ? { outcome: done.outcome, was: done.was, line: done.line } : { outcome: done.outcome, line: done.line } };
+			const body =
+				done.outcome === "already"
+					? { outcome: done.outcome, was: done.was, line: done.line }
+					: done.outcome === "set"
+						? { outcome: done.outcome, line: done.line, receipt: done.receipt }
+						: { outcome: done.outcome, line: done.line };
+			return { status: 200, body };
 		} catch (err: any) {
 			opts.log(`pi-loops web: watch answer ${id}: ${err?.stack ?? errorText(err)}`);
 			return { status: 500, body: { error: "could not answer the watch" } };

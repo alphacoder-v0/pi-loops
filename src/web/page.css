@@ -511,7 +511,7 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 #watch[open]{display:flex;flex-direction:column}
 #watchBody{overflow:auto;min-height:0;flex:1 1 auto}
 #watch menu{flex:none}
-#watchCards .proposal>.acts{position:sticky;bottom:0;background:var(--panel2);padding-top:4px}
+#watchCards .proposal>.acts:not(.others){position:sticky;bottom:0;background:var(--panel2);padding-top:4px}
 #watch label{display:block;font-size:var(--fs-sm);color:var(--dim);margin:0 0 6px}
 #watch textarea{width:100%;box-sizing:border-box;min-height:4.5em;border:1px solid var(--field-line);border-radius:8px;padding:8px 10px;font:inherit;background:var(--panel);color:var(--fg);resize:vertical}
 #watchHow{font-size:var(--fs-sm);color:var(--dim);margin:6px 0 0}
@@ -531,11 +531,15 @@ dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 
 /* A proposal's card: the inbox question's (.icard), with an action's further lines kept in its row. */
 .icard.proposal dd{white-space:pre-wrap}
 .icard.proposal dd.bad{color:var(--bad)}
+/* Each choice under Other… with its one consequence line. No display on .others: .acts[hidden] hides it. */
+.icard.proposal .others .choice{flex:1 1 100%;display:grid;gap:2px;justify-items:start}
+.icard.proposal .choice-note{color:var(--dim);font-size:var(--fs-xs)}
 .icard .acts[hidden]{display:none}
 /* The row only carries the card into the conversation: one box, the card's, not a box around a box. */
 .row.proposal{max-width:min(100%,44rem);background:none;padding:0;border-radius:0}
 .row.proposal>span:empty{display:none}
 @media (max-width:420px){.icard.proposal dl{grid-template-columns:minmax(0,1fr)}.icard.proposal .acts button.primary{flex:1 1 100%}}
+@media (max-width:420px){.icard.proposal .others .choice button{width:100%}}
 #pairPick{width:100%;margin-bottom:8px}
 .qr{display:flex;justify-content:center;padding:6px 0}
 .qr svg{width:min(62vw,240px);height:auto;background:#fff;padding:8px;border-radius:8px}

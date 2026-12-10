@@ -147,18 +147,18 @@ test("[gate-person-only] a gate is accepted only where the call proposes: the ca
 	assert.deepEqual([j.proposed?.session, j.stateful, j.gate], ["s", true, { kind: "command", command: GATE }], "a gated watch is a loop, whatever stateful said");
 	const plan = planOf(asJob(j));
 	const title = askTitle(planCard(plan, { now: Date.now(), pollSecs: 600 }));
-	assert.match(title, /\nRuns: every 10m · next [^\n]+\nChecks first: runs `gh pr list --json number,updatedAt` first; no model call while it says the same\nDoes: report new or updated pull requests\n/);
+	assert.match(title, /\nWhen: every 10m\nChecks first: runs `gh pr list --json number,updatedAt` first; no model call while it says the same\nWhat it does: report new or updated pull requests\n/);
 	assert.match(title, /\nCommand: \/cron add --stateful --name pr-watch --gate 'gh pr list --json number,updatedAt' "every 10m" report new or updated pull requests$/);
-	assert.deepEqual(watchOptions(plan), ["Set it up · inbox", "Set it up · inbox · with checks", "Cancel"], "a gate is a loop's: no plain job is offered");
+	assert.deepEqual(watchOptions(plan), ["Set it up in the background", "Set it up, checked first", "Cancel"], "a gate is a loop's: no plain job is offered");
 	assert.deepEqual(proposalCard(asJob(j), { now: Date.now(), pollSecs: 600 })?.rows.find(([label]) => label === "Checks first"), ["Checks first", `runs \`${GATE}\` first; no model call while it says the same`], "the page draws the same row");
-	await answerProposal(w.stores, { kind: "schedule", id: j.id }, watchChoice("Set it up · inbox"), w.ctx());
+	await answerProposal(w.stores, { kind: "schedule", id: j.id }, watchChoice("Set it up in the background"), w.ctx());
 	assert.deepEqual([job(w, j.id)?.enabled, job(w, j.id)?.gate], [true, { kind: "command", command: GATE }], "the yes keeps the gate the person saw");
 
 	const rule = await w.call("new_trigger", { condition: "a new pull request is opened", action: "review it", gate: "gh pr list" });
 	assert.match(String(rule.content[0].text), /^proposed dynamic trigger dyn-/);
 	const [r] = w.stores.rules.load();
 	assert.deepEqual([r.gate, r.precheck], [{ kind: "command", command: "gh pr list" }, undefined], "no precheck: 0.24.2 checks such a rule with the model");
-	assert.match(askTitle(planCard(planOf({ kind: "rule", rule: r }), { now: Date.now(), pollSecs: 600 })), /\nLooks: every 10 minutes\nChecks first: runs `gh pr list` first; no model call while it says the same\nThen: review it/);
+	assert.match(askTitle(planCard(planOf({ kind: "rule", rule: r }), { now: Date.now(), pollSecs: 600 })), /\nLooks: every 10 minutes\nChecks first: runs `gh pr list` first; no model call while it says the same\nWhat it does: review it/);
 
 	const refused = await w.call("cron_create", { schedule: "every 10m", action: "x", gate: "sudo ls" });
 	assert.equal(String(refused.content[0].text), "the gate would be refused when it runs: sudo invocation", "the policy is asked before the card is");
@@ -187,7 +187,7 @@ test("[P2] Set it up writes in order: the patch while proposed is set, the audit
 	const a = world();
 	await a.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [ja] = a.stores.jobs.load();
-	await assert.rejects(answerProposal(a.stores, { kind: "schedule", id: ja.id }, watchChoice("Set it up · inbox"), a.ctx({ auditJob: () => { throw new Error("stop"); } })), /stop/);
+	await assert.rejects(answerProposal(a.stores, { kind: "schedule", id: ja.id }, watchChoice("Set it up in the background"), a.ctx({ auditJob: () => { throw new Error("stop"); } })), /stop/);
 	assert.deepEqual([job(a, ja.id)?.enabled, job(a, ja.id)?.proposed], [true, undefined]);
 	assert.deepEqual(a.receipts(), [], "the model is not told");
 	// A stop after the audit line: the same, with the line.
@@ -195,34 +195,34 @@ test("[P2] Set it up writes in order: the patch while proposed is set, the audit
 	await b.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [jb] = b.stores.jobs.load();
 	const failing = { ...b.stores, requests: { appendIfAbsent: () => { throw new Error("stop"); } } };
-	await assert.rejects(answerProposal(failing, { kind: "schedule", id: jb.id }, watchChoice("Set it up · inbox"), b.ctx()), /stop/);
+	await assert.rejects(answerProposal(failing, { kind: "schedule", id: jb.id }, watchChoice("Set it up in the background"), b.ctx()), /stop/);
 	assert.equal(job(b, jb.id)?.enabled, true);
 	assert.deepEqual(b.audits, [`add ${jb.id}`, `enable ${jb.id}`]);
 	assert.deepEqual(b.receipts(), []);
-	const again = await answerProposal(b.stores, { kind: "schedule", id: jb.id }, watchChoice("Set it up · inbox"), b.ctx());
+	const again = await answerProposal(b.stores, { kind: "schedule", id: jb.id }, watchChoice("Set it up in the background"), b.ctx());
 	assert.equal(again.line, "already answered: set up", "a retry finds it answered");
 	assert.deepEqual(b.receipts(), [], "and writes no receipt: a missing one costs one line");
 	// The whole transition, with the choice's fields: a loop proposal set up in this conversation.
 	const c = world();
 	await c.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: "pr-watch" });
 	const [jc] = c.stores.jobs.load();
-	const done = await answerProposal(c.stores, { kind: "schedule", id: jc.id }, watchChoice("Set it up · this conversation"), c.ctx());
-	assert.equal(done.line, "set up: pr-watch · every 10m · this conversation");
+	const done = await answerProposal(c.stores, { kind: "schedule", id: jc.id }, watchChoice("Set it up in this conversation"), c.ctx());
+	assert.equal(done.line, "set up: pr-watch · every 10m · in this conversation");
 	const after = job(c, jc.id)!;
 	assert.deepEqual([after.enabled, after.proposed, after.stateful, after.sessionId, after.model, after.catchUp], [true, undefined, false, "s", undefined, false], "a plain job of the conversation it was proposed in, on that conversation's model");
 	const [receipt] = c.receipts();
 	assert.equal(receipt.id, receiptRowId(jc.id));
 	assert.deepEqual([receipt.lane, receipt.kind, receipt.source, receipt.mode, receipt.wake], ["s", "input", "answer", "none", "append"]);
-	assert.match(receipt.payload!.text, new RegExp(`^\\[Trigger ${receipt.id}\\] The person answered "Set up this watch\\?": Set it up · this conversation\\.\\ncron job ${jc.id} "pr-watch" is set up: every 10m, next run [^.]+\\. Its result appears in this conversation\\.$`));
+	assert.match(receipt.payload!.text, new RegExp(`^\\[Trigger ${receipt.id}\\] The person answered "Set up this watch\\?": Set it up in this conversation\\.\\ncron job ${jc.id} "pr-watch" is set up: every 10m, next run [^.]+\\. Its result appears in this conversation\\.$`));
 	// With checks: a loop with a checker; and a rule's choice is fire_once and promote_to_chat.
 	await c.call("cron_create", { schedule: "every 1h", action: "look", name: "checked", stateful: false });
 	const checked = c.stores.jobs.load().find((j) => j.name === "checked")!;
-	await answerProposal(c.stores, { kind: "schedule", id: checked.id }, watchChoice("Set it up · inbox · with checks"), c.ctx());
+	await answerProposal(c.stores, { kind: "schedule", id: checked.id }, watchChoice("Set it up, checked first"), c.ctx());
 	assert.deepEqual([job(c, checked.id)?.stateful, job(c, checked.id)?.verify, job(c, checked.id)?.sessionId], [true, true, undefined]);
 	await c.call("new_trigger", { condition: "the build lands", action: "tell me" });
 	const [r] = c.stores.rules.load();
-	const ruled = await answerProposal(c.stores, { kind: "rule", id: r.id }, watchChoice("Set it up · inbox · every time"), c.ctx());
-	assert.equal(ruled.line, `set up: ${r.id} · waits for the build lands · inbox · every time`);
+	const ruled = await answerProposal(c.stores, { kind: "rule", id: r.id }, watchChoice("Set it up in the background, every time"), c.ctx());
+	assert.equal(ruled.line, `set up: ${r.id} · waits for the build lands · in the background, every time`);
 	assert.deepEqual(c.stores.rules.load().map((x) => [x.enabled, x.proposed, x.promoteToChat, x.fireOnce]), [[true, undefined, false, false]]);
 	assert.deepEqual(c.stores.rules.listAudit(1).map((x) => [x.state, x.eventLabel]), [["enable", r.id]]);
 	assert.match(c.receipts().find((x) => x.id === receiptRowId(r.id))!.payload!.text, /\ndynamic trigger dyn-\w+ is set up: it waits for the build lands, every time\. Results go to \/inbox\.$/);
@@ -261,7 +261,7 @@ test("[P3] Cancel removes the record only while proposed is set, then the audit 
 test("an answer's line names the proposal as its card does: redacted, so a secret in a name is not handed back", async () => {
 	const w = world();
 	const name = "sk-abcdefghijklmnopqrstuvwxyz012"; // within the 40 characters a name may have
-	for (const answer of ["Set it up · inbox", "Cancel"]) {
+	for (const answer of ["Set it up in the background", "Cancel"]) {
 		await w.call("cron_create", { schedule: "every 10m", action: "report new PRs", name: answer === "Cancel" ? `${name}-b` : name });
 		const id = w.stores.jobs.load().find((j) => j.proposed)!.id;
 		const done = await answerProposal(w.stores, { kind: "schedule", id }, watchChoice(answer), w.ctx({ actor: "page" }));
@@ -276,7 +276,7 @@ test("[already-answered] two answers at once land once: the second changes nothi
 		if (kind === "schedule") await w.call("cron_create", { schedule: "every 10m", action: "look", name: "pr-watch" });
 		else await w.call("new_trigger", { condition: "c", action: "a" });
 		const id = kind === "schedule" ? w.stores.jobs.load()[0].id : w.stores.rules.load()[0].id;
-		const set = kind === "schedule" ? "Set it up · inbox" : "Set it up · this conversation · once";
+		const set = kind === "schedule" ? "Set it up in the background" : "Set it up in this conversation, once";
 		const [first, second] = await Promise.all([answerProposal(w.stores, { kind, id }, watchChoice(set), w.ctx({ actor: "page" })), answerProposal(w.stores, { kind, id }, watchChoice("Cancel"), w.ctx())]);
 		const landed = [first, second].filter((a) => a.outcome !== "already");
 		const other = [first, second].find((a) => a.outcome === "already");
@@ -295,13 +295,13 @@ test("[already-answered] the terminal's selector asks the card's question; Esc l
 	const asked: { title: string; options: string[] }[] = [];
 	const esc = await askProposal(proposal, async (title, options) => { asked.push({ title, options }); return undefined; }, w.stores, { ...w.ctx(), pollSecs: 600 });
 	assert.equal(esc.line, "pr-watch is still proposed");
-	assert.match(asked[0].title, /^Set up this watch\?\nRuns: every 10m · next .+\nDoes: report new PRs\nCommand: \/cron add --stateful --name pr-watch "every 10m" report new PRs$/, "the Command row is kept");
-	assert.deepEqual(asked[0].options, ["Set it up · inbox", "Set it up · inbox · with checks", "Set it up · this conversation", "Cancel"]);
+	assert.match(asked[0].title, /^Set up this watch\?\nWhen: every 10m\nWhat it does: report new PRs\nCommand: \/cron add --stateful --name pr-watch "every 10m" report new PRs$/, "the Command row is kept");
+	assert.deepEqual(asked[0].options, ["Set it up in the background", "Set it up, checked first", "Set it up in this conversation", "Cancel"]);
 	assert.ok(w.stores.jobs.load()[0].proposed, "Esc is not Cancel");
 	assert.deepEqual(w.receipts(), []);
 	const late = await askProposal(proposal, async () => {
 		await answerProposal(w.stores, { kind: "schedule", id: proposal.kind === "schedule" ? proposal.job.id : "" }, watchChoice("Cancel"), w.ctx({ actor: "page" }));
-		return "Set it up · inbox";
+		return "Set it up in the background";
 	}, w.stores, { ...w.ctx(), pollSecs: 600 });
 	assert.equal(late.line, "already answered: cancelled", "the page answered while the selector was open");
 	assert.equal(w.receipts().length, 1);
@@ -377,4 +377,36 @@ test("[gate-person-only] cron_create and new_trigger refuse a gate that the card
 	await w.call("cron_create", { schedule: "every 10m", action: "look", gate: shown });
 	const card = planCard(planOf(asJob(w.stores.jobs.load()[0])), { now: Date.now(), pollSecs: 600 });
 	assert.equal(card.gate, shown, "an accepted gate is on the card whole");
+});
+
+test("[watch-words] a yes's line and receipt come from the choice's own words, not a cut of the option", async () => {
+	const schedules: [string, string, string][] = [
+		["Set it up in the background", " · in the background", "Set up in the background"],
+		["Set it up, checked first", " · in the background, checked first", "Set up, checked first"],
+		["Set it up in this conversation", " · in this conversation", "Set up in this conversation"],
+	];
+	for (const [option, tail, receipt] of schedules) {
+		const w = world();
+		await w.call("cron_create", { schedule: "every 10m", action: "look", name: "pr-watch" });
+		const [j] = w.stores.jobs.load();
+		const done = await answerProposal(w.stores, { kind: "schedule", id: j.id }, watchChoice(option), w.ctx());
+		assert.equal(done.outcome, "set", option);
+		assert.ok(done.line.endsWith(tail), done.line);
+		assert.equal(done.outcome === "set" && done.receipt, receipt);
+		assert.ok(w.receipts()[0].payload!.text.includes(`answered "Set up this watch?": ${option}.\n`), option);
+	}
+	const rules: [string, string, string][] = [
+		["Set it up in this conversation, once", " · in this conversation, once", "Set up in this conversation, once"],
+		["Set it up in this conversation, every time", " · in this conversation, every time", "Set up in this conversation, every time"],
+		["Set it up in the background, once", " · in the background, once", "Set up in the background, once"],
+		["Set it up in the background, every time", " · in the background, every time", "Set up in the background, every time"],
+	];
+	for (const [option, tail, receipt] of rules) {
+		const w = world();
+		await w.call("new_trigger", { condition: "the build lands", action: "tell me" });
+		const [r] = w.stores.rules.load();
+		const done = await answerProposal(w.stores, { kind: "rule", id: r.id }, watchChoice(option), w.ctx());
+		assert.ok(done.line.endsWith(tail), done.line);
+		assert.equal(done.outcome === "set" && done.receipt, receipt);
+	}
 });

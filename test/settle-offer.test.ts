@@ -138,12 +138,12 @@ test("a question answered on another surface while the selector was open prints 
 });
 
 test("a proposal's selector sets it up or cancels it through askProposal, and Esc leaves it proposed with the stays-proposed line", async () => {
-	const set = world(["Set it up · inbox"]);
+	const set = world(["Set it up in the background"]);
 	const job = await set.stores.jobs.add(proposedJob("cron-pr-watch", stamp(Date.now())));
 	assert.deepEqual(await offerAtSettle([{ kind: "proposal", proposal: asJob(job) }], set.deps), [{ kind: "proposal", id: job.id, outcome: "set" }]);
 	assert.match(set.shown[0].title, /^Set up this watch\?\n/);
 	assert.equal(set.shown[0].options.at(-1), "Cancel");
-	assert.deepEqual(set.printed, ["set up: pr-watch · every 10m · inbox"], "the line /cron enable prints");
+	assert.deepEqual(set.printed, ["set up: pr-watch · every 10m · in the background"], "the line /cron enable prints");
 	const after = set.stores.jobs.load().find((j) => j.id === job.id)!;
 	assert.equal(after.enabled, true);
 	assert.equal(after.proposed, undefined);

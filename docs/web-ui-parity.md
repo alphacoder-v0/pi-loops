@@ -841,28 +841,35 @@ weaker, and worth converting whenever one of them breaks.
       when it appeared while the box reads the sentence that made it, else in the transcript. A
       proposal of another conversation is not drawn in this transcript. The card has the inbox question's
       grammar: the ⚑ flag, the headline *Set up this watch?*, its age, and the rows the terminal
-      shows without its Command line: when it runs and its next run, or what it waits for and how
-      often the background looks; what it does; and the policy's reason when the action is one the
+      shows without its Command line: when it runs or what it waits for, and how often the
+      background looks; what it does; and the policy's reason when the action is one the
       unattended guard would refuse. One primary button carries the first option, which is the
-      model's own choice (*Set it up · inbox*); *Other…* shows the other options; *Cancel* is last.
-      Every select, one titled like the terminal's watch question too, stays a dialog. Nothing runs
-      until the person answers.
+      model's own choice (*Set it up in the background*); *Other…* shows the other options, each
+      with one dim line that says where results appear, whether a checker reviews them, and whether
+      a rule acts once or every time; *Cancel* is last. A schedule with a fixed time shows its next
+      run in the page's clock words. Every select, one titled like the terminal's watch question
+      too, stays a dialog: its title is the terminal's, so it says the next run as
+      `YYYY-MM-DD HH:MM` and has no consequence lines. Nothing runs until the person answers.
       `test/web-page.test.ts`: *a proposal of the open conversation is drawn in the transcript as
       the question card*, *a select titled as the terminal's watch question is a dialog like any
       other*; `test/page-server.test.ts`: *GET /watch lists each proposal with its rows and options,
       and no job or rule that is set up*; `test/watch-plan.test.ts`: *proposalCard is the page's
       card of a proposal*; `test/proposal.test.ts`: *[already-answered] the terminal's selector asks
-      the card's question*.
+      the card's question*; `test/web-page.test.ts`: *[watch-words] each choice under Other… has its
+      one consequence line*, *[watch-words] the card's next run is in the page's clock words*.
 - [x] Each button posts its option to `POST /watch/answer`, behind the token and the checks of the
       inbox's actions, and the server takes only an option of that proposal or *Cancel*; one answer
       per card. Set it up applies the option and turns the watch on; Cancel removes the proposal
       from `jobs.json` or `triggers.json`, and nothing ran. Each writes one receipt into the
       conversation, which the agent reads at its next turn. The first answer from any surface
-      lands; a later one changes nothing.
+      lands; a later one changes nothing. A card drawn before an update posts the options' old words,
+      which mean their new option.
       `test/web-page.test.ts`: *a click posts the option to /watch/answer once*;
       `test/page-server.test.ts`: *POST /watch/answer takes the checks /inbox/claim takes*, */ui-response
       carries a select's chosen option to pi, and no watch route is under /c/<session>/*;
-      `test/proposal.test.ts`: *[P3] Cancel removes the record only while proposed is set*.
+      `test/proposal.test.ts`: *[P3] Cancel removes the record only while proposed is set*;
+      `test/page-server.test.ts`: *[watch-words] POST /watch/answer takes a card from before
+      the update in its new words*.
 - [x] A proposal of another conversation in the inbox's project waits under **Needs you** as the
       same card, with *Proposed in another conversation* under its headline, and lights the Inbox
       dot. `GET /watch?session=…&cwd=…`, scoped as `GET /inbox` is, says of each card whether its
@@ -874,7 +881,7 @@ weaker, and worth converting whenever one of them breaks.
       `test/web-page.test.ts`: *[inbox-proposals]*; `test/page-server.test.ts`: *GET /watch lists
       each proposal*; J8 answers the terminal's proposal from the page's inbox at 1280 and 390 px.
 - [x] After an answer the card is its receipt: the rows as text, no buttons, and one status line:
-      *Set up · inbox* (the chosen option's words), *Cancelled. Nothing runs.*, or, when another
+      *Set up in the background* (the server's receipt words), *Cancelled. Nothing runs.*, or, when another
       surface answered first, *already answered: set up* or *already answered: cancelled*. A card
       that still waits and that another surface answered leaves the transcript; a receipt answered
       here stays until the page is loaded again, and the record no longer shows a card then.
