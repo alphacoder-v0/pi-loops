@@ -451,39 +451,67 @@ interface ProgramRun {
  * that has the name, given to another program (`npm --prefix ~/code/pi-loops start`, `find
  * ~/code/pi-loops -name import`), is not the program. One pass over the words.
  */
-function programRuns(flat: string, anywhere: RegExp | undefined, basename: RegExp): ProgramRun[] {
-	const found: ProgramRun[] = [];
-	for (const sub of flat.split(SUBCOMMANDS)) {
-		const words = [...sub.matchAll(/\S+/g)];
-		let head = true; // a program may start at this word
-		let wrapped = false; // a wrapper's options and arguments may come before it
-		for (let i = 0; i < words.length; i++) {
-			const w = words[i][0];
-			const at = anywhere ? w.search(anywhere) : -1;
-			if (at !== -1 && !w.slice(0, at).includes("/")) {
-				found.push({ rest: sub.slice(words[i].index + at), head });
-				break;
-			}
-			if (!head) continue;
-			const slash = w.lastIndexOf("/");
-			if (basename.test(w.slice(slash + 1))) {
-				found.push({ rest: sub.slice(words[i].index + slash + 1), head });
-				break;
-			}
-			const next = words[i + 1]?.[0];
-			if (BEFORE_PROGRAM.test(w)) continue;
-			if (WRAPPERS.has(w.slice(slash + 1))) wrapped = true;
-			else if ((w === "pnpm" && (next === "exec" || next === "dlx")) || (w === "npm" && next === "exec")) {
-				wrapped = true;
-				i++;
-			} else if (wrapped && w.startsWith("-")) {
-				if (WRAPPER_VALUE_FLAGS.has(w)) i++;
-				// `command -v pi-loops` names the program and runs nothing.
-				if ((w === "-v" || w === "-V") && words[i - 1]?.[0] === "command") head = false;
-			} else if (!(wrapped && /^\d+(?:\.\d+)?[smhd]?$/.test(w))) head = false;
-		}
+interface ProgramScanState {
+	index: number;
+	/** A program may start at this word. */
+	head: boolean;
+	/** A wrapper's options and arguments may come before it. */
+	wrapped: boolean;
+}
+
+function programMatchAt(sub: string, words: RegExpExecArray[], scan: ProgramScanState, anywhere: RegExp | undefined, basename: RegExp): ProgramRun | undefined {
+	const w = words[scan.index][0];
+	const at = anywhere ? w.search(anywhere) : -1;
+	if (at !== -1 && !w.slice(0, at).includes("/")) return { rest: sub.slice(words[scan.index].index + at), head: scan.head };
+	if (!scan.head) return undefined;
+	const slash = w.lastIndexOf("/");
+	if (basename.test(w.slice(slash + 1))) return { rest: sub.slice(words[scan.index].index + slash + 1), head: scan.head };
+	return undefined;
+}
+
+function packageExecWrapper(w: string, next: string | undefined, scan: ProgramScanState): boolean {
+	if (!((w === "pnpm" && (next === "exec" || next === "dlx")) || (w === "npm" && next === "exec"))) return false;
+	scan.wrapped = true;
+	scan.index++;
+	return true;
+}
+
+function wrapperOptionScan(words: RegExpExecArray[], scan: ProgramScanState): boolean {
+	const w = words[scan.index][0];
+	if (!(scan.wrapped && w.startsWith("-"))) return false;
+	if (WRAPPER_VALUE_FLAGS.has(w)) scan.index++;
+	// `command -v pi-loops` names the program and runs nothing.
+	if ((w === "-v" || w === "-V") && words[scan.index - 1]?.[0] === "command") scan.head = false;
+	return true;
+}
+
+function advanceProgramScan(words: RegExpExecArray[], scan: ProgramScanState): void {
+	const w = words[scan.index][0];
+	const slash = w.lastIndexOf("/");
+	if (BEFORE_PROGRAM.test(w)) return;
+	if (WRAPPERS.has(w.slice(slash + 1))) {
+		scan.wrapped = true;
+		return;
 	}
-	return found;
+	if (packageExecWrapper(w, words[scan.index + 1]?.[0], scan)) return;
+	if (wrapperOptionScan(words, scan)) return;
+	if (!(scan.wrapped && /^\d+(?:\.\d+)?[smhd]?$/.test(w))) scan.head = false;
+}
+
+function programRunsInSubcommand(sub: string, anywhere: RegExp | undefined, basename: RegExp): ProgramRun[] {
+	const words = [...sub.matchAll(/\S+/g)];
+	const scan: ProgramScanState = { index: 0, head: true, wrapped: false };
+	for (; scan.index < words.length; scan.index++) {
+		const found = programMatchAt(sub, words, scan, anywhere, basename);
+		if (found) return [found];
+		if (!scan.head) continue;
+		advanceProgramScan(words, scan);
+	}
+	return [];
+}
+
+function programRuns(flat: string, anywhere: RegExp | undefined, basename: RegExp): ProgramRun[] {
+	return flat.split(SUBCOMMANDS).flatMap((sub) => programRunsInSubcommand(sub, anywhere, basename));
 }
 
 /** pi-loops' program, as `answersForPerson` reads it. */
