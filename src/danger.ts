@@ -731,6 +731,121 @@ function optionOf(w: string, flags: ReadonlySet<string>, withValue: ReadonlySet<
 	return "unknown";
 }
 
+type GitCallJudgment = { writes: boolean; reads: boolean };
+
+interface GitGlobalScan {
+	readonly index: number;
+	readonly template: boolean;
+	readonly decision?: GitCallJudgment;
+}
+
+function gitCallEnd(words: string[], at: number): number {
+	let end = at + 1;
+	while (end < words.length && !isGitWord(words[end])) end++;
+	return end;
+}
+
+function gitGlobalConfigPair(word: string, next: string | undefined): string {
+	if (word === "-c" || word === "--config-env") return next ?? "";
+	if (/^-c./.test(word)) return word.slice(2);
+	if (word.startsWith("--config-env=")) return word.slice(13);
+	return "";
+}
+
+function scanGitGlobalOptions(words: string[], at: number, end: number, templateEnv: boolean): GitGlobalScan {
+	// A template given for one command still copies its hooks into the repository it starts.
+	let template = templateEnv;
+	let i = at + 1;
+	for (; i < end && words[i].startsWith("-"); i++) {
+		const kind = optionOf(words[i], GIT_GLOBAL_FLAGS, GIT_GLOBAL_WITH_VALUE);
+		const pair = gitGlobalConfigPair(words[i], words[i + 1]);
+		if (/^init\.templatedir=/i.test(pair)) template = true;
+		if (kind === "value") i++;
+		// `-cKEY=VALUE`, a one-command setting, is a known form; anything else could take the next word.
+		else if (kind === "unknown" && !/^-c./.test(words[i])) {
+			return { index: i, template, decision: { writes: words.slice(i + 1, end).some((w) => w === "config" || w === "init" || w === "clone"), reads: false } };
+		}
+	}
+	return { index: i, template };
+}
+
+function gitStartConfigPair(rest: readonly string[], index: number): { pair: string | undefined; index: number } {
+	const word = rest[index];
+	if (word === "-c" || word === "--config") return { pair: rest[index + 1], index: index + 1 };
+	if (word.startsWith("--config=")) return { pair: word.slice(9), index };
+	if (/^-c./.test(word)) return { pair: word.slice(2), index };
+	return { pair: undefined, index };
+}
+
+function gitStartConfigDecision(pair: string): GitCallJudgment | undefined {
+	const eq = pair.indexOf("=");
+	const key = eq === -1 ? pair : pair.slice(0, eq);
+	const value = eq === -1 ? undefined : pair.slice(eq + 1);
+	return gitSettingRunsProgram(key, value) ? { writes: true, reads: false } : undefined;
+}
+
+function readGitStartStep(rest: readonly string[], index: number): { index: number; decision?: GitCallJudgment } {
+	const word = rest[index];
+	if (!word.startsWith("-")) return { index };
+	const config = gitStartConfigPair(rest, index);
+	if (config.pair !== undefined) return { index: config.index, decision: gitStartConfigDecision(config.pair) };
+	const kind = optionOf(word, GIT_START_FLAGS, GIT_START_WITH_VALUE);
+	// `--template`, `--upload-pack`, any prefix of them.
+	if (kind === "unknown") return { index, decision: { writes: true, reads: false } };
+	return { index: kind === "value" ? index + 1 : index };
+}
+
+function readGitStart(rest: readonly string[], template: boolean): GitCallJudgment {
+	if (template) return { writes: true, reads: false };
+	for (let j = 0; j < rest.length; j++) {
+		const step = readGitStartStep(rest, j);
+		if (step.decision) return step.decision;
+		j = step.index;
+	}
+	return { writes: false, reads: false };
+}
+
+function gitConfigKeyRewritten(positional: readonly string[]): boolean {
+	const [key, value] = positional;
+	if (key === undefined) return false;
+	if (!literalWord(key)) return true;
+	if (value === undefined || literalWord(value)) return false;
+	const lower = key.toLowerCase();
+	return GIT_RUNS_WITH_BANG.test(lower) || GIT_RUNS_WITH_EXT.test(lower);
+}
+
+function gitConfigSettingWrites(positional: readonly string[]): boolean {
+	const [key, value] = positional;
+	if (key === undefined) return false;
+	// The value is not read from these words: the shell may cut it at a `;` or substitute into it, so
+	// `core.fsmonitor 'true;sh x'` is not the boolean it starts with. A value is judged only as git stores it.
+	const lower = key.toLowerCase();
+	const judgedByValue = GIT_RUNS_WITH_BANG.test(lower) || GIT_RUNS_WITH_EXT.test(lower);
+	return gitSettingRunsProgram(key, judgedByValue ? value : undefined);
+}
+
+function readGitConfig(rest: readonly string[]): GitCallJudgment {
+	const positional: string[] = [];
+	for (let j = 0; j < rest.length; j++) {
+		const word = rest[j];
+		if (word === "edit" || word === "rename-section") return { writes: true, reads: false };
+		// A read mode is an option before the key, or git 2.46's sub-command in the key's place: a word
+		// after the key is a value or a pattern, and git stores the value (2.43, measured).
+		if (GIT_CONFIG_READS.test(word) && positional.length === 0) return { writes: false, reads: true };
+		if (!word.startsWith("-")) {
+			positional.push(word);
+			continue;
+		}
+		const kind = optionOf(word, GIT_CONFIG_FLAGS, GIT_CONFIG_WITH_VALUE);
+		if (kind === "unknown") return { writes: true, reads: false }; // `-e`, `--edit`, `--rename-section`, any prefix git takes
+		if (kind === "value") j++;
+	}
+	if (positional[0] === "set") positional.shift();
+	// A key, or a value judged by its first character, that the shell rewrites cannot be read.
+	if (gitConfigKeyRewritten(positional)) return { writes: true, reads: false };
+	return { writes: gitConfigSettingWrites(positional), reads: false };
+}
+
 /**
  * Reads one `git` call at `words[at]`, up to the next git word, so a long run of git calls stays
  * linear. `writes`: it writes a setting that runs a program (`git config` in any scope, `git clone -c`
@@ -739,65 +854,17 @@ function optionOf(w: string, flags: ReadonlySet<string>, withValue: ReadonlySet<
  * judged on (fail closed). `reads`: it is a `GIT_READS` sub-command with no `GIT_WRITES_FILE` option,
  * so a git setup path it names is only read or staged.
  */
-function readGitCall(words: string[], at: number, templateEnv = false): { writes: boolean; reads: boolean } {
-	let end = at + 1;
-	while (end < words.length && !isGitWord(words[end])) end++;
-	let i = at + 1;
-	// A template given for one command still copies its hooks into the repository it starts.
-	let template = templateEnv;
-	for (; i < end && words[i].startsWith("-"); i++) {
-		const kind = optionOf(words[i], GIT_GLOBAL_FLAGS, GIT_GLOBAL_WITH_VALUE);
-		const pair = words[i] === "-c" || words[i] === "--config-env" ? words[i + 1] ?? "" : /^-c./.test(words[i]) ? words[i].slice(2) : words[i].startsWith("--config-env=") ? words[i].slice(13) : "";
-		if (/^init\.templatedir=/i.test(pair)) template = true;
-		if (kind === "value") i++;
-		// `-cKEY=VALUE`, a one-command setting, is a known form; anything else could take the next word.
-		else if (kind === "unknown" && !/^-c./.test(words[i])) return { writes: words.slice(i + 1, end).some((w) => w === "config" || w === "init" || w === "clone"), reads: false };
-	}
-	const sub = words[i] ?? "";
-	const rest = words.slice(i + 1, end);
+function readGitCall(words: string[], at: number, templateEnv = false): GitCallJudgment {
+	const end = gitCallEnd(words, at);
+	const global = scanGitGlobalOptions(words, at, end, templateEnv);
+	if (global.decision) return global.decision;
+	const sub = words[global.index] ?? "";
+	const rest = words.slice(global.index + 1, end);
 	// A sub-command the shell rewrites (`$'config'`) cannot be read: it may be `config`.
 	if (!literalWord(sub)) return { writes: true, reads: false };
-	if (sub === "init" || sub === "clone") {
-		if (template) return { writes: true, reads: false };
-		for (let j = 0; j < rest.length; j++) {
-			const w = rest[j];
-			if (!w.startsWith("-")) continue;
-			const pair = w === "-c" || w === "--config" ? rest[++j] : w.startsWith("--config=") ? w.slice(9) : /^-c./.test(w) ? w.slice(2) : undefined;
-			if (pair !== undefined) {
-				const eq = pair.indexOf("=");
-				if (gitSettingRunsProgram(eq === -1 ? pair : pair.slice(0, eq), eq === -1 ? undefined : pair.slice(eq + 1))) return { writes: true, reads: false };
-				continue;
-			}
-			const kind = optionOf(w, GIT_START_FLAGS, GIT_START_WITH_VALUE);
-			if (kind === "unknown") return { writes: true, reads: false }; // `--template`, `--upload-pack`, any prefix of them
-			if (kind === "value") j++;
-		}
-		return { writes: false, reads: false };
-	}
-	if (sub !== "config") return { writes: false, reads: GIT_READS.has(sub) && !rest.some((w) => GIT_WRITES_FILE.test(w)) };
-	const positional: string[] = [];
-	for (let j = 0; j < rest.length; j++) {
-		const w = rest[j];
-		if (w === "edit" || w === "rename-section") return { writes: true, reads: false };
-		// A read mode is an option before the key, or git 2.46's sub-command in the key's place: a word
-		// after the key is a value or a pattern, and git stores the value (2.43, measured).
-		if (GIT_CONFIG_READS.test(w) && positional.length === 0) return { writes: false, reads: true };
-		if (!w.startsWith("-")) {
-			positional.push(w);
-			continue;
-		}
-		const kind = optionOf(w, GIT_CONFIG_FLAGS, GIT_CONFIG_WITH_VALUE);
-		if (kind === "unknown") return { writes: true, reads: false }; // `-e`, `--edit`, `--rename-section`, any prefix git takes
-		if (kind === "value") j++;
-	}
-	if (positional[0] === "set") positional.shift();
-	const [key] = positional;
-	// A key, or a value judged by its first character, that the shell rewrites cannot be read.
-	if (key !== undefined && (!literalWord(key) || (positional[1] !== undefined && !literalWord(positional[1]) && (GIT_RUNS_WITH_BANG.test(key.toLowerCase()) || GIT_RUNS_WITH_EXT.test(key.toLowerCase()))))) return { writes: true, reads: false };
-	// The value is not read from these words: the shell may cut it at a `;` or substitute into it, so
-	// `core.fsmonitor 'true;sh x'` is not the boolean it starts with. A value is judged only as git stores it.
-	const judgedByValue = key !== undefined && (GIT_RUNS_WITH_BANG.test(key.toLowerCase()) || GIT_RUNS_WITH_EXT.test(key.toLowerCase()));
-	return { writes: key !== undefined && gitSettingRunsProgram(key, judgedByValue ? positional[1] : undefined), reads: false };
+	if (sub === "init" || sub === "clone") return readGitStart(rest, global.template);
+	if (sub === "config") return readGitConfig(rest);
+	return { writes: false, reads: GIT_READS.has(sub) && !rest.some((w) => GIT_WRITES_FILE.test(w)) };
 }
 
 /**
