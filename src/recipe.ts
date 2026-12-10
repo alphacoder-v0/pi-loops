@@ -206,13 +206,7 @@ export function addArgsFor(job: RecipeJob, installDir: string, now: number = Dat
 	return parseAddArgs(addLineFor(job, installDir), now);
 }
 
-export function parseManifest(text: string, opts: { now?: number } = {}): RecipeManifest {
-	const doc = parseToml(text);
-	const where = MANIFEST_FILE;
-	const name = requireStr(doc, "name", where);
-	if (!NAME_RE.test(name)) throw new Error(`${where}: name must be lowercase letters, digits and dashes (got "${name}")`);
-	const summary = requireStr(doc, "summary", where);
-	const line = str(doc, "line", where);
+function manifestLevels(doc: TomlTable, where: string): AutonomyLevel[] {
 	const levelsRaw = strList(doc, "levels", where);
 	if (!levelsRaw?.length) throw new Error(`${where}: levels must list at least one of ${AUTONOMY_LEVELS.join(", ")}`);
 	const levels: AutonomyLevel[] = [];
@@ -223,62 +217,103 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 	// Declared order is not trusted: the wizard defaults to the lowest, and "lowest" is a fact
 	// about the vocabulary, not about how someone typed the list.
 	levels.sort((a, b) => AUTONOMY_LEVELS.indexOf(a) - AUTONOMY_LEVELS.indexOf(b));
+	return levels;
+}
+
+function manifestSetupFiles(doc: TomlTable, where: string): { setup?: string; files: string[] } {
 	const setup = str(doc, "setup", where);
 	if (setup !== undefined && !safeRelative(setup)) throw new Error(`${where}: setup must be a file inside the recipe directory`);
 	const files = strList(doc, "files", where) ?? [];
 	for (const f of files) if (!safeRelative(f)) throw new Error(`${where}: files entry "${f}" must be inside the recipe directory`);
+	return { ...(setup === undefined ? {} : { setup }), files };
+}
+
+function manifestBudget(doc: TomlTable, where: string): number | undefined {
 	const budget = doc.budget_hint_usd;
 	if (budget !== undefined && (typeof budget !== "number" || budget < 0)) throw new Error(`${where}: budget_hint_usd must be a non-negative number`);
+	return budget as number | undefined;
+}
+
+function manifestTier(doc: TomlTable, where: string): RecipeTier {
 	const tierRaw = str(doc, "tier", where) ?? "advanced";
 	if (!(RECIPE_TIERS as readonly string[]).includes(tierRaw)) throw new Error(`${where}: tier must be ${RECIPE_TIERS.join(" or ")} (got "${tierRaw}")`);
-	const usefulWhen = strList(doc, "useful_when", where) ?? [];
-	const checks = (key: string): PreflightCheck[] => {
-		const out: PreflightCheck[] = [];
-		for (const c of strList(doc, key, where) ?? []) {
-			if (!(PREFLIGHT_CHECKS as readonly string[]).includes(c)) throw new Error(`${where}: ${key} entry "${c}" is not a check (checks are ${PREFLIGHT_CHECKS.join(", ")})`);
-			if (!out.includes(c as PreflightCheck)) out.push(c as PreflightCheck);
-		}
-		return out;
+	return tierRaw as RecipeTier;
+}
+
+function manifestChecks(doc: TomlTable, key: string, where: string): PreflightCheck[] {
+	const out: PreflightCheck[] = [];
+	for (const c of strList(doc, key, where) ?? []) {
+		if (!(PREFLIGHT_CHECKS as readonly string[]).includes(c)) throw new Error(`${where}: ${key} entry "${c}" is not a check (checks are ${PREFLIGHT_CHECKS.join(", ")})`);
+		if (!out.includes(c as PreflightCheck)) out.push(c as PreflightCheck);
+	}
+	return out;
+}
+
+function manifestJobShape(raw: TomlValue, i: number, where: string, seen: Set<string>): { job: RecipeJob; jw: string } {
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${where}: [[job]] #${i + 1} is not a table`);
+	const t = raw as TomlTable;
+	const jw = `${where} [[job]] #${i + 1}`;
+	const job: RecipeJob = {
+		name: requireStr(t, "name", jw),
+		schedule: requireStr(t, "schedule", jw),
+		playbook: requireStr(t, "playbook", jw),
+		verify: bool(t, "verify", jw),
+		timeout: str(t, "timeout", jw),
+		thinking: str(t, "thinking", jw),
+		tools: strList(t, "tools", jw),
+		prompt: str(t, "prompt", jw),
+		gate: str(t, "gate", jw),
 	};
-	const needs = checks("needs");
-	const needsPropose = checks("needs_propose");
+	if (seen.has(job.name)) throw new Error(`${jw}: job name "${job.name}" is used twice`);
+	seen.add(job.name);
+	if (!safeRelative(job.playbook) || !job.playbook.endsWith(".md")) throw new Error(`${jw}: playbook must be a .md file inside the recipe directory`);
+	return { job, jw };
+}
+
+// The one validation that matters: what /cron add would say.
+function validateManifestJob(job: RecipeJob, jw: string, recipeName: string, opts: { now?: number }): void {
+	try {
+		const parsed = addArgsFor(job, path.join(INSTALL_ROOT, recipeName), opts.now);
+		if (parsed.schedule.kind === "once") throw new Error("a recipe job must recur (`in`/`at` schedules fire once and are then removed)");
+		// What createLoopJob refuses at creation, refused here, so a manifest is bad before it is installed.
+		const t = opts.now ?? Date.now();
+		if (parsed.schedule.kind === "cron" && computeNext({ schedule: parsed.schedule, createdAt: t }, t) === undefined) throw new Error(`${formatSchedule(parsed.schedule)} has no next run`);
+		const gateWhy = parsed.gate === undefined ? undefined : gateCommandWhy(parsed.gate);
+		if (gateWhy) throw new Error(gateWhy);
+	} catch (e) {
+		throw new Error(`${jw} (${job.name}): ${errorText(e)}`);
+	}
+}
+
+function manifestJobs(doc: TomlTable, where: string, recipeName: string, opts: { now?: number }): RecipeJob[] {
 	const jobsRaw = doc.job;
 	if (!Array.isArray(jobsRaw) || jobsRaw.length === 0) throw new Error(`${where}: at least one [[job]] is required`);
 	const jobs: RecipeJob[] = [];
 	const seen = new Set<string>();
 	for (const [i, raw] of jobsRaw.entries()) {
-		if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${where}: [[job]] #${i + 1} is not a table`);
-		const t = raw as TomlTable;
-		const jw = `${where} [[job]] #${i + 1}`;
-		const job: RecipeJob = {
-			name: requireStr(t, "name", jw),
-			schedule: requireStr(t, "schedule", jw),
-			playbook: requireStr(t, "playbook", jw),
-			verify: bool(t, "verify", jw),
-			timeout: str(t, "timeout", jw),
-			thinking: str(t, "thinking", jw),
-			tools: strList(t, "tools", jw),
-			prompt: str(t, "prompt", jw),
-			gate: str(t, "gate", jw),
-		};
-		if (seen.has(job.name)) throw new Error(`${jw}: job name "${job.name}" is used twice`);
-		seen.add(job.name);
-		if (!safeRelative(job.playbook) || !job.playbook.endsWith(".md")) throw new Error(`${jw}: playbook must be a .md file inside the recipe directory`);
-		// The one validation that matters: what /cron add would say.
-		try {
-			const parsed = addArgsFor(job, path.join(INSTALL_ROOT, name), opts.now);
-			if (parsed.schedule.kind === "once") throw new Error("a recipe job must recur (`in`/`at` schedules fire once and are then removed)");
-			// What createLoopJob refuses at creation, refused here, so a manifest is bad before it is installed.
-			const t = opts.now ?? Date.now();
-			if (parsed.schedule.kind === "cron" && computeNext({ schedule: parsed.schedule, createdAt: t }, t) === undefined) throw new Error(`${formatSchedule(parsed.schedule)} has no next run`);
-			const gateWhy = parsed.gate === undefined ? undefined : gateCommandWhy(parsed.gate);
-			if (gateWhy) throw new Error(gateWhy);
-		} catch (e) {
-			throw new Error(`${jw} (${job.name}): ${errorText(e)}`);
-		}
+		const { job, jw } = manifestJobShape(raw, i, where, seen);
+		validateManifestJob(job, jw, recipeName, opts);
 		jobs.push(job);
 	}
-	return { name, summary, line, needsTracker: bool(doc, "needs_tracker", where) ?? false, levels, tier: tierRaw as RecipeTier, usefulWhen, needs, needsPropose, setup, files, budgetHintUsd: budget as number | undefined, jobs };
+	return jobs;
+}
+
+export function parseManifest(text: string, opts: { now?: number } = {}): RecipeManifest {
+	const doc = parseToml(text);
+	const where = MANIFEST_FILE;
+	const name = requireStr(doc, "name", where);
+	if (!NAME_RE.test(name)) throw new Error(`${where}: name must be lowercase letters, digits and dashes (got "${name}")`);
+	const summary = requireStr(doc, "summary", where);
+	const line = str(doc, "line", where);
+	const levels = manifestLevels(doc, where);
+	const { setup, files } = manifestSetupFiles(doc, where);
+	const budget = manifestBudget(doc, where);
+	const tier = manifestTier(doc, where);
+	const usefulWhen = strList(doc, "useful_when", where) ?? [];
+	const needs = manifestChecks(doc, "needs", where);
+	const needsPropose = manifestChecks(doc, "needs_propose", where);
+	const jobs = manifestJobs(doc, where, name, opts);
+	return { name, summary, line, needsTracker: bool(doc, "needs_tracker", where) ?? false, levels, tier, usefulWhen, needs, needsPropose, setup, files, budgetHintUsd: budget, jobs };
 }
 
 /** Relative, inside the directory, and a single file: no `..`, no absolute path, no trailing slash. */

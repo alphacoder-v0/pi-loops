@@ -154,58 +154,77 @@ export function parseMcpConfig(doc: Record<string, unknown>, source: "user" | "p
 	return out;
 }
 
-function parseOneServer(s: any, i: number, source: "user" | "project", seen: Set<string>): McpServerConfig {
-	const positive = (name: string, v: unknown, field: string): number | undefined => {
-		if (v === undefined) return undefined;
-		if (typeof v !== "number" || v <= 0) throw new Error(`MCP server '${name}' ${field} must be positive`);
-		return v;
-	};
-	{
-		if (!s || typeof s.name !== "string" || !s.name.trim()) throw new Error(`server #${i + 1} in the ${source} config needs a name`);
-		seen.add(s.name);
-		const kind = s.kind ?? "stdio";
-		if (kind !== "stdio" && kind !== "streamable_http") throw new Error(`mcp server '${s.name}': unknown kind "${kind}" (stdio | streamable_http)`);
-		if (kind === "stdio") {
-			if (s.endpoint !== undefined || s.auth !== undefined) throw new Error(`stdio MCP server '${s.name}' must not set endpoint or auth; remove streamable_http fields`);
-			if (typeof s.command !== "string") throw new Error(`stdio MCP server '${s.name}' missing command`);
-		} else {
-			if (s.command || (Array.isArray(s.args) && s.args.length)) throw new Error(`streamable_http MCP server '${s.name}' must set endpoint, not command/args`);
-			if (typeof s.endpoint !== "string") throw new Error(`streamable_http MCP server '${s.name}' missing endpoint`);
-			let url: URL;
-			try {
-				url = new URL(s.endpoint);
-			} catch {
-				throw new Error(`streamable_http MCP server '${s.name}': invalid endpoint`);
-			}
-			if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") throw new Error(`streamable_http MCP server '${s.name}': endpoint must be https, except 127.0.0.1 test fixtures`);
-		}
-		let auth: McpServerConfig["auth"];
-		if (s.auth !== undefined) {
-			if (!s.auth || typeof s.auth !== "object") throw new Error(`streamable_http MCP server '${s.name}': auth must be a table`);
-			if (s.auth.kind !== "bearer") throw new Error(`streamable_http MCP server '${s.name}': unsupported streamable_http auth kind; expected bearer`);
-			if (typeof s.auth.token_keychain_ref !== "string" && typeof s.auth.token !== "string") throw new Error(`streamable_http MCP server '${s.name}': bearer auth requires token_keychain_ref`);
-			auth = { kind: "bearer", tokenKeychainRef: s.auth.token_keychain_ref, token: s.auth.token };
-		}
-		const rc = s.reconnect;
-		if (rc !== undefined && (!rc || typeof rc !== "object")) throw new Error(`streamable_http MCP server '${s.name}': reconnect must be a table`);
-		if (rc && (rc.initial_ms === 0 || rc.max_ms === 0)) throw new Error(`streamable_http MCP server '${s.name}' reconnect delays must be positive`);
-		return {
-			name: s.name,
-			kind,
-			command: s.command,
-			args: Array.isArray(s.args) ? s.args.map(String) : [],
-			env: s.env && typeof s.env === "object" ? Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) : undefined,
-			endpoint: s.endpoint,
-			auth,
-			requestTimeoutMs: positive(s.name, s.request_timeout_ms, "request_timeout_ms") ?? DEFAULT_REQUEST_TIMEOUT_MS,
-			sseIdleTimeoutMs: positive(s.name, s.sse_idle_timeout_ms, "sse_idle_timeout_ms") ?? DEFAULT_SSE_IDLE_TIMEOUT_MS,
-			bodyCapBytes: positive(s.name, s.body_cap_bytes, "body_cap_bytes") ?? DEFAULT_BODY_CAP_BYTES,
-			reconnect: { initialMs: typeof rc?.initial_ms === "number" ? rc.initial_ms : 500, maxMs: typeof rc?.max_ms === "number" ? rc.max_ms : 30_000, maxAttempts: typeof rc?.max_attempts === "number" ? rc.max_attempts : undefined },
-			injectSummary: s.inject_summary === true,
-			injectAndRun: s.inject_and_run === true,
-			source,
-		};
+function positiveServerNumber(name: string, v: unknown, field: string): number | undefined {
+	if (v === undefined) return undefined;
+	if (typeof v !== "number" || v <= 0) throw new Error(`MCP server '${name}' ${field} must be positive`);
+	return v;
+}
+
+function serverNameAndKind(s: any, i: number, source: "user" | "project", seen: Set<string>): { name: string; kind: McpServerConfig["kind"] } {
+	if (!s || typeof s.name !== "string" || !s.name.trim()) throw new Error(`server #${i + 1} in the ${source} config needs a name`);
+	seen.add(s.name);
+	const kind = s.kind ?? "stdio";
+	if (kind !== "stdio" && kind !== "streamable_http") throw new Error(`mcp server '${s.name}': unknown kind "${kind}" (stdio | streamable_http)`);
+	return { name: s.name, kind };
+}
+
+function validateServerKindShape(s: any, name: string, kind: McpServerConfig["kind"]): void {
+	if (kind === "stdio") {
+		if (s.endpoint !== undefined || s.auth !== undefined) throw new Error(`stdio MCP server '${name}' must not set endpoint or auth; remove streamable_http fields`);
+		if (typeof s.command !== "string") throw new Error(`stdio MCP server '${name}' missing command`);
+		return;
 	}
+	if (s.command || (Array.isArray(s.args) && s.args.length)) throw new Error(`streamable_http MCP server '${name}' must set endpoint, not command/args`);
+	if (typeof s.endpoint !== "string") throw new Error(`streamable_http MCP server '${name}' missing endpoint`);
+	let url: URL;
+	try {
+		url = new URL(s.endpoint);
+	} catch {
+		throw new Error(`streamable_http MCP server '${name}': invalid endpoint`);
+	}
+	if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") throw new Error(`streamable_http MCP server '${name}': endpoint must be https, except 127.0.0.1 test fixtures`);
+}
+
+function serverAuth(s: any, name: string): McpServerConfig["auth"] {
+	if (s.auth === undefined) return undefined;
+	if (!s.auth || typeof s.auth !== "object") throw new Error(`streamable_http MCP server '${name}': auth must be a table`);
+	if (s.auth.kind !== "bearer") throw new Error(`streamable_http MCP server '${name}': unsupported streamable_http auth kind; expected bearer`);
+	if (typeof s.auth.token_keychain_ref !== "string" && typeof s.auth.token !== "string") throw new Error(`streamable_http MCP server '${name}': bearer auth requires token_keychain_ref`);
+	return { kind: "bearer", tokenKeychainRef: s.auth.token_keychain_ref, token: s.auth.token };
+}
+
+function serverReconnect(s: any, name: string): any {
+	const rc = s.reconnect;
+	if (rc !== undefined && (!rc || typeof rc !== "object")) throw new Error(`streamable_http MCP server '${name}': reconnect must be a table`);
+	if (rc && (rc.initial_ms === 0 || rc.max_ms === 0)) throw new Error(`streamable_http MCP server '${name}' reconnect delays must be positive`);
+	return rc;
+}
+
+function serverConfig(s: any, name: string, kind: McpServerConfig["kind"], auth: McpServerConfig["auth"], rc: any, source: "user" | "project"): McpServerConfig {
+	return {
+		name,
+		kind,
+		command: s.command,
+		args: Array.isArray(s.args) ? s.args.map(String) : [],
+		env: s.env && typeof s.env === "object" ? Object.fromEntries(Object.entries(s.env).map(([k, v]) => [k, String(v)])) : undefined,
+		endpoint: s.endpoint,
+		auth,
+		requestTimeoutMs: positiveServerNumber(name, s.request_timeout_ms, "request_timeout_ms") ?? DEFAULT_REQUEST_TIMEOUT_MS,
+		sseIdleTimeoutMs: positiveServerNumber(name, s.sse_idle_timeout_ms, "sse_idle_timeout_ms") ?? DEFAULT_SSE_IDLE_TIMEOUT_MS,
+		bodyCapBytes: positiveServerNumber(name, s.body_cap_bytes, "body_cap_bytes") ?? DEFAULT_BODY_CAP_BYTES,
+		reconnect: { initialMs: typeof rc?.initial_ms === "number" ? rc.initial_ms : 500, maxMs: typeof rc?.max_ms === "number" ? rc.max_ms : 30_000, maxAttempts: typeof rc?.max_attempts === "number" ? rc.max_attempts : undefined },
+		injectSummary: s.inject_summary === true,
+		injectAndRun: s.inject_and_run === true,
+		source,
+	};
+}
+
+function parseOneServer(s: any, i: number, source: "user" | "project", seen: Set<string>): McpServerConfig {
+	const { name, kind } = serverNameAndKind(s, i, source, seen);
+	validateServerKindShape(s, name, kind);
+	const auth = serverAuth(s, name);
+	const rc = serverReconnect(s, name);
+	return serverConfig(s, name, kind, auth, rc, source);
 }
 
 /** User config first, project config overrides servers with the same name. */
