@@ -3531,6 +3531,87 @@ test("+ New starts a conversation with its own pi in the project the list shows,
 	dom.dispose();
 });
 
+test("[watch-scope] + Watch for… and Describe your own… open the box here when the picker shows this conversation's project, and the box names it", { timeout: 20_000 }, async () => {
+	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-api/" } };
+	const dom = await startPage(STATE, answers);
+	const g = globalThis as any;
+	const assigned: string[] = [];
+	g.location.assign = (u: string) => void assigned.push(u);
+	for (const id of ["watchFor", "firstRunWatch"]) {
+		g.document.getElementById("watch").open = false;
+		g.document.getElementById(id).onclick();
+		await settled();
+		assert.equal(g.document.getElementById("watch").open, true, `${id} opens the box in this conversation`);
+	}
+	assert.equal(g.document.getElementById("watchHow").textContent, "pi reads this in this conversation, in api, and shows you the watch it would set up. Nothing runs until you say yes.");
+	// This project picked again, before the rail has answered for it: its path is the conversation's.
+	const picker = g.document.getElementById("project");
+	answers["/automation"] = new Promise(() => {});
+	picker.value = "/work/web";
+	await picker.onchange();
+	picker.value = "/work/api";
+	await picker.onchange();
+	await settled();
+	g.document.getElementById("watch").open = false;
+	g.document.getElementById("watchFor").onclick();
+	await settled();
+	assert.equal(g.document.getElementById("watch").open, true, "the same path, with no answer from the rail yet");
+	// The same project picked under another spelling of its path, as a realpath on a Mac: the server says it is this one.
+	delete answers["/automation"];
+	picker.value = "/private/work/api";
+	await picker.onchange();
+	await settled();
+	g.document.getElementById("watch").open = false;
+	g.document.getElementById("watchFor").onclick();
+	await settled();
+	assert.equal(g.document.getElementById("watch").open, true, "the rail's answer says the picked project is this conversation's");
+	assert.equal(dom.calls.filter((c) => c.url === "/conversations/new").length, 0, "no new conversation");
+	assert.deepEqual(assigned, []);
+	dom.dispose();
+});
+
+test("[watch-scope] with another project picked, + Watch for… and Describe your own… start a conversation there, as + New does, and go to it with the box open", { timeout: 20_000 }, async () => {
+	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-web/" } };
+	const dom = await startPage(STATE, answers);
+	const g = globalThis as any;
+	const assigned: string[] = [];
+	g.location.assign = (u: string) => void assigned.push(u);
+	answers["/conversations?"] = listAnswer([{ sessionId: "w1", title: "web", cwd: "/work/web" }], { cwd: "/work/web" });
+	answers["/automation"] = { cwd: "/work/web", own: false, automation: { installed: true, jobs: [], rules: [] } };
+	const picker = g.document.getElementById("project");
+	picker.value = "/work/web";
+	await picker.onchange();
+	await settled();
+	g.document.getElementById("watchFor").onclick();
+	await settled();
+	assert.match(dom.rendered(), /starting a new conversation in web…/);
+	g.document.getElementById("firstRunWatch").onclick();
+	await settled();
+	const posts = dom.calls.filter((c) => c.url === "/conversations/new");
+	assert.deepEqual(posts.map((c) => c.body), [{ cwd: "/work/web" }, { cwd: "/work/web" }]);
+	assert.deepEqual(assigned, ["/c/new-web/#watch", "/c/new-web/#watch"]);
+	assert.notEqual(g.document.getElementById("watch").open, true, "the box does not open in the conversation of another project");
+	answers["/conversations/new"] = { __status: 503, __body: { error: "6 conversations are open in the page and none of them is idle; close one to open another" } };
+	g.document.getElementById("watchFor").onclick();
+	await settled();
+	assert.match(dom.rendered(), /No new conversation in web: 6 conversations are open in the page/);
+	assert.equal(assigned.length, 2, "refused: the page stays");
+	dom.dispose();
+});
+
+test("[watch-scope] a page opened at #watch opens the box once it knows its project, and its address says the pane it shows", { timeout: 20_000 }, async () => {
+	const dom = stubDom(STATE, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS) });
+	const g = globalThis as any;
+	g.location.hash = "#watch";
+	await new Function(pageScript())();
+	await dom.started();
+	assert.equal(g.document.getElementById("watch").open, true);
+	assert.match(g.document.getElementById("watchHow").textContent, /in this conversation, in api, and shows you/);
+	assert.equal(g.document.body.dataset.pane, "chat");
+	assert.ok(dom.replaced.includes(`/c/${SESSION_UNDER_TEST}/#chat`), `replaced: ${dom.replaced.join(", ")}`);
+	dom.dispose();
+});
+
 test("a title cannot carry markup or reorder its line", { timeout: 20_000 }, async () => {
 	const dom = await startPage(STATE, { "/conversations": listAnswer([{ sessionId: "x1", title: '<img src=x onerror=alert(1)>‮evil' }]) });
 	const b = rowsOf()[0].children[0].children.find((c: any) => c.tag === "b");

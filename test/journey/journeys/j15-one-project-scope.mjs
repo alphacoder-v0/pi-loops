@@ -103,10 +103,25 @@ export async function run(ctx) {
 	}, 60000);
 	shot("new-in-other.png");
 
+	// 5b. From that conversation, pick the first project, then + Watch for…: as + New, it opens a conversation
+	// there, with the Watch box open and naming that project (#490).
+	const before = page(`location.pathname`);
+	ctx.browser("click", "#railList");
+	await pick(home);
+	ctx.browser("click", "#watchFor");
+	const homeName = path.basename(home);
+	await ctx.waitFor("the Watch box in a new conversation of the first project", () => {
+		const now = page(`({ at: location.pathname, hash: location.hash, open: document.getElementById("watch").open, how: document.getElementById("watchHow").textContent, picked: document.getElementById("project").value })`);
+		const ok = now.at !== before && now.hash === "#chat" && now.open && now.picked === home && now.how.includes(`in this conversation, in ${homeName},`);
+		return { ok, last: now };
+	}, 60000);
+	shot("watch-in-first.png");
+	page(`(() => { document.getElementById("watch").close(); return true; })()`);
+
 	// 6. A phone: pick the other project from the Inbox, then the Loops tab lists its loop, and Open the loop opens its card.
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}#inbox`);
 	ctx.browser("set", "viewport", "390", "844");
-	// The address opens the newest conversation, the one + New made in the other project; start from home.
+	// The address opens the newest conversation, the one + Watch for… made in step 5b; start from home.
 	await ctx.waitFor("the page on a phone", () => { const v = otherValue(); return { ok: !!v && /loop/.test(rail()), last: v }; }, 30000);
 	await pick(home);
 	await ctx.waitFor("alpha-loop on the phone", () => { const t = rail(); return { ok: t.includes("alpha-loop") && !t.includes("beta-loop"), last: t }; }, 20000);
