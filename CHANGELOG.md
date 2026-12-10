@@ -44,8 +44,8 @@ All notable changes to pi-loops are documented here. The format follows
   project's Inbox (#473).
 - An empty inbox on the page says that nothing needs you, which loop is watching and when it runs
   next, such as `Nothing needs you. daily-digest is watching · next tomorrow 09:00.` With several
-  loops it counts them. A project with no loop says `Nothing is watching yet`. Before, an empty
-  inbox was blank, the same as a project with nothing set up (#484).
+  loops it counts them. A project with no loop says `Nothing is watching yet`, or shows the
+  starters. Before, an empty inbox was blank, the same as a project with nothing set up (#484).
 
 ### Fixed
 
