@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "base_ref": "origin/main",
+  "baseline": ".quality-baseline.json",
+  "checks": {
+    "complexity": {
+      "command": "node scripts/fallow-adapter.mjs complexity",
+      "format": "jsonl"
+    },
+    "duplication": {
+      "command": "node scripts/fallow-adapter.mjs duplication",
+      "format": "jsonl"
+    },
+    "dead-code": {
+      "command": "node scripts/fallow-adapter.mjs dead-code",
+      "format": "jsonl",
+      "metric": false
+    }
+  }
+}
