@@ -8391,3 +8391,56 @@ test("a row's note does not come back with its project after the picker leaves a
 		dom.dispose();
 	}
 });
+
+/**
+ * WCAG contrast of the starter's cost chip, from page.css itself: the chip's fill is translucent, so it
+ * is laid over the card's paper first, the way a contrast checker measures it (#483).
+ */
+test("a starter's cost chip reads at 4.5:1 or more in the light and both dark themes [chip-contrast]", () => {
+	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8");
+	const block = (opener: string): string => {
+		const at = css.indexOf(opener);
+		assert.ok(at >= 0, `page.css has ${opener}`);
+		const start = css.indexOf("{", at) + 1;
+		return css.slice(start, css.indexOf("}", start));
+	};
+	const decls = (body: string): Map<string, string> =>
+		new Map(body.split(";").map((d) => d.split(":")).filter((kv) => kv.length >= 2)
+			.map(([k, ...v]) => [k.trim(), v.join(":").trim()]));
+	const aliases = decls(block(":root{--side:"));
+	const card = decls(block("\n.icard{"));
+	const chip = decls(block("\n.icard .chip{"));
+	const rgba = (value: string): [number[], number] => {
+		const hex = /^#([0-9a-f]{6})$/i.exec(value);
+		if (hex) return [[0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)), 1];
+		const fn = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(value);
+		assert.ok(fn, `a colour this test reads: ${value}`);
+		return [fn.slice(1, 4).map(Number), Number(fn[4])];
+	};
+	const luminance = (rgb: number[]): number => {
+		const [r, g, b] = rgb.map((c) => (c / 255 <= 0.04045 ? c / 255 / 12.92 : ((c / 255 + 0.055) / 1.055) ** 2.4));
+		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	};
+	const themes: Array<[string, string]> = [
+		["light", ":root{\n  color-scheme:light;"],
+		["dark by the system", "html:not([data-theme=light]){\n  color-scheme:dark;"],
+		["dark by choice", "html[data-theme=dark]{\n  color-scheme:dark;"],
+	];
+	for (const [name, opener] of themes) {
+		const tokens = decls(block(opener));
+		const colour = (value: string): [number[], number] => {
+			const ref = /^var\((--[\w-]+)\)$/.exec(value);
+			if (!ref) return rgba(value);
+			const next = tokens.get(ref[1]) ?? aliases.get(ref[1]);
+			assert.ok(next, `${name} defines ${ref[1]}`);
+			return colour(next);
+		};
+		const [paper] = colour(card.get("background") ?? "");
+		const [fill, alpha] = colour(chip.get("background") ?? "");
+		const under = fill.map((c, i) => c * alpha + paper[i] * (1 - alpha));
+		const [ink] = colour(chip.get("color") ?? "");
+		const [hi, lo] = [luminance(ink), luminance(under)].sort((a, b) => b - a);
+		const ratio = (hi + 0.05) / (lo + 0.05);
+		assert.ok(ratio >= 4.5, `${name}: the chip's ${chip.get("color")} measures ${ratio.toFixed(2)}:1`);
+	}
+});

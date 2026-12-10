@@ -48,6 +48,9 @@ All notable changes to pi-loops are documented here. The format follows
   row in Loops: an inbox with no card read as all clear. The inbox now says it at its top, with the
   loop's last error and Open the loop, and lights the Inbox dot and the tab title. A single failed
   run does not, and the next run that works clears it (#464).
+- In the dark theme, a starter's `≈ $N/day` cost chip had a contrast of 3.7:1, below what 11 px text
+  needs. The chip now uses the secondary buttons' ink and reads at 7:1 in the dark theme and 8.7:1
+  in the light theme (#483).
 
 ## [0.26.0] - 2026-12-09
 
