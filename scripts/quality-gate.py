@@ -204,13 +204,41 @@ def changed_files(cwd: str, base_ref: str) -> Optional[set]:
 def aggregate(findings: List[Finding]) -> Dict[str, Dict[str, Any]]:
     agg: Dict[str, Dict[str, Any]] = {}
     for f in findings:
-        e = agg.setdefault(f.key, {"check": f.check, "rule": f.rule, "file": f.file, "count": 0, "metric": None, "sample": f.message, "lines": []})
+        e = agg.setdefault(f.key, {"check": f.check, "rule": f.rule, "file": f.file, "count": 0, "metric": None, "metrics": [], "sample": f.message, "lines": []})
         e["count"] += 1
-        if f.metric is not None and (e["metric"] is None or f.metric > e["metric"]):
-            e["metric"] = f.metric
+        if f.metric is not None:
+            e["metrics"].append(f.metric)
+            if e["metric"] is None or f.metric > e["metric"]:
+                e["metric"] = f.metric
         if f.line is not None:
             e["lines"].append(f.line)
+    for e in agg.values():
+        e["metrics"].sort()
     return agg
+
+
+def metric_values(entry: Dict[str, Any]) -> List[int]:
+    metrics = entry.get("metrics")
+    if isinstance(metrics, list):
+        return sorted(int(m) for m in metrics if isinstance(m, int))
+    metric = entry.get("metric")
+    return [metric] if isinstance(metric, int) else []
+
+
+def metric_comparison(cur: Dict[str, Any], base: Dict[str, Any]) -> Tuple[bool, bool]:
+    """Return (worsened, improved) for two sorted metric multisets."""
+    cur_metrics = metric_values(cur)
+    base_metrics = metric_values(base)
+    if not cur_metrics or not base_metrics:
+        return False, False
+    worsened = max(cur_metrics) > max(base_metrics)
+    improved = max(cur_metrics) < max(base_metrics)
+    if len(cur_metrics) == len(base_metrics):
+        pairs = zip(cur_metrics, base_metrics)
+        worsened = worsened or any(c > b for c, b in pairs)
+        pairs = zip(cur_metrics, base_metrics)
+        improved = improved or any(c < b for c, b in pairs)
+    return worsened, improved
 
 
 def compare(current: Dict[str, Dict[str, Any]], baseline: Dict[str, Any]) -> Dict[str, List[Dict[str, Any]]]:
@@ -222,12 +250,14 @@ def compare(current: Dict[str, Dict[str, Any]], baseline: Dict[str, Any]) -> Dic
             out["new"].append({"key": key, **cur})
         elif cur["count"] > base["count"]:
             out["worsened"].append({"key": key, **cur, "baseline_count": base["count"], "why": f"count {base['count']} -> {cur['count']}"})
-        elif cur["metric"] is not None and base.get("metric") is not None and cur["metric"] > base["metric"]:
-            out["worsened"].append({"key": key, **cur, "baseline_metric": base["metric"], "why": f"metric {base['metric']} -> {cur['metric']}"})
         else:
-            out["baselined"].append({"key": key, **cur})
-            if cur["count"] < base["count"] or (cur["metric"] is not None and base.get("metric") is not None and cur["metric"] < base["metric"]):
-                out["improved"].append({"key": key, **cur, "baseline_count": base["count"], "baseline_metric": base.get("metric")})
+            metric_worsened, metric_improved = metric_comparison(cur, base)
+            if metric_worsened:
+                out["worsened"].append({"key": key, **cur, "baseline_metric": base.get("metric"), "why": f"metrics {metric_values(base)} -> {metric_values(cur)}"})
+            else:
+                out["baselined"].append({"key": key, **cur})
+                if cur["count"] < base["count"] or metric_improved:
+                    out["improved"].append({"key": key, **cur, "baseline_count": base["count"], "baseline_metric": base.get("metric")})
     for key, base in entries.items():
         if key not in current:
             out["stale"].append({"key": key, **base})
@@ -383,6 +413,7 @@ def cmd_baseline(args: argparse.Namespace) -> int:
             entry["count"] = e["count"]
             if e["metric"] is not None:
                 entry["metric"] = e["metric"]
+                entry["metrics"] = metric_values(e)
             tightened += 1
         if removed or tightened:
             existing.setdefault("history", []).append({"at": now(), "event": "prune", "removed": removed, "tightened": tightened})
@@ -407,14 +438,14 @@ def cmd_baseline(args: argparse.Namespace) -> int:
     for key, cur in current.items():
         if key not in data["entries"]:
             data["entries"][key] = {"check": cur["check"], "rule": cur["rule"], "file": cur["file"],
-                                    "count": cur["count"], "metric": cur["metric"], "sample": cur["sample"],
+                                    "count": cur["count"], "metric": cur["metric"], "metrics": metric_values(cur), "sample": cur["sample"],
                                     "added_at": now(), "reason": args.reason.strip()}
             added[key] = cur
-        elif cur["count"] > data["entries"][key]["count"] or (
-            cur["metric"] is not None and data["entries"][key].get("metric") is not None and cur["metric"] > data["entries"][key]["metric"]
-        ):
-            data["entries"][key].update({"count": cur["count"], "metric": cur["metric"], "reason": args.reason.strip(), "added_at": now()})
-            added[key] = cur
+        else:
+            metric_worsened, _ = metric_comparison(cur, data["entries"][key])
+            if cur["count"] > data["entries"][key]["count"] or metric_worsened:
+                data["entries"][key].update({"count": cur["count"], "metric": cur["metric"], "metrics": metric_values(cur), "reason": args.reason.strip(), "added_at": now()})
+                added[key] = cur
     if not added:
         print("quality-gate: nothing to add; baseline already covers all current findings")
         return 0
