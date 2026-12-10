@@ -97,7 +97,7 @@ export default [
 	},
 	{
 		id: "17", title: "a rule promotion counts as in chat in any project", file: "src/activity.ts",
-		find: "inChat: inChat.has(a.traceId) && chatHere(a.cwd),", replace: "inChat: inChat.has(a.traceId),",
+		find: "inChat: index.inChat.has(a.traceId) && scope.chatHere(a.cwd),", replace: "inChat: index.inChat.has(a.traceId),",
 		commands: [activity],
 	},
 	{
