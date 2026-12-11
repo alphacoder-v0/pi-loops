@@ -371,7 +371,8 @@ both halves of a launcher of ours. A `sh` launcher an older version left in the 
 completed with the batch half rather than replaced as foreign. With no conventional user bin on
 Windows, the automatic target is the directory that already puts `pi` itself on PATH. When a
 launcher of ours is already visible on PATH, repair and uninstall act on it even if pi has moved
-or left its directory. A launcher that is somebody else's, or another live copy's, does not hide it.
+or left its directory. A launcher that is somebody else's, or another live copy's, does not hide
+it; with no launcher of ours, that existing command is left alone rather than shadowed.
 
 Installing the launcher can write a file outside the loops directory on the first interactive start.
 The extension reports the write and gives the command to remove the launcher.
