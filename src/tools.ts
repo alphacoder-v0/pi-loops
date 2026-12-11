@@ -281,14 +281,44 @@ export function checkJobInput(input: Pick<CreateJobInput, "schedule" | "prompt" 
 	return resolveJobCwd(session.cwd, input.cwd);
 }
 
+/** Why the gate a create call names cannot be one: a plain job's turn is not gated, and a loop's command must pass the loops-directory check. */
+function gateProblem(input: CreateJobInput, loopsDir: string): string | undefined {
+	if (!input.gate) return undefined;
+	if (!input.stateful) return "a gate is for a loop: a plain job's turn is not gated";
+	return gateCommandWhy(input.gate.command, { loopsDir });
+}
+
+/** Captured now for a loop: it runs in the background, which may be on another model. A plain job runs in its conversation, on whatever model that conversation is on when it fires. */
+function capturedModel(input: CreateJobInput, session: { model?: string; thinking?: string }): { model: string | undefined; thinking: string | undefined } {
+	return {
+		model: input.model ?? (input.stateful ? session.model : undefined),
+		thinking: input.thinking ?? (input.stateful ? session.thinking : undefined),
+	};
+}
+
+/** The job's tools. Named tools may not add a built-in tool the chat (or the run) making it does not have: trimmed, as 0.22 did, and said by the caller (`toolsDropped`); refusing would fail a recipe's install. The loop's declared tools are those of the chat it is made in, unless it names its own. */
+function jobTools(input: CreateJobInput, builtinTools: string[] | undefined): { tools: string[] | undefined; builtinTools: string[] | undefined } {
+	return {
+		tools: input.tools && builtinTools ? input.tools.filter((t) => !PI_BUILTIN_TOOL_NAMES.includes(t) || builtinTools.includes(t)) : input.tools,
+		builtinTools: input.tools ? undefined : builtinTools,
+	};
+}
+
+/** Who the job belongs to: the project, or the session whose turn created it — a sub-agent schedules on behalf of the session that runs it. */
+function jobOwnership(host: Pick<ToolHost, "session">, scope?: JobScope): { owner: "project" } | { createdBy: { sessionId: string | undefined; cwd: string } } {
+	if (scope?.projectOwned) return { owner: "project" as const };
+	return { createdBy: { sessionId: scope?.parentSessionId ?? host.session().sessionId, cwd: scope?.parentCwd ?? host.session().cwd } };
+}
+
 /**
  * `/cron add` and `cron_create`: validate, fill the defaults, record who created it and where.
  */
 export async function createLoopJob(host: ToolStoresHost & Pick<ToolHost, "session" | "ensureHost">, input: CreateJobInput, scope?: JobScope): Promise<LoopJob> {
 	const existing = jobsOf(host as ToolHost).load();
 	const cwd = checkJobInput(input, existing, host.session());
-	const gateWhy = input.gate ? (input.stateful ? gateCommandWhy(input.gate.command, { loopsDir: host.stores.dir }) : "a gate is for a loop: a plain job's turn is not gated") : undefined;
+	const gateWhy = gateProblem(input, host.stores.dir);
 	if (gateWhy) throw new Error(gateWhy);
+	const session = host.session();
 	const job: LoopJob = {
 		id: newId("cron"),
 		name: input.name ?? jobNameFrom(input.prompt, existing),
@@ -296,15 +326,8 @@ export async function createLoopJob(host: ToolStoresHost & Pick<ToolHost, "sessi
 		stateful: input.stateful,
 		prompt: input.prompt,
 		cwd,
-		// Captured now for a loop: it runs in the background, which may be on another model. A plain
-		// job runs in its conversation, on whatever model that conversation is on when it fires.
-		model: input.model ?? (input.stateful ? host.session().model : undefined),
-		thinking: input.thinking ?? (input.stateful ? host.session().thinking : undefined),
-		// Named tools may not add a built-in tool the chat (or the run) making it does not have. Trimmed,
-		// as 0.22 did, and said by the caller (`toolsDropped`): refusing would fail a recipe's install.
-		tools: input.tools && host.session().builtinTools ? input.tools.filter((t) => !PI_BUILTIN_TOOL_NAMES.includes(t) || host.session().builtinTools!.includes(t)) : input.tools,
-		// The loop's declared tools: those of the chat it is made in, unless it names its own.
-		builtinTools: input.tools ? undefined : host.session().builtinTools,
+		...capturedModel(input, session),
+		...jobTools(input, session.builtinTools),
 		enabled: !input.proposed,
 		verify: input.stateful && input.verify ? true : undefined,
 		checkerModel: input.stateful && input.verify ? input.checkerModel : undefined,
@@ -312,8 +335,7 @@ export async function createLoopJob(host: ToolStoresHost & Pick<ToolHost, "sessi
 		timeoutMs: input.timeoutMs,
 		recipe: input.recipe,
 		createdAt: stamp(),
-		// A sub-agent schedules on behalf of the session that runs it.
-		...(scope?.projectOwned ? { owner: "project" as const } : { createdBy: { sessionId: scope?.parentSessionId ?? host.session().sessionId, cwd: scope?.parentCwd ?? host.session().cwd } }),
+		...jobOwnership(host, scope),
 		sessionId: owningSessionId(input.stateful, host.session().sessionId, scope?.parentSessionId),
 		...(input.proposed ? { proposed: input.proposed } : {}),
 		...(input.stateful && input.gate ? { gate: { kind: "command" as const, command: input.gate.command } } : {}),

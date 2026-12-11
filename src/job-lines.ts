@@ -347,6 +347,66 @@ function catchUpMark(job: Pick<LoopJob, "stateful" | "catchUp">): string | undef
 	return job.catchUp ? "[catchup]" : undefined;
 }
 
+/** A next run is shown when it will happen somewhere: a plain job of a session nobody holds has none. */
+function nextShown(job: ListedJob, view: OwnerView, now: number): number | undefined {
+	return job.enabled && runsSomewhere(job, view)
+		? nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now)
+		: undefined;
+}
+
+/** The bracketed marks of one job's head line, in their listed order. */
+function jobMarks(job: ListedJob, input: { requests: (sessionId: string) => Row[]; view: OwnerView; now: number; cwdExists: (cwd: string) => boolean; signal: ReturnType<typeof loopSignal> | undefined }): string {
+	const { requests, view, now, cwdExists, signal } = input;
+	const asleepMark = asleepNote(job, view);
+	const dormant = asleepMark ? `[${asleepMark}]` : undefined;
+	const orphan = job.stateful && !cwdExists(job.cwd) ? "[orphan: cwd missing]" : undefined;
+	const quiet = signal && signal.quiet >= QUIET_MARK_AFTER ? `[quiet ×${signal.quiet}]` : undefined;
+	// A plain job's prompt waiting in its conversation's queue (for pi to be idle, after Esc,
+	// behind another turn): without this mark it looked exactly like one that is not queued.
+	const waiting = !job.stateful && job.sessionId ? queuedPrompt(job, requests(job.sessionId), now) : undefined;
+	const queued = waiting ? `[queued ${formatWait(now - Date.parse(waiting.since))}${waiting.reason ? ` — ${waiting.reason}` : ""}]` : undefined;
+	// A loop's run is its marker; a plain job's turn in a closed conversation is the claim on its row.
+	const run = runningRun(job, !job.stateful && job.sessionId ? requests(job.sessionId) : []);
+	return [job.stateful ? "[stateful]" : undefined, job.verify ? "[verify]" : undefined, dormant, orphan, quiet, queued, run ? `running ${run}` : undefined, catchUpMark(job)]
+		.filter(Boolean)
+		.join("  ");
+}
+
+/** The numbered first line of one job: its id, name, state, schedule and marks. */
+function headLine(job: ListedJob, i: number, marks: string): string {
+	return `${String(i + 1).padStart(2)}. ${job.id}${job.name ? ` "${job.name}"` : ""}${job.proposed ? "  proposed: waits for your yes" : job.enabled ? "" : "  disabled"}  ${formatSchedule(job.schedule)}${marks ? `  ${marks}` : ""}`;
+}
+
+/** The counts line of one job: its next run, its run count, its skipped overlaps, its 30-day worth and its project. */
+function metaLine(job: ListedJob, next: number | undefined, worth: string | undefined, showCwd: boolean, home: string): string {
+	return `    next ${next ? formatLocal(next) : "—"} · runs ${job.status.runs}${job.status.collapsed ? ` · skipped overlaps ${job.status.collapsed}` : ""}${worth ? ` · 30d: ${worth}` : ""}${showCwd ? ` · ${projectLabel(job.cwd, home)}` : ""}`;
+}
+
+/** The status line of one job: why it waits, or when it last fired. */
+function errLine(job: ListedJob, now: number, next: number | undefined): string | undefined {
+	const word = statusWord(job, now, next);
+	return word ? statusLine(word, now) : job.status.fired ? `    last fired: ${formatLocal(Date.parse(job.status.fired))}` : undefined;
+}
+
+/** The lines one job lists as, in their order: head, action, meta, proposal answer, status, wake, gate. */
+function jobLineRows(job: ListedJob, i: number, opts: Pick<JobLinesInput, "runs" | "inbox" | "requests" | "view" | "now" | "home" | "cwdExists" | "showCwd">): string[] {
+	const { runs, inbox, requests, view, now, home, cwdExists, showCwd } = opts;
+	const next = nextShown(job, view, now);
+	// What the loop's runs came to (src/job-signal.ts): `quiet ×N` in the marks once N empty
+	// runs are the newest, and the findings line — filed, claimed, dismissed — over 30 days.
+	// A loop was, until now, judged by whether it ran; this is whether it was worth running.
+	const signal = job.stateful ? loopSignal(job.id, runs, inbox, now - SIGNAL_WINDOW_MS) : undefined;
+	const marks = jobMarks(job, { requests, view, now, cwdExists, signal });
+	const head = headLine(job, i, marks);
+	const action = `    action: ${previewRedacted(job.prompt, 120)}`;
+	const worth = signal ? signalSummary(signal) : undefined;
+	const meta = metaLine(job, next, worth, showCwd, home);
+	const err = errLine(job, now, next);
+	const ref = job.name ?? job.id;
+	const answer = job.proposed ? `    /cron enable ${ref} asks again · /cron remove ${ref} cancels it` : undefined;
+	return [head, action, meta, answer, err, ...wakeLines(job, now), ...gateLines(job, now)].filter((l): l is string => !!l);
+}
+
 /**
  * Every line `/cron` lists, each through `plainLine` as its last step: a field added later is cleaned
  * too. A gate inside one is already shown through `gateShown`.
@@ -363,39 +423,7 @@ export function jobLines(stored: LoopJob[], opts: JobLinesInput): string[] {
 		return listedJob(job, opts.clock[job.id], rows, histories.get(job.id), opts.live);
 	});
 	return jobs
-		.map((job, i) => {
-			// A next run is shown when it will happen somewhere: a plain job of a session nobody holds has none.
-			const next =
-				job.enabled && runsSomewhere(job, view)
-					? nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now)
-					: undefined;
-			const asleepMark = asleepNote(job, view);
-			const dormant = asleepMark ? `[${asleepMark}]` : undefined;
-			const orphan = job.stateful && !cwdExists(job.cwd) ? "[orphan: cwd missing]" : undefined;
-			// What the loop's runs came to (src/job-signal.ts): `quiet ×N` in the marks once N empty
-			// runs are the newest, and the findings line — filed, claimed, dismissed — over 30 days.
-			// A loop was, until now, judged by whether it ran; this is whether it was worth running.
-			const signal = job.stateful ? loopSignal(job.id, runs, inbox, now - SIGNAL_WINDOW_MS) : undefined;
-			const quiet = signal && signal.quiet >= QUIET_MARK_AFTER ? `[quiet ×${signal.quiet}]` : undefined;
-			// A plain job's prompt waiting in its conversation's queue (for pi to be idle, after Esc,
-			// behind another turn): without this mark it looked exactly like one that is not queued.
-			const waiting = !job.stateful && job.sessionId ? queuedPrompt(job, requests(job.sessionId), now) : undefined;
-			const queued = waiting ? `[queued ${formatWait(now - Date.parse(waiting.since))}${waiting.reason ? ` — ${waiting.reason}` : ""}]` : undefined;
-			// A loop's run is its marker; a plain job's turn in a closed conversation is the claim on its row.
-			const run = runningRun(job, !job.stateful && job.sessionId ? requests(job.sessionId) : []);
-			const marks = [job.stateful ? "[stateful]" : undefined, job.verify ? "[verify]" : undefined, dormant, orphan, quiet, queued, run ? `running ${run}` : undefined, catchUpMark(job)]
-				.filter(Boolean)
-				.join("  ");
-			const head = `${String(i + 1).padStart(2)}. ${job.id}${job.name ? ` "${job.name}"` : ""}${job.proposed ? "  proposed: waits for your yes" : job.enabled ? "" : "  disabled"}  ${formatSchedule(job.schedule)}${marks ? `  ${marks}` : ""}`;
-			const action = `    action: ${previewRedacted(job.prompt, 120)}`;
-			const worth = signal ? signalSummary(signal) : undefined;
-			const meta = `    next ${next ? formatLocal(next) : "—"} · runs ${job.status.runs}${job.status.collapsed ? ` · skipped overlaps ${job.status.collapsed}` : ""}${worth ? ` · 30d: ${worth}` : ""}${showCwd ? ` · ${projectLabel(job.cwd, home)}` : ""}`;
-			const word = statusWord(job, now, next);
-			const err = word ? statusLine(word, now) : job.status.fired ? `    last fired: ${formatLocal(Date.parse(job.status.fired))}` : undefined;
-			const ref = job.name ?? job.id;
-			const answer = job.proposed ? `    /cron enable ${ref} asks again · /cron remove ${ref} cancels it` : undefined;
-			return [head, action, meta, answer, err, ...wakeLines(job, now), ...gateLines(job, now)].filter((l): l is string => !!l);
-		})
+		.map((job, i) => jobLineRows(job, i, { runs, inbox, requests, view, now, home, cwdExists, showCwd }))
 		.flat()
 		.map(plainLine);
 }

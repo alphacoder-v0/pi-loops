@@ -666,32 +666,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9a50a3ab49f0a31a": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/sdk-runner.ts",
-      "count": 1,
-      "metric": 40,
-      "metrics": [
-        40
-      ],
-      "sample": "40 cyclomatic complexity in collect",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6fd30aa3626325f7": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/sdk-runner.ts",
-      "count": 1,
-      "metric": 29,
-      "metrics": [
-        29
-      ],
-      "sample": "29 cognitive complexity in collect",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "7cee6e1b34840124": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -1316,32 +1290,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "01f15880714aa656": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/job-lines.ts",
-      "count": 1,
-      "metric": 32,
-      "metrics": [
-        32
-      ],
-      "sample": "32 cyclomatic complexity in <arrow>",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b4ea443dd58aa1cc": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/job-lines.ts",
-      "count": 1,
-      "metric": 33,
-      "metrics": [
-        33
-      ],
-      "sample": "33 cognitive complexity in <arrow>",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "30e175fa315792ec": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -1547,32 +1495,6 @@
         44
       ],
       "sample": "44 cognitive complexity in play",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "ade153e41d05fc93": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/tools.ts",
-      "count": 1,
-      "metric": 29,
-      "metrics": [
-        29
-      ],
-      "sample": "29 cyclomatic complexity in createLoopJob",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "2c1320d87bb8ab7c": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/tools.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cognitive complexity in createLoopJob",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8786,6 +8708,12 @@
     },
     {
       "at": "2026-12-11T00:11:03+00:00",
+      "event": "prune",
+      "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-11T01:12:34+00:00",
       "event": "prune",
       "removed": 6,
       "tightened": 0
