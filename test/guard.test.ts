@@ -1186,6 +1186,9 @@ test("[M5b.9] the yes binds to the rules the person saw: remove_trigger all afte
 	const asking = seats.enter(sm(conversation), "/c.jsonl", seed);
 	const first = await guardCall(all("call-1"), asking.seat, deps);
 	assert.match(first?.reason ?? "", /^asked a person: changes what pi-loops runs: remove_trigger \{"all":true\} \(1 rule: dyn-/, "a seat in a conversation's lane asks, the target on the card");
+	const repeat = await guardCall(all("call-1b"), asking.seat, deps);
+	assert.match(repeat?.reason ?? "", /^asked a person: changes what pi-loops runs: remove_trigger \{"all":true\} \(1 rule: dyn-/, "the same call again is already asked, and its reason still names the target");
+	assert.equal(w.inbox.list().length, 1, "and files no second question");
 	const [question] = w.inbox.list();
 	asking.leave();
 	const grant = { finding: question.id, ask: question.ask!.id, call: question.ask!.call } as unknown as Grant;
