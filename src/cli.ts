@@ -1337,9 +1337,9 @@ export function launcherScript(entryDir: string, node: string, agentDir: string,
 
 function launcherScriptSh(entryDir: string, node: string, agentDir: string): string {
 	const entry = path.join(entryDir, "cli-entry.mjs");
-	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)].map((e) => JSON.stringify(e)).join(" ");
+	const candidates = [entry, ...piInstallEntries(agentDir).filter((e) => e !== entry)].map((e) => shellDoubleQuote(e)).join(" ");
 	return [
-		`${LAUNCHER_HEADER}node=${JSON.stringify(node)}`,
+		`${LAUNCHER_HEADER}node=${shellDoubleQuote(node)}`,
 		'[ -x "$node" ] || node=$(command -v node) || node=node',
 		`for entry in ${candidates}; do`,
 		'\t[ -f "$entry" ] || continue',
@@ -1349,6 +1349,14 @@ function launcherScriptSh(entryDir: string, node: string, agentDir: string): str
 		"exit 1",
 		"",
 	].join("\n");
+}
+
+/**
+ * A shell string in double quotes. `$` and a backtick are shell syntax there, however harmless they
+ * are in JSON, and a backslash or quote closes or changes the string unless it is escaped itself.
+ */
+function shellDoubleQuote(value: string): string {
+	return JSON.stringify(value).replace(/[$`]/g, "\\$&");
 }
 
 /**
@@ -1603,6 +1611,11 @@ export function refreshLauncher(entryDir: string, node: string, agentDir: string
 	return { ok: true, message: `refreshed the \`pi-loops\` launcher at ${file}: ${why}` };
 }
 
+/** One quoted token in a launcher: JSON, with the shell's extra escapes for `$` and a backtick undone. */
+function shellUnquote(token: string): string {
+	return JSON.parse(token.replace(/\\([$`])/g, "$1")) as string;
+}
+
 /** The node and the entries a launcher records, from this script or from the one 0.22.0 wrote. */
 function launcherRecords(script: string): { node?: string; entries: string[] } {
 	const text = script.replace(/\r\n/g, "\n");
@@ -1612,10 +1625,10 @@ function launcherRecords(script: string): { node?: string; entries: string[] } {
 		const entries = [...text.matchAll(/^if exist "(.*)" goto entry\d+$/gm)].map((m) => unbatchPath(m[1]));
 		return { node: node === undefined ? undefined : unbatchPath(node), entries };
 	}
-	const quoted = (s: string): string[] => (s.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => JSON.parse(q) as string);
+	const quoted = (s: string): string[] => (s.match(/"(?:[^"\\]|\\.)*"/g) ?? []).map((q) => shellUnquote(q));
 	const node = /^node=("(?:[^"\\]|\\.)*")$/m.exec(text)?.[1];
 	const list = /^for entry in (.*); do$/m.exec(text)?.[1];
-	if (node !== undefined && list !== undefined) return { node: JSON.parse(node) as string, entries: quoted(list) };
+	if (node !== undefined && list !== undefined) return { node: shellUnquote(node), entries: quoted(list) };
 	// Older launchers are one `exec <node> <entry> "$@"` line and nothing else.
 	const exec = quoted(/^exec (.*)$/m.exec(text)?.[1] ?? "");
 	return { node: exec[0], entries: exec[1] ? [exec[1]] : [] };
