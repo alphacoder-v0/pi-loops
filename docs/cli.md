@@ -264,8 +264,9 @@ command that is meant to start your sessions is at first reachable only by absol
 extension does that step for you, with no question: the first interactive pi session after
 `pi install` writes the launcher into the first of `~/.local/bin` and `/usr/local/bin` that is on
 your `PATH`. On Windows, where neither is conventional, it uses the directory that already puts
-`pi` itself on `PATH` when those two are absent. Once a launcher is already beside a `pi` visible
-on `PATH`, repair and uninstall act on that launcher even if another `pi` directory comes first.
+`pi` itself on `PATH` when those two are absent. Once a launcher of ours is already visible on
+`PATH`, repair and uninstall act on it even if `pi` has moved or left its directory. A launcher
+that is somebody else's, or another live copy's, does not hide it.
 The file is `pi-loops`; Windows gets that file for
 Git Bash and a `pi-loops.cmd` beside it for cmd and PowerShell, because those shells run no file
 without an extension. It says so in one line:

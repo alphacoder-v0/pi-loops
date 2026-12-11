@@ -1118,23 +1118,31 @@ export function usageFor(command: string | undefined): string {
 }
 
 /**
- * Where the launcher goes: `--dir` if given, otherwise the first of ~/.local/bin and /usr/local/bin
- * that is on PATH. One function, because the question asked before writing and the write itself
- * have to name the same directory.
+ * Where the launcher goes: `--dir` if given; on Windows a launcher of ours already on PATH when
+ * the caller passes what this copy runs from, so repair and uninstall act on that one; otherwise
+ * the first of ~/.local/bin and /usr/local/bin that is on PATH. One function, because the question
+ * asked before writing and the write itself have to name the same directory.
  */
-export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): string | undefined {
+export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform, locator?: { entryDir: string; node: string; agentDir: string }): string | undefined {
 	if (dir) return path.resolve(dir);
+	const entries = pathEnv.split(path.delimiter).filter((p) => p && path.isAbsolute(p));
+	if (platform === "win32" && locator) {
+		// Uninstall and repair have to act on the launcher that is actually there, even when pi's
+		// own directory has changed or pi has left that directory since the launcher was written.
+		// Somebody else's pi-loops, and another live copy's, are not a reason to stop looking.
+		const existing = entries.find((p) => {
+			if (!pathOccupied(path.join(p, "pi-loops.cmd")) && !pathOccupied(path.join(p, "pi-loops"))) return false;
+			const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
+			return state === "current" || state === "stale";
+		});
+		if (existing) return existing;
+	}
 	const standard = [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
 	if (standard) return standard;
 	if (platform !== "win32") return undefined;
 	// Windows has no conventional user bin. pi's own directory is already on PATH, whether pi's
 	// installer put it there or npm did, so the launcher can live beside the command that installed it.
-	// One already beside a pi wins over the first pi: pi's directory can change as PATH is edited,
-	// while uninstall and repair have to act on the launcher that is actually there. A pi-loops
-	// anywhere else is not the one this automatic choice is about.
-	const entries = pathEnv.split(path.delimiter).filter((p) => p && path.isAbsolute(p));
-	const piDirs = entries.filter((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")));
-	return piDirs.find((p) => pathOccupied(path.join(p, "pi-loops.cmd")) || pathOccupied(path.join(p, "pi-loops"))) ?? piDirs[0];
+	return entries.find((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")));
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
@@ -1153,7 +1161,8 @@ function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platfor
  * is no; with nowhere to write there is nothing to ask, and the refusal says why.
  */
 export async function installLauncherWithConfirm(args: string[], confirm: (title: string, body: string) => Promise<boolean>, out: (line: string) => void): Promise<number | undefined> {
-	const target = launcherTarget(slashDir(args));
+	const { entryDir, node, agentDir } = launcherSource();
+	const target = launcherTarget(slashDir(args), process.env.PATH ?? "", process.platform, { entryDir, node: node ?? "", agentDir });
 	if (!target) return installLauncher(undefined, out);
 	const reach = isOnPath(target) ? ["Afterwards `pi-loops` starts a session from any directory."] : [`${target} is not on your PATH, so \`pi-loops\` will not be found until it is.`];
 	const ok = await confirm("Put `pi-loops` on your PATH?", [`This writes a launcher into ${target}.`, "", "It is a small script that runs this package with this node.", ...reach].join("\n"));
@@ -1204,14 +1213,14 @@ function leftAloneMessage(file: string, state: "foreign" | "other"): string {
  */
 export function uninstallLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): number {
 	writeUiPref(defaultLoopsDir(piAgentDir()), "launcher", "declined");
-	const target = launcherTarget(dir, process.env.PATH ?? "", platform);
+	const { entryDir, node, agentDir } = launcherSource();
+	const target = launcherTarget(dir, process.env.PATH ?? "", platform, { entryDir, node: node ?? "", agentDir });
 	const again = "no pi session writes it again; `/pi-loops install-launcher` in pi puts it back";
 	if (!target) {
 		out(`no launcher to remove: ${noLauncherTargetWhy(platform)}; pass the directory with --dir <dir>`);
 		out(`  ${again}`);
 		return 0;
 	}
-	const { entryDir, node, agentDir } = launcherSource();
 	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target, platform);
 	if (state === "foreign" || state === "other") {
 		out(leftAloneMessage(file, state));
@@ -1265,14 +1274,14 @@ function piInstallEntries(agentDir: string): string[] {
  * that fixes it without asking you to publish or install anything else.
  */
 export async function installLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): Promise<number> {
-	const target = launcherTarget(dir, process.env.PATH ?? "", platform);
+	const { entryDir, node, why, agentDir } = launcherSource();
+	const target = launcherTarget(dir, process.env.PATH ?? "", platform, { entryDir, node: node ?? "", agentDir });
 	if (!target) {
 		out(`no directory to install into: ${noLauncherTargetWhy(platform)}.`);
 		out(platform === "win32" ? "pass one with --dir <dir>, or put pi itself on PATH and run this again." : "pass one with --dir <dir>, or add ~/.local/bin to PATH and run this again.");
 		return 1;
 	}
 	if (dir && !isOnPath(target)) out(`note: ${target} is not on your PATH, so the command will not be found there yet`);
-	const { entryDir, node, why, agentDir } = launcherSource();
 	const file = path.join(target, launcherFileName(platform));
 	if (node === undefined) {
 		out(`could not write ${file}: ${why}`);
