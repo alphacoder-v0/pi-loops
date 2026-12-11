@@ -997,12 +997,15 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 
 	const npmBin = tmp("pi-loops-npm-bin-");
 	fs.writeFileSync(path.join(npmBin, "pi.cmd"), "");
-	fs.writeFileSync(path.join(npmBin, "pi-loops"), "");
-	assert.equal(launcherTarget(undefined, [piExeBin, npmBin].join(path.delimiter), "win32"), npmBin, "the pi-loops already on PATH is the one uninstall and repair act on");
+	const source = launcherSource();
+	const locator = { entryDir: source.entryDir, node: process.execPath, agentDir: source.agentDir };
+	fs.writeFileSync(path.join(npmBin, "pi-loops"), launcherScript(source.entryDir, process.execPath, source.agentDir, "linux"));
+	assert.equal(launcherTarget(undefined, [piExeBin, npmBin].join(path.delimiter), "win32", locator), npmBin, "the pi-loops already on PATH is the one uninstall and repair act on");
 
 	const foreignBin = tmp("pi-loops-foreign-bin-");
 	fs.writeFileSync(path.join(foreignBin, "pi-loops"), "");
-	assert.equal(launcherTarget(undefined, [foreignBin, piExeBin].join(path.delimiter), "win32"), piExeBin, "an unrelated pi-loops does not hide pi's own directory");
+	assert.equal(launcherTarget(undefined, [foreignBin, piExeBin].join(path.delimiter), "win32", locator), piExeBin, "an unrelated pi-loops does not hide pi's own directory");
+	assert.equal(launcherTarget(undefined, [foreignBin, npmBin, piExeBin].join(path.delimiter), "win32", locator), npmBin, "and does not hide a launcher of ours either");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
 });
 
@@ -1021,6 +1024,23 @@ test("uninstall-launcher finds the Windows launcher on PATH before the first pi"
 		assert.equal(uninstallLauncher(undefined, (l) => void lines.push(l), "win32"), 0);
 	});
 	assert.equal(fs.existsSync(sh), false, "the launcher beside the later npm shim is removed");
+	assert.match(lines.join("\n"), /removed /);
+});
+
+test("uninstall-launcher finds the old Windows launcher after pi leaves its directory", async () => {
+	const nativeBin = tmp("pi-loops-native-only-");
+	const oldBin = tmp("pi-loops-old-npm-bin-");
+	fs.writeFileSync(path.join(nativeBin, "pi.exe"), "");
+	const source = launcherSource();
+	assert.ok(source.node);
+	const sh = path.join(oldBin, "pi-loops");
+	fs.writeFileSync(sh, launcherScript(source.entryDir, source.node, source.agentDir, "linux"), { mode: 0o755 });
+	const lines: string[] = [];
+
+	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-olduninstall-"), PATH: [nativeBin, oldBin].join(path.delimiter) }, async () => {
+		assert.equal(uninstallLauncher(undefined, (l) => void lines.push(l), "win32"), 0);
+	});
+	assert.equal(fs.existsSync(sh), false, "the launcher left by the removed npm pi is removed");
 	assert.match(lines.join("\n"), /removed /);
 });
 

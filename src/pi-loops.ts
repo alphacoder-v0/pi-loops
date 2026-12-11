@@ -3105,7 +3105,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		const { entryDir, node, why, agentDir } = launcherSource();
 		// No node pi-loops trusts to write into it: the launcher stays as it is, whatever it says now.
 		if (node === undefined) return log.info(`launcher: left as it is: ${why}`);
-		const target = launcherTarget(undefined);
+		const target = launcherTarget(undefined, undefined, undefined, { entryDir, node, agentDir });
 		const prefs = readUiPrefs(dir);
 		const state = target ? launcherState(entryDir, node, agentDir, target).state : undefined;
 		const action = launcherAction({ target, state, hasUI: ctx.hasUI, declined: prefs.launcher === "declined", failedIn: prefs.launcher === "failed" ? prefs.launcherFailedIn : undefined, installedByPi: state === "absent" && installedByPi() });
