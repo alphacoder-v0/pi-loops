@@ -58,6 +58,21 @@ class Parser {
 		return n;
 	}
 
+	/** The character one escape sequence stands for, advancing past it. */
+	readEscape(): string {
+		const e = this.text[this.pos++];
+		const map: Record<string, string> = { n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\", b: "\b", f: "\f" };
+		if (e in map) return map[e];
+		if (e === "u" || e === "U") {
+			const len = e === "u" ? 4 : 8;
+			const hex = this.text.slice(this.pos, this.pos + len);
+			if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== len) this.fail("bad unicode escape");
+			this.pos += len;
+			return String.fromCodePoint(parseInt(hex, 16));
+		}
+		this.fail(`bad escape \\${e}`);
+	}
+
 	parseBasicString(): string {
 		this.pos++; // opening quote
 		let out = "";
@@ -65,18 +80,7 @@ class Parser {
 			if (this.eof()) this.fail("unterminated string");
 			const c = this.text[this.pos++];
 			if (c === '"') return out;
-			if (c === "\\") {
-				const e = this.text[this.pos++];
-				const map: Record<string, string> = { n: "\n", t: "\t", r: "\r", '"': '"', "\\": "\\", b: "\b", f: "\f" };
-				if (e in map) out += map[e];
-				else if (e === "u" || e === "U") {
-					const len = e === "u" ? 4 : 8;
-					const hex = this.text.slice(this.pos, this.pos + len);
-					if (!/^[0-9a-fA-F]+$/.test(hex) || hex.length !== len) this.fail("bad unicode escape");
-					out += String.fromCodePoint(parseInt(hex, 16));
-					this.pos += len;
-				} else this.fail(`bad escape \\${e}`);
-			} else out += c;
+			out += c === "\\" ? this.readEscape() : c;
 		}
 	}
 

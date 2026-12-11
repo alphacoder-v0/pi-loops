@@ -186,6 +186,24 @@ export function nextRunOf(job: LoopJob, clock: JobClock | undefined, now: number
 	return at === undefined ? { kind: "none" } : { kind: "at", at };
 }
 
+/** The next-run line of an edit: when the job fires again, or why it does not. */
+function nextRunLine(job: LoopJob, nextRun: NextRun): string {
+	if (nextRun.kind === "disabled") return `— (disabled; /cron enable ${job.name ?? job.id})`;
+	if (nextRun.kind === "due") return "due now (the next tick will fire it)";
+	if (nextRun.kind === "at") return formatLocal(nextRun.at);
+	return "—";
+}
+
+/** The lines an edit says only when the edit touched what they are about: the directory, the wake, the gate. */
+function editTouchedLines(job: LoopJob, said: { woke?: boolean; gate: boolean; cwd?: string }): string[] {
+	return [
+		...(said.cwd !== undefined ? [`  directory: ${job.cwd}${said.cwd}`] : []),
+		...(said.cwd !== undefined && job.disabled?.code === "cwd-missing" ? [`  still disabled: /cron enable ${job.name ?? job.id} turns it on`] : []),
+		...(said.woke === undefined ? [] : [`  wake: ${said.woke ? "removed what the loop set; it runs on its schedule" : "(the loop had set none)"}`]),
+		...(!said.gate ? [] : [`  gate: ${job.gate ? `\`${gateShown(job.gate.command)}\` runs first; no model call while it prints what the last run saw` : "(none: every due slot runs)"}`]),
+	];
+}
+
 /**
  * What `/cron set` says after an edit of `job`: its id and name, then what it does now. The next run
  * is part of it, because a typo in a cron expression is invisible until it fails to fire. `woke` is
@@ -194,28 +212,17 @@ export function nextRunOf(job: LoopJob, clock: JobClock | undefined, now: number
  * new directory's trust adds (`trustClause`), "" when none.
  */
 export function editLines(job: LoopJob, nextRun: NextRun, said: { woke?: boolean; gate: boolean; cwd?: string }): { title: string; lines: string[] } {
-	const next =
-		nextRun.kind === "disabled"
-			? `— (disabled; /cron enable ${job.name ?? job.id})`
-			: nextRun.kind === "due"
-				? "due now (the next tick will fire it)"
-				: nextRun.kind === "at"
-					? formatLocal(nextRun.at)
-					: "—";
 	return {
 		title: `updated cron job ${job.id}${job.name ? ` "${job.name}"` : ""}`,
 		lines: [
 			`  action: ${previewRedacted(job.prompt, 120)}`,
 			`  schedule: ${formatSchedule(job.schedule)}`,
-			`  next run: ${next}`,
+			`  next run: ${nextRunLine(job, nextRun)}`,
 			`  model: ${job.model ?? "(the running session's current model)"}`,
 			`  thinking: ${job.thinking ?? "(the running session's current level)"}`,
 			`  timeout: ${job.timeoutMs ? `${Math.round(job.timeoutMs / 1000)}s` : "none"}`,
 			`  tools: ${job.tools?.length ? job.tools.join(", ") : job.stateful ? "(this chat's built-in tools)" : "(none: its turns run uncapped, as your own do)"}`,
-			...(said.cwd !== undefined ? [`  directory: ${job.cwd}${said.cwd}`] : []),
-			...(said.cwd !== undefined && job.disabled?.code === "cwd-missing" ? [`  still disabled: /cron enable ${job.name ?? job.id} turns it on`] : []),
-			...(said.woke === undefined ? [] : [`  wake: ${said.woke ? "removed what the loop set; it runs on its schedule" : "(the loop had set none)"}`]),
-			...(!said.gate ? [] : [`  gate: ${job.gate ? `\`${gateShown(job.gate.command)}\` runs first; no model call while it prints what the last run saw` : "(none: every due slot runs)"}`]),
+			...editTouchedLines(job, said),
 		],
 	};
 }

@@ -1099,22 +1099,47 @@ function loopsDirSpellings(loopsDir: string, home: string | undefined): { named:
 	const dirs = new Set([path.resolve(loopsDir), realpathish(loopsDir)]);
 	const homes = home ? new Set([path.resolve(home), realpathish(home)]) : new Set<string>();
 	for (const h of homes) dirs.add(path.join(h, ".pi", "agent", "loops"));
+	const parents = parentSpellingsOf(dirs, homes);
+	return { named: namedSpellingsOf(dirs, homes), parents: [...parents], holders: [...holderSpellingsOf(dirs, homes)] };
+}
+
+/** The loops directory itself in every spelling: its env vars, its paths, and the control socket's fallback directory. */
+function namedSpellingsOf(dirs: ReadonlySet<string>, homes: ReadonlySet<string>): string[] {
 	const named = new Set(["$PI_LOOPS_DIR", "${PI_LOOPS_DIR}", "$PI_CODING_AGENT_DIR/loops", "${PI_CODING_AGENT_DIR}/loops"]);
-	const parents = new Set(["$PI_CODING_AGENT_DIR", "${PI_CODING_AGENT_DIR}"]);
-	const holders = new Set(parents);
 	for (const dir of dirs) {
 		for (const s of spelt(dir, homes)) named.add(s);
-		const parent = path.dirname(dir);
-		if (parent !== path.dirname(parent)) for (const s of spelt(parent, homes)) parents.add(s);
-		for (let up = parent; ; up = path.dirname(up)) {
-			for (const s of spelt(up, homes)) holders.add(s);
-			if (homes.has(up)) for (const s of ["~", "$HOME", "${HOME}"]) holders.add(s);
-			if (up === path.dirname(up)) break;
-		}
 	}
 	const socketDir = `pi-loops-${process.getuid?.() ?? "u"}`;
 	for (const tmp of new Set([os.tmpdir(), realpathish(os.tmpdir()), "/tmp", "$TMPDIR", "${TMPDIR}"])) named.add(`${tmp}/${socketDir}`);
-	return { named: [...named], parents: [...parents], holders: [...holders] };
+	return [...named];
+}
+
+/** The directories that hold the loops directory: `$PI_CODING_AGENT_DIR`, and the directory above each of its spellings. */
+function parentSpellingsOf(dirs: ReadonlySet<string>, homes: ReadonlySet<string>): Set<string> {
+	const parents = new Set(["$PI_CODING_AGENT_DIR", "${PI_CODING_AGENT_DIR}"]);
+	for (const dir of dirs) {
+		const parent = path.dirname(dir);
+		if (parent !== path.dirname(parent)) for (const s of spelt(parent, homes)) parents.add(s);
+	}
+	return parents;
+}
+
+/** Every directory above the loops directory up to `/`, home as `~`, `$HOME` and `${HOME}` too, and the parents. */
+function holderSpellingsOf(dirs: ReadonlySet<string>, homes: ReadonlySet<string>): Set<string> {
+	// The env-var parents first, as the one pass wrote them; each directory's own parent spelling
+	// lands here through the walk up, which starts at that parent.
+	const holders = new Set(["$PI_CODING_AGENT_DIR", "${PI_CODING_AGENT_DIR}"]);
+	for (const dir of dirs) holdersAbove(dir, homes, holders);
+	return holders;
+}
+
+/** Every directory above `dir` up to `/` into `holders`, home as `~`, `$HOME` and `${HOME}` too. */
+function holdersAbove(dir: string, homes: ReadonlySet<string>, holders: Set<string>): void {
+	for (let up = path.dirname(dir); ; up = path.dirname(up)) {
+		for (const s of spelt(up, homes)) holders.add(s);
+		if (homes.has(up)) for (const s of ["~", "$HOME", "${HOME}"]) holders.add(s);
+		if (up === path.dirname(up)) break;
+	}
 }
 
 /**
