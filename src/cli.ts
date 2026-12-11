@@ -1129,13 +1129,12 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 	if (platform !== "win32") return undefined;
 	// Windows has no conventional user bin. pi's own directory is already on PATH, whether pi's
 	// installer put it there or npm did, so the launcher can live beside the command that installed it.
-	// One already on PATH wins over the first pi: pi's directory can change as PATH is edited, while
-	// uninstall and repair have to act on the launcher that is actually there.
+	// One already beside a pi wins over the first pi: pi's directory can change as PATH is edited,
+	// while uninstall and repair have to act on the launcher that is actually there. A pi-loops
+	// anywhere else is not the one this automatic choice is about.
 	const entries = pathEnv.split(path.delimiter).filter((p) => p && path.isAbsolute(p));
-	return (
-		entries.find((p) => pathOccupied(path.join(p, "pi-loops.cmd")) || pathOccupied(path.join(p, "pi-loops"))) ??
-		entries.find((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")))
-	);
+	const piDirs = entries.filter((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")));
+	return piDirs.find((p) => pathOccupied(path.join(p, "pi-loops.cmd")) || pathOccupied(path.join(p, "pi-loops"))) ?? piDirs[0];
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {

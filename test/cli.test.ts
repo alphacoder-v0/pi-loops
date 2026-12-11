@@ -999,6 +999,10 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	fs.writeFileSync(path.join(npmBin, "pi.cmd"), "");
 	fs.writeFileSync(path.join(npmBin, "pi-loops"), "");
 	assert.equal(launcherTarget(undefined, [piExeBin, npmBin].join(path.delimiter), "win32"), npmBin, "the pi-loops already on PATH is the one uninstall and repair act on");
+
+	const foreignBin = tmp("pi-loops-foreign-bin-");
+	fs.writeFileSync(path.join(foreignBin, "pi-loops"), "");
+	assert.equal(launcherTarget(undefined, [foreignBin, piExeBin].join(path.delimiter), "win32"), piExeBin, "an unrelated pi-loops does not hide pi's own directory");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
 });
 
