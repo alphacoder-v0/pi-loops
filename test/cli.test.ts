@@ -1003,9 +1003,10 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	assert.equal(launcherTarget(undefined, [piExeBin, npmBin].join(path.delimiter), "win32", locator), npmBin, "the pi-loops already on PATH is the one uninstall and repair act on");
 
 	const foreignBin = tmp("pi-loops-foreign-bin-");
+	fs.writeFileSync(path.join(foreignBin, "pi.cmd"), "");
 	fs.writeFileSync(path.join(foreignBin, "pi-loops"), "");
-	assert.equal(launcherTarget(undefined, [foreignBin, piExeBin].join(path.delimiter), "win32", locator), piExeBin, "an unrelated pi-loops does not hide pi's own directory");
-	assert.equal(launcherTarget(undefined, [foreignBin, npmBin, piExeBin].join(path.delimiter), "win32", locator), npmBin, "and does not hide a launcher of ours either");
+	assert.equal(launcherTarget(undefined, [piExeBin, foreignBin].join(path.delimiter), "win32", locator), foreignBin, "an existing foreign pi-loops is not shadowed");
+	assert.equal(launcherTarget(undefined, [foreignBin, npmBin, piExeBin].join(path.delimiter), "win32", locator), npmBin, "but it does not hide a launcher of ours either");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
 });
 

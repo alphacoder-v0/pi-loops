@@ -1127,14 +1127,7 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 	if (dir) return path.resolve(dir);
 	const entries = pathEnv.split(path.delimiter).filter((p) => p && path.isAbsolute(p));
 	if (platform === "win32" && locator) {
-		// Uninstall and repair have to act on the launcher that is actually there, even when pi's
-		// own directory has changed or pi has left that directory since the launcher was written.
-		// Somebody else's pi-loops, and another live copy's, are not a reason to stop looking.
-		const existing = entries.find((p) => {
-			if (!pathOccupied(path.join(p, "pi-loops.cmd")) && !pathOccupied(path.join(p, "pi-loops"))) return false;
-			const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
-			return state === "current" || state === "stale";
-		});
+		const existing = existingLauncherTarget(entries, locator, platform);
 		if (existing) return existing;
 	}
 	const standard = [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
@@ -1143,6 +1136,22 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 	// Windows has no conventional user bin. pi's own directory is already on PATH, whether pi's
 	// installer put it there or npm did, so the launcher can live beside the command that installed it.
 	return entries.find((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")));
+}
+
+/**
+ * The launcher already on Windows PATH, as far as this copy is concerned. A launcher of ours wins
+ * wherever pi has moved; with none, the first pi-loops answers where not to write, because a fresh
+ * automatic launcher must not take over somebody else's command.
+ */
+function existingLauncherTarget(entries: string[], locator: { entryDir: string; node: string; agentDir: string }, platform: NodeJS.Platform): string | undefined {
+	let occupied: string | undefined;
+	for (const p of entries) {
+		if (!pathOccupied(path.join(p, "pi-loops.cmd")) && !pathOccupied(path.join(p, "pi-loops"))) continue;
+		const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
+		if (state === "current" || state === "stale") return p;
+		occupied ??= p;
+	}
+	return occupied;
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {

@@ -266,7 +266,8 @@ extension does that step for you, with no question: the first interactive pi ses
 your `PATH`. On Windows, where neither is conventional, it uses the directory that already puts
 `pi` itself on `PATH` when those two are absent. Once a launcher of ours is already visible on
 `PATH`, repair and uninstall act on it even if `pi` has moved or left its directory. A launcher
-that is somebody else's, or another live copy's, does not hide it.
+that is somebody else's, or another live copy's, does not hide it; with no launcher of ours,
+that existing command is left alone rather than shadowed.
 The file is `pi-loops`; Windows gets that file for
 Git Bash and a `pi-loops.cmd` beside it for cmd and PowerShell, because those shells run no file
 without an extension. It says so in one line:
