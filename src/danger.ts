@@ -948,6 +948,39 @@ const GIT_DIR_WORD = /^(?:\.\/)?[\w.-]*\.git\/?$/i;
 /** Programs that read the paths they are given, or only name them. `git` is judged by `readGitCall`. */
 const GIT_SETUP_READERS = new Set(["cat", "less", "more", "head", "tail", "grep", "egrep", "fgrep", "rg", "ag", "ls", "stat", "wc", "file", "test", "[", "diff", "cmp", "cd", "echo", "printf"]);
 
+/** What the sub-command's own git calls write: true when one writes a setup file. `reads` is false when any git call is not a reader. */
+function gitCallsOf(words: string[]): { writes: boolean; reads: boolean; sawGit: boolean } {
+	let gitReads = true;
+	let sawGit = false;
+	let writes = false;
+	const templateEnv = words.some((w) => /^GIT_TEMPLATE_DIR=/.test(w));
+	for (let i = 0; i < words.length; i++) {
+		if (!isGitWord(words[i])) continue;
+		sawGit = true;
+		const call = readGitCall(words, i, templateEnv);
+		if (call.writes) writes = true;
+		if (!call.reads) gitReads = false;
+	}
+	return { writes, reads: gitReads, sawGit };
+}
+
+/** Whether one sub-command writes a git setting: a git call that writes, a `.git` word handed to a program that is not a reader, or a setup-path word in a sub-command that hides what runs. */
+function subWritesGitSetup(sub: string): boolean {
+	const words = sub.trim().split(/\s+/).filter(Boolean).flatMap(gitWords);
+	const calls = gitCallsOf(words);
+	if (calls.writes) return true;
+	const program = (words.find((w) => !BEFORE_PROGRAM.test(w)) ?? "").split("/").pop() ?? "";
+	const last = words[words.length - 1] ?? "";
+	if (!GIT_SETUP_PATH.test(sub)) {
+		return GIT_DIR_WORD.test(last) && !GIT_SETUP_READERS.has(program) && program !== "git";
+	}
+	// A substitution or a subshell runs a program this does not place: fail closed.
+	if (/[`(]/.test(sub)) return true;
+	if (redirectsInto(sub)) return true;
+	if (!calls.reads || !(GIT_SETUP_READERS.has(program) || (calls.sawGit && program === "git"))) return true;
+	return false;
+}
+
 /**
  * Whether a shell command writes a git setting that runs a program, opens git's config in an editor,
  * starts a repository from a template, or names a git setup file (`GIT_SETUP_PATH`) with a redirect, a
@@ -969,27 +1002,7 @@ function writesGitSetup(flat: string): boolean {
 	for (const sub of flat.split(SUBCOMMANDS)) {
 		// Every git call, git setup path and `.git` word holds `git`: a sub-command without it is not read word by word.
 		if (!/git/i.test(sub)) continue;
-		const words = sub.trim().split(/\s+/).filter(Boolean).flatMap(gitWords);
-		let gitReads = true;
-		let sawGit = false;
-		const templateEnv = words.some((w) => /^GIT_TEMPLATE_DIR=/.test(w));
-		for (let i = 0; i < words.length; i++) {
-			if (!isGitWord(words[i])) continue;
-			sawGit = true;
-			const call = readGitCall(words, i, templateEnv);
-			if (call.writes) return true;
-			if (!call.reads) gitReads = false;
-		}
-		const program = (words.find((w) => !BEFORE_PROGRAM.test(w)) ?? "").split("/").pop() ?? "";
-		const last = words[words.length - 1] ?? "";
-		if (!GIT_SETUP_PATH.test(sub)) {
-			if (GIT_DIR_WORD.test(last) && !GIT_SETUP_READERS.has(program) && program !== "git") return true;
-			continue;
-		}
-		// A substitution or a subshell runs a program this does not place: fail closed.
-		if (/[`(]/.test(sub)) return true;
-		if (redirectsInto(sub)) return true;
-		if (!gitReads || !(GIT_SETUP_READERS.has(program) || (sawGit && program === "git"))) return true;
+		if (subWritesGitSetup(sub)) return true;
 	}
 	return false;
 }
@@ -1314,6 +1327,35 @@ function normalizeOperand(token: string, home: string | undefined): string {
 const RECURSIVE = /^(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/;
 const FORCE = /^(-[a-zA-Z]*f[a-zA-Z]*|--force)$/;
 
+/** The refusal of one target of a recursive+force `rm`, or undefined when it is a relative path the guard can place. */
+function rmTargetReason(target: string, home: string | undefined): string | undefined {
+	if (target === "/") return "rm recursive+force on /";
+	if (home && (target === home || target.startsWith(`${home}/`) || target === "~" || target.startsWith("~/"))) return "rm recursive+force on $HOME or ~";
+	if (target.startsWith("/")) return "rm recursive+force on absolute path";
+	// `X=/; rm -rf $X` reads as a relative path here, and the guard cannot know what the
+	// variable holds. An unattended `rm -r -f` at an unknown target is refused on that basis.
+	if (/[$`]/.test(target)) return "rm recursive+force on an unresolved target";
+	return undefined;
+}
+
+/** The refusal of one command cluster: nothing without an `rm` bearing both a recursive and a force flag. */
+function rmClusterReason(cluster: string, home: string | undefined): string | undefined {
+	const tokens = cluster.trim().split(/\s+/).filter(Boolean);
+	const rmAt = tokens.findIndex((t) => t === "rm" || t.endsWith("/rm"));
+	if (rmAt < 0) return undefined;
+	const args = tokens.slice(rmAt + 1);
+	const recursive = args.some((a) => RECURSIVE.test(a));
+	const force = args.some((a) => FORCE.test(a));
+	if (!recursive || !force) return undefined;
+	for (const a of args) {
+		if (a.startsWith("-")) continue;
+		// With no known home the `~`/$HOME rules cannot fire, but `/` and absolute paths still do.
+		const reason = rmTargetReason(normalizeOperand(a, home), home);
+		if (reason !== undefined) return reason;
+	}
+	return undefined;
+}
+
 /**
  * An `rm` bearing both a recursive and a force flag, aimed at `/`, any absolute path, or $HOME.
  * Every command cluster reachable through `;`, `&&`, `||`, `|` is checked,
@@ -1321,30 +1363,37 @@ const FORCE = /^(-[a-zA-Z]*f[a-zA-Z]*|--force)$/;
  */
 function rmRecursiveForceOnDangerousTarget(command: string, home: string | undefined): string | undefined {
 	for (const cluster of command.split(/;|&&|\|\||\||\n|`|\$\(|\)/)) {
-		const tokens = cluster.trim().split(/\s+/).filter(Boolean);
-		const rmAt = tokens.findIndex((t) => t === "rm" || t.endsWith("/rm"));
-		if (rmAt < 0) continue;
-		const args = tokens.slice(rmAt + 1);
-		let recursive = false;
-		let force = false;
-		for (const a of args) {
-			if (RECURSIVE.test(a)) recursive = true;
-			if (FORCE.test(a)) force = true;
-		}
-		if (!recursive || !force) continue;
-		for (const a of args) {
-			if (a.startsWith("-")) continue;
-			// With no known home the `~`/$HOME rules cannot fire, but `/` and absolute paths still do.
-			const target = normalizeOperand(a, home);
-			if (target === "/") return "rm recursive+force on /";
-			if (home && (target === home || target.startsWith(`${home}/`) || target === "~" || target.startsWith("~/"))) return "rm recursive+force on $HOME or ~";
-			if (target.startsWith("/")) return "rm recursive+force on absolute path";
-			// `X=/; rm -rf $X` reads as a relative path here, and the guard cannot know what the
-			// variable holds. An unattended `rm -r -f` at an unknown target is refused on that basis.
-			if (/[$`]/.test(target)) return "rm recursive+force on an unresolved target";
-		}
+		const reason = rmClusterReason(cluster, home);
+		if (reason !== undefined) return reason;
 	}
 	return undefined;
+}
+
+/** The label of the first pattern the scanned command matches, or undefined. */
+function patternLabel(scanned: string, command: string): string | undefined {
+	for (const [label, re] of PATTERNS) if (typeof re === "function" ? re(scanned, command) : re.test(scanned)) return label;
+	return undefined;
+}
+
+/** The reason of the rules that read the command as the pi-loops rules read it: the pattern list, a pi-loops stop, a human-only program, a rewritten pi-loops word, the loops directory, a git setup write. */
+function flatReason(flat: string, command: string, scanned: string, humanOnly: boolean, loopsDir: string | undefined, home: string, platform: NodeJS.Platform): string | undefined {
+	const label = patternLabel(scanned, command);
+	if (label !== undefined) return label;
+	if (stopsPiLoops(flat)) return PI_LOOPS_STOP;
+	if (humanOnly) return HUMAN_ONLY;
+	if (piLoopsWordRewritten(flat)) return REWRITTEN;
+	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) return OWN_FILES;
+	if (writesGitSetup(flat)) return GIT_SETUP;
+	return undefined;
+}
+
+/** The reason of the rules over the command's operands and quoting: a recursive+force `rm` at a target it must not take, a quote left open, or the bash-only forms a tool call's command hides (#429). */
+function operandReason(command: string, scanned: string, home: string, context: "gate" | "tool-call"): string | undefined {
+	const rm = rmRecursiveForceOnDangerousTarget(scanned, home || undefined);
+	if (rm || quoteLeftOpen(command)) return rm ?? UNREADABLE;
+	// pi runs a tool call's command in bash, where these hide what runs from every rule above (#429).
+	const bashOnly = context === "tool-call" ? bashOnlySyntax(command) : undefined;
+	return bashOnly ? bashOnlyReason(bashOnly) : undefined;
 }
 
 /**
@@ -1366,15 +1415,5 @@ export function dangerousCommandReason(command: string, home: string = process.e
 	const trimmed = command.trim();
 	if (allow.some((a) => allows(a, trimmed))) return undefined;
 	const scanned = dequote(command);
-	for (const [label, re] of PATTERNS) if (typeof re === "function" ? re(scanned, command) : re.test(scanned)) return label;
-	if (stopsPiLoops(flat)) return PI_LOOPS_STOP;
-	if (humanOnly) return HUMAN_ONLY;
-	if (piLoopsWordRewritten(flat)) return REWRITTEN;
-	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) return OWN_FILES;
-	if (writesGitSetup(flat)) return GIT_SETUP;
-	const rm = rmRecursiveForceOnDangerousTarget(scanned, home || undefined);
-	if (rm || quoteLeftOpen(command)) return rm ?? UNREADABLE;
-	// pi runs a tool call's command in bash, where these hide what runs from every rule above (#429).
-	const bashOnly = context === "tool-call" ? bashOnlySyntax(command) : undefined;
-	return bashOnly ? bashOnlyReason(bashOnly) : undefined;
+	return flatReason(flat, command, scanned, humanOnly, loopsDir, home, platform) ?? operandReason(command, scanned, home, context);
 }
