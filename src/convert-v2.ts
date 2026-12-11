@@ -1,11 +1,11 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { loopLane, parseLane } from "./lane.ts";
+import { type LaneId, loopLane, parseLane } from "./lane.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
 import { answerStep } from "./ask.ts";
-import { Inbox, UNDER_INBOX_LOCK } from "./inbox.ts";
+import { Inbox, type InboxSection, UNDER_INBOX_LOCK } from "./inbox.ts";
 import { writerAlive, LeaseStore } from "./lease.ts";
-import { RequestStore } from "./requests.ts";
+import { RequestStore, type Row } from "./requests.ts";
 import { RULES_FILE, RULES_LOCK, TriggerStore } from "./triggers.ts";
 import { type JobClock, type RunClose, clockStore } from "./clock.ts";
 import { stamp, validStamp } from "./schedule.ts";
@@ -263,6 +263,40 @@ export interface ClaimRowStores {
 /** The source of a row that 0.24.2's `/inbox claim` queued: `inbox:` and the finding's id. No source of this version starts so. */
 const OLD_CLAIM = "inbox:";
 
+/** The reopening of a claim's finding inside the inbox lock: the reason the row leaves, and the finding's cwd. */
+function reopenClaim(tx: InboxSection, finding: string, out: { handed: number; reopened: number }): { reason: string; cwd?: string } {
+	const there = tx.find(finding);
+	if (!there) return { reason: "its finding is not in the inbox" };
+	const reopen = answerStep("K2", there, { to: "none" }, { at: stamp(), lane: undefined });
+	if (!("refused" in reopen)) {
+		tx.write(reopen);
+		out.reopened++;
+	}
+	return { reason: !("refused" in reopen) || there.status === "new" ? "open again after the upgrade" : "its finding was answered since", cwd: there.cwd };
+}
+
+/** The conversion of one pre-upgrade claim row: remove it, reopen its finding, audit what it came to. */
+function convertRow(stores: ClaimRowStores, lane: LaneId, row: Row, source: string, out: { handed: number; reopened: number }): void {
+	const finding = source.slice(OLD_CLAIM.length);
+	let reason: string | undefined;
+	let cwd = row.payload?.cwd ?? "";
+	const taken = stores.inbox.sectionSync((tx) =>
+		stores.requests.removeIf(lane, row.id, (now) => {
+			if (now.handed_at !== undefined) {
+				reason = "handed over before the upgrade";
+				return true;
+			}
+			const reopened = reopenClaim(tx, finding, out);
+			reason = reopened.reason;
+			if (reopened.cwd !== undefined) cwd = reopened.cwd;
+			return true;
+		}, UNDER_INBOX_LOCK),
+	);
+	if (taken.outcome !== "removed" || reason === undefined) return;
+	if (taken.row.handed_at !== undefined) out.handed++;
+	stores.audit.appendAudit({ cwd, type: "request", traceId: row.id, state: "converted", sourceLabel: source, eventLabel: lane, details: { session_id: lane, kind: row.kind, finding, reason } });
+}
+
 /**
  * The third step of `convertStores` (design section 5; K1 and K2 of `PROTOCOL` in test/answer-protocol.ts): each
  * row of a conversation that 0.24.2 queued for a claim leaves its lane. For each, one
@@ -279,33 +313,8 @@ export function convertClaimRows(stores: ClaimRowStores, log: (line: string) => 
 		for (const row of stores.requests.list(lane)) {
 			const source = row.source as string;
 			if (row.kind !== "input" || !source.startsWith(OLD_CLAIM)) continue;
-			const finding = source.slice(OLD_CLAIM.length);
 			try {
-				let reason: string | undefined;
-				let cwd = row.payload?.cwd ?? "";
-				const taken = stores.inbox.sectionSync((tx) =>
-					stores.requests.removeIf(lane, row.id, (now) => {
-						if (now.handed_at !== undefined) {
-							reason = "handed over before the upgrade";
-							return true;
-						}
-						const there = tx.find(finding);
-						if (!there) reason = "its finding is not in the inbox";
-						else {
-							cwd = there.cwd;
-							const reopen = answerStep("K2", there, { to: "none" }, { at: stamp(), lane: undefined });
-							if (!("refused" in reopen)) {
-								tx.write(reopen);
-								out.reopened++;
-							}
-							reason = !("refused" in reopen) || there.status === "new" ? "open again after the upgrade" : "its finding was answered since";
-						}
-						return true;
-					}, UNDER_INBOX_LOCK),
-				);
-				if (taken.outcome !== "removed" || reason === undefined) continue;
-				if (taken.row.handed_at !== undefined) out.handed++;
-				stores.audit.appendAudit({ cwd, type: "request", traceId: row.id, state: "converted", sourceLabel: source, eventLabel: lane, details: { session_id: lane, kind: row.kind, finding, reason } });
+				convertRow(stores, lane, row, source, out);
 			} catch (err: unknown) {
 				log(`the claim ${row.id} queued before the upgrade was not converted; the next start tries again: ${errorText(err)}`);
 			}
