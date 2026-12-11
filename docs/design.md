@@ -369,7 +369,9 @@ check, the refresh and the removal treat the pair as one launcher: a foreign fil
 file under either name is left alone, a missing or stale half is rewritten, and uninstall removes
 both halves of a launcher of ours. A `sh` launcher an older version left in the directory is
 completed with the batch half rather than replaced as foreign. With no conventional user bin on
-Windows, the automatic target is the directory that already puts `pi` itself on PATH.
+Windows, the automatic target is the directory that already puts `pi` itself on PATH. When a
+launcher is already visible on PATH, repair and uninstall act on that launcher even if another
+`pi` directory comes first.
 
 Installing the launcher can write a file outside the loops directory on the first interactive start.
 The extension reports the write and gives the command to remove the launcher.
