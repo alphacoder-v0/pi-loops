@@ -5,6 +5,19 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the launcher is written for every shell a person types `pi-loops` in: `pi-loops.cmd`
+  for cmd and PowerShell, and the extensionless `sh` launcher beside it for Git Bash. Before, a
+  fresh install wrote only `pi-loops.cmd`, so Git Bash answered `pi-loops: command not found`;
+  only a shell launcher written by an older release still worked. With neither `~/.local/bin` nor
+  `/usr/local/bin` on `PATH`, the launcher now goes beside the `pi` command itself, so the first
+  Windows install needs no extra PATH setup. A launcher in a single executable application's pi
+  finds `node.exe` on Windows instead of looking only for a file named `node`. The first write
+  refuses a dangling link there, as it already did on Linux and macOS. Upgrade also reads the npm
+  install root correctly on Windows, so an install that was not exactly pinned is not pinned by
+  upgrading it.
+
 ## [0.27.1] - 2026-12-11
 
 ### Changed

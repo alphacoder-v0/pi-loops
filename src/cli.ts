@@ -852,11 +852,15 @@ export function upgradeSpec(packageDir: string, packageName: string, agentDir: s
 
 /** The directory `npm install` ran in (the one holding `node_modules`), if this copy is an npm install. */
 function npmInstallRoot(packageDir: string, packageName: string): string | undefined {
-	const segments = path.resolve(packageDir).split(path.sep).filter(Boolean);
+	const resolved = path.resolve(packageDir);
+	const root = path.parse(resolved).root;
+	// `C:` is not a path segment: splitting a Windows path without removing its drive root would
+	// rebuild the root as `C:\C:\…`.
+	const segments = resolved.slice(root.length).split(path.sep).filter(Boolean);
 	// A scoped name is two segments on disk, so compare as many as the name has.
 	const name = packageName.split("/").filter(Boolean);
 	if (!name.length || segments.slice(-name.length).join("/") !== name.join("/") || segments[segments.length - name.length - 1] !== "node_modules") return undefined;
-	return path.join(path.parse(path.resolve(packageDir)).root, ...segments.slice(0, -name.length - 1));
+	return path.join(root, ...segments.slice(0, -name.length - 1));
 }
 
 /**
@@ -1120,7 +1124,15 @@ export function usageFor(command: string | undefined): string {
  */
 export function launcherTarget(dir: string | undefined, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): string | undefined {
 	if (dir) return path.resolve(dir);
-	return [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
+	const standard = [path.join(os.homedir(), ".local", "bin"), "/usr/local/bin"].find((d) => isOnPath(d, pathEnv, platform));
+	if (standard) return standard;
+	if (platform !== "win32") return undefined;
+	// Windows has no conventional user bin. pi's own directory is already on PATH, whether pi's
+	// installer put it there or npm did, so the launcher can live beside the command that installed it.
+	return pathEnv
+		.split(path.delimiter)
+		.filter(Boolean)
+		.find((p) => path.isAbsolute(p) && (fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi"))));
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
@@ -1170,6 +1182,11 @@ function launcherDirFlag(flags: ReadonlyMap<string, string | true>): string | un
 	return dir;
 }
 
+/** Why no automatic launcher directory was found, in the user's shell vocabulary. */
+function noLauncherTargetWhy(platform: NodeJS.Platform): string {
+	return platform === "win32" ? "neither ~/.local/bin nor /usr/local/bin nor the directory pi is in is on your PATH" : "neither ~/.local/bin nor /usr/local/bin is on your PATH";
+}
+
 /**
  * `uninstall-launcher`: remove the launcher, and remember that it was removed so no session start
  * writes it again (`ui.json` `launcher: "declined"`, which `install-launcher` clears). Only a
@@ -1179,10 +1196,10 @@ function launcherDirFlag(flags: ReadonlyMap<string, string | true>): string | un
  */
 export function uninstallLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): number {
 	writeUiPref(defaultLoopsDir(piAgentDir()), "launcher", "declined");
-	const target = launcherTarget(dir);
+	const target = launcherTarget(dir, process.env.PATH ?? "", platform);
 	const again = "no pi session writes it again; `/pi-loops install-launcher` in pi puts it back";
 	if (!target) {
-		out("no launcher to remove: neither ~/.local/bin nor /usr/local/bin is on your PATH; pass the directory with --dir <dir>");
+		out(`no launcher to remove: ${noLauncherTargetWhy(platform)}; pass the directory with --dir <dir>`);
 		out(`  ${again}`);
 		return 0;
 	}
@@ -1198,13 +1215,16 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 	}
 	if (state === "absent") out(`no launcher at ${file}`);
 	else {
-		try {
-			fs.rmSync(file);
-		} catch (err: any) {
-			out(`could not remove ${file}: ${errorText(err)}`);
-			return 1;
+		const pieces = launcherPieces(entryDir, node ?? "", agentDir, target, platform).filter((piece) => fs.existsSync(piece.file));
+		for (const piece of pieces) {
+			try {
+				fs.rmSync(piece.file);
+			} catch (err: any) {
+				out(`could not remove ${piece.file}: ${errorText(err)}`);
+				return 1;
+			}
+			out(`removed ${piece.file}`);
 		}
-		out(`removed ${file}`);
 	}
 	out(`  ${again}`);
 	return 0;
@@ -1241,10 +1261,10 @@ function piInstallEntries(agentDir: string): string[] {
  * that fixes it without asking you to publish or install anything else.
  */
 export async function installLauncher(dir: string | undefined, out: (line: string) => void, platform: NodeJS.Platform = process.platform): Promise<number> {
-	const target = launcherTarget(dir);
+	const target = launcherTarget(dir, process.env.PATH ?? "", platform);
 	if (!target) {
-		out("no directory to install into: neither ~/.local/bin nor /usr/local/bin is on your PATH.");
-		out("pass one with --dir <dir>, or add ~/.local/bin to PATH and run this again.");
+		out(`no directory to install into: ${noLauncherTargetWhy(platform)}.`);
+		out(platform === "win32" ? "pass one with --dir <dir>, or put pi itself on PATH and run this again." : "pass one with --dir <dir>, or add ~/.local/bin to PATH and run this again.");
 		return 1;
 	}
 	if (dir && !isOnPath(target)) out(`note: ${target} is not on your PATH, so the command will not be found there yet`);
@@ -1256,8 +1276,7 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 	}
 	try {
 		fs.mkdirSync(target, { recursive: true });
-		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir, platform), { mode: 0o755 });
-		if (platform !== "win32") fs.chmodSync(file, 0o755);
+		writeLauncherPieces(launcherPieces(entryDir, node, agentDir, target, platform), platform);
 	} catch (err: any) {
 		out(`could not write ${file}: ${errorText(err)}`);
 		return 1;
@@ -1403,20 +1422,53 @@ export type LauncherState = "absent" | "current" | "stale" | "other" | "foreign"
  * a function of its arguments and the session-start caller is a few lines.
  */
 export function launcherState(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { file: string; state: LauncherState } {
-	const file = path.join(target, launcherFileName(platform));
+	const pieces = launcherPieces(entryDir, node, agentDir, target, platform);
+	const states = pieces.map((piece) => launcherPieceState(piece, entryDir));
+	const first = pieces[0];
+	if (states.every((piece) => piece.state === "absent")) return { file: first.file, state: "absent" };
+	if (states.every((piece) => piece.state === "current")) return { file: first.file, state: "current" };
+	// Somebody else's file, or another copy's, is never rewritten to complete the pair.
+	const foreign = states.find((piece) => piece.state === "foreign");
+	if (foreign) return { file: foreign.file, state: "foreign" };
+	const other = states.find((piece) => piece.state === "other");
+	if (other) return { file: other.file, state: "other" };
+	return { file: first.file, state: "stale" };
+}
+
+interface LauncherPiece {
+	file: string;
+	text: string;
+	header: string;
+}
+
+/** Every file a launcher is on this platform: the batch file and its sh companion on Windows. */
+function launcherPieces(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform): LauncherPiece[] {
+	const sh = { file: path.join(target, "pi-loops"), text: launcherScriptSh(entryDir, node, agentDir), header: LAUNCHER_HEADER };
+	if (platform !== "win32") return [sh];
+	return [{ file: path.join(target, "pi-loops.cmd"), text: launcherScriptCmd(entryDir, node, agentDir), header: LAUNCHER_HEADER_CMD }, sh];
+}
+
+function writeLauncherPieces(pieces: LauncherPiece[], platform: NodeJS.Platform): void {
+	for (const piece of pieces) {
+		fs.writeFileSync(piece.file, piece.text, { mode: 0o755 });
+		if (platform !== "win32") fs.chmodSync(piece.file, 0o755);
+	}
+}
+
+/** One launcher file's state, against the exact text this copy would write there. */
+function launcherPieceState(piece: LauncherPiece, entryDir: string): { file: string; state: LauncherState } {
 	let found: string;
 	try {
 		// A link, dangling or not, a directory or a file nobody can read: this project writes none
 		// of these, so whatever is there is somebody's own, and absent means only that nothing is.
-		if (!fs.lstatSync(file).isFile()) return { file, state: "foreign" };
-		found = fs.readFileSync(file, "utf8");
+		if (!fs.lstatSync(piece.file).isFile()) return { file: piece.file, state: "foreign" };
+		found = fs.readFileSync(piece.file, "utf8");
 	} catch (err: any) {
-		return { file, state: err?.code === "ENOENT" ? "absent" : "foreign" };
+		return { file: piece.file, state: err?.code === "ENOENT" ? "absent" : "foreign" };
 	}
-	const header = platform === "win32" ? LAUNCHER_HEADER_CMD : LAUNCHER_HEADER;
-	if (!found.startsWith(header)) return { file, state: "foreign" };
-	if (found === launcherScript(entryDir, node, agentDir, platform)) return { file, state: "current" };
-	return { file, state: oursToRewrite(found, entryDir) ? "stale" : "other" };
+	if (!found.startsWith(piece.header)) return { file: piece.file, state: "foreign" };
+	if (found === piece.text) return { file: piece.file, state: "current" };
+	return { file: piece.file, state: oursToRewrite(found, entryDir) ? "stale" : "other" };
 }
 
 /**
@@ -1454,13 +1506,13 @@ function oursToRewrite(script: string, entryDir: string): boolean {
 }
 
 /**
- * The write a session start makes: a new file in a directory that is already there, created
- * exclusively, so a path that is already there in any form, a dangling link included, fails the
- * create and is left as it is. It is quietly nothing, because the same file appearing between the
- * check and the write is somebody else's.
+ * The write a session start makes: the launcher's file or files in a directory that is already
+ * there, each created exclusively, so a path that is already there in any form, a dangling link
+ * included, fails the create and is left as it is. It is quietly nothing, because the same file
+ * appearing between the check and the write is somebody else's.
  */
 export function addLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { kind: "added"; file: string } | { kind: "none" } | { kind: "failed"; message: string } {
-	const file = path.join(target, launcherFileName(platform));
+	const pieces = launcherPieces(entryDir, node, agentDir, target, platform);
 	try {
 		// A directory already on your PATH, as the docs promise: PATH can name ~/.local/bin before
 		// anything has made it, and making it is for an install-launcher somebody asked for.
@@ -1469,25 +1521,48 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		// Not there, or not reachable: either way there is no directory on PATH to write into.
 		return { kind: "none" };
 	}
-	let fd: number;
+	const written: string[] = [];
+	let writing = pieces[0].file;
 	try {
-		fd = fs.openSync(file, "wx", 0o755);
+		for (const piece of pieces) {
+			writing = piece.file;
+			if (pathOccupied(piece.file)) {
+				// Windows follows a dangling link at open(wx) where POSIX answers EEXIST. Looking first
+				// keeps a link somewhere else from becoming the launcher there.
+				const err = new Error(`EEXIST: file already exists, open '${piece.file}'`) as NodeJS.ErrnoException;
+				err.code = "EEXIST";
+				throw err;
+			}
+			let fd: number | undefined;
+			try {
+				fd = fs.openSync(piece.file, "wx", 0o755);
+				written.push(piece.file);
+				fs.writeSync(fd, piece.text);
+				if (platform !== "win32") fs.fchmodSync(fd, 0o755);
+				fs.closeSync(fd);
+				fd = undefined;
+			} finally {
+				if (fd !== undefined) fs.closeSync(fd);
+			}
+		}
 	} catch (err: any) {
-		if (err?.code === "EEXIST") return { kind: "none" };
-		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
-	}
-	try {
-		fs.writeSync(fd, launcherScript(entryDir, node, agentDir, platform));
-		if (platform !== "win32") fs.fchmodSync(fd, 0o755);
-	} catch (err: any) {
-		fs.closeSync(fd);
-		// The file is ours, made a moment ago: a half-written one would read as somebody else's
+		// Each file is ours, made a moment ago: a half-written pair would read as somebody else's
 		// from then on and never be written again, so it goes.
-		fs.rmSync(file, { force: true });
-		return { kind: "failed", message: `could not write ${file}: ${errorText(err)}` };
+		for (const file of written) fs.rmSync(file, { force: true });
+		if (err?.code === "EEXIST") return { kind: "none" };
+		return { kind: "failed", message: `could not write ${writing}: ${errorText(err)}` };
 	}
-	fs.closeSync(fd);
-	return { kind: "added", file };
+	return { kind: "added", file: pieces[0].file };
+}
+
+/** Anything already at `file`, including a dangling link or a path that cannot be interrogated. */
+function pathOccupied(file: string): boolean {
+	try {
+		fs.lstatSync(file);
+		return true;
+	} catch (err: any) {
+		return err?.code !== "ENOENT";
+	}
 }
 
 /** The file, or undefined when there is nothing there to read — which is the same news. */
@@ -1505,16 +1580,16 @@ function readLauncher(file: string): string | undefined {
  * no launcher, somebody else's, another copy's, or already this one — so this is safe to call on
  * every start.
  *
- * It writes exactly one file, and only one that is already a launcher of ours: nothing new appears
- * anywhere from a start nobody answered a question at.
+ * It writes only the files of a launcher that is already ours. On Windows a missing companion can
+ * appear there, because it is half of that launcher; nothing wholly new appears anywhere from a
+ * start nobody answered a question at.
  */
 export function refreshLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { message: string; ok: boolean } | undefined {
 	const { file, state } = launcherState(entryDir, node, agentDir, target, platform);
 	if (state !== "stale") return undefined;
 	const why = staleReason(readLauncher(file) ?? "", entryDir, node);
 	try {
-		fs.writeFileSync(file, launcherScript(entryDir, node, agentDir, platform), { mode: 0o755 });
-		if (platform !== "win32") fs.chmodSync(file, 0o755);
+		writeLauncherPieces(launcherPieces(entryDir, node, agentDir, target, platform), platform);
 	} catch (err: any) {
 		return { ok: false, message: `could not refresh the \`pi-loops\` launcher at ${file}: ${errorText(err)}` };
 	}

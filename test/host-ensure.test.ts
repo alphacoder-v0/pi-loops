@@ -269,7 +269,7 @@ test("a new host that claims over a dead host's record counts that crash", async
 	assert.equal(readSpawnLog(dir).crashes?.length, 1);
 });
 
-test("under bun the host runs on the node found on PATH", () => {
+test("under bun the host runs on the node found on PATH", { skip: process.platform === "win32" && "POSIX PATH fixture" }, () => {
 	const pathEnv = ["/opt/bun/bin", "/usr/local/bin", "/usr/bin"].join(":");
 	assert.equal(nodeOnPath(pathEnv, (f) => f === "/usr/local/bin/node" || f === "/usr/bin/node"), "/usr/local/bin/node");
 	assert.equal(nodeOnPath(pathEnv, () => false), undefined);
@@ -286,6 +286,15 @@ test("under bun the host runs on the node found on PATH", () => {
 	assert.equal(nodeOnPath([path.join(repo, "bin"), link, "/usr/bin"].join(":"), () => true, path.join(repo, "sub")), "/usr/bin/node", "the repository root, and a link into it: skipped");
 	const home = os.homedir();
 	assert.equal(nodeOnPath([path.join(home, ".nvm", "versions", "node", "v24", "bin")].join(":"), () => true, home), path.join(home, ".nvm", "versions", "node", "v24", "bin", "node"), "opened in the home directory: that is no project, and nvm lives there");
+});
+
+test("on Windows the node on PATH is node.exe before a file named node", { skip: process.platform !== "win32" && "Windows executable name" }, () => {
+	const dir = "C:\\nodejs-test";
+	const exe = path.join(dir, "node.exe");
+	const plain = path.join(dir, "node");
+	const pathEnv = [dir, "C:\\other"].join(path.delimiter);
+	assert.equal(nodeOnPath(pathEnv, (f) => f === exe || f === plain), exe);
+	assert.equal(nodeOnPath(pathEnv, (f) => f === plain), plain, "a file named node is still accepted when node.exe is not there");
 });
 
 test("a pi in a single executable application that embeds node starts what it runs on the node found on PATH, never on its own binary", () => {
