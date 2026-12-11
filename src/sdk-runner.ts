@@ -585,6 +585,46 @@ export function usageSince(stats: SessionStats, base?: SessionStats): RunnerResu
  */
 export const LENGTH_STOP_MESSAGE = "the reply was cut at the model's output token limit";
 
+/** The run's last assistant reply: its text joined, and its stop reason. Only the messages scanned are this turn's. */
+function replyScan(messages: any[]): { assistant: any; text: string; stopReason: string | undefined } {
+	const assistant = [...messages].reverse().find((message) => message?.role === "assistant");
+	const text = assistant ? (assistant.content as any[]).filter((b) => b?.type === "text").map((b) => b.text).join("\n") : "";
+	return { assistant, text, stopReason: assistant?.stopReason };
+}
+
+/** The warning the record carries: the run's own, then the cut a held turn absorbed. */
+function warningOf(telemetry: RunTelemetry | undefined, cut: boolean, cutFails: boolean): string | undefined {
+	return [telemetry?.warning, cut && !cutFails ? LENGTH_STOP_MESSAGE : undefined].filter(Boolean).join("; ") || undefined;
+}
+
+/** The replying model's `provider/model`, when there was a reply. */
+function modelOf(assistant: any): string | undefined {
+	return assistant ? `${assistant.provider}/${assistant.model}` : undefined;
+}
+
+/** Whether the run counts as ok: nothing stopped it, its reply is there, and no failure mark. */
+function outcomeOk(input: { budgetStop: boolean; timedOut: boolean; aborted: boolean; thrown?: string; stopReason?: string; cutFails: boolean; hasReply: boolean }): boolean {
+	return !input.budgetStop && !input.timedOut && !input.aborted && !input.thrown && input.stopReason !== "error" && input.stopReason !== "aborted" && !input.cutFails && input.hasReply;
+}
+
+/** The stop reason the record carries: a budget stop reports the abort it performed; a timeout reports the failure it is. */
+function stopReasonOf(budgetStop: boolean, timedOut: boolean, stopReason: string | undefined): string | undefined {
+	if (budgetStop) return "aborted";
+	if (timedOut) return "error";
+	return stopReason;
+}
+
+/** Why the run failed, in the order the schedulers read it: a deliberate stop, a throw, the deadline, an abort, the provider, the cut. */
+function failureMessage(input: { budgetStopMessage?: string; thrown?: string; timedOut: boolean; timeoutMs?: number; aborted: boolean; stopReason?: string; providerError: string; cut: boolean }): string | undefined {
+	if (input.budgetStopMessage != null) return input.budgetStopMessage;
+	if (input.thrown !== undefined) return input.thrown;
+	if (input.timedOut && input.timeoutMs !== undefined) return `timed out after ${Math.round(input.timeoutMs / 1000)}s`;
+	if (input.aborted) return "aborted";
+	if (input.stopReason === "error") return input.providerError;
+	if (input.cut) return LENGTH_STOP_MESSAGE;
+	return undefined;
+}
+
 /** A finished (or failed) sub-session, reduced to what the schedulers record. */
 export function collect(
 	session: { messages: unknown[]; sessionId: string; sessionFile: string | undefined; getSessionStats(): SessionStats; agent: { state: { errorMessage?: string } } },
@@ -598,18 +638,16 @@ export function collect(
 ): RunnerResult {
 	// Only this run's messages: in a conversation that already had answers, the last one before this
 	// turn is not this turn's reply, and a turn that produced none must not borrow it.
-	const messages = (session.messages as any[]).slice(baseline?.messages ?? 0);
-	const assistant = [...messages].reverse().find((message) => message?.role === "assistant");
-	const text = assistant ? (assistant.content as any[]).filter((b) => b?.type === "text").map((b) => b.text).join("\n") : "";
-	const stopReason: string | undefined = assistant?.stopReason;
+	const reply = replyScan((session.messages as any[]).slice(baseline?.messages ?? 0));
+	const { assistant, text, stopReason } = reply;
 	// The last reply the model gave, kept or taken out by pi; a tool call before it is not a reply to it.
 	const cut = stopReason === "length" || telemetry?.cut === true;
 	// A held turn is a turn of the conversation, as it is in a window, where pi shows a cut reply and the turn ends.
 	const cutFails = cut && req.kind !== "held";
 	const stats = session.getSessionStats();
 	const aborted = req.signal?.aborted ?? false;
-	const errorMessage = budgetStopMessage ?? thrown ?? (timedOut && req.timeoutMs !== undefined ? `timed out after ${Math.round(req.timeoutMs / 1000)}s` : aborted ? "aborted" : stopReason === "error" ? providerErrorText(assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error") : cut ? LENGTH_STOP_MESSAGE : undefined);
-	const ok = !budgetStopMessage && !timedOut && !aborted && !thrown && stopReason !== "error" && stopReason !== "aborted" && !cutFails && !!assistant;
+	const errorMessage = failureMessage({ budgetStopMessage, thrown, timedOut, timeoutMs: req.timeoutMs, aborted, stopReason, providerError: providerErrorText(assistant?.errorMessage ?? session.agent.state.errorMessage ?? "model error"), cut });
+	const ok = outcomeOk({ budgetStop: !!budgetStopMessage, timedOut, aborted, thrown, stopReason, cutFails, hasReply: !!assistant });
 	return {
 		ok,
 		exitCode: ok ? 0 : 1,
@@ -622,9 +660,9 @@ export function collect(
 		// is exactly right for a run the cap ended, and is what an abort mid-call reports anyway.
 		// A timeout is the opposite: the job did fail, so it must not report the abort that the
 		// deadline used to stop it. The slot is spent and the failure is counted.
-		stopReason: budgetStopMessage ? "aborted" : timedOut ? "error" : stopReason,
-		warning: [telemetry?.warning, cut && !cutFails ? LENGTH_STOP_MESSAGE : undefined].filter(Boolean).join("; ") || undefined,
-		model: assistant ? `${assistant.provider}/${assistant.model}` : undefined,
+		stopReason: stopReasonOf(!!budgetStopMessage, timedOut, stopReason),
+		warning: warningOf(telemetry, cut, cutFails),
+		model: modelOf(assistant),
 		// A run that silently retried five times or compacted twice must not look like a clean one.
 		retries: telemetry?.retries,
 		compactions: telemetry?.compactions,
