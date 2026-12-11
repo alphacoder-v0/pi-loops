@@ -1414,15 +1414,21 @@ function leaveRow(store: RequestStore, sinks: EngineSinks, row: Row, exit: Exclu
 	store.remove(row.lane, [row.id]);
 }
 
-export async function applyFate(store: RequestStore, sinks: EngineSinks, row: ClaimedRow, fate: { do: "leave"; exit: "delivered" | "stopped" | "parked" } | { do: "owed" } | { do: "retry"; attempts: number; why: string; wait?: false } | { do: "dead"; attempts: number; why: string }, now: number): Promise<"removed" | "waiting" | "failed" | "dead"> {
+/** The leave/owed part of every fate: its outcome, or undefined for the fates that count an attempt. */
+function leaveOrOwed(store: RequestStore, sinks: EngineSinks, row: ClaimedRow, fate: { do: string; exit?: "delivered" | "stopped" | "parked" }): "removed" | "waiting" | undefined {
 	if (fate.do === "leave") {
-		leaveRow(store, sinks, row, fate.exit);
+		leaveRow(store, sinks, row, fate.exit ?? "stopped");
 		return "removed";
 	}
 	if (fate.do === "owed") {
 		store.update(row.lane, row.id, { run: undefined });
 		return "waiting";
 	}
+	return undefined;
+}
+
+export async function applyFate(store: RequestStore, sinks: EngineSinks, row: ClaimedRow, fate: { do: "leave"; exit: "delivered" | "stopped" | "parked" } | { do: "owed" } | { do: "retry"; attempts: number; why: string; wait?: false } | { do: "dead"; attempts: number; why: string }, now: number): Promise<"removed" | "waiting" | "failed" | "dead"> {
+	if (fate.do === "leave" || fate.do === "owed") return leaveOrOwed(store, sinks, row, fate)!;
 	if (fate.do === "dead") {
 		await deadLetter(store, sinks, { ...row, attempts: fate.attempts, last_error: fate.why }, `failed ${fate.attempts} times: ${fate.why}`);
 		return "dead";
@@ -1447,6 +1453,27 @@ export interface Closed {
 	outcome: "removed" | "waiting" | "failed" | "dead";
 }
 
+/** The interrupted record a run that never wrote one gets, exactly as the ledger shows one. */
+function interruptedOf(row: ClaimedRow, jobId: string | undefined, named: { id: string; name?: string; cwd: string } | undefined, now: number): RunRecord {
+	return { runId: row.run.id, jobId: jobId ?? (parseLane(row.lane)?.kind === "check" ? row.lane : ""), ...(named?.name ? { jobName: named.name } : {}), stateful: false, cwd: row.payload?.cwd ?? named?.cwd ?? "", pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(now), ok: false, error: INTERRUPTED, findings: 0, droppedFindings: 0, stateUpdated: false, interrupted: true };
+}
+
+/** The end a closed run came to: its own when it wrote one, else an interrupted record written now. */
+function endOfClosedRun(sinks: EngineSinks, row: ClaimedRow, proof: Proof, jobId: string | undefined, now: number, record?: RunRecord): Closed["end"] {
+	const end = proof.ran(row);
+	if (end) return end;
+	const named = jobId === undefined ? undefined : sinks.ledger.load().find((j) => j.id === jobId);
+	const written: RunRecord = record ?? interruptedOf(row, jobId, named, now);
+	sinks.ledger.appendRun(written);
+	return runEnd(written);
+}
+
+/** What the row's fate does to the stores: leave, owe or fail it, and the outcome that is. */
+async function applyRowFate(store: RequestStore, sinks: EngineSinks, row: ClaimedRow, fate: Closed["settlement"]["row"], now: number): Promise<Closed["outcome"]> {
+	if (fate.do === "leave" || fate.do === "owed") return leaveOrOwed(store, sinks, row, fate)!;
+	return await failRow(store, sinks, row, fate.why, "backoff", now);
+}
+
 /**
  * The closing of the run that claimed `row`: the one function that takes a claim off a row. Two
  * callers: a drain, for a `close` action (the claim's process is gone, and the caller holds the
@@ -1466,14 +1493,7 @@ export interface Closed {
  */
 export async function closeRun(store: RequestStore, sinks: EngineSinks, row: ClaimedRow, proof: Proof, now: number, record?: RunRecord): Promise<Closed> {
 	const jobId = jobOf(row.source);
-	let end = proof.ran(row);
-	if (!end) {
-		const named = jobId === undefined ? undefined : sinks.ledger.load().find((j) => j.id === jobId);
-		const written: RunRecord = record ?? { runId: row.run.id, jobId: jobId ?? (parseLane(row.lane)?.kind === "check" ? row.lane : ""), ...(named?.name ? { jobName: named.name } : {}), stateful: false, cwd: row.payload?.cwd ?? named?.cwd ?? "", pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(now), ok: false, error: INTERRUPTED, findings: 0, droppedFindings: 0, stateUpdated: false, interrupted: true };
-		sinks.ledger.appendRun(written);
-		end = runEnd(written);
-	}
-	const closed = end;
+	const closed = endOfClosedRun(sinks, row, proof, jobId, now, record);
 	// Whether the prompt is in the conversation. A run that ended spends its slot either way (the
 	// table of `settle`); a run that did not end is delivered only when its prompt is there.
 	// A check lane's run counts as written once claimed: its sub-agent may already have acted (posted,
@@ -1485,14 +1505,7 @@ export async function closeRun(store: RequestStore, sinks: EngineSinks, row: Cla
 	const job = named && settlement.disable ? (await sinks.ledger.disable(named.id, settlement.disable)) ?? named : named;
 	const fate = settlement.row;
 	if (job && fate.do === "leave" && fate.exit === "delivered" && fate.successor) store.appendIfAbsent(plainJobRow(job, successorId(job.id, row.id), `cron:${job.id}`, "", sinks.self(), now));
-	let outcome: Closed["outcome"];
-	if (fate.do === "leave") {
-		leaveRow(store, sinks, row, fate.exit);
-		outcome = "removed";
-	} else if (fate.do === "owed") {
-		store.update(row.lane, row.id, { run: undefined });
-		outcome = "waiting";
-	} else outcome = await failRow(store, sinks, row, fate.why, "backoff", now);
+	const outcome = await applyRowFate(store, sinks, row, fate, now);
 	return { settlement, end: closed, job, outcome };
 }
 
