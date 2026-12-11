@@ -624,29 +624,62 @@ export type EnsureNone =
 	| { kind: "none"; why: "paused"; reason: string; pause: string };
 export type EnsureAction = EnsureNone | { kind: "spawn" } | { kind: "upgrade" };
 
-export function decideEnsure(input: EnsureInput): EnsureAction {
-	if (input.envOff) return { kind: "none", why: "env-off", reason: "PI_LOOPS_HOST=off" };
-	if (input.host) {
-		const cmp = compareVersions(input.myVersion, input.host.version);
-		// It looks at that copy every tick and waits for its runs in flight; making way now would cut them (#299).
-		if (cmp > 0 && input.host.followsMine && !input.asked) return { kind: "none", why: "hands-over", reason: HANDS_OVER_ITSELF };
-		if (cmp > 0 || (cmp === 0 && input.myPiVersion !== undefined && input.host.piVersion !== undefined && compareVersions(input.myPiVersion, input.host.piVersion) > 0)) return { kind: "upgrade" };
-		return { kind: "none", why: "running", reason: "running" };
-	}
-	const work = input.automation;
-	if (!input.asked && !input.page && !hasHostWork(work)) return { kind: "none", why: "nothing", reason: "nothing to run" };
+/** The decision when a host process answers: leave it, hand over to it, or upgrade it. */
+function ensureWithHost(input: EnsureInput): EnsureAction {
+	const host = input.host!;
+	const cmp = compareVersions(input.myVersion, host.version);
+	// It looks at that copy every tick and waits for its runs in flight; making way now would cut them (#299).
+	if (cmp > 0 && host.followsMine && !input.asked) return { kind: "none", why: "hands-over", reason: HANDS_OVER_ITSELF };
+	if (cmp > 0 || (cmp === 0 && input.myPiVersion !== undefined && host.piVersion !== undefined && compareVersions(input.myPiVersion, host.piVersion) > 0)) return { kind: "upgrade" };
+	return { kind: "none", why: "running", reason: "running" };
+}
+
+/** `nothing to run`: an unasked start with no work and no page. */
+function ensureNothing(input: EnsureInput): EnsureAction | undefined {
+	return !input.asked && !input.page && !hasHostWork(input.automation) ? { kind: "none", why: "nothing", reason: "nothing to run" } : undefined;
+}
+
+/** `newer`: a newer client that asked the old host to make way starts its own. */
+function ensureNewer(input: EnsureInput): EnsureAction | undefined {
 	// The newer client that asked the old host to make way starts its own; an older one starting the
 	// old code in the gap is how two versions traded the host back and forth, aborting runs each time.
-	if (input.upgrader?.alive && compareVersions(input.myVersion, input.upgrader.version) < 0) return { kind: "none", why: "newer", reason: `a newer pi-loops (pid ${input.upgrader.pid}) is already running` };
-	if (!input.asked && crashPaused(input.spawns, input.now)) {
-		const pause = crashPauseText(input.spawns, "/pi-loops start");
-		return { kind: "none", why: "paused", reason: `paused: ${pause}`, pause };
-	}
+	return input.upgrader?.alive && compareVersions(input.myVersion, input.upgrader.version) < 0 ? { kind: "none", why: "newer", reason: `a newer pi-loops (pid ${input.upgrader.pid}) is already running` } : undefined;
+}
+
+/** `paused`: an unasked start inside the crash pause. */
+function ensurePaused(input: EnsureInput): EnsureAction | undefined {
+	if (input.asked || !crashPaused(input.spawns, input.now)) return undefined;
+	const pause = crashPauseText(input.spawns, "/pi-loops start");
+	return { kind: "none", why: "paused", reason: `paused: ${pause}`, pause };
+}
+
+/** `stopped`: a person's stop, which even an asked start reads first. */
+function ensureStopped(input: EnsureInput): EnsureAction | undefined {
 	// `[host] auto = false` does not keep a window from starting it: it makes the process leave once
 	// no window is open (`leavesWithWindows`), as 0.22.8 ran loops only while a pi was open.
-	if (input.stopped) return { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" };
-	if (!input.asked && !input.page && input.spawns.notBefore && input.now < Date.parse(input.spawns.notBefore)) return { kind: "none", why: "backing-off", reason: `backing off until ${input.spawns.notBefore}` };
-	if (input.spawns.attempts.some((a) => a.outcome === undefined && input.now - Date.parse(a.at) < 10_000 && input.now >= Date.parse(a.at))) return { kind: "none", why: "starting", reason: "a start is in progress" };
+	return input.stopped ? { kind: "none", why: "stopped", reason: "stopped (/pi-loops start resumes it)" } : undefined;
+}
+
+/** `backing-off`: an unasked start inside the spawn backoff. */
+function ensureBackingOff(input: EnsureInput): EnsureAction | undefined {
+	return !input.asked && !input.page && input.spawns.notBefore && input.now < Date.parse(input.spawns.notBefore) ? { kind: "none", why: "backing-off", reason: `backing off until ${input.spawns.notBefore}` } : undefined;
+}
+
+/** `starting`: a start already in flight, whoever asked. */
+function ensureStarting(input: EnsureInput): EnsureAction | undefined {
+	return input.spawns.attempts.some((a) => a.outcome === undefined && input.now - Date.parse(a.at) < 10_000 && input.now >= Date.parse(a.at)) ? { kind: "none", why: "starting", reason: "a start is in progress" } : undefined;
+}
+
+/** The no-host gates in their reading order: the first that answers is the answer. */
+const ENSURE_GATES: readonly ((input: EnsureInput) => EnsureAction | undefined)[] = [ensureNothing, ensureNewer, ensurePaused, ensureStopped, ensureBackingOff, ensureStarting];
+
+export function decideEnsure(input: EnsureInput): EnsureAction {
+	if (input.envOff) return { kind: "none", why: "env-off", reason: "PI_LOOPS_HOST=off" };
+	if (input.host) return ensureWithHost(input);
+	for (const gate of ENSURE_GATES) {
+		const action = gate(input);
+		if (action) return action;
+	}
 	return { kind: "spawn" };
 }
 

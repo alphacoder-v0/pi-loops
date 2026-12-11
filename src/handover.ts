@@ -494,6 +494,17 @@ export function handoverOwed(input: { readonly copy: string | undefined; readonl
 	return input.copy !== undefined && input.background !== undefined && compareVersions(input.background, input.copy) < 0;
 }
 
+/** The report line or lines of one upgrade outcome, `upgraded` first for the kinds the install completes. */
+function outcomeLines(o: Exclude<UpgradeOutcome, { kind: "unchanged" }>, log: string, upgraded: string[], itDidNot: string): string[] {
+	if (o.kind === "handed-over") return [...upgraded, `pi-loops in the background restarted as ${o.version} (pid ${o.pid})`];
+	if (o.kind === "not-running") return [...upgraded, `pi-loops is not running in the background; it runs ${o.version} when it starts again`];
+	if (o.kind === "did-not-start") return [`${itDidNot} start in the background (${o.why}); pi-loops ${o.old} keeps running there. See ${log}`];
+	if (o.kind === "made-way") return [`${itDidNot} start in the background (${o.why}) after pi-loops ${o.old} made way for it. See ${log}; pi-loops start tries again`];
+	if (o.kind === "waiting") return [...upgraded, `pi-loops in the background (pid ${o.pid}) runs ${o.old} until its runs and page turns in flight end, ${DEFER_MAX_MS / 60_000} min at the latest, then restarts as ${o.version} by itself; pi-loops status says what it waits for, and pi-loops restart restarts it now and cuts them`];
+	if (o.kind === "declined") return [...upgraded, `pi-loops in the background (pid ${o.pid}) still runs ${o.old} and did not start ${o.version}; see ${log}, or run pi-loops restart`];
+	return [...upgraded, `pi-loops in the background (pid ${o.pid}) has not restarted yet; see ${log}`];
+}
+
 /**
  * What `pi-loops upgrade` prints for an outcome, and its exit status. `log` is the path of
  * `host.log`; `windows` is how many pi windows are open, which keep the pi-loops they loaded.
@@ -504,14 +515,7 @@ export function upgradeReport(o: UpgradeOutcome, log: string, windows: number, i
 	if (o.kind === "unchanged") return { code: 1, lines: [o.found === undefined ? `pi install finished, but the package.json in ${o.packageDir} cannot be read: see pi's output above` : `pi install finished, but ${o.packageDir} still says ${o.found}: nothing was upgraded`] };
 	const upgraded = installed ? [`upgraded to ${o.version}`] : [];
 	const itDidNot = installed ? `upgraded to ${o.version}, but it did not` : `pi-loops ${o.version} did not`;
-	const lines =
-		o.kind === "handed-over" ? [...upgraded, `pi-loops in the background restarted as ${o.version} (pid ${o.pid})`]
-		: o.kind === "not-running" ? [...upgraded, `pi-loops is not running in the background; it runs ${o.version} when it starts again`]
-		: o.kind === "did-not-start" ? [`${itDidNot} start in the background (${o.why}); pi-loops ${o.old} keeps running there. See ${log}`]
-		: o.kind === "made-way" ? [`${itDidNot} start in the background (${o.why}) after pi-loops ${o.old} made way for it. See ${log}; pi-loops start tries again`]
-		: o.kind === "waiting" ? [...upgraded, `pi-loops in the background (pid ${o.pid}) runs ${o.old} until its runs and page turns in flight end, ${DEFER_MAX_MS / 60_000} min at the latest, then restarts as ${o.version} by itself; pi-loops status says what it waits for, and pi-loops restart restarts it now and cuts them`]
-		: o.kind === "declined" ? [...upgraded, `pi-loops in the background (pid ${o.pid}) still runs ${o.old} and did not start ${o.version}; see ${log}, or run pi-loops restart`]
-		: [...upgraded, `pi-loops in the background (pid ${o.pid}) has not restarted yet; see ${log}`];
+	const lines = outcomeLines(o, log, upgraded, itDidNot);
 	if (installed && windows > 0) lines.push(`${plural(windows, "open pi window")} still ${windows === 1 ? "runs the pi-loops it" : "run the pi-loops they"} loaded; restart ${windows === 1 ? "it" : "them"} to load ${o.version}`);
 	return { code: o.kind === "handed-over" || o.kind === "not-running" || o.kind === "waiting" ? 0 : 1, lines };
 }
