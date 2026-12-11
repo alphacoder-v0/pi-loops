@@ -315,6 +315,72 @@ export function bashOnlySyntax(command: string): string | undefined {
 /** The longest `{…}` read as a word; a longer one counts as a brace expansion. It bounds each scan, so a command takes at most its length times this. */
 const BRACE_SCAN_MAX = 4096;
 
+/** Advance the tick and paren depth for one character, in the scan's precedence order: backticks toggle everywhere, parens count outside them. Reports whether the brace scan reads this character at all. */
+function braceScanVisible(c: string, state: { parens: number; tick: boolean }): boolean {
+	if (c === "`") {
+		state.tick = !state.tick;
+		return false;
+	}
+	if (state.tick) return false;
+	if (c === "(") {
+		state.parens++;
+		return false;
+	}
+	if (c === ")") {
+		state.parens = Math.max(0, state.parens - 1);
+		return false;
+	}
+	return state.parens === 0;
+}
+
+/** The closing `}` at the word's own depth answers the scan: an expansion when a list was seen, plain otherwise. Deeper, it closes one inner `{`. */
+function braceScanClose(scan: { braces: number; list: boolean }): { done: boolean; expansion?: boolean } {
+	if (scan.braces === 0) return scan.list ? { done: true, expansion: true } : { done: true };
+	scan.braces--;
+	return { done: false };
+}
+
+/** The scan step of a quote or an unquoted character, apart from `}`: a quoted part jumps past its close, whitespace ends the scan, an inner `{` deepens, a `,` or `..` at the word's own depth makes it a list. */
+function braceScanChar(c: string, text: string, j: number, scan: { braces: number; list: boolean }): { done: boolean; jump?: number } {
+	if (c === "'" || c === '"') {
+		// A quoted part is one piece of the word, `{a,'b c'}`, whatever it holds.
+		const close = text.indexOf(c, j + 1);
+		return close < 0 ? { done: true } : { done: false, jump: close };
+	}
+	if (/\s/.test(c)) return { done: true };
+	if (c === "{") {
+		scan.braces++;
+		return { done: false };
+	}
+	if (scan.braces === 0 && (c === "," || (c === "." && text[j + 1] === "."))) scan.list = true;
+	return { done: false };
+}
+
+/** One scan step on a visible character. */
+function braceScanStep(c: string, text: string, j: number, scan: { braces: number; list: boolean }): { done: boolean; expansion?: boolean; jump?: number } {
+	if (c === "}") return braceScanClose(scan);
+	return braceScanChar(c, text, j, scan);
+}
+
+/** Whether the `{` at `open` starts a brace expansion: a `,` or `..` at its own depth, then its `}`. A scan past `BRACE_SCAN_MAX` counts, as an unclosed inner brace does not. */
+function braceScanList(text: string, open: number): boolean {
+	const state = { parens: 0, tick: false };
+	const scan = { braces: 0, list: false };
+	for (let j = open + 1; ; j++) {
+		if (j >= text.length) break;
+		if (j - open > BRACE_SCAN_MAX) return true;
+		const c = text[j];
+		if (!braceScanVisible(c, state)) continue;
+		const step = braceScanStep(c, text, j, scan);
+		if (step.jump !== undefined) {
+			j = step.jump;
+			continue;
+		}
+		if (step.done) return step.expansion === true;
+	}
+	return false;
+}
+
 /**
  * Whether `text` holds a brace expansion: a `{` not after `$`, then a `,` or `..` outside any inner
  * `{…}`, `(…)` or backticks, then its `}`, with no blank outside them. A part may be `${HOME}` or
@@ -323,32 +389,7 @@ const BRACE_SCAN_MAX = 4096;
 function braceExpansion(text: string): boolean {
 	for (let i = text.indexOf("{"); i >= 0; i = text.indexOf("{", i + 1)) {
 		if (text[i - 1] === "$") continue;
-		let braces = 0, parens = 0, tick = false, list = false;
-		for (let j = i + 1; ; j++) {
-			if (j >= text.length) break;
-			if (j - i > BRACE_SCAN_MAX) return true;
-			const c = text[j];
-			if (c === "`") tick = !tick;
-			else if (tick) continue;
-			else if (c === "(") parens++;
-			else if (c === ")") parens = Math.max(0, parens - 1);
-			else if (parens > 0) continue;
-			else if (c === "'" || c === '"') {
-				// A quoted part is one piece of the word, `{a,'b c'}`, whatever it holds.
-				const close = text.indexOf(c, j + 1);
-				if (close < 0) break;
-				j = close;
-			}
-			else if (/\s/.test(c)) break;
-			else if (c === "{") braces++;
-			else if (c === "}") {
-				if (braces === 0) {
-					if (list) return true;
-					break;
-				}
-				braces--;
-			} else if (braces === 0 && (c === "," || (c === "." && text[j + 1] === "."))) list = true;
-		}
+		if (braceScanList(text, i)) return true;
 	}
 	return false;
 }

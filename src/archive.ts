@@ -118,6 +118,34 @@ interface SessionHeader {
 	[k: string]: unknown;
 }
 
+/** The first line as a pi session header, or a refusal error. */
+function parseSessionHeader(line: string): SessionHeader {
+	let header: SessionHeader;
+	try {
+		header = JSON.parse(line);
+	} catch {
+		throw new Error("session.jsonl header is not JSON");
+	}
+	if (header?.type !== "session" || typeof header.id !== "string") throw new Error("session.jsonl does not start with a pi session header");
+	return header;
+}
+
+/** One entry line, checked against the ids `seen` so far: no duplicates, no dangling reference. Returns its id, or undefined for a blank line. */
+function parseSessionEntry(line: string, seen: Set<string>): string | undefined {
+	if (!line.trim()) return undefined;
+	let entry: { id?: unknown; parentId?: unknown; targetId?: unknown };
+	try {
+		entry = JSON.parse(line);
+	} catch {
+		throw new Error("session.jsonl contains a line that is not JSON");
+	}
+	if (typeof entry?.id !== "string") throw new Error("session.jsonl contains an entry without an id");
+	if (seen.has(entry.id)) throw new Error("session.jsonl contains a duplicate entry id");
+	if (typeof entry.parentId === "string" && !seen.has(entry.parentId)) throw new Error("session.jsonl contains a dangling parentId");
+	if (typeof entry.targetId === "string" && !seen.has(entry.targetId)) throw new Error("session.jsonl contains a dangling entry target");
+	return entry.id;
+}
+
 /**
  * Parse and structurally validate a pi session transcript.
  *
@@ -131,28 +159,13 @@ function parseSessionJsonl(text: string): { header: SessionHeader; headerLine: s
 	const lines = text.split("\n");
 	while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
 	if (!lines.length) throw new Error("session.jsonl is empty");
-	let header: SessionHeader;
-	try {
-		header = JSON.parse(lines[0]);
-	} catch {
-		throw new Error("session.jsonl header is not JSON");
-	}
-	if (header?.type !== "session" || typeof header.id !== "string") throw new Error("session.jsonl does not start with a pi session header");
+	const header = parseSessionHeader(lines[0]);
 	let entryCount = 0;
 	const seen = new Set<string>();
 	for (const line of lines.slice(1)) {
-		if (!line.trim()) continue;
-		let entry: { id?: unknown; parentId?: unknown; targetId?: unknown };
-		try {
-			entry = JSON.parse(line);
-		} catch {
-			throw new Error("session.jsonl contains a line that is not JSON");
-		}
-		if (typeof entry?.id !== "string") throw new Error("session.jsonl contains an entry without an id");
-		if (seen.has(entry.id)) throw new Error("session.jsonl contains a duplicate entry id");
-		if (typeof entry.parentId === "string" && !seen.has(entry.parentId)) throw new Error("session.jsonl contains a dangling parentId");
-		if (typeof entry.targetId === "string" && !seen.has(entry.targetId)) throw new Error("session.jsonl contains a dangling entry target");
-		seen.add(entry.id);
+		const id = parseSessionEntry(line, seen);
+		if (id === undefined) continue;
+		seen.add(id);
 		entryCount++;
 	}
 	return { header, headerLine: lines[0], rest: lines.slice(1), entryCount };
