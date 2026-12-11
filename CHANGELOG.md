@@ -5,6 +5,14 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, the host of an install under `node_modules` — where `pi install` and
+  `pi-loops upgrade` put it — failed to start with `ERR_UNSUPPORTED_ESM_URL_SCHEME` and the loop
+  never came up. jiti, which loads the extension's TypeScript there, was handed the entry as a
+  filesystem path, and a `C:\…` path parses as the URL scheme `c:`. The entry is now a `file://`
+  URL on every platform, as the `--import` register already was.
+
 ## [0.27.1] - 2026-12-11
 
 ### Changed

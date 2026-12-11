@@ -56,12 +56,22 @@ function jitiEntry() {
 }
 
 /**
+ * The specifier an entry is imported by, on every platform a `file://` URL. jiti and the ESM loader
+ * take a module specifier, not a filesystem path: on Windows a bare `C:\…` path parses as the URL
+ * scheme `c:` and the loader refuses it (ERR_UNSUPPORTED_ESM_URL_SCHEME) — the same shape the
+ * `--import` register already takes (src/host-control.ts `hostSpawnArgs`).
+ */
+export function importSpecifier(entryPath) {
+	return pathToFileURL(entryPath).href;
+}
+
+/**
  * Import a `.ts` file next to an `.mjs` entry point, whichever way this install allows. `alias`
  * comes from the resolver hook's map so jiti and the hook agree on which pi they mean.
  */
 export async function importTs(parentUrl, specifier) {
 	const entry = fileURLToPath(new URL(specifier, parentUrl));
-	if (!needsJiti(entry)) return await import(pathToFileURL(entry).href);
-	const { createJiti } = await import(pathToFileURL(jitiEntry()).href);
-	return await createJiti(parentUrl, { moduleCache: false, alias: piAliases() }).import(entry);
+	if (!needsJiti(entry)) return await import(importSpecifier(entry));
+	const { createJiti } = await import(importSpecifier(jitiEntry()));
+	return await createJiti(parentUrl, { moduleCache: false, alias: piAliases() }).import(importSpecifier(entry));
 }

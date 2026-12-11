@@ -4,8 +4,8 @@ import { tmp } from "./tmp.ts";
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { pathToFileURL } from "node:url";
-import { needsJiti } from "../src/ts-entry.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { needsJiti, importSpecifier } from "../src/ts-entry.mjs";
 
 
 /** A directory shaped like pi's install: what the resolver's map is relative to. */
@@ -55,6 +55,16 @@ test("the jiti aliases and the loader hook point at the same files, so the two r
 	// is dropped for the same reason the hook declines to short-circuit.
 	fs.rmSync(path.join(pi, "node_modules", "typebox", "build", "index.mjs"));
 	assert.equal("typebox" in piAliases(), false, "a missing file is not an alias");
+});
+
+test("the specifier an entry is imported by is a file URL on every platform, so a Windows path cannot parse as the URL scheme of its drive letter", () => {
+	for (const entry of ["/home/me/pkg/src/host.ts", "C:\\Users\\me\\pkg\\src\\host.ts", "D:\\code\\pi-loops\\src\\cli.ts"]) {
+		const specifier = importSpecifier(entry);
+		assert.equal(new URL(specifier).protocol, "file:", `a bare ${entry} reaches the ESM loader as the scheme of its drive letter`);
+	}
+	// On the platform the test runs on the round trip is exact: what goes in as a path comes back as the same path.
+	const here = path.join(tmp("pi-loops-tsentry-"), "src", "host.ts");
+	assert.equal(fileURLToPath(importSpecifier(here)), here);
 });
 
 test("pi's package directory is the one PI_LOOPS_PI_PACKAGE names, and a directory with no pi in it is not believed", async () => {
