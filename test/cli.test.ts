@@ -819,6 +819,26 @@ test("install-launcher leaves somebody else's Git Bash wrapper untouched on Wind
 	assert.match(lines.join("\n"), /not a pi-loops launcher/);
 });
 
+test("a dollar sign in a launcher path stays literal in the sh launcher", () => {
+	const target = tmp("pi-loops-dollartarget-");
+	const entryDir = path.join(tmp("pi-loops-dollarsrc-"), "$HOME", "src");
+	const agentDir = path.join(tmp("pi-loops-dollaragent-"), "$AGENT");
+	fs.mkdirSync(entryDir, { recursive: true });
+	const entry = path.join(entryDir, "cli-entry.mjs");
+	fs.writeFileSync(entry, "console.log(process.argv[1]);\n");
+	const file = path.join(target, "pi-loops");
+	fs.writeFileSync(file, launcherScript(entryDir, process.execPath, agentDir, "linux"), { mode: 0o755 });
+	if (process.platform !== "win32") fs.chmodSync(file, 0o755);
+
+	const ran = spawnSync("sh", [file], { encoding: "utf8" });
+	assert.equal(ran.status, 0, ran.stderr);
+	assert.equal(ran.stdout.trim(), entry, "the literal $HOME directory is the one checked");
+
+	assert.equal(launcherState(entryDir, process.execPath, agentDir, target, "linux").state, "current");
+	const otherNode = path.join(target, "other-node");
+	assert.match(refreshLauncher(entryDir, otherNode, agentDir, target, "linux")?.message ?? "", /the node it runs changed/, "and the records still read back");
+});
+
 test("a path with a percent sign is written as %% and read back whole", () => {
 	// cmd reads %...% as a variable in batch text, even inside quotes, and Windows allows % in a
 	// user name and in a directory name. A path with a % would be cut before `if exist` read it.
