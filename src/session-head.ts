@@ -112,26 +112,37 @@ export function laneTranscript(dir: string, sessionId: string): string | undefin
 	return laneTranscripts(dir, sessionId).get(sessionId);
 }
 
-function headOf(fd: number, bytes: number): SessionHead | undefined {
-	const buf = Buffer.alloc(bytes);
-	// `bytes` is a byte window, so the decision to cut is the byte count read, not the
-	// decoded string's length: a multi-byte character makes those differ.
-	const readBytes = fs.readSync(fd, buf, 0, bytes, 0);
-	const text = buf.toString("utf8", 0, readBytes);
-	const lines = text.split("\n");
+/** The session header line, or undefined when it is not one pi wrote. */
+function validSessionHeader(line: string): { id: string; cwd?: unknown; timestamp?: unknown } | undefined {
 	let header: { type?: unknown; id?: unknown; cwd?: unknown; timestamp?: unknown };
 	try {
-		header = JSON.parse(lines[0] ?? "");
+		header = JSON.parse(line);
 	} catch {
 		return undefined;
 	}
 	if (header?.type !== "session" || typeof header.id !== "string") return undefined;
-	const truncated = readBytes >= bytes;
+	return header as { id: string; cwd?: unknown; timestamp?: unknown };
+}
+
+/** What one entry is for the scan: counted as a message, and the kind whose text can title the conversation. */
+function classifyEntry(entry: any): { message: boolean; firstable: "user" | "turn" | undefined } {
+	const userMessage = entry?.type === "message" && entry.message?.role === "user";
+	const turnMessage = entry?.type === "custom_message" && entry.customType === TURN_TYPE;
+	return { message: entry?.type === "message" || turnMessage, firstable: userMessage ? "user" : turnMessage ? "turn" : undefined };
+}
+
+/** The text of a user or turn entry: its string content, or its parts joined. */
+function saidOf(entry: any, kind: "user" | "turn"): string {
+	const content = kind === "user" ? entry.message.content : entry.content;
+	return typeof content === "string" ? content : (content ?? []).map((c: any) => (typeof c?.text === "string" ? c.text : "")).join(" ");
+}
+
+/** The scan of the entry lines: the session's name, the first thing said, and the message count. */
+function scanLines(lines: readonly string[]): { name: string | undefined; first: string | undefined; messages: number } {
 	let name: string | undefined;
 	let first: string | undefined;
 	let messages = 0;
-	// The last line of a partial read is half a line; a file that fitted has no such line.
-	for (const line of lines.slice(1, truncated ? -1 : undefined)) {
+	for (const line of lines) {
 		if (!line.trim()) continue;
 		let entry: any;
 		try {
@@ -140,16 +151,29 @@ function headOf(fd: number, bytes: number): SessionHead | undefined {
 			continue;
 		}
 		if (entry?.type === "session_info" && typeof entry.name === "string") name = firstChars(entry.name, 200);
-		const userMessage = entry?.type === "message" && entry.message?.role === "user";
-		const turnMessage = entry?.type === "custom_message" && entry.customType === TURN_TYPE;
-		if (entry?.type === "message" || turnMessage) messages++;
-		if (first || (!userMessage && !turnMessage)) continue;
-		const content = userMessage ? entry.message.content : entry.content;
-		const said = typeof content === "string" ? content : (content ?? []).map((c: any) => (typeof c?.text === "string" ? c.text : "")).join(" ");
+		const kind = classifyEntry(entry);
+		if (kind.message) messages++;
+		if (first || kind.firstable === undefined) continue;
+		const said = saidOf(entry, kind.firstable);
 		// pi-loops' own prompts start with their row's `[Trigger <id>] `: a conversation a claim began is titled by the claim's words.
 		if (said.trim()) first = firstChars(said.trim().replace(/^\[Trigger [^\]]+\]\s*/, ""), 200);
 	}
-	return { id: header.id, cwd: typeof header.cwd === "string" ? header.cwd : "", startedAt: typeof header.timestamp === "string" ? header.timestamp : undefined, name, first, messages, truncated };
+	return { name, first, messages };
+}
+
+function headOf(fd: number, bytes: number): SessionHead | undefined {
+	const buf = Buffer.alloc(bytes);
+	// `bytes` is a byte window, so the decision to cut is the byte count read, not the
+	// decoded string's length: a multi-byte character makes those differ.
+	const readBytes = fs.readSync(fd, buf, 0, bytes, 0);
+	const text = buf.toString("utf8", 0, readBytes);
+	const lines = text.split("\n");
+	const header = validSessionHeader(lines[0] ?? "");
+	if (!header) return undefined;
+	const truncated = readBytes >= bytes;
+	// The last line of a partial read is half a line; a file that fitted has no such line.
+	const scan = scanLines(lines.slice(1, truncated ? -1 : undefined));
+	return { id: header.id, cwd: typeof header.cwd === "string" ? header.cwd : "", startedAt: typeof header.timestamp === "string" ? header.timestamp : undefined, name: scan.name, first: scan.first, messages: scan.messages, truncated };
 }
 
 /**
