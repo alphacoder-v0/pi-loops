@@ -948,6 +948,9 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	const piBin = tmp("pi-loops-pi-bin-");
 	fs.writeFileSync(path.join(piBin, "pi.cmd"), "");
 	assert.equal(launcherTarget(undefined, piBin, "win32"), piBin);
+	const piExeBin = tmp("pi-loops-pi-exe-bin-");
+	fs.writeFileSync(path.join(piExeBin, "pi.exe"), "");
+	assert.equal(launcherTarget(undefined, piExeBin, "win32"), piExeBin, "a native Windows pi is pi.exe");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
 });
 

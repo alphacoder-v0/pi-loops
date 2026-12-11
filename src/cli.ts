@@ -1132,7 +1132,7 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 	return pathEnv
 		.split(path.delimiter)
 		.filter(Boolean)
-		.find((p) => path.isAbsolute(p) && (fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi"))));
+		.find((p) => path.isAbsolute(p) && (fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi"))));
 }
 
 function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platform: NodeJS.Platform = process.platform): boolean {
