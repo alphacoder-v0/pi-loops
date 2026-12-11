@@ -5,6 +5,8 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.2] - 2026-12-11
+
 ### Fixed
 
 - On Windows, the launcher is written for every shell a person types `pi-loops` in: `pi-loops.cmd`
