@@ -411,13 +411,16 @@ export interface WindowCall {
 	notShown(reason: string): Blocked;
 }
 
-/** The verdict of the policy and the grant for one call, judged first on a turn with no findings: neither reads them, so a call the policy passes reads no inbox. The identity of a control-plane call is resolved once, before judging, and includes what it would change. */
+/** A control-plane call in a conversation with what it would change, resolved once: the verdict and an asked reason both name it. */
+function withTarget(call: ToolCallFacts, deps: GuardDeps, conversation: boolean): ToolCallFacts {
+	if (!conversation || !CONTROL_PLANE_TOOLS.includes(call.toolName) || !deps.controlTarget) return call;
+	const target = deps.controlTarget(call.toolName, call.input, call.cwd);
+	return target === undefined ? call : { ...call, target };
+}
+
+/** The verdict of the policy and the grant for one call, judged first on a turn with no findings: neither reads them, so a call the policy passes reads no inbox. */
 async function verdictOf(call: ToolCallFacts, seat: GuardSeat | undefined, deps: GuardDeps, window: WindowCall | undefined, conversation: boolean): Promise<CallVerdict> {
 	const cfg: GuardPolicy = { allowCommands: deps.allowCommands(), loopsDir: deps.loopsDir ?? defaultLoopsDir() };
-	if (conversation && CONTROL_PLANE_TOOLS.includes(call.toolName) && deps.controlTarget) {
-		const target = deps.controlTarget(call.toolName, call.input, call.cwd);
-		if (target !== undefined) call = { ...call, target };
-	}
 	const turnOf = (findings: readonly Finding[]): GuardTurn => ({ ...guardTurn(seat, findings, deps.now(), window?.declared), ...(conversation ? { conversationTurn: true as const } : {}) });
 	const verdict = judgeCall(call, turnOf([]), cfg);
 	if (verdict.kind === "allow" || verdict.kind === "granted") return verdict;
@@ -464,6 +467,7 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 	const conversation = conversationTurn(seat, window);
 	let verdict: CallVerdict;
 	try {
+		call = withTarget(call, deps, conversation);
 		verdict = await verdictOf(call, seat, deps, window, conversation);
 	} catch (err: any) {
 		return block("the guard could not decide", refusedMessage("the guard could not decide", `the guard failed (${errorText(err)})`));
