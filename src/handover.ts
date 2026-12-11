@@ -158,6 +158,25 @@ export function retryAt(failed: NonNullable<HandoverState["failed"]>): number {
 	return failed.at + RETRY_MS[Math.min(Math.max(failed.times, 1), RETRY_MS.length) - 1];
 }
 
+function handoverSeen(state: HandoverState, print: string, now: number): NonNullable<HandoverState["seen"]> {
+	return state.seen?.print === print ? state.seen : { print, since: now };
+}
+
+function handoverAsked(facts: HandoverFacts, state: HandoverState, version: string, now: number): HandoverState["asked"] {
+	return facts.asked ? { version, at: now } : state.asked?.version === version ? state.asked : undefined;
+}
+
+/** The action the folded state comes to: the settling/retry/waiting ladder, else `go`. */
+function handoverLadder(facts: HandoverFacts, next: HandoverState, version: string, now: number): HandoverAction {
+	const { seen, failed, asked } = next;
+	if (!asked && now - seen!.since < QUIET_MS) return { kind: "settling", version };
+	if (!asked && failed && now < retryAt(failed)) return { kind: "retry-later", version, at: retryAt(failed), why: failed.why };
+	// What is in flight may end first, whoever asked; `pi-loops restart` is the way to cut it.
+	const latest = asked ? asked.at + DEFER_MAX_MS : seen!.since + QUIET_MS + DEFER_MAX_MS;
+	if (facts.busy > 0 && now < latest) return { kind: "waiting", version, busy: facts.busy, latest };
+	return { kind: "go", version };
+}
+
 /**
  * Pure. What the background does about the copy it was loaded from, and what it remembers. Only a
  * higher version counts: the same version with other files, a lower one and one that cannot be read
@@ -169,16 +188,11 @@ export function decideHandover(state: HandoverState, facts: HandoverFacts): { st
 	if (!look || compareVersions(look.version, facts.running) <= 0) return { state: state.failed ? { failed: state.failed } : {}, action: { kind: "none" } };
 	const version = look.version;
 	if (!facts.follows) return { state: {}, action: { kind: "not-followed", version } };
-	const seen = state.seen?.print === look.print ? state.seen : { print: look.print, since: now };
+	const seen = handoverSeen(state, look.print, now);
 	const failed = state.failed?.version === version ? state.failed : undefined;
-	const asked = facts.asked ? { version, at: now } : state.asked?.version === version ? state.asked : undefined;
+	const asked = handoverAsked(facts, state, version, now);
 	const next: HandoverState = { seen, ...(failed ? { failed } : {}), ...(asked ? { asked } : {}) };
-	if (!asked && now - seen.since < QUIET_MS) return { state: next, action: { kind: "settling", version } };
-	if (!asked && failed && now < retryAt(failed)) return { state: next, action: { kind: "retry-later", version, at: retryAt(failed), why: failed.why } };
-	// What is in flight may end first, whoever asked; `pi-loops restart` is the way to cut it.
-	const latest = asked ? asked.at + DEFER_MAX_MS : seen.since + QUIET_MS + DEFER_MAX_MS;
-	if (facts.busy > 0 && now < latest) return { state: next, action: { kind: "waiting", version, busy: facts.busy, latest } };
-	return { state: next, action: { kind: "go", version } };
+	return { state: next, action: handoverLadder(facts, next, version, now) };
 }
 
 /** Pure. What the `handover` op answers for a look's action, when that action did not start a copy already under way. */

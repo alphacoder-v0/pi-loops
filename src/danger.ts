@@ -214,6 +214,17 @@ function gitTakesText(words: string[]): boolean {
 	return sub !== "log" || !rest.some((w) => GIT_LOG_PATCH.test(w));
 }
 
+/** One sub-command's pass of the takes-text rule, by the command it starts with. */
+function subTakesText(name: string, words: string[], next: string, sub: string): boolean {
+	if (!TAKES_TEXT.has(name) || words.some((w) => w.includes("alias"))) return false;
+	if (name === "git" && !gitTakesText(words)) return false;
+	// `gh` passes every sub-command but one, so a sub-command the shell spells another way (`"cs"`, `c\s`,
+	// `$'cs'`, `{cs,}`) is not read: it may be `codespace`. `git` and `npm` pass only the ones they name.
+	if (name === "gh" && (next === "codespace" || next === "cs" || !/^[\w-]+$/.test(next))) return false;
+	if (name === "npm" && !((next === "test" || (next === "run" && words.length > 2)) && !/["'\u0001]/.test(sub))) return false;
+	return true;
+}
+
 /**
  * Whether the quoted text of `joined` is only text, so `blanked` (its copy from `blankQuotedPhrases`)
  * may be read in its place. Not when the command substitutes anything (a backtick, `$(`, `<(`, `>(`),
@@ -229,12 +240,7 @@ function quotesAreText(joined: string, blanked: string): boolean {
 		if (!words.length) continue;
 		const name = words[0].split("/").pop() ?? "";
 		const next = words[1] ?? "";
-		if (!TAKES_TEXT.has(name) || words.some((w) => w.includes("alias"))) return false;
-		if (name === "git" && !gitTakesText(words)) return false;
-		// `gh` passes every sub-command but one, so a sub-command the shell spells another way (`"cs"`, `c\s`,
-		// `$'cs'`, `{cs,}`) is not read: it may be `codespace`. `git` and `npm` pass only the ones they name.
-		if (name === "gh" && (next === "codespace" || next === "cs" || !/^[\w-]+$/.test(next))) return false;
-		if (name === "npm" && !((next === "test" || (next === "run" && words.length > 2)) && !/["'\u0001]/.test(sub))) return false;
+		if (!subTakesText(name, words, next, sub)) return false;
 	}
 	return true;
 }
