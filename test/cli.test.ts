@@ -229,7 +229,8 @@ test("a flag or a word a command does not read is refused, not ignored", async (
 		};
 		await refused(["status", "--bogus"], "status does not take --bogus");
 		await refused(["status", "--json"], "status does not take --json");
-		await refused(["export", path.join(root, "out.pisession")], `export: unexpected argument "${path.join(root, "out.pisession")}"`);
+		const exportPath = path.join(root, "out.pisession");
+		await refused(["export", exportPath], `export: unexpected argument ${JSON.stringify(exportPath)}`);
 		await refused(["sessions", "--json"], "sessions does not take --json");
 		await refused(["inspect", "a.pisession", "b.pisession"], 'inspect: unexpected argument "b.pisession"');
 		await refused(["recipe", "show", "issue-loop", "extra"], 'recipe: unexpected argument "extra"');
@@ -441,7 +442,7 @@ test("an imported session lands where pi looks for it, not in a hand-rolled dire
 	// What pi's own resume path reads (session-manager.js `getDefaultSessionDirPath`). pi makes the
 	// directory as it answers, so it is asked under an agent directory of the test's own.
 	const piDir = await withEnv({ PI_CODING_AGENT_DIR: path.join(tmp("pi-loops-import-dir-"), "agent") }, () => SessionManager.create(cwd).getSessionDir());
-	assert.match(path.basename(piDir), /^--home-u-proj--$/, "pi's encoding is --path--, not percent-encoded");
+	assert.match(path.basename(piDir), process.platform === "win32" ? /^--[A-Z]--home-u-proj--$/ : /^--home-u-proj--$/, "pi's encoding is --path--, not percent-encoded");
 	assert.notEqual(path.basename(piDir), encodeURIComponent(cwd), "the two encodings genuinely differ");
 
 	// The CLI must produce exactly that directory; anything else is invisible to `pi --resume`.
@@ -559,7 +560,7 @@ test("install-launcher writes a runnable launcher, and says when there is nowher
 	assert.equal(await runCli(["install-launcher", "--dir", dir], (l) => void lines.push(l)), 0);
 	const file = path.join(dir, "pi-loops");
 	assert.ok(fs.existsSync(file));
-	assert.equal(fs.statSync(file).mode & 0o111, 0o111, "executable");
+	if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o111, 0o111, "executable");
 	const script = fs.readFileSync(file, "utf8");
 	assert.match(script, /^#!\/bin\/sh/);
 	// It names this node and this checkout, so moving either does not silently break it.
@@ -622,7 +623,7 @@ test("/pi-loops install-launcher asks about the directory it will write, and --d
 
 	// No shell stands between pi's command line and this, so `~` is expanded here or not at all — and
 	// not at all meant a directory literally called `~` under wherever pi was started.
-	await withEnv({ HOME: base }, async () => {
+	await withEnv({ HOME: base, USERPROFILE: base }, async () => {
 		let question = "";
 		assert.equal(await installLauncherWithConfirm(["--dir", "~/tilde-bin"], async (_t, body) => ((question = body), true), () => {}), 0);
 		assert.ok(fs.existsSync(path.join(base, "tilde-bin", "pi-loops")));
@@ -654,6 +655,7 @@ test("uninstall-launcher removes only a launcher of ours, and no session start w
 		const lines: string[] = [];
 		assert.equal(await runCli(["uninstall-launcher", "--dir", bin], (l) => void lines.push(l)), 0);
 		assert.equal(fs.existsSync(file), false, "ours is removed");
+		assert.equal(fs.existsSync(path.join(bin, "pi-loops")), false, "the companion is removed with it");
 		assert.match(lines.join("\n"), new RegExp(`removed ${file.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
 		assert.equal(readUiPrefs(loops).launcher, "declined", "and remembered, so a session start does not write it back");
 		assert.equal(launcherAction({ target: bin, state: "absent", hasUI: true, declined: readUiPrefs(loops).launcher === "declined", failedIn: undefined, installedByPi: true }), "none");
@@ -725,13 +727,21 @@ test("the launcher state, the write and the refresh follow the platform file nam
 	const added = addLauncher(entryDir, node, agentDir, target, "win32");
 	assert.equal(added.kind, "added");
 	assert.equal(added.file, path.join(target, "pi-loops.cmd"));
+	assert.ok(fs.existsSync(path.join(target, "pi-loops")), "the automatic write includes the companion Git Bash runs");
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current", "what was written is what this copy would write");
+
+	// A copy from before the companion existed is half a launcher: it is stale, and the refresh adds it.
+	fs.rmSync(path.join(target, "pi-loops"));
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "stale");
+	assert.equal(refreshLauncher(entryDir, node, agentDir, target, "win32")?.ok, true);
+	assert.ok(fs.existsSync(path.join(target, "pi-loops")), "the missing companion is written again");
 
 	// A node that changed makes it stale, and the refresh rewrites it with this copy's script.
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "stale");
 	const refreshed = refreshLauncher(entryDir, "C:\\other\\node.exe", agentDir, target, "win32");
 	assert.equal(refreshed?.ok, true);
 	assert.equal(refreshed?.message.includes("the node it runs changed"), true);
+	assert.ok(fs.readFileSync(path.join(target, "pi-loops"), "utf8").includes(JSON.stringify("C:\\other\\node.exe")), "the refresh reaches the companion too");
 	assert.equal(launcherState(entryDir, "C:\\other\\node.exe", agentDir, target, "win32").state, "current");
 
 	// One of ours that runs another copy still on disk is that copy's.
@@ -748,6 +758,35 @@ test("the launcher state, the write and the refresh follow the platform file nam
 	assert.equal(launcherState(entryDir, node, agentDir, target, "linux").file, path.join(target, "pi-loops"));
 });
 
+test("an automatic Windows launcher write never overwrites the extensionless file", () => {
+	const target = tmp("pi-loops-winrace-");
+	const entryDir = tmp("pi-loops-winrace-src-");
+	fs.writeFileSync(path.join(entryDir, "cli-entry.mjs"), "");
+	const sh = path.join(target, "pi-loops");
+	const theirs = '#!/bin/sh\nexec /opt/pi-loops "$@"\n';
+	fs.writeFileSync(sh, theirs, { mode: 0o755 });
+	const agentDir = tmp("pi-loops-winrace-agent-");
+
+	assert.equal(launcherState(entryDir, "C:\\nodejs\\node.exe", agentDir, target, "win32").state, "foreign");
+	assert.equal(addLauncher(entryDir, "C:\\nodejs\\node.exe", agentDir, target, "win32").kind, "none");
+	assert.equal(fs.readFileSync(sh, "utf8"), theirs, "somebody's own file is byte for byte as it was");
+	assert.equal(fs.existsSync(path.join(target, "pi-loops.cmd")), false, "and no half-written batch file is left");
+});
+
+test("a sh-only Windows launcher is completed, not overwritten as foreign", () => {
+	const target = tmp("pi-loops-winold-");
+	const entryDir = tmp("pi-loops-winold-src-");
+	const agentDir = tmp("pi-loops-winold-agent-");
+	fs.writeFileSync(path.join(entryDir, "cli-entry.mjs"), "");
+	const node = "C:\\nodejs\\node.exe";
+	fs.writeFileSync(path.join(target, "pi-loops"), launcherScript(entryDir, node, agentDir, "linux"), { mode: 0o755 });
+
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "stale");
+	assert.equal(refreshLauncher(entryDir, node, agentDir, target, "win32")?.ok, true);
+	assert.ok(fs.existsSync(path.join(target, "pi-loops.cmd")), "the batch half is added");
+	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current");
+});
+
 test("install-launcher writes the .cmd on Windows", async () => {
 	const loops = tmp("pi-loops-winui-");
 	const dir = tmp("pi-loops-winbin-");
@@ -757,6 +796,12 @@ test("install-launcher writes the .cmd on Windows", async () => {
 		const file = path.join(dir, "pi-loops.cmd");
 		assert.ok(fs.existsSync(file), "the Windows name");
 		assert.match(fs.readFileSync(file, "utf8"), /^@echo off\r\n/);
+		const sh = path.join(dir, "pi-loops");
+		assert.ok(fs.existsSync(sh), "the companion Git Bash runs");
+		assert.match(fs.readFileSync(sh, "utf8"), /^#!\/bin\/sh\n/);
+		const ran = spawnSync("sh", [sh, "--help"], { encoding: "utf8" });
+		assert.equal(ran.status, 0, ran.stderr);
+		assert.match(ran.stdout, /pi-loops install-launcher/);
 		assert.ok(lines.join("\n").includes(file));
 	});
 });
@@ -809,7 +854,7 @@ test("a --dir with no directory after it is a usage error, on the command line a
 	const local = path.join(bin, ".local", "bin");
 	fs.mkdirSync(local, { recursive: true });
 	const file = path.join(local, "pi-loops");
-	await withEnv({ PI_LOOPS_DIR: loops, HOME: bin, PATH: local }, async () => {
+	await withEnv({ PI_LOOPS_DIR: loops, HOME: bin, USERPROFILE: bin, PATH: local }, async () => {
 		assert.equal(await runCli(["install-launcher"], () => {}), 0);
 		const script = fs.readFileSync(file, "utf8");
 		for (const verb of ["install-launcher", "uninstall-launcher"]) {
@@ -885,6 +930,12 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	// ~/.local/bin wins even when PATH lists it second: it needs no root, which is why it is first.
 	assert.equal(launcherTarget(undefined, ["/usr/local/bin", local].join(path.delimiter)), local);
 	assert.equal(launcherTarget(undefined, "/usr/bin"), undefined);
+
+	// Windows has no conventional user bin: the directory that already puts pi itself on PATH is the one.
+	const piBin = tmp("pi-loops-pi-bin-");
+	fs.writeFileSync(path.join(piBin, "pi.cmd"), "");
+	assert.equal(launcherTarget(undefined, piBin, "win32"), piBin);
+	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
 });
 
 test("a session start writes the launcher with no question only where nothing is there and nobody said no", () => {
@@ -931,7 +982,7 @@ function runLauncher(file: string, args: string[]): { status: number | null; std
 /** A launcher directory and the copy the launcher in it is asked about. */
 function launcherFixture(): { bin: string; file: string; agent: string; entryDir: string; node: string } {
 	const bin = tmp("pi-loops-bin-");
-	return { bin, file: path.join(bin, launcherFileName(process.platform)), agent: tmp("pi-loops-agent-"), entryDir: fileURLToPath(new URL("../src", import.meta.url)), node: process.execPath };
+	return { bin, file: path.join(bin, "pi-loops"), agent: tmp("pi-loops-agent-"), entryDir: fileURLToPath(new URL("../src", import.meta.url)), node: process.execPath };
 }
 
 test("a launcher of ours that does not match this copy is stale, and refreshing it writes this copy's script", () => {
@@ -939,27 +990,27 @@ test("a launcher of ours that does not match this copy is stale, and refreshing 
 	// What 0.22.0 wrote: one `exec`, one entry, no fallback — the launcher that died when pi moved
 	// the package. Nobody is going to run `install-launcher` again to find that out.
 	fs.writeFileSync(file, `#!/bin/sh\n# pi-loops launcher, written by \`pi-loops install-launcher\`.\nexec ${JSON.stringify(node)} ${JSON.stringify(path.join(entryDir, "cli-entry.mjs"))} "$@"\n`, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "stale" });
-	const done = refreshLauncher(entryDir, node, agent, bin);
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "stale" });
+	const done = refreshLauncher(entryDir, node, agent, bin, "linux");
 	assert.equal(done?.ok, true, done?.message);
 	assert.ok(done?.message.includes(file), done?.message);
-	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent), "it is the script this version writes");
-	assert.equal(fs.statSync(file).mode & 0o111, 0o111, "and still executable");
-	assert.equal(launcherState(entryDir, node, agent, bin).state, "current");
+	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent, "linux"), "it is the script this version writes");
+	if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o111, 0o111, "and still executable");
+	assert.equal(launcherState(entryDir, node, agent, bin, "linux").state, "current");
 
 	// The second way one of ours goes stale: it records this copy's entry, and the node it was
 	// written with is not the node running pi.
-	fs.writeFileSync(file, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent), { mode: 0o755 });
-	assert.equal(launcherState(entryDir, node, agent, bin).state, "stale");
-	assert.match(refreshLauncher(entryDir, node, agent, bin)?.message ?? "", /node/, "and the line says which of the three it was");
-	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent));
+	fs.writeFileSync(file, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent, "linux"), { mode: 0o755 });
+	assert.equal(launcherState(entryDir, node, agent, bin, "linux").state, "stale");
+	assert.match(refreshLauncher(entryDir, node, agent, bin, "linux")?.message ?? "", /node/, "and the line says which of the three it was");
+	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent, "linux"));
 
 	// And the one the launcher was written for: the copy it records is not there any more, so
 	// whoever it belonged to, it now belongs to nobody and ends in `Cannot find module`.
-	fs.writeFileSync(file, launcherScript(path.join(tmp("pi-loops-gone-"), "src"), node, agent), { mode: 0o755 });
-	assert.equal(launcherState(entryDir, node, agent, bin).state, "stale");
-	assert.match(refreshLauncher(entryDir, node, agent, bin)?.message ?? "", /the package moved/);
-	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent));
+	fs.writeFileSync(file, launcherScript(path.join(tmp("pi-loops-gone-"), "src"), node, agent, "linux"), { mode: 0o755 });
+	assert.equal(launcherState(entryDir, node, agent, bin, "linux").state, "stale");
+	assert.match(refreshLauncher(entryDir, node, agent, bin, "linux")?.message ?? "", /the package moved/);
+	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent, "linux"));
 });
 
 test("a launcher recording another copy that is still there is that copy's, and is left byte for byte", () => {
@@ -969,19 +1020,19 @@ test("a launcher recording another copy that is still there is that copy's, and 
 	// line every morning. A launcher that names a copy still on disk is that copy's to keep current.
 	const elsewhere = tmp("pi-loops-other-");
 	fs.writeFileSync(path.join(elsewhere, "cli-entry.mjs"), "");
-	const theirs = launcherScript(elsewhere, node, agent);
+	const theirs = launcherScript(elsewhere, node, agent, "linux");
 	fs.writeFileSync(file, theirs, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "other" });
-	assert.equal(refreshLauncher(entryDir, node, agent, bin), undefined, "nothing to say and nothing to do");
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "other" });
+	assert.equal(refreshLauncher(entryDir, node, agent, bin, "linux"), undefined, "nothing to say and nothing to do");
 	assert.equal(fs.readFileSync(file, "utf8"), theirs);
 });
 
 test("a launcher this version wrote for this copy is current, and is left byte for byte as it is", () => {
 	const { bin, file, agent, entryDir, node } = launcherFixture();
-	const script = launcherScript(entryDir, node, agent);
+	const script = launcherScript(entryDir, node, agent, "linux");
 	fs.writeFileSync(file, script, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "current" });
-	assert.equal(refreshLauncher(entryDir, node, agent, bin), undefined, "nothing to say and nothing to do");
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "current" });
+	assert.equal(refreshLauncher(entryDir, node, agent, bin, "linux"), undefined, "nothing to say and nothing to do");
 	assert.equal(fs.readFileSync(file, "utf8"), script);
 });
 
@@ -991,8 +1042,8 @@ test("a `pi-loops` somebody else wrote is foreign: it is not ours to rewrite", (
 	// no marker of ours, so the only safe thing to do with it is nothing.
 	const theirs = '#!/bin/sh\nPI_LOOPS_DIR=/srv/loops exec /usr/bin/pi-loops "$@"\n';
 	fs.writeFileSync(file, theirs, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" });
-	assert.equal(refreshLauncher(entryDir, node, agent, bin), undefined);
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" });
+	assert.equal(refreshLauncher(entryDir, node, agent, bin, "linux"), undefined);
 	assert.equal(fs.readFileSync(file, "utf8"), theirs, "untouched");
 });
 
@@ -1009,26 +1060,26 @@ test("a session start writes only where nothing at all is named `pi-loops`, and 
 
 	const notes = path.join(elsewhere, "notes.txt");
 	fs.symlinkSync(notes, file);
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" }, "a dangling link");
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "none" });
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" }, "a dangling link");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "none" });
 	assert.equal(fs.existsSync(notes), false, "nothing written where the link points");
 	assert.ok(fs.lstatSync(file).isSymbolicLink(), "and the link is still a link");
 	fs.rmSync(file);
 
-	const ours = path.join(elsewhere, launcherFileName(process.platform));
-	fs.writeFileSync(ours, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent), { mode: 0o755 });
+	const ours = path.join(elsewhere, "pi-loops");
+	fs.writeFileSync(ours, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent, "linux"), { mode: 0o755 });
 	const oursHash = sha256(ours);
 	fs.symlinkSync(ours, file);
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" }, "a link to a launcher of ours");
-	assert.equal(refreshLauncher(entryDir, node, agent, bin), undefined, "not refreshed through the link");
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "none" });
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" }, "a link to a launcher of ours");
+	assert.equal(refreshLauncher(entryDir, node, agent, bin, "linux"), undefined, "not refreshed through the link");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "none" });
 	assert.equal(sha256(ours), oursHash);
 	fs.rmSync(file);
 
 	fs.writeFileSync(file, "secret-foreign", { mode: 0o200 });
 	fs.chmodSync(file, 0o200);
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" }, "a file this user cannot read");
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "none" });
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" }, "a file this user cannot read");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "none" });
 	fs.chmodSync(file, 0o600);
 	assert.equal(sha256(file), createHash("sha256").update("secret-foreign").digest("hex"));
 	fs.rmSync(file);
@@ -1037,22 +1088,22 @@ test("a session start writes only where nothing at all is named `pi-loops`, and 
 	const inside = path.join(file, "keep.txt");
 	fs.writeFileSync(inside, "kept");
 	const insideHash = sha256(inside);
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" }, "a directory named pi-loops");
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "none" });
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" }, "a directory named pi-loops");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "none" });
 	assert.equal(sha256(inside), insideHash);
 	assert.deepEqual(fs.readdirSync(file), ["keep.txt"]);
 	fs.rmSync(file, { recursive: true });
 
 	const theirs = '#!/bin/sh\nexec /opt/pi-loops "$@"\n';
 	fs.writeFileSync(file, theirs, { mode: 0o755 });
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "none" }, "a file that appeared after the check is not replaced");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "none" }, "a file that appeared after the check is not replaced");
 	assert.equal(fs.readFileSync(file, "utf8"), theirs);
 	fs.rmSync(file);
 
-	assert.deepEqual(addLauncher(entryDir, node, agent, bin), { kind: "added", file });
-	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent));
-	assert.equal(fs.statSync(file).mode & 0o777, 0o755);
-	assert.equal(launcherState(entryDir, node, agent, bin).state, "current");
+	assert.deepEqual(addLauncher(entryDir, node, agent, bin, "linux"), { kind: "added", file });
+	assert.equal(fs.readFileSync(file, "utf8"), launcherScript(entryDir, node, agent, "linux"));
+	if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o755);
+	assert.equal(launcherState(entryDir, node, agent, bin, "linux").state, "current");
 });
 
 test("a launcher is ours only when it opens with the two lines this project writes", async () => {
@@ -1060,16 +1111,16 @@ test("a launcher is ours only when it opens with the two lines this project writ
 	const { bin, file, agent, entryDir, node } = launcherFixture();
 	const quoting = `#!/bin/sh\n# my wrapper; unlike "# pi-loops launcher, written by" this one is mine\nexec /opt/pi-loops "$@"\n`;
 	fs.writeFileSync(file, quoting, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" });
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" });
 	const moved = `#!/bin/sh\nset -e\n# pi-loops launcher, written by \`pi-loops install-launcher\`.\nexec /opt/pi-loops "$@"\n`;
 	fs.writeFileSync(file, moved, { mode: 0o755 });
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "foreign" }, "the marker on another line");
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "foreign" }, "the marker on another line");
 	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-ui-") }, async () => {
 		assert.equal(await runCli(["uninstall-launcher", "--dir", bin], () => {}), 1);
 	});
 	assert.equal(fs.readFileSync(file, "utf8"), moved, "left byte for byte");
-	fs.writeFileSync(file, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent), { mode: 0o755 });
-	assert.equal(launcherState(entryDir, node, agent, bin).state, "stale", "and the header this project writes still is ours");
+	fs.writeFileSync(file, launcherScript(entryDir, "/opt/some-old-node/bin/node", agent, "linux"), { mode: 0o755 });
+	assert.equal(launcherState(entryDir, node, agent, bin, "linux").state, "stale", "and the header this project writes still is ours");
 });
 
 test("a session start writes only into a directory that is there, and install-launcher by hand makes one", async () => {
@@ -1078,12 +1129,12 @@ test("a session start writes only into a directory that is there, and install-la
 	const { agent, entryDir, node } = launcherFixture();
 	const home = tmp("pi-loops-home-");
 	const missing = path.join(home, ".local", "bin");
-	assert.deepEqual(addLauncher(entryDir, node, agent, missing), { kind: "none" });
+	assert.deepEqual(addLauncher(entryDir, node, agent, missing, "linux"), { kind: "none" });
 	assert.equal(fs.existsSync(path.join(home, ".local")), false, "no directory made");
 
 	const notDir = path.join(home, "bin");
 	fs.writeFileSync(notDir, "a file, not a directory");
-	assert.deepEqual(addLauncher(entryDir, node, agent, notDir), { kind: "none" });
+	assert.deepEqual(addLauncher(entryDir, node, agent, notDir, "linux"), { kind: "none" });
 	assert.equal(fs.readFileSync(notDir, "utf8"), "a file, not a directory");
 
 	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-ui-") }, async () => {
@@ -1094,8 +1145,8 @@ test("a session start writes only into a directory that is there, and install-la
 
 test("a directory with no `pi-loops` in it is absent, and that is a question to ask, not a file to write", () => {
 	const { bin, file, agent, entryDir, node } = launcherFixture();
-	assert.deepEqual(launcherState(entryDir, node, agent, bin), { file, state: "absent" });
-	assert.equal(refreshLauncher(entryDir, node, agent, bin), undefined);
+	assert.deepEqual(launcherState(entryDir, node, agent, bin, "linux"), { file, state: "absent" });
+	assert.equal(refreshLauncher(entryDir, node, agent, bin, "linux"), undefined);
 	assert.equal(fs.existsSync(file), false, "refreshing writes no launcher nobody asked for");
 });
 
@@ -2183,7 +2234,7 @@ test("a launch says opened only when a browser spent the key, and does not wait 
 	assert.ok(Date.now() - t1 < 500, "the key watch stops once told to, so a failed opener does not hold the prompt");
 });
 
-test("--tui --loops-dir hands the directory to pi's extension, and --open and --version are not swallowed", async () => {
+test("--tui --loops-dir hands the directory to pi's extension, and --open and --version are not swallowed", { skip: process.platform === "win32" && "Windows cannot spawn a shell-script PI_BIN without a shell" }, async () => {
 	const dir = tmp("pi-loops-cli-");
 	const record = path.join(dir, "argv");
 	const fakePi = path.join(dir, "pi");
@@ -2298,7 +2349,8 @@ test("upgrade asks npm for an npm install's newest release, and GitHub for a git
 	const npm = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "linux")!;
 	assert.deepEqual([npm.command, ...npm.args], ["npm", "view", NAME, "version", "--json"]);
 	assert.equal(npm.from, "npm");
-	assert.equal(npm.cwd, `${AGENT_DIR}/npm`, "run where the install is, so npm reads the config pi install uses");
+	const npmCwd = process.platform === "win32" ? path.resolve(`${AGENT_DIR}/npm`) : `${AGENT_DIR}/npm`;
+	assert.equal(npm.cwd, npmCwd, "run where the install is, so npm reads the config pi install uses");
 	assert.equal(releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "darwin")!.command, "npm");
 	const win = releaseLookup(`${AGENT_DIR}/npm/node_modules/@alphacoder-v0/pi-loops`, NAME, repo, "win32")!;
 	assert.deepEqual([win.command, ...win.args], ["git", "ls-remote", "--tags", "--refs", repo], "Windows asks the repository: npm there is npm.cmd, which only a shell runs");

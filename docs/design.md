@@ -362,11 +362,14 @@ decision is `launcherAction`, `launcherState` and `refreshLauncher` in
 [../src/cli.ts](../src/cli.ts), beside the one function that renders the script, so it is
 testable without pi; the extension is the caller.
 
-On Windows the launcher is `pi-loops.cmd`, a batch script with the same job. cmd and PowerShell run
-no file without an extension they know, so the `sh` script was a file the `pi-loops` command never
-ran (#418). The state check, the refresh and the removal all follow the platform's file name. A
-`sh` launcher an older version left in the directory stays, where a `sh` shell still runs it and
-cmd never reads it.
+On Windows the launcher is the pair of `pi-loops.cmd`, a batch script with the same job, and the
+extensionless `sh` script beside it. cmd and PowerShell run no file without an extension they know
+(#418), and Git Bash does not look for `.cmd` when the command is typed as `pi-loops`. The state
+check, the refresh and the removal treat the pair as one launcher: a foreign file or another copy's
+file under either name is left alone, a missing or stale half is rewritten, and uninstall removes
+both halves of a launcher of ours. A `sh` launcher an older version left in the directory is
+completed with the batch half rather than replaced as foreign. With no conventional user bin on
+Windows, the automatic target is the directory that already puts `pi` itself on PATH.
 
 Installing the launcher can write a file outside the loops directory on the first interactive start.
 The extension reports the write and gives the command to remove the launcher.

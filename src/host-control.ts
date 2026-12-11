@@ -115,7 +115,12 @@ export function nodeOnPath(pathEnv: string = process.env.PATH ?? "", isExecutabl
 	};
 	const project = projectRoot(real(cwd), real(os.homedir()));
 	const projects = (d: string) => d.split(path.sep).includes("node_modules") || (project !== undefined && (d === project || d.startsWith(project + path.sep)));
-	return pathEnv.split(path.delimiter).filter((d) => d && path.isAbsolute(d) && !projects(real(d))).map((d) => path.join(d, "node")).find(isExecutable);
+	const names = process.platform === "win32" ? ["node.exe", "node"] : ["node"];
+	return pathEnv
+		.split(path.delimiter)
+		.filter((d) => d && path.isAbsolute(d) && !projects(real(d)))
+		.flatMap((d) => names.map((name) => path.join(d, name)))
+		.find(isExecutable);
 }
 
 /** The repository `dir` is in (its nearest ancestor with `.git`, below home), else `dir`; none for home or the root. */

@@ -263,24 +263,26 @@ by the id in its header.
 command that is meant to start your sessions is at first reachable only by absolute path. The
 extension does that step for you, with no question: the first interactive pi session after
 `pi install` writes the launcher into the first of `~/.local/bin` and `/usr/local/bin` that is on
-your `PATH` — the file is `pi-loops`, or `pi-loops.cmd` on Windows, because cmd and PowerShell run
-no file without an extension — and says so in one line:
+your `PATH`. On Windows, where neither is conventional, it uses the directory that already puts
+`pi` itself on `PATH` when those two are absent. The file is `pi-loops`; Windows gets that file for
+Git Bash and a `pi-loops.cmd` beside it for cmd and PowerShell, because those shells run no file
+without an extension. It says so in one line:
 
 ```text
 [pi-loops] added pi-loops to ~/.local/bin; /pi-loops uninstall-launcher removes it
 ```
 
-It writes only where nothing named `pi-loops` (`pi-loops.cmd` on Windows) is there yet. A link, even
-one that points nowhere, a directory, or a file it cannot read counts as something there, and the
-file is created only if it does not exist, so the write never goes through a link at that name. The
-directory itself may be a link to a directory, as a dotfiles `~/.local/bin` often is. A `pi-loops`
-this project did not write,
-such as your own wrapper, is left alone, and so is one that runs another copy of this package still
-on disk, which is that copy's to keep. With neither directory on your `PATH`, or with
-the one on your `PATH` not made yet, nothing is written and nothing is said: a session start never
-makes a directory. When the write fails, for example because `/usr/local/bin` belongs
-to root, one warning line says why, and no later session tries that directory again; a `PATH` that
-names another directory is a new try. A checkout never writes a launcher that is not there.
+It writes only where nothing named `pi-loops` (and no `pi-loops.cmd` on Windows) is there yet. A
+link, even one that points nowhere, a directory, or a file it cannot read counts as something there,
+and each file is created only if it does not exist, so the write never goes through a link at that
+name. The directory itself may be a link to a directory, as a dotfiles `~/.local/bin` often is. A
+`pi-loops` this project did not write, such as your own wrapper, is left alone, and so is one that
+runs another copy of this package still on disk, which is that copy's to keep. With no target
+directory on your `PATH`, or with the one on your `PATH` not made yet, nothing is written and
+nothing is said: a session start never makes a directory. When the write fails, for example because
+`/usr/local/bin` belongs to root, one warning line says why, and no later session tries that
+directory again; a `PATH` that names another directory is a new try. A checkout never writes a
+launcher that is not there.
 
 Afterwards the extension keeps that launcher current: if the copy it runs is not there any more
 (pi installed the package by the other route), or that copy is the one now running and the node has
@@ -300,9 +302,9 @@ pi-loops uninstall-launcher --dir ~/bin
 `--dir` needs a directory after it, here and on `install-launcher`: a `--dir` with nothing after it,
 or with a flag after it, is a usage error (exit 2), not the default directory.
 
-It removes only a launcher of ours that this copy keeps. For any other file named `pi-loops`
-(`pi-loops.cmd` on Windows) it says whose file it is, leaves it as it is, and exits 1. Either way it
-remembers the choice in `ui.json`.
+It removes only a launcher of ours that this copy keeps, both files on Windows. For any other file
+named `pi-loops` or `pi-loops.cmd` it says whose file it is, leaves it as it is, and exits 1.
+Either way it remembers the choice in `ui.json`.
 
 To write one yourself, after `uninstall-launcher` or into another directory, run it from inside pi,
 where the extension is already loaded:
@@ -330,9 +332,10 @@ was, the launcher looks in both of the directories above (the ones pi installs i
 directory this was written with), so installing again by the other route does not break it, and if
 that node has gone it falls back to the `node` on your `PATH`. When no copy is in any of them it
 prints one line saying to run `install-launcher` again — from inside pi, or from wherever pi has put
-the package now — instead of a Node stack trace about a missing file. On Windows it writes
-`pi-loops.cmd` instead of the `sh` script, a batch script with the same job: cmd and PowerShell run
-no file without an extension, so the `sh` script there was a file no shell ran.
+the package now — instead of a Node stack trace about a missing file. On Windows it writes the `sh`
+script for Git Bash and `pi-loops.cmd` beside it, a batch script with the same job: cmd and
+PowerShell run no file without an extension, and Git Bash does not look for `.cmd` when the command
+is typed as `pi-loops`.
 
 ## Upgrading
 
