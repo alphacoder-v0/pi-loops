@@ -5,6 +5,14 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-11
+
+### Changed
+
+- Internal only: the command checks, flag and request parsing, schedule reading, run decisions and
+  status lines are split into smaller functions. What pi-loops accepts, refuses, asks about, runs
+  and shows does not change.
+
 ## [0.27.0] - 2026-12-10
 
 ### Changed
