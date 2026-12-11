@@ -1838,32 +1838,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "056bf234c108a23b": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/guard.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cyclomatic complexity in guardCall",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "32e8c98da2286c9b": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/guard.ts",
-      "count": 1,
-      "metric": 26,
-      "metrics": [
-        26
-      ],
-      "sample": "26 cognitive complexity in guardCall",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "07da5e3990f11df1": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -2330,32 +2304,6 @@
         18
       ],
       "sample": "18 cognitive complexity in <arrow>",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "e43af5dc450ca062": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/watch-plan.ts",
-      "count": 1,
-      "metric": 22,
-      "metrics": [
-        22
-      ],
-      "sample": "22 cyclomatic complexity in scheduleWords",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "231f5e0207681c6f": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/watch-plan.ts",
-      "count": 1,
-      "metric": 16,
-      "metrics": [
-        16
-      ],
-      "sample": "16 cognitive complexity in scheduleWords",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -3058,19 +3006,6 @@
         22
       ],
       "sample": "22 cognitive complexity in parentRuntimeFlags",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "ec6426ea4cbd104c": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/triggers.ts",
-      "count": 1,
-      "metric": 22,
-      "metrics": [
-        22
-      ],
-      "sample": "22 cognitive complexity in parseTriggerRule",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8609,6 +8544,12 @@
     },
     {
       "at": "2026-12-11T03:24:12+00:00",
+      "event": "prune",
+      "removed": 5,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-11T04:11:24+00:00",
       "event": "prune",
       "removed": 5,
       "tightened": 0

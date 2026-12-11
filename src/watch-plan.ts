@@ -55,23 +55,33 @@ export interface WatchCard {
 	/** The terminal line that would do the same, whole and redacted. */
 	command: string;
 }
+/** The short reading of a five-field cron at a plain time: every day, weekdays or Monday at hh:mm. */
+function plainTimeWords(f: string[]): string | undefined {
+	const [minute, hour, dom, month, dow] = f;
+	const plain = (v: string) => /^\d{1,2}$/.test(v);
+	const hhmm = () => `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
+	if (!(plain(minute) && plain(hour) && dom === "*" && month === "*")) return undefined;
+	if (dow === "*") return `every day at ${hhmm()}`;
+	if (dow === "1-5" || dow === "mon-fri") return `weekdays at ${hhmm()}`;
+	if (dow === "1" || dow === "mon") return `every Monday at ${hhmm()}`;
+	return undefined;
+}
+
+/** The short reading of a five-field cron with every other field wild: a minute step, or the top of every hour. */
+function wildStepWords(f: string[]): string | undefined {
+	const [minute, hour, dom, month, dow] = f;
+	const step = /^\*\/(\d+)$/.exec(minute);
+	if (step && hour === "*" && dom === "*" && month === "*" && dow === "*") return `every ${step[1]} minutes`;
+	if (minute === "0" && hour === "*" && dom === "*" && month === "*" && dow === "*") return "every hour";
+	return undefined;
+}
+
 /** A schedule in words, for the card's first row; an expression with no short reading is shown as it is. */
 export function scheduleWords(schedule: LoopJob["schedule"]): string {
 	if (schedule.kind !== "cron") return formatSchedule(schedule);
 	const f = schedule.expr.trim().split(/\s+/);
 	if (f.length !== 5) return schedule.expr;
-	const [minute, hour, dom, month, dow] = f;
-	const plain = (v: string) => /^\d{1,2}$/.test(v);
-	const hhmm = () => `${hour.padStart(2, "0")}:${minute.padStart(2, "0")}`;
-	if (plain(minute) && plain(hour) && dom === "*" && month === "*") {
-		if (dow === "*") return `every day at ${hhmm()}`;
-		if (dow === "1-5" || dow === "mon-fri") return `weekdays at ${hhmm()}`;
-		if (dow === "1" || dow === "mon") return `every Monday at ${hhmm()}`;
-	}
-	const step = /^\*\/(\d+)$/.exec(minute);
-	if (step && hour === "*" && dom === "*" && month === "*" && dow === "*") return `every ${step[1]} minutes`;
-	if (minute === "0" && hour === "*" && dom === "*" && month === "*" && dow === "*") return "every hour";
-	return schedule.expr;
+	return plainTimeWords(f) ?? wildStepWords(f) ?? schedule.expr;
 }
 
 const BACKTICK = String.fromCharCode(96);

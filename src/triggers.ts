@@ -120,27 +120,38 @@ function markerIndex(text: string, marker: string): number {
 	return -1;
 }
 
+/** Where `marker` falls in the text, and whether it is a primary boundary: one with a comma or a leading "then". */
+function markerSplit(text: string, lower: string, marker: string): { idx: number; marker: string } | undefined {
+	const idx = markerIndex(/^[\x00-\x7f]*$/.test(marker) ? lower : text, marker);
+	return idx >= 0 ? { idx, marker } : undefined;
+}
+
+/** Whether a marker with a comma or a leading "then" is a primary boundary: a "run" inside the condition (when the run finishes, run it) is not one while ", run" is. */
+function primaryMarker(marker: string): boolean {
+	return marker.includes(",") || marker.includes("，") || marker.startsWith(" then");
+}
+
+/** The earliest boundary in the text, primary markers first; a tie takes the longer marker. The boundary is the earliest marker in the text, not the first marker in the list: "when X, run Y, then Z" splits at ", run", not at the later "then". */
+function ruleSplit(text: string, lower: string): { idx: number; marker: string } | undefined {
+	for (const primary of [true, false]) {
+		let split: { idx: number; marker: string } | undefined;
+		for (const marker of MARKERS) {
+			if (primary !== primaryMarker(marker)) continue;
+			const at = markerSplit(text, lower, marker);
+			if (at && (!split || at.idx < split.idx || (at.idx === split.idx && marker.length > split.marker.length))) {
+				split = at;
+			}
+		}
+		if (split) return split;
+	}
+	return undefined;
+}
+
 /** Split "when X, run Y" / "当 X 时，执行 Y" into condition + action. Throws on malformed input. */
 export function parseTriggerRule(spec: string): ParsedTriggerRule {
 	const text = spec.trim();
 	if (!text) throw new Error("usage: /new-trigger <when condition, run action>");
-	const lower = text.toLowerCase();
-	// The boundary is the earliest marker in the text, not the first marker in the list: "when X,
-	// run Y, then Z" splits at ", run", not at the later "then". A marker with a comma or a
-	// "then" is tried before a bare one: a "run" inside the condition (when the run finishes,
-	// run it) is not a boundary while ", run" is.
-	let split: { idx: number; marker: string } | undefined;
-	for (const primary of [true, false]) {
-		for (const marker of MARKERS) {
-			const isPrimary = marker.includes(",") || marker.includes("，") || marker.startsWith(" then");
-			if (primary !== isPrimary) continue;
-			const idx = markerIndex(/^[\x00-\x7f]*$/.test(marker) ? lower : text, marker);
-			if (idx >= 0 && (!split || idx < split.idx || (idx === split.idx && marker.length > split.marker.length))) {
-				split = { idx, marker };
-			}
-		}
-		if (split) break;
-	}
+	const split = ruleSplit(text, text.toLowerCase());
 	if (!split) throw new Error("could not split the trigger into a condition and action. In normal chat, ask pi to create the trigger so the model can extract them, or use `/new-trigger if condition, then action`.");
 	const condition = cleanCondition(text.slice(0, split.idx));
 	const action = cleanAction(text.slice(split.idx + split.marker.length));
