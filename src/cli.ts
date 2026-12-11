@@ -1146,7 +1146,7 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 function existingLauncherTarget(entries: string[], locator: { entryDir: string; node: string; agentDir: string }, platform: NodeJS.Platform): string | undefined {
 	let occupied: string | undefined;
 	for (const p of entries) {
-		if (!pathOccupied(path.join(p, "pi-loops.cmd")) && !pathOccupied(path.join(p, "pi-loops"))) continue;
+		if (!pathIsFile(path.join(p, "pi-loops.cmd")) && !pathIsFile(path.join(p, "pi-loops"))) continue;
 		const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
 		if (state === "current" || state === "stale") return p;
 		occupied ??= p;
@@ -1588,6 +1588,15 @@ export function addLauncher(entryDir: string, node: string, agentDir: string, ta
 		return { kind: "failed", message: `could not write ${writing}: ${errorText(err)}` };
 	}
 	return { kind: "added", file: pieces[0].file };
+}
+
+/** A real file at `file`, following a link: what a command scan can mean, unlike a directory. */
+function pathIsFile(file: string): boolean {
+	try {
+		return fs.statSync(file).isFile();
+	} catch {
+		return false;
+	}
 }
 
 /** Anything already at `file`, including a dangling link or a path that cannot be interrogated. */
