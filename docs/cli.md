@@ -264,10 +264,12 @@ command that is meant to start your sessions is at first reachable only by absol
 extension does that step for you, with no question: the first interactive pi session after
 `pi install` writes the launcher into the first of `~/.local/bin` and `/usr/local/bin` that is on
 your `PATH`. On Windows, where neither is conventional, it uses the directory that already puts
-`pi` itself on `PATH` when those two are absent. Once a launcher of ours is already visible on
-`PATH`, repair and uninstall act on it even if `pi` has moved or left its directory. A launcher
-that is somebody else's, or another live copy's, does not hide it; with no launcher of ours,
-that existing command is left alone rather than shadowed.
+`pi` itself on `PATH` when those two are absent. Also on Windows only: once a launcher of ours is
+already visible on `PATH`, repair and uninstall act on it even if `pi` has moved or left its
+directory. A launcher that is somebody else's, or another live copy's, does not hide it. With no
+launcher of ours, an existing `pi-loops` command on `PATH` (`pi-loops.cmd`, `pi-loops`, or a
+`.exe`, `.com`, `.bat` or `.ps1` of that name) is left alone rather than shadowed, and nothing is
+written.
 The file is `pi-loops`; Windows gets that file for
 Git Bash and a `pi-loops.cmd` beside it for cmd and PowerShell, because those shells run no file
 without an extension. It says so in one line:
@@ -326,7 +328,10 @@ node src/cli-entry.mjs install-launcher
 node src/cli-entry.mjs install-launcher --dir ~/bin
 ```
 
-`install-launcher` clears the choice `uninstall-launcher` remembered.
+`install-launcher` clears the choice `uninstall-launcher` remembered. Like the automatic write, it
+does not replace a `pi-loops` that is somebody else's, or one that runs another copy still on disk:
+it says whose it is and exits 1, and inside pi it does not ask first. Remove that file, or pass
+another `--dir`.
 
 It writes a small `sh` script that names the node you ran it with (the `node` on your `PATH` when
 pi runs in a single executable application that embeds node, whose binary does not run a script it
