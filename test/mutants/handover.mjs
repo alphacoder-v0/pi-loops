@@ -439,8 +439,8 @@ export default [
 		id: "50",
 		title: "a stale presence entry counts for a pi that started after its heartbeat",
 		file: "src/upgrade-hold.ts",
-		find: "\t\t\tif (started === undefined || !(started < beat)) continue;\n",
-		replace: "",
+		find: "\treturn started !== undefined && started < beat;",
+		replace: "\treturn true;",
 		commands: [tests("test/upgrade-hold.test.ts")],
 	},
 	{
