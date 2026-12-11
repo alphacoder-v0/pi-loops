@@ -795,6 +795,31 @@ export type Said =
 
 const isWrite = (made: AnswerWrite | StepRefusal): made is AnswerWrite => !("refused" in made);
 
+function sayNoStep(finding: Finding | undefined, from: Answerer, step: { at: string; lane: LaneFact["lane"] }, ctx: { at: string; self: Row["created_by"]; reason?: string }): Said {
+	const write = answerStep("N1", finding, { to: "none", by: from.by, ...(ctx.reason === undefined ? {} : { reason: ctx.reason }) }, step);
+	if (!isWrite(write)) return { step: "none", refusal: write };
+	const row = finding && noRow({ ...finding, ...write.set }, ctx.at, ctx.self);
+	return row ? { step: "N1", write, row } : { step: "N1", write };
+}
+
+function sayYesCliStep(finding: Finding | undefined, step: { at: string; lane: LaneFact["lane"] }): Said {
+	const write = answerStep("YC", finding, { to: "none" }, step);
+	if (!isWrite(write)) return { step: "none", refusal: write };
+	// A claim from a shell allows no command: on a question it would close the question with nothing run and nothing to cancel.
+	return finding?.ask ? { step: "none", refusal: { refused: "question" } } : { step: "YC", write };
+}
+
+function sayYesThereStep(finding: Finding | undefined, from: Extract<Answerer, { readonly by: PersonSurface }>, lane: Extract<LaneFact, { readonly there: true }>, step: { at: string; lane: LaneFact["lane"] }, ctx: { at: string; self: Row["created_by"]; reason?: string }): Said {
+	const write = answerStep("Y1", finding, { to: "pending", by: from.by, claimed_by: from.session, lane: lane.lane }, step);
+	if (!isWrite(write) || !finding) return { step: "none", refusal: isWrite(write) ? { refused: "missing" } : write };
+	return { step: "Y1", write, row: answerRow({ ...finding, ...write.set }, lane.lane, ctx.at, ctx.self) };
+}
+
+function sayYesAwayStep(finding: Finding | undefined, from: Extract<Answerer, { readonly by: PersonSurface }>, lane: Extract<LaneFact, { readonly there: false }>, step: { at: string; lane: LaneFact["lane"] }): Said {
+	const write = answerStep("Y2", finding, { to: "not_run", by: from.by, claimed_by: from.session, why: lane.why }, step);
+	return isWrite(write) ? { step: "Y2", write, why: lane.why } : { step: "none", refusal: write };
+}
+
 /**
  * Y1, Y2, YC or N1. yes from the CLI: YC, refused (`question`) on a question. yes from a terminal or the page: Y1 when `lane.there`,
  * with `lane.lane` as the `lane` Y1 writes on a finding that has none, else Y2 with `lane.why`.
@@ -803,25 +828,10 @@ const isWrite = (made: AnswerWrite | StepRefusal): made is AnswerWrite => !("ref
  */
 export function decideSay(finding: Finding | undefined, word: "yes" | "no", from: Answerer, lane: LaneFact, ctx: { at: string; self: Row["created_by"]; reason?: string }): Said {
 	const step = { at: ctx.at, lane: lane.lane };
-	if (word === "no") {
-		const write = answerStep("N1", finding, { to: "none", by: from.by, ...(ctx.reason === undefined ? {} : { reason: ctx.reason }) }, step);
-		if (!isWrite(write)) return { step: "none", refusal: write };
-		const row = finding && noRow({ ...finding, ...write.set }, ctx.at, ctx.self);
-		return row ? { step: "N1", write, row } : { step: "N1", write };
-	}
-	if (from.by === "cli") {
-		const write = answerStep("YC", finding, { to: "none" }, step);
-		if (!isWrite(write)) return { step: "none", refusal: write };
-		// A claim from a shell allows no command: on a question it would close the question with nothing run and nothing to cancel.
-		return finding?.ask ? { step: "none", refusal: { refused: "question" } } : { step: "YC", write };
-	}
-	if (lane.there) {
-		const write = answerStep("Y1", finding, { to: "pending", by: from.by, claimed_by: from.session, lane: lane.lane }, step);
-		if (!isWrite(write) || !finding) return { step: "none", refusal: isWrite(write) ? { refused: "missing" } : write };
-		return { step: "Y1", write, row: answerRow({ ...finding, ...write.set }, lane.lane, ctx.at, ctx.self) };
-	}
-	const write = answerStep("Y2", finding, { to: "not_run", by: from.by, claimed_by: from.session, why: lane.why }, step);
-	return isWrite(write) ? { step: "Y2", write, why: lane.why } : { step: "none", refusal: write };
+	if (word === "no") return sayNoStep(finding, from, step, ctx);
+	if (from.by === "cli") return sayYesCliStep(finding, step);
+	if (lane.there) return sayYesThereStep(finding, from, lane, step, ctx);
+	return sayYesAwayStep(finding, from, lane, step);
 }
 
 /**
