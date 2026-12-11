@@ -109,8 +109,35 @@ export function jobCounts(history: JobHistory | undefined, cleared: string | und
 }
 
 /** Fold run records once for all jobs. */
+type MutableHistory = { ordinal: number; streak: number; failed?: { at: string; error: string }; finished?: string; completed?: string; settled?: string; interrupted: string[]; spent: Set<string> };
+
+/** A counted run (succeeded, failed or stopped): the ordinal so far and the run id among the spent. */
+function countRun(history: MutableHistory, record: RunRecord): void {
+	history.ordinal = Math.max(history.ordinal, record.ordinal ?? 0);
+	history.spent.add(record.runId);
+}
+
+/** The fold of one record into its job's history: the finished times, the interruptions, the streak. */
+function foldRecord(history: MutableHistory, record: RunRecord): void {
+	history.finished = record.finishedAt;
+	const end = runEnd(record);
+	if (end.how !== "interrupted") history.completed = record.finishedAt;
+	if (end.how !== "interrupted" && end.how !== "handed-back") history.settled = record.finishedAt;
+	if (end.how === "interrupted") history.interrupted.push(record.finishedAt);
+	else if (end.how !== "handed-back") history.interrupted = [];
+	if (end.how === "succeeded") {
+		history.streak = 0;
+		history.failed = undefined;
+		countRun(history, record);
+	} else if (end.how === "failed") {
+		history.streak += 1;
+		history.failed = { at: end.at, error: end.error };
+		countRun(history, record);
+	} else if (end.how === "stopped") history.spent.add(record.runId);
+}
+
 export function runHistory(records: readonly RunRecord[]): ReadonlyMap<string, JobHistory> {
-	const histories = new Map<string, { ordinal: number; streak: number; failed?: { at: string; error: string }; finished?: string; completed?: string; settled?: string; interrupted: string[]; spent: Set<string> }>();
+	const histories = new Map<string, MutableHistory>();
 	for (const record of records) {
 		// An answer's run is a person's yes, not a run of the schedule: it counts no slot, failure or interruption. `JobStore.spend` still counts its cost.
 		if (record.cause === "answer") continue;
@@ -119,23 +146,7 @@ export function runHistory(records: readonly RunRecord[]): ReadonlyMap<string, J
 			history = { ordinal: 0, streak: 0, interrupted: [], spent: new Set() };
 			histories.set(record.jobId, history);
 		}
-		history.finished = record.finishedAt;
-		const end = runEnd(record);
-		if (end.how !== "interrupted") history.completed = record.finishedAt;
-		if (end.how !== "interrupted" && end.how !== "handed-back") history.settled = record.finishedAt;
-		if (end.how === "interrupted") history.interrupted.push(record.finishedAt);
-		else if (end.how !== "handed-back") history.interrupted = [];
-		if (end.how === "succeeded") {
-			history.streak = 0;
-			history.failed = undefined;
-			history.ordinal = Math.max(history.ordinal, record.ordinal ?? 0);
-			history.spent.add(record.runId);
-		} else if (end.how === "failed") {
-			history.streak += 1;
-			history.failed = { at: end.at, error: end.error };
-			history.ordinal = Math.max(history.ordinal, record.ordinal ?? 0);
-			history.spent.add(record.runId);
-		} else if (end.how === "stopped") history.spent.add(record.runId);
+		foldRecord(history, record);
 	}
 	return histories;
 }

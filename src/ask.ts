@@ -1031,6 +1031,20 @@ export interface TranscriptFacts {
 /** A run's error as one line a person reads. */
 const ERROR_MAX_CHARS = 200;
 
+/** Why a close that is not `done` fell short, as the record says it. */
+function closeWhy(record: RunRecord): string {
+	if (record.interrupted) return WHY.died;
+	if (record.aborted) return WHY.stopped;
+	if (!record.ok) return record.error ? capChars(record.error.replace(/\s+/g, " "), ERROR_MAX_CHARS) : WHY.died;
+	return WHY.unused;
+}
+
+/** Whether a question's close says the run never went (`NOT_RUN`): unused, or the transcript shows no prompt. */
+function closeNotRun(record: RunRecord, transcript: TranscriptFacts | undefined, ended: boolean): boolean {
+	const unused = ended && record.grant_used === false;
+	return unused || (transcript?.check === "there" && !transcript.prompt);
+}
+
 /**
  * C3's decision. `done`: the record is of a run that ended and succeeded and, for a question,
  * `record.grant_used` is true. Else `unfinished` with `why` (the record's error; `WHY.stopped`;
@@ -1043,10 +1057,9 @@ export function closeOutcome(finding: Finding, record: RunRecord, transcript: Tr
 	const question = finding.ask !== undefined;
 	const ended = record.ok && !record.aborted && !record.interrupted;
 	if (ended && (!question || record.grant_used === true)) return { to: "done" };
-	const why = record.interrupted ? WHY.died : record.aborted ? WHY.stopped : !record.ok ? (record.error ? capChars(record.error.replace(/\s+/g, " "), ERROR_MAX_CHARS) : WHY.died) : WHY.unused;
+	const why = closeWhy(record);
 	if (!question) return { to: "unfinished", why };
-	const unused = ended && record.grant_used === false;
-	return { to: "unfinished", why, ending: unused || (transcript?.check === "there" && !transcript.prompt) ? NOT_RUN : MAYBE_RUN };
+	return { to: "unfinished", why, ending: closeNotRun(record, transcript, ended) ? NOT_RUN : MAYBE_RUN };
 }
 
 declare const restored: unique symbol;
