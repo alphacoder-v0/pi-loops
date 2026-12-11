@@ -17,6 +17,20 @@ All notable changes to pi-loops are documented here. The format follows
   refuses a dangling link there, as it already did on Linux and macOS. Upgrade also reads the npm
   install root correctly on Windows, so an install that was not exactly pinned is not pinned by
   upgrading it.
+- On Windows, a launcher of ours already on `PATH` is the one that repair and uninstall act on,
+  even after pi has moved. With none of ours, an existing `pi-loops` command on `PATH` (including a
+  `.exe`, `.com`, `.bat` or `.ps1`) is not shadowed: no launcher is written. Only a file named `pi`,
+  `pi.cmd` or `pi.exe` marks pi's own directory, not a folder with that name.
+- A launcher records a node or package path that contains `$` or a backtick correctly. Before, the
+  `sh` launcher let the shell expand them, so it could not find its package. Launchers written by
+  older releases are still read.
+
+### Changed
+
+- `install-launcher` does not replace a `pi-loops` that pi-loops did not write, or one that runs
+  another copy of pi-loops still on disk, on any platform. It says whose it is and exits 1, as the
+  automatic write and `uninstall-launcher` already did. Before, the explicit command overwrote it.
+  Inside pi, `/pi-loops install-launcher` no longer asks a question whose yes would be refused.
 
 ## [0.27.1] - 2026-12-11
 
