@@ -238,28 +238,35 @@ function normalizeDow(set: Set<number>): Set<number> {
 	return set;
 }
 
+/** The step of one list item: 1 without one, else the number, which must be at least 1. */
+function stepOf(stepPart: string | undefined, field: string): number {
+	if (stepPart !== undefined && !/^\d+$/.test(stepPart)) throw new Error(`invalid cron field \`${field}\`: bad step`);
+	const step = stepPart === undefined ? 1 : Number(stepPart);
+	if (step < 1) throw new Error(`invalid cron field \`${field}\`: step must be at least 1`);
+	return step;
+}
+
+/** The ends of one list item's range: the whole field for `*`, both ends of `a-b`, or one value, which a step widens to the field's end. */
+function rangeOf(rangePart: string, stepPart: string | undefined, field: string, min: number, max: number, names: string[] | null): [number, number] {
+	if (rangePart === "*") return [min, max];
+	if (rangePart.includes("-")) {
+		const [a, b] = rangePart.split("-");
+		const lo = parseNumber(a, field, min, max, names);
+		const hi = parseNumber(b, field, min, max, names);
+		if (lo > hi) throw new Error(`invalid cron field \`${field}\`: range start exceeds end`);
+		return [lo, hi];
+	}
+	const lo = parseNumber(rangePart, field, min, max, names);
+	return [lo, stepPart === undefined ? lo : max];
+}
+
 function parseField(field: string, min: number, max: number, names: string[] | null): Set<number> {
 	const out = new Set<number>();
 	for (const item of field.split(",")) {
 		if (!item) throw new Error(`invalid cron field \`${field}\`: empty list item`);
-		let [rangePart, stepPart] = item.split("/");
-		if (stepPart !== undefined && !/^\d+$/.test(stepPart)) throw new Error(`invalid cron field \`${field}\`: bad step`);
-		const step = stepPart === undefined ? 1 : Number(stepPart);
-		if (step < 1) throw new Error(`invalid cron field \`${field}\`: step must be at least 1`);
-		let lo: number;
-		let hi: number;
-		if (rangePart === "*") {
-			lo = min;
-			hi = max;
-		} else if (rangePart.includes("-")) {
-			const [a, b] = rangePart.split("-");
-			lo = parseNumber(a, field, min, max, names);
-			hi = parseNumber(b, field, min, max, names);
-			if (lo > hi) throw new Error(`invalid cron field \`${field}\`: range start exceeds end`);
-		} else {
-			lo = parseNumber(rangePart, field, min, max, names);
-			hi = stepPart === undefined ? lo : max;
-		}
+		const [rangePart, stepPart] = item.split("/");
+		const step = stepOf(stepPart, field);
+		const [lo, hi] = rangeOf(rangePart, stepPart, field, min, max, names);
 		for (let v = lo; v <= hi; v += step) out.add(v);
 	}
 	if (out.size === 0) throw new Error(`invalid cron field \`${field}\`: no values`);
