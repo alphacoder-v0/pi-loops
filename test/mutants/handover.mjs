@@ -471,8 +471,8 @@ export default [
 		id: "54",
 		title: "a newer window makes way for a background that follows its copy (#299)",
 		file: CONTROL,
-		find: "if (cmp > 0 && input.host.followsMine && !input.asked) return",
-		replace: "if (false && cmp > 0 && input.host.followsMine && !input.asked) return",
+		find: "if (cmp > 0 && host.followsMine && !input.asked) return",
+		replace: "if (false && cmp > 0 && host.followsMine && !input.asked) return",
 		commands: [tests("test/host-control.test.ts", "follows")],
 	},
 	{

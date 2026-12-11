@@ -1628,32 +1628,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9f346cb061e8a4f1": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/host-control.ts",
-      "count": 1,
-      "metric": 25,
-      "metrics": [
-        25
-      ],
-      "sample": "25 cyclomatic complexity in decideEnsure",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "9c220b514281eebf": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/host-control.ts",
-      "count": 1,
-      "metric": 19,
-      "metrics": [
-        19
-      ],
-      "sample": "19 cognitive complexity in decideEnsure",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "5cb62c38f9386afe": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -1786,27 +1760,14 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "e046f23646244cf7": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/hooks.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cyclomatic complexity in payloadFor",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "d785bc666351c64a": {
       "check": "complexity",
       "rule": "complexity-cognitive",
       "file": "src/hooks.ts",
       "count": 1,
-      "metric": 23,
+      "metric": 18,
       "metrics": [
-        23
+        18
       ],
       "sample": "23 cognitive complexity in payloadFor",
       "added_at": "2026-12-10T10:10:29+00:00",
@@ -2668,19 +2629,6 @@
         17
       ],
       "sample": "17 cognitive complexity in meet",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "fe83714d0bc7b5a8": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/handover.ts",
-      "count": 1,
-      "metric": 34,
-      "metrics": [
-        34
-      ],
-      "sample": "34 cognitive complexity in upgradeReport",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8389,6 +8337,12 @@
       "event": "prune",
       "removed": 5,
       "tightened": 0
+    },
+    {
+      "at": "2026-12-11T20:13:11+00:00",
+      "event": "prune",
+      "removed": 4,
+      "tightened": 1
     }
   ]
 }
