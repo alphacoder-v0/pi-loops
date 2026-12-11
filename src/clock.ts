@@ -291,6 +291,44 @@ function dropFollowup(entry: JobClock, at: number): void {
 	if (entry.quietUntil !== undefined && Date.parse(entry.quietUntil) <= at) { delete entry.quietUntil; delete entry.quietWhy; }
 }
 
+/** The valid entries of the file's jobs section, each malformed one dropped alone. */
+function validJobsSection(section: unknown): Record<string, JobClock> {
+	const jobs: Record<string, JobClock> = {};
+	for (const [job, value] of Object.entries(section as Record<string, unknown>)) {
+		const entry = validEntry(value);
+		if (entry) jobs[job] = entry;
+	}
+	return jobs;
+}
+
+/** The valid entries of the file's rules section, or undefined when the section is not one this build wrote. */
+function validRulesSection(section: unknown): Record<string, GateClock> | undefined {
+	if (!section || typeof section !== "object" || Array.isArray(section)) return undefined;
+	const rules: Record<string, GateClock> = {};
+	for (const [rule, value] of Object.entries(section as Record<string, unknown>)) {
+		const entry = validGate(value);
+		if (entry) rules[rule] = entry;
+	}
+	return rules;
+}
+
+/** The valid entries of the file's checks section, or undefined when the section is not one this build wrote. */
+function validChecksSection(section: unknown): Record<string, CheckClock> | undefined {
+	if (!section || typeof section !== "object" || Array.isArray(section)) return undefined;
+	const checks: Record<string, CheckClock> = {};
+	for (const [lane, value] of Object.entries(section as Record<string, unknown>)) {
+		const fired = (value as { fired?: unknown } | null)?.fired;
+		if (typeof fired === "string" && Number.isFinite(Date.parse(fired))) checks[lane] = { fired };
+	}
+	return checks;
+}
+
+/** The file's push cursor, or undefined when it is not one this build wrote. */
+function validPushesSection(section: unknown): { derived: number } | undefined {
+	const derived = (section as { derived?: unknown } | undefined)?.derived;
+	return typeof derived === "number" && Number.isSafeInteger(derived) && derived >= 0 ? { derived } : undefined;
+}
+
 /** The clock file and its lock. Scheduling and lease decisions stay outside this store. */
 export class ClockStore implements Clock, GateClocks {
 	readonly paths: ClockPaths;
@@ -304,30 +342,13 @@ export class ClockStore implements Clock, GateClocks {
 		const file = parsed as ClockFile;
 		if (file.v > 1) throw new ClockNewer(`clock file version ${file.v} is newer than 1`);
 		if (file.v !== 1 || !file.jobs || typeof file.jobs !== "object" || Array.isArray(file.jobs)) return { v: 1, jobs: {} };
-		const jobs: Record<string, JobClock> = {};
-		for (const [job, value] of Object.entries(file.jobs)) {
-			const entry = validEntry(value);
-			if (entry) jobs[job] = entry;
-		}
-		const out: ClockFile = { v: 1, jobs };
-		if (file.rules && typeof file.rules === "object" && !Array.isArray(file.rules)) {
-			const rules: Record<string, GateClock> = {};
-			for (const [rule, value] of Object.entries(file.rules)) {
-				const entry = validGate(value);
-				if (entry) rules[rule] = entry;
-			}
-			out.rules = rules;
-		}
-		if (file.checks && typeof file.checks === "object" && !Array.isArray(file.checks)) {
-			const checks: Record<string, CheckClock> = {};
-			for (const [lane, value] of Object.entries(file.checks)) {
-				const fired = (value as { fired?: unknown } | null)?.fired;
-				if (typeof fired === "string" && Number.isFinite(Date.parse(fired))) checks[lane] = { fired };
-			}
-			out.checks = checks;
-		}
-		const derived = (file.pushes as { derived?: unknown } | undefined)?.derived;
-		if (typeof derived === "number" && Number.isSafeInteger(derived) && derived >= 0) out.pushes = { derived };
+		const out: ClockFile = { v: 1, jobs: validJobsSection(file.jobs) };
+		const rules = validRulesSection(file.rules);
+		if (rules) out.rules = rules;
+		const checks = validChecksSection(file.checks);
+		if (checks) out.checks = checks;
+		const pushes = validPushesSection(file.pushes);
+		if (pushes) out.pushes = pushes;
 		return out;
 	}
 	/** The last stored push whose rows were written, or undefined when no start of this version wrote one. */
@@ -502,6 +523,25 @@ export function firedOf(clock: JobClock | undefined, rows: readonly Row[]): stri
 
 export type Mine = { readonly kind: "loop" } | { readonly kind: "plain"; readonly epoch: number };
 export interface TickProbe { readonly jobs: readonly LoopJob[]; readonly clock: ClockFile; readonly now: number; readonly mine: ReadonlySet<string> }
+/** The job's due slot as a number: `failed` when its schedule's arithmetic throws, which excludes the job whole. */
+function dueOf(job: LoopJob, clock: JobClock | undefined, now: number): { failed: boolean; due: number | undefined } {
+	try {
+		return { failed: false, due: computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: clock?.slot === undefined ? undefined : Date.parse(clock.slot), fired: clock?.fired === undefined ? undefined : Date.parse(clock.fired) }, now) };
+	} catch {
+		return { failed: true, due: undefined };
+	}
+}
+
+/** A one-shot whose slot has come: its record may still be owed, unless it is a disabled stateful loop that never ran. */
+function onceDone(job: LoopJob, clock: JobClock | undefined): boolean {
+	return job.schedule.kind === "once" && (clock?.slot !== undefined || clock?.fired !== undefined) && !(job.stateful && !job.enabled && (clock?.runs ?? 0) === 0);
+}
+
+/** The loop set itself a follow-up whose time has come. */
+function wokenByFollowup(job: LoopJob, clock: JobClock | undefined, now: number): boolean {
+	return job.stateful && clock?.followup !== undefined && Date.parse(clock.followup.at) <= now;
+}
+
 /** Name only jobs whose lane and run history this tick must read. */
 export function wanted(probe: TickProbe): ReadonlyMap<string, LaneId> {
 	const result = new Map<string, LaneId>();
@@ -510,11 +550,10 @@ export function wanted(probe: TickProbe): ReadonlyMap<string, LaneId> {
 		const lane = job.stateful ? loopLane(job.id) : job.sessionId;
 		if (!lane || !isValidSchedule(job.schedule)) continue;
 		const clock = probe.clock.jobs[job.id];
-		let due: number | undefined;
-		try { due = computeDue({ schedule: job.schedule, createdAt: Date.parse(job.createdAt), due: clock?.slot === undefined ? undefined : Date.parse(clock.slot), fired: clock?.fired === undefined ? undefined : Date.parse(clock.fired) }, probe.now); } catch { continue; }
-		const maybeDone = job.schedule.kind === "once" && (clock?.slot !== undefined || clock?.fired !== undefined) && !(job.stateful && !job.enabled && (clock?.runs ?? 0) === 0);
-		const woken = job.stateful && clock?.followup !== undefined && Date.parse(clock.followup.at) <= probe.now;
-		if ((job.enabled && !job.proposed && (due !== undefined || woken)) || maybeDone) result.set(job.id, lane);
+		const { failed, due } = dueOf(job, clock, probe.now);
+		if (failed) continue;
+		const woken = wokenByFollowup(job, clock, probe.now);
+		if ((job.enabled && !job.proposed && (due !== undefined || woken)) || onceDone(job, clock)) result.set(job.id, lane);
 	}
 	return result;
 }
