@@ -806,6 +806,19 @@ test("install-launcher writes the .cmd on Windows", async () => {
 	});
 });
 
+test("install-launcher leaves somebody else's Git Bash wrapper untouched on Windows", async () => {
+	const dir = tmp("pi-loops-winforeign-");
+	const sh = path.join(dir, "pi-loops");
+	const theirs = '#!/bin/sh\nexec /opt/pi-loops "$@"\n';
+	fs.writeFileSync(sh, theirs, { mode: 0o755 });
+	const lines: string[] = [];
+
+	assert.equal(await installLauncher(dir, (l) => void lines.push(l), "win32"), 1);
+	assert.equal(fs.readFileSync(sh, "utf8"), theirs, "somebody's own file is byte for byte as it was");
+	assert.equal(fs.existsSync(path.join(dir, "pi-loops.cmd")), false, "and no half-written batch file is left");
+	assert.match(lines.join("\n"), /not a pi-loops launcher/);
+});
+
 test("a path with a percent sign is written as %% and read back whole", () => {
 	// cmd reads %...% as a variable in batch text, even inside quotes, and Windows allows % in a
 	// user name and in a directory name. A path with a % would be cut before `if exist` read it.
