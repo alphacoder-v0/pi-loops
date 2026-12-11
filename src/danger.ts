@@ -257,6 +257,15 @@ function blankQuotedPhrases(s: string): string {
 	return readQuotes(s, (head, q, body) => (/\s/.test(body) && !/[\n\r]/.test(body) && !(q === '"' && /`|\$\(/.test(body)) ? BLANKED : head + body + q)).out;
 }
 
+/** Where the quote opening at `i` closes: its body end `j`, or unterminated. A backslash escape skips two in `"…"` and `$'…'`. */
+function quoteEnd(s: string, open: number, ansi: boolean): number {
+	const q = s[open];
+	const escapes = q === '"' || ansi;
+	let j = open + 1;
+	while (j < s.length && s[j] !== q) j += escapes && s[j] === "\\" ? 2 : 1;
+	return j;
+}
+
 /**
  * The one reading of quotes every rule here shares: a backslash outside quotes escapes the next
  * character, `$$` opens nothing, `'…'` has no escapes, `"…"` and `$'…'` take a backslash escape.
@@ -282,9 +291,7 @@ function readQuotes(s: string, quoted: (head: string, q: string, body: string) =
 		}
 		const open = ansi ? i + 1 : i;
 		const q = s[open];
-		const escapes = q === '"' || ansi;
-		let j = open + 1;
-		while (j < s.length && s[j] !== q) j += escapes && s[j] === "\\" ? 2 : 1;
+		const j = quoteEnd(s, open, ansi);
 		if (j >= s.length) return { out: out + s.slice(i), open: true };
 		out += quoted(s.slice(i, open + 1), q, s.slice(open + 1, j));
 		i = j + 1;

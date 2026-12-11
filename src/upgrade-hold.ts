@@ -226,25 +226,37 @@ export function olderStillRunning(dir: string, now: number, alive: (pid: number)
 	const pids = new Set<number>();
 	for (const name of names) {
 		if (!name.endsWith(".json")) continue;
-		const file = path.join(root, name);
-		let raw: unknown;
-		try {
-			const st = fs.lstatSync(file);
-			if (!st.isFile() || st.size > PRESENCE_MAX_BYTES) continue;
-			raw = JSON.parse(fs.readFileSync(file, "utf8"));
-		} catch { continue; /* gone since the listing, or torn mid-write */ }
-		if (!raw || typeof raw !== "object") continue;
-		const e = raw as Record<string, unknown>;
-		if (e.leases !== undefined || !Number.isInteger(e.pid) || (e.pid as number) <= 0 || e.host !== os.hostname() || typeof e.heartbeatAt !== "string") continue;
+		const e = readPresenceEntry(path.join(root, name));
+		if (e === undefined) continue;
 		const pid = e.pid as number;
-		if (!alive(pid)) continue;
-		const beat = Date.parse(e.heartbeatAt);
-		if (!(Math.abs(now - beat) <= PRESENCE_STALE_MS)) {
-			if (!isPi(pid)) continue;
-			const started = startedAt(pid);
-			if (started === undefined || !(started < beat)) continue;
-		}
-		pids.add(pid);
+		if (countsAsRunning(e, pid, now, alive, isPi, startedAt)) pids.add(pid);
 	}
 	return [...pids].sort((a, b) => a - b);
+}
+
+/** The entry one presence file holds, or undefined when it is unreadable, torn, or not this machine's 0.22 shape. */
+function readPresenceEntry(file: string): Record<string, unknown> | undefined {
+	let raw: unknown;
+	try {
+		const st = fs.lstatSync(file);
+		if (!st.isFile() || st.size > PRESENCE_MAX_BYTES) return undefined;
+		raw = JSON.parse(fs.readFileSync(file, "utf8"));
+	} catch { return undefined; /* gone since the listing, or torn mid-write */ }
+	if (!raw || typeof raw !== "object") return undefined;
+	const e = raw as Record<string, unknown>;
+	if (e.leases !== undefined || !Number.isInteger(e.pid) || (e.pid as number) <= 0 || e.host !== os.hostname() || typeof e.heartbeatAt !== "string") return undefined;
+	return e;
+}
+
+/**
+ * Whether the pi that wrote entry `e` counts as running: its heartbeat fresh, or (one stopped or
+ * held up writes none) the process is a pi that started before the heartbeat.
+ */
+function countsAsRunning(e: Record<string, unknown>, pid: number, now: number, alive: (pid: number) => boolean, isPi: (pid: number) => boolean | undefined, startedAt: (pid: number) => number | undefined): boolean {
+	if (!alive(pid)) return false;
+	const beat = Date.parse(e.heartbeatAt as string);
+	if (Math.abs(now - beat) <= PRESENCE_STALE_MS) return true;
+	if (!isPi(pid)) return false;
+	const started = startedAt(pid);
+	return started !== undefined && started < beat;
 }
