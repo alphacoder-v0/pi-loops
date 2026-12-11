@@ -411,6 +411,45 @@ export interface WindowCall {
 	notShown(reason: string): Blocked;
 }
 
+/** The verdict of the policy and the grant for one call, judged first on a turn with no findings: neither reads them, so a call the policy passes reads no inbox. The identity of a control-plane call is resolved once, before judging, and includes what it would change. */
+async function verdictOf(call: ToolCallFacts, seat: GuardSeat | undefined, deps: GuardDeps, window: WindowCall | undefined, conversation: boolean): Promise<CallVerdict> {
+	const cfg: GuardPolicy = { allowCommands: deps.allowCommands(), loopsDir: deps.loopsDir ?? defaultLoopsDir() };
+	if (conversation && CONTROL_PLANE_TOOLS.includes(call.toolName) && deps.controlTarget) {
+		const target = deps.controlTarget(call.toolName, call.input, call.cwd);
+		if (target !== undefined) call = { ...call, target };
+	}
+	const turnOf = (findings: readonly Finding[]): GuardTurn => ({ ...guardTurn(seat, findings, deps.now(), window?.declared), ...(conversation ? { conversationTurn: true as const } : {}) });
+	const verdict = judgeCall(call, turnOf([]), cfg);
+	if (verdict.kind === "allow" || verdict.kind === "granted") return verdict;
+	return judgeCall(call, turnOf(seat ? deps.inbox.list() : []), cfg);
+}
+
+/** The block of a `call` question: filed in the inbox first, then the asked refusal; the filing failure blocks the call with why. */
+async function questionBlock(ask: Extract<CallVerdict, { kind: "question" }>["ask"] & { kind: "call" }, seat: GuardSeat, deps: GuardDeps, block: (reason: string, message: string) => Blocked): Promise<Blocked> {
+	const reason = ask.call.reason;
+	try {
+		const { id, entry } = questionFinding(ask.call, seat, seat.seed.origin, stamp(deps.now()));
+		await deps.inbox.fileOnce(entry, id);
+		seat.asked.push(entry.ask!.id);
+	} catch (err: any) {
+		return block(reason, refusedMessage(reason, `the question could not be filed (${errorText(err)})`));
+	}
+	return block(reason, askedMessage(reason));
+}
+
+/** What a verdict of `question` writes: the one kind the inbox can file, or the refusal of a kind it cannot. */
+async function questionVerdict(verdict: Extract<CallVerdict, { kind: "question" }>, seat: GuardSeat, deps: GuardDeps, block: (reason: string, message: string) => Blocked): Promise<Blocked> {
+	if (verdict.ask.kind === "call") return questionBlock(verdict.ask, seat, deps, block);
+	return unhandledAsk(verdict.ask.kind);
+}
+
+/** What a verdict of `refuse` says: a window's own refusal of what no card could show, the unattended wording of a call with no transcript, or the policy's reason. */
+function refuseBlock(verdict: Extract<CallVerdict, { kind: "refuse" }>, window: WindowCall | undefined, block: (reason: string, message: string) => Blocked): Blocked {
+	if (window && verdict.whyNot.why === "not-shown") return window.notShown(verdict.reason);
+	if (verdict.whyNot.why === "no-transcript") return block(verdict.reason, unattendedMessage(verdict.reason));
+	return block(verdict.reason, refusedMessage(verdict.reason, whyNotWords(verdict.whyNot)));
+}
+
 /**
  * The whole `tool_call` handler, on plain values. The policy and the grant are judged first on a
  * turn with no findings, since neither reads them, so a call the policy passes reads no inbox. It
@@ -422,18 +461,10 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 		deps.log?.(`blocked a ${call.toolName} call: ${reason}`);
 		return { block: true, reason: message };
 	};
+	const conversation = conversationTurn(seat, window);
 	let verdict: CallVerdict;
 	try {
-		const cfg: GuardPolicy = { allowCommands: deps.allowCommands(), loopsDir: deps.loopsDir ?? defaultLoopsDir() };
-		const conversation = conversationTurn(seat, window);
-		// Resolved once, before judging: the identity of a control-plane call includes what it would change.
-		if (conversation && CONTROL_PLANE_TOOLS.includes(call.toolName) && deps.controlTarget) {
-			const target = deps.controlTarget(call.toolName, call.input, call.cwd);
-			if (target !== undefined) call = { ...call, target };
-		}
-		const turnOf = (findings: readonly Finding[]): GuardTurn => ({ ...guardTurn(seat, findings, deps.now(), window?.declared), ...(conversation ? { conversationTurn: true as const } : {}) });
-		verdict = judgeCall(call, turnOf([]), cfg);
-		if (verdict.kind !== "allow" && verdict.kind !== "granted") verdict = judgeCall(call, turnOf(seat ? deps.inbox.list() : []), cfg);
+		verdict = await verdictOf(call, seat, deps, window, conversation);
 	} catch (err: any) {
 		return block("the guard could not decide", refusedMessage("the guard could not decide", `the guard failed (${errorText(err)})`));
 	}
@@ -445,31 +476,14 @@ export async function guardCall(call: ToolCallFacts, seat: GuardSeat | undefined
 			// Set before the call goes through: a second call with the same input finds no grant and is asked about.
 			if (seat) seat.grantUsed = true;
 			return undefined;
-		case "question": {
-			const ask = verdict.ask;
-			switch (ask.kind) {
-				case "call": {
-					const reason = ask.call.reason;
-					try {
-						const { id, entry } = questionFinding(ask.call, seat!, seat!.seed.origin, stamp(deps.now()));
-						await deps.inbox.fileOnce(entry, id);
-						seat!.asked.push(entry.ask!.id);
-					} catch (err: any) {
-						return block(reason, refusedMessage(reason, `the question could not be filed (${errorText(err)})`));
-					}
-					return block(reason, askedMessage(reason));
-				}
-				default:
-					return unhandledAsk(ask.kind);
-			}
-		}
+		case "question":
+			return questionVerdict(verdict, seat!, deps, block);
 		case "asked": {
-			const reason = askedReason(call, deps, conversationTurn(seat, window), seat?.lane);
+			const reason = askedReason(call, deps, conversation, seat?.lane);
 			return block(reason, askedMessage(reason));
 		}
 		case "refuse":
-			if (window && verdict.whyNot.why === "not-shown") return window.notShown(verdict.reason);
-			return block(verdict.reason, verdict.whyNot.why === "no-transcript" ? unattendedMessage(verdict.reason) : refusedMessage(verdict.reason, whyNotWords(verdict.whyNot)));
+			return refuseBlock(verdict, window, block);
 	}
 }
 
