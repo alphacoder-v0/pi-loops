@@ -12,7 +12,7 @@ import { Inbox } from "../src/inbox.ts";
 import { reportedFor } from "../src/notes.ts";
 import { readUiPrefs, writeUiPref } from "../src/ui-prefs.ts";
 import { cliRoute } from "../src/cli-route.ts";
-import { UsageError, shownError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncher, installLauncherWithConfirm, launcherAction, launcherFileName, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
+import { UsageError, shownError, abortTarget, addLauncher, applyRememberedModel, noTerminalRefusal, stopReport, configuredNpmSource, releaseLookup, readLatest, RELEASE_LOOKUP_TIMEOUT_MS, installLauncher, installLauncherWithConfirm, uninstallLauncher, launcherAction, launcherFileName, launcherScript, launcherSource, launcherState, launcherTarget, loopsDir, pageAddress, pageFlagRefusal, pageLaunchHost, pageLink, pageOutcomeLines, openOutcome, keySpent, pageTarget, parseCliArgs, webPageRequest, isNewerVersion, listSessions, newestReleaseTag, pickSession, refreshLauncher, resolveUiMode, runCli, slashDir, splitLaunchArgs, upgradeSpec } from "../src/cli.ts";
 import { LeaseStore } from "../src/lease.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, type Executor, type ExecutorView, drain, plainJobRow } from "../src/engine.ts";
@@ -994,7 +994,30 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	const piExeBin = tmp("pi-loops-pi-exe-bin-");
 	fs.writeFileSync(path.join(piExeBin, "pi.exe"), "");
 	assert.equal(launcherTarget(undefined, piExeBin, "win32"), piExeBin, "a native Windows pi is pi.exe");
+
+	const npmBin = tmp("pi-loops-npm-bin-");
+	fs.writeFileSync(path.join(npmBin, "pi.cmd"), "");
+	fs.writeFileSync(path.join(npmBin, "pi-loops"), "");
+	assert.equal(launcherTarget(undefined, [piExeBin, npmBin].join(path.delimiter), "win32"), npmBin, "the pi-loops already on PATH is the one uninstall and repair act on");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
+});
+
+test("uninstall-launcher finds the Windows launcher on PATH before the first pi", async () => {
+	const nativeBin = tmp("pi-loops-native-bin-");
+	const npmBin = tmp("pi-loops-npmshim-bin-");
+	fs.writeFileSync(path.join(nativeBin, "pi.exe"), "");
+	fs.writeFileSync(path.join(npmBin, "pi.cmd"), "");
+	const source = launcherSource();
+	assert.ok(source.node);
+	const sh = path.join(npmBin, "pi-loops");
+	fs.writeFileSync(sh, launcherScript(source.entryDir, source.node, source.agentDir, "linux"), { mode: 0o755 });
+	const lines: string[] = [];
+
+	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-winuninstall-"), PATH: [nativeBin, npmBin].join(path.delimiter) }, async () => {
+		assert.equal(uninstallLauncher(undefined, (l) => void lines.push(l), "win32"), 0);
+	});
+	assert.equal(fs.existsSync(sh), false, "the launcher beside the later npm shim is removed");
+	assert.match(lines.join("\n"), /removed /);
 });
 
 test("a session start writes the launcher with no question only where nothing is there and nobody said no", () => {
