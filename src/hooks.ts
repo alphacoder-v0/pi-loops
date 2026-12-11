@@ -296,17 +296,24 @@ export class HookRunner {
 		return this.queue;
 	}
 
-	/** Every payload field is serialized; absent optionals are `null`, never omitted. */
-	private payloadFor(h: HookConfig, data: HookEventData): HookPayload {
+	/** The session half of every payload: what pi's session is, absent fields empty rather than null. */
+	private sessionFields(): Pick<HookPayload, "session_id" | "cwd" | "model_provider" | "model_id" | "thinking_level"> {
 		const s = this.opts.getSession();
 		const [provider, ...rest] = (s.model ?? "").split("/");
 		return {
-			event: data.event,
 			session_id: s.sessionId ?? "",
 			cwd: s.cwd,
 			model_provider: s.model ? provider : "",
 			model_id: s.model ? rest.join("/") : "",
 			thinking_level: s.thinking ?? "off",
+		};
+	}
+
+	/** Every payload field is serialized; absent optionals are `null`, never omitted. */
+	private payloadFor(h: HookConfig, data: HookEventData): HookPayload {
+		return {
+			event: data.event,
+			...this.sessionFields(),
 			source: h.source,
 			message_kind: data.message_kind ?? null,
 			message_summary: data.message_summary ?? null,
