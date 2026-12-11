@@ -75,7 +75,7 @@ export default [
 	},
 	{
 		id: "15", title: "a command substitution inside a brace expansion hides it", file: "src/danger.ts",
-		find: "else if (c === \"(\") parens++;", replace: "else if (c === \"\\u0000\") parens++;",
+		find: "if (c === \"(\") {", replace: "if (c === \"\\u0000\") {",
 		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
 	},
 	{
@@ -100,12 +100,12 @@ export default [
 	},
 	{
 		id: "20", title: "a word of braces too long to read is not a brace expansion", file: "src/danger.ts",
-		find: "if (j - i > BRACE_SCAN_MAX) return true;", replace: "if (j - i > BRACE_SCAN_MAX) return false;",
+		find: "if (j - open > BRACE_SCAN_MAX) return true;", replace: "if (j - open > BRACE_SCAN_MAX) return false;",
 		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]")],
 	},
 	{
 		id: "21", title: "a quoted part with a blank hides a brace expansion", file: "src/danger.ts",
-		find: "else if (c === \"'\" || c === '\"') {", replace: "else if (false) {",
+		find: "if (c === \"'\" || c === '\"') {", replace: "if (false) {",
 		commands: [named("test/danger.test.ts", "\\[policy-bash-only\\]"), named("test/gate.test.ts", "\\[gate-bash-only\\]")],
 	},
 	{

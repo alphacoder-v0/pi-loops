@@ -1064,24 +1064,43 @@ export function proposedWaits(name: string): string {
 
 export type RunNow = { readonly refused: string } | { readonly row: UnclaimedRow; readonly move: CursorMove; readonly session: string; readonly epoch: number | undefined };
 
+/** Why the job's placement refuses an immediate run here, or undefined when it can run in `where`. */
+function placementRefusal(job: LoopJob, where: ReturnType<typeof whereRuns>): string | undefined {
+	if (where.kind === "aside") return "belongs to this conversation, but this window shows an older copy of it — /resume this session to run it";
+	if (where.kind === "terminal") return `belongs to session ${ownerSession(job)}, which is ${openWhere(where.page ? "page" : "terminal")} — run it there`;
+	if (where.kind === "paused") return `is paused: ${where.reason}`;
+	if (where.kind !== "here" && where.kind !== "host") return `belongs to session ${ownerSession(job)}, which is not open here — resume it, or /cron add the job again in this chat`;
+	return undefined;
+}
+
+/** The rows of a plain job's prompt in this conversation: its collapse key, run or queued. */
+function plainPromptRow(rows: readonly Row[], jobId: string, run: boolean): boolean {
+	return rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(jobId) && (run ? Boolean(row.run) : !row.run));
+}
+
+/** The row and cursor move an immediate run writes: it fires now and reads its scheduled slot. */
+function runNowWrite(job: LoopJob, clock: JobClock | undefined, self: Row["created_by"], now: number): { row: UnclaimedRow; move: CursorMove } {
+	const at = stamp(now);
+	const id = plainRunId(job.id, at);
+	const row = plainJobRow(job, id, `cron-run:${job.id}`, "", self, now);
+	const move: CursorMove = { job: job.id, read: { ...(clock?.slot === undefined ? {} : { slot: clock.slot }), ...(clock?.fired === undefined ? {} : { fired: clock.fired }) }, fired: at, fires: true, note: null };
+	return { row, move };
+}
+
 /** Decide a plain job's immediate run without changing its scheduled slot; a closed conversation writes the row for the background. */
 export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefined, rows: readonly Row[], scope: Pick<TickScope, "kind" | "self"> & { readonly view: OwnerView; readonly epoch: number | undefined }, now: number): RunNow {
 	if (!job) return { refused: "is no longer in the store" };
-	if (rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && row.run)) return { refused: "is already running" };
+	if (plainPromptRow(rows, job.id, true)) return { refused: "is already running" };
 	if (job.proposed) return { refused: proposedWaits(job.name ?? job.id) };
 	if (!job.enabled) return { refused: "is disabled (/cron enable it first)" };
 	const where = whereRuns(job, scope.view);
-	if (where.kind === "aside") return { refused: "belongs to this conversation, but this window shows an older copy of it — /resume this session to run it" };
-	if (where.kind === "terminal") return { refused: `belongs to session ${ownerSession(job)}, which is ${openWhere(where.page ? "page" : "terminal")} — run it there` };
-	if (where.kind === "paused") return { refused: `is paused: ${where.reason}` };
-	if (where.kind !== "here" && where.kind !== "host") return { refused: `belongs to session ${ownerSession(job)}, which is not open here — resume it, or /cron add the job again in this chat` };
+	const placed = placementRefusal(job, where);
+	if (placed !== undefined) return { refused: placed };
 	const session = where.kind === "host" ? job.sessionId : scope.view.sessionId;
 	if (!session || (where.kind === "here" && scope.epoch === undefined)) return { refused: "has no chat to run in (pi-loops in the background has no session)" };
-	if (rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && !row.run)) return { refused: "already has its prompt queued in this conversation" };
-	const at = stamp(now);
-	const id = plainRunId(job.id, at);
-	const row = plainJobRow(job, id, `cron-run:${job.id}`, "", scope.self, now);
-	return { row, session, epoch: where.kind === "host" ? undefined : scope.epoch, move: { job: job.id, read: { ...(clock?.slot === undefined ? {} : { slot: clock.slot }), ...(clock?.fired === undefined ? {} : { fired: clock.fired }) }, fired: at, fires: true, note: null } };
+	if (plainPromptRow(rows, job.id, false)) return { refused: "already has its prompt queued in this conversation" };
+	const { row, move } = runNowWrite(job, clock, scope.self, now);
+	return { row, session, epoch: where.kind === "host" ? undefined : scope.epoch, move };
 }
 
 /** The cursors of a loops directory (`clock.json`), for a reader that opens no other store. */
