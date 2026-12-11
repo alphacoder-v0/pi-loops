@@ -635,6 +635,17 @@ test("/pi-loops install-launcher asks about the directory it will write, and --d
 	assert.equal(await installLauncherWithConfirm([`--dir=${other}`], async () => false, () => {}), undefined);
 	assert.equal(fs.existsSync(path.join(other, "pi-loops")), false);
 
+	// Somebody's own pi-loops there: the answer could only be a refusal, so nothing is asked and nothing changes.
+	const mine = tmp("pi-loops-bin-");
+	const wrapper = "#!/bin/sh\nexec /opt/mine \"$@\"\n";
+	fs.writeFileSync(path.join(mine, "pi-loops"), wrapper);
+	let askedMine = 0;
+	const left: string[] = [];
+	assert.equal(await installLauncherWithConfirm(["--dir", mine], async () => (askedMine++, true), (l) => void left.push(l)), 1);
+	assert.equal(askedMine, 0, "no question whose yes is refused");
+	assert.match(left.at(-1) ?? "", /^left .*pi-loops as it is: it is not a pi-loops launcher, so it is somebody's own$/);
+	assert.equal(fs.readFileSync(path.join(mine, "pi-loops"), "utf8"), wrapper, "the command line refuses on every platform too");
+
 	// Nowhere to put it: there is nothing to ask about, and the refusal explains itself.
 	await withEnv({ PATH: "/nonexistent-bin" }, async () => {
 		const refused: string[] = [];
@@ -785,6 +796,13 @@ test("a sh-only Windows launcher is completed, not overwritten as foreign", () =
 	assert.equal(refreshLauncher(entryDir, node, agentDir, target, "win32")?.ok, true);
 	assert.ok(fs.existsSync(path.join(target, "pi-loops.cmd")), "the batch half is added");
 	assert.equal(launcherState(entryDir, node, agentDir, target, "win32").state, "current");
+
+	// The same half launcher from a package that has moved: the refresh names the file that is there and why.
+	fs.rmSync(path.join(target, "pi-loops.cmd"));
+	const gone = path.join(tmp("pi-loops-winold-gone-"), "src");
+	fs.writeFileSync(path.join(target, "pi-loops"), launcherScript(gone, node, agentDir, "linux"), { mode: 0o755 });
+	assert.deepEqual(launcherState(entryDir, node, agentDir, target, "win32"), { file: path.join(target, "pi-loops"), state: "stale" });
+	assert.equal(refreshLauncher(entryDir, node, agentDir, target, "win32")?.message, `refreshed the \`pi-loops\` launcher at ${path.join(target, "pi-loops")}: the package moved`);
 });
 
 test("install-launcher writes the .cmd on Windows", async () => {
@@ -1012,6 +1030,20 @@ test("the launcher goes to the first of ~/.local/bin and /usr/local/bin on PATH,
 	fs.mkdirSync(path.join(directoryBin, "pi-loops"), { recursive: true });
 	assert.equal(launcherTarget(undefined, [directoryBin, piExeBin].join(path.delimiter), "win32", locator), piExeBin, "a directory named pi-loops is not a command");
 	assert.equal(launcherTarget(undefined, piBin, "linux"), undefined, "Linux and macOS keep the conventional directories");
+
+	const piDirectoryBin = tmp("pi-loops-pi-directory-bin-");
+	for (const name of ["pi", "pi.cmd", "pi.exe"]) fs.mkdirSync(path.join(piDirectoryBin, name));
+	assert.equal(launcherTarget(undefined, [piDirectoryBin, piExeBin].join(path.delimiter), "win32"), piExeBin, "a directory named pi is not pi's command either");
+	assert.equal(launcherTarget(undefined, piDirectoryBin, "win32"), undefined);
+
+	const exeBin = tmp("pi-loops-exe-bin-");
+	fs.writeFileSync(path.join(exeBin, "pi-loops.exe"), "");
+	assert.equal(launcherTarget(undefined, [piExeBin, exeBin].join(path.delimiter), "win32", locator), exeBin, "a pi-loops.exe later on PATH is not shadowed by a pi-loops.cmd in pi's directory");
+	assert.deepEqual(launcherState(locator.entryDir, locator.node, locator.agentDir, exeBin, "win32"), { file: path.join(exeBin, "pi-loops.exe"), state: "foreign" }, "its directory is somebody else's command");
+	assert.equal(launcherAction({ target: exeBin, state: launcherState(locator.entryDir, locator.node, locator.agentDir, exeBin, "win32").state, hasUI: true, declined: false, failedIn: undefined, installedByPi: true }), "none");
+	assert.equal(addLauncher(locator.entryDir, locator.node, locator.agentDir, exeBin, "win32").kind, "none");
+	assert.deepEqual(fs.readdirSync(exeBin), ["pi-loops.exe"], "nothing of ours is written beside it");
+	assert.equal(launcherTarget(undefined, [piExeBin, exeBin, npmBin].join(path.delimiter), "win32", locator), npmBin, "and it does not hide a launcher of ours");
 });
 
 test("uninstall-launcher finds the Windows launcher on PATH before the first pi", async () => {
@@ -1047,6 +1079,20 @@ test("uninstall-launcher finds the old Windows launcher after pi leaves its dire
 	});
 	assert.equal(fs.existsSync(sh), false, "the launcher left by the removed npm pi is removed");
 	assert.match(lines.join("\n"), /removed /);
+});
+
+test("uninstall-launcher on Windows leaves somebody's pi-loops.exe alone and has nothing to remove", async () => {
+	const nativeBin = tmp("pi-loops-native-exe-");
+	const exeBin = tmp("pi-loops-their-exe-");
+	fs.writeFileSync(path.join(nativeBin, "pi.exe"), "");
+	fs.writeFileSync(path.join(exeBin, "pi-loops.exe"), "theirs");
+	const lines: string[] = [];
+	await withEnv({ PI_LOOPS_DIR: tmp("pi-loops-exeuninstall-"), PATH: [nativeBin, exeBin].join(path.delimiter) }, async () => {
+		assert.equal(uninstallLauncher(undefined, (l) => void lines.push(l), "win32"), 0, "what was asked for is already so");
+	});
+	assert.equal(lines[0], `no launcher at ${path.join(exeBin, "pi-loops.cmd")}`);
+	assert.deepEqual(fs.readdirSync(exeBin), ["pi-loops.exe"]);
+	assert.equal(fs.readFileSync(path.join(exeBin, "pi-loops.exe"), "utf8"), "theirs");
 });
 
 test("a session start writes the launcher with no question only where nothing is there and nobody said no", () => {

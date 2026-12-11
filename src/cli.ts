@@ -1135,7 +1135,7 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
 	if (platform !== "win32") return undefined;
 	// Windows has no conventional user bin. pi's own directory is already on PATH, whether pi's
 	// installer put it there or npm did, so the launcher can live beside the command that installed it.
-	return entries.find((p) => fs.existsSync(path.join(p, "pi.cmd")) || fs.existsSync(path.join(p, "pi.exe")) || fs.existsSync(path.join(p, "pi")));
+	return entries.find((p) => ["pi.cmd", "pi.exe", "pi"].some((name) => pathIsFile(path.join(p, name))));
 }
 
 /**
@@ -1143,13 +1143,18 @@ export function launcherTarget(dir: string | undefined, pathEnv: string = proces
  * wherever pi has moved; with none, the first pi-loops answers where not to write, because a fresh
  * automatic launcher must not take over somebody else's command.
  */
+// This project writes no launcher with these extensions, so one on PATH is somebody else's command,
+// and cmd and PowerShell would run a pi-loops.cmd in an earlier directory instead of it.
+const FOREIGN_COMMAND_EXTENSIONS = [".exe", ".com", ".bat", ".ps1"];
+
 function existingLauncherTarget(entries: string[], locator: { entryDir: string; node: string; agentDir: string }, platform: NodeJS.Platform): string | undefined {
 	let occupied: string | undefined;
 	for (const p of entries) {
-		if (!pathIsFile(path.join(p, "pi-loops.cmd")) && !pathIsFile(path.join(p, "pi-loops"))) continue;
-		const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
-		if (state === "current" || state === "stale") return p;
-		occupied ??= p;
+		if (pathIsFile(path.join(p, "pi-loops.cmd")) || pathIsFile(path.join(p, "pi-loops"))) {
+			const state = launcherState(locator.entryDir, locator.node, locator.agentDir, p, platform).state;
+			if (state === "current" || state === "stale") return p;
+			occupied ??= p;
+		} else if (FOREIGN_COMMAND_EXTENSIONS.some((ext) => pathIsFile(path.join(p, `pi-loops${ext}`)))) occupied ??= p;
 	}
 	return occupied;
 }
@@ -1165,14 +1170,17 @@ function isOnPath(dir: string, pathEnv: string = process.env.PATH ?? "", platfor
 
 /**
  * `/pi-loops install-launcher [--dir <dir>]`: the command line's `install-launcher`, asked first,
- * because inside pi it is a click away from replacing a launcher you already have. The question
+ * because inside pi it is a click away from writing into a directory on your PATH. The question
  * names the directory that will be written and nothing else. Resolves undefined when the answer
- * is no; with nowhere to write there is nothing to ask, and the refusal says why.
+ * is no. With nowhere to write, or with somebody else's or another copy's `pi-loops` there, there
+ * is nothing to ask: the refusal says why.
  */
 export async function installLauncherWithConfirm(args: string[], confirm: (title: string, body: string) => Promise<boolean>, out: (line: string) => void): Promise<number | undefined> {
 	const { entryDir, node, agentDir } = launcherSource();
 	const target = launcherTarget(slashDir(args), process.env.PATH ?? "", process.platform, { entryDir, node: node ?? "", agentDir });
 	if (!target) return installLauncher(undefined, out);
+	const there = launcherState(entryDir, node ?? "", agentDir, target).state;
+	if (there === "foreign" || there === "other") return installLauncher(target, out);
 	const reach = isOnPath(target) ? ["Afterwards `pi-loops` starts a session from any directory."] : [`${target} is not on your PATH, so \`pi-loops\` will not be found until it is.`];
 	const ok = await confirm("Put `pi-loops` on your PATH?", [`This writes a launcher into ${target}.`, "", "It is a small script that runs this package with this node.", ...reach].join("\n"));
 	if (!ok) return undefined;
@@ -1207,6 +1215,11 @@ function noLauncherTargetWhy(platform: NodeJS.Platform): string {
 	return platform === "win32" ? "neither ~/.local/bin nor /usr/local/bin nor the directory pi is in is on your PATH" : "neither ~/.local/bin nor /usr/local/bin is on your PATH";
 }
 
+/** Nothing to uninstall: no file, or only somebody's pi-loops.exe or the like, which is no launcher at all. */
+function noLauncherThere(file: string, state: LauncherState): boolean {
+	return state === "absent" || (state === "foreign" && FOREIGN_COMMAND_EXTENSIONS.includes(path.extname(file).toLowerCase()));
+}
+
 /** The line for a launcher file that is not this copy's to write or remove. */
 function leftAloneMessage(file: string, state: "foreign" | "other"): string {
 	if (state === "foreign") return `left ${file} as it is: it is not a pi-loops launcher, so it is somebody's own`;
@@ -1231,11 +1244,12 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 		return 0;
 	}
 	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target, platform);
-	if (state === "foreign" || state === "other") {
+	const none = noLauncherThere(file, state);
+	if (!none && (state === "foreign" || state === "other")) {
 		out(leftAloneMessage(file, state));
 		return 1;
 	}
-	if (state === "absent") out(`no launcher at ${file}`);
+	if (none) out(`no launcher at ${path.join(target, launcherFileName(platform))}`);
 	else {
 		const pieces = launcherPieces(entryDir, node ?? "", agentDir, target, platform).filter((piece) => fs.existsSync(piece.file));
 		for (const piece of pieces) {
@@ -1460,14 +1474,19 @@ export function launcherState(entryDir: string, node: string, agentDir: string, 
 	const pieces = launcherPieces(entryDir, node, agentDir, target, platform);
 	const states = pieces.map((piece) => launcherPieceState(piece, entryDir));
 	const first = pieces[0];
-	if (states.every((piece) => piece.state === "absent")) return { file: first.file, state: "absent" };
+	if (states.every((piece) => piece.state === "absent")) {
+		// A pi-loops.exe or the like is a command of that name too: none of ours goes beside it.
+		const command = platform === "win32" ? FOREIGN_COMMAND_EXTENSIONS.map((ext) => path.join(target, `pi-loops${ext}`)).find(pathIsFile) : undefined;
+		return command ? { file: command, state: "foreign" } : { file: first.file, state: "absent" };
+	}
 	if (states.every((piece) => piece.state === "current")) return { file: first.file, state: "current" };
 	// Somebody else's file, or another copy's, is never rewritten to complete the pair.
 	const foreign = states.find((piece) => piece.state === "foreign");
 	if (foreign) return { file: foreign.file, state: "foreign" };
 	const other = states.find((piece) => piece.state === "other");
 	if (other) return { file: other.file, state: "other" };
-	return { file: first.file, state: "stale" };
+	// The file to read the reason from: a missing half of a pair has no text to read.
+	return { file: (states.find((piece) => piece.state === "stale") ?? first).file, state: "stale" };
 }
 
 interface LauncherPiece {
@@ -1540,6 +1559,20 @@ function oursToRewrite(script: string, entryDir: string): boolean {
 	return recorded === path.join(entryDir, "cli-entry.mjs") || !fs.existsSync(recorded);
 }
 
+/** A directory an automatic launcher may go into: one that exists, with no other pi-loops command in it. */
+function launcherDirOpen(target: string, platform: NodeJS.Platform): boolean {
+	try {
+		// A directory already on your PATH, as the docs promise: PATH can name ~/.local/bin before
+		// anything has made it, and making it is for an install-launcher somebody asked for.
+		if (!fs.statSync(target).isDirectory()) return false;
+	} catch {
+		// Not there, or not reachable: either way there is no directory on PATH to write into.
+		return false;
+	}
+	// The write itself keeps the promise too: never beside somebody's pi-loops.exe or the like.
+	return platform !== "win32" || !FOREIGN_COMMAND_EXTENSIONS.some((ext) => pathIsFile(path.join(target, `pi-loops${ext}`)));
+}
+
 /**
  * The write a session start makes: the launcher's file or files in a directory that is already
  * there, each created exclusively, so a path that is already there in any form, a dangling link
@@ -1548,14 +1581,7 @@ function oursToRewrite(script: string, entryDir: string): boolean {
  */
 export function addLauncher(entryDir: string, node: string, agentDir: string, target: string, platform: NodeJS.Platform = process.platform): { kind: "added"; file: string } | { kind: "none" } | { kind: "failed"; message: string } {
 	const pieces = launcherPieces(entryDir, node, agentDir, target, platform);
-	try {
-		// A directory already on your PATH, as the docs promise: PATH can name ~/.local/bin before
-		// anything has made it, and making it is for an install-launcher somebody asked for.
-		if (!fs.statSync(target).isDirectory()) return { kind: "none" };
-	} catch {
-		// Not there, or not reachable: either way there is no directory on PATH to write into.
-		return { kind: "none" };
-	}
+	if (!launcherDirOpen(target, platform)) return { kind: "none" };
 	const written: string[] = [];
 	let writing = pieces[0].file;
 	try {
