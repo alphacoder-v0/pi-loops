@@ -28,10 +28,11 @@ import {
 	laneFact,
 	laneOf,
 	meetAnswerRow,
+	type MeetFacts,
 	noRow,
 	repairRows,
 } from "./ask.ts";
-import { type Inbox, type InboxEntry as Finding, UNDER_INBOX_LOCK, screenFinding } from "./inbox.ts";
+import { type Inbox, type InboxEntry as Finding, type InboxSection, UNDER_INBOX_LOCK, screenFinding } from "./inbox.ts";
 import { type ConversationId, type Lane, type LaneId, parseLane } from "./lane.ts";
 import type { LeaseStore } from "./lease.ts";
 import type { LockOptions } from "./lock.ts";
@@ -183,6 +184,105 @@ function holdsPrompt(entries: readonly unknown[], rowId: string): boolean {
 }
 
 const finalStates: ReadonlySet<string> = new Set<FinalState>(["done", "unfinished", "not_run"]);
+const jobIdOf = (lane: Lane, finding: Finding | undefined): string => (lane.kind === "loop" ? lane.id.slice(1) : lane.kind === "check" ? lane.id : (finding?.job_id ?? ""));
+
+type MeetInside =
+	| { out: MeetOutcome; row?: Row; why?: string; cwd?: string }
+	| { close: ClaimedRow }
+	| { finish: ClaimedRow; runEnd: boolean; state: FinalState | "none" };
+
+/** What `meetRowInside` closes over, as arguments: everything the read before `inbox.lock` fixed. */
+interface MeetEnv {
+	lane: Lane;
+	rowId: string;
+	executor: AnswerExecutor;
+	now: number;
+	findingId: string;
+	fact: LaneFact;
+	ownProject: boolean;
+	proof: MeetFacts["proof"];
+	resume: Resume | undefined;
+	blocked: string | undefined;
+	at: string;
+	requests: Pick<RequestStore, "appendIfAbsent" | "claim" | "remove" | "update" | "removeIf" | "list">;
+}
+
+function meetE1(env: MeetEnv, row: Row, met: Extract<Met, { case: "E1" }>, cwd: string): MeetInside {
+	const read = canonicalJson(row);
+	const taken = env.requests.removeIf(env.lane.id, row.id, (r) => canonicalJson(r) === read, UNDER_INBOX_LOCK);
+	if (taken.outcome !== "removed") return { out: { met: "nothing" } };
+	return { out: { met: "E1", exit: "stale" }, row, why: met.why, cwd };
+}
+
+function meetWrittenClose(tx: InboxSection, env: MeetEnv, row: Row, met: Extract<Met, { case: "E2" | "E3" | "GONE" | "F1-dead" }>, cwd: string): MeetInside {
+	tx.write(met.write);
+	env.requests.remove(env.lane.id, [row.id], UNDER_INBOX_LOCK);
+	const exit: AnswerExit = met.case === "E2" ? "job-removed" : met.case === "E3" ? "refused" : met.case === "F1-dead" ? "dead" : "stale";
+	return { out: { met: met.case, exit }, row, why: met.case === "GONE" ? WHY.conversationDeleted : undefined, cwd };
+}
+
+function meetClaim(tx: InboxSection, env: MeetEnv, row: Row, finding: Finding, met: Extract<Met, { case: "E4" }>): MeetInside {
+	// meetAnswerRow gives E4 only for a row with no claim and a finding it read.
+	const unclaimed = row as UnclaimedRow;
+	// The run list shows its label and preview: the finding as a reader gets it.
+	const seen = screenFinding(finding);
+	const claimed = env.executor.claim(unclaimed, seen, UNDER_INBOX_LOCK, env.now);
+	// The claim asks the lane again under the lock: what holds it now is why it waits.
+	if (!claimed) return { out: { met: "hold", why: env.executor.blocked(env.lane, seen, env.resume?.sessionId) ?? "no free slot" }, row };
+	try {
+		const step = answerStep("E4", finding, { to: "started", run: claimed.run }, { at: env.at, lane: env.lane.id });
+		if ("refused" in step) throw new Error(`E4b refused for ${env.findingId}: ${step.refused}`);
+		const written = tx.write(step);
+		const start: AnswerStart = { row: claimed, finding: { ...written }, ...(met.grant ? { grant: met.grant } : {}), ...(env.resume ? { resume: env.resume } : {}), jobId: jobIdOf(env.lane, written) };
+		return { out: { met: "E4", start } };
+	} catch (err) {
+		env.executor.release(claimed.run.id);
+		throw err;
+	}
+}
+
+/** The row and what its meet decides, or nothing: the read of `meetRowInside` before a case plays out. */
+function readRowForMeet(tx: InboxSection, env: MeetEnv): { row: Row; finding: Finding | undefined; met: Met; cwd: string } | undefined {
+	const { lane, rowId, executor, findingId, fact, ownProject, proof, blocked, at } = env;
+	const row = env.requests.list(lane.id).find((r) => r.id === rowId);
+	if (!row || !isAnswerRow(row) || row.payload?.finding !== findingId) return undefined;
+	const finding = tx.find(findingId);
+	const live = row.run ? executor.live(row) : false;
+	const met = meetAnswerRow(row, finding, { lane: fact, ownProject, ...(proof ? { proof } : {}), live, ...(blocked === undefined ? {} : { blocked }), at });
+	const cwd = finding?.cwd ?? row.payload?.cwd ?? "";
+	return { row, finding, met, cwd };
+}
+
+/** One answer row met inside `inbox.lock`: the case `meetAnswerRow` decides, played out on the stores. */
+function meetRowInside(tx: InboxSection, env: MeetEnv): MeetInside {
+	const found = readRowForMeet(tx, env);
+	if (!found) return { out: { met: "nothing" } };
+	const { row, finding, met, cwd } = found;
+	const { lane, now } = env;
+	switch (met.case) {
+		case "E1":
+			return meetE1(env, row, met, cwd);
+		case "E2":
+		case "E3":
+		case "GONE":
+		case "F1-dead":
+			return meetWrittenClose(tx, env, row, met, cwd);
+		case "hold":
+			return { out: { met: "hold", why: met.why }, row };
+		case "E4":
+			return meetClaim(tx, env, row, finding!, met);
+		case "W1":
+			return { out: { met: "W1" } };
+		case "F1":
+			env.requests.update(lane.id, row.id, { run: undefined, attempts: met.attempts, not_before: stamp(now + met.waitMs) }, UNDER_INBOX_LOCK);
+			return { out: { met: "F1", attempts: met.attempts } };
+		case "F2":
+			return { close: row as ClaimedRow };
+		case "F3":
+			return { finish: row as ClaimedRow, runEnd: met.runEnd, state: finalOf(finding) };
+	}
+}
+
 const finalOf = (finding: Finding | undefined): FinalState | "none" => {
 	const state = finding?.answer?.state;
 	return state !== undefined && finalStates.has(state) ? (state as FinalState) : "none";
@@ -358,7 +458,6 @@ export function createAnswers(deps: AnswersDeps): Answers {
 		return { before, findingId, seen, fact, ownProject, proof, resume, blocked };
 	};
 
-	const jobIdOf = (lane: Lane, finding: Finding | undefined): string => (lane.kind === "loop" ? lane.id.slice(1) : lane.kind === "check" ? lane.id : (finding?.job_id ?? ""));
 
 	const close: Answers["close"] = async (row, now, ended) => {
 		const lane = parseLane(row.lane);
@@ -431,67 +530,8 @@ export function createAnswers(deps: AnswersDeps): Answers {
 			const read = readBefore(lane, rowId, executor);
 			if (!read) return { met: "nothing" };
 			const { findingId, fact, ownProject, proof, resume, blocked } = read;
-			const at = stamp(now);
-
-			type Inside =
-				| { out: MeetOutcome; row?: Row; why?: string; cwd?: string }
-				| { close: ClaimedRow }
-				| { finish: ClaimedRow; runEnd: boolean; state: FinalState | "none" };
-			const inner = await inbox.section((tx): Inside => {
-				const row = requests.list(lane.id).find((r) => r.id === rowId);
-				if (!row || !isAnswerRow(row) || row.payload?.finding !== findingId) return { out: { met: "nothing" } };
-				const finding = tx.find(findingId);
-				const live = row.run ? executor.live(row) : false;
-				const met = meetAnswerRow(row, finding, { lane: fact, ownProject, ...(proof ? { proof } : {}), live, ...(blocked === undefined ? {} : { blocked }), at });
-				const cwd = finding?.cwd ?? row.payload?.cwd ?? "";
-				switch (met.case) {
-					case "E1": {
-						const read = canonicalJson(row);
-						const taken = requests.removeIf(lane.id, row.id, (r) => canonicalJson(r) === read, UNDER_INBOX_LOCK);
-						if (taken.outcome !== "removed") return { out: { met: "nothing" } };
-						return { out: { met: "E1", exit: "stale" }, row, why: met.why, cwd };
-					}
-					case "E2":
-					case "E3":
-					case "GONE":
-					case "F1-dead": {
-						tx.write(met.write);
-						requests.remove(lane.id, [row.id], UNDER_INBOX_LOCK);
-						const exit: AnswerExit = met.case === "E2" ? "job-removed" : met.case === "E3" ? "refused" : met.case === "F1-dead" ? "dead" : "stale";
-						return { out: { met: met.case, exit }, row, why: met.case === "GONE" ? WHY.conversationDeleted : undefined, cwd };
-					}
-					case "hold":
-						return { out: { met: "hold", why: met.why }, row };
-					case "E4": {
-						// meetAnswerRow gives E4 only for a row with no claim and a finding it read.
-						const unclaimed = row as UnclaimedRow;
-						// The run list shows its label and preview: the finding as a reader gets it.
-						const seen = screenFinding(finding!);
-						const claimed = executor.claim(unclaimed, seen, UNDER_INBOX_LOCK, now);
-						// The claim asks the lane again under the lock: what holds it now is why it waits.
-						if (!claimed) return { out: { met: "hold", why: executor.blocked(lane, seen, resume?.sessionId) ?? "no free slot" }, row };
-						try {
-							const step = answerStep("E4", finding, { to: "started", run: claimed.run }, { at, lane: lane.id });
-							if ("refused" in step) throw new Error(`E4b refused for ${findingId}: ${step.refused}`);
-							const written = tx.write(step);
-							const start: AnswerStart = { row: claimed, finding: { ...written }, ...(met.grant ? { grant: met.grant } : {}), ...(resume ? { resume } : {}), jobId: jobIdOf(lane, written) };
-							return { out: { met: "E4", start } };
-						} catch (err) {
-							executor.release(claimed.run.id);
-							throw err;
-						}
-					}
-					case "W1":
-						return { out: { met: "W1" } };
-					case "F1":
-						requests.update(lane.id, row.id, { run: undefined, attempts: met.attempts, not_before: stamp(now + met.waitMs) }, UNDER_INBOX_LOCK);
-						return { out: { met: "F1", attempts: met.attempts } };
-					case "F2":
-						return { close: row as ClaimedRow };
-					case "F3":
-						return { finish: row as ClaimedRow, runEnd: met.runEnd, state: finalOf(finding) };
-				}
-			});
+			const env: MeetEnv = { lane, rowId, executor, now, findingId, fact, ownProject, proof, resume, blocked, at: stamp(now), requests };
+			const inner = await inbox.section((tx): MeetInside => meetRowInside(tx, env));
 
 			if ("close" in inner) {
 				const { state } = await close(inner.close, now);

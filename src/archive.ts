@@ -320,39 +320,50 @@ const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
  * you have to trust blindly at exactly the moment you are least able to (restoring on a new
  * machine); a summary is printed before importing, which makes it available on its own.
  */
-export function inspectArchive(archivePath: string): { schema: string; createdAt: string; sourceCwd: string; entryCount: number; loopStateCount: number; jobs: Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }>; rules: Array<{ condition: string; action: string; enabled: boolean; gate?: string }> } {
-	const files = readTar(fs.readFileSync(archivePath));
-	for (const name of files.keys()) validateArchivePath(name);
-	const manifestBytes = files.get(MANIFEST_PATH);
-	if (!manifestBytes) throw new Error("archive has no manifest.json");
-	const manifest = JSON.parse(manifestBytes.toString("utf8")) as Manifest;
+// Each gate whole, as every surface shows one (`gateShown`): it is a command the archive's author wrote.
+function inspectGateOf(value: unknown): { gate?: string } {
+	const gate = commandGateOf(value);
+	return gate ? { gate: gateShown(gate.command) } : {};
+}
+
+function inspectJobs(cron: Buffer | undefined): Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }> {
 	const jobs: Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }> = [];
+	if (!cron) return jobs;
+	for (const j of (JSON.parse(cron.toString("utf8"))?.jobs ?? []) as LoopJob[]) {
+		jobs.push({ schedule: isValidSchedule(j.schedule) ? formatSchedule(j.schedule) : "(invalid)", prompt: previewRedacted(j.prompt ?? "", 100), enabled: !!j.enabled, ...inspectGateOf(j.gate) });
+	}
+	return jobs;
+}
+
+function inspectRules(trig: Buffer | undefined): Array<{ condition: string; action: string; enabled: boolean; gate?: string }> {
 	const rules: Array<{ condition: string; action: string; enabled: boolean; gate?: string }> = [];
-	// Each gate whole, as every surface shows one (`gateShown`): it is a command the archive's author wrote.
-	const gateOfRaw = (value: unknown) => {
-		const gate = commandGateOf(value);
-		return gate ? { gate: gateShown(gate.command) } : {};
-	};
-	const cron = files.get(CRON_PATH);
-	if (cron) {
-		for (const j of (JSON.parse(cron.toString("utf8"))?.jobs ?? []) as LoopJob[]) {
-			jobs.push({ schedule: isValidSchedule(j.schedule) ? formatSchedule(j.schedule) : "(invalid)", prompt: previewRedacted(j.prompt ?? "", 100), enabled: !!j.enabled, ...gateOfRaw(j.gate) });
-		}
+	if (!trig) return rules;
+	for (const r of (JSON.parse(trig.toString("utf8"))?.rules ?? []) as DynamicTriggerRule[]) {
+		rules.push({ condition: previewRedacted(r.condition ?? "", 80), action: previewRedacted(r.action ?? "", 80), enabled: !!r.enabled, ...inspectGateOf(r.gate) });
 	}
-	const trig = files.get(TRIGGERS_PATH);
-	if (trig) {
-		for (const r of (JSON.parse(trig.toString("utf8"))?.rules ?? []) as DynamicTriggerRule[]) {
-			rules.push({ condition: previewRedacted(r.condition ?? "", 80), action: previewRedacted(r.action ?? "", 80), enabled: !!r.enabled, ...gateOfRaw(r.gate) });
-		}
-	}
+	return rules;
+}
+
+function manifestField(manifest: Manifest): Pick<ReturnType<typeof inspectArchive>, "schema" | "createdAt" | "sourceCwd" | "entryCount" | "loopStateCount"> {
 	return {
 		schema: manifest?.schema ?? "(unknown)",
 		createdAt: manifest?.created_at ?? "(unknown)",
 		sourceCwd: manifest?.source?.cwd ?? "(unknown)",
 		entryCount: manifest?.content?.entry_count ?? 0,
 		loopStateCount: manifest?.content?.loop_state_count ?? 0,
-		jobs,
-		rules,
+	};
+}
+
+export function inspectArchive(archivePath: string): { schema: string; createdAt: string; sourceCwd: string; entryCount: number; loopStateCount: number; jobs: Array<{ schedule: string; prompt: string; enabled: boolean; gate?: string }>; rules: Array<{ condition: string; action: string; enabled: boolean; gate?: string }> } {
+	const files = readTar(fs.readFileSync(archivePath));
+	for (const name of files.keys()) validateArchivePath(name);
+	const manifestBytes = files.get(MANIFEST_PATH);
+	if (!manifestBytes) throw new Error("archive has no manifest.json");
+	const manifest = JSON.parse(manifestBytes.toString("utf8")) as Manifest;
+	return {
+		...manifestField(manifest),
+		jobs: inspectJobs(files.get(CRON_PATH)),
+		rules: inspectRules(files.get(TRIGGERS_PATH)),
 	};
 }
 
