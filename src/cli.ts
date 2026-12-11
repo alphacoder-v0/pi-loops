@@ -1187,6 +1187,12 @@ function noLauncherTargetWhy(platform: NodeJS.Platform): string {
 	return platform === "win32" ? "neither ~/.local/bin nor /usr/local/bin nor the directory pi is in is on your PATH" : "neither ~/.local/bin nor /usr/local/bin is on your PATH";
 }
 
+/** The line for a launcher file that is not this copy's to write or remove. */
+function leftAloneMessage(file: string, state: "foreign" | "other"): string {
+	if (state === "foreign") return `left ${file} as it is: it is not a pi-loops launcher, so it is somebody's own`;
+	return `left ${file} as it is: it runs another copy of pi-loops, ${launcherRecords(readLauncher(file) ?? "").entries[0]}, so remove it from that copy`;
+}
+
 /**
  * `uninstall-launcher`: remove the launcher, and remember that it was removed so no session start
  * writes it again (`ui.json` `launcher: "declined"`, which `install-launcher` clears). Only a
@@ -1205,12 +1211,8 @@ export function uninstallLauncher(dir: string | undefined, out: (line: string) =
 	}
 	const { entryDir, node, agentDir } = launcherSource();
 	const { file, state } = launcherState(entryDir, node ?? "", agentDir, target, platform);
-	if (state === "foreign") {
-		out(`left ${file} as it is: it is not a pi-loops launcher, so it is somebody's own`);
-		return 1;
-	}
-	if (state === "other") {
-		out(`left ${file} as it is: it runs another copy of pi-loops, ${launcherRecords(readLauncher(file) ?? "").entries[0]}, so remove it from that copy`);
+	if (state === "foreign" || state === "other") {
+		out(leftAloneMessage(file, state));
 		return 1;
 	}
 	if (state === "absent") out(`no launcher at ${file}`);
@@ -1272,6 +1274,11 @@ export async function installLauncher(dir: string | undefined, out: (line: strin
 	const file = path.join(target, launcherFileName(platform));
 	if (node === undefined) {
 		out(`could not write ${file}: ${why}`);
+		return 1;
+	}
+	const existing = launcherState(entryDir, node, agentDir, target, platform);
+	if (existing.state === "foreign" || existing.state === "other") {
+		out(leftAloneMessage(existing.file, existing.state));
 		return 1;
 	}
 	try {
