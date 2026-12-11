@@ -819,6 +819,29 @@ test("install-launcher leaves somebody else's Git Bash wrapper untouched on Wind
 	assert.match(lines.join("\n"), /not a pi-loops launcher/);
 });
 
+test("an older sh launcher with a separator before a dollar sign still reads back", () => {
+	const target = tmp("pi-loops-olddollar-");
+	const entryDir = path.join(tmp("pi-loops-olddollarsrc-"), "src");
+	const agentDir = tmp("pi-loops-olddollaragent-");
+	const windowsNode = "C:\\old\\$HOME\\bin\\node.exe";
+	const windowsEntry = "C:\\pkg\\$AGENT\\src\\cli-entry.mjs";
+	const old = [
+		"#!/bin/sh",
+		"# pi-loops launcher, written by `pi-loops install-launcher`.",
+		`node=${JSON.stringify(windowsNode)}`,
+		'[ -x "$node" ] || node=$(command -v node) || node=node',
+		`for entry in ${JSON.stringify(windowsEntry)}; do`,
+		'\t[ -f "$entry" ] || continue',
+		'\texec "$node" "$entry" "$@"',
+		"done",
+		"",
+	].join("\n");
+	fs.writeFileSync(path.join(target, "pi-loops"), old, { mode: 0o755 });
+
+	assert.equal(launcherState(entryDir, process.execPath, agentDir, target, "linux").state, "stale", "the old quoting is still read as ours");
+	assert.ok(refreshLauncher(entryDir, process.execPath, agentDir, target, "linux")?.ok, "and can be repaired");
+});
+
 test("a dollar sign in a launcher path stays literal in the sh launcher", () => {
 	const target = tmp("pi-loops-dollartarget-");
 	const entryDir = path.join(tmp("pi-loops-dollarsrc-"), "$HOME", "src");
