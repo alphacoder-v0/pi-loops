@@ -263,15 +263,31 @@ export function wakeSetText(job: Pick<LoopJob, "schedule" | "createdAt">, clock:
 
 const PATH_STATES: readonly string[] = ["present", "absent", "unknown"];
 
+/** The shape this build writes for a gate's last reading. */
+function validGateLast(last: unknown): boolean {
+	if (!last || typeof last !== "object") return false;
+	const reading = last as Record<string, unknown>;
+	if (!validStamp(reading.at)) return false;
+	if (reading.state !== undefined && !PATH_STATES.includes(reading.state as string)) return false;
+	if (reading.digest !== undefined && typeof reading.digest !== "string") return false;
+	if (reading.failed !== undefined && typeof reading.failed !== "string") return false;
+	return true;
+}
+
+/** The shape this build writes for the digest a gated run saw. */
+function validGateSeen(seen: unknown): boolean {
+	if (!seen || typeof seen !== "object") return false;
+	const reading = seen as Record<string, unknown>;
+	return typeof reading.digest === "string" && validStamp(reading.at);
+}
+
 /** A rule's gate entry, or undefined when it is not one this build wrote. */
 export function validGate(value: unknown): GateClock | undefined {
 	if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
 	const entry = value as Record<string, unknown>;
 	if (!Number.isInteger(entry.looks) || (entry.looks as number) < 0) return undefined;
-	const last = entry.last as Record<string, unknown> | undefined;
-	if (last !== undefined && (!last || typeof last !== "object" || !validStamp(last.at) || (last.state !== undefined && !PATH_STATES.includes(last.state as string)) || (last.digest !== undefined && typeof last.digest !== "string") || (last.failed !== undefined && typeof last.failed !== "string"))) return undefined;
-	const seen = entry.seen as Record<string, unknown> | undefined;
-	if (seen !== undefined && (!seen || typeof seen !== "object" || typeof seen.digest !== "string" || !validStamp(seen.at))) return undefined;
+	if (entry.last !== undefined && !validGateLast(entry.last)) return undefined;
+	if (entry.seen !== undefined && !validGateSeen(entry.seen)) return undefined;
 	return value as GateClock;
 }
 

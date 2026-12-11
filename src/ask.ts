@@ -426,6 +426,27 @@ function defined<T extends object>(value: T): T {
 	return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 }
 
+/** Why the step cannot write on this finding, in the contract's refusal order; undefined when it can. */
+function stepRefusal(finding: Finding, rule: StepRule): StepRefusal | undefined {
+	if (rule.from === CLAIM_0242) {
+		return claimOf0242(finding) ? undefined : { refused: "not-a-0.24.2-claim" };
+	}
+	if (rule.from === "none") {
+		if (finding.status !== "new") return finding.claimed_by === undefined ? { refused: "already", status: finding.status } : { refused: "already", status: finding.status, by: finding.claimed_by };
+	} else if (!realYes(finding)) return { refused: "not-a-real-yes" };
+	const state = stateOf(finding);
+	if (state !== rule.from) return { refused: "state", state };
+	return undefined;
+}
+
+/** The close of a started answer: its run goes on into the final state, `done` or `unfinished` with its outcome beside. */
+function c3Write(write: (set: AnswerWrite["set"], beside?: Beside, text?: string) => AnswerWrite, finding: Finding, input: StepInput["C3"], at: string): AnswerWrite {
+	const run = (finding.answer as Extract<Answer, { state: "started" }>).run;
+	if (input.to === "done") return write({ answer: { state: "done", run, at } });
+	const answer: Answer = { state: "unfinished", run, why: input.why, ...(input.ending ? { ending: input.ending } : {}), at };
+	return write({ answer }, "outcome", outcomeNews(finding, input.why, input.ending));
+}
+
 /**
  * The one maker of an `AnswerWrite`. Pure. `finding` is the finding as it is inside the section
  * that will write, or undefined when it is not in the inbox.
@@ -440,15 +461,8 @@ function defined<T extends object>(value: T): T {
 export function answerStep<K extends AnswerStepId>(step: K, finding: Finding | undefined, input: StepInput[K], ctx: { at: string; lane: LaneId | undefined }): AnswerWrite | StepRefusal {
 	if (!finding) return { refused: "missing" };
 	const rule: StepRule = ANSWER_STEPS[step];
-	if (rule.from === CLAIM_0242) {
-		if (!claimOf0242(finding)) return { refused: "not-a-0.24.2-claim" };
-	} else {
-		if (rule.from === "none") {
-			if (finding.status !== "new") return finding.claimed_by === undefined ? { refused: "already", status: finding.status } : { refused: "already", status: finding.status, by: finding.claimed_by };
-		} else if (!realYes(finding)) return { refused: "not-a-real-yes" };
-		const state = stateOf(finding);
-		if (state !== rule.from) return { refused: "state", state };
-	}
+	const refusal = stepRefusal(finding, rule);
+	if (refusal) return refusal;
 
 	const write = (set: AnswerWrite["set"], beside?: Beside, text?: string): AnswerWrite =>
 		({ step, id: finding.id, set: defined(set), ...(beside ? { beside: { id: besideId(finding.id, beside), entry: newsEntry(finding, text ?? "", ctx.lane) } } : {}) }) as AnswerWrite;
@@ -474,13 +488,9 @@ export function answerStep<K extends AnswerStepId>(step: K, finding: Finding | u
 			return notRun(write, finding, WHY.notStarted, ctx.at);
 		case "E4":
 			return write({ answer: { state: "started", run: s.input.run, at: ctx.at } });
-		case "C3": {
+		case "C3":
 			// The state check above makes the answer `started`: its claim goes on into the final state.
-			const run = (finding.answer as Extract<Answer, { state: "started" }>).run;
-			if (s.input.to === "done") return write({ answer: { state: "done", run, at: ctx.at } });
-			const answer: Answer = { state: "unfinished", run, why: s.input.why, ...(s.input.ending ? { ending: s.input.ending } : {}), at: ctx.at };
-			return write({ answer }, "outcome", outcomeNews(finding, s.input.why, s.input.ending));
-		}
+			return c3Write(write, finding, s.input, ctx.at);
 		case "V1":
 		case "K2":
 			return { step, id: finding.id, set: { status: "new" }, unset: REOPENED } as AnswerWrite;

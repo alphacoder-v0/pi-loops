@@ -21,6 +21,24 @@ export interface Token {
 	end: number;
 }
 
+/** One quoted token starting at the opening quote: its unescaped value, and where the scan continues. */
+function quotedToken(input: string, start: number, quote: string): { token: Token; next: number } {
+	let j = start + 1;
+	let value = "";
+	while (j < input.length && input[j] !== quote) {
+		if (input[j] === "\\" && j + 1 < input.length) j++;
+		value += input[j++];
+	}
+	return { token: { value, quoted: true, end: Math.min(j + 1, input.length) }, next: j + 1 };
+}
+
+/** One bare token starting at a non-space character: the input up to the next whitespace. */
+function bareToken(input: string, start: number): { token: Token; next: number } {
+	let j = start;
+	while (j < input.length && !/\s/.test(input[j])) j++;
+	return { token: { value: input.slice(start, j), quoted: false, end: j }, next: j };
+}
+
 export function tokenize(input: string): Token[] {
 	const tokens: Token[] = [];
 	let i = 0;
@@ -28,21 +46,9 @@ export function tokenize(input: string): Token[] {
 		while (i < input.length && /\s/.test(input[i])) i++;
 		if (i >= input.length) break;
 		const quote = input[i] === '"' || input[i] === "'" ? input[i] : undefined;
-		if (quote) {
-			let j = i + 1;
-			let value = "";
-			while (j < input.length && input[j] !== quote) {
-				if (input[j] === "\\" && j + 1 < input.length) j++;
-				value += input[j++];
-			}
-			tokens.push({ value, quoted: true, end: Math.min(j + 1, input.length) });
-			i = j + 1;
-		} else {
-			let j = i;
-			while (j < input.length && !/\s/.test(input[j])) j++;
-			tokens.push({ value: input.slice(i, j), quoted: false, end: j });
-			i = j;
-		}
+		const scanned = quote ? quotedToken(input, i, quote) : bareToken(input, i);
+		tokens.push(scanned.token);
+		i = scanned.next;
 	}
 	return tokens;
 }
