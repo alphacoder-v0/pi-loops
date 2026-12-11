@@ -1611,9 +1611,17 @@ export function refreshLauncher(entryDir: string, node: string, agentDir: string
 	return { ok: true, message: `refreshed the \`pi-loops\` launcher at ${file}: ${why}` };
 }
 
-/** One quoted token in a launcher: JSON, with the shell's extra escapes for `$` and a backtick undone. */
+/**
+ * One quoted token in a launcher: JSON, with this version's extra escapes for `$` and a backtick
+ * undone. Try the JSON first: an older launcher has no extra escapes, and stripping a `\` there
+ * can take a Windows path separator with it.
+ */
 function shellUnquote(token: string): string {
-	return JSON.parse(token.replace(/\\([$`])/g, "$1")) as string;
+	try {
+		return JSON.parse(token) as string;
+	} catch {
+		return JSON.parse(token.replace(/\\([$`])/g, "$1")) as string;
+	}
 }
 
 /** The node and the entries a launcher records, from this script or from the one 0.22.0 wrote. */
