@@ -1524,32 +1524,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "6e3cc480dd1ae463": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/engine.ts",
-      "count": 1,
-      "metric": 26,
-      "metrics": [
-        26
-      ],
-      "sample": "26 cyclomatic complexity in closeRun",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "cae3577751cef511": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/engine.ts",
-      "count": 1,
-      "metric": 20,
-      "metrics": [
-        20
-      ],
-      "sample": "20 cognitive complexity in closeRun",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "7a07c1ff4c847ece": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -2099,32 +2073,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "f8fd4c322228c98d": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/handover.ts",
-      "count": 1,
-      "metric": 22,
-      "metrics": [
-        22
-      ],
-      "sample": "22 cyclomatic complexity in decideHandover",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "06de16b02ca0bbe8": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/handover.ts",
-      "count": 1,
-      "metric": 19,
-      "metrics": [
-        19
-      ],
-      "sample": "19 cognitive complexity in decideHandover",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "1d914eaf32c7b78b": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -2590,19 +2538,6 @@
         35
       ],
       "sample": "35 cognitive complexity in byId",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4aaf68c2109aac0d": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/danger.ts",
-      "count": 1,
-      "metric": 21,
-      "metrics": [
-        21
-      ],
-      "sample": "21 cognitive complexity in quotesAreText",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8445,6 +8380,12 @@
     },
     {
       "at": "2026-12-11T18:10:04+00:00",
+      "event": "prune",
+      "removed": 5,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-11T19:12:08+00:00",
       "event": "prune",
       "removed": 5,
       "tightened": 0
