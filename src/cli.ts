@@ -427,65 +427,76 @@ async function inboxCommandBody(positional: string[], opts: { all: boolean; json
 	// A finding's line names its loop by its label, as every surface but `inbox --json` does.
 	const names = new Map(new JobStore(loopsDir).load().map((j) => [j.id, j.name]));
 	const ctx = { loopName: (id: string) => names.get(id) };
-	if (sub === "list") {
-		const entries = opts.all ? inbox.listNew() : inProject(inbox.listNew(), cwd, sameProject);
-		if (opts.json) {
-			out(JSON.stringify({ findings: entries.map(findingJson) }));
-			return 0;
-		}
-		if (!entries.length) out(opts.all ? "inbox: nothing new on this machine" : `inbox: nothing new in ${cwd} (--all lists every project)`);
-		for (const e of entries) {
-			const card = inboxCard(e, ctx);
-			if (card) out(plainLine(cardLine(card, `${e.id}  `, `  (${path.basename(e.cwd) || e.cwd || "—"}, ${cardOrigin(card)}, ${formatLocal(Date.parse(e.created_at))})`)));
-		}
-		return 0;
-	}
-	if (sub === "cancel") {
-		const ref = positional[1];
-		if (!ref) throw new UsageError("inbox cancel needs a finding id");
-		const named = resolveInboxRef(inbox.list(), ref);
-		const taken = await shellAnswers(loopsDir).cancel(named?.id ?? ref.trim());
-		if ("refusal" in taken) return fail(taken.refusal.refused === "missing" ? `no inbox entry matching ${JSON.stringify(ref)}` : `inbox entry ${named?.id ?? JSON.stringify(ref)} cannot be cancelled: ${cancelRefusal(taken.refusal)}`);
-		if (opts.json) {
-			out(JSON.stringify({ finding: findingJson(taken.cancelled) }));
-			return 0;
-		}
-		out(`cancelled ${taken.cancelled.id}. ${CANCELLED_LINE}.`);
-		return 0;
-	}
-	if (sub === "claim" || sub === "dismiss") {
-		const ref = positional[1];
-		if (!ref) throw new UsageError(`inbox ${sub} needs a finding id`);
-		if (opts.reason === true) throw new UsageError("--reason needs a text (--reason=<text> when it starts with --)");
-		// An id or a prefix resolves machine-wide, as it does in /inbox, and only among what is new:
-		// a finding already claimed or dismissed is not decided twice. A number resolves to nothing
-		// here — `/inbox claim 3` is the number on a screen, and this command printed none — and the
-		// digits only pick the wording, since "no entry matching '1'" reads like a missing finding.
-		const entry = resolveInboxRef(inbox.listNew(), ref);
-		if (!entry) return fail(/^\d+$/.test(ref.trim()) ? `inbox ${sub} takes a finding id (inb-…) or a prefix of one, not a number` : `no new inbox entry matching ${JSON.stringify(ref)}`);
-		// Resolved outside the lock; the answer checks `new` again under it, so a claim racing this one
-		// (another shell, a terminal, the page) wins or loses as a whole.
-		const said = await shellAnswers(loopsDir).say(entry.id, sub === "claim" ? "yes" : "no", { by: "cli" }, sub === "dismiss" && opts.reason ? { reason: opts.reason } : {});
-		if (said.said === "nothing") {
-			const refusal = said.refusal;
-			if (refusal.refused === "question" && entry.ask) return fail(shellClaimOfQuestion(entry.id, answerWho(entry, entry.ask.lane, (id) => names.get(id))));
-			if (refusal.refused === "already") return fail(`inbox entry ${entry.id} is already ${refusal.status}`);
-			return fail(refusal.refused === "missing" ? `inbox entry ${entry.id} is gone` : `inbox entry ${entry.id} is already answered`);
-		}
-		const updated = said.finding;
-		if (opts.json) {
-			out(JSON.stringify({ finding: findingJson(updated) }));
-			return 0;
-		}
-		// The caller acts on the finding, so the hand-over shows it: the finding's one line from
-		// `list`, prefixed with what was done. Once the entry is decided it leaves every CLI list,
-		// so this line is the only record the CLI gives of it.
-		const card = inboxCard(updated, ctx);
-		if (card) out(plainLine(cardLine(card, `${updated.status} ${updated.id}  `, `  (${path.basename(updated.cwd) || updated.cwd || "—"}, ${cardOrigin(card)}, ${formatLocal(Date.parse(updated.created_at))})`)));
-		else out(`${updated.status} ${updated.id}`);
-		return 0;
-	}
+	if (sub === "list") return inboxList(inbox, opts, cwd, ctx, out);
+	if (sub === "cancel") return inboxCancel(positional, inbox, opts, loopsDir, out, fail);
+	if (sub === "claim" || sub === "dismiss") return inboxDecide(sub, positional, inbox, opts, loopsDir, ctx, names, out, fail);
 	throw new UsageError(`unknown inbox command ${JSON.stringify(sub)} (list | claim <id> | dismiss <id> [--reason <text>] | cancel <id>)`);
+}
+
+/** `inbox list`: what is new, as JSON for a program or one line a finding for a person. */
+function inboxList(inbox: Inbox, opts: { all: boolean; json: boolean }, cwd: string, ctx: { loopName: (id: string) => string | undefined }, out: (line: string) => void): number {
+	const entries = opts.all ? inbox.listNew() : inProject(inbox.listNew(), cwd, sameProject);
+	if (opts.json) {
+		out(JSON.stringify({ findings: entries.map(findingJson) }));
+		return 0;
+	}
+	if (!entries.length) out(opts.all ? "inbox: nothing new on this machine" : `inbox: nothing new in ${cwd} (--all lists every project)`);
+	for (const e of entries) {
+		const card = inboxCard(e, ctx);
+		if (card) out(plainLine(cardLine(card, `${e.id}  `, `  (${path.basename(e.cwd) || e.cwd || "—"}, ${cardOrigin(card)}, ${formatLocal(Date.parse(e.created_at))})`)));
+	}
+	return 0;
+}
+
+/** `inbox cancel`: a yes given in pi or on the page, taken back while it waits. */
+async function inboxCancel(positional: string[], inbox: Inbox, opts: { json: boolean }, loopsDir: string, out: (line: string) => void, fail: (why: string) => number): Promise<number> {
+	const ref = positional[1];
+	if (!ref) throw new UsageError("inbox cancel needs a finding id");
+	const named = resolveInboxRef(inbox.list(), ref);
+	const taken = await shellAnswers(loopsDir).cancel(named?.id ?? ref.trim());
+	if ("refusal" in taken) return fail(taken.refusal.refused === "missing" ? `no inbox entry matching ${JSON.stringify(ref)}` : `inbox entry ${named?.id ?? JSON.stringify(ref)} cannot be cancelled: ${cancelRefusal(taken.refusal)}`);
+	if (opts.json) {
+		out(JSON.stringify({ finding: findingJson(taken.cancelled) }));
+		return 0;
+	}
+	out(`cancelled ${taken.cancelled.id}. ${CANCELLED_LINE}.`);
+	return 0;
+}
+
+/** What a refused decision says: the question that holds it, what it already is, or that it is gone. */
+function inboxDecideRefusal(refusal: { refused: string; status?: string }, entry: InboxEntry, names: Map<string, string | undefined>): string {
+	if (refusal.refused === "question" && entry.ask) return shellClaimOfQuestion(entry.id, answerWho(entry, entry.ask.lane, (id) => names.get(id)));
+	if (refusal.refused === "already") return `inbox entry ${entry.id} is already ${refusal.status}`;
+	return refusal.refused === "missing" ? `inbox entry ${entry.id} is gone` : `inbox entry ${entry.id} is already answered`;
+}
+
+/** `inbox claim` and `inbox dismiss`: the finding decided from a shell, and the one line the CLI gives of it once it leaves every list. */
+async function inboxDecide(sub: string, positional: string[], inbox: Inbox, opts: { json: boolean; reason?: string | true }, loopsDir: string, ctx: { loopName: (id: string) => string | undefined }, names: Map<string, string | undefined>, out: (line: string) => void, fail: (why: string) => number): Promise<number> {
+	const ref = positional[1];
+	if (!ref) throw new UsageError(`inbox ${sub} needs a finding id`);
+	if (opts.reason === true) throw new UsageError("--reason needs a text (--reason=<text> when it starts with --)");
+	// An id or a prefix resolves machine-wide, as it does in /inbox, and only among what is new:
+	// a finding already claimed or dismissed is not decided twice. A number resolves to nothing
+	// here — `/inbox claim 3` is the number on a screen, and this command printed none — and the
+	// digits only pick the wording, since "no entry matching '1'" reads like a missing finding.
+	const entry = resolveInboxRef(inbox.listNew(), ref);
+	if (!entry) return fail(/^\d+$/.test(ref.trim()) ? `inbox ${sub} takes a finding id (inb-…) or a prefix of one, not a number` : `no new inbox entry matching ${JSON.stringify(ref)}`);
+	// Resolved outside the lock; the answer checks `new` again under it, so a claim racing this one
+	// (another shell, a terminal, the page) wins or loses as a whole.
+	const said = await shellAnswers(loopsDir).say(entry.id, sub === "claim" ? "yes" : "no", { by: "cli" }, sub === "dismiss" && opts.reason ? { reason: opts.reason } : {});
+	if (said.said === "nothing") return fail(inboxDecideRefusal(said.refusal, entry, names));
+	const updated = said.finding;
+	if (opts.json) {
+		out(JSON.stringify({ finding: findingJson(updated) }));
+		return 0;
+	}
+	// The caller acts on the finding, so the hand-over shows it: the finding's one line from
+	// `list`, prefixed with what was done. Once the entry is decided it leaves every CLI list,
+	// so this line is the only record the CLI gives of it.
+	const card = inboxCard(updated, ctx);
+	if (card) out(plainLine(cardLine(card, `${updated.status} ${updated.id}  `, `  (${path.basename(updated.cwd) || updated.cwd || "—"}, ${cardOrigin(card)}, ${formatLocal(Date.parse(updated.created_at))})`)));
+	else out(`${updated.status} ${updated.id}`);
+	return 0;
 }
 
 /** A person's word from a shell (src/answers.ts). Its `no-` row, and the removal a cancel makes, are signed by this process. */
