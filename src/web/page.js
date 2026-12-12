@@ -3461,7 +3461,6 @@ function riskyApproval(c) {
   return c.kind === "decision" && !!c.question && typeof c.question === "object" && c.status === "new";
 }
 
-/** One card. "done" is the line an action here was answered with. */
 /** The card's head: its flags before the text, the headline, the checker's mark and when it came. A control-plane call (cron_remove and the like) has no command: the card names an action, not a command (#477). */
 function inboxCardHead(c, decision, risky) {
   const head = document.createElement("div");
@@ -3576,6 +3575,7 @@ function appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, part
   card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
 }
 
+/** One card. "done" is the line an action here was answered with. */
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
   const decision = c.kind === "decision";
