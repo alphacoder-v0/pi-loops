@@ -172,58 +172,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "5b80b8a24ca11573": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/answer-lanes.ts",
-      "count": 1,
-      "metric": 77,
-      "metrics": [
-        77
-      ],
-      "sample": "77 cyclomatic complexity in runAnswer",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "ae66d0047f48b702": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/answer-lanes.ts",
-      "count": 1,
-      "metric": 76,
-      "metrics": [
-        76
-      ],
-      "sample": "76 cognitive complexity in runAnswer",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "74869605c07d2adb": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/loop-run.ts",
-      "count": 1,
-      "metric": 76,
-      "metrics": [
-        76
-      ],
-      "sample": "76 cyclomatic complexity in runLoop",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "72983ec2abf3e4f8": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/loop-run.ts",
-      "count": 1,
-      "metric": 68,
-      "metrics": [
-        68
-      ],
-      "sample": "68 cognitive complexity in runLoop",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "49119ea65134ae04": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -273,32 +221,6 @@
         100
       ],
       "sample": "100 cognitive complexity in renderMessage",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "aff86a1a5b42f62c": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 65,
-      "metrics": [
-        65
-      ],
-      "sample": "65 cyclomatic complexity in renderSidebar",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "690717fced274072": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 133,
-      "metrics": [
-        133
-      ],
-      "sample": "133 cognitive complexity in renderSidebar",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8230,6 +8152,12 @@
       "at": "2026-12-11T23:08:50+00:00",
       "event": "prune",
       "removed": 3,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T00:24:36+00:00",
+      "event": "prune",
+      "removed": 6,
       "tightened": 0
     }
   ]

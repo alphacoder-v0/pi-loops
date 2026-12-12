@@ -1455,6 +1455,164 @@ function runsLine(j) {
   return said ? '<span class="m">' + said + "</span>" : "";
 }
 
+/** The sidebar's rows: the project notice when it is another's, every job and rule card, and the machine-wide notices. */
+function sidebarRowsHtml(r, a) {
+  let html = r.own ? ""
+    : '<div class="notice" data-scope>' + esc(projectName(r.cwd)) + " · not this conversation's project</div>";
+  for (const j of a.jobs) html += jobCard(j);
+  for (const rule of a.rules) html += ruleCard(rule);
+  // The store is machine-wide and this list is not: without these lines, a job made in another
+  // directory is indistinguishable from a job that is gone. Counted and labelled apart, because
+  // /cron counts jobs and /triggers counts rules: one number covering both agrees with neither.
+  // The project picker above the list chooses which project these rows are.
+  const jobsAway = num(a.elsewhere?.jobs);
+  const rulesAway = num(a.elsewhere?.rules);
+  if (jobsAway) html += '<div class="notice">+ ' + plural(jobsAway, "loop") + " in other projects</div>";
+  if (rulesAway) html += '<div class="notice">+ ' + plural(rulesAway, "rule") + " in other projects</div>";
+  const check = r.lastPoll || a.lastCheck;
+  if (check) html += '<div class="notice">last check: ' + safeText(check.state || "") + " · " + esc(clock(check.at)) + "</div>";
+  return html;
+}
+
+/** What the sidebar does after its rows are drawn: the empty project's shape, the per-row slots and the open state. */
+function afterSidebarDraw(box, r, a) {
+  // A project with no loop and no rule: the one thing to do here is make one, not read counters.
+  const none = !a.jobs.length && !a.rules.length;
+  // The runtime is this conversation's pi: under another project's loops it would read as theirs.
+  $("runtimeBox").hidden = none || !r.own;
+  // The activity answer counts loop runs and rule results, not conversation jobs.
+  hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
+  drawFailingNote(a.jobs);
+  drawStrip();
+  // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
+  // list's + Watch for… and the starters are where a loop is made.
+  document.body.dataset.loops = none ? "none" : "some";
+  loopCounts = { loops: a.jobs.length, rules: a.rules.length };
+  drawLoopsSummary();
+  if (none && document.body.dataset.pane === "loops") showPane("inbox");
+  fillSidebarSlots(box, a);
+  box.querySelectorAll("details[data-key]").forEach((d) => {
+    if (openCards.has(d.dataset.key)) d.open = true;
+    // The toggle event does not bubble, so it is heard per card, not once on the box: a card
+    // closed by hand between draws stays closed when the next draw runs.
+    d.addEventListener("toggle", () => {
+      if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
+    });
+  });
+}
+
+/** The rows' slots: each loop's Stop this run, worth and suggestion, each rule's look line, as text. */
+function fillSidebarSlots(box, a) {
+  const slots = [...box.querySelectorAll("[data-loopx]")];
+  for (const j of a.jobs) {
+    const slot = slots.find((el) => el.dataset.loopx === str(j.id));
+    if (slot) drawLoopRow(slot, j);
+  }
+  const looks = [...box.querySelectorAll("[data-rulelook]")];
+  for (const r of a.rules) {
+    const slot = r.look && looks.find((el) => el.dataset.rulelook === str(r.id));
+    if (slot) slot.textContent = plain("waits for " + str(r.waitsFor) + " · " + (r.nextLookAt && clock(r.nextLookAt) ? "next look " + clock(r.nextLookAt) + " · " : "") + str(r.look));
+  }
+}
+
+/** One loop or job's card in the sidebar: its verb follows its state, its peek only when it has no name. */
+function jobCard(j) {
+  // An unnamed loop is told apart by its prompt: a two-line peek in the summary, the whole of it
+  // in the body, rather than once and cut. A named loop's name says what it is, so no peek.
+  const prompt = safeText(j.prompt);
+  const named = typeof j.name === "string" && j.name !== "";
+  const fired = [j.fired ? "last fired " + safeText(clock(j.fired)) : "", j.collapsed ? "skipped overlaps " + num(j.collapsed) : ""].filter(Boolean).join(" · ");
+  // The row's one verb follows the loop's state (#443): run when it is on; Resume when a person
+  // turned it off, with Run once second in the body; Answer for a proposal, which goes to its card (#465).
+  const proposed = !j.enabled && !!(j.proposed || proposedKeys.has("schedule:" + str(j.id)));
+  const off = down ? " disabled" : "";
+  return '<details class="card job' + (j.enabled ? "" : " off") + '" data-key="job:' + safeText(j.id) + '">' +
+    jobCardSummary(j, prompt, named, proposed, off) +
+    jobCardBody(j, prompt, fired, proposed, off) +
+    "</div></details>";
+}
+
+/** The verb of a job's card follows its state (#443): run when it is on; Resume when a person turned it off; Answer for a proposal, which goes to its card (#465). */
+function jobVerb(j, proposed, off) {
+  return j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
+    : proposed ? '<button data-answer="schedule:' + safeText(j.id) + '">Answer</button>'
+    : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
+}
+
+/** The card's summary: its name, state and verb, the unnamed loop's peek, and the hints that hide once it is open. */
+function jobCardSummary(j, prompt, named, proposed, off) {
+  return '<summary><span class="t"><span class="nm"><b>' + safeText(j.label || j.name || j.id) + "</b>" +
+    '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : proposed ? " · proposed" : " · disabled") +
+    // Decided by the server, with the rule /cron and the Background view use (src/job-health.ts).
+    (num(j.failing) ? ' · <span class="bad">failing ×' + num(j.failing) + "</span>" : "") + "</span></span>" +
+    jobVerb(j, proposed, off) + "</span>" +
+    (named ? "" : '<span class="m peek">' + prompt + "</span>") +
+    // A run pi-loops holds has its own line, with Stop this run, under the card's name.
+    runsLine(j) +
+    // A one-line hint so a job that is failing says so before it is opened; the whole error is in
+    // the body. It is a .peek like the prompt, hidden once the card is open.
+    (j.lastError ? '<span class="m peek failing">' + safeText(j.lastError) + "</span>" : "") +
+    (j.asleep ? '<span class="m dim">' + safeText(j.asleep) + "</span>" : "") +
+    // Stop this run, the loop's worth and its one suggestion: drawn into this slot with textContent
+    // after the panel is assigned (drawLoopRow), so nothing in them is markup.
+    '<span class="m loopx" data-loopx="' + safeText(j.id) + '"></span>' +
+    "</summary>";
+}
+
+/** The card's body: the whole prompt, copy, the second verb, and the whole error. */
+function jobCardBody(j, prompt, fired, proposed, off) {
+  return '<div class="body">' +
+    '<pre class="full">' + prompt + "</pre>" +
+    '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
+    (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + off + ">Pause</button>" : proposed ? "" : '<button data-run="' + safeText(j.id) + '"' + off + ">Run once</button>") +
+    (fired ? '<div class="m">' + fired + "</div>" : "") +
+    // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
+    // and it says why nothing is happening rather than leaving you to find out from the silence.
+    (j.lastError ? '<div class="m bad">' + safeText(j.lastError) + "</div>" : "");
+}
+
+/** One rule's card in the sidebar: the condition is its name, cut in the title and whole in the body. */
+function ruleCard(r) {
+  const when = str(r.condition);
+  const cut = clipChars(when, 80);
+  const ruleProposed = !r.enabled && !!(r.proposed || proposedKeys.has("rule:" + str(r.id)));
+  return '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + safeText(r.id) + '">' +
+    // A proposal's Answer sits beside the name as a loop's verb does, so it does not squeeze the name.
+    '<summary><span class="t">' + (ruleProposed ? '<span class="nm">' : "") + '<b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span>" +
+    (ruleProposed ? '</span><button data-answer="rule:' + safeText(r.id) + '">Answer</button>' : "") + "</span>" +
+    (r.look ? '<span class="m looks" data-rulelook="' + safeText(r.id) + '"></span>' : "") +
+    "</summary>" +
+    '<div class="body">' +
+    (cut !== when ? '<pre class="full">when ' + safeText(when) + "</pre>" : "") +
+    '<pre class="full">→ ' + safeText(r.action) + "</pre>" +
+    "</div></details>";
+}
+
+/** The cards' buttons: run, answer, pause/resume and copy, wired after each redraw. */
+function wireSidebarCards(box) {
+  box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = (e) => {
+    // A click anywhere in a summary toggles the card; the run button is a summary's own button,
+    // not a way to open the prompt.
+    e.preventDefault(); e.stopPropagation();
+    api("/trigger/immediate", { id: b.dataset.run });
+  }));
+  box.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    showProposal(b.dataset.answer);
+  }));
+  box.querySelectorAll("[data-state]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    sendState({ id: b.dataset.state }, b.dataset.on === "1").catch(() => {});
+  }));
+  box.querySelectorAll("[data-copy]").forEach((b) => {
+    const card = b.closest?.("details[data-key]");
+    b.type = "button";
+    // Reads the prompt back from the DOM rather than holding a second copy in JS, the way the
+    // feed's tool rows do, so the two can never fall out of step.
+    copyOnClick(b, () => card?.querySelector?.("pre.full")?.textContent ?? "");
+  });
+}
+
 function renderSidebar() {
   const r = railState();
   const box = $("auto");
@@ -1469,133 +1627,15 @@ function renderSidebar() {
   }
   else if (!a.installed) { box.innerHTML = '<div class="notice">pi-loops not found in ' + safeText(a.dir || "") + "</div>"; }
   else {
-    let html = r.own ? ""
-      : '<div class="notice" data-scope>' + esc(projectName(r.cwd)) + " · not this conversation's project</div>";
-    for (const j of a.jobs) {
-      // An unnamed loop is told apart by its prompt: a two-line peek in the summary, the whole of it
-      // in the body, rather than once and cut. A named loop's name says what it is, so no peek.
-      const prompt = safeText(j.prompt);
-      const named = typeof j.name === "string" && j.name !== "";
-      const fired = [j.fired ? "last fired " + safeText(clock(j.fired)) : "", j.collapsed ? "skipped overlaps " + num(j.collapsed) : ""].filter(Boolean).join(" · ");
-      // The row's one verb follows the loop's state (#443): run when it is on; Resume when a person
-      // turned it off, with Run once second in the body; Answer for a proposal, which goes to its card (#465).
-      const proposed = !j.enabled && !!(j.proposed || proposedKeys.has("schedule:" + str(j.id)));
-      const off = down ? " disabled" : "";
-      const verb = j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
-        : proposed ? '<button data-answer="schedule:' + safeText(j.id) + '">Answer</button>'
-        : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
-      html += '<details class="card job' + (j.enabled ? "" : " off") + '" data-key="job:' + safeText(j.id) + '">' +
-        '<summary><span class="t"><span class="nm"><b>' + safeText(j.label || j.name || j.id) + "</b>" +
-        '<span class="m">' + safeText(j.schedule) + (j.stateful ? "" : " · in its conversation") + (j.enabled ? "" : proposed ? " · proposed" : " · disabled") +
-        // Decided by the server, with the rule /cron and the Background view use (src/job-health.ts).
-        (num(j.failing) ? ' · <span class="bad">failing ×' + num(j.failing) + "</span>" : "") + "</span></span>" +
-        verb + "</span>" +
-        (named ? "" : '<span class="m peek">' + prompt + "</span>") +
-        // A run pi-loops holds has its own line, with Stop this run, under the card's name.
-        runsLine(j) +
-        // A one-line hint so a job that is failing says so before it is opened; the whole error is in
-        // the body. It is a .peek like the prompt, hidden once the card is open.
-        (j.lastError ? '<span class="m peek failing">' + safeText(j.lastError) + "</span>" : "") +
-        (j.asleep ? '<span class="m dim">' + safeText(j.asleep) + "</span>" : "") +
-        // Stop this run, the loop's worth and its one suggestion: drawn into this slot with textContent
-        // after the panel is assigned (drawLoopRow), so nothing in them is markup.
-        '<span class="m loopx" data-loopx="' + safeText(j.id) + '"></span>' +
-        "</summary>" +
-        '<div class="body">' +
-        '<pre class="full">' + prompt + "</pre>" +
-        '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
-        (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + off + ">Pause</button>" : proposed ? "" : '<button data-run="' + safeText(j.id) + '"' + off + ">Run once</button>") +
-        (fired ? '<div class="m">' + fired + "</div>" : "") +
-        // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
-        // and it says why nothing is happening rather than leaving you to find out from the silence.
-        (j.lastError ? '<div class="m bad">' + safeText(j.lastError) + "</div>" : "") +
-        "</div></details>";
-    }
-    for (const r of a.rules) {
-      // The condition is the rule's name: what it waits for. Cut in the title, whole in the body.
-      const when = str(r.condition);
-      const cut = clipChars(when, 80);
-      const ruleProposed = !r.enabled && !!(r.proposed || proposedKeys.has("rule:" + str(r.id)));
-      html += '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + safeText(r.id) + '">' +
-        // A proposal's Answer sits beside the name as a loop's verb does, so it does not squeeze the name.
-        '<summary><span class="t">' + (ruleProposed ? '<span class="nm">' : "") + '<b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span>" +
-        (ruleProposed ? '</span><button data-answer="rule:' + safeText(r.id) + '">Answer</button>' : "") + "</span>" +
-        (r.look ? '<span class="m looks" data-rulelook="' + safeText(r.id) + '"></span>' : "") +
-        "</summary>" +
-        '<div class="body">' +
-        (cut !== when ? '<pre class="full">when ' + safeText(when) + "</pre>" : "") +
-        '<pre class="full">→ ' + safeText(r.action) + "</pre>" +
-        "</div></details>";
-    }
-    // The store is machine-wide and this list is not: without these lines, a job made in another
-    // directory is indistinguishable from a job that is gone. Counted and labelled apart, because
-    // /cron counts jobs and /triggers counts rules: one number covering both agrees with neither.
-    // The project picker above the list chooses which project these rows are.
-    const jobsAway = num(a.elsewhere?.jobs);
-    const rulesAway = num(a.elsewhere?.rules);
-    if (jobsAway) html += '<div class="notice">+ ' + plural(jobsAway, "loop") + " in other projects</div>";
-    if (rulesAway) html += '<div class="notice">+ ' + plural(rulesAway, "rule") + " in other projects</div>";
-    const check = r.lastPoll || a.lastCheck;
-    if (check) html += '<div class="notice">last check: ' + safeText(check.state || "") + " · " + esc(clock(check.at)) + "</div>";
+    let html = sidebarRowsHtml(r, a);
     // The open state survives the redraw by being read out before the panel is rebuilt and put back
     // after: the cards themselves are new elements each time, so the flag has to live in this set.
     box.querySelectorAll("details[data-key]").forEach((d) => {
       if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
     });
     box.innerHTML = html;
-    // A project with no loop and no rule: the one thing to do here is make one, not read counters.
-    const none = !a.jobs.length && !a.rules.length;
-    // The runtime is this conversation's pi: under another project's loops it would read as theirs.
-    $("runtimeBox").hidden = none || !r.own;
-    // The activity answer counts loop runs and rule results, not conversation jobs.
-    hasLoopsHere = a.jobs.some((j) => j.stateful) || a.rules.length > 0;
-    drawFailingNote(a.jobs);
-    drawStrip();
-    // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
-    // list's + Watch for… and the starters are where a loop is made.
-    document.body.dataset.loops = none ? "none" : "some";
-    loopCounts = { loops: a.jobs.length, rules: a.rules.length };
-    drawLoopsSummary();
-    if (none && document.body.dataset.pane === "loops") showPane("inbox");
-    const slots = [...box.querySelectorAll("[data-loopx]")];
-    for (const j of a.jobs) {
-      const slot = slots.find((el) => el.dataset.loopx === str(j.id));
-      if (slot) drawLoopRow(slot, j);
-    }
-    const looks = [...box.querySelectorAll("[data-rulelook]")];
-    for (const r of a.rules) {
-      const slot = r.look && looks.find((el) => el.dataset.rulelook === str(r.id));
-      if (slot) slot.textContent = plain("waits for " + str(r.waitsFor) + " · " + (r.nextLookAt && clock(r.nextLookAt) ? "next look " + clock(r.nextLookAt) + " · " : "") + str(r.look));
-    }
-    box.querySelectorAll("details[data-key]").forEach((d) => {
-      if (openCards.has(d.dataset.key)) d.open = true;
-      // The toggle event does not bubble, so it is heard per card, not once on the box: a card
-      // closed by hand between draws stays closed when the next draw runs.
-      d.addEventListener("toggle", () => {
-        if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
-      });
-    });
-    box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = (e) => {
-      // A click anywhere in a summary toggles the card; the run button is a summary's own button,
-      // not a way to open the prompt.
-      e.preventDefault(); e.stopPropagation();
-      api("/trigger/immediate", { id: b.dataset.run });
-    }));
-    box.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      showProposal(b.dataset.answer);
-    }));
-    box.querySelectorAll("[data-state]").forEach((b) => (b.onclick = (e) => {
-      e.preventDefault(); e.stopPropagation();
-      sendState({ id: b.dataset.state }, b.dataset.on === "1").catch(() => {});
-    }));
-    box.querySelectorAll("[data-copy]").forEach((b) => {
-      const card = b.closest?.("details[data-key]");
-      b.type = "button";
-      // Reads the prompt back from the DOM rather than holding a second copy in JS, the way the
-      // feed's tool rows do, so the two can never fall out of step.
-      copyOnClick(b, () => card?.querySelector?.("pre.full")?.textContent ?? "");
-    });
+    afterSidebarDraw(box, r, a);
+    wireSidebarCards(box);
   }
   if (r) {
     box.removeAttribute("aria-busy");
