@@ -158,6 +158,18 @@ function questionParts(entry: InboxEntry, ask: NonNullable<InboxEntry["ask"]>, c
 	};
 }
 
+/** The card's loop field: its name when the jobs file still knows it, the bare id label when not. */
+function loopField(loopId: string, ctx: CardContext): NonNullable<InboxCard["loop"]> {
+	const loopName = ctx.loopName(loopId);
+	return loopName === undefined ? { id: loopId, label: loopLabel({ id: loopId }) } : { id: loopId, name: loopName, label: loopLabel({ id: loopId, name: loopName }) };
+}
+
+/** The card's rule field: the condition when the rules still carry it, the bare id when not. */
+function ruleField(ruleId: string, ctx: CardContext): NonNullable<InboxCard["rule"]> {
+	const condition = ctx.ruleCondition?.(ruleId);
+	return condition ? { id: ruleId, condition: capChars(redact(screenText(condition)).replace(/\s+/g, " "), RULE_CONDITION_CHARS - 1) } : { id: ruleId };
+}
+
 /**
  * One finding as a card, or undefined for a line with no id or no text: `readFinding` turns a
  * line `{}` into an entry with both empty, and a button that sends an empty id names nothing.
@@ -169,11 +181,9 @@ export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | unde
 	const text = capChars(cardText(entry.text), INBOX_TEXT_MAX_CHARS);
 	const origin = entry.source.startsWith("trigger:") ? "rule" : deadLetterParts(entry) ? "undelivered" : "loop";
 	const loopId = origin === "loop" ? entry.job_id : undefined;
-	const loopName = loopId ? ctx.loopName(loopId) : undefined;
 	// A rule check files its result with the first matched rule's id (src/check-run.ts); a push
 	// with no rule files its source label there, which names no rule.
 	const ruleId = origin === "rule" && entry.job_id?.startsWith("dyn-") ? entry.job_id : undefined;
-	const condition = ruleId ? ctx.ruleCondition?.(ruleId) : undefined;
 	return {
 		id: entry.id,
 		kind: entry.ask || entry.kind === "checkpoint" ? "decision" : "news",
@@ -182,8 +192,8 @@ export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | unde
 		verified: entry.verified === true,
 		...(entry.verified_reason ? { verifiedReason: redact(screenText(entry.verified_reason)) } : {}),
 		origin,
-		...(loopId ? { loop: { ...(loopName === undefined ? { id: loopId, label: loopLabel({ id: loopId }) } : { id: loopId, name: loopName, label: loopLabel({ id: loopId, name: loopName }) }) } } : {}),
-		...(ruleId ? { rule: condition ? { id: ruleId, condition: capChars(redact(screenText(condition)).replace(/\s+/g, " "), RULE_CONDITION_CHARS - 1) } : { id: ruleId } } : {}),
+		...(loopId ? { loop: loopField(loopId, ctx) } : {}),
+		...(ruleId ? { rule: ruleField(ruleId, ctx) } : {}),
 		source: entry.source,
 		cwd: entry.cwd,
 		createdAt: entry.created_at,
