@@ -518,59 +518,70 @@ function markdownToHtml(src) {
   const flushPara = () => { if (para.length) { html.push("<p>" + inlineMd(para.join("\n")) + "</p>"); para = []; } };
   const closeList = () => html.push("</li></" + lists.pop().tag + ">");
   const flushList = () => { while (lists.length) closeList(); };
+  // A fenced block, through its closing fence: the lines inside verbatim, escaped.
+  const fenceBlock = (fence, at) => {
+    flushPara(); flushList();
+    const body = [];
+    let i = at;
+    for (i++; i < lines.length && !RE_FENCE.test(lines[i]); i++) body.push(lines[i]);
+    html.push('<pre class="code"' + (fence[1] ? ' data-lang="' + esc(fence[1]) + '"' : "") + "><code>" + esc(body.join("\n")) + "</code></pre>");
+    return i;
+  };
+  // A table is the one block that needs the line after it to be recognised at all: the divider is
+  // what separates a header row from a paragraph that happens to contain pipes.
+  const tableAhead = (line, i) => line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-");
+  const tableBlock = (line, at) => {
+    flushPara(); flushList();
+    const aligns = cells(lines[at + 1]).map((c) => (/^:.*:$/.test(c) ? "center" : c.startsWith(":") ? "left" : c.endsWith(":") ? "right" : ""));
+    const head = cells(line);
+    const body = [];
+    let i = at;
+    for (i += 2; i < lines.length && lines[i].includes("|"); i++) body.push(cells(lines[i]));
+    const cell = (tag, text, n) => "<" + tag + (aligns[n] ? ' style="text-align:' + aligns[n] + '"' : "") + ">" + inlineMd(text) + "</" + tag + ">";
+    html.push(
+      "<table><thead><tr>" + head.map((c, n) => cell("th", c, n)).join("") + "</tr></thead><tbody>" +
+        body.map((r) => "<tr>" + r.map((c, n) => cell("td", c, n)).join("") + "</tr>").join("") +
+        "</tbody></table>",
+    );
+    return i - 1;
+  };
+  // One list item: closing what it outdents, opening what it nests, as the indentation says.
+  const listItem = (item, line) => {
+    flushPara();
+    const tag = item[1] ? "ul" : "ol";
+    const indent = /^\s*/.exec(line)[0].replace(/\t/g, "    ").length;
+    while (lists.length && indent < lists[lists.length - 1].indent) closeList();
+    const top = lists[lists.length - 1];
+    if (top && indent === top.indent && top.tag !== tag) closeList();
+    const open = lists[lists.length - 1];
+    if (open && indent <= open.indent) html.push("</li>");
+    else { html.push("<" + tag + ">"); lists.push({ tag, indent }); }
+    html.push("<li>" + inlineMd(item[3]));
+  };
+  // A heading, a rule, a quote: the one-line blocks, or undefined for the rest.
+  const simpleBlock = (line) => {
+    const head = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (head) return "<h" + (head[1].length + 2) + ">" + inlineMd(head[2]) + "</h" + (head[1].length + 2) + ">";
+    if (/^\s*([-*_])\s*\1\s*\1[-*_\s]*$/.test(line)) return "<hr>";
+    const quote = /^>\s?(.*)$/.exec(line);
+    if (quote) return "<blockquote>" + inlineMd(quote[1]) + "</blockquote>";
+    return undefined;
+  };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const fence = RE_FENCE.exec(line);
-    if (fence) {
-      flushPara(); flushList();
-      const body = [];
-      for (i++; i < lines.length && !RE_FENCE.test(lines[i]); i++) body.push(lines[i]);
-      html.push('<pre class="code"' + (fence[1] ? ' data-lang="' + esc(fence[1]) + '"' : "") + "><code>" + esc(body.join("\n")) + "</code></pre>");
-      continue;
-    }
-    const head = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (head) { flushPara(); flushList(); html.push("<h" + (head[1].length + 2) + ">" + inlineMd(head[2]) + "</h" + (head[1].length + 2) + ">"); continue; }
-    if (/^\s*([-*_])\s*\1\s*\1[-*_\s]*$/.test(line)) { flushPara(); flushList(); html.push("<hr>"); continue; }
-    const quote = /^>\s?(.*)$/.exec(line);
-    if (quote) { flushPara(); flushList(); html.push("<blockquote>" + inlineMd(quote[1]) + "</blockquote>"); continue; }
-    // A table is the one block that needs the line after it to be recognised at all: the divider is
-    // what separates a header row from a paragraph that happens to contain pipes.
-    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:|-]*-[\s:|-]*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes("-")) {
-      flushPara(); flushList();
-      const aligns = cells(lines[i + 1]).map((c) => (/^:.*:$/.test(c) ? "center" : c.startsWith(":") ? "left" : c.endsWith(":") ? "right" : ""));
-      const head = cells(line);
-      const body = [];
-      for (i += 2; i < lines.length && lines[i].includes("|"); i++) body.push(cells(lines[i]));
-      const cell = (tag, text, n) => "<" + tag + (aligns[n] ? ' style="text-align:' + aligns[n] + '"' : "") + ">" + inlineMd(text) + "</" + tag + ">";
-      html.push(
-        "<table><thead><tr>" + head.map((c, n) => cell("th", c, n)).join("") + "</tr></thead><tbody>" +
-          body.map((r) => "<tr>" + r.map((c, n) => cell("td", c, n)).join("") + "</tr>").join("") +
-          "</tbody></table>",
-      );
-      i--;
-      continue;
-    }
+    if (fence) { i = fenceBlock(fence, i); continue; }
+    const simple = simpleBlock(line);
+    if (simple !== undefined) { flushPara(); flushList(); html.push(simple); continue; }
+    if (tableAhead(line, i)) { i = tableBlock(line, i); continue; }
     const item = /^\s*(?:([-*+])|(\d+)[.)])\s+(.*)$/.exec(line);
-    if (item) {
-      flushPara();
-      const tag = item[1] ? "ul" : "ol";
-      const indent = /^\s*/.exec(line)[0].replace(/\t/g, "    ").length;
-      while (lists.length && indent < lists[lists.length - 1].indent) closeList();
-      const top = lists[lists.length - 1];
-      if (top && indent === top.indent && top.tag !== tag) closeList();
-      const open = lists[lists.length - 1];
-      if (open && indent <= open.indent) html.push("</li>");
-      else { html.push("<" + tag + ">"); lists.push({ tag, indent }); }
-      html.push("<li>" + inlineMd(item[3]));
-      continue;
-    }
+    if (item) { listItem(item, line); continue; }
     if (!line.trim()) { flushPara(); flushList(); continue; }
     para.push(line);
   }
   flushPara(); flushList();
   return html.join("");
 }
-
 
 /**
  * Copy, which on a phone is the difference between having a command and retyping it. The clipboard
@@ -977,71 +988,80 @@ function grow(el, delta) {
   el.onGrow?.();
 }
 
+function handleMessageUpdate(ev) {
+  const d = ev.assistantMessageEvent || {};
+  if (d.type === "text_delta") grow(blockAt("t" + d.contentIndex, () => row("", "assistant", "")), d.delta);
+  else if (d.type === "thinking_delta") grow(blockAt("k" + d.contentIndex, thinkRow), d.delta);
+  else if (d.type === "toolcall_start") blockAt("c" + d.contentIndex, () => toolRow(d.toolName, "", d.toolCallId ?? d.id));
+  else if (d.type === "toolcall_end" && d.toolCall) blocks.get("c" + d.contentIndex)?.setArgs(d.toolCall.arguments);
+}
+
+function handleMessageEnd(ev) {
+  // Markdown is rendered once the message is whole. Half a fenced block is not a fenced block,
+  // and re-parsing on every delta would rewrite the DOM under a finger that is scrolling it.
+  for (const [key, el] of blocks) if (key[0] === "t" && el.raw) mdInto(el, el.raw);
+  if (ev.message && ev.message.role === "assistant") lastReply = (ev.message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  renderMessage(ev.message, true);
+}
+
+function handleSendFailed(ev) {
+  // A message pi refused comes back where it was typed, with the reason, ahead of anything typed since.
+  const input = $("input");
+  input.value = ev.text + (input.value ? "\n" + input.value : "");
+  images = ev.images || []; drawThumbs(); autoGrow(); saveDraft();
+  row("err", "Not sent", ev.error || "pi did not take it");
+  refresh();
+}
+
+function handleEntryAppended(ev) {
+  // A run card the page's pi saved: drawn as it lands, as a reload draws it from the transcript.
+  if (ev.entry?.type === "custom" && ev.entry.customType === "pi-loops:view") renderMessage({ role: "pi-loops:view", id: ev.entry.id, title: ev.entry.data?.title, lines: ev.entry.data?.lines }, true);
+  if (ev.entry?.type === "custom") refresh();
+}
+
+function handleCompactionEnd(ev) {
+  // A compaction you asked for is reported by the call that asked for it. This line is for the
+  // one pi does on its own when the context fills up — and it used to say "context compacted"
+  // for that one whether it had worked, been aborted, or failed, and say it a second time over
+  // the top of a manual one that had just reported the opposite.
+  if (ev.reason !== "manual") row("notice", "", compactionLine(ev.result, ev.aborted, ev.errorMessage, true));
+  refresh();
+}
+
+function handlePiExit(ev) {
+  busy = false;
+  // pi-loops stopped this pi itself (it is stopping, or the pi sat idle): not a fault to report.
+  if (ev.asked) { setStatus(); return; }
+  statusEl.textContent = "pi exited";
+  // The reason belongs on the page. Anything else means reading a terminal you may have opened
+  // this window precisely to avoid.
+  const why = (ev.stderr || "").trim();
+  const el = row("err", "pi exited" + (ev.signal ? " (" + ev.signal + ")" : ev.code == null ? "" : " (code " + ev.code + ")"), "");
+  if (why) {
+    const pre = document.createElement("pre");
+    pre.textContent = plain(capped(why, 4000));
+    el.parentElement.append(pre);
+  } else {
+    el.textContent = "it stopped without saying why";
+  }
+  scroll();
+}
+
 function handle(ev) {
   switch (ev.type) {
     case "agent_start": busy = true; setStatus(); break;
     case "agent_end": busy = false; endOpenCalls(); setStatus(); refresh(); refreshList().catch(() => {}); watchTurnEnded(); break;
     case "message_start": blocks = new Map(); break;
-    case "message_update": {
-      const d = ev.assistantMessageEvent || {};
-      if (d.type === "text_delta") grow(blockAt("t" + d.contentIndex, () => row("", "assistant", "")), d.delta);
-      else if (d.type === "thinking_delta") grow(blockAt("k" + d.contentIndex, thinkRow), d.delta);
-      else if (d.type === "toolcall_start") blockAt("c" + d.contentIndex, () => toolRow(d.toolName, "", d.toolCallId ?? d.id));
-      else if (d.type === "toolcall_end" && d.toolCall) blocks.get("c" + d.contentIndex)?.setArgs(d.toolCall.arguments);
-      break;
-    }
-    case "message_end":
-      // Markdown is rendered once the message is whole. Half a fenced block is not a fenced block,
-      // and re-parsing on every delta would rewrite the DOM under a finger that is scrolling it.
-      for (const [key, el] of blocks) if (key[0] === "t" && el.raw) mdInto(el, el.raw);
-      if (ev.message && ev.message.role === "assistant") lastReply = (ev.message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-      renderMessage(ev.message, true);
-      break;
-    case "send_failed": {
-      // A message pi refused comes back where it was typed, with the reason, ahead of anything typed since.
-      const input = $("input");
-      input.value = ev.text + (input.value ? "\n" + input.value : "");
-      images = ev.images || []; drawThumbs(); autoGrow(); saveDraft();
-      row("err", "Not sent", ev.error || "pi did not take it");
-      refresh();
-      break;
-    }
+    case "message_update": handleMessageUpdate(ev); break;
+    case "message_end": handleMessageEnd(ev); break;
+    case "send_failed": handleSendFailed(ev); break;
     case "extension_ui_request": onAsk(ev); break;
     // The terminal that holds this conversation finished a turn, and the server read the file again:
     // numbered like every event, so the one after it is no gap.
     case "reread": void resync(plain(str(ev.why)) || "the conversation above was read again").catch(() => {}); break;
-    case "entry_appended":
-      // A run card the page's pi saved: drawn as it lands, as a reload draws it from the transcript.
-      if (ev.entry?.type === "custom" && ev.entry.customType === "pi-loops:view") renderMessage({ role: "pi-loops:view", id: ev.entry.id, title: ev.entry.data?.title, lines: ev.entry.data?.lines }, true);
-      if (ev.entry?.type === "custom") refresh();
-      break;
-    case "compaction_end":
-      // A compaction you asked for is reported by the call that asked for it. This line is for the
-      // one pi does on its own when the context fills up — and it used to say "context compacted"
-      // for that one whether it had worked, been aborted, or failed, and say it a second time over
-      // the top of a manual one that had just reported the opposite.
-      if (ev.reason !== "manual") row("notice", "", compactionLine(ev.result, ev.aborted, ev.errorMessage, true));
-      refresh();
-      break;
-    case "pi_exit": {
-      busy = false;
-      // pi-loops stopped this pi itself (it is stopping, or the pi sat idle): not a fault to report.
-      if (ev.asked) { setStatus(); break; }
-      statusEl.textContent = "pi exited";
-      // The reason belongs on the page. Anything else means reading a terminal you may have opened
-      // this window precisely to avoid.
-      const why = (ev.stderr || "").trim();
-      const el = row("err", "pi exited" + (ev.signal ? " (" + ev.signal + ")" : ev.code == null ? "" : " (code " + ev.code + ")"), "");
-      if (why) {
-        const pre = document.createElement("pre");
-        pre.textContent = plain(capped(why, 4000));
-        el.parentElement.append(pre);
-      } else {
-        el.textContent = "it stopped without saying why";
-      }
-      scroll();
-      break;
-    }
+    case "entry_appended": handleEntryAppended(ev); break;
+    case "compaction_end": handleCompactionEnd(ev); break;
+    case "pi_exit": handlePiExit(ev); break;
   }
 }
 
