@@ -78,6 +78,18 @@ export function mcpTokenResolver(readStore: (ref: string) => unknown): (ref: str
 	};
 }
 
+/** One raw SSE frame as its `id:` and `data:` fields; comments and blanks carry nothing. */
+function sseFrame(raw: string): { id: string | undefined; data: string[] } {
+	let id: string | undefined;
+	const data: string[] = [];
+	for (const line of raw.split("\n")) {
+		if (!line || line.startsWith(":")) continue;
+		if (line.startsWith("id:")) id = line.slice(3).trimStart();
+		else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+	}
+	return { id, data };
+}
+
 /**
  * SIGTERM now and SIGKILL after 2 s. Killing outright is the alternative, but a server that traps
  * SIGTERM would otherwise be left running after its connection ends. The timer is unref'd, so a pi
@@ -692,6 +704,35 @@ export class McpSource {
 		return Buffer.concat(chunks).toString("utf8");
 	}
 
+	/** One read off the stream, with the idle watchdog when one is configured. */
+	private readChunk(reader: ReadableStreamDefaultReader<Uint8Array>, idleTimeoutMs: number | undefined): Promise<ReadableStreamReadResult<Uint8Array>> {
+		if (!idleTimeoutMs) return reader.read();
+		let timer: NodeJS.Timeout | undefined;
+		const timeout = new Promise<never>((_, reject) => {
+			timer = setTimeout(() => {
+				reader.cancel().catch(() => {});
+				reject(new Error(`MCP HTTP SSE idle for ${Math.round(idleTimeoutMs / 1000)}s`));
+			}, idleTimeoutMs);
+			timer.unref();
+		});
+		return Promise.race([reader.read(), timeout]).finally(() => {
+			if (timer) clearTimeout(timer);
+		});
+	}
+
+	/** The frames completed in `buffer`, dispatched; answers what is left of it. */
+	private drainFrames(buffer: string, isEventStream: boolean, onData: (data: string) => void): string {
+		let idx: number;
+		while ((idx = buffer.indexOf("\n\n")) >= 0) {
+			const raw = buffer.slice(0, idx);
+			buffer = buffer.slice(idx + 2);
+			const { id, data } = sseFrame(raw);
+			if (id !== undefined && isEventStream) this.lastEventId = id;
+			if (data.length) onData(data.join("\n"));
+		}
+		return buffer;
+	}
+
 	/**
 	 * Parse an SSE body; `idleTimeoutMs` bounds the wait for the next chunk.
 	 *
@@ -707,42 +748,11 @@ export class McpSource {
 		const cap = this.config.bodyCapBytes;
 		let buffer = "";
 		for (;;) {
-			let timer: NodeJS.Timeout | undefined;
-			const next = idleTimeoutMs
-				? Promise.race([
-						reader.read(),
-						new Promise<never>((_, reject) => {
-							timer = setTimeout(() => {
-								reader.cancel().catch(() => {});
-								reject(new Error(`MCP HTTP SSE idle for ${Math.round(idleTimeoutMs / 1000)}s`));
-							}, idleTimeoutMs);
-							timer.unref();
-						}),
-					])
-				: reader.read();
-			let result: ReadableStreamReadResult<Uint8Array>;
-			try {
-				result = await next;
-			} finally {
-				if (timer) clearTimeout(timer);
-			}
+			const result = await this.readChunk(reader, idleTimeoutMs);
 			if (result.done) return;
 			buffer += decoder.decode(result.value, { stream: true });
 			if (Buffer.byteLength(buffer) > cap) throw new Error("MCP HTTP SSE frame exceeded cap");
-			let idx: number;
-			while ((idx = buffer.indexOf("\n\n")) >= 0) {
-				const raw = buffer.slice(0, idx);
-				buffer = buffer.slice(idx + 2);
-				let id: string | undefined;
-				const data: string[] = [];
-				for (const line of raw.split("\n")) {
-					if (!line || line.startsWith(":")) continue;
-					if (line.startsWith("id:")) id = line.slice(3).trimStart();
-					else if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
-				}
-				if (id !== undefined && isEventStream) this.lastEventId = id;
-				if (data.length) onData(data.join("\n"));
-			}
+			buffer = this.drainFrames(buffer, isEventStream, onData);
 		}
 	}
 

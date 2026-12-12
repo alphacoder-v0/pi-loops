@@ -792,6 +792,26 @@ export type V2Job = Omit<LoopJob, "disabled" | "proposed"> & V2Counters;
 /** The end of the `lastError` of a job whose conversation was gone: such a job is `disabled.code: "session-gone"`, and `/cron gc` removes it. */
 export const DEAD_SESSION_MARKER = "no longer exists (/cron gc removes it)";
 
+/** The disabled marker a disabled v2 job implies, from its error text or the person's switch. */
+function v2Disabled(job: V2Job, error: string | undefined): Disabled {
+	const why = error ?? DISABLED_BY_PERSON;
+	const code: Disabled["code"] = why.endsWith(DEAD_SESSION_MARKER) ? "session-gone" : why.startsWith("disabled: cwd ") ? "cwd-missing" : why.startsWith("parked: ") ? "interrupted" : why.startsWith("disabled: ") ? "schedule" : "person";
+	const at = [job.lastCompletedAt, job.lastFiredAt, job.createdAt].find(validStamp) ?? stamp(0);
+	return { code, why, at };
+}
+
+/** The clock entry a v2 job's counters imply, each field kept only when it is what it says. */
+function v2Clock(job: V2Job, due: string | undefined, fired: string | undefined, error: string | undefined, noteAt: string | undefined): JobClock {
+	return {
+		...(due ? { slot: due } : {}),
+		...(fired ? { fired } : {}),
+		runs: Number.isInteger(job.runCount) && (job.runCount as number) >= 0 ? (job.runCount as number) : 0,
+		...(Number.isInteger(job.skippedOverlap) && (job.skippedOverlap as number) > 0 ? { collapsed: job.skippedOverlap as number } : {}),
+		...(error && job.enabled && noteAt ? { note: { at: noteAt, text: error } } : {}),
+		...(validStamp((job as { clearedAt?: unknown }).clearedAt) ? { cleared: (job as { clearedAt?: unknown }).clearedAt as string } : {}),
+	};
+}
+
 /** Read a version 2 job as its version 3 definition and clock entry. */
 export function fromV2(job: V2Job): { job: LoopJob; clock: JobClock } {
 	const {
@@ -806,22 +826,9 @@ export function fromV2(job: V2Job): { job: LoopJob; clock: JobClock } {
 	const fired = validStamp(lastFiredAt) ? lastFiredAt : undefined;
 	const error = typeof lastError === "string" ? lastError : undefined;
 	const noteAt = due ?? (validStamp(job.createdAt) ? job.createdAt : undefined);
-	let disabled: Disabled | undefined;
-	if (!job.enabled) {
-		const why = error ?? DISABLED_BY_PERSON;
-		const code: Disabled["code"] = why.endsWith(DEAD_SESSION_MARKER) ? "session-gone" : why.startsWith("disabled: cwd ") ? "cwd-missing" : why.startsWith("parked: ") ? "interrupted" : why.startsWith("disabled: ") ? "schedule" : "person";
-		const at = [lastCompletedAt, lastFiredAt, job.createdAt].find(validStamp) ?? stamp(0);
-		disabled = { code, why, at };
-	}
+	const disabled = job.enabled ? undefined : v2Disabled(job, error);
 	return {
 		job: { ...definition, enabled: job.enabled, ...(disabled ? { disabled } : {}) },
-		clock: {
-			...(due ? { slot: due } : {}),
-			...(fired ? { fired } : {}),
-			runs: Number.isInteger(runCount) && runCount >= 0 ? runCount : 0,
-			...(Number.isInteger(skippedOverlap) && skippedOverlap > 0 ? { collapsed: skippedOverlap } : {}),
-			...(error && job.enabled && noteAt ? { note: { at: noteAt, text: error } } : {}),
-			...(validStamp(clearedAt) ? { cleared: clearedAt } : {}),
-		},
+		clock: v2Clock(job, due, fired, error, noteAt),
 	};
 }
