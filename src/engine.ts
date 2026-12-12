@@ -1120,92 +1120,109 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 	const unclaimed = (row: UnclaimedRow): Sorted => {
 		const actions: Action[] = [];
 		const done = (): Sorted => ({ actions, holding: holdsLane(row, view, actions) });
-		if (landed(row, proof)) {
-			actions.push({ do: "exit", row, exit: "delivered" });
-			return done();
-		}
-		const gone = view.gone?.get(row.id);
-		if (gone === "stopped") {
-			actions.push({ do: "exit", row, exit: "cancelled" });
-			return done();
-		}
 		const wait = (why: string, until?: number) => actions.push({ do: "wait", row, why, ...(until === undefined ? {} : { until }) });
-		// The upgrade's pause (src/upgrade-hold.ts), and in the background a hand-over to a newer copy
-		// (src/handover.ts): every row that no person is there for waits, in every lane and from every
-		// caller (a tick, a bell, a watcher, the control channel), until it ends. A person's message
-		// goes, and so does what runs in the window they look at (`isLocal`: a command they typed
-		// there, their goal's continuation). `/cron run` waits.
-		const paused = row.source !== "person" && !isLocal(row) ? jobs.paused?.() : undefined;
-		if (paused !== undefined) {
-			wait(paused);
-			return done();
-		}
+		const gone = view.gone?.get(row.id);
 		// A row that leaves while pi holds its prompt and has not begun it (its job removed, its goal
 		// cleared): the window aborts the prompt if pi writes it after all, as for a cancel.
 		const leaveHeld = (): void => {
 			if (view.inFlight.has(row.id) && view.running?.requestId !== row.id) actions.push({ do: "abortWhenStarted", stop: row, target: row.id });
 		};
+		// Delivered or cancelled at the gate: nothing below applies to a row that is already over.
+		const exitedAtGate = (): Sorted | undefined => {
+			if (landed(row, proof)) {
+				actions.push({ do: "exit", row, exit: "delivered" });
+				return done();
+			}
+			if (gone === "stopped") {
+				actions.push({ do: "exit", row, exit: "cancelled" });
+				return done();
+			}
+			return undefined;
+		};
+		// The upgrade's pause (src/upgrade-hold.ts), and in the background a hand-over to a newer copy
+		// (src/handover.ts): every row that no person is there for waits, in every lane and from every
+		// caller (a tick, a bell, a watcher, the control channel), until it ends. A person's message
+		// goes, and so does what runs in the window they look at (`isLocal`: a command they typed
+		// there, their goal's continuation). `/cron run` waits.
+		const pausedWait = (): Sorted | undefined => {
+			const paused = row.source !== "person" && !isLocal(row) ? jobs.paused?.() : undefined;
+			if (paused === undefined) return undefined;
+			wait(paused);
+			return done();
+		};
 		// Judged on a tick only: the drain that handed the row over, and the one `agent_settled` runs
 		// (pi defers a prompt sent while it emits that event until after the handler), both come
 		// before pi has had its chance. A bell from outside pi's event cycle (the page's ring) counts.
-		const since = view.inFlightSince?.get(row.id);
-		const refused = opts.tick && since !== undefined && view.idle && now - since >= PERSON_SEND_GRACE_MS;
-		if (row.source === "person") {
-			// pi refused it (see `inFlightSince`): the row keeps its error for the page to take back, and
-			// is never handed over again, since retrying would answer one prompt twice if it did land.
-			if (row.last_error !== undefined) {
-				wait(`pi refused it: ${row.last_error}`);
+		const refusedFailure = (): Sorted | undefined => {
+			const since = view.inFlightSince?.get(row.id);
+			const refused = opts.tick && since !== undefined && view.idle && now - since >= PERSON_SEND_GRACE_MS;
+			if (row.source === "person") {
+				// pi refused it (see `inFlightSince`): the row keeps its error for the page to take back, and
+				// is never handed over again, since retrying would answer one prompt twice if it did land.
+				if (row.last_error !== undefined) {
+					wait(`pi refused it: ${row.last_error}`);
+					return done();
+				}
+				if (refused) {
+					actions.push({ do: "fail", row, why: NO_TURN_WHY, retry: "never" });
+					return done();
+				}
+			} else if (refused) {
+				// A pi-loops row is proved by its mark, so offering it again is safe; one refusal must not
+				// hold the slot for ever, nor the job's later slots, which collapse onto a queued row.
+				actions.push({ do: "fail", row, why: NO_TURN_WHY, retry: "backoff" });
 				return done();
 			}
-			if (refused) {
-				actions.push({ do: "fail", row, why: NO_TURN_WHY, retry: "never" });
-				return done();
-			}
-		} else if (refused) {
-			// A pi-loops row is proved by its mark, so offering it again is safe; one refusal must not
-			// hold the slot for ever, nor the job's later slots, which collapse onto a queued row.
-			actions.push({ do: "fail", row, why: NO_TURN_WHY, retry: "backoff" });
-			return done();
-		}
+			return undefined;
+		};
 		// What pi no longer has (`ExecutorView.gone`). A person row a stop took out is offered again
 		// uncounted, as the message they queued would have gone; one lost after a run that wrote no
 		// mark for it goes back to the page, once. Every other row counts an attempt.
-		if (gone === "lost") {
-			actions.push({ do: "fail", row, why: "pi dropped it before it was written", retry: row.source === "person" ? "never" : "backoff" });
-			return done();
-		}
-		if (row.source !== "person" && gone === "dropped") {
-			actions.push({ do: "fail", row, why: "pi dropped it before it was written", retry: "now" });
-			// The attempt that buries it: nothing below may hand it over as well.
-			if (row.attempts + 1 >= DEAD_AFTER_ATTEMPTS) return done();
-		}
-		if (row.attempts >= DEAD_AFTER_ATTEMPTS) {
-			actions.push({ do: "exit", row, exit: "dead", why: `failed ${row.attempts} times${row.last_error ? `: ${row.last_error}` : ""}` });
-			return done();
-		}
-		// A person's message may be an image alone; everything else is text.
-		if (!row.payload?.text && !(row.source === "person" && row.payload?.images?.length)) {
-			actions.push({ do: "exit", row, exit: "dead", why: "an input row without text" });
-			return done();
-		}
-		// The prefix is the proof of delivery an older version and a held turn read (`olderProved`,
-		// `Proof.heldRunWrote`): a row of such a source without it would be written again by either,
-		// with nothing to tell that it landed.
-		if (carriesPrefix(row.source) && !row.payload?.text.startsWith(`[Trigger ${row.id}] `)) {
-			actions.push({ do: "exit", row, exit: "dead", why: "an input row without its [Trigger <id>] prefix" });
-			return done();
-		}
-		// The producer wrote the mode; the executor runs the row under the one its source gets, and
-		// nothing else. A line edited in the file, or written by another version, cannot widen what
-		// the turn may do: it is refused, and the audit says so.
-		if (modeOf(lane, row.kind, row.source, row.wake) !== row.mode) {
-			actions.push({ do: "exit", row, exit: "refused" });
-			return done();
-		}
-		const jobId = jobOf(row.source);
-		if (jobId !== undefined) {
-			// The jobs are read from a file that can be damaged (empty, written by a newer pi-loops): that
-			// costs the rows that name a job, and nothing else in the queue.
+		const droppedFailure = (): Sorted | undefined => {
+			if (gone === "lost") {
+				actions.push({ do: "fail", row, why: "pi dropped it before it was written", retry: row.source === "person" ? "never" : "backoff" });
+				return done();
+			}
+			if (row.source !== "person" && gone === "dropped") {
+				actions.push({ do: "fail", row, why: "pi dropped it before it was written", retry: "now" });
+				// The attempt that buries it: nothing below may hand it over as well.
+				if (row.attempts + 1 >= DEAD_AFTER_ATTEMPTS) return done();
+			}
+			return undefined;
+		};
+		// Rows that can never run: out of attempts, nothing to say, no proof prefix, or a mode line
+		// edited wider than its source allows (the audit says so).
+		const deadExit = (): Sorted | undefined => {
+			if (row.attempts >= DEAD_AFTER_ATTEMPTS) {
+				actions.push({ do: "exit", row, exit: "dead", why: `failed ${row.attempts} times${row.last_error ? `: ${row.last_error}` : ""}` });
+				return done();
+			}
+			// A person's message may be an image alone; everything else is text.
+			if (!row.payload?.text && !(row.source === "person" && row.payload?.images?.length)) {
+				actions.push({ do: "exit", row, exit: "dead", why: "an input row without text" });
+				return done();
+			}
+			// The prefix is the proof of delivery an older version and a held turn read (`olderProved`,
+			// `Proof.heldRunWrote`): a row of such a source without it would be written again by either,
+			// with nothing to tell that it landed.
+			if (carriesPrefix(row.source) && !row.payload?.text.startsWith(`[Trigger ${row.id}] `)) {
+				actions.push({ do: "exit", row, exit: "dead", why: "an input row without its [Trigger <id>] prefix" });
+				return done();
+			}
+			// The producer wrote the mode; the executor runs the row under the one its source gets, and
+			// nothing else. A line edited in the file, or written by another version, cannot widen what
+			// the turn may do: it is refused, and the audit says so.
+			if (modeOf(lane, row.kind, row.source, row.wake) !== row.mode) {
+				actions.push({ do: "exit", row, exit: "refused" });
+				return done();
+			}
+			return undefined;
+		};
+		// The jobs are read from a file that can be damaged (empty, written by a newer pi-loops): that
+		// costs the rows that name a job, and nothing else in the queue.
+		const jobGate = (): Sorted | undefined => {
+			const jobId = jobOf(row.source);
+			if (jobId === undefined) return undefined;
 			let job: { exists: boolean; enabled: boolean };
 			try {
 				const exists = jobs.exists(jobId);
@@ -1225,48 +1242,53 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 				wait("its job is disabled");
 				return done();
 			}
-		}
-		if (isLocal(row) && !view.mine(row) && view.producerAlive(row)) {
-			wait("runs in the window that produced it");
-			return done();
-		}
-		// Judged by the executor that runs the row: the goal is that process's state.
-		if (row.source === "goal" && !jobs.goalActive(row.lane)) {
-			leaveHeld();
-			actions.push({ do: "exit", row, exit: "stale" });
-			return done();
-		}
-		if (!CEILING[view.kind](row.mode)) {
-			wait(`${row.mode} rows wait for a window`);
-			return done();
-		}
-		const blocked = view.blocked(row);
-		if (blocked !== undefined) {
-			wait(blocked);
-			return done();
-		}
-		if (row.not_before !== undefined && Date.parse(row.not_before) > now) {
-			wait(`backing off until ${row.not_before}`);
-			return done();
-		}
-		if (view.inFlight.has(row.id)) {
-			// A turn handed to an idle pi that no run has taken up yet has the lane: an idle pi gets one
-			// prompt of ours at a time, from every source. Once a run takes it, or pi keeps it after a
-			// stop, the lane is free: the next turn row starts the run that writes it behind.
-			wait("handed to pi, not yet in the conversation");
-			return done();
-		}
-		// A person's message is sent only for the page that wrote it (design §5); every other row
-		// outlives its producer, and a local one is the holder's to run once the producer is gone.
-		if (row.source === "person" && !view.producerAlive(row)) {
-			wait("its producer is gone");
-			return done();
-		}
-		if (row.source === "person" && view.believed && !view.believed(row) && now - Date.parse(row.created_at) < PERSON_RING_WAIT_MS) {
-			wait("waiting for the page's ring", Date.parse(row.created_at) + PERSON_RING_WAIT_MS);
-			return done();
-		}
-		return { actions, holding: false, ready: row };
+			return undefined;
+		};
+		// Every reason the row waits where it is, in the order the lane reads them.
+		const waitGate = (): Sorted | undefined => {
+			if (isLocal(row) && !view.mine(row) && view.producerAlive(row)) {
+				wait("runs in the window that produced it");
+				return done();
+			}
+			// Judged by the executor that runs the row: the goal is that process's state.
+			if (row.source === "goal" && !jobs.goalActive(row.lane)) {
+				leaveHeld();
+				actions.push({ do: "exit", row, exit: "stale" });
+				return done();
+			}
+			if (!CEILING[view.kind](row.mode)) {
+				wait(`${row.mode} rows wait for a window`);
+				return done();
+			}
+			const blocked = view.blocked(row);
+			if (blocked !== undefined) {
+				wait(blocked);
+				return done();
+			}
+			if (row.not_before !== undefined && Date.parse(row.not_before) > now) {
+				wait(`backing off until ${row.not_before}`);
+				return done();
+			}
+			if (view.inFlight.has(row.id)) {
+				// A turn handed to an idle pi that no run has taken up yet has the lane: an idle pi gets one
+				// prompt of ours at a time, from every source. Once a run takes it, or pi keeps it after a
+				// stop, the lane is free: the next turn row starts the run that writes it behind.
+				wait("handed to pi, not yet in the conversation");
+				return done();
+			}
+			// A person's message is sent only for the page that wrote it (design §5); every other row
+			// outlives its producer, and a local one is the holder's to run once the producer is gone.
+			if (row.source === "person" && !view.producerAlive(row)) {
+				wait("its producer is gone");
+				return done();
+			}
+			if (row.source === "person" && view.believed && !view.believed(row) && now - Date.parse(row.created_at) < PERSON_RING_WAIT_MS) {
+				wait("waiting for the page's ring", Date.parse(row.created_at) + PERSON_RING_WAIT_MS);
+				return done();
+			}
+			return undefined;
+		};
+		return exitedAtGate() ?? pausedWait() ?? refusedFailure() ?? droppedFailure() ?? deadExit() ?? jobGate() ?? waitGate() ?? { actions, holding: false, ready: row };
 	};
 
 	/** An `ans-` row, before every other rule: it waits, and a live claim on it holds the lane. */
