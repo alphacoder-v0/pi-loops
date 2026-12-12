@@ -454,6 +454,53 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		}
 	}
 
+	/** The answers first, while nobody holds the conversation: one that is gone is met as gone
+	 * (the finding says so) before `bury` below sees its lane. */
+	async function answerFirst(conversation: Extract<ReturnType<typeof parseLane>, { kind: "conversation" }>, sessionId: string, rows: readonly Row[]): Promise<void> {
+		if (!deps.answers || !closed(conversation.id) || !rows.some(isAnswerRow)) return;
+		try {
+			await deps.answers(conversation.id);
+		} catch (err: any) {
+			log(`answers in session ${shortSessionId(sessionId)}: ${errorText(err)}`);
+		}
+	}
+
+	/** A claim of this process with no run in the list: its closing threw. Closed here, with or
+	 * without the lease, so that a window that took the conversation is not held by it for ever.
+	 * An `ans-` row's claim is the answer protocol's to close (F1 to F3). */
+	async function closeCrashedClaims(sessionId: string, rows: readonly Row[], lease: ReturnType<typeof leases.read>): Promise<void> {
+		const self = deps.holder();
+		if (!lease?.sessionFile) return;
+		for (const row of rows) {
+			if (row.run && !isAnswerRow(row) && row.run.pid === self.pid && row.run.procStart === self.procStart && runs.get(row.run.id) === undefined) await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
+		}
+	}
+
+	/** What a conversation that cannot be held gets: nothing while a holder or its file lives, the inbox when it is gone. */
+	async function buryIfGone(sessionId: string, conversation: Extract<ReturnType<typeof parseLane>, { kind: "conversation" }>, lease: ReturnType<typeof leases.read>): Promise<void> {
+		if (liveHolderPid(leases, sessionId) !== undefined || deps.pageHolds?.(sessionId)) return; // its holder drains it
+		const file = lease?.sessionFile;
+		if (file && fs.existsSync(file)) return; // there, only busy or recently written: a later tick
+		const buried = await bury(conversation.id, requests, deps.sinks(), "its conversation is gone");
+		if (buried.length) log(`${buried.length} queued request(s) for session ${shortSessionId(sessionId)} went to the inbox: its conversation is gone`);
+	}
+
+	/** The same decision the drain makes, read without the lease (a read needs none): whether a delivery would change anything. */
+	function nothingToDo(sessionId: string, file: string): boolean {
+		// The upgrade's pause is part of the decision (src/engine.ts): its end is a change, as jobs.json's is.
+		const holdFile = fileMark(path.join(deps.dir, HOLD_FILE));
+		const files = [fileMark(file), fileMark(path.join(deps.dir, JOBS_FILE)), holdFile];
+		const now = Date.now();
+		const queued = requests.list(sessionId);
+		if (stillQuiet(quiet.get(sessionId), files, queued, now)) return true;
+		quiet.delete(sessionId);
+		if (changesSomething(decideDrain("conversation", queued, fileProof(sessionId, file), deps.sinks().jobs, viewOf(sessionId, undefined), now))) return false;
+		// A hold with no file (a hand-over, src/handover.ts) ends with no change to mark: the decision
+		// is not kept while it lasts, or a row it held would wait on after it.
+		if (runs.held() === undefined || holdFile !== undefined) quiet.set(sessionId, quietMark(files, queued, now));
+		return true;
+	}
+
 	async function deliverSession(sessionId: string): Promise<void> {
 		// Only a conversation is delivered to here, or buried as one that is gone: a lane of another kind has no session file.
 		const conversation = parseLane(sessionId);
@@ -472,50 +519,17 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			await drain(sessionId, requests, executorFor(own, undefined), Date.now(), deps.sinks());
 			return;
 		}
-		// The answers first, while nobody holds the conversation: one that is gone is met as gone
-		// (the finding says so) before `bury` below sees its lane.
-		if (deps.answers && closed(conversation.id) && rows.some(isAnswerRow)) {
-			try {
-				await deps.answers(conversation.id);
-			} catch (err: any) {
-				log(`answers in session ${shortSessionId(sessionId)}: ${errorText(err)}`);
-			}
-		}
+		await answerFirst(conversation, sessionId, rows);
 		const lease = leases.read(sessionId);
-		// A claim of this process with no run in the list: its closing threw. Closed here, with or
-		// without the lease, so that a window that took the conversation is not held by it for ever.
-		// An `ans-` row's claim is the answer protocol's to close (F1 to F3).
-		const self = deps.holder();
-		if (lease?.sessionFile) {
-			for (const row of rows) {
-				if (row.run && !isAnswerRow(row) && row.run.pid === self.pid && row.run.procStart === self.procStart && runs.get(row.run.id) === undefined) await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
-			}
-		}
+		await closeCrashedClaims(sessionId, rows, lease);
 		if (!canHold(sessionId)) {
-			if (liveHolderPid(leases, sessionId) !== undefined || deps.pageHolds?.(sessionId)) return; // its holder drains it
-			const file = lease?.sessionFile;
-			if (file && fs.existsSync(file)) return; // there, only busy or recently written: a later tick
-			const buried = await bury(conversation.id, requests, deps.sinks(), "its conversation is gone");
-			if (buried.length) log(`${buried.length} queued request(s) for session ${shortSessionId(sessionId)} went to the inbox: its conversation is gone`);
+			await buryIfGone(sessionId, conversation, lease);
 			return;
 		}
-		// The same decision the drain makes, read without the lease (a read needs none). Marked before
-		// the read, so a write that lands during it shows as a change on the next tick, not a miss.
+		// Marked before the read, so a write that lands during it shows as a change on the next tick, not a miss.
 		const file = lease?.sessionFile;
 		if (!file) return;
-		// The upgrade's pause is part of the decision (src/engine.ts): its end is a change, as jobs.json's is.
-		const holdFile = fileMark(path.join(deps.dir, HOLD_FILE));
-		const files = [fileMark(file), fileMark(path.join(deps.dir, JOBS_FILE)), holdFile];
-		const now = Date.now();
-		const queued = requests.list(sessionId);
-		if (stillQuiet(quiet.get(sessionId), files, queued, now)) return;
-		quiet.delete(sessionId);
-		if (!changesSomething(decideDrain("conversation", queued, fileProof(sessionId, file), deps.sinks().jobs, viewOf(sessionId, undefined), now))) {
-			// A hold with no file (a hand-over, src/handover.ts) ends with no change to mark: the decision
-			// is not kept while it lasts, or a row it held would wait on after it.
-			if (runs.held() === undefined || holdFile !== undefined) quiet.set(sessionId, quietMark(files, queued, now));
-			return;
-		}
+		if (nothingToDo(sessionId, file)) return;
 		await deliverQueued(sessionId);
 	}
 
@@ -601,6 +615,70 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		return result;
 	};
 
+	/** A claim of this process whose run is no longer in the list: the run ended here, and its closing
+	 * threw before it wrote the row. The run happened, so its slot is spent, as main spends it when the
+	 * end of a run fails: it does not run again, here or after a restart. */
+	function spendCrashedClaims(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, jobId: string, current: LoopJob | undefined, self: { readonly pid: number; readonly procStart: string | undefined }): void {
+		for (const row of stores.requests.list(lane.id)) {
+			if (!spentOwnClaim(row, self, (runId) => runs.get(runId) !== undefined)) continue;
+			stores.requests.remove(lane.id, [row.id]);
+			deps.sinks.log(`loop ${jobId}: run ${row.run!.id.slice(0, 12)} ended without its closing; its slot is spent`, "info", current);
+		}
+	}
+
+	/** A missing checkout disables its loop after the grace; one that came back clears the mark. */
+	async function applyCwdGrace(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, jobId: string, current: LoopJob | undefined, now: number): Promise<void> {
+		if (!current) return;
+		// Main's rule: the grace counts from the first look that found the checkout missing (a mount
+		// that comes up after pi-loops is the common case), not from when the row was queued.
+		const row = stores.requests.list(lane.id).find((item) => item.kind === "input" && !item.run && (item.source.startsWith("cron:") || item.source.startsWith("wake:")));
+		if (row && current.enabled && !deps.cwdExists(current.cwd)) {
+			const marked = missingSince(current.id);
+			const since = Date.parse(marked ?? "") || now;
+			if (now - since >= CWD_GRACE_MS) {
+				await stores.jobs.disable(current.id, { code: "cwd-missing", at: stamp(now), why: `disabled: cwd ${current.cwd} has been missing since ${formatLocal(since)} (/cron set ${current.name ?? current.id} --cwd <dir> moves it, then /cron enable ${current.name ?? current.id}; or restore the directory)` });
+				stores.requests.remove(lane.id, [row.id]); // the slot is spent; a re-enabled job does not run the stale row
+				deps.sinks.log(`cron ${current.name ?? current.id}: disabled, cwd ${current.cwd} missing since ${formatLocal(since)}`, undefined, current);
+			} else if (!marked) stores.clock.cwdMissing(current.id, stamp(since));
+		} else if (missingSince(current.id) && deps.cwdExists(current.cwd)) stores.clock.cwdMissing(current.id, undefined);
+	}
+
+	/** Main's overlap rule, at each tick of an enabled job (a disabled one was passed over before it): a
+	 * slot due while the loop's run goes is skipped. A scheduled row that waited (for a slot, the
+	 * budget, a backoff) while another run of the same loop started before this drain (a person's
+	 * /cron run) is that skip: it is counted on the running row and spent. */
+	function countOverlaps(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, jobId: string, current: LoopJob | undefined, now: number, live: (row: ClaimedRow) => boolean): void {
+		try {
+			const rows = stores.requests.list(lane.id);
+			// An answer's run is never one this drain started, so one the answer lane started in this tick counts too.
+			const going = rows.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow) && (isAnswerRow(row) || Date.parse(row.run.started_at) < now));
+			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" && slotJobOf(row) === jobId) : [];
+			for (const row of overlapped) {
+				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
+				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
+				stores.requests.remove(lane.id, [row.id]);
+				deps.sinks.log(`cron ${current?.name ?? jobId}: skipped: previous run still active (its ${slot} slot)`, "info", current);
+			}
+		} catch (error) {
+			deps.sinks.log(`loop ${jobId}: could not count an overlap: ${errorText(error)}`, undefined, current);
+		}
+	}
+
+	/** The lists cannot ask the gates (a window does not know the slots or the budget): the reason
+	 * this drain saw is written on each row that still waits, when it changed, as main wrote lastError.
+	 * An `ans-` row's reason has one writer, the answer lane (`Answers.meet`'s hold). */
+	function noteWaits(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, jobId: string, current: LoopJob | undefined, gateOf: (row: UnclaimedRow) => string | undefined): void {
+		try {
+			for (const row of stores.requests.list(lane.id)) {
+				if (row.run || row.kind !== "input" || isAnswerRow(row)) continue;
+				const why = gateOf(row);
+				if (why !== row.waiting) stores.requests.update(lane.id, row.id, { waiting: why });
+			}
+		} catch (error) {
+			deps.sinks.log(`loop ${jobId}: could not note why its row waits: ${errorText(error)}`, undefined, current);
+		}
+	}
+
 	async function drainLane(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, now: number): ReturnType<typeof drain> {
 		const jobId = lane.id.slice("@".length);
 		const current = laneJobs().get(lane.id);
@@ -621,6 +699,20 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 				...(backingOff ? {} : { slots: () => ({ inUse: slots.inUseCount, free: slots.free, limit: slots.limit }) }),
 			}, now);
 		};
+		/** What one scheduled row becomes: a started loop run under its permit, or a slot that waits. */
+		const turnRow = (row: UnclaimedRow): "sent" | "no-slot" => {
+			if (stopped) return "no-slot";
+			const permit = row.source.startsWith("cron-run:") ? slots.occupy() : slots.acquire();
+			if (!permit) return "no-slot";
+			const job = laneJobs().get(lane.id);
+			if (!job) { permit.release(); return "sent"; }
+			const claimed = runs.claim(stores.requests, row, deps.holder(), { jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController() }, now);
+			if (!claimed) { permit.release(); return "sent"; }
+			const task = runLoop(claimed, job, deps).finally(() => { permit.release(); inFlight.delete(task); }).catch((error) => deps.sinks.log(`loop ${jobId}: ${errorText(error)}`));
+			inFlight.add(task);
+			return "sent";
+		};
+
 		const executor: Executor = {
 			holds: () => true,
 			proof: () => proof(lane.id),
@@ -636,75 +728,19 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 					return gateOf(row);
 				},
 			}),
-			turn: (row) => {
-				if (stopped) return "no-slot";
-				const permit = row.source.startsWith("cron-run:") ? slots.occupy() : slots.acquire();
-				if (!permit) return "no-slot";
-				const job = laneJobs().get(lane.id);
-				if (!job) { permit.release(); return "sent"; }
-				const claimed = runs.claim(stores.requests, row, deps.holder(), { jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController() }, now);
-				if (!claimed) { permit.release(); return "sent"; }
-				const task = runLoop(claimed, job, deps).finally(() => { permit.release(); inFlight.delete(task); }).catch((error) => deps.sinks.log(`loop ${jobId}: ${errorText(error)}`));
-				inFlight.add(task);
-				return "sent";
-			},
+			turn: (row) => turnRow(row),
 			append: () => "sent", abort: () => { const run = runs.all().find((item) => item.jobId === jobId); if (run) runs.stop(run.runId); },
 			abortWhenStarted: () => undefined, refused: () => undefined,
 			close: (row, at) => closeLoopRun(row, deps, at),
 		};
-		// A claim of this process whose run is no longer in the list: the run ended here, and its closing
-		// threw before it wrote the row. The run happened, so its slot is spent, as main spends it when the
-		// end of a run fails: it does not run again, here or after a restart.
-		for (const row of stores.requests.list(lane.id)) {
-			if (!spentOwnClaim(row, self, (runId) => runs.get(runId) !== undefined)) continue;
-			stores.requests.remove(lane.id, [row.id]);
-			deps.sinks.log(`loop ${jobId}: run ${row.run!.id.slice(0, 12)} ended without its closing; its slot is spent`, "info", current);
-		}
-		if (current) {
-			// Main's rule: the grace counts from the first look that found the checkout missing (a mount
-			// that comes up after pi-loops is the common case), not from when the row was queued.
-			const row = stores.requests.list(lane.id).find((item) => item.kind === "input" && !item.run && (item.source.startsWith("cron:") || item.source.startsWith("wake:")));
-			if (row && current.enabled && !deps.cwdExists(current.cwd)) {
-				const marked = missingSince(current.id);
-				const since = Date.parse(marked ?? "") || now;
-				if (now - since >= CWD_GRACE_MS) {
-					await stores.jobs.disable(current.id, { code: "cwd-missing", at: stamp(now), why: `disabled: cwd ${current.cwd} has been missing since ${formatLocal(since)} (/cron set ${current.name ?? current.id} --cwd <dir> moves it, then /cron enable ${current.name ?? current.id}; or restore the directory)` });
-					stores.requests.remove(lane.id, [row.id]); // the slot is spent; a re-enabled job does not run the stale row
-					deps.sinks.log(`cron ${current.name ?? current.id}: disabled, cwd ${current.cwd} missing since ${formatLocal(since)}`, undefined, current);
-				} else if (!marked) stores.clock.cwdMissing(current.id, stamp(since));
-			} else if (missingSince(current.id) && deps.cwdExists(current.cwd)) stores.clock.cwdMissing(current.id, undefined);
-		}
+		spendCrashedClaims(lane, jobId, current, self);
+		await applyCwdGrace(lane, jobId, current, now);
 		const result = await drain(lane.id, stores.requests, executor, now, sinks);
-		// Main's overlap rule, at each tick of an enabled job (a disabled one was passed over before it): a
-		// slot due while the loop's run goes is skipped. A scheduled row that waited (for a slot, the
-		// budget, a backoff) while another run of the same loop started before this drain (a person's
-		// /cron run) is that skip: it is counted on the running row and spent.
-		try {
-			const rows = stores.requests.list(lane.id);
-			// An answer's run is never one this drain started, so one the answer lane started in this tick counts too.
-			const going = rows.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow) && (isAnswerRow(row) || Date.parse(row.run.started_at) < now));
-			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" && slotJobOf(row) === jobId) : [];
-			for (const row of overlapped) {
-				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
-				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
-				stores.requests.remove(lane.id, [row.id]);
-				deps.sinks.log(`cron ${current?.name ?? jobId}: skipped: previous run still active (its ${slot} slot)`, "info", current);
-			}
-		} catch (error) {
-			deps.sinks.log(`loop ${jobId}: could not count an overlap: ${errorText(error)}`, undefined, current);
-		}
+		countOverlaps(lane, jobId, current, now, live);
 		// The lists cannot ask the gates (a window does not know the slots or the budget): the reason
 		// this drain saw is written on each row that still waits, when it changed, as main wrote lastError.
 		// An `ans-` row's reason has one writer, the answer lane (`Answers.meet`'s hold).
-		try {
-			for (const row of stores.requests.list(lane.id)) {
-				if (row.run || row.kind !== "input" || isAnswerRow(row)) continue;
-				const why = gateOf(row);
-				if (why !== row.waiting) stores.requests.update(lane.id, row.id, { waiting: why });
-			}
-		} catch (error) {
-			deps.sinks.log(`loop ${jobId}: could not note why its row waits: ${errorText(error)}`, undefined, current);
-		}
+		noteWaits(lane, jobId, current, gateOf);
 		return result;
 	}
 

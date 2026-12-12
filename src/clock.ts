@@ -1023,12 +1023,8 @@ async function gatePass(scope: TickScope, sources: TickSources, sinks: TickSinks
 	return clockPass({ ...scope, mine: (job) => (looks.has(job.id) ? scope.mine(job) : undefined) }, sources, now, looks);
 }
 
-/** Apply the tick's non-clock side effects, continuing after each job's failure. */
-export async function runClockTick(scope: TickScope, sources: TickSources, sinks: TickSinks, now: number): Promise<void> {
-	const first = clockPass(scope, sources, now);
-	const second = await gatePass(scope, sources, sinks, first.ticked, now);
-	const ticked = [...first.ticked.filter(({ decision }) => decision.do !== "look"), ...second.ticked];
-	const jobs = new Map([...first.jobs, ...second.jobs]);
+/** The writes a tick's decisions produced, told to whoever listens: a row written, a caught-up slot. */
+function notifyClockSinks(ticked: { decision: TickDecision; outcome: TickOutcome }[], jobs: Map<string, LoopJob>, scope: TickScope, sinks: TickSinks): void {
 	for (const { decision, outcome } of ticked) {
 		const job = jobs.get(decision.job);
 		if (!job) continue;
@@ -1039,6 +1035,10 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 			sinks.log(`clock ${job.name ?? job.id} sink failed: ${errorText(error)}`, "warning", job);
 		}
 	}
+}
+
+/** What a tick's decisions do to the store: retire, disable, hold — and each failure logged. */
+async function applyClockDecisions(ticked: { decision: TickDecision; outcome: TickOutcome }[], jobs: Map<string, LoopJob>, sinks: TickSinks): Promise<void> {
 	for (const { decision, outcome } of ticked) {
 		const job = jobs.get(decision.job);
 		if (!job) continue;
@@ -1055,6 +1055,16 @@ export async function runClockTick(scope: TickScope, sources: TickSources, sinks
 			sinks.log(`clock ${job.name ?? job.id} failed: ${errorText(error)}`, "warning", job);
 		}
 	}
+}
+
+/** Apply the tick's non-clock side effects, continuing after each job's failure. */
+export async function runClockTick(scope: TickScope, sources: TickSources, sinks: TickSinks, now: number): Promise<void> {
+	const first = clockPass(scope, sources, now);
+	const second = await gatePass(scope, sources, sinks, first.ticked, now);
+	const ticked = [...first.ticked.filter(({ decision }) => decision.do !== "look"), ...second.ticked];
+	const jobs = new Map([...first.jobs, ...second.jobs]);
+	notifyClockSinks(ticked, jobs, scope, sinks);
+	await applyClockDecisions(ticked, jobs, sinks);
 }
 
 /** Why a proposed job does not run now, whoever asks: only the person's yes sets it up (design 2.5). */
