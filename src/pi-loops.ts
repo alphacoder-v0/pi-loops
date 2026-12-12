@@ -1620,7 +1620,9 @@ export default function piLoops(pi: ExtensionAPI) {
 					"set": cronSet, "state": cronState, "runs": cronRuns, "trace": cronTrace,
 					[schedulerCommand]: cronScheduler,
 				};
-				const handler = table[sub];
+				// hasOwn, not a plain lookup: "constructor" or "toString" is not a subcommand, and a
+				// plain table[sub] would find them on Object.prototype and call them as one.
+				const handler = Object.hasOwn(table, sub) ? table[sub] : undefined;
 				if (handler) return await handler();
 				ctx.ui.notify(`unknown /cron command: ${sub}. usage: /cron ${CRON_USAGE}`, "warning");
 			} catch (err: any) {
