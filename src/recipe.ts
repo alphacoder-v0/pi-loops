@@ -471,6 +471,51 @@ export interface PreflightLine {
 
 const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "Cargo.lock", "poetry.lock", "uv.lock", "Pipfile.lock", "go.sum", "Gemfile.lock", "composer.lock"];
 
+type PreflightRun = (file: string, args: string[]) => Promise<{ code: number | "missing" | "timeout"; out: string }>;
+
+async function checkGh(run: PreflightRun): Promise<PreflightLine> {
+	const r = await run("gh", ["auth", "status"]);
+	if (r.code === 0) return { check: "gh", ok: true, detail: "gh: logged in" };
+	if (r.code === "missing") return { check: "gh", ok: false, detail: "gh: not on the PATH — install the GitHub CLI and run `gh auth login`; runs that use it fail until then" };
+	if (r.code === "timeout") return { check: "gh", ok: undefined, detail: "gh: could not check (`gh auth status` took more than 10s)" };
+	return { check: "gh", ok: false, detail: "gh: not logged in — run `gh auth login`; runs that use it fail until then" };
+}
+
+async function checkGitRemote(run: PreflightRun): Promise<PreflightLine> {
+	const r = await run("git", ["remote", "get-url", "origin"]);
+	if (r.code === 0) return { check: "git-remote", ok: true, detail: `git remote: origin is ${r.out.trim().replace(/(:\/\/)[^/@\s]+@/, "$1")}` };
+	if (r.code === "missing") return { check: "git-remote", ok: undefined, detail: "git remote: could not check (git is not on the PATH)" };
+	if (r.code === "timeout") return { check: "git-remote", ok: undefined, detail: "git remote: could not check (git took more than 10s)" };
+	return { check: "git-remote", ok: false, detail: "git remote: no origin — runs that fetch from it, push to it or open pull requests fail" };
+}
+
+function checkCiWorkflows(project: string): PreflightLine {
+	let names: string[];
+	try {
+		names = fs.readdirSync(path.join(project, ".github", "workflows")).filter((n) => /\.ya?ml$/.test(n));
+	} catch {
+		names = [];
+	}
+	return names.length ? { check: "ci-workflows", ok: true, detail: `CI workflows: ${names.length} under .github/workflows` } : { check: "ci-workflows", ok: false, detail: "CI workflows: none under .github/workflows — runs that read the default branch's checks find no runs" };
+}
+
+function checkLockfile(project: string): PreflightLine {
+	const found = LOCKFILES.find((f) => fs.existsSync(path.join(project, f)));
+	return found ? { check: "lockfile", ok: true, detail: `lockfile: ${found}` } : { check: "lockfile", ok: false, detail: "lockfile: none found — the audit and outdated commands need one to name the package manager" };
+}
+
+function checkTrackerGithub(project: string): PreflightLine {
+	let text: string | undefined;
+	try {
+		text = fs.readFileSync(path.join(project, TRACKER_FILE), "utf8");
+	} catch {
+		text = undefined;
+	}
+	if (text === undefined) return { check: "tracker-github", ok: false, detail: `tracker: ${TRACKER_FILE} is missing` };
+	if (/\bgh\b/.test(text)) return { check: "tracker-github", ok: true, detail: "tracker: GitHub" };
+	return { check: "tracker-github", ok: false, detail: "tracker: local Markdown, which has no pull requests — this recipe has nothing to watch" };
+}
+
 /**
  * Runs the checks against `project`. Never throws: a check that cannot run says so in its line.
  * The commands run off the turn (`gh auth status` reaches the network), so a slow one holds the
@@ -478,7 +523,7 @@ const LOCKFILES = ["package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock
  */
 export async function runPreflight(checks: PreflightCheck[], project: string, opts: { env?: NodeJS.ProcessEnv } = {}): Promise<PreflightLine[]> {
 	const env = opts.env ?? process.env;
-	const run = (file: string, args: string[]): Promise<{ code: number | "missing" | "timeout"; out: string }> =>
+	const run: PreflightRun = (file, args) =>
 		new Promise((resolve) => {
 			execFile(file, args, { cwd: project, env, encoding: "utf8", timeout: 10_000, windowsHide: true }, (err: any, stdout, stderr) => {
 				if (!err) return resolve({ code: 0, out: String(stdout) });
@@ -490,49 +535,21 @@ export async function runPreflight(checks: PreflightCheck[], project: string, op
 	const lines: PreflightLine[] = [];
 	for (const check of checks) {
 		switch (check) {
-			case "gh": {
-				const r = await run("gh", ["auth", "status"]);
-				if (r.code === 0) lines.push({ check, ok: true, detail: "gh: logged in" });
-				else if (r.code === "missing") lines.push({ check, ok: false, detail: "gh: not on the PATH — install the GitHub CLI and run `gh auth login`; runs that use it fail until then" });
-				else if (r.code === "timeout") lines.push({ check, ok: undefined, detail: "gh: could not check (`gh auth status` took more than 10s)" });
-				else lines.push({ check, ok: false, detail: "gh: not logged in — run `gh auth login`; runs that use it fail until then" });
+			case "gh":
+				lines.push(await checkGh(run));
 				break;
-			}
-			case "git-remote": {
-				const r = await run("git", ["remote", "get-url", "origin"]);
-				if (r.code === 0) lines.push({ check, ok: true, detail: `git remote: origin is ${r.out.trim().replace(/(:\/\/)[^/@\s]+@/, "$1")}` });
-				else if (r.code === "missing") lines.push({ check, ok: undefined, detail: "git remote: could not check (git is not on the PATH)" });
-				else if (r.code === "timeout") lines.push({ check, ok: undefined, detail: "git remote: could not check (git took more than 10s)" });
-				else lines.push({ check, ok: false, detail: "git remote: no origin — runs that fetch from it, push to it or open pull requests fail" });
+			case "git-remote":
+				lines.push(await checkGitRemote(run));
 				break;
-			}
-			case "ci-workflows": {
-				let names: string[];
-				try {
-					names = fs.readdirSync(path.join(project, ".github", "workflows")).filter((n) => /\.ya?ml$/.test(n));
-				} catch {
-					names = [];
-				}
-				lines.push(names.length ? { check, ok: true, detail: `CI workflows: ${names.length} under .github/workflows` } : { check, ok: false, detail: "CI workflows: none under .github/workflows — runs that read the default branch's checks find no runs" });
+			case "ci-workflows":
+				lines.push(checkCiWorkflows(project));
 				break;
-			}
-			case "lockfile": {
-				const found = LOCKFILES.find((f) => fs.existsSync(path.join(project, f)));
-				lines.push(found ? { check, ok: true, detail: `lockfile: ${found}` } : { check, ok: false, detail: "lockfile: none found — the audit and outdated commands need one to name the package manager" });
+			case "lockfile":
+				lines.push(checkLockfile(project));
 				break;
-			}
-			case "tracker-github": {
-				let text: string | undefined;
-				try {
-					text = fs.readFileSync(path.join(project, TRACKER_FILE), "utf8");
-				} catch {
-					text = undefined;
-				}
-				if (text === undefined) lines.push({ check, ok: false, detail: `tracker: ${TRACKER_FILE} is missing` });
-				else if (/\bgh\b/.test(text)) lines.push({ check, ok: true, detail: "tracker: GitHub" });
-				else lines.push({ check, ok: false, detail: "tracker: local Markdown, which has no pull requests — this recipe has nothing to watch" });
+			case "tracker-github":
+				lines.push(checkTrackerGithub(project));
 				break;
-			}
 		}
 	}
 	return lines;
