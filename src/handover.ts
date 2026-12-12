@@ -438,6 +438,45 @@ export function olderBackgroundLine(old: { readonly pid: number; readonly versio
 	return `pi-loops in the background (${old.version}, pid ${old.pid}) cannot restart itself; asking it to make way for ${version}`;
 }
 
+/** A background from before the hand-over cannot restart itself: it is asked to make way instead. */
+async function replaceOlderOutcome(w: UpgradeWorld, old: { readonly pid: number; readonly version: string }, version: string): Promise<UpgradeOutcome> {
+	w.say(olderBackgroundLine(old, version));
+	const r = await w.replaceOlder(version);
+	if (r.kind === "up") return { kind: "handed-over", version, pid: r.pid };
+	if (r.kind === "failed") return { kind: "made-way", version, old: old.version, why: r.why };
+	if (r.kind === "declined") return { kind: "declined", version, old: old.version, pid: old.pid };
+	return { kind: "not-yet", version, pid: old.pid };
+}
+
+/** One look at the record during the wait: the outcome it settles, or undefined to wait on. */
+async function pollOnce(w: UpgradeWorld, old: { readonly pid: number; readonly version: string }, version: string, answer: string, first: boolean): Promise<UpgradeOutcome | undefined> {
+	const rec = w.record();
+	if (rec && rec.pid !== old.pid && compareVersions(rec.version, version) >= 0) return { kind: "handed-over", version, pid: rec.pid };
+	if (rec?.pid === old.pid) {
+		const why = await w.failure();
+		if (why !== undefined) return { kind: "did-not-start", version, old: old.version, why };
+		// It started nothing and is not leaving: no result is coming.
+		if (answer === "none" && first) return { kind: "declined", version, old: old.version, pid: old.pid };
+	}
+	return undefined;
+}
+
+/** The wait for the new copy's record once the background said go, up to `waitMs`. */
+async function pollHandover(w: UpgradeWorld, old: { readonly pid: number; readonly version: string }, version: string, answer: string, waitMs: number): Promise<UpgradeOutcome> {
+	const began = w.now();
+	let told = false;
+	for (let first = true; first || w.now() - began < waitMs; first = false) {
+		const settled = await pollOnce(w, old, version, answer, first);
+		if (settled) return settled;
+		if (!told && w.now() - began >= UPGRADE_SLOW_MS) {
+			told = true;
+			w.slow(startWaitLine(version));
+		}
+		await w.sleep(UPGRADE_POLL_MS);
+	}
+	return { kind: "not-yet", version, pid: old.pid };
+}
+
 /**
  * After `pi install` exited 0, and with nothing to install when the background is behind the copy
  * on disk (`handoverOwed`): the result is read from the copy on disk, not from pi's exit status.
@@ -454,34 +493,10 @@ export async function afterUpgrade(w: UpgradeWorld, waitMs: number): Promise<Upg
 	if (!old) return { kind: "not-running", version };
 	if (compareVersions(old.version, version) >= 0) return { kind: "handed-over", version, pid: old.pid };
 	const answer = await w.ask();
-	if (answer === "unknown op") {
-		w.say(olderBackgroundLine(old, version));
-		const r = await w.replaceOlder(version);
-		if (r.kind === "up") return { kind: "handed-over", version, pid: r.pid };
-		if (r.kind === "failed") return { kind: "made-way", version, old: old.version, why: r.why };
-		if (r.kind === "declined") return { kind: "declined", version, old: old.version, pid: old.pid };
-		return { kind: "not-yet", version, pid: old.pid };
-	}
+	if (answer === "unknown op") return replaceOlderOutcome(w, old, version);
 	if (answer === undefined) return { kind: "not-yet", version, pid: old.pid };
 	if (answer === "waiting") return { kind: "waiting", version, old: old.version, pid: old.pid };
-	const began = w.now();
-	let told = false;
-	for (let first = true; first || w.now() - began < waitMs; first = false) {
-		const rec = w.record();
-		if (rec && rec.pid !== old.pid && compareVersions(rec.version, version) >= 0) return { kind: "handed-over", version, pid: rec.pid };
-		if (rec?.pid === old.pid) {
-			const why = await w.failure();
-			if (why !== undefined) return { kind: "did-not-start", version, old: old.version, why };
-			// It started nothing and is not leaving: no result is coming.
-			if (answer === "none" && first) return { kind: "declined", version, old: old.version, pid: old.pid };
-		}
-		if (!told && w.now() - began >= UPGRADE_SLOW_MS) {
-			told = true;
-			w.slow(startWaitLine(version));
-		}
-		await w.sleep(UPGRADE_POLL_MS);
-	}
-	return { kind: "not-yet", version, pid: old.pid };
+	return pollHandover(w, old, version, answer, waitMs);
 }
 
 /**
