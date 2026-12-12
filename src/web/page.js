@@ -3462,19 +3462,11 @@ function riskyApproval(c) {
 }
 
 /** One card. "done" is the line an action here was answered with. */
-function inboxCardEl(c, done, reopened) {
-  const card = document.createElement("article");
-  const decision = c.kind === "decision";
-  // A tool approval that waits asks to run a command the unattended policy held back (#466): it is
-  // marked before its text is read, so an ordinary recommendation beside it cannot pass for it. One
-  // already answered, under Handled, is not marked. Yes stays one click.
-  const risky = riskyApproval(c);
-  card.className = "icard" + (decision ? " decision" : " news") + (risky ? " risky" : "");
-  card.dataset.inb = str(c.id);
+/** The card's head: its flags before the text, the headline, the checker's mark and when it came. A control-plane call (cron_remove and the like) has no command: the card names an action, not a command (#477). */
+function inboxCardHead(c, decision, risky) {
   const head = document.createElement("div");
   head.className = "ih";
   if (decision) head.append(textEl("span", "flag", "⚑"));
-  // A control-plane call (cron_remove and the like) has no command: the card names an action, not a command (#477).
   const shell = risky && c.question.command !== undefined;
   if (risky) head.append(textEl("span", "risk", shell ? "Risky command" : "Risky action"));
   head.append(textEl("b", "", c.headline));
@@ -3486,96 +3478,126 @@ function inboxCardEl(c, done, reopened) {
   const when = textEl("span", "when", ago(c.createdAt));
   when.title = clock(c.createdAt);
   head.append(when);
-  card.append(head);
+  return head;
+}
+
+/** The decision's body: its command whole as written, what it waits on or why it asks, and what yes means. A question's command is a field of its own, drawn whole as written under who asks (design 6.1): never cut from a text. */
+function appendDecisionBody(card, c, q) {
+  if (q && q.command !== undefined) {
+    const cmd = document.createElement("div");
+    cmd.className = "iq";
+    cmd.append(textEl("code", "icmd", q.command));
+    card.append(cmd);
+  }
+  const dl = document.createElement("dl");
+  const rows = q ? [["Why it asks", q.reason]] : [["Waiting on", c.waits], ["If you don't", c.ifNot]];
+  for (const [label, value] of rows) {
+    if (!value) continue;
+    dl.append(textEl("dt", "", label));
+    dl.append(textEl("dd", "", value));
+  }
+  if (dl.children.length) card.append(dl);
+  if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. " + (q.command !== undefined ? "Yes runs this command once, as written." : "Yes allows this action once, as written.")));
+}
+
+/** The yes and no of a card that can be answered: the verbs under it, the news one's behind More actions. */
+function appendCardVerbs(card, c, decision, yes, newsBody, stat, parts) {
+  // A cancel made here says so on the card, which is new again and is answered as any new one.
+  const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
+  const kept = openForms.get(c.id);
+  stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
+  no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
+  const actions = [inboxButton(yes, "claim", decision), no];
+  const reading = c.hasTranscript ? [inboxButton("Open the run", "run")] : [];
+  if (decision) {
+    appendCardActions(card, undefined, [...actions, ...reading]);
+  } else {
+    const disclosure = document.createElement("details");
+    disclosure.className = "news-actions";
+    disclosure.open = !!kept?.actionsOpen;
+    parts.disclosure = disclosure;
+    parts.moreSummary = textEl("summary", "", "More actions");
+    disclosure.append(parts.moreSummary, ...actions);
+    appendCardActions(card, newsBody?.button, [...reading, disclosure]);
+  }
+  return { actions, reading, kept };
+}
+
+/** The no's reasons: the chips the answer offers, the comment with room for the longest of them inside the server's cap, and the form's own key handling. */
+function buildWhyForm(c, decision, q, kept, parts) {
+  // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
+  // question about a call keeps the finding's chips.
+  const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
+  const reasons = (Array.isArray(offered) ? offered : []).map((r) => str(r));
+  const why = document.createElement("fieldset");
+  why.className = "why";
+  why.hidden = !(kept && kept.open);
+  why.append(textEl("legend", "", decision ? "Why not? (optional)" : "Why dismiss it? (optional)"));
+  const opts = document.createElement("div");
+  opts.className = "opts";
+  const options = reasons.map((r) => {
+    const b = inboxButton(plain(r), "reason");
+    b.dataset.reason = r;
+    b.setAttribute("aria-pressed", String(!!kept && kept.choice === r));
+    return b;
+  });
+  opts.append(...options);
+  const field = document.createElement("input");
+  field.type = "text";
+  field.dataset.act = "comment";
+  // Room for the longest option, ": " and the comment inside the server's cap.
+  field.maxLength = REASON_MAX - Math.max(0, ...reasons.map((r) => r.length + 2));
+  if (kept) field.value = kept.text;
+  field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
+  trackComposition(field);
+  const cmt = document.createElement("label");
+  cmt.className = "cmt";
+  cmt.append(textEl("span", "", "Comment"), field);
+  const submit = inboxButton("Submit", "submit", true);
+  const choices = document.createElement("div");
+  choices.className = "choices";
+  choices.append(submit, inboxButton("Cancel", "cancel"));
+  why.append(opts, cmt, choices);
+  why.addEventListener("keydown", (e) => onFormKey(c, e, parts));
+  return { why, field, options, submit, choices };
+}
+
+/** A card that can be answered: its verbs, the no's form, and the click that answers. */
+function appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, parts) {
+  const { actions, reading, kept } = appendCardVerbs(card, c, decision, yes, newsBody, stat, parts);
+  const { why, field, options, submit, choices } = buildWhyForm(c, decision, q, kept, parts);
+  (parts.disclosure || card).append(why);
+  parts.why = why;
+  parts.field = field;
+  parts.options = options;
+  parts.submit = submit;
+  // The controls that can send an answer, including the form: a post cannot be sent twice.
+  parts.buttons = [...actions, ...reading, ...options, field, ...choices.children];
+  card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
+}
+
+function inboxCardEl(c, done, reopened) {
+  const card = document.createElement("article");
+  const decision = c.kind === "decision";
+  // A tool approval that waits asks to run a command the unattended policy held back (#466): it is
+  // marked before its text is read, so an ordinary recommendation beside it cannot pass for it. One
+  // already answered, under Handled, is not marked. Yes stays one click.
+  const risky = riskyApproval(c);
+  card.className = "icard" + (decision ? " decision" : " news") + (risky ? " risky" : "");
+  card.dataset.inb = str(c.id);
+  card.append(inboxCardHead(c, decision, risky));
   const q = decision && c.question && typeof c.question === "object" ? c.question : undefined;
   let newsBody;
-  if (decision) {
-    // A question's command is a field of its own, drawn whole as written under who asks (design 6.1): never cut from a text.
-    if (q && q.command !== undefined) {
-      const cmd = document.createElement("div");
-      cmd.className = "iq";
-      cmd.append(textEl("code", "icmd", q.command));
-      card.append(cmd);
-    }
-    const dl = document.createElement("dl");
-    const rows = q ? [["Why it asks", q.reason]] : [["Waiting on", c.waits], ["If you don't", c.ifNot]];
-    for (const [label, value] of rows) {
-      if (!value) continue;
-      dl.append(textEl("dt", "", label));
-      dl.append(textEl("dd", "", value));
-    }
-    if (dl.children.length) card.append(dl);
-    if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. " + (q.command !== undefined ? "Yes runs this command once, as written." : "Yes allows this action once, as written.")));
-  } else if (c.body) {
-    newsBody = appendNewsBody(card, c);
-  }
+  if (decision) appendDecisionBody(card, c, q);
+  else if (c.body) newsBody = appendNewsBody(card, c);
   const answerable = (!done || reopened) && c.status === "new";
   if (manyOrigins()) card.append(textEl("div", "im", originLabel(c)));
-  const yes = q ? (q.command !== undefined ? "Yes, run it once" : "Yes, allow it once") : decision ? "Yes, do it" : "Ask pi to investigate";
+  const yes = inboxYesLabel(q, decision);
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
   const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };
   if (answerable) {
-    // A cancel made here says so on the card, which is new again and is answered as any new one.
-    const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
-    const kept = openForms.get(c.id);
-    stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
-    no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
-    const actions = [inboxButton(yes, "claim", decision), no];
-    const reading = c.hasTranscript ? [inboxButton("Open the run", "run")] : [];
-    if (decision) {
-      appendCardActions(card, undefined, [...actions, ...reading]);
-    } else {
-      const disclosure = document.createElement("details");
-      disclosure.className = "news-actions";
-      disclosure.open = !!kept?.actionsOpen;
-      parts.disclosure = disclosure;
-      parts.moreSummary = textEl("summary", "", "More actions");
-      disclosure.append(parts.moreSummary, ...actions);
-      appendCardActions(card, newsBody?.button, [...reading, disclosure]);
-    }
-    // A decision's no answers "should I do this?"; a finding's dismiss answers "is this real?". A
-    // question about a call keeps the finding's chips.
-    const offered = inboxAnswer && (decision && !q ? inboxAnswer.decisionChips : inboxAnswer.chips);
-    const reasons = (Array.isArray(offered) ? offered : []).map((r) => str(r));
-    const why = document.createElement("fieldset");
-    why.className = "why";
-    why.hidden = !(kept && kept.open);
-    why.append(textEl("legend", "", decision ? "Why not? (optional)" : "Why dismiss it? (optional)"));
-    const opts = document.createElement("div");
-    opts.className = "opts";
-    const options = reasons.map((r) => {
-      const b = inboxButton(plain(r), "reason");
-      b.dataset.reason = r;
-      b.setAttribute("aria-pressed", String(!!kept && kept.choice === r));
-      return b;
-    });
-    opts.append(...options);
-    const field = document.createElement("input");
-    field.type = "text";
-    field.dataset.act = "comment";
-    // Room for the longest option, ": " and the comment inside the server's cap.
-    field.maxLength = REASON_MAX - Math.max(0, ...reasons.map((r) => r.length + 2));
-    if (kept) field.value = kept.text;
-    field.addEventListener("input", () => void (formOf(c.id).text = str(field.value)));
-    trackComposition(field);
-    const cmt = document.createElement("label");
-    cmt.className = "cmt";
-    cmt.append(textEl("span", "", "Comment"), field);
-    const submit = inboxButton("Submit", "submit", true);
-    const choices = document.createElement("div");
-    choices.className = "choices";
-    choices.append(submit, inboxButton("Cancel", "cancel"));
-    why.append(opts, cmt, choices);
-    why.addEventListener("keydown", (e) => onFormKey(c, e, parts));
-    (parts.disclosure || card).append(why);
-    parts.why = why;
-    parts.field = field;
-    parts.options = options;
-    parts.submit = submit;
-    // The controls that can send an answer, including the form: a post cannot be sent twice.
-    parts.buttons = [...actions, ...reading, ...options, field, ...choices.children];
-    card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
+    appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, parts);
   } else if (c.cancel && (!done || done === c.line)) {
     // A yes that waits to run can be taken back, while the card says the server's line and not what
     // an action here answered; one that started is stopped with Stop.
@@ -3585,10 +3607,20 @@ function inboxCardEl(c, done, reopened) {
   } else if (newsBody) {
     card.append(newsBody.button);
   }
+  finishInboxCard(card, c, stat, parts);
+  return card;
+}
+
+/** The yes a card offers: a question's as written, a decision's plain, a finding's investigation. */
+function inboxYesLabel(q, decision) {
+  return q ? (q.command !== undefined ? "Yes, run it once" : "Yes, allow it once") : decision ? "Yes, do it" : "Ask pi to investigate";
+}
+
+/** The card's ending: its buttons frozen while its answer is being sent, the status line under all of it. */
+function finishInboxCard(card, c, stat, parts) {
   if (sending.has(c.id)) for (const b of parts.buttons) b.disabled = true;
   card.append(stat);
   cardParts.set(c.id, parts);
-  return card;
 }
 
 /** News text stays selectable; a native control appears only when the three-line preview clips. */

@@ -85,41 +85,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9e987d9617366af3": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/pi-loops.ts",
-      "count": 5,
-      "metric": 93,
-      "metrics": [
-        23,
-        31,
-        47,
-        51,
-        93
-      ],
-      "sample": "93 cyclomatic complexity in handler",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "60e334978ff17695": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/pi-loops.ts",
-      "count": 6,
-      "metric": 149,
-      "metrics": [
-        16,
-        20,
-        42,
-        88,
-        89,
-        149
-      ],
-      "sample": "149 cognitive complexity in handler",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "d7d8720aeef652ef": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -195,32 +160,6 @@
         45
       ],
       "sample": "45 cognitive complexity in runOnce",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4b41b4e053ffdeb3": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 55,
-      "metrics": [
-        55
-      ],
-      "sample": "55 cyclomatic complexity in inboxCardEl",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b61dcbfcefb04150": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 68,
-      "metrics": [
-        68
-      ],
-      "sample": "68 cognitive complexity in inboxCardEl",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -663,32 +602,6 @@
         60
       ],
       "sample": "60 cognitive complexity in piMove",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "a67b3e9050beacdd": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 38,
-      "metrics": [
-        38
-      ],
-      "sample": "38 cyclomatic complexity in inboxCommandBody",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "ebb965722478df2f": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 63,
-      "metrics": [
-        63
-      ],
-      "sample": "63 cognitive complexity in inboxCommandBody",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -3746,21 +3659,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "4b07f2b2de6d8f5c": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/pi-loops.ts",
-      "count": 3,
-      "metric": 5,
-      "metrics": [
-        5,
-        5,
-        5
-      ],
-      "sample": "5 duplicated lines in clone-gehfhadkgbdjdjgbdhdbgcdc",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "0b555f2a69ad5883": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -3810,20 +3708,6 @@
         16
       ],
       "sample": "16 duplicated lines in clone-gehfhadkdcgegcdgdcgfgedi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4ebe514f037c0274": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/pi-loops.ts",
-      "count": 2,
-      "metric": 11,
-      "metrics": [
-        11,
-        11
-      ],
-      "sample": "11 duplicated lines in clone-gehfhadkgbgedddidjdiddde",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -3893,20 +3777,6 @@
         5
       ],
       "sample": "5 duplicated lines in clone-gehfhadkdfdigfgfdbgegcdc",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "c1225df2c4081258": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/pi-loops.ts",
-      "count": 2,
-      "metric": 8,
-      "metrics": [
-        8,
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkdcdcdhdfdegggegc",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -4134,20 +4004,6 @@
         5
       ],
       "sample": "5 duplicated lines in clone-gehfhadkgbgfdjdhdadadade",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "e5b450dd4808e4dd": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/pi-loops.ts",
-      "count": 2,
-      "metric": 12,
-      "metrics": [
-        12,
-        12
-      ],
-      "sample": "12 duplicated lines in clone-gehfhadkgbgggfgbgbdedadc",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -8064,6 +7920,12 @@
       "at": "2026-12-12T01:16:30+00:00",
       "event": "prune",
       "removed": 8,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T02:29:55+00:00",
+      "event": "prune",
+      "removed": 10,
       "tightened": 0
     }
   ]
