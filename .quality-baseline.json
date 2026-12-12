@@ -12,9 +12,9 @@
       "rule": "complexity-cyclomatic",
       "file": "src/page-server.ts",
       "count": 1,
-      "metric": 359,
+      "metric": 22,
       "metrics": [
-        359
+        22
       ],
       "sample": "359 cyclomatic complexity in server",
       "added_at": "2026-12-10T10:10:29+00:00",
@@ -25,9 +25,9 @@
       "rule": "complexity-cognitive",
       "file": "src/page-server.ts",
       "count": 1,
-      "metric": 456,
+      "metric": 21,
       "metrics": [
-        456
+        21
       ],
       "sample": "456 cognitive complexity in server",
       "added_at": "2026-12-10T10:10:29+00:00",
@@ -394,32 +394,6 @@
         37
       ],
       "sample": "37 cognitive complexity in decideDrain",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b34ce30d2b84497a": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 37,
-      "metrics": [
-        37
-      ],
-      "sample": "37 cyclomatic complexity in drawFrame",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "8acefc03ec88e872": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 38,
-      "metrics": [
-        38
-      ],
-      "sample": "38 cognitive complexity in drawFrame",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1450,32 +1424,6 @@
         21
       ],
       "sample": "21 cyclomatic complexity in markOn",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "da09dbc2ea265b9e": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 21,
-      "metrics": [
-        21
-      ],
-      "sample": "21 cyclomatic complexity in activityLine",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "8c5bf30693896855": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 35,
-      "metrics": [
-        35
-      ],
-      "sample": "35 cognitive complexity in activityLine",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -2935,21 +2883,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "233d03db6dbfbcd0": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/page-server.ts",
-      "count": 3,
-      "metric": 7,
-      "metrics": [
-        7,
-        7,
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdbdadedgdggcdddi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "355576092001815a": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -3176,20 +3109,6 @@
         8
       ],
       "sample": "8 duplicated lines in clone-gehfhadkgededfdedgdbdbge",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "525249e4d4cded6d": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/page-server.ts",
-      "count": 2,
-      "metric": 8,
-      "metrics": [
-        8,
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkdcgfdgdidfgfdbgb",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -7403,6 +7322,12 @@
       "event": "prune",
       "removed": 5,
       "tightened": 1
+    },
+    {
+      "at": "2026-12-12T10:39:43+00:00",
+      "event": "prune",
+      "removed": 6,
+      "tightened": 2
     }
   ]
 }

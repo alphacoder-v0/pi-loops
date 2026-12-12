@@ -4543,58 +4543,73 @@ function drawTitle() {
  * What /state says beside the conversation: who answers what you send (the held line, by the same
  * rule the send notice follows), and whether pi-loops runs. The inbox is the cards above the list.
  */
-function drawFrame(s) {
+// The Resume button of the upgrade's pause, the same in the held line and in the paused note.
+function resumeButton() {
+  const resume = document.createElement("button");
+  resume.type = "button";
+  resume.className = "sm";
+  resume.textContent = "Resume pi-loops";
+  resume.onclick = () => resumeFromPage(resume);
+  return resume;
+}
+
+// The line above the composer: who answers what is typed. Only a pi with pi-loops in it hands a
+// message to the terminal. One without answers it itself, beside the terminal, and the page says
+// that instead of a promise it would not keep. The upgrade's pause: every loop and rule waits
+// until no older pi-loops is seen here, or a person resumes (src/upgrade-hold.ts). A terminal
+// says on its lease when a turn started; the page reads the file again when it ends.
+function drawHeldLine(s, held, beside, hold) {
   const h = s.holder || {};
-  const terminal = h.kind === "terminal" && h.mine !== true && h.delivers === true;
-  // Only a pi with pi-loops in it hands a message to the terminal. One without answers it itself,
-  // beside the terminal, and the page says that instead of a promise it would not keep.
-  const held = terminal && h.piLoops !== false;
-  const beside = terminal && h.piLoops === false;
   const line = $("held");
-  const a0 = s.automation || {};
-  const hold = !down && typeof a0.upgradeHold === "string" ? a0.upgradeHold : "";
   line.hidden = !held && !beside && !down && !hold;
   line.innerHTML = "";
   if (down) line.append(spanOf("", DOWN_LINE));
-  else if (hold) {
-    // The upgrade's pause: every loop and rule waits until no older pi-loops is seen here, or a person resumes (src/upgrade-hold.ts).
-    line.append(spanOf("", "⏸"), spanOf("", plain(hold)));
-    const resume = document.createElement("button");
-    resume.type = "button";
-    resume.className = "sm";
-    resume.textContent = "Resume pi-loops";
-    resume.onclick = () => resumeFromPage(resume);
-    line.append(resume);
-  }
+  else if (hold) line.append(spanOf("", "⏸"), spanOf("", plain(hold)), resumeButton());
   else if (held) line.append(spanOf("", "⌨"), spanOf("", HELD_LINE));
-  // A terminal says on its lease when a turn started; the page reads the file again when it ends.
   if (held && h.turnSince && Number.isFinite(Date.parse(h.turnSince))) line.append(spanOf("", "· answering since " + clock(h.turnSince)));
   else if (beside) line.append(spanOf("", "⌨"), spanOf("", BESIDE_LINE));
   $("input").placeholder = held ? "Message (answered in your terminal)…" : PLACEHOLDER;
+}
+
+// What the paused note says: the lost connection first, then the upgrade's pause, then a pause
+// the project set — with how to end it when the words are the ones for pi-loops not running.
+function pausedWhy(paused, hold) {
+  if (down) return DOWN_LINE + " Actions are off until it answers.";
+  if (hold) return plain(hold);
+  if (!paused) return "";
+  return "Loops and checks are paused: " + plain(str(paused)) + (str(paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "");
+}
+
+// The rail's pi-loops status and the paused note under it. Whether loops are paused is said for
+// the project shown; the background process is the machine's. Loops that cannot run are said
+// where the person looks first, the inbox, and not only in a line a phone hides outside Chat or
+// Loops (#437): the upgrade's pause with its Resume, or pi-loops not running while a loop or
+// rule here is on (the server says so only then). A lost connection is said there too, beside
+// the buttons it turns off (#455).
+function drawHostRail(s, hold) {
   const a = s.automation || {};
-  // Whether loops are paused is said for the project shown; the background process is the machine's.
   const paused = railState()?.automation?.paused;
   const up = !down && !!a.installed && a.hostPid !== undefined && a.hostPid !== null;
   const host = $("sbHost");
   host.innerHTML = "";
   host.append(spanOf("st " + (up ? "up" : "down")), spanOf("", up ? "pi-loops running in the background" : down ? "reconnecting…" : paused ? "loops and checks are paused: " + plain(str(paused)) : "pi-loops is not running"));
-  // Loops that cannot run are said where the person looks first, the inbox, and not only in a line a
-  // phone hides outside Chat or Loops (#437): the upgrade's pause with its Resume, or pi-loops not
-  // running while a loop or rule here is on (the server says so only then). A lost connection is
-  // said there too, beside the buttons it turns off (#455).
   const note = $("pausedNote");
-  const why = down ? DOWN_LINE + " Actions are off until it answers." : hold ? plain(hold) : paused ? "Loops and checks are paused: " + plain(str(paused)) + (str(paused) === "pi-loops is not running" ? ". Start it with pi-loops start in a terminal." : "") : "";
+  const why = pausedWhy(paused, hold);
   note.hidden = !why;
   note.innerHTML = "";
   if (why) note.append(spanOf("", why));
-  if (hold && !down) {
-    const resume = document.createElement("button");
-    resume.type = "button";
-    resume.className = "sm";
-    resume.textContent = "Resume pi-loops";
-    resume.onclick = () => resumeFromPage(resume);
-    note.append(resume);
-  }
+  if (hold && !down) note.append(resumeButton());
+}
+
+function drawFrame(s) {
+  const h = s.holder || {};
+  const terminal = h.kind === "terminal" && h.mine !== true && h.delivers === true;
+  const held = terminal && h.piLoops !== false;
+  const beside = terminal && h.piLoops === false;
+  const a0 = s.automation || {};
+  const hold = !down && typeof a0.upgradeHold === "string" ? a0.upgradeHold : "";
+  drawHeldLine(s, held, beside, hold);
+  drawHostRail(s, hold);
   // Before the inbox's first answer its own draw says this; the first say decides the home (#434).
   if (inboxAnswer) drawInboxAttention();
   drawTitle();
@@ -4741,25 +4756,45 @@ function todayWords(a) {
 }
 
 /** One row of the open strip, in words. */
-function activityLine(i) {
-  const name = sourceName(i);
+// A rule's line: its outcome, and its text when it matched.
+function ruleLine(i, name) {
   const bits = [];
-  if (i.kind === "rule") {
-    bits.push(i.ok === false ? "check failed: " + plain(str(i.error)) : "matched" + (num(i.findings) ? " · in inbox" : "") + (i.inChat ? " · in chat" : ""));
-    if (i.ok !== false && i.text) bits.push(plain(str(i.text)));
-    return { mark: i.ok === false ? "✗" : "◆", text: "rule " + name + " · " + bits.join(" · ") };
-  }
-  // A stop with a reason says it, as /cron runs does: the daily budget's names the cap (#422). A
-  // bare "aborted" is a quit or a restart, which has nothing more to say.
+  bits.push(i.ok === false ? "check failed: " + plain(str(i.error)) : "matched" + (num(i.findings) ? " · in inbox" : "") + (i.inChat ? " · in chat" : ""));
+  if (i.ok !== false && i.text) bits.push(plain(str(i.text)));
+  return { mark: i.ok === false ? "✗" : "◆", text: "rule " + name + " · " + bits.join(" · ") };
+}
+
+// A run's bits: what stopped or ended it, then what it cost. A stop with a reason says it, as
+// /cron runs does: the daily budget's names the cap (#422). A bare "aborted" is a quit or a
+// restart, which has nothing more to say.
+// The first bit: how it ended. A stop with a reason says it, as /cron runs does: the daily
+// budget's names the cap (#422). A bare "aborted" is a quit or a restart, which has nothing more to say.
+function endBit(i) {
   const why = str(i.error);
-  if (i.stopped) bits.push(i.stoppedBy === "person" ? "stopped by you" : why && why !== "aborted" ? plain(/^stopped\b/.test(why) ? why : "stopped: " + why) : "stopped");
-  else if (i.ok === false) bits.push(plain(str(i.error || "failed")));
-  else bits.push(plural(num(i.findings), "finding"));
+  if (i.stopped) {
+    if (i.stoppedBy === "person") return "stopped by you";
+    if (why && why !== "aborted") return plain(/^stopped\b/.test(why) ? why : "stopped: " + why);
+    return "stopped";
+  }
+  if (i.ok === false) return plain(str(i.error || "failed"));
+  return plural(num(i.findings), "finding");
+}
+
+function runBits(i) {
+  const bits = [];
+  bits.push(endBit(i));
   if (i.warning) bits.push("! " + plain(str(i.warning)));
   if (num(i.seconds)) bits.push(num(i.seconds) + "s");
   if (num(i.costUsd)) bits.push("$" + num(i.costUsd).toFixed(3));
   // Only a card this conversation got is in the chat on the screen (src/run-card.ts runCardsHere).
   if (i.inChat === true) bits.push("in chat");
+  return bits;
+}
+
+function activityLine(i) {
+  const name = sourceName(i);
+  if (i.kind === "rule") return ruleLine(i, name);
+  const bits = runBits(i);
   return { mark: i.stopped ? "■" : i.ok === false ? "✗" : "✓", text: name + " · " + bits.join(" · ") };
 }
 

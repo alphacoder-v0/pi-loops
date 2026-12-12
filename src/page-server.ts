@@ -2671,236 +2671,334 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				const pathId = prefixed ? (idFrom(prefixed[1]) ?? null) : undefined;
 				const route = prefixed ? (prefixed[2] ?? "/") : url.pathname;
 				if (req.method === "GET" && route === "/") return void (await servePage(res, url, facts, pathId));
-				/**
-				 * Installability, before the token check on purpose. A browser fetches the manifest and the
-				 * icon without credentials — they would 403 behind it, and the page would simply not be
-				 * installable — and neither one says anything a stranger does not already know from the
-				 * door page. There is no service worker: nothing here is worth caching, and a stale copy of
-				 * a front end whose only job is to be live is worse than no copy at all. What this buys is
-				 * the part that matters on a phone: an icon on the home screen and a window with no browser
-				 * chrome eating a fifth of the screen.
-				 */
-				// Behind the same "did another site start this" lock as everything else. A browser fetching a
-				// manifest or an icon for this page says same-origin; an <img> on someone else's page probing
-				// a port range says cross-site, and would otherwise learn from the load that this is here.
-				if ((url.pathname === "/manifest.webmanifest" || url.pathname === "/icon.svg") && placeRefused(facts, CHECK)) {
-					return void res.writeHead(403).end();
-				}
-				if (url.pathname === "/manifest.webmanifest") {
-					res.writeHead(200, { "content-type": "application/manifest+json; charset=utf-8" });
-					return void res.end(
-						JSON.stringify({
-							name: "pi-loops",
-							short_name: "pi-loops",
-							start_url: "/",
-							scope: "/",
-							display: "standalone",
-							background_color: "#000000",
-							theme_color: "#000000",
-							icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }],
-						}),
-					);
-				}
-				if (url.pathname === "/icon.svg") {
-					res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "max-age=86400" });
-					return void res.end(ICON);
-				}
-				/*
-				 * The device cookie and the secret this origin keeps, for the token: how a page served
-				 * without the token gets it. The secret rides in a header no other site can set without a
-				 * preflight this server never answers, and only the page's own origin can read it.
-				 */
-				if (route === "/token" && req.method === "POST") {
-					const refused = placeRefused(facts, CHECK);
-					if (refused) return void json(res, { error: refused.why }, refused.status);
-					if (pathId === null) return void json(res, NO_SUCH, 404);
-					const secret = req.headers["x-pi-web-device-secret"];
-					const traded = devices.trade(facts.device, typeof secret === "string" ? secret : undefined);
-					if ("ok" in traded) return void json(res, { token: TOKEN });
-					// This browser's cookie is no good any more: clear it, so its next load is the door.
-					res.appendHeader("set-cookie", `${DEVICE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`);
-					return void json(res, { error: traded.why }, traded.status);
-				}
+const serveStatics = async (): Promise<boolean> => {
+					/**
+					 * Installability, before the token check on purpose. A browser fetches the manifest and the
+					 * icon without credentials — they would 403 behind it, and the page would simply not be
+					 * installable — and neither one says anything a stranger does not already know from the
+					 * door page. There is no service worker: nothing here is worth caching, and a stale copy of
+					 * a front end whose only job is to be live is worse than no copy at all. What this buys is
+					 * the part that matters on a phone: an icon on the home screen and a window with no browser
+					 * chrome eating a fifth of the screen.
+					 */
+					// Behind the same "did another site start this" lock as everything else. A browser fetching a
+					// manifest or an icon for this page says same-origin; an <img> on someone else's page probing
+					// a port range says cross-site, and would otherwise learn from the load that this is here.
+					if ((url.pathname === "/manifest.webmanifest" || url.pathname === "/icon.svg") && placeRefused(facts, CHECK)) {
+						return (void res.writeHead(403).end(), true);
+					}
+					if (url.pathname === "/manifest.webmanifest") {
+						res.writeHead(200, { "content-type": "application/manifest+json; charset=utf-8" });
+						return (void res.end(
+							JSON.stringify({
+								name: "pi-loops",
+								short_name: "pi-loops",
+								start_url: "/",
+								scope: "/",
+								display: "standalone",
+								background_color: "#000000",
+								theme_color: "#000000",
+								icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml", purpose: "any maskable" }],
+							}),
+						), true);
+					}
+					if (url.pathname === "/icon.svg") {
+						res.writeHead(200, { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "max-age=86400" });
+						return (void res.end(ICON), true);
+					}
+					return false;
+				};
+				if (await serveStatics()) return;
+				const answerToken = async (): Promise<boolean> => {
+					/*
+					 * The device cookie and the secret this origin keeps, for the token: how a page served
+					 * without the token gets it. The secret rides in a header no other site can set without a
+					 * preflight this server never answers, and only the page's own origin can read it.
+					 */
+					if (route === "/token" && req.method === "POST") {
+						const refused = placeRefused(facts, CHECK);
+						if (refused) return (void json(res, { error: refused.why }, refused.status), true);
+						if (pathId === null) return (void json(res, NO_SUCH, 404), true);
+						const secret = req.headers["x-pi-web-device-secret"];
+						const traded = devices.trade(facts.device, typeof secret === "string" ? secret : undefined);
+						if ("ok" in traded) return (void json(res, { token: TOKEN }), true);
+						// This browser's cookie is no good any more: clear it, so its next load is the door.
+						res.appendHeader("set-cookie", `${DEVICE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`);
+						return (void json(res, { error: traded.why }, traded.status), true);
+					}					return false;
+				};
+				if (await answerToken()) return;
+				
 				/*
 				 * What a browser fetches by address and cannot add a header to: the event stream, a file,
 				 * a preview. Each takes a key minted for it at /key, and nothing else: no cookie, no
 				 * ?token=, which would sit in a URL that a preview can read.
 				 */
-				const keyed: KeyKind | undefined =
-					req.method !== "GET" ? undefined : prefixed && route === "/events" ? "events" : prefixed && route === "/file" ? "file" : !prefixed && url.pathname.startsWith("/preview/") ? "preview" : undefined;
-				if (keyed) {
-					const refused = placeRefused(facts, CHECK);
-					if (refused) return void json(res, { error: refused.why }, refused.status);
-					const key = url.searchParams.get("key");
-					if (!key) return void json(res, { error: "no key" }, 401);
-					const ask = keyed === "preview" ? { kind: keyed, path: url.pathname.slice("/preview/".length) } : { kind: keyed, sessionId: pathId ?? undefined, path: keyed === "file" ? (url.searchParams.get("path") ?? "") : undefined };
-					if (!urlKeys.spend(key, ask)) return void json(res, { error: "bad key" }, 403);
-				}
+				let keyed: KeyKind | undefined;
+				const validateKey = async (): Promise<boolean> => {
+	if (keyed) {
+						const refused = placeRefused(facts, CHECK);
+						if (refused) return (void json(res, { error: refused.why }, refused.status), true);
+						const key = url.searchParams.get("key");
+						if (!key) return (void json(res, { error: "no key" }, 401), true);
+						const ask = keyed === "preview" ? { kind: keyed, path: url.pathname.slice("/preview/".length) } : { kind: keyed, sessionId: pathId ?? undefined, path: keyed === "file" ? (url.searchParams.get("path") ?? "") : undefined };
+						if (!urlKeys.spend(key, ask)) return (void json(res, { error: "bad key" }, 403), true);
+					}					return false;
+				};
 				// The Background view shows what people typed, so it is behind the token like the conversation
 				// list. A navigation carries no header: the page reaches it with a one-load key minted with the
 				// token, and a browser with its cookie alone gets the page that trades for one.
 				const view = !prefixed && req.method === "GET" && (url.pathname === "/background" || url.pathname === "/background.json");
-				const viewKeyed = view && !placeRefused(facts, CHECK) && urlKeys.spend(url.searchParams.get("key"), { kind: "background" });
-				const verdict = keyed || viewKeyed ? undefined : checkRequest(facts, CHECK);
-				if (verdict && !("ok" in verdict)) {
-					// A browser this server knows: on the view, or navigating to its JSON (the view's own link).
-					if (view && (url.pathname === "/background" || facts.secFetchDest === "document") && !placeRefused(facts, CHECK) && devices.known(facts.device)) return void tokenShell(res, backgroundShell(url.pathname as "/background" | "/background.json"));
-					return void json(res, { error: verdict.why }, verdict.status);
-				}
-				// Before any body is read: a form post from another site can only send a few content types,
-				// and this one is not among them.
-				// Stop it, on the waiting page, posts nothing: it has no body and so no content type.
-				if (req.method === "POST" && route !== "/stop-turn" && !/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] ?? "")))
-					return void json(res, { error: "a post must be application/json" }, 415);
+				// What a browser fetches by address and cannot add a header to takes a key minted for it, and
+				// everything else the token check. Before any body is read: a form post from another site can
+				// only send a few content types, and this one is not among them. Stop it, on the waiting page,
+				// posts nothing: it has no body and so no content type. True when the request is answered here.
+				// The token check everything without a key faces. A browser this server knows still gets the
+				// view's shell: on the view, or navigating to its JSON (the view's own link).
+				const verdictRefused = (): boolean => {
+					const viewKeyed = view && !placeRefused(facts, CHECK) && urlKeys.spend(url.searchParams.get("key"), { kind: "background" });
+					const verdict = keyed || viewKeyed ? undefined : checkRequest(facts, CHECK);
+					if (!verdict || "ok" in verdict) return false;
+					if (view && (url.pathname === "/background" || facts.secFetchDest === "document") && !placeRefused(facts, CHECK) && devices.known(facts.device)) return (void tokenShell(res, backgroundShell(url.pathname as "/background" | "/background.json")), true);
+					return (void json(res, { error: verdict.why }, verdict.status), true);
+				};
+				// Which key the address takes, if one does: the event stream and a file are a conversation's,
+				// a preview no one's.
+				const keyKind = (): KeyKind | undefined => {
+					if (req.method !== "GET") return undefined;
+					if (prefixed && route === "/events") return "events";
+					if (prefixed && route === "/file") return "file";
+					if (!prefixed && url.pathname.startsWith("/preview/")) return "preview";
+					return undefined;
+				};
+				const accessGate = async (): Promise<boolean> => {
+					keyed = keyKind();
+					if (await validateKey()) return true;
+					if (verdictRefused()) return true;
+					if (req.method === "POST" && route !== "/stop-turn" && !/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] ?? "")))
+						return (void json(res, { error: "a post must be application/json" }, 415), true);
+					return false;
+				};
+				if (await accessGate()) return;
 
-				if (!prefixed && url.pathname === "/key" && req.method === "POST") {
-					// Behind the token: the one key that is no conversation's.
-					const b = await body(req);
-					if (b?.for !== "background") return void json(res, { error: "a key here is for the Background view" }, 400);
-					return void json(res, { key: urlKeys.mint("", "background") });
-				}
-				if (route === "/preview" && req.method === "POST") {
-					// HTML the model wrote into the conversation rather than into a file. Held in memory,
-					// briefly, and served under the same sandbox as anything else here.
-					const { html } = await body(req);
-					const text = String(html ?? "");
-					if (text.length > PREVIEW_MAX_BYTES) return void json(res, { success: false, error: "too big to preview" }, 413);
-					const id = randomBytes(9).toString("hex");
-					previews.set(id, { html: text, at: Date.now() });
-					// Two rules, said separately, because one of them used to be written as a condition inside a
-					// loop over the Map and depended on it shrinking as it was walked.
-					for (const [key, v] of previews) if (Date.now() - v.at > PREVIEW_TTL_MS) previews.delete(key);
-					while (previews.size > PREVIEW_KEEP) previews.delete(previews.keys().next().value as string);
-					return void json(res, { success: true, id });
-				}
-				if (url.pathname.startsWith("/preview/") && req.method === "GET") {
-					const found = previews.get(url.pathname.slice("/preview/".length));
-					if (!found) return void res.writeHead(404).end("that preview has expired");
-					res.writeHead(200, {
-						"content-type": "text/html; charset=utf-8",
-						"x-content-type-options": "nosniff",
-						"cache-control": "no-store",
-						"content-security-policy": "sandbox allow-scripts",
-						"referrer-policy": "no-referrer",
-					});
-					return void res.end(found.html);
-				}
-				if (route === "/pair" && req.method === "POST") {
-					// Behind the token, so this is a browser that is already in asking for a code for the next
-					// device. It replaces any outstanding one and resets the guess budget with it.
-					if ((await body(req)).cancel) {
-						// The dialog was closed. A code left armed and forgotten is the thing to avoid.
-						clearPairCode();
-						return void json(res, { success: true });
-					}
-					// Which addresses that device could actually use. The page knows the one it reached this
-					// server on — which is the right answer under `tailscale serve` — and this adds the ones
-					// only the machine can see. A loopback-only server has none, and the page says so.
-					const port = (server.address() as AddressInfo | null)?.port ?? PORT;
-					const addresses = LOOPBACK ? [] : lanAddresses(port);
-					return void json(res, { success: true, code: newPairCode(), expiresIn: Math.round(PAIR_TTL_MS / 1000), addresses });
-				}
-				if (route === "/stop-turn" && req.method === "POST") {
-					if (!pathId) return void json(res, NO_SUCH, 404);
-					// The turn pi-loops runs here, or, before it says which, the run its lease names: it takes
-					// the lease, then claims the job. A delivery has no run to stop and ends on its own.
-					const held = opts.heldTurn?.(pathId);
-					const holder = held ? undefined : opts.sessions.known(pathId)?.holder;
-					const runId = held?.runId ?? (holder?.kind === "host" && holder.busy && holder.busy.jobId !== DELIVERY_JOB_ID ? holder.busy.runId : undefined);
-					// The same stop as a loop row's: a held turn through its queue, as the page's, with a row
-					// and an audit line; a run the lease names before pi-loops says which turn it is, aborted.
-					if (runId) opts.stopRun(runId);
-					// No redirect: the button's fetch would follow it with the token, and the page reloads itself.
-					return void res.writeHead(204, { "cache-control": "no-store" }).end();
-				}
-				if (view) {
-					if (!opts.background) return void json(res, { error: "not found" }, 404);
-					return void background(res, opts.background, url.pathname === "/background" ? "html" : "json");
-				}
-				// The conversation list: a file read behind the token. No device-cookie exemption, as the
-				// Background view has: its titles are what people typed.
-				if (!prefixed && url.pathname === "/conversations" && req.method === "GET") {
-					const listed = await conversationList(url.searchParams.get("cwd"), url.searchParams.get("session"));
-					return void json(res, listed.body, listed.status);
-				}
-				if (!prefixed && url.pathname === "/conversations/new" && req.method === "POST") {
-					const b = await inboxBody(req);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = await newConversation(b.ok);
-					return void json(res, done.body, done.status);
-				}
-				// The inbox as cards: global, like the list, since a card's conversation is seldom this page's,
-				// and reading or acting on one must not start this page's pi.
-				if (!prefixed && url.pathname === "/inbox" && req.method === "GET") {
-					const listed = inboxListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
-					return void json(res, listed.body, listed.status);
-				}
-				// The activity strip and the attention counts: a file read behind the token, like the inbox.
-				if (!prefixed && url.pathname === "/activity" && req.method === "GET") {
-					const listed = activityListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
-					return void json(res, listed.body, listed.status);
-				}
-				// The Loops panel of the project the page shows: a file read, so a project picked does not open a pi.
-				if (!prefixed && url.pathname === "/automation" && req.method === "GET") {
-					const listed = automationListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
-					return void json(res, listed.body, listed.status);
-				}
-				// A proposed watch (design 2.5): global like the inbox, since the page draws each card in the
-				// conversation it was proposed in, and answering one must not start this page's pi.
-				if (!prefixed && url.pathname === "/watch" && req.method === "GET") {
-					const listed = watchListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
-					return void json(res, listed.body, listed.status);
-				}
-				if (!prefixed && url.pathname === "/watch/answer" && req.method === "POST") {
-					const b = await inboxBody(req);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = await answerWatch(b.ok);
-					return void json(res, done.body, done.status);
-				}
-				if (!prefixed && url.pathname === "/inbox/run" && req.method === "GET") {
-					const read = runTranscript(url.searchParams.get("id"));
-					return void json(res, read.body, read.status);
-				}
-				// A loop row's Stop this run and its suggestion: behind the token like the inbox's actions,
-				// and like them they never start this page's pi.
-				if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake" || url.pathname === "/loops/state") && req.method === "POST") {
-					const b = await inboxBody(req, LOOPS_BODY_MAX);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : url.pathname === "/loops/state" ? await setLoopState(b.ok) : await tuneLoop(b.ok);
-					return void json(res, done.body, done.status);
-				}
-				// The end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it. Behind the token.
-				if (!prefixed && url.pathname === "/resume" && req.method === "POST") {
-					const done = resumeUpgrade(LOOPS_DIR);
-					return void json(res, done.resumed ? { ok: true, held: done.held } : { error: olderRunningLine(done.olderPids) }, done.resumed ? 200 : 409);
-				}
-				if (!prefixed && url.pathname === "/inbox/seen" && req.method === "POST") {
-					const b = await inboxBody(req, SEEN_BODY_MAX);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = markSeenFromPage(b.ok);
-					return void json(res, done.body, done.status);
-				}
-				if (!prefixed && url.pathname === "/inbox/clear" && req.method === "POST") {
-					const b = await inboxBody(req, SEEN_BODY_MAX);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = await clearInboxFromPage(b.ok);
-					return void json(res, done.body, done.status);
-				}
-				if (!prefixed && (url.pathname === "/inbox/claim" || url.pathname === "/inbox/dismiss" || url.pathname === "/inbox/cancel") && req.method === "POST") {
-					const b = await inboxBody(req);
-					if (!("ok" in b)) return void json(res, { error: b.error }, b.status);
-					const done = url.pathname === "/inbox/claim" ? await claimFinding(b.ok) : url.pathname === "/inbox/dismiss" ? await dismissFinding(b.ok) : await cancelAnswer(b.ok);
-					return void json(res, done.body, done.status);
-				}
+								const routeKey = async (): Promise<boolean> => {
+							// Behind the token: the one key that is no conversation's.
+							const b = await body(req);
+							if (b?.for !== "background") return (void json(res, { error: "a key here is for the Background view" }, 400), true);
+							return (void json(res, { key: urlKeys.mint("", "background") }), true);
+					
+						return false;
+				};
+				const routePreview = async (): Promise<boolean> => {
+							// HTML the model wrote into the conversation rather than into a file. Held in memory,
+							// briefly, and served under the same sandbox as anything else here.
+							const { html } = await body(req);
+							const text = String(html ?? "");
+							if (text.length > PREVIEW_MAX_BYTES) return (void json(res, { success: false, error: "too big to preview" }, 413), true);
+							const id = randomBytes(9).toString("hex");
+							previews.set(id, { html: text, at: Date.now() });
+							// Two rules, said separately, because one of them used to be written as a condition inside a
+							// loop over the Map and depended on it shrinking as it was walked.
+							for (const [key, v] of previews) if (Date.now() - v.at > PREVIEW_TTL_MS) previews.delete(key);
+							while (previews.size > PREVIEW_KEEP) previews.delete(previews.keys().next().value as string);
+							return (void json(res, { success: true, id }), true);
+					
+						return false;
+				};
+				const routePreview2 = async (): Promise<boolean> => {
+							const found = previews.get(url.pathname.slice("/preview/".length));
+							if (!found) return (void res.writeHead(404).end("that preview has expired"), true);
+							res.writeHead(200, {
+								"content-type": "text/html; charset=utf-8",
+								"x-content-type-options": "nosniff",
+								"cache-control": "no-store",
+								"content-security-policy": "sandbox allow-scripts",
+								"referrer-policy": "no-referrer",
+							});
+							return (void res.end(found.html), true);
+					
+						return false;
+				};
+				const routePair = async (): Promise<boolean> => {
+							// Behind the token, so this is a browser that is already in asking for a code for the next
+							// device. It replaces any outstanding one and resets the guess budget with it.
+							if ((await body(req)).cancel) {
+								// The dialog was closed. A code left armed and forgotten is the thing to avoid.
+								clearPairCode();
+								return (void json(res, { success: true }), true);
+							}
+							// Which addresses that device could actually use. The page knows the one it reached this
+							// server on — which is the right answer under `tailscale serve` — and this adds the ones
+							// only the machine can see. A loopback-only server has none, and the page says so.
+							const port = (server.address() as AddressInfo | null)?.port ?? PORT;
+							const addresses = LOOPBACK ? [] : lanAddresses(port);
+							return (void json(res, { success: true, code: newPairCode(), expiresIn: Math.round(PAIR_TTL_MS / 1000), addresses }), true);
+					
+						return false;
+				};
+				const routeStopTurn = async (): Promise<boolean> => {
+							if (!pathId) return (void json(res, NO_SUCH, 404), true);
+							// The turn pi-loops runs here, or, before it says which, the run its lease names: it takes
+							// the lease, then claims the job. A delivery has no run to stop and ends on its own.
+							const held = opts.heldTurn?.(pathId);
+							const holder = held ? undefined : opts.sessions.known(pathId)?.holder;
+							const runId = held?.runId ?? (holder?.kind === "host" && holder.busy && holder.busy.jobId !== DELIVERY_JOB_ID ? holder.busy.runId : undefined);
+							// The same stop as a loop row's: a held turn through its queue, as the page's, with a row
+							// and an audit line; a run the lease names before pi-loops says which turn it is, aborted.
+							if (runId) opts.stopRun(runId);
+							// No redirect: the button's fetch would follow it with the token, and the page reloads itself.
+							return (void res.writeHead(204, { "cache-control": "no-store" }).end(), true);
+					
+						return false;
+				};
+				const routeRoute = async (): Promise<boolean> => {
+							if (!opts.background) return (void json(res, { error: "not found" }, 404), true);
+							return (void background(res, opts.background, url.pathname === "/background" ? "html" : "json"), true);
+					
+						return false;
+				};
+				const routeConversations = async (): Promise<boolean> => {
+							const listed = await conversationList(url.searchParams.get("cwd"), url.searchParams.get("session"));
+							return (void json(res, listed.body, listed.status), true);
+					
+						return false;
+				};
+				const routeConversationsNew = async (): Promise<boolean> => {
+							const b = await inboxBody(req);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = await newConversation(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+				const routeInbox = async (): Promise<boolean> => {
+							const listed = inboxListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
+							return (void json(res, listed.body, listed.status), true);
+					
+						return false;
+				};
+				const routeActivity = async (): Promise<boolean> => {
+							const listed = activityListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
+							return (void json(res, listed.body, listed.status), true);
+					
+						return false;
+				};
+				const routeAutomation = async (): Promise<boolean> => {
+							const listed = automationListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
+							return (void json(res, listed.body, listed.status), true);
+					
+						return false;
+				};
+				const routeWatch = async (): Promise<boolean> => {
+							const listed = watchListing(url.searchParams.get("cwd"), url.searchParams.get("session"));
+							return (void json(res, listed.body, listed.status), true);
+					
+						return false;
+				};
+				const routeWatchAnswer = async (): Promise<boolean> => {
+							const b = await inboxBody(req);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = await answerWatch(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+				const routeInboxRun = async (): Promise<boolean> => {
+							const read = runTranscript(url.searchParams.get("id"));
+							return (void json(res, read.body, read.status), true);
+					
+						return false;
+				};
+				const routeLoopsStop = async (): Promise<boolean> => {
+							const b = await inboxBody(req, LOOPS_BODY_MAX);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : url.pathname === "/loops/state" ? await setLoopState(b.ok) : await tuneLoop(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+				const routeResume = async (): Promise<boolean> => {
+							const done = resumeUpgrade(LOOPS_DIR);
+							return (void json(res, done.resumed ? { ok: true, held: done.held } : { error: olderRunningLine(done.olderPids) }, done.resumed ? 200 : 409), true);
+					
+						return false;
+				};
+				const routeInboxSeen = async (): Promise<boolean> => {
+							const b = await inboxBody(req, SEEN_BODY_MAX);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = markSeenFromPage(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+				const routeInboxClear = async (): Promise<boolean> => {
+							const b = await inboxBody(req, SEEN_BODY_MAX);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = await clearInboxFromPage(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+				const routeInboxClaim = async (): Promise<boolean> => {
+							const b = await inboxBody(req);
+							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+							const done = url.pathname === "/inbox/claim" ? await claimFinding(b.ok) : url.pathname === "/inbox/dismiss" ? await dismissFinding(b.ok) : await cancelAnswer(b.ok);
+							return (void json(res, done.body, done.status), true);
+					
+						return false;
+				};
+								const answerGlobalPart1 = async (): Promise<boolean> => {
+	if (!prefixed && url.pathname === "/key" && req.method === "POST") return routeKey();
+					if (route === "/preview" && req.method === "POST") return routePreview();
+					if (url.pathname.startsWith("/preview/") && req.method === "GET") return routePreview2();
+					if (route === "/pair" && req.method === "POST") return routePair();
+					if (route === "/stop-turn" && req.method === "POST") return routeStopTurn();
+					return false;
+				};
+				const answerGlobalPart2 = async (): Promise<boolean> => {
+					if (view) return routeRoute();
+					if (!prefixed && url.pathname === "/conversations" && req.method === "GET") return routeConversations();
+					if (!prefixed && url.pathname === "/conversations/new" && req.method === "POST") return routeConversationsNew();
+					if (!prefixed && url.pathname === "/inbox" && req.method === "GET") return routeInbox();
+					if (!prefixed && url.pathname === "/activity" && req.method === "GET") return routeActivity();
+					return false;
+				};
+				const answerGlobalPart3 = async (): Promise<boolean> => {
+					if (!prefixed && url.pathname === "/automation" && req.method === "GET") return routeAutomation();
+					if (!prefixed && url.pathname === "/watch" && req.method === "GET") return routeWatch();
+					if (!prefixed && url.pathname === "/watch/answer" && req.method === "POST") return routeWatchAnswer();
+					if (!prefixed && url.pathname === "/inbox/run" && req.method === "GET") return routeInboxRun();
+					if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake" || url.pathname === "/loops/state") && req.method === "POST") return routeLoopsStop();
+					return false;
+				};
+				const answerGlobalPart4 = async (): Promise<boolean> => {
+					if (!prefixed && url.pathname === "/resume" && req.method === "POST") return routeResume();
+					if (!prefixed && url.pathname === "/inbox/seen" && req.method === "POST") return routeInboxSeen();
+					if (!prefixed && url.pathname === "/inbox/clear" && req.method === "POST") return routeInboxClear();
+					if (!prefixed && (url.pathname === "/inbox/claim" || url.pathname === "/inbox/dismiss" || url.pathname === "/inbox/cancel") && req.method === "POST") return routeInboxClaim();
+					return false;
+				};
+const answerGlobal = async (): Promise<boolean> => {
+					if (await answerGlobalPart1()) return true;
+					if (await answerGlobalPart2()) return true;
+					if (await answerGlobalPart3()) return true;
+					if (await answerGlobalPart4()) return true;
+return false;
+				};
+				if (await answerGlobal()) return;
 				if (pathId == null) return void json(res, prefixed ? NO_SUCH : { error: "not found" }, 404);
-				if (route === "/key" && req.method === "POST") {
-					// Behind the token, like every post: a key is a way to reach one address without it.
-					const b = await body(req);
-					const kind = b?.for;
-					if (!KEY_KINDS.includes(kind)) return void json(res, { error: "a key is for events, a file or a preview" }, 400);
-					if (kind !== "events" && (typeof b.path !== "string" || !b.path)) return void json(res, { error: `a ${kind} key needs its path` }, 400);
-					return void json(res, { key: urlKeys.mint(pathId, kind, kind === "events" ? undefined : b.path) });
-				}
+const mintConvKey = async (): Promise<boolean> => {
+					if (route === "/key" && req.method === "POST") {
+						// Behind the token, like every post: a key is a way to reach one address without it.
+						const b = await body(req);
+						const kind = b?.for;
+						if (!KEY_KINDS.includes(kind)) return (void json(res, { error: "a key is for events, a file or a preview" }, 400), true);
+						if (kind !== "events" && (typeof b.path !== "string" || !b.path)) return (void json(res, { error: `a ${kind} key needs its path` }, 400), true);
+						return (void json(res, { key: urlKeys.mint(pathId, kind, kind === "events" ? undefined : b.path) }), true);
+					}					return false;
+				};
+				if (await mintConvKey()) return;
+				
 				const opened = await conversation(pathId);
 				if ("status" in opened) return void json(res, opened.body, opened.status);
 				const child = opened.child;
@@ -2909,390 +3007,488 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 					if (key !== undefined) pool.touch(key);
 				};
 				touch();
-				if (route === "/events" && req.method === "GET") {
-					// One person, a few tabs; a few conversations. An unbounded set is a way to run this
-					// process out of memory.
-					if (child.clients.size >= PAGE_STREAMS_PER_CHILD || clients() >= PAGE_STREAMS_TOTAL) return void json(res, { error: "too many event streams open" }, 429);
-					res.on("error", guard(opts.log, "stream error", () => child.clients.delete(res)));
-					res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
-					res.write(": connected\n\n");
-					// A browser opened mid-session still needs what already happened. A dialog is replayed only
-					// while pi still waits for its answer, with the time it has left: one pi already answered by its
-					// timeout would come back with a full countdown, and an approve would go nowhere.
-					for (const e of child.backlog) {
-						const ask = isDialog(e) ? child.live.pendingAsks.get(e.id) : undefined;
-						if (isDialog(e) && !ask) continue;
-						const out = ask?.expiresAt === undefined ? e : { ...e, timeout: Math.max(1, ask.expiresAt - Date.now()) };
-						res.write(`data: ${JSON.stringify(out)}\n\n`);
-					}
-					child.clients.add(res);
-					const keepAlive = setInterval(
-						guard(opts.log, "keep-alive", () => res.write(": ping\n\n")),
-						25_000,
-					);
-					req.on(
-						"close",
-						guard(opts.log, "stream closed", () => {
-							clearInterval(keepAlive);
-							child.clients.delete(res);
-							touch();
-						}),
-					);
-					return;
-				}
-				if (route === "/state" && req.method === "GET") return void json(res, await snapshot(child));
-				if (route === "/history" && req.method === "GET") {
-					// A terminal holds it: the file, not the page's pi, which keeps the copy it read at its start.
-					const holder = child.sessionId ? holderNow(child.sessionId, child) : undefined;
-					if (holder?.kind === "terminal" && !holder.mine && child.sessionFile) {
-						// Numbered before the read: an event after this number is newer than the transcript.
-						const seq = child.eventSeq;
-						const read = readHeldConversation(child.sessionFile);
-						if (read) {
-							viewerMarks.set(child, read.mark);
-							return void json(res, { messages: read.messages, seq, epoch: child.epoch });
-						}
-					}
-					const r = await child.rpc({ type: "get_messages" }, 20_000);
-					// The number of the last event that happened before this transcript was taken.
-					const seq = child.eventSeq;
-					const messages = r?.success ? (r.data?.messages ?? []) : [];
-					// The run cards this pi saved are entries, not messages: put back where they were written.
-					// Asked fresh, not from the search cache, which can be from before the last card; and not
-					// at all for a session too big to parse here (its cards are then not drawn).
-					const e = child.entriesReadable() ? await child.rpc({ type: "get_entries" }, 20_000) : undefined;
-					const entries = e?.success ? e.data?.entries : undefined;
-					return void json(res, { messages: Array.isArray(entries) && Array.isArray(messages) ? historyWithCards(entries, e.data?.leafId, messages) : messages, seq, epoch: child.epoch });
-				}
-				if (route === "/prompt" && req.method === "POST") {
-					const { text, images, mode } = await body(req);
-					if (!text && !(images ?? []).length) return void json(res, { success: false, error: "empty prompt" }, 400);
-					const guard = commandRefusal(text ?? "", child);
-					if (guard) return void json(res, guard, 400);
-					const message = expandMentions(text ?? "", child.sessionCwd);
-					if (message.trimStart().startsWith("/") || mode === "steer") {
-						// A command acts on the process and may sit in a dialog for minutes; a steer belongs to
-						// the turn that is running. Neither is queued content, so both stay rpc `prompt`: pi
-						// runs an extension command at once even while streaming, and queues a steer behind
-						// the turn (docs/web-ui-parity.md). pi answers a prompt command when the command has
-						// *finished*, and a slash command may wait on a person for as long as a setup script
-						// takes to read. Sixty seconds reported that as "timed out" while the command went on
-						// to succeed.
-						const patience = mode === "steer" ? undefined : 15 * 60_000;
-						const answer = await child.rpc({ type: "prompt", message, streamingBehavior: mode === "steer" ? "steer" : "followUp", ...(images?.length ? { images } : {}) }, patience);
-						// A command can change what is loaded (`/reload`): the next chat message is routed on a
-						// list asked for after it, not before.
-						if (mode !== "steer") child.refreshCommands().catch((err) => opts.log(`pi-loops web: commands: ${errorText(err)}`));
-						return void json(res, answer);
-					}
-					// No pi-loops in this pi (older than the floor, a load error, extensions off): nobody would
-					// drain a row, and the ring would reach the model as text. The text goes to pi, as before 0.24.
-					if (child.catalog.piLoopsLoaded === undefined || Date.now() - child.catalog.commandsAt > COMMANDS_TTL_MS) await child.refreshCommands();
-					if (!child.catalog.piLoopsLoaded) return void json(res, await child.rpc({ type: "prompt", message, streamingBehavior: "followUp", ...(images?.length ? { images } : {}) }));
-					// Chat text is a request row (docs/design.md decision 23): it waits in the file, visible and
-					// cancellable, until the pi holding the session is idle, survives Esc and pi exiting, and
-					// runs in one order with what pi-loops addressed to the conversation. The ring is the bell
-					// and the proof of who wrote it; the drain that answers it hands the row over if pi is idle.
-					if (!child.sessionId) await snapshot(child);
-					if (!child.sessionId) return void json(res, { success: false, error: "pi is not running" }, 503);
-					// The bytes go to a file of their own; what reaches the file is checked here, at the edge.
-					const attached = Array.isArray(images) && images.length ? images : undefined;
-					if (attached && !attached.every((i) => i && typeof i === "object" && i.type === "image" && typeof i.data === "string" && typeof i.mimeType === "string")) return void json(res, { success: false, error: "bad image" }, 400);
-					const row = personRow(randomUUID(), message, attached, { sessionId: child.sessionId, cwd: child.sessionCwd, createdBy: signed(child) });
-					requests.append(row, attached);
-					const holder = holderNow(child.sessionId, child);
-					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
-					// Owner decision O2: a terminal that holds the session and delivers answers the row. One
-					// that holds it and cannot (standing aside, a one-shot run) is passed over: the page's own
-					// pi runs the row (src/engine.ts), unless it is the one standing aside, in which case nothing
-					// may write into the conversation until it is resumed, and the page says so.
-					const where = holder && !holder.mine && holder.delivers ? { elsewhere: { pid: holder.pid } } : holder?.mine && holder.aside ? { aside: { pid: holder.pid } } : {};
-					return void json(res, { success: true, queued: row.id, ...where });
-				}
-				if (route === "/model" && req.method === "POST") {
-					// Recorded below, once pi has accepted it.
-					// The catalog is rendered as `provider/id`; the command takes the two halves.
-					const { model } = await body(req);
-					const cut = String(model ?? "").indexOf("/");
-					if (cut < 1) return void json(res, { success: false, error: "model must be provider/id" }, 400);
-					const answer = await child.rpc({ type: "set_model", provider: model.slice(0, cut), modelId: model.slice(cut + 1) }, 20_000);
-					// A different model has a different set of thinking levels; the picker must follow it.
-					if (answer?.success) {
-						await child.refreshCatalog();
-						rememberPref("model", String(model));
-					}
-					return void json(res, answer);
-				}
-				if (route === "/thinking" && req.method === "POST") {
-					const { level } = await body(req);
-					const answer = await child.rpc({ type: "set_thinking_level", level });
-					if (answer?.success) rememberPref("thinking", String(level));
-					return void json(res, answer);
-				}
-				if (route === "/complete" && req.method === "POST") {
-					const { text } = await body(req);
-					return void json(res, { items: complete(text, child.sessionCwd, child) });
-				}
-				/**
-				 * A file the session made, so you can look at it instead of at its source.
-				 *
-				 * Everything about this route is about not turning "show me that chart" into "run whatever
-				 * the model wrote". It is anchored inside the session's own directory, the extensions it
-				 * serves are a list rather than anything on disk, and every response is sandboxed — an
-				 * opaque origin, which is what stops an HTML file the model wrote from turning round and
-				 * driving the session with the cookie that fetched it.
-				 */
-				if (route === "/file" && req.method === "GET") {
-					const wanted = url.searchParams.get("path") ?? "";
-					const file = path.resolve(child.sessionCwd, wanted.startsWith("~/") ? path.join(os.homedir(), wanted.slice(2)) : wanted);
-					const root = previewRoot(file, child);
-					if (!root) return void res.writeHead(403).end("outside the session directory and your home directory");
-					// A dot segment is where secrets live — .ssh, .env, .claude/.credentials.json — and
-					// nothing anybody wants to *look at* begins with one. Checked on the path the filesystem
-					// resolves to, not the one that was asked for: membership is decided after symlinks are
-					// followed, and a rule applied before them is a rule with a door next to it. A link at
-					// ~/Documents/cfg pointing into ~/.config is how that door gets used.
-					const real = realpathish(file);
-					const rel = path.relative(realpathish(root), real);
-					if (rel.split(path.sep).some((seg) => seg.startsWith(".")) || isInsideDir(LOOPS_DIR, file)) {
-						return void res.writeHead(403).end("not a file this previews");
-					}
-					const type = PREVIEW_TYPES[path.extname(real).toLowerCase()];
-					if (!type) return void res.writeHead(415).end("not a kind of file this previews");
-					// Outside the session's own directory, only things one *looks* at. A home directory holds
-					// service-account keys named like ordinary JSON and password exports named like ordinary
-					// CSV, and neither is a thing anybody previews — while a picture or a page is exactly
-					// what an agent leaves in Downloads for a person to open.
-					const inSessionDir = isInsideDir(child.sessionCwd, file);
-					if (!inSessionDir && !VISUAL_TYPES.has(path.extname(real).toLowerCase())) {
-						return void res.writeHead(415).end("outside the session directory, only pictures, PDFs and pages are shown");
-					}
-					// Opened once, and everything after this is about that one open file — not about the
-					// name, which the session is free to point somewhere else in between.
-					// Non-blocking: open(2) on a FIFO with no writer waits for one, and this is the event loop of
-					// the process that runs every loop, rule and conversation. A FIFO then opens at once and is
-					// refused below as not a file; a regular file reads as it always does.
-					let fd;
-					try {
-						fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
-					} catch {
-						return void res.writeHead(404).end("no such file");
-					}
-					const stat = fs.fstatSync(fd);
-					if (!stat.isFile()) {
-						fs.closeSync(fd);
-						return void res.writeHead(404).end("not a file");
-					}
-					if (stat.size > PREVIEW_MAX_BYTES) {
-						fs.closeSync(fd);
-						return void res.writeHead(413).end("too big to preview");
-					}
-					res.writeHead(200, {
-						"content-type": type,
-						"content-length": stat.size,
-						"x-content-type-options": "nosniff",
-						"cache-control": "no-store",
-						/*
-						 * An opaque origin: no cookie of ours is attached to anything it asks for, and it has
-						 * no same-origin access to this server. On top of that it may not fetch anything,
-						 * which is what stops a page from carrying its contents somewhere else — and scripts
-						 * run only for the session's own files. `~/Downloads` is where a browser puts what
-						 * the web gave you, and running that under an address you trust is not previewing.
-						 */
-						"content-security-policy": [
-							inSessionDir ? "sandbox allow-scripts" : "sandbox",
-							"default-src 'none'",
-							"img-src data: blob:",
-							"style-src 'unsafe-inline'",
-							inSessionDir ? "script-src 'unsafe-inline'" : "script-src 'none'",
-							"font-src data:",
-						].join("; "),
-						// It chooses its own referrer policy otherwise, and this address is our address.
-						"referrer-policy": "no-referrer",
-						"content-disposition": "inline",
-					});
-					// A read that fails (a vanished mount, EIO) ends this answer, not the process.
-					return void fs
-						.createReadStream(file, { fd })
-						.on("error", (err) => {
-							opts.log(`pi-loops web: reading ${file}: ${err.message}`);
-							res.destroy();
-						})
-						.pipe(res);
-				}
-				if (route === "/abort" && req.method === "POST") {
-					return void json(res, await child.rpc({ type: "abort" }));
-				}
-				if (route === "/compact" && req.method === "POST") {
-					// What survives compaction is worth steering — "keep the API shapes, drop the search" is
-					// the difference between a summary you can work from and one you have to undo. pi takes
-					// the instructions the way `/compact <text>` does in the terminal.
-					const { instructions } = await body(req);
-					const custom = String(instructions ?? "").trim();
-					return void json(res, await child.rpc({ type: "compact", ...(custom ? { customInstructions: custom.slice(0, 2000) } : {}) }, 300_000));
-				}
-				if (route === "/sessions" && req.method === "GET") {
-					await snapshot(child); // whichever file pi is writing now is what the list is anchored to
-					return void json(res, { sessions: child.listSessionsHere(), dir: child.sessionsDir() });
-				}
-				if (route === "/session/new" && req.method === "POST") {
-					await snapshot(child);
-					const answer = await child.swapSession(child.newSessionPath());
-					// The pool re-keys the child to the new id and its pages are told, before this answers. The
-					// answer carries the id too: the page moves on it before it reloads (src/web/page.js swap).
-					await snapshot(child);
-					return void json(res, { ...answer, sessionId: child.sessionId });
-				}
-				if (route === "/session/switch" && req.method === "POST") {
-					const { file } = await body(req);
-					await snapshot(child);
-					// The list this came from is the only place it may point: a path from the browser is not
-					// a reason to open a file anywhere on the disk, and `switch_session` on something that is
-					// not a session is how you get an empty session written over it.
-					const wanted = typeof file === "string" ? path.resolve(file) : "";
-					const match = child.listSessionsHere().find((s) => path.resolve(s.file) === wanted);
-					if (!match) return void json(res, { success: false, error: "no session of this project has that path" }, 400);
-					// One child per conversation: a conversation open in another child is opened there.
-					const other = typeof match.id === "string" ? pool.get(match.id) : undefined;
-					if (other && other !== child) return void json(res, { success: false, error: "that conversation is already open in the page", url: `/c/${encodeURIComponent(match.id)}/` }, 409);
-					// The resolved path, which is the one that was checked: pi's cwd is not this process's,
-					// so a relative path would be checked here and opened somewhere else.
-					const answer = await child.swapSession(path.resolve(match.file), { restoreModel: true });
-					await snapshot(child);
-					return void json(res, { ...answer, sessionId: child.sessionId });
-				}
-				if (route === "/queue/clear" && req.method === "POST") {
-					// Everything "queued N ✕" counts: every input row, the person's and pi-loops', as each one's
-					// own ✕ would cancel it, and what pi itself still holds (a steer, a command).
-					const sid = child.sessionId;
-					if (sid && child.catalog.piLoopsLoaded !== false) {
-						for (const row of requests.list(sid)) if (row.kind === "input") requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
-						ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
-					}
-					return void json(res, await child.rpc({ type: "clear_queue" }));
-				}
-				if (route === "/queue/send-here" && req.method === "POST") {
-					// A message of this page nobody took (`untaken`): out of the queue, audited, and sent to the
-					// pi behind this page over rpc `prompt`, as every message went before 0.24. Removed here
-					// rather than by a cancel row, since the point is that nobody is draining the rows.
+								const routeEvents = async (): Promise<boolean> => {
+							// One person, a few tabs; a few conversations. An unbounded set is a way to run this
+							// process out of memory.
+							if (child.clients.size >= PAGE_STREAMS_PER_CHILD || clients() >= PAGE_STREAMS_TOTAL) return (void json(res, { error: "too many event streams open" }, 429), true);
+							res.on("error", guard(opts.log, "stream error", () => child.clients.delete(res)));
+							res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
+							res.write(": connected\n\n");
+							// A browser opened mid-session still needs what already happened. A dialog is replayed only
+							// while pi still waits for its answer, with the time it has left: one pi already answered by its
+							// timeout would come back with a full countdown, and an approve would go nowhere.
+							for (const e of child.backlog) {
+								const ask = isDialog(e) ? child.live.pendingAsks.get(e.id) : undefined;
+								if (isDialog(e) && !ask) continue;
+								const out = ask?.expiresAt === undefined ? e : { ...e, timeout: Math.max(1, ask.expiresAt - Date.now()) };
+								res.write(`data: ${JSON.stringify(out)}\n\n`);
+							}
+							child.clients.add(res);
+							const keepAlive = setInterval(
+								guard(opts.log, "keep-alive", () => res.write(": ping\n\n")),
+								25_000,
+							);
+							req.on(
+								"close",
+								guard(opts.log, "stream closed", () => {
+									clearInterval(keepAlive);
+									child.clients.delete(res);
+									touch();
+								}),
+							);
+							return true;
+					
+						return false;
+				};
+				const routeHistory = async (): Promise<boolean> => {
+							// A terminal holds it: the file, not the page's pi, which keeps the copy it read at its start.
+							const holder = child.sessionId ? holderNow(child.sessionId, child) : undefined;
+							if (holder?.kind === "terminal" && !holder.mine && child.sessionFile) {
+								// Numbered before the read: an event after this number is newer than the transcript.
+								const seq = child.eventSeq;
+								const read = readHeldConversation(child.sessionFile);
+								if (read) {
+									viewerMarks.set(child, read.mark);
+									return (void json(res, { messages: read.messages, seq, epoch: child.epoch }), true);
+								}
+							}
+							const r = await child.rpc({ type: "get_messages" }, 20_000);
+							// The number of the last event that happened before this transcript was taken.
+							const seq = child.eventSeq;
+							const messages = r?.success ? (r.data?.messages ?? []) : [];
+							// The run cards this pi saved are entries, not messages: put back where they were written.
+							// Asked fresh, not from the search cache, which can be from before the last card; and not
+							// at all for a session too big to parse here (its cards are then not drawn).
+							const e = child.entriesReadable() ? await child.rpc({ type: "get_entries" }, 20_000) : undefined;
+							const entries = e?.success ? e.data?.entries : undefined;
+							return (void json(res, { messages: Array.isArray(entries) && Array.isArray(messages) ? historyWithCards(entries, e.data?.leafId, messages) : messages, seq, epoch: child.epoch }), true);
+					
+						return false;
+				};
+				const routePrompt = async (): Promise<boolean> => {
+							const { text, images, mode } = await body(req);
+							if (!text && !(images ?? []).length) return (void json(res, { success: false, error: "empty prompt" }, 400), true);
+							const guard = commandRefusal(text ?? "", child);
+							if (guard) return (void json(res, guard, 400), true);
+							const message = expandMentions(text ?? "", child.sessionCwd);
+							// A command acts on the process and may sit in a dialog for minutes; a steer belongs to
+							// the turn that is running. Neither is queued content, so both stay rpc `prompt`: pi
+							// runs an extension command at once even while streaming, and queues a steer behind
+							// the turn (docs/web-ui-parity.md). pi answers a prompt command when the command has
+							// *finished*, and a slash command may wait on a person for as long as a setup script
+							// takes to read. Sixty seconds reported that as "timed out" while the command went on
+							// to succeed.
+							const promptCommand = async (): Promise<boolean> => {
+								const patience = mode === "steer" ? undefined : 15 * 60_000;
+								const answer = await child.rpc({ type: "prompt", message, streamingBehavior: mode === "steer" ? "steer" : "followUp", ...(images?.length ? { images } : {}) }, patience);
+								// A command can change what is loaded (`/reload`): the next chat message is routed on a
+								// list asked for after it, not before.
+								if (mode !== "steer") child.refreshCommands().catch((err) => opts.log(`pi-loops web: commands: ${errorText(err)}`));
+								return (void json(res, answer), true);
+							};
+							if (message.trimStart().startsWith("/") || mode === "steer") return promptCommand();
+							// No pi-loops in this pi (older than the floor, a load error, extensions off): nobody would
+							// drain a row, and the ring would reach the model as text. The text goes to pi, as before 0.24.
+							if (child.catalog.piLoopsLoaded === undefined || Date.now() - child.catalog.commandsAt > COMMANDS_TTL_MS) await child.refreshCommands();
+							if (!child.catalog.piLoopsLoaded) return (void json(res, await child.rpc({ type: "prompt", message, streamingBehavior: "followUp", ...(images?.length ? { images } : {}) })), true);
+							// Chat text is a request row (docs/design.md decision 23): it waits in the file, visible and
+							// cancellable, until the pi holding the session is idle, survives Esc and pi exiting, and
+							// runs in one order with what pi-loops addressed to the conversation. The ring is the bell
+							// and the proof of who wrote it; the drain that answers it hands the row over if pi is idle.
+							// Owner decision O2: a terminal that holds the session and delivers answers the row. One
+							// that holds it and cannot (standing aside, a one-shot run) is passed over: the page's own
+							// pi runs the row (src/engine.ts), unless it is the one standing aside, in which case nothing
+							// may write into the conversation until it is resumed, and the page says so.
+							const queuePersonRow = async (): Promise<boolean> => {
+								if (!child.sessionId) await snapshot(child);
+								if (!child.sessionId) return (void json(res, { success: false, error: "pi is not running" }, 503), true);
+								// The bytes go to a file of their own; what reaches the file is checked here, at the edge.
+								const attached = Array.isArray(images) && images.length ? images : undefined;
+								if (attached && !attached.every((i) => i && typeof i === "object" && i.type === "image" && typeof i.data === "string" && typeof i.mimeType === "string")) return (void json(res, { success: false, error: "bad image" }, 400), true);
+								const row = personRow(randomUUID(), message, attached, { sessionId: child.sessionId, cwd: child.sessionCwd, createdBy: signed(child) });
+								requests.append(row, attached);
+								const holder = holderNow(child.sessionId, child);
+								ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
+								const where = holder && !holder.mine && holder.delivers ? { elsewhere: { pid: holder.pid } } : holder?.mine && holder.aside ? { aside: { pid: holder.pid } } : {};
+								return (void json(res, { success: true, queued: row.id, ...where }), true);
+							};
+							return queuePersonRow();
+					
+						return false;
+				};
+				const routeModel = async (): Promise<boolean> => {
+							// Recorded below, once pi has accepted it.
+							// The catalog is rendered as `provider/id`; the command takes the two halves.
+							const { model } = await body(req);
+							const cut = String(model ?? "").indexOf("/");
+							if (cut < 1) return (void json(res, { success: false, error: "model must be provider/id" }, 400), true);
+							const answer = await child.rpc({ type: "set_model", provider: model.slice(0, cut), modelId: model.slice(cut + 1) }, 20_000);
+							// A different model has a different set of thinking levels; the picker must follow it.
+							if (answer?.success) {
+								await child.refreshCatalog();
+								rememberPref("model", String(model));
+							}
+							return (void json(res, answer), true);
+					
+						return false;
+				};
+				const routeThinking = async (): Promise<boolean> => {
+							const { level } = await body(req);
+							const answer = await child.rpc({ type: "set_thinking_level", level });
+							if (answer?.success) rememberPref("thinking", String(level));
+							return (void json(res, answer), true);
+					
+						return false;
+				};
+				const routeComplete = async (): Promise<boolean> => {
+							const { text } = await body(req);
+							return (void json(res, { items: complete(text, child.sessionCwd, child) }), true);
+					
+						return false;
+				};
+				const routeFile = async (): Promise<boolean> => {
+							const wanted = url.searchParams.get("path") ?? "";
+							const file = path.resolve(child.sessionCwd, wanted.startsWith("~/") ? path.join(os.homedir(), wanted.slice(2)) : wanted);
+							const root = previewRoot(file, child);
+							if (!root) return (void res.writeHead(403).end("outside the session directory and your home directory"), true);
+							// A dot segment is where secrets live — .ssh, .env, .claude/.credentials.json — and
+							// nothing anybody wants to *look at* begins with one. Checked on the path the filesystem
+							// resolves to, not the one that was asked for: membership is decided after symlinks are
+							// followed, and a rule applied before them is a rule with a door next to it. A link at
+							// ~/Documents/cfg pointing into ~/.config is how that door gets used.
+							const real = realpathish(file);
+							const rel = path.relative(realpathish(root), real);
+							if (rel.split(path.sep).some((seg) => seg.startsWith(".")) || isInsideDir(LOOPS_DIR, file)) {
+								return (void res.writeHead(403).end("not a file this previews"), true);
+							}
+							const type = PREVIEW_TYPES[path.extname(real).toLowerCase()];
+							if (!type) return (void res.writeHead(415).end("not a kind of file this previews"), true);
+							// Outside the session's own directory, only things one *looks* at. A home directory holds
+							// service-account keys named like ordinary JSON and password exports named like ordinary
+							// CSV, and neither is a thing anybody previews — while a picture or a page is exactly
+							// what an agent leaves in Downloads for a person to open.
+							const inSessionDir = isInsideDir(child.sessionCwd, file);
+							if (!inSessionDir && !VISUAL_TYPES.has(path.extname(real).toLowerCase())) {
+								return (void res.writeHead(415).end("outside the session directory, only pictures, PDFs and pages are shown"), true);
+							}
+							// Opened once, and everything after this is about that one open file — not about the
+							// name, which the session is free to point somewhere else in between.
+							// Non-blocking: open(2) on a FIFO with no writer waits for one, and this is the event loop of
+							// the process that runs every loop, rule and conversation. A FIFO then opens at once and is
+							// refused below as not a file; a regular file reads as it always does.
+							let fd;
+							try {
+								fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+							} catch {
+								return (void res.writeHead(404).end("no such file"), true);
+							}
+							const stat = fs.fstatSync(fd);
+							if (!stat.isFile()) {
+								fs.closeSync(fd);
+								return (void res.writeHead(404).end("not a file"), true);
+							}
+							if (stat.size > PREVIEW_MAX_BYTES) {
+								fs.closeSync(fd);
+								return (void res.writeHead(413).end("too big to preview"), true);
+							}
+							res.writeHead(200, {
+								"content-type": type,
+								"content-length": stat.size,
+								"x-content-type-options": "nosniff",
+								"cache-control": "no-store",
+								/*
+								 * An opaque origin: no cookie of ours is attached to anything it asks for, and it has
+								 * no same-origin access to this server. On top of that it may not fetch anything,
+								 * which is what stops a page from carrying its contents somewhere else — and scripts
+								 * run only for the session's own files. `~/Downloads` is where a browser puts what
+								 * the web gave you, and running that under an address you trust is not previewing.
+								 */
+								"content-security-policy": [
+									inSessionDir ? "sandbox allow-scripts" : "sandbox",
+									"default-src 'none'",
+									"img-src data: blob:",
+									"style-src 'unsafe-inline'",
+									inSessionDir ? "script-src 'unsafe-inline'" : "script-src 'none'",
+									"font-src data:",
+								].join("; "),
+								// It chooses its own referrer policy otherwise, and this address is our address.
+								"referrer-policy": "no-referrer",
+								"content-disposition": "inline",
+							});
+							// A read that fails (a vanished mount, EIO) ends this answer, not the process.
+							return (void fs
+								.createReadStream(file, { fd })
+								.on("error", (err) => {
+									opts.log(`pi-loops web: reading ${file}: ${err.message}`);
+									res.destroy();
+								})
+								.pipe(res), true);
+					
+						return false;
+				};
+				const routeAbort = async (): Promise<boolean> => {
+							return (void json(res, await child.rpc({ type: "abort" })), true);
+					
+						return false;
+				};
+				const routeCompact = async (): Promise<boolean> => {
+							// What survives compaction is worth steering — "keep the API shapes, drop the search" is
+							// the difference between a summary you can work from and one you have to undo. pi takes
+							// the instructions the way `/compact <text>` does in the terminal.
+							const { instructions } = await body(req);
+							const custom = String(instructions ?? "").trim();
+							return (void json(res, await child.rpc({ type: "compact", ...(custom ? { customInstructions: custom.slice(0, 2000) } : {}) }, 300_000)), true);
+					
+						return false;
+				};
+				const routeSessions = async (): Promise<boolean> => {
+							await snapshot(child); // whichever file pi is writing now is what the list is anchored to
+							return (void json(res, { sessions: child.listSessionsHere(), dir: child.sessionsDir() }), true);
+					
+						return false;
+				};
+				const routeSessionNew = async (): Promise<boolean> => {
+							await snapshot(child);
+							const answer = await child.swapSession(child.newSessionPath());
+							// The pool re-keys the child to the new id and its pages are told, before this answers. The
+							// answer carries the id too: the page moves on it before it reloads (src/web/page.js swap).
+							await snapshot(child);
+							return (void json(res, { ...answer, sessionId: child.sessionId }), true);
+					
+						return false;
+				};
+				const routeSessionSwitch = async (): Promise<boolean> => {
+							const { file } = await body(req);
+							await snapshot(child);
+							// The list this came from is the only place it may point: a path from the browser is not
+							// a reason to open a file anywhere on the disk, and `switch_session` on something that is
+							// not a session is how you get an empty session written over it.
+							const wanted = typeof file === "string" ? path.resolve(file) : "";
+							const match = child.listSessionsHere().find((s) => path.resolve(s.file) === wanted);
+							if (!match) return (void json(res, { success: false, error: "no session of this project has that path" }, 400), true);
+							// One child per conversation: a conversation open in another child is opened there.
+							const other = typeof match.id === "string" ? pool.get(match.id) : undefined;
+							if (other && other !== child) return (void json(res, { success: false, error: "that conversation is already open in the page", url: `/c/${encodeURIComponent(match.id)}/` }, 409), true);
+							// The resolved path, which is the one that was checked: pi's cwd is not this process's,
+							// so a relative path would be checked here and opened somewhere else.
+							const answer = await child.swapSession(path.resolve(match.file), { restoreModel: true });
+							await snapshot(child);
+							return (void json(res, { ...answer, sessionId: child.sessionId }), true);
+					
+						return false;
+				};
+				const routeQueueClear = async (): Promise<boolean> => {
+							// Everything "queued N ✕" counts: every input row, the person's and pi-loops', as each one's
+							// own ✕ would cancel it, and what pi itself still holds (a steer, a command).
+							const sid = child.sessionId;
+							if (sid && child.catalog.piLoopsLoaded !== false) {
+								for (const row of requests.list(sid)) if (row.kind === "input") requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
+								ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
+							}
+							return (void json(res, await child.rpc({ type: "clear_queue" })), true);
+					
+						return false;
+				};
+				// The id of a queued row from the body, or the error answered: no pi-loops means nobody drains
+				// rows, and a bad id or a session pi has not started yet has no queue to name.
+				const queuedRowId = async (): Promise<{ id: string; sid: string } | undefined> => {
 					const { id } = await body(req);
-					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
-					const row = requests.list(child.sessionId).find((r) => r.id === id && r.kind === "input" && r.source === "person" && mine(r, child));
-					if (!row) return void json(res, { success: false, error: "not queued" }, 404);
-					const holder = holderNow(child.sessionId, child);
-					if (holder?.mine && holder.aside) return void json(res, { success: false, error: "this page's pi shows an older copy of this conversation and reads it again once it is idle; send it then" }, 409);
-					const images = imagesOf(row);
-					// The check and the removal are one critical section: a holder that stamps the row handed
-					// over in between keeps it, and this answers 409 instead of answering the message twice.
-					const taken = requests.removeIf(child.sessionId, row.id, (r) => r.handed_at === undefined && mine(r, child));
-					if (taken.outcome !== "removed") return void json(res, { success: false, error: taken.outcome === "kept" ? "already handed to pi" : "not queued" }, taken.outcome === "kept" ? 409 : 404);
-					audit.appendAudit({ cwd: row.payload?.cwd ?? "", type: "request", traceId: row.id, state: "cancelled", sourceLabel: row.source, eventLabel: child.sessionId, details: { session_id: child.sessionId, kind: row.kind, sent: "over rpc, from the page" } });
-					return void json(res, await child.rpc({ type: "prompt", message: row.payload?.text ?? "", streamingBehavior: "followUp", ...(images.length ? { images } : {}) }));
-				}
-				if (route === "/queue/cancel" && req.method === "POST") {
-					// A cancel is a row too: the holder removes the queued row and audits it, whoever holds the
-					// session. Discarding a message a previous page left behind is the same request.
-					const { id } = await body(req);
-					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
-					if (!requests.list(child.sessionId).some((row) => row.id === id && row.kind === "input")) return void json(res, { success: false, error: "not queued" }, 404);
-					requests.append(cancelRow(child.sessionId, { id }, "person", signed(child)));
-					ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
-					return void json(res, { success: true });
-				}
-				if (route === "/queue/send" && req.method === "POST") {
-					// A message a previous page left queued ("not sent before pi stopped") becomes this page's,
-					// under the lock, and is rung for. Only a person row: the ring is what makes a row believed as
-					// typed here, and the page owns no other kind.
-					const { id } = await body(req);
-					if (child.catalog.piLoopsLoaded === false) return void json(res, { success: false, error: NO_PI_LOOPS }, 400);
-					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return void json(res, { success: false, error: "bad id" }, 400);
-					const sid = child.sessionId;
-					const person = (row: any) => row.kind === "input" && row.source === "person" && row.id === id;
-					if (requests.list(sid).some(person)) requests.update(sid, id, { created_by: signed(child) });
-					const row = requests.list(sid).find(person);
-					if (!row) return void json(res, { success: false, error: "not queued" }, 404);
-					ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
-					return void json(res, { success: true, sent: row.id });
-				}
-				if (route === "/trigger/immediate" && req.method === "POST") {
-					// "Run now" on a job. pi-loops exposes it as a command, and a command is a prompt here.
-					const { id } = await body(req);
-					if (!PAGE_ID.test(id ?? "")) return void json(res, { success: false, error: "bad id" }, 400);
-					const command = id.startsWith("dyn-") ? `/triggers run ${id}` : `/cron run ${id}`;
-					return void json(res, await child.rpc({ type: "prompt", message: command }));
-				}
-				if (route === "/stats" && req.method === "GET") {
-					// The cost, and the context gauge the terminal footer shows.
-					const r = await child.rpc({ type: "get_session_stats" }, 20_000);
-					return void json(res, r?.success ? r.data : { error: r?.error });
-				}
-				if (route === "/find" && req.method === "POST") {
-					// Find. `get_entries` is the whole tree, so this searches abandoned branches and
-					// pre-compaction history too, which is exactly what you want when looking for something
-					// you remember saying.
-					const { q } = await body(req);
-					const needle = String(q ?? "").toLowerCase();
-					if (needle.length < 2) return void json(res, { hits: [] });
-					const r = await child.cachedEntries();
-					const hits = [];
-					for (const e of r?.success ? (r.data?.entries ?? []) : []) {
-						const m = e?.message;
-						if (!m) continue;
-						const text = typeof m.content === "string" ? m.content : (m.content ?? []).map((c: any) => c.text ?? c.thinking ?? "").join(" ");
-						const at = text.toLowerCase().indexOf(needle);
-						if (at === -1) continue;
-						hits.push({ role: m.role, when: e.timestamp, excerpt: text.slice(Math.max(0, at - 60), at + 140) });
-						if (hits.length >= 50) break;
-					}
-					return void json(res, { hits });
-				}
-				if (route === "/undo" && req.method === "POST") {
-					// Undo: fork from the last user message on this branch. pi hands back its text, so
-					// the prompt returns to the composer rather than being lost.
-					const r = await child.cachedEntries();
-					if (!r?.success) return void json(res, { success: false, error: r?.error ?? "cannot read the session" }, 500);
-					const entries = r.data?.entries ?? [];
-					const last = [...entries].reverse().find((e) => e?.type === "message" && e.message?.role === "user");
-					if (!last) return void json(res, { success: false, error: "nothing to undo" }, 400);
-					const forked = await child.rpc({ type: "fork", entryId: last.id }, 30_000);
-					child.entriesCache = { at: 0, value: undefined }; // the branch moved under us
-					return void json(res, forked);
-				}
-				if (route === "/share" && req.method === "POST") {
-					// pi-loops' command does the rendering, the redaction and the confirmation; its dialog
-					// reaches the browser as an extension_ui_request like every other approval. It blocks on
-					// that dialog, so this must not sit on a short timeout waiting for an answer.
-					const { public: isPublic } = await body(req);
-					if (!child.catalog.commandList.some((c) => c.name === "session-share")) return void json(res, { success: false, error: "pi-loops is not loaded in this session" }, 400);
-					return void json(res, await child.rpc({ type: "prompt", message: isPublic ? "/session-share --public" : "/session-share" }, 600_000));
-				}
-				if (route === "/export" && req.method === "POST") {
-					// Save. pi writes the HTML itself; this only reports where it landed.
-					return void json(res, await child.rpc({ type: "export_html" }, 60_000));
-				}
-				if (route === "/ui-response" && req.method === "POST") {
-					// Named fields only: spreading the body would let the caller set `type` and write any
-					// command it liked to pi's stdin through a route that is meant to answer a dialog.
-					const { id, value, confirmed, cancelled } = await body(req);
-					if (typeof id !== "string" || !id) return void json(res, { error: "id required" }, 400);
-					child.live.pendingAsks.delete(id);
-					const answer: Record<string, unknown> = { type: "extension_ui_response", id };
-					if (cancelled === true) answer.cancelled = true;
-					else if (typeof confirmed === "boolean") answer.confirmed = confirmed;
-					else if (value !== undefined) answer.value = String(value);
-					child.writeToPi(`${JSON.stringify(answer)}\n`);
-					return void json(res, { ok: true });
-				}
-				if (route === "/rpc" && req.method === "POST") {
-					// Escape hatch: anything in pi's protocol this UI has not grown a button for yet.
-					const command = await body(req);
-					const type = String(command?.type ?? "");
-					if (OWN_ROUTES.has(type)) return void json(res, { success: false, error: `${type} has a route of its own` }, 400);
-					if (NO_ROUTE_AT_ALL.has(type)) return void json(res, { success: false, error: `${type} would replace the session the attached browsers are watching; switch sessions with /switch_session` }, 400);
-					return void json(res, await child.rpc(command));
-				}
+					if (child.catalog.piLoopsLoaded === false) return (void json(res, { success: false, error: NO_PI_LOOPS }, 400), undefined);
+					if (!PAGE_ID.test(id ?? "") || !child.sessionId) return (void json(res, { success: false, error: "bad id" }, 400), undefined);
+					return { id, sid: child.sessionId };
+				};
+				const routeQueueSendHere = async (): Promise<boolean> => {
+							// A message of this page nobody took (`untaken`): out of the queue, audited, and sent to the
+							// pi behind this page over rpc `prompt`, as every message went before 0.24. Removed here
+							// rather than by a cancel row, since the point is that nobody is draining the rows.
+							const queued = await queuedRowId();
+							if (queued === undefined) return true;
+							const { id, sid } = queued;
+							const row = requests.list(sid).find((r) => r.id === id && r.kind === "input" && r.source === "person" && mine(r, child));
+							if (!row) return (void json(res, { success: false, error: "not queued" }, 404), true);
+							const holder = holderNow(sid, child);
+							if (holder?.mine && holder.aside) return (void json(res, { success: false, error: "this page's pi shows an older copy of this conversation and reads it again once it is idle; send it then" }, 409), true);
+							const images = imagesOf(row);
+							// The check and the removal are one critical section: a holder that stamps the row handed
+							// over in between keeps it, and this answers 409 instead of answering the message twice.
+							const taken = requests.removeIf(sid, row.id, (r) => r.handed_at === undefined && mine(r, child));
+							if (taken.outcome !== "removed") return (void json(res, { success: false, error: taken.outcome === "kept" ? "already handed to pi" : "not queued" }, taken.outcome === "kept" ? 409 : 404), true);
+							audit.appendAudit({ cwd: row.payload?.cwd ?? "", type: "request", traceId: row.id, state: "cancelled", sourceLabel: row.source, eventLabel: sid, details: { session_id: sid, kind: row.kind, sent: "over rpc, from the page" } });
+							return (void json(res, await child.rpc({ type: "prompt", message: row.payload?.text ?? "", streamingBehavior: "followUp", ...(images.length ? { images } : {}) })), true);
+					
+						return false;
+				};
+				const routeQueueCancel = async (): Promise<boolean> => {
+							// A cancel is a row too: the holder removes the queued row and audits it, whoever holds the
+							// session. Discarding a message a previous page left behind is the same request.
+							const queued = await queuedRowId();
+							if (queued === undefined) return true;
+							const { id, sid } = queued;
+							if (!requests.list(sid).some((row) => row.id === id && row.kind === "input")) return (void json(res, { success: false, error: "not queued" }, 404), true);
+							requests.append(cancelRow(sid, { id }, "person", signed(child)));
+							ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
+							return (void json(res, { success: true }), true);
+					
+						return false;
+				};
+				const routeQueueSend = async (): Promise<boolean> => {
+							// A message a previous page left queued ("not sent before pi stopped") becomes this page's,
+							// under the lock, and is rung for. Only a person row: the ring is what makes a row believed as
+							// typed here, and the page owns no other kind.
+							const queued = await queuedRowId();
+							if (queued === undefined) return true;
+							const { id, sid } = queued;
+							const person = (row: any) => row.kind === "input" && row.source === "person" && row.id === id;
+							if (requests.list(sid).some(person)) requests.update(sid, id, { created_by: signed(child) });
+							const row = requests.list(sid).find(person);
+							if (!row) return (void json(res, { success: false, error: "not queued" }, 404), true);
+							ring(child, row.id, requestFingerprint(row)).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
+							return (void json(res, { success: true, sent: row.id }), true);
+					
+						return false;
+				};
+				const routeTriggerImmediate = async (): Promise<boolean> => {
+							// "Run now" on a job. pi-loops exposes it as a command, and a command is a prompt here.
+							const { id } = await body(req);
+							if (!PAGE_ID.test(id ?? "")) return (void json(res, { success: false, error: "bad id" }, 400), true);
+							const command = id.startsWith("dyn-") ? `/triggers run ${id}` : `/cron run ${id}`;
+							return (void json(res, await child.rpc({ type: "prompt", message: command })), true);
+					
+						return false;
+				};
+				const routeStats = async (): Promise<boolean> => {
+							// The cost, and the context gauge the terminal footer shows.
+							const r = await child.rpc({ type: "get_session_stats" }, 20_000);
+							return (void json(res, r?.success ? r.data : { error: r?.error }), true);
+					
+						return false;
+				};
+				const routeFind = async (): Promise<boolean> => {
+							// Find. `get_entries` is the whole tree, so this searches abandoned branches and
+							// pre-compaction history too, which is exactly what you want when looking for something
+							// you remember saying.
+							const { q } = await body(req);
+							const needle = String(q ?? "").toLowerCase();
+							if (needle.length < 2) return (void json(res, { hits: [] }), true);
+							const r = await child.cachedEntries();
+							const hits = [];
+							for (const e of r?.success ? (r.data?.entries ?? []) : []) {
+								const m = e?.message;
+								if (!m) continue;
+								const text = typeof m.content === "string" ? m.content : (m.content ?? []).map((c: any) => c.text ?? c.thinking ?? "").join(" ");
+								const at = text.toLowerCase().indexOf(needle);
+								if (at === -1) continue;
+								hits.push({ role: m.role, when: e.timestamp, excerpt: text.slice(Math.max(0, at - 60), at + 140) });
+								if (hits.length >= 50) break;
+							}
+							return (void json(res, { hits }), true);
+					
+						return false;
+				};
+				const routeUndo = async (): Promise<boolean> => {
+							// Undo: fork from the last user message on this branch. pi hands back its text, so
+							// the prompt returns to the composer rather than being lost.
+							const r = await child.cachedEntries();
+							if (!r?.success) return (void json(res, { success: false, error: r?.error ?? "cannot read the session" }, 500), true);
+							const entries = r.data?.entries ?? [];
+							const last = [...entries].reverse().find((e) => e?.type === "message" && e.message?.role === "user");
+							if (!last) return (void json(res, { success: false, error: "nothing to undo" }, 400), true);
+							const forked = await child.rpc({ type: "fork", entryId: last.id }, 30_000);
+							child.entriesCache = { at: 0, value: undefined }; // the branch moved under us
+							return (void json(res, forked), true);
+					
+						return false;
+				};
+				const routeShare = async (): Promise<boolean> => {
+							// pi-loops' command does the rendering, the redaction and the confirmation; its dialog
+							// reaches the browser as an extension_ui_request like every other approval. It blocks on
+							// that dialog, so this must not sit on a short timeout waiting for an answer.
+							const { public: isPublic } = await body(req);
+							if (!child.catalog.commandList.some((c) => c.name === "session-share")) return (void json(res, { success: false, error: "pi-loops is not loaded in this session" }, 400), true);
+							return (void json(res, await child.rpc({ type: "prompt", message: isPublic ? "/session-share --public" : "/session-share" }, 600_000)), true);
+					
+						return false;
+				};
+				const routeExport = async (): Promise<boolean> => {
+							// Save. pi writes the HTML itself; this only reports where it landed.
+							return (void json(res, await child.rpc({ type: "export_html" }, 60_000)), true);
+					
+						return false;
+				};
+				const routeUiResponse = async (): Promise<boolean> => {
+							// Named fields only: spreading the body would let the caller set `type` and write any
+							// command it liked to pi's stdin through a route that is meant to answer a dialog.
+							const { id, value, confirmed, cancelled } = await body(req);
+							if (typeof id !== "string" || !id) return (void json(res, { error: "id required" }, 400), true);
+							child.live.pendingAsks.delete(id);
+							const answer: Record<string, unknown> = { type: "extension_ui_response", id };
+							if (cancelled === true) answer.cancelled = true;
+							else if (typeof confirmed === "boolean") answer.confirmed = confirmed;
+							else if (value !== undefined) answer.value = String(value);
+							child.writeToPi(`${JSON.stringify(answer)}\n`);
+							return (void json(res, { ok: true }), true);
+					
+						return false;
+				};
+				const routeRpc = async (): Promise<boolean> => {
+							// Escape hatch: anything in pi's protocol this UI has not grown a button for yet.
+							const command = await body(req);
+							const type = String(command?.type ?? "");
+							if (OWN_ROUTES.has(type)) return (void json(res, { success: false, error: `${type} has a route of its own` }, 400), true);
+							if (NO_ROUTE_AT_ALL.has(type)) return (void json(res, { success: false, error: `${type} would replace the session the attached browsers are watching; switch sessions with /switch_session` }, 400), true);
+							return (void json(res, await child.rpc(command)), true);
+					
+						return false;
+				};
+								const answerConversationPart1 = async (): Promise<boolean> => {
+	if (route === "/events" && req.method === "GET") return routeEvents();
+					if (route === "/state" && req.method === "GET") return (void json(res, await snapshot(child)), true);
+					if (route === "/history" && req.method === "GET") return routeHistory();
+					if (route === "/prompt" && req.method === "POST") return routePrompt();
+					if (route === "/model" && req.method === "POST") return routeModel();
+					if (route === "/thinking" && req.method === "POST") return routeThinking();
+					return false;
+				};
+				const answerConversationPart2 = async (): Promise<boolean> => {
+					if (route === "/complete" && req.method === "POST") return routeComplete();
+					if (route === "/file" && req.method === "GET") return routeFile();
+					if (route === "/abort" && req.method === "POST") return routeAbort();
+					if (route === "/compact" && req.method === "POST") return routeCompact();
+					if (route === "/sessions" && req.method === "GET") return routeSessions();
+					return false;
+				};
+				const answerConversationPart3 = async (): Promise<boolean> => {
+					if (route === "/session/new" && req.method === "POST") return routeSessionNew();
+					if (route === "/session/switch" && req.method === "POST") return routeSessionSwitch();
+					if (route === "/queue/clear" && req.method === "POST") return routeQueueClear();
+					if (route === "/queue/send-here" && req.method === "POST") return routeQueueSendHere();
+					if (route === "/queue/cancel" && req.method === "POST") return routeQueueCancel();
+					return false;
+				};
+				const answerConversationPart4 = async (): Promise<boolean> => {
+					if (route === "/queue/send" && req.method === "POST") return routeQueueSend();
+					if (route === "/trigger/immediate" && req.method === "POST") return routeTriggerImmediate();
+					if (route === "/stats" && req.method === "GET") return routeStats();
+					if (route === "/find" && req.method === "POST") return routeFind();
+					if (route === "/undo" && req.method === "POST") return routeUndo();
+					return false;
+				};
+				const answerConversationPart5 = async (): Promise<boolean> => {
+					if (route === "/share" && req.method === "POST") return routeShare();
+					if (route === "/export" && req.method === "POST") return routeExport();
+					if (route === "/ui-response" && req.method === "POST") return routeUiResponse();
+					if (route === "/rpc" && req.method === "POST") return routeRpc();
+					return false;
+				};
+const answerConversation = async (): Promise<boolean> => {
+					if (await answerConversationPart1()) return true;
+					if (await answerConversationPart2()) return true;
+					if (await answerConversationPart3()) return true;
+					if (await answerConversationPart4()) return true;
+					if (await answerConversationPart5()) return true;
+return false;
+				};
+				if (await answerConversation()) return;
 				json(res, { error: "not found" }, 404);
 			} catch (err: any) {
 				json(res, { error: errorText(err) }, 500);
