@@ -72,147 +72,225 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 	try { deps.sinks.started(job, row); }
 	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${errorText(error)}`, undefined, job); }
 	try {
-		let previousState: string | undefined;
-		try { previousState = deps.stores.jobs.readState(job.id); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: state read failed: ${errorText(error)}`, undefined, job); }
-		const notesDir = deps.stores.jobs.notesDir(job.id);
-		let notesFiles: string[] = [];
-		try { notesFiles = notesFileLines(listNotesFiles(notesDir)); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: notes directory read failed: ${errorText(error)}`, undefined, job); }
-		let reported: string[] = [];
-		let asked: string[] = [];
-		try {
-			// Only what the two blocks read: this loop's own findings and the questions of its lane.
-			const findings = deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
-			reported = reportedFor(findings, job.id, now());
-			asked = askedLines(findings, row.lane);
-		} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }
+		const reads = loopRunReads(row, job, deps, now);
+		const { previousState, notesDir } = reads;
 		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
 		const timeoutMs = job.timeoutMs;
-		let gate: string[] | undefined;
-		try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${errorText(error)}`, undefined, job); }
 		const prompt = composeLoopPrompt(job.prompt, previousState, {
 			name: job.name,
 			notesDir,
-			notesFiles,
-			reported,
-			asked,
+			notesFiles: reads.notesFiles,
+			reported: reads.reported,
+			asked: reads.asked,
 			woken: payload?.woken,
-			gate,
+			gate: reads.gate,
 			timeoutMs,
-			runAt: `${formatLocalZoned(started)}${payload?.catch_up ? " (catching up a missed tick)" : ""}`,
+			runAt: runAtLine(started, payload),
 		});
 		const model = job.model ?? session.model;
 		const thinking = job.thinking ?? session.thinking;
 		const abort = running?.ctrl.signal;
 		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
-		// The guard's seat: a dangerous call files a question in this lane. The cap is the job's as jobs.json has it, and the runner runs it.
-		const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job) };
-		let result: RunnerResult;
-		try {
-			result = await deps.runner({
-				cwd: job.cwd, prompt, model, thinking, tools: job.tools, builtinTools: job.builtinTools,
-				timeoutMs, signal: abort, sessionDir: deps.stores.jobs.sessionDirFor(job.id),
-				hop: deps.hop + 1, parentSessionId: session.sessionId, parentCwd: session.cwd,
-				kind: "loop", jobId: job.id, runId, guard,
-				onSessionFile: (file) => { if (running) running.sessionFile = file; },
-			});
-		} catch (error) {
-			result = failedRun(errorText(error));
-		}
+		const result = await invokeLoopRunner(row, job, prompt, runId, source, timeoutMs, abort, running, session, deps);
 
-		let stillThere = true;
-		try { stillThere = deps.stores.jobs.load().some((candidate) => candidate.id === job.id); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: could not read the store after the run (${errorText(error)}); keeping its state and findings`, undefined, job); }
-		if (!stillThere) deps.sinks.log(`loop ${job.id}: removed during the run; its state and findings are discarded`, undefined, job);
+		const stillThere = loopStillThere(job, deps);
 		const parsed = parseRunOutput(result.text);
-		let stateUpdated = false;
-		let notesCut: RunRecord["notesCut"];
 		// A failed or stopped run leaves the index as it was; files it wrote in its notes directory stay.
-		if (stillThere && result.ok && parsed.state !== undefined) {
-			const notes = notesWrite(parsed.state);
-			try {
-				// The whole text first: an index that says "the whole text is in overflow.md" is never on disk without it.
-				if (notes.overflow !== undefined) deps.stores.jobs.writeOverflow(job.id, notes.overflow);
-				deps.stores.jobs.writeState(job.id, notes.index);
-				stateUpdated = true;
-				if (notes.cut) {
-					notesCut = notes.cut;
-					deps.sinks.log(`loop ${job.name ?? job.id}: notes cut ${notes.cut.from}→${notes.cut.to} characters; the whole text is in ${path.join(notesDir, OVERFLOW_FILE)}`, "warning", job);
-				}
-			} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
-		}
-		// An ok reply that wrote no notes files nothing and looks like a quiet run, so it says why.
-		const noNotes = stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
-		let checker: RunRecord["checker"];
-		let reviewed: ReviewedFinding[] = parsed.findings;
-		if (stillThere && result.ok && job.verify && parsed.findings.length && !abort?.aborted) {
-			const outcome = await runChecker(job, runId, parsed.state ?? previousState, parsed.findings, abort, job.checkerModel ?? model, thinking, deps, now);
-			checker = outcome.record;
-			reviewed = outcome.reviewed;
-		}
-		const findings: string[] = [];
-		let repeats = 0;
-		if (stillThere && result.ok) {
-			for (const finding of reviewed) {
-				try {
-					const filed = await deps.stores.inbox.append({
-						source,
-						text: finding.text, run_id: runId, job_id: job.id, cwd: job.cwd,
-						kind: finding.kind, verified: finding.verified,
-						verified_reason: finding.reason, session_id: job.createdBy?.sessionId,
-						transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
-					}, { unlessRepeat: true });
-					if (filed) findings.push(finding.text);
-					else repeats++;
-				} catch (error) { deps.sinks.log(`loop ${job.id}: inbox append failed: ${errorText(error)}`, undefined, job); }
-			}
-		}
+		const { stateUpdated, notesCut } = writeLoopState(job, notesDir, parsed, stillThere && result.ok, deps);
+		const noNotes = noNotesWarning(stillThere, result, parsed);
+		const { checker, reviewed } = await reviewFindings(job, runId, parsed, previousState, stillThere && result.ok, abort, model, thinking, deps, now);
+		const { findings, repeats } = await fileLoopFindings(reviewed, result, stillThere, row, job, runId, source, deps);
 
 		const finishedAt = stamp(now());
 		const aborted = !result.ok && (result.stopReason === "aborted" || abort?.aborted === true);
 		const byPerson = aborted && abort?.reason === STOPPED_BY_PERSON;
-		const record: RunRecord = {
-			runId, row: row.id, jobId: job.id, jobName: job.name, stateful: true, cwd: job.cwd,
-			pid: row.run.pid, startedAt: row.run.started_at, finishedAt, ok: result.ok,
-			exitCode: result.exitCode,
-			error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
-			findings: findings.length, droppedFindings: parsed.droppedFindings, stateUpdated,
-			...(repeats ? { repeats } : {}),
-			...(notesCut ? { notesCut } : {}),
-			model: result.model ?? model, usage: result.usage, warning: [result.warning, noNotes].filter(Boolean).join("; ") || undefined,
-			retries: result.retries, compactions: result.compactions,
-			summary: previewRedacted(findings[0] ?? stripProtocolTags(result.text), 400) || undefined,
-			sessionId: result.sessionId, sessionFile: result.sessionFile, checker,
-			forSession: job.createdBy?.sessionId, ordinal: nextOrdinal(job.id, deps),
-			...(payload?.requested_by ? { requestedBy: { sessionId: payload.requested_by } } : {}),
-			...(payload?.woken?.length ? { cause: "wake" as const, woken: payload.woken } : {}),
-			...(payload?.woken_ids?.length ? { woken_ids: payload.woken_ids } : {}),
-			...(aborted ? { aborted: true as const } : {}),
-			...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
-		};
+		const record = loopRunRecord(row, job, payload, result, parsed, findings, repeats, notesCut, stateUpdated, checker, noNotes, model, aborted, byPerson, running, finishedAt, deps);
 		// As main, before the record: the newest transcripts are kept, and those a finding points at.
-		try { deps.stores.jobs.pruneSessions(job.id, undefined, deps.stores.inbox.pinnedTranscripts({ job: job.id }, deps.stores.jobs.sessionDirFor(job.id))); }
-		catch (error) { deps.sinks.log(`loop ${job.id}: transcript pruning failed: ${errorText(error)}`, "info", job); }
+		pruneLoopSessions(job, deps);
 		await closeLoopRun(row, deps, now(), record);
 		if (findings.length) deps.sinks.filed?.();
 	} catch (error) {
 		deps.sinks.log(`loop ${job.id}: run failed: ${errorText(error)}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
-		// A closing that threw before it wrote the row: the run happened, so its slot is spent now, as
-		// main's end of a run clears its marker whatever failed. The lane's drain does the same for a
-		// claim this misses.
+		spendOrphanedSlot(row, runId, job, deps);
+	}
+}
+
+/** The runner invocation itself: the job's cap and tools as jobs.json has them, its failure a failed run. */
+async function invokeLoopRunner(row: ClaimedRow, job: LoopJob, prompt: string, runId: string, source: string, timeoutMs: number | undefined, abort: AbortSignal | undefined, running: { sessionFile?: string } | undefined, session: SessionSnapshot, deps: LoopRunDeps): Promise<RunnerResult> {
+	// The guard's seat: a dangerous call files a question in this lane. The cap is the job's as jobs.json has it, and the runner runs it.
+	const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job) };
+	try {
+		return await deps.runner({
+			cwd: job.cwd, prompt, model: job.model ?? session.model, thinking: job.thinking ?? session.thinking, tools: job.tools, builtinTools: job.builtinTools,
+			timeoutMs, signal: abort, sessionDir: deps.stores.jobs.sessionDirFor(job.id),
+			hop: deps.hop + 1, parentSessionId: session.sessionId, parentCwd: session.cwd,
+			kind: "loop", jobId: job.id, runId, guard,
+			onSessionFile: (file) => { if (running) running.sessionFile = file; },
+		});
+	} catch (error) {
+		return failedRun(errorText(error));
+	}
+}
+
+/** Whether jobs.json still has the loop after its run; a store that cannot be read keeps its state and findings. */
+function loopStillThere(job: LoopJob, deps: LoopRunDeps): boolean {
+	let stillThere = true;
+	try { stillThere = deps.stores.jobs.load().some((candidate) => candidate.id === job.id); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: could not read the store after the run (${errorText(error)}); keeping its state and findings`, undefined, job); }
+	if (!stillThere) deps.sinks.log(`loop ${job.id}: removed during the run; its state and findings are discarded`, undefined, job);
+	return stillThere;
+}
+
+/** A closing that threw before it wrote the row: the run happened, so its slot is spent now, as main's end of a run clears its marker whatever failed. The lane's drain does the same for a claim this misses. */
+function spendOrphanedSlot(row: ClaimedRow, runId: string, job: LoopJob, deps: LoopRunDeps): void {
+	try {
+		if (deps.stores.requests.list(row.lane).some((item) => item.id === row.id && item.run?.id === runId)) {
+			deps.stores.requests.remove(row.lane, [row.id]);
+			deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} ended without its closing; its slot is spent`, "info", job);
+		}
+	} catch (error) {
+		deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} could not be closed: ${errorText(error)}`, undefined, job);
+	}
+}
+
+/** When the run fires, as the prompt says it: the local time, and a missed tick marked. */
+function runAtLine(started: number, payload: Row["payload"]): string {
+	return `${formatLocalZoned(started)}${payload?.catch_up ? " (catching up a missed tick)" : ""}`;
+}
+
+/** An ok reply that wrote no notes files nothing and looks like a quiet run, so it says why. */
+function noNotesWarning(stillThere: boolean, result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>): string | undefined {
+	return stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
+}
+
+/** What the run reads before the runner starts: state, notes files, inbox lines and the gate reading, each read's failure only logged. */
+function loopRunReads(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number): { previousState: string | undefined; notesDir: string; notesFiles: string[]; reported: string[]; asked: string[]; gate: string[] | undefined } {
+	let previousState: string | undefined;
+	try { previousState = deps.stores.jobs.readState(job.id); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: state read failed: ${errorText(error)}`, undefined, job); }
+	const notesDir = deps.stores.jobs.notesDir(job.id);
+	let notesFiles: string[] = [];
+	try { notesFiles = notesFileLines(listNotesFiles(notesDir)); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: notes directory read failed: ${errorText(error)}`, undefined, job); }
+	let reported: string[] = [];
+	let asked: string[] = [];
+	try {
+		// Only what the two blocks read: this loop's own findings and the questions of its lane.
+		const findings = deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
+		reported = reportedFor(findings, job.id, now());
+		asked = askedLines(findings, row.lane);
+	} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }
+	let gate: string[] | undefined;
+	try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${errorText(error)}`, undefined, job); }
+	return { previousState, notesDir, notesFiles, reported, asked, gate };
+}
+
+/** The notes the run's reply carries, written when the loop is still there and the run did not fail. */
+function writeLoopState(job: LoopJob, notesDir: string, parsed: ReturnType<typeof parseRunOutput>, write: boolean, deps: LoopRunDeps): { stateUpdated: boolean; notesCut: RunRecord["notesCut"] } {
+	let stateUpdated = false;
+	let notesCut: RunRecord["notesCut"];
+	if (write && parsed.state !== undefined) {
+		const notes = notesWrite(parsed.state);
 		try {
-			if (deps.stores.requests.list(row.lane).some((item) => item.id === row.id && item.run?.id === runId)) {
-				deps.stores.requests.remove(row.lane, [row.id]);
-				deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} ended without its closing; its slot is spent`, "info", job);
+			// The whole text first: an index that says "the whole text is in overflow.md" is never on disk without it.
+			if (notes.overflow !== undefined) deps.stores.jobs.writeOverflow(job.id, notes.overflow);
+			deps.stores.jobs.writeState(job.id, notes.index);
+			stateUpdated = true;
+			if (notes.cut) {
+				notesCut = notes.cut;
+				deps.sinks.log(`loop ${job.name ?? job.id}: notes cut ${notes.cut.from}→${notes.cut.to} characters; the whole text is in ${path.join(notesDir, OVERFLOW_FILE)}`, "warning", job);
 			}
-		} catch (error) {
-			deps.sinks.log(`loop ${job.id}: run ${runId.slice(0, 12)} could not be closed: ${errorText(error)}`, undefined, job);
+		} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
+	}
+	return { stateUpdated, notesCut };
+}
+
+/** The findings the run files in the inbox, each append's failure only logged. */
+async function fileLoopFindings(reviewed: ReviewedFinding[], result: RunnerResult, stillThere: boolean, row: ClaimedRow, job: LoopJob, runId: string, source: string, deps: LoopRunDeps): Promise<{ findings: string[]; repeats: number }> {
+	const findings: string[] = [];
+	let repeats = 0;
+	if (stillThere && result.ok) {
+		for (const finding of reviewed) {
+			try {
+				const filed = await deps.stores.inbox.append({
+					source,
+					text: finding.text, run_id: runId, job_id: job.id, cwd: job.cwd,
+					kind: finding.kind, verified: finding.verified,
+					verified_reason: finding.reason, session_id: job.createdBy?.sessionId,
+					transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
+				}, { unlessRepeat: true });
+				if (filed) findings.push(finding.text);
+				else repeats++;
+			} catch (error) { deps.sinks.log(`loop ${job.id}: inbox append failed: ${errorText(error)}`, undefined, job); }
 		}
 	}
+	return { findings, repeats };
+}
+
+/** The maker/checker pass of a verifying loop: run only for an ok run of a loop that is still there, with findings, not aborted. */
+async function reviewFindings(job: LoopJob, runId: string, parsed: ReturnType<typeof parseRunOutput>, previousState: string | undefined, ran: boolean, abort: AbortSignal | undefined, model: string | undefined, thinking: string | undefined, deps: LoopRunDeps, now: () => number): Promise<{ checker: RunRecord["checker"]; reviewed: ReviewedFinding[] }> {
+	let checker: RunRecord["checker"];
+	let reviewed: ReviewedFinding[] = parsed.findings;
+	if (ran && job.verify && parsed.findings.length && !abort?.aborted) {
+		const outcome = await runChecker(job, runId, parsed.state ?? previousState, parsed.findings, abort, job.checkerModel ?? model, thinking, deps, now);
+		checker = outcome.record;
+		reviewed = outcome.reviewed;
+	}
+	return { checker, reviewed };
+}
+
+/** The transcripts of the loop pruned as main does, before the record: the newest kept, and those a finding points at. */
+function pruneLoopSessions(job: LoopJob, deps: LoopRunDeps): void {
+	try { deps.stores.jobs.pruneSessions(job.id, undefined, deps.stores.inbox.pinnedTranscripts({ job: job.id }, deps.stores.jobs.sessionDirFor(job.id))); }
+	catch (error) { deps.sinks.log(`loop ${job.id}: transcript pruning failed: ${errorText(error)}`, "info", job); }
+}
+
+/** The record's identity, outcome and notes fields, before the model's. */
+function loopRunRecordHead(row: ClaimedRow, job: LoopJob, result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], repeats: number, notesCut: RunRecord["notesCut"], stateUpdated: boolean, byPerson: boolean, finishedAt: string) {
+	const runId = row.run.id;
+	return {
+		runId, row: row.id, jobId: job.id, jobName: job.name, stateful: true, cwd: job.cwd,
+		pid: row.run.pid, startedAt: row.run.started_at, finishedAt, ok: result.ok,
+		exitCode: result.exitCode,
+		error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
+		findings: findings.length, droppedFindings: parsed.droppedFindings, stateUpdated,
+		...(repeats ? { repeats } : {}),
+		...(notesCut ? { notesCut } : {}),
+	};
+}
+
+/** The record's model, usage and transcript fields. */
+function loopRunRecordRun(result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], checker: RunRecord["checker"], noNotes: string | undefined, model: string | undefined) {
+	return {
+		model: result.model ?? model, usage: result.usage, warning: [result.warning, noNotes].filter(Boolean).join("; ") || undefined,
+		retries: result.retries, compactions: result.compactions,
+		summary: previewRedacted(findings[0] ?? stripProtocolTags(result.text), 400) || undefined,
+		sessionId: result.sessionId, sessionFile: result.sessionFile, checker,
+	};
+}
+
+/** The record's closing flags: who asked, what woke it, and how it stopped. */
+function loopRunRecordFlags(payload: Row["payload"], aborted: boolean, byPerson: boolean, running: { stoppedFrom?: "page" | "cli" } | undefined) {
+	return {
+		...(payload?.requested_by ? { requestedBy: { sessionId: payload.requested_by } } : {}),
+		...(payload?.woken?.length ? { cause: "wake" as const, woken: payload.woken } : {}),
+		...(payload?.woken_ids?.length ? { woken_ids: payload.woken_ids } : {}),
+		...(aborted ? { aborted: true as const } : {}),
+		...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
+	};
+}
+
+/** The run's record as the closing writes it. */
+function loopRunRecord(row: ClaimedRow, job: LoopJob, payload: Row["payload"], result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], repeats: number, notesCut: RunRecord["notesCut"], stateUpdated: boolean, checker: RunRecord["checker"], noNotes: string | undefined, model: string | undefined, aborted: boolean, byPerson: boolean, running: { stoppedFrom?: "page" | "cli" } | undefined, finishedAt: string, deps: LoopRunDeps): RunRecord {
+	return {
+		...loopRunRecordHead(row, job, result, parsed, findings, repeats, notesCut, stateUpdated, byPerson, finishedAt),
+		...loopRunRecordRun(result, parsed, findings, checker, noNotes, model),
+		forSession: job.createdBy?.sessionId, ordinal: nextOrdinal(job.id, deps),
+		...loopRunRecordFlags(payload, aborted, byPerson, running),
+	};
 }
 
 /**

@@ -12,11 +12,11 @@ import { answerClaimLive } from "./engine.ts";
 import { budgetState, loopWait } from "./job-status.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import { type Lane, parseLane } from "./lane.ts";
-import { parseRunOutput, stripProtocolTags } from "./protocol.ts";
+import { type RunFinding, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted, redact } from "./redact.ts";
 import { shortSessionId } from "./session-head.ts";
 import type { ClaimedRow } from "./requests.ts";
-import { type RunList, STOPPED_BY_PERSON } from "./run-list.ts";
+import { type Running, type RunList, STOPPED_BY_PERSON } from "./run-list.ts";
 import { type RunnerResult, type SubagentRequest, type SubagentRunner, failedRun } from "./runner.ts";
 import { stamp } from "./schedule.ts";
 import type { SubagentSlot, SubagentSlots } from "./slots.ts";
@@ -344,6 +344,132 @@ export function conversationOrigin(start: AnswerStart, sessionId: string, cwd: s
 	const runId = start.row.run.id;
 	return job ? { source: `cron:${job.name ?? job.id}`, run_id: runId, cwd, job_id: job.id, session_id: sessionId, who: job.name ?? job.id } : { source: start.finding.source, run_id: runId, cwd, session_id: sessionId, who: `conversation ${shortSessionId(sessionId)}` };
 }
+/** The pieces of a run's seat the phases below read, read once at the start. */
+interface AnswerRunCtx {
+	readonly runId: string;
+	readonly lane: Lane | undefined;
+	readonly job: LoopJob | undefined;
+	readonly loop: LoopJob | undefined;
+	readonly held: Held | undefined;
+	readonly capOf: ResolvedCap | undefined;
+	/** A window took the conversation back from this run. */
+	readonly takenBack: () => boolean;
+}
+
+/** What the runner is asked, if anything: refused seats, aborts and the transcript check fail without a run; else the run in the seat. */
+async function answerOutcome(start: AnswerStart, seat: AnswerSeat | undefined, deps: AnswerLaneDeps, ctx: AnswerRunCtx, signal: AbortSignal, running: Running | undefined): Promise<{ result: RunnerResult; asked: boolean }> {
+	const { row } = start;
+	const { loop, held, takenBack } = ctx;
+	let asked = false;
+	let result: RunnerResult;
+	if (seat?.lane === "refused") {
+		result = failedRun(`refused: ${seat.why}`);
+	} else if (!seat || signal.aborted || takenBack()) {
+		result = failedRun("aborted", { stopReason: "aborted" });
+	} else if (held && start.resume !== undefined && path.resolve(start.resume.file) !== path.resolve(held.sessionFile)) {
+		// The transcript the question was checked in is not the file this lease names: nothing runs in either.
+		result = failedRun(`refused: the question's transcript ${start.resume.file} is not the conversation's file ${held.sessionFile}`);
+	} else {
+		if (loop) {
+			try { deps.started(loop, row); }
+			catch (error) { deps.log(`loop ${loop.id}: start notification failed: ${errorText(error)}`, undefined, loop); }
+		}
+		try {
+			asked = true;
+			result = await deps.runner(requestOf(start, seat, originOf(start, seat), signal, (file) => { if (running) running.sessionFile = file; }, deps));
+		} catch (error) {
+			result = failedRun(errorText(error));
+		}
+	}
+	return { result, asked };
+}
+
+/** One finding's inbox entry as the lane's runs file it. */
+function answerFindingEntry(start: AnswerStart, result: RunnerResult, text: string, kind: RunFinding["kind"], ctx: AnswerRunCtx) {
+	const { row, finding } = start;
+	const { runId, loop, capOf } = ctx;
+	return {
+		source: loop ? `cron:${loop.name ?? loop.id.slice(0, "cron-".length + 8)}` : finding.source,
+		text, run_id: runId, job_id: loop?.id ?? finding.job_id, cwd: capOf!.cwd, kind: loop ? kind : "news" as const,
+		session_id: loop ? loop.createdBy?.sessionId : finding.session_id, transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
+	};
+}
+
+// The `<inbox>` findings are filed as the lane's runs file them; `<loop-state>` is not written:
+// the loop's notes stay those of its last scheduled run. A turn in a conversation files none, as
+// its job's turn there files none: its reply is in the conversation.
+async function fileAnswerFindings(start: AnswerStart, parsed: ReturnType<typeof parseRunOutput>, result: RunnerResult, stillThere: boolean, deps: AnswerLaneDeps, ctx: AnswerRunCtx): Promise<{ filed: string[]; repeats: number }> {
+	const { runId, loop, held, capOf, job } = ctx;
+	const filed: string[] = [];
+	let repeats = 0;
+	if (result.ok && stillThere && capOf && !held) {
+		for (const { text, kind } of parsed.findings) {
+			try {
+				const entry = answerFindingEntry(start, result, text, kind, ctx);
+				// A loop's run files as its scheduled runs do: the repeat rule holds for a resumed run too.
+				const added = loop ? await deps.stores.inbox.append(entry, { unlessRepeat: true }) : await deps.stores.inbox.append(entry);
+				if (added) filed.push(text);
+				else repeats++;
+			} catch (error) { deps.log(`answer ${runId.slice(0, 12)}: inbox append failed: ${errorText(error)}`, undefined, job); }
+		}
+	}
+	return { filed, repeats };
+}
+
+/** Whose session the answer was for, as the seat says it. */
+function answerForSession(ctx: AnswerRunCtx, finding: AnswerStart["finding"]): string | undefined {
+	const { job, loop, held } = ctx;
+	return held ? (job?.createdBy?.sessionId ?? held.sessionId) : loop ? loop.createdBy?.sessionId : finding.session_id;
+}
+
+/** The record's identity and outcome fields, before the model's. */
+function answerRecordHead(start: AnswerStart, parsed: ReturnType<typeof parseRunOutput>, result: RunnerResult, filed: string[], repeats: number, byPerson: boolean, ctx: AnswerRunCtx, finishedAt: string) {
+	const { row, finding } = start;
+	const { runId, lane, job, capOf } = ctx;
+	return {
+		runId, row: row.id, jobId: start.jobId, jobName: job?.name, stateful: lane?.kind === "loop", cwd: capOf?.cwd ?? finding.cwd,
+		pid: row.run.pid, startedAt: row.run.started_at, finishedAt, ok: result.ok, exitCode: result.exitCode,
+		error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
+		findings: filed.length, droppedFindings: parsed.droppedFindings, stateUpdated: false,
+		...(repeats ? { repeats } : {}),
+	};
+}
+
+/** The record's model and transcript fields. */
+function answerRecordRun(result: RunnerResult, filed: string[], ctx: AnswerRunCtx) {
+	const { held, capOf } = ctx;
+	return {
+		model: result.model ?? capOf?.model ?? undefined, usage: result.usage, warning: result.warning, retries: result.retries, compactions: result.compactions,
+		summary: previewRedacted(filed[0] ?? stripProtocolTags(result.text), 400) || undefined,
+		sessionId: result.sessionId ?? held?.sessionId, sessionFile: result.sessionFile ?? held?.sessionFile,
+	};
+}
+
+/** The record's closing flags: the resume the run was, the grant, who asked, and how it stopped. */
+function answerRecordFlags(start: AnswerStart, result: RunnerResult, aborted: boolean, byPerson: boolean, ctx: AnswerRunCtx, running: Running | undefined) {
+	const { row, finding } = start;
+	const { held } = ctx;
+	const requestedBy = row.payload?.requested_by ?? finding.claimed_by;
+	return {
+		...(held ? { resumed: held.sessionFile } : start.resume !== undefined ? { resumed: start.resume.file } : {}),
+		...(result.guard?.grant_used !== undefined ? { grant_used: result.guard.grant_used } : {}),
+		...(requestedBy ? { requestedBy: { sessionId: requestedBy } } : {}),
+		...(aborted ? { aborted: true as const } : {}),
+		...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
+	};
+}
+
+/** The run's record as the closing writes it. */
+function answerRecord(start: AnswerStart, parsed: ReturnType<typeof parseRunOutput>, result: RunnerResult, filed: string[], repeats: number, aborted: boolean, byPerson: boolean, deps: AnswerLaneDeps, ctx: AnswerRunCtx, signal: AbortSignal, running: Running | undefined, finishedAt: string): RunRecord {
+	return {
+		...answerRecordHead(start, parsed, result, filed, repeats, byPerson, ctx, finishedAt),
+		...answerRecordRun(result, filed, ctx),
+		forSession: answerForSession(ctx, start.finding),
+		cause: "answer",
+		...answerRecordFlags(start, result, aborted, byPerson, ctx, running),
+	};
+}
+
 /**
  * One run of an answer row, from E4b to C4. It never rejects. A seat that is gone (the loop was
  * removed since E4, a window took the conversation) runs nothing: the record says `aborted`, and the
@@ -352,83 +478,33 @@ export function conversationOrigin(start: AnswerStart, sessionId: string, cwd: s
  */
 async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps: AnswerLaneDeps): Promise<boolean> {
 	const now = deps.now ?? Date.now;
-	const { row, finding } = start;
+	const { row } = start;
 	const runId = row.run.id;
 	const running = deps.runs.get(runId);
 	const signal = running?.ctrl.signal ?? AbortSignal.abort();
 	const lane = parseLane(row.lane);
 	/** The lane's job: its loop, or the plain job of a conversation's finding. */
 	const job = seat && "job" in seat ? seat.job : undefined;
-	const loop = lane?.kind === "loop" ? job : undefined;
 	const held = seat?.lane === "conversation" ? seat.held : undefined;
-	const capOf = seat && seat.lane !== "refused" ? seat.cap : undefined;
-	/** A window took the conversation back from this run. */
-	const takenBack = (): boolean => held !== undefined && !deps.conversations.holds(held);
+	const ctx: AnswerRunCtx = {
+		runId, lane, job,
+		loop: lane?.kind === "loop" ? job : undefined,
+		held,
+		capOf: seat && seat.lane !== "refused" ? seat.cap : undefined,
+		takenBack: () => held !== undefined && !deps.conversations.holds(held),
+	};
 	let asked = false;
 	try {
-		let result: RunnerResult;
-		if (seat?.lane === "refused") {
-			result = failedRun(`refused: ${seat.why}`);
-		} else if (!seat || signal.aborted || takenBack()) {
-			result = failedRun("aborted", { stopReason: "aborted" });
-		} else if (held && start.resume !== undefined && path.resolve(start.resume.file) !== path.resolve(held.sessionFile)) {
-			// The transcript the question was checked in is not the file this lease names: nothing runs in either.
-			result = failedRun(`refused: the question's transcript ${start.resume.file} is not the conversation's file ${held.sessionFile}`);
-		} else {
-			if (loop) {
-				try { deps.started(loop, row); }
-				catch (error) { deps.log(`loop ${loop.id}: start notification failed: ${errorText(error)}`, undefined, loop); }
-			}
-			try {
-				asked = true;
-				result = await deps.runner(requestOf(start, seat, originOf(start, seat), signal, (file) => { if (running) running.sessionFile = file; }, deps));
-			} catch (error) {
-				result = failedRun(errorText(error));
-			}
-		}
+		const outcome = await answerOutcome(start, seat, deps, ctx, signal, running);
+		asked = outcome.asked;
+		const result = outcome.result;
 
-		// The `<inbox>` findings are filed as the lane's runs file them; `<loop-state>` is not written:
-		// the loop's notes stay those of its last scheduled run. A turn in a conversation files none, as
-		// its job's turn there files none: its reply is in the conversation.
 		const parsed = parseRunOutput(result.text);
 		const stillThere = !job || deps.stores.book().jobs.some((candidate) => candidate.id === job.id);
-		const filed: string[] = [];
-		let repeats = 0;
-		if (result.ok && stillThere && capOf && !held) {
-			for (const { text, kind } of parsed.findings) {
-				try {
-					const entry = {
-						source: loop ? `cron:${loop.name ?? loop.id.slice(0, "cron-".length + 8)}` : finding.source,
-						text, run_id: runId, job_id: loop?.id ?? finding.job_id, cwd: capOf.cwd, kind: loop ? kind : "news" as const,
-						session_id: loop ? loop.createdBy?.sessionId : finding.session_id, transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
-					};
-					// A loop's run files as its scheduled runs do: the repeat rule holds for a resumed run too.
-					const added = loop ? await deps.stores.inbox.append(entry, { unlessRepeat: true }) : await deps.stores.inbox.append(entry);
-					if (added) filed.push(text);
-					else repeats++;
-				} catch (error) { deps.log(`answer ${runId.slice(0, 12)}: inbox append failed: ${errorText(error)}`, undefined, job); }
-			}
-		}
-		const aborted = !result.ok && (result.stopReason === "aborted" || signal.aborted || takenBack());
+		const { filed, repeats } = await fileAnswerFindings(start, parsed, result, stillThere, deps, ctx);
+		const aborted = !result.ok && (result.stopReason === "aborted" || signal.aborted || ctx.takenBack());
 		const byPerson = aborted && signal.reason === STOPPED_BY_PERSON;
-		const requestedBy = row.payload?.requested_by ?? finding.claimed_by;
-		const record: RunRecord = {
-			runId, row: row.id, jobId: start.jobId, jobName: job?.name, stateful: lane?.kind === "loop", cwd: capOf?.cwd ?? finding.cwd,
-			pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(now()), ok: result.ok, exitCode: result.exitCode,
-			error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
-			findings: filed.length, droppedFindings: parsed.droppedFindings, stateUpdated: false,
-			...(repeats ? { repeats } : {}),
-			model: result.model ?? capOf?.model ?? undefined, usage: result.usage, warning: result.warning, retries: result.retries, compactions: result.compactions,
-			summary: previewRedacted(filed[0] ?? stripProtocolTags(result.text), 400) || undefined,
-			sessionId: result.sessionId ?? held?.sessionId, sessionFile: result.sessionFile ?? held?.sessionFile,
-			forSession: held ? (job?.createdBy?.sessionId ?? held.sessionId) : loop ? loop.createdBy?.sessionId : finding.session_id,
-			cause: "answer",
-			...(held ? { resumed: held.sessionFile } : start.resume !== undefined ? { resumed: start.resume.file } : {}),
-			...(result.guard?.grant_used !== undefined ? { grant_used: result.guard.grant_used } : {}),
-			...(requestedBy ? { requestedBy: { sessionId: requestedBy } } : {}),
-			...(aborted ? { aborted: true as const } : {}),
-			...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
-		};
+		const record = answerRecord(start, parsed, result, filed, repeats, aborted, byPerson, deps, ctx, signal, running, stamp(now()));
 		const closed = await deps.answers.close(row, now(), record);
 		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: ${closed.state}${result.ok ? "" : ` (${record.error})`}`, "info", job);
 	} catch (error) {
