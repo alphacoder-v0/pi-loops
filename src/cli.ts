@@ -34,7 +34,7 @@ import { type PersonAnswers, conversationFile, personAnswers } from "./answers.t
 import { ConversationIndex } from "./conversation-rows.ts";
 import { sameProject } from "./paths.ts";
 import { SUCCESSOR_START_MS, afterUpgrade, copyVersion, foregroundRestarts, handoverOwed, upgradeReport } from "./handover.ts";
-import { crashPaused, crashPauseText, ensureHost, liveHostService, noPageComing, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
+import { crashPaused, crashPauseText, ensureHost, type EnsureAction, liveHostService, noPageComing, HOST_LOG, hostCommand, scriptNode, thisRuntime, type Runtime, hostServiceAlive, LEAVE_WAIT_MS, readHostService, recentCrashReason, RESTART_WAIT_LINE, readSpawnLog, removeHostService, type EnsureHostOptions, type HostServiceRecord } from "./host-control.ts";
 import { hostEnv, loadConfig, defaultLoopsDir, piAgentDir, pagePortOf, expandHome } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
@@ -1725,20 +1725,12 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 /** Whether `openPage` tries a browser: `remote` is a terminal over ssh, where it never does. */
 export type PageBrowser = "yes" | "no" | "remote";
 
-/**
- * Open the page on a conversation and say so in `out`: start pi-loops in the background as `host`
- * says when it is not running, ask it for `page-open`, print the one-use link, then try the browser
- * and say what happened. `pi-loops`, `pi-loops open` and `/pi-loops web` all come here. `link` is
- * the printed address with its key, for a caller that also copies it.
- */
-export async function openPage(
+/** The host side of a page opening: pi-loops up, a stop by hand ended, or the failure line printed. */
+async function ensurePageUp(
 	dir: string,
-	req: { cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[] },
-	how: { key: boolean; browser: PageBrowser; host: EnsureHostOptions },
+	how: { host: EnsureHostOptions },
 	out: (line: string) => void,
-	slowNote: () => void = () => {},
-	onLink: (link: string) => void | Promise<void> = () => {},
-): Promise<{ code: number; link?: string }> {
+): Promise<{ ensured: { action: EnsureAction; pid?: number; up?: boolean; error?: string }; rec: HostServiceRecord } | undefined> {
 	// Asking for the page is asking for pi-loops: a stop by hand ends here, or the process it starts
 	// would find the mark and leave again. Every loop and rule resumes with it, which is said once
 	// pi-loops is up; if it does not come up, the stop stays as it was.
@@ -1753,14 +1745,22 @@ export async function openPage(
 	}
 	if (!rec) {
 		out(why ? `pi-loops did not start: ${why}` : `pi-loops: the page did not come up within ${PAGE_WAIT_MS / 1000} s; see ${path.join(dir, HOST_LOG)}`);
-		return { code: 1 };
+		return undefined;
 	}
-	const waiting = (r: HostServiceRecord | undefined) => (r && !r.url && r.pageWaiting ? pageWaitingLine(r.pageWaiting.reason, pageAddress(dir)) : undefined);
-	const held = waiting(rec);
-	if (held) {
-		out(held);
-		return { code: 1 };
-	}
+	return { ensured, rec };
+}
+
+type PageOpenAnswer = Awaited<ReturnType<typeof askHost>>;
+
+/** The `page-open` ask and its failure lines; the answer when it came and is ok. */
+async function askPageOpen(
+	dir: string,
+	req: { cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[] },
+	how: { key: boolean; browser: PageBrowser },
+	rec: HostServiceRecord,
+	slowNote: () => void,
+	out: (line: string) => void,
+): Promise<NonNullable<PageOpenAnswer> & { ok: true } | undefined> {
 	// Asked while the page may still be binding: pi starts beside the bind, and the answer brings the
 	// address. Opening may also wait for an older pi in that conversation to stop, up to 15 s.
 	const wantOpen = how.browser === "yes";
@@ -1768,19 +1768,57 @@ export async function openPage(
 	const res = await askHost(dir, { op: "page-open", ...req, ...(wantOpen ? { openFile: true } : {}), ...(how.key ? { copyKey: true } : {}) }, PAGE_OPEN_WAIT_MS).finally(() => clearTimeout(slow));
 	if (!res) {
 		out(`pi-loops (pid ${rec.pid}) is not answering; see ${path.join(dir, HOST_LOG)}`);
-		return { code: 1 };
+		return undefined;
 	}
 	if (!res.ok) {
-		out(waiting(readHostService(dir)) ?? `pi-loops: ${res.error}`);
+		out(pageWaitingOf(dir) ?? `pi-loops: ${res.error}`);
+		return undefined;
+	}
+	return res as NonNullable<PageOpenAnswer> & { ok: true };
+}
+
+/** The waiting line of a host still binding its page, when one is. */
+function pageWaitingOf(dir: string): string | undefined {
+	const r = readHostService(dir);
+	return r && !r.url && r.pageWaiting ? pageWaitingLine(r.pageWaiting.reason, pageAddress(dir)) : undefined;
+}
+
+/** How the browser opening ended for an answered `page-open`. The browser opens on a file only this user can read, which holds the key: an argv is anyone's. */
+async function browserOutcome(browser: PageBrowser, res: { openFile?: string }): Promise<OpenOutcome> {
+	const openTarget = browser === "yes" && res.openFile ? openFileTarget(res.openFile, thisMachine()) : undefined;
+	return browser === "remote" ? "remote" : browser === "no" ? "not-asked" : openTarget ? await openOutcome(openTarget, res.openFile!) : "failed";
+}
+
+/**
+ * Open the page on a conversation and say so in `out`: start pi-loops in the background as `host`
+ * says when it is not running, ask it for `page-open`, print the one-use link, then try the browser
+ * and say what happened. `pi-loops`, `pi-loops open` and `/pi-loops web` all come here. `link` is
+ * the printed address with its key, for a caller that also copies it.
+ */
+export async function openPage(
+	dir: string,
+	req: { cwd: string; sessionId?: string; sessionFile?: string; piArgs: string[] },
+	how: { key: boolean; browser: PageBrowser; host: EnsureHostOptions },
+	out: (line: string) => void,
+	slowNote: () => void = () => {},
+	onLink: (link: string) => void | Promise<void> = () => {},
+): Promise<{ code: number; link?: string }> {
+	const up = await ensurePageUp(dir, how, out);
+	if (!up) return { code: 1 };
+	const { ensured, rec } = up;
+	const waiting = (r: HostServiceRecord | undefined) => (r && !r.url && r.pageWaiting ? pageWaitingLine(r.pageWaiting.reason, pageAddress(dir)) : undefined);
+	const held = waiting(rec);
+	if (held) {
+		out(held);
 		return { code: 1 };
 	}
+	const res = await askPageOpen(dir, req, how, rec, slowNote, out);
+	if (!res) return { code: 1 };
 	const link = pageLink({ url: res.url!, copyKey: res.copyKey, key: how.key });
 	if (ensured.up && ensured.pid === rec.pid) out("started pi-loops in the background");
 	out(`pi-loops: ${link}`);
 	if (how.key) await onLink(link);
-	// The browser opens on a file only this user can read, which holds the key: an argv is anyone's.
-	const openTarget = wantOpen && res.openFile ? openFileTarget(res.openFile, thisMachine()) : undefined;
-	const outcome: OpenOutcome = how.browser === "remote" ? "remote" : how.browser === "no" ? "not-asked" : openTarget ? await openOutcome(openTarget, res.openFile!) : "failed";
+	const outcome = await browserOutcome(how.browser, res);
 	for (const line of pageOutcomeLines({ outcome, key: how.key, ignoredArgs: res.ignoredArgs })) out(line);
 	return { code: 0, ...(how.key ? { link } : {}) };
 }

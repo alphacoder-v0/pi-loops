@@ -816,6 +816,37 @@ export class McpSource {
 		});
 	}
 
+	/** A response frame settles the request it answers. */
+	private settleResponse(f: any): void {
+		const p = this.pending.get(f.id);
+		if (!p) return;
+		// resolve/reject settle the entry themselves (delete + clear timer + detach abort listener).
+		if (f.error) p.reject(new Error(f.error.message ?? JSON.stringify(f.error)));
+		else p.resolve(f.result);
+	}
+
+	/** A notification frame flows out to the source's hook, unless the source has stopped. */
+	private noteNotification(f: any): void {
+		// A line read before the stop and parsed after it: whoever owned this source has let it go.
+		if (this.stopped) return;
+		this.status.lastEventAt = stamp();
+		this.status.queuedCount++;
+		this.status.lastError = undefined; // A successful push clears the last error
+		this.hooks.onNotification({ method: f.method, params: f.params ?? {} });
+	}
+
+	/** One frame of a parsed line, by shape: response, request, or notification. */
+	private oneFrame(f: any, send: (frame: unknown) => void): void {
+		if (!f || typeof f !== "object") return;
+		if (f.id !== undefined && f.method === undefined) return this.settleResponse(f);
+		if (f.method !== undefined && f.id !== undefined) {
+			if (f.method === "ping") send({ jsonrpc: "2.0", id: f.id, result: {} });
+			else send({ jsonrpc: "2.0", id: f.id, error: { code: -32601, message: `pi-loops is a notification-only client; ${f.method} is not supported` } });
+			return;
+		}
+		if (typeof f.method === "string") this.noteNotification(f);
+	}
+
 	/** One JSON-RPC frame from the server. Responses settle requests; notifications flow out; requests get a polite error. */
 	handleFrame(line: string, send: (frame: unknown) => void): void {
 		const text = line.trim();
@@ -827,26 +858,7 @@ export class McpSource {
 			return;
 		}
 		const frames = Array.isArray(msg) ? msg : [msg];
-		for (const f of frames) {
-			if (!f || typeof f !== "object") continue;
-			if (f.id !== undefined && f.method === undefined) {
-				const p = this.pending.get(f.id);
-				if (!p) continue;
-				// resolve/reject settle the entry themselves (delete + clear timer + detach abort listener).
-				if (f.error) p.reject(new Error(f.error.message ?? JSON.stringify(f.error)));
-				else p.resolve(f.result);
-			} else if (f.method !== undefined && f.id !== undefined) {
-				if (f.method === "ping") send({ jsonrpc: "2.0", id: f.id, result: {} });
-				else send({ jsonrpc: "2.0", id: f.id, error: { code: -32601, message: `pi-loops is a notification-only client; ${f.method} is not supported` } });
-			} else if (typeof f.method === "string") {
-				// A line read before the stop and parsed after it: whoever owned this source has let it go.
-				if (this.stopped) continue;
-				this.status.lastEventAt = stamp();
-				this.status.queuedCount++;
-				this.status.lastError = undefined; // A successful push clears the last error
-				this.hooks.onNotification({ method: f.method, params: f.params ?? {} });
-			}
-		}
+		for (const f of frames) this.oneFrame(f, send);
 	}
 }
 
