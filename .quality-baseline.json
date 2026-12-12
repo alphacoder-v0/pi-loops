@@ -116,9 +116,9 @@
       "rule": "complexity-cyclomatic",
       "file": "src/sdk-runner.ts",
       "count": 1,
-      "metric": 55,
+      "metric": 24,
       "metrics": [
-        55
+        24
       ],
       "sample": "55 cyclomatic complexity in runOnce",
       "added_at": "2026-12-10T10:10:29+00:00",
@@ -129,37 +129,11 @@
       "rule": "complexity-cognitive",
       "file": "src/sdk-runner.ts",
       "count": 1,
-      "metric": 45,
+      "metric": 17,
       "metrics": [
-        45
+        17
       ],
       "sample": "45 cognitive complexity in runOnce",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "31e992dd1d28d2c1": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/engine.ts",
-      "count": 1,
-      "metric": 51,
-      "metrics": [
-        51
-      ],
-      "sample": "51 cyclomatic complexity in unclaimed",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "ab45bb03ff8196e7": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/engine.ts",
-      "count": 1,
-      "metric": 49,
-      "metrics": [
-        49
-      ],
-      "sample": "49 cognitive complexity in unclaimed",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -498,32 +472,6 @@
         37
       ],
       "sample": "37 cognitive complexity in decideDrain",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6e317ae94559b4db": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/host-control-channel.ts",
-      "count": 1,
-      "metric": 37,
-      "metrics": [
-        37
-      ],
-      "sample": "37 cyclomatic complexity in answer",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b66523d74250ae12": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/host-control-channel.ts",
-      "count": 1,
-      "metric": 54,
-      "metrics": [
-        54
-      ],
-      "sample": "54 cognitive complexity in answer",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -7580,6 +7528,12 @@
       "event": "prune",
       "removed": 5,
       "tightened": 0
+    },
+    {
+      "at": "2026-12-12T07:13:50+00:00",
+      "event": "prune",
+      "removed": 4,
+      "tightened": 2
     }
   ]
 }

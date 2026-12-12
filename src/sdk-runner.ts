@@ -846,75 +846,120 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			if (req.resume !== undefined && !fs.existsSync(req.resume.file)) return failedRun(`the transcript to resume is gone: ${req.resume.file}`);
 			const existing = opensExisting(req);
 			let model: Model<any> | undefined;
-			try {
-				const parent = deps.getParentModel();
-				// Only a pinned model needs the catalogue; the parent's model is already resolved.
-				let resolved: ReturnType<typeof resolveRunModel> = { model: parent };
-				if (req.model) resolved = resolveRunModel(req.model, parent, await modelRuntime());
-				else if (existing) resolved = { model: undefined }; // a conversation or a transcript keeps the model it was using
-				if (resolved.error) return failedRun(resolved.error);
-				model = resolved.model;
-				if (resolved.warning) {
-					telemetry.warning = resolved.warning;
-					deps.log?.(resolved.warning);
+			// The run's model: the parent's, or the pinned one out of the catalogue. A failure here is
+			// the run's result, so the caller returns it unchanged.
+			const resolveModel = async (): Promise<RunnerResult | undefined> => {
+				try {
+					const parent = deps.getParentModel();
+					// Only a pinned model needs the catalogue; the parent's model is already resolved.
+					let resolved: ReturnType<typeof resolveRunModel> = { model: parent };
+					if (req.model) resolved = resolveRunModel(req.model, parent, await modelRuntime());
+					else if (existing) resolved = { model: undefined }; // a conversation or a transcript keeps the model it was using
+					if (resolved.error) return failedRun(resolved.error);
+					model = resolved.model;
+					if (resolved.warning) {
+						telemetry.warning = resolved.warning;
+						deps.log?.(resolved.warning);
+					}
+					if (!model && !existing) return failedRun("no model is available for the sub-agent (the session has none and the job pins none)");
+				} catch (err: any) {
+					return failedRun(`model runtime: ${errorText(err)}`);
 				}
-				if (!model && !existing) return failedRun("no model is available for the sub-agent (the session has none and the job pins none)");
-			} catch (err: any) {
-				return failedRun(`model runtime: ${errorText(err)}`);
-			}
+				return undefined;
+			};
 
-			const shared = await untilStopped(deps.customTools(req));
-			if (shared === STOPPED) return stoppedResult();
-			const own = loopRunTools(req, deps.loopsDir ?? defaultLoopsDir());
-			const customTools = [...shared, ...own];
-			// A held turn runs in someone's conversation, so its loaded set is that conversation's own;
-			// both kinds of set stub `invalidate` (`subSessionResources`).
-			// A held turn borrows its conversation's cached set and hands it back however the run ends.
-			// A loop's run borrows the shared set the same way, so a newer set does not shut this one under it.
-			const load = loadedSubSessionResources(req, deps);
-			releaseHeld = () => void load.then((h) => h.done()).catch(() => undefined);
-			const resources = await untilStopped(load.then((h) => h.resources));
-			if (resources === STOPPED) return stoppedResult();
-			const allowed = withOwnTools(capTools(req), own.map((tool) => tool.name));
-			// The file `laneTranscript` chose may have been swapped since: just before pi opens it, it is
-			// still a regular file and no link; once open, it is still the session it was chosen for.
-			if (req.resume !== undefined && !regularFile(req.resume.file)) return failedRun(`the transcript to resume is no longer a regular file: ${req.resume.file}`);
-			// A held turn's conversation the same way: pi opens a path that is gone as a new session there,
-			// and would write that file. Its session id is the proof that it is the conversation.
-			if (req.sessionFile !== undefined && !regularFile(req.sessionFile)) return failedRun(`the conversation's file is gone or is no longer a regular file: ${req.sessionFile}`);
-			// This request's own manager: the guard knows the run by this object, not by its file's path.
-			const sessionManager = existing ? SessionManager.open(existing) : req.sessionDir ? SessionManager.create(req.cwd, req.sessionDir) : SessionManager.inMemory(req.cwd);
-			if (req.resume !== undefined && sessionManager.getSessionId() !== req.resume.sessionId) return failedRun(`the transcript to resume opened as another session (${sessionManager.getSessionId()}, not ${req.resume.sessionId}): ${req.resume.file}`);
-			if (req.sessionFile !== undefined && sessionManager.getSessionId() !== req.sessionId) return failedRun(`the conversation's file opened as another session (${sessionManager.getSessionId()}, not ${req.sessionId}): ${req.sessionFile}`);
-			const created = await untilStopped(
-				createAgentSession({
-					cwd: req.cwd,
-					agentDir: deps.agentDir,
-					model,
-					thinkingLevel: (req.thinking ?? (existing ? undefined : deps.getParentThinking())) as Thinking,
-					tools: subSessionTools(allowed, deps.getParentTools?.(), customTools),
-					customTools,
-					resourceLoader: resources.loader,
-					sessionManager,
-					settingsManager: resources.settingsManager,
-					modelRuntime: await modelRuntime(),
-					sessionStartEvent: { type: "session_start", reason: "new" },
-				}),
-			);
-			if (created === STOPPED) return stoppedResult();
-			session = created.session;
-			// The built-in tools of the chat the job was made in, and no more: a run in the background has
-			// no `--tools` of its own. Extension, MCP and automation tools stay as they are.
-			if (allowed.builtinTools && !allowed.tools) session.setActiveToolsByName(keepBuiltins(session.getActiveToolNames(), allowed.builtinTools));
-			// A cap's `within`: of what the session gives, only these.
-			const active = session.getActiveToolNames();
-			const kept = allowed.keep(active);
-			if (kept.length !== active.length) session.setActiveToolsByName(kept);
-			// A held turn or a resumed run opens a session that already has a history and a cost: measure from here.
-			if (existing) baseline = { messages: session.messages.length, stats: session.getSessionStats() };
-			if (session.sessionFile) req.onSessionFile?.(session.sessionFile);
-			// Before the prompt: the guard finds this run by its session manager from the first call on.
-			if (req.guard && deps.guard && session.sessionFile) leaveSeat = deps.guard.seats.enter(sessionManager, session.sessionFile, req.guard).leave;
+			let customTools: Awaited<ReturnType<typeof deps.customTools>> | undefined;
+			let resources: Awaited<Awaited<ReturnType<typeof loadedSubSessionResources>>["resources"]> | undefined;
+			let allowed: ReturnType<typeof withOwnTools> | undefined;
+			// The run's tools and resource set, borrowed and handed back however the run ends.
+			// A stopped setup is the run's stopped result; anything else is undefined, to continue.
+			const loadResources = async (): Promise<(RunnerResult & {}) | undefined> => {
+				const shared = await untilStopped(deps.customTools(req));
+				if (shared === STOPPED) return stoppedResult();
+				const own = loopRunTools(req, deps.loopsDir ?? defaultLoopsDir());
+				customTools = [...shared, ...own];
+				// A held turn runs in someone's conversation, so its loaded set is that conversation's own;
+				// both kinds of set stub `invalidate` (`subSessionResources`).
+				// A held turn borrows its conversation's cached set and hands it back however the run ends.
+				// A loop's run borrows the shared set the same way, so a newer set does not shut this one under it.
+				const load = loadedSubSessionResources(req, deps);
+				releaseHeld = () => void load.then((h) => h.done()).catch(() => undefined);
+				const loaded = await untilStopped(load.then((h) => h.resources));
+				if (loaded === STOPPED) return stoppedResult();
+				resources = loaded;
+				allowed = withOwnTools(capTools(req), own.map((tool) => tool.name));
+				return undefined;
+			};
+			// The run's session: the file it opens is checked the moment before pi opens it, the manager
+			// proves it is the conversation it was chosen for, and the created session is capped to the
+			// tools the job may use. A failure or a stopped setup is the run's result.
+			// The files pi is about to open, checked the moment before: still regular files, and the
+			// manager that opens them still proves the session they were chosen for.
+			const checkedManager = (): RunnerResult | ReturnType<typeof SessionManager.inMemory> => {
+				// The file `laneTranscript` chose may have been swapped since: just before pi opens it, it is
+				// still a regular file and no link; once open, it is still the session it was chosen for.
+				if (req.resume !== undefined && !regularFile(req.resume.file)) return failedRun(`the transcript to resume is no longer a regular file: ${req.resume.file}`);
+				// A held turn's conversation the same way: pi opens a path that is gone as a new session there,
+				// and would write that file. Its session id is the proof that it is the conversation.
+				if (req.sessionFile !== undefined && !regularFile(req.sessionFile)) return failedRun(`the conversation's file is gone or is no longer a regular file: ${req.sessionFile}`);
+				// This request's own manager: the guard knows the run by this object, not by its file's path.
+				const sessionManager = existing ? SessionManager.open(existing) : req.sessionDir ? SessionManager.create(req.cwd, req.sessionDir) : SessionManager.inMemory(req.cwd);
+				if (req.resume !== undefined && sessionManager.getSessionId() !== req.resume.sessionId) return failedRun(`the transcript to resume opened as another session (${sessionManager.getSessionId()}, not ${req.resume.sessionId}): ${req.resume.file}`);
+				if (req.sessionFile !== undefined && sessionManager.getSessionId() !== req.sessionId) return failedRun(`the conversation's file opened as another session (${sessionManager.getSessionId()}, not ${req.sessionId}): ${req.sessionFile}`);
+				return sessionManager;
+			};
+			// The created session's tools capped to what the job may use, its baseline measured, its
+			// guard seat taken before the first prompt.
+			const configureSession = (sessionManager: ReturnType<typeof SessionManager.inMemory>): void => {
+				// The built-in tools of the chat the job was made in, and no more: a run in the background has
+				// no `--tools` of its own. Extension, MCP and automation tools stay as they are.
+				if (allowed!.builtinTools && !allowed!.tools) session!.setActiveToolsByName(keepBuiltins(session!.getActiveToolNames(), allowed!.builtinTools));
+				// A cap's `within`: of what the session gives, only these.
+				const active = session!.getActiveToolNames();
+				const kept = allowed!.keep(active);
+				if (kept.length !== active.length) session!.setActiveToolsByName(kept);
+				// A held turn or a resumed run opens a session that already has a history and a cost: measure from here.
+				if (existing) baseline = { messages: session!.messages.length, stats: session!.getSessionStats() };
+				if (session!.sessionFile) req.onSessionFile?.(session!.sessionFile);
+				// Before the prompt: the guard finds this run by its session manager from the first call on.
+				if (req.guard && deps.guard && session!.sessionFile) leaveSeat = deps.guard.seats.enter(sessionManager, session!.sessionFile, req.guard).leave;
+			};
+			const openSession = async (): Promise<RunnerResult | undefined> => {
+				const checked = checkedManager();
+				// A failed check is the run's result; anything else is the manager that passed it.
+				if (typeof (checked as RunnerResult).ok === "boolean") return checked as RunnerResult;
+				const sessionManager = checked as ReturnType<typeof SessionManager.inMemory>;
+				const created = await untilStopped(
+					createAgentSession({
+						cwd: req.cwd,
+						agentDir: deps.agentDir,
+						model,
+						thinkingLevel: (req.thinking ?? (existing ? undefined : deps.getParentThinking())) as Thinking,
+						tools: subSessionTools(allowed!, deps.getParentTools?.(), customTools!),
+						customTools: customTools!,
+						resourceLoader: resources!.loader,
+						sessionManager,
+						settingsManager: resources!.settingsManager,
+						modelRuntime: await modelRuntime(),
+						sessionStartEvent: { type: "session_start", reason: "new" },
+					}),
+				);
+				if (created === STOPPED) return stoppedResult();
+				session = created.session;
+				configureSession(sessionManager);
+				return undefined;
+			};
+
+
+			const modelFailed = await resolveModel();
+			if (modelFailed) return modelFailed;
+			const loadFailed = await loadResources();
+			if (loadFailed) return loadFailed;
+			const openFailed = await openSession();
+			if (openFailed) return openFailed;
+			// openSession returned, so the run has its session; the closure's assignment is invisible
+			// to the compiler, not to the flow.
+			const running = session!;
 
 			// Nobody else watches this session, so what the run had to do to get through is only
 			// visible here: silent provider retries and context compactions.
@@ -923,7 +968,7 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			// opening the transcript. It goes to the same log the rest of the diagnostics do.
 			const debug = envFlag("LOOPS_DEBUG");
 			const label = `${req.kind}/${(req.jobId ?? req.traceId ?? "?").slice(0, 12)}`;
-			unsubscribe = session.subscribe((e: any) => {
+			unsubscribe = running.subscribe((e: any) => {
 				// The per-event lease check of a held turn. pi persists at message and tool boundaries, so
 				// stopping at the first event after a window took the conversation bounds what is written
 				// after it to what pi writes when a turn is aborted: the result of the tool that was
@@ -954,13 +999,13 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			if (debug) deps.log?.(`debug ${label}: started in ${req.cwd} on ${model?.provider}/${model?.id}`);
 			// The parent's extensions get their session_start (they may register tools or state there),
 			// exactly as pi's own headless modes bind them.
-			const bound = await untilStopped(session.bindExtensions({ mode: "print", onError: (e) => deps.log?.(`sub-agent extension ${e.extensionPath} ${e.event}: ${e.error}`) }));
+			const bound = await untilStopped(running.bindExtensions({ mode: "print", onError: (e) => deps.log?.(`sub-agent extension ${e.extensionPath} ${e.event}: ${e.error}`) }));
 			if (bound === STOPPED) return stoppedResult();
 			// Setup can take seconds; the runs beside this one were spending throughout. Check with the
 			// session in hand, before the first token is bought, then once per turn from the subscriber.
-			if (overBudget()) return collect(session, req, timedOut, undefined, telemetry, budgetStopMessage, baseline);
-			await session.prompt(req.prompt);
-			return collect(session, req, timedOut, undefined, telemetry, budgetStopMessage, baseline);
+			if (overBudget()) return collect(running, req, timedOut, undefined, telemetry, budgetStopMessage, baseline);
+			await running.prompt(req.prompt);
+			return collect(running, req, timedOut, undefined, telemetry, budgetStopMessage, baseline);
 		} catch (err: any) {
 			const message = errorText(err);
 			if (session) return collect(session, req, timedOut, message, telemetry, budgetStopMessage, baseline);
