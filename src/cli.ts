@@ -643,56 +643,70 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
  * the setup script is shown to a person before it runs and the jobs are created after a
  * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
  */
+/** The packaged and installed recipes, one line each. */
+function recipeList(cwd: string, loopsDir: string, out: (line: string) => void): number {
+	const packaged = listRecipes();
+	const installed = new Map(installedRecipes(cwd).map((r) => [r.recipe, r]));
+	const jobs = new JobStore(loopsDir).load().filter((j) => j.recipe && sameProject(j.cwd, cwd));
+	for (const r of packaged) {
+		const rec = installed.get(r.manifest.name);
+		const n = jobs.filter((j) => j.recipe === r.manifest.name).length;
+		out(`${r.manifest.name.padEnd(17)} ${rec ? `[installed: ${rec.level}, ${plural(n, "loop")}] ` : ""}${r.manifest.line ?? r.manifest.summary}`);
+	}
+	for (const rec of installed.values()) if (!packaged.some((r) => r.manifest.name === rec.recipe)) out(`${rec.recipe.padEnd(17)} installed from ${rec.source} (${rec.level})`);
+	if (!packaged.length && !installed.size) out("no recipes packaged, none installed here");
+	return 0;
+}
+
+/** What a recipe is: its summary, levels, files and the cron lines it would create. */
+function recipeShow(recipe: ReturnType<typeof loadRecipe>, cwd: string, out: (line: string) => void): number {
+	const m = recipe.manifest;
+	const rel = path.join(INSTALL_ROOT, m.name);
+	out(`${m.name} (${recipe.dir})`);
+	out(`  ${m.summary}`);
+	out(`  levels: ${m.levels.join(", ")}   tracker: ${m.needsTracker ? "needs docs/agents/issue-tracker.md" : "not needed"}${m.setup ? `   setup: ${m.setup}` : ""}`);
+	out(`  files → ${rel}/: ${playbookFiles(m).join(", ")}`);
+	for (const j of m.jobs) out(`  /cron add ${addLineFor(j, rel)}`);
+	const record = readRecord(installDirFor(cwd, m.name));
+	if (record) out(`  installed in ${cwd}: ${record.level}, ${record.installedAt}, pi-loops ${record.version}`);
+	return 0;
+}
+
+/** The level a recipe installs at: the one asked for when the recipe supports it, its lowest otherwise. */
+function recipeLevel(m: ReturnType<typeof loadRecipe>["manifest"], asked: string | undefined): AutonomyLevel {
+	if (!asked) return m.levels[0];
+	if (!m.levels.includes(asked as AutonomyLevel)) throw new Error(`${m.name} supports ${m.levels.join(", ")}, not "${asked}" (levels are ${AUTONOMY_LEVELS.join(", ")})`);
+	return asked as AutonomyLevel;
+}
+
+/** Copy a recipe's files into the project and say how its jobs get created — pi's `/recipe add` does the creating. */
+function recipeAdd(recipe: ReturnType<typeof loadRecipe>, resolved: ReturnType<typeof resolveRecipeRef>, opts: { level?: string; overwrite: boolean }, cwd: string, out: (line: string) => void): number {
+	const m = recipe.manifest;
+	const rel = path.join(INSTALL_ROOT, m.name);
+	const level = recipeLevel(m, opts.level);
+	const plan = planInstall(recipe, cwd, level);
+	const record = installFiles(recipe, cwd, level, { overwrite: opts.overwrite, source: resolved.source });
+	const excluded = ensureExcluded(cwd, rel);
+	if (m.needsTracker && fs.existsSync(path.join(cwd, TRACKER_FILE))) ensureExcluded(cwd, TRACKER_FILE, "file");
+	out(`copied ${plural(record.files.length, "file")} → ${plan.targetDir}/ (level ${level}${opts.level ? "" : ", the lowest; --level to choose"})`);
+	for (const f of plan.changed) out(`  ${f}: ${opts.overwrite ? "overwritten" : "kept as edited (--overwrite replaces it)"}`);
+	out(excluded === "no-git" ? "not a git repository: nothing to exclude" : `.git/info/exclude: ${excluded === "added" ? "added" : "already listed"}`);
+	if (m.needsTracker && !fs.existsSync(path.join(cwd, TRACKER_FILE))) out(`${m.name} reads docs/agents/issue-tracker.md and this project has none: /recipe add ${m.name} in pi writes it with you first`);
+	out(`no jobs created: open pi in ${cwd} and run /recipe add ${m.name} — it shows ${m.setup ? `${m.setup} and ` : ""}these lines, then creates them:`);
+	for (const line of plan.addLines) out(`  /cron add ${line}`);
+	return 0;
+}
+
 async function recipeCommand(positional: string[], opts: { level?: string; overwrite: boolean }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const sub = positional[0] ?? "list";
-	if (sub === "list") {
-		const packaged = listRecipes();
-		const installed = new Map(installedRecipes(cwd).map((r) => [r.recipe, r]));
-		const jobs = new JobStore(loopsDir).load().filter((j) => j.recipe && sameProject(j.cwd, cwd));
-		for (const r of packaged) {
-			const rec = installed.get(r.manifest.name);
-			const n = jobs.filter((j) => j.recipe === r.manifest.name).length;
-			out(`${r.manifest.name.padEnd(17)} ${rec ? `[installed: ${rec.level}, ${plural(n, "loop")}] ` : ""}${r.manifest.line ?? r.manifest.summary}`);
-		}
-		for (const rec of installed.values()) if (!packaged.some((r) => r.manifest.name === rec.recipe)) out(`${rec.recipe.padEnd(17)} installed from ${rec.source} (${rec.level})`);
-		if (!packaged.length && !installed.size) out("no recipes packaged, none installed here");
-		return 0;
-	}
-	if (sub === "show" || sub === "add") {
-		const ref = positional[1];
-		if (!ref) throw new UsageError(`recipe ${sub} needs a recipe name or a directory`);
-		const resolved = resolveRecipeRef(ref, { cwd });
-		const recipe = loadRecipe(resolved.dir);
-		const m = recipe.manifest;
-		const rel = path.join(INSTALL_ROOT, m.name);
-		if (sub === "show") {
-			out(`${m.name} (${recipe.dir})`);
-			out(`  ${m.summary}`);
-			out(`  levels: ${m.levels.join(", ")}   tracker: ${m.needsTracker ? "needs docs/agents/issue-tracker.md" : "not needed"}${m.setup ? `   setup: ${m.setup}` : ""}`);
-			out(`  files → ${rel}/: ${playbookFiles(m).join(", ")}`);
-			for (const j of m.jobs) out(`  /cron add ${addLineFor(j, rel)}`);
-			const record = readRecord(installDirFor(cwd, m.name));
-			if (record) out(`  installed in ${cwd}: ${record.level}, ${record.installedAt}, pi-loops ${record.version}`);
-			return 0;
-		}
-		let level = m.levels[0];
-		if (opts.level) {
-			if (!m.levels.includes(opts.level as AutonomyLevel)) throw new Error(`${m.name} supports ${m.levels.join(", ")}, not "${opts.level}" (levels are ${AUTONOMY_LEVELS.join(", ")})`);
-			level = opts.level as AutonomyLevel;
-		}
-		const plan = planInstall(recipe, cwd, level);
-		const record = installFiles(recipe, cwd, level, { overwrite: opts.overwrite, source: resolved.source });
-		const excluded = ensureExcluded(cwd, rel);
-		if (m.needsTracker && fs.existsSync(path.join(cwd, TRACKER_FILE))) ensureExcluded(cwd, TRACKER_FILE, "file");
-		out(`copied ${plural(record.files.length, "file")} → ${plan.targetDir}/ (level ${level}${opts.level ? "" : ", the lowest; --level to choose"})`);
-		for (const f of plan.changed) out(`  ${f}: ${opts.overwrite ? "overwritten" : "kept as edited (--overwrite replaces it)"}`);
-		out(excluded === "no-git" ? "not a git repository: nothing to exclude" : `.git/info/exclude: ${excluded === "added" ? "added" : "already listed"}`);
-		if (m.needsTracker && !fs.existsSync(path.join(cwd, TRACKER_FILE))) out(`${m.name} reads docs/agents/issue-tracker.md and this project has none: /recipe add ${m.name} in pi writes it with you first`);
-		out(`no jobs created: open pi in ${cwd} and run /recipe add ${m.name} — it shows ${m.setup ? `${m.setup} and ` : ""}these lines, then creates them:`);
-		for (const line of plan.addLines) out(`  /cron add ${line}`);
-		return 0;
-	}
-	throw new UsageError(`unknown recipe command ${JSON.stringify(sub)}: pi-loops recipe list | show <name|path> | add <name|path>`);
+	if (sub === "list") return recipeList(cwd, loopsDir, out);
+	if (sub !== "show" && sub !== "add") throw new UsageError(`unknown recipe command ${JSON.stringify(sub)}: pi-loops recipe list | show <name|path> | add <name|path>`);
+	const ref = positional[1];
+	if (!ref) throw new UsageError(`recipe ${sub} needs a recipe name or a directory`);
+	const resolved = resolveRecipeRef(ref, { cwd });
+	const recipe = loadRecipe(resolved.dir);
+	if (sub === "show") return recipeShow(recipe, cwd, out);
+	return recipeAdd(recipe, resolved, opts, cwd, out);
 }
 
 /** `v1.2.3` → comparable parts; anything else is not a release and is ignored. */
