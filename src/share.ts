@@ -64,6 +64,49 @@ export function shareableMessages(entries: ReadonlyArray<{ type?: string; custom
 	});
 }
 
+/** One assistant content block as transcript lines: thinking folded away, a call as JSON. */
+function assistantBlockLines(b: any): string[] {
+	if (b?.type === "thinking" && b.thinking) {
+		return ["<details><summary>thinking</summary>", "", "```", String(b.thinking), "```", "", "</details>", ""];
+	}
+	if (b?.type === "toolCall") {
+		return [`**tool call** \`${b.name}\``, "", "```json", JSON.stringify(b.arguments ?? {}, null, 2), "```", ""];
+	}
+	const text = blockText(b);
+	return text ? [text, ""] : [];
+}
+
+function assistantLines(m: ShareMessage, shown: number): string[] {
+	const lines = [`## ${shown}. Assistant`, ""];
+	const blocks = Array.isArray(m.content) ? m.content : [m.content];
+	for (const b of blocks as any[]) lines.push(...assistantBlockLines(b));
+	return lines;
+}
+
+/**
+ * One message as transcript lines, or undefined for a shape nobody would recognise — skipped
+ * rather than printed. `toolResult` marks the one role the header counts on its own.
+ */
+function messageLines(m: ShareMessage, shown: number): { lines: string[]; toolResult: boolean } | undefined {
+	const role = m.role ?? "unknown";
+	if (role === "user") {
+		return { lines: [`## ${shown}. User`, "", contentText(m.content), ""], toolResult: false };
+	}
+	if (role === "assistant") {
+		return { lines: assistantLines(m, shown), toolResult: false };
+	}
+	if (role === "toolResult") {
+		return { lines: [`## ${shown}. Tool result \`${m.toolName ?? ""}\`${m.isError ? " (error)" : ""}`, "", "```", contentText(m.content), "```", ""], toolResult: true };
+	}
+	if (role === "custom" && m.customType === TURN_TYPE) {
+		return { lines: [`## ${shown}. pi-loops`, "", contentText(m.content) || "`(no displayable content)`", ""], toolResult: false };
+	}
+	if (role === "custom") {
+		return { lines: [`## ${shown}. ${role}`, "", contentText(m.content) || "`(no displayable content)`", ""], toolResult: false };
+	}
+	return undefined;
+}
+
 /**
  * Render the messages of a session as Markdown. Pure: the caller decides where it goes, which is
  * what makes the redaction counting testable without a session, a model or a network.
@@ -78,32 +121,10 @@ export function renderShare(messages: ShareMessage[], meta: { model?: string; se
 	let toolResults = 0;
 	let shown = 0;
 	for (const m of messages) {
-		const role = m.role ?? "unknown";
-		if (role === "user") {
-			body.push(`## ${shown}. User`, "", contentText(m.content), "");
-		} else if (role === "assistant") {
-			body.push(`## ${shown}. Assistant`, "");
-			const blocks = Array.isArray(m.content) ? m.content : [m.content];
-			for (const b of blocks as any[]) {
-				if (b?.type === "thinking" && b.thinking) {
-					body.push("<details><summary>thinking</summary>", "", "```", String(b.thinking), "```", "", "</details>", "");
-				} else if (b?.type === "toolCall") {
-					body.push(`**tool call** \`${b.name}\``, "", "```json", JSON.stringify(b.arguments ?? {}, null, 2), "```", "");
-				} else {
-					const text = blockText(b);
-					if (text) body.push(text, "");
-				}
-			}
-		} else if (role === "toolResult") {
-			toolResults++;
-			body.push(`## ${shown}. Tool result \`${m.toolName ?? ""}\`${m.isError ? " (error)" : ""}`, "", "```", contentText(m.content), "```", "");
-		} else if (role === "custom" && m.customType === TURN_TYPE) {
-			body.push(`## ${shown}. pi-loops`, "", contentText(m.content) || "`(no displayable content)`", "");
-		} else if (role === "custom") {
-			body.push(`## ${shown}. ${role}`, "", contentText(m.content) || "`(no displayable content)`", "");
-		} else {
-			continue; // nothing a reader would recognise; skip rather than print a shape
-		}
+		const rendered = messageLines(m, shown);
+		if (!rendered) continue; // nothing a reader would recognise; skip rather than print a shape
+		if (rendered.toolResult) toolResults++;
+		body.push(...rendered.lines);
 		shown++;
 	}
 
