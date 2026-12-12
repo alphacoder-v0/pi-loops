@@ -1061,11 +1061,6 @@ function alreadyDrawn(text) {
 /** The pi-loops:view entries in the feed, by id; emptied with the feed. */
 const drawnViews = new Set();
 
-/**
- * One message onto the screen. fromStream says it arrived live rather than out of the transcript:
- * a live one may be the echo of something this page already drew, and a live assistant message has
- * already been rendered by the deltas that built it.
- */
 /** A run card, or a view a terminal wrote (/cron, /inbox): one notice, as text. Once by its entry id: a card saved while /history was read is in the transcript and arrives as an event too. */
 function renderViewMessage(message) {
   if (message.id !== undefined) {
@@ -1174,6 +1169,11 @@ function renderAssistantReplay(message) {
   }
 }
 
+/**
+ * One message onto the screen. fromStream says it arrived live rather than out of the transcript:
+ * a live one may be the echo of something this page already drew, and a live assistant message has
+ * already been rendered by the deltas that built it.
+ */
 function renderMessage(message, fromStream) {
   if (!message) return;
   // A try that failed after it said something is a row of its own, under what it said.
