@@ -1426,50 +1426,50 @@ function wakeLine(text, j) {
 }
 
 /** The row under a loop's name: running with Stop this run and its confirm, the signal, one suggestion. */
-function drawLoopRow(slot, j) {
-  const name = str(j.name || j.id);
-  const run = j.run && typeof j.run.runId === "string" ? j.run : undefined;
-  // A confirm or a stop for a run of this loop that is no longer the one running: it ended.
-  for (const [runId, jobId] of confirming) if (jobId === j.id && (!run || run.runId !== runId)) { confirming.delete(runId); stopNote.set(j.id, "This run has finished."); }
-  // The run log says how it ended: a stop that landed, or a run that ended some other way first.
-  for (const [runId, sent] of stopping) if (sent.jobId === j.id && (!run || run.runId !== runId)) { stopping.delete(runId); stopNote.set(j.id, j.lastEnd && j.lastEnd.runId === runId && j.lastEnd.stoppedBy === "person" ? "Stopped by you." : "The run ended."); }
-  if (run) {
-    const line = document.createElement("span");
-    line.className = "runline";
-    line.append(textEl("span", "", "running " + ago(run.since)));
-    const sent = stopping.get(run.runId);
-    if (sent) line.append(textEl("span", "", Date.now() - sent.at > STOP_SLOW_MS ? "· stopping is taking longer than usual" : "· stopping…"));
-    else if (!confirming.has(run.runId)) line.append(rowButton("Stop this run", false, () => { confirming.set(run.runId, j.id); stopNote.delete(j.id); renderSidebar(); }, "stop"));
-    slot.append(line);
-    if (confirming.has(run.runId)) {
-      const box = document.createElement("span");
-      box.className = "confirm";
-      box.append(textEl("span", "", "Stop this run of " + name + "? Its notes are not updated. " + (str(j.schedule).startsWith("once") ? "It will not run again by itself." : "The next run happens on schedule.")));
-      const acts = document.createElement("span");
-      acts.className = "acts";
-      acts.append(rowButton("Stop it", true, () => sendStop(j, run.runId).catch(() => {}), "stop-confirm"), rowButton("Keep running", false, () => { confirming.delete(run.runId); renderSidebar(); }, "stop-cancel"));
-      box.append(acts);
-      box.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
-      slot.append(box);
-    }
+// A loop row's running state: the running line with its stop button, and the confirm box while one is asked.
+function drawRunState(slot, j, run) {
+  const line = document.createElement("span");
+  line.className = "runline";
+  line.append(textEl("span", "", "running " + ago(run.since)));
+  const sent = stopping.get(run.runId);
+  if (sent) line.append(textEl("span", "", Date.now() - sent.at > STOP_SLOW_MS ? "· stopping is taking longer than usual" : "· stopping…"));
+  else if (!confirming.has(run.runId)) line.append(rowButton("Stop this run", false, () => { confirming.set(run.runId, j.id); stopNote.delete(j.id); renderSidebar(); }, "stop"));
+  slot.append(line);
+  if (confirming.has(run.runId)) {
+    const name = str(j.name || j.id);
+    const box = document.createElement("span");
+    box.className = "confirm";
+    box.append(textEl("span", "", "Stop this run of " + name + "? Its notes are not updated. " + (str(j.schedule).startsWith("once") ? "It will not run again by itself." : "The next run happens on schedule.")));
+    const acts = document.createElement("span");
+    acts.className = "acts";
+    acts.append(rowButton("Stop it", true, () => sendStop(j, run.runId).catch(() => {}), "stop-confirm"), rowButton("Keep running", false, () => { confirming.delete(run.runId); renderSidebar(); }, "stop-cancel"));
+    box.append(acts);
+    box.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
+    slot.append(box);
   }
+}
+
+// A loop row's stop outcome note, dismissed by its OK.
+function drawStopNote(slot, j) {
   const note = stopNote.get(j.id);
-  if (note) {
-    const done = document.createElement("span");
-    done.className = "confirm";
-    done.append(textEl("span", "", note), rowButton("OK", false, () => { stopNote.delete(j.id); renderSidebar(); }, "ok"));
-    done.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
-    slot.append(done);
-  }
-  // What the loop set for itself with wake_me: its next wake, and its quiet while that is ahead.
+  if (!note) return;
+  const done = document.createElement("span");
+  done.className = "confirm";
+  done.append(textEl("span", "", note), rowButton("OK", false, () => { stopNote.delete(j.id); renderSidebar(); }, "ok"));
+  done.onclick = (e) => { e.preventDefault(); e.stopPropagation(); };
+  slot.append(done);
+}
+
+// What the loop set for itself with wake_me, its quiet, and its gate (design 6.7): no model call
+// while its command says the same, or why it is failing.
+function drawWakeLines(slot, j) {
   if (j.wake && typeof j.wake.at === "string") slot.append(wakeLine("next wake " + clock(j.wake.at) + ', asked by the loop: "' + str(j.wake.note) + '"', j));
   if (j.quiet && typeof j.quiet.until === "string") slot.append(wakeLine("quiet until " + clock(j.quiet.until) + ', asked by the loop: "' + str(j.quiet.why) + '"', j));
-  // The loop's gate (design 6.7): no model call while its command says the same, or why it is failing.
   if (j.gate && typeof j.gate.command === "string") slot.append(textEl("span", "runline", gateWords(j.gate)));
-  const woke = wakeNote.get(j.id);
-  if (woke) slot.append(textEl("span", "signal note", woke));
-  const changed = stateNote.get(j.id);
-  if (changed) slot.append(textEl("span", "signal note", changed));
+}
+
+// A loop row's signal counts of the month, in words; counting findings, the line leads to them (#442).
+function drawSignalCounts(slot, j) {
   const g = j.signal;
   // Only what is not zero: a row with nothing to say about its month says nothing.
   const said = g ? [
@@ -1481,12 +1481,15 @@ function drawLoopRow(slot, j) {
     num(g.quietStreak) >= 3 && !j.lastError ? "no findings in the last " + num(g.quietStreak) + " runs" : "",
   ].filter(Boolean).join(" · ") : "";
   if (said && g && num(g.findings30d)) {
-    // A line that counts findings leads to the list behind it: home, to this loop's findings (#442).
     const link = textEl("button", "signal count", said);
     link.type = "button";
     link.onclick = (e) => { e.preventDefault(); e.stopPropagation(); showLoopFindings(j); };
     slot.append(link);
   } else if (said) slot.append(textEl("span", "signal", said));
+}
+
+// A loop row's tuning: the note of one applied, or the suggestion's apply/keep pair.
+function drawTuneSuggestion(slot, j) {
   const told = tuneNote.get(j.id);
   if (told) slot.append(textEl("span", "signal note", told));
   else if (j.suggestion && j.suggestion.key) {
@@ -1495,6 +1498,27 @@ function drawLoopRow(slot, j) {
     acts.append(rowButton(str(j.suggestion.label), false, () => sendTune(j, "apply").catch(() => {}), "tune"), rowButton("Keep", false, () => sendTune(j, "keep").catch(() => {}), "keep"));
     slot.append(acts);
   }
+}
+
+// A confirm or a stop still open for a run that is no longer the one running: the run ended, and
+// the row says how — the stop that landed, or the end that came first.
+function closeFinishedRuns(j, run) {
+  for (const [runId, jobId] of confirming) if (jobId === j.id && (!run || run.runId !== runId)) { confirming.delete(runId); stopNote.set(j.id, "This run has finished."); }
+  for (const [runId, sent] of stopping) if (sent.jobId === j.id && (!run || run.runId !== runId)) { stopping.delete(runId); stopNote.set(j.id, j.lastEnd && j.lastEnd.runId === runId && j.lastEnd.stoppedBy === "person" ? "Stopped by you." : "The run ended."); }
+}
+
+function drawLoopRow(slot, j) {
+  const run = j.run && typeof j.run.runId === "string" ? j.run : undefined;
+  closeFinishedRuns(j, run);
+  if (run) drawRunState(slot, j, run);
+  drawStopNote(slot, j);
+  drawWakeLines(slot, j);
+  const woke = wakeNote.get(j.id);
+  if (woke) slot.append(textEl("span", "signal note", woke));
+  const changed = stateNote.get(j.id);
+  if (changed) slot.append(textEl("span", "signal note", changed));
+  drawSignalCounts(slot, j);
+  drawTuneSuggestion(slot, j);
 }
 
 /** A loop's running and next run, each only when there is one; nothing at all when neither is. The Loops pane's today line gives the state and spend for the day. */
@@ -3754,16 +3778,39 @@ function drawLoopFilter() {
   all.onclick = () => { loopFilter = undefined; drawInbox(); };
   note.append(spanOf("", loopFilter.name + "'s findings in this inbox"), all);
 }
+// Threads over the inbox's cards (src/inbox-card.ts threads): a card with `re` belongs right under
+// its root's card; one whose root is not listed, or is itself a reply, stands alone.
+function buildThreads(cards, handledAll) {
+  const byId = new Map([...handledAll, ...cards].map((c) => [c.id, c]));
+  const rootOf = (c) => {
+    const root = typeof c.re === "string" && c.re !== c.id ? byId.get(c.re) : undefined;
+    return root && root.re === undefined ? root.id : undefined;
+  };
+  const replies = new Map();
+  for (const c of [...cards, ...handledAll]) {
+    const root = rootOf(c);
+    if (root !== undefined && !(replies.get(root) || []).some((r) => r.id === c.id)) replies.set(root, [...(replies.get(root) || []), c]);
+  }
+  return { rootOf, replies };
+}
+
 /** The inbox, above the conversations: what needs you, then news, then what was handled. */
 function drawInbox(nextFocus) {
   const needs = $("needsSlot");
   let slot = needs;
   const a = inboxAnswer;
   const focus = keepForms();
-  const seenFocused = !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen";
-  const olderFocused = document.activeElement?.dataset?.act === "more";
-  // The redraw replaces the Handled toggle: one that had the focus gives it to the new one.
-  const toggleFocused = !!document.activeElement && document.activeElement.className === "grpt";
+  // What the redraw replaces and must hand its focus back to: the seen line's mark, the older
+  // cards' button, the Handled toggle.
+  const captureFocus = () => ({
+    seen: !!document.activeElement && !!document.activeElement.dataset && document.activeElement.dataset.act === "seen",
+    older: document.activeElement?.dataset?.act === "more",
+    toggle: !!document.activeElement && document.activeElement.className === "grpt",
+  });
+  const focused = captureFocus();
+  const seenFocused = focused.seen;
+  const olderFocused = focused.older;
+  const toggleFocused = focused.toggle;
   cardParts.clear();
   needs.innerHTML = "";
   $("cardsSlot").innerHTML = "";
@@ -3776,19 +3823,8 @@ function drawInbox(nextFocus) {
   const listed = new Set([...cards, ...(Array.isArray(a.handled) ? a.handled : [])].map((c) => c && c.id));
   for (const id of openForms.keys()) if (!listed.has(id)) openForms.delete(id);
   for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
-  // A thread (src/inbox-card.ts threads): a card with `re` is drawn right under its root's card,
-  // wherever the root is listed; one whose root is not listed, or is itself a reply, stands alone.
   const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string" && only(c));
-  const byId = new Map([...handledAll, ...cards].map((c) => [c.id, c]));
-  const rootOf = (c) => {
-    const root = typeof c.re === "string" && c.re !== c.id ? byId.get(c.re) : undefined;
-    return root && root.re === undefined ? root.id : undefined;
-  };
-  const replies = new Map();
-  for (const c of [...cards, ...handledAll]) {
-    const root = rootOf(c);
-    if (root !== undefined && !(replies.get(root) || []).some((r) => r.id === c.id)) replies.set(root, [...(replies.get(root) || []), c]);
-  }
+  const { rootOf, replies } = buildThreads(cards, handledAll);
   const w = newWindow(a);
   const listedIds = new Set(cards.map((c) => c.id));
   const threadInWindow = (c, window) => isNew(c, window) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, window));
@@ -3807,10 +3843,15 @@ function drawInbox(nextFocus) {
   };
   // Tool approvals first, newest first among them, then the other decisions (#466): a newer
   // recommendation cannot push a risky command below it.
-  const roots = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
-  const isApproval = (c) => !!c.question && typeof c.question === "object";
-  const decisions = [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))];
-  const news = newestFirst(cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined));
+  const classifyRoots = () => {
+    const roots = cards.filter((c) => c.kind === "decision" && rootOf(c) === undefined);
+    const isApproval = (c) => !!c.question && typeof c.question === "object";
+    return {
+      decisions: [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))],
+      news: newestFirst(cards.filter((c) => c.kind !== "decision" && rootOf(c) === undefined)),
+    };
+  };
+  const { decisions, news } = classifyRoots();
   const shown = new Set();
   const group = (label) => {
     const g = textEl("h3", "grp", label);
@@ -3834,86 +3875,104 @@ function drawInbox(nextFocus) {
     slot.append(inboxCardEl(c, d && d.line, !!(d && d.open)));
     addReplies(c);
   };
-  const proposals = loopFilter ? [] : inboxProposalRecs();
-  if (decisions.length || proposals.length) group("Needs you");
-  const d0 = decisions.findIndex(threadNew);
-  decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
-  for (const rec of proposals) slot.append(rec.card);
-  slot = $("cardsSlot");
-  if (news.length) group("News");
-  const n0 = news.findIndex(threadNew);
-  const marked = seenState.get(a.cwd);
-  const markedWindow = marked?.keepNewsFrom !== undefined && marked.at
-    ? { from: marked.keepNewsFrom, to: Date.parse(marked.at) }
-    : undefined;
-  // Keep the News that Mark project seen just cleared. Older cards still fold at the end.
-  const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
-  const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
-  news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
+  // The decisions and proposals: what needs the person, newest first, approvals before the rest.
+  const drawDecisionSection = () => {
+    const proposals = loopFilter ? [] : inboxProposalRecs();
+    if (decisions.length || proposals.length) group("Needs you");
+    const d0 = decisions.findIndex(threadNew);
+    decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
+    for (const rec of proposals) slot.append(rec.card);
+  };
+  // The news, newest first in one run from the first new thread, folded at the end unless opened;
+  // what Mark project seen just cleared stays visible.
   let olderButton;
-  if (folded) {
-    olderButton = inboxButton("Show " + folded + " older", "more");
-    olderButton.onclick = () => {
-      newsOpen = true;
-      drawInbox({ id: news[news.length - folded].id, act: "card" });
-    };
-    slot.append(olderButton);
-  } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
-  const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
-  const handledIds = new Set(handled.map((c) => c.id));
-  const doneHere = [...inboxDone.values()].filter((d) => d.cwd === a.cwd).map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
-  const handledCards = newestFirst([...handled, ...doneHere]);
-  if (handledCards.length) {
-    const h = document.createElement("h3");
-    h.className = "grp";
-    const t = textEl("button", "grpt", "Handled");
-    t.type = "button";
-    t.setAttribute("aria-expanded", String(handledOpen));
-    t.onclick = () => {
-      handledOpen = !handledOpen;
-      drawInbox();
-    };
-    h.append(t);
-    slot.append(h);
-    if (toggleFocused) t.focus({ preventScroll: true });
-  }
+  const drawNewsSection = () => {
+    if (news.length) group("News");
+    const n0 = news.findIndex(threadNew);
+    const marked = seenState.get(a.cwd);
+    const markedWindow = marked?.keepNewsFrom !== undefined && marked.at
+      ? { from: marked.keepNewsFrom, to: Date.parse(marked.at) }
+      : undefined;
+    // Keep the News that Mark project seen just cleared. Older cards still fold at the end.
+    const lastVisible = news.reduce((last, c, i) => (threadNew(c) || (markedWindow && threadInWindow(c, markedWindow)) ? i : last), -1);
+    const folded = newsOpen ? 0 : Math.max(0, news.length - Math.max(NEWS_SHOWN, lastVisible + 1));
+    news.slice(0, news.length - folded).forEach((c, i) => { if (i === n0) line(); add(c); });
+    if (folded) {
+      olderButton = inboxButton("Show " + folded + " older", "more");
+      olderButton.onclick = () => {
+        newsOpen = true;
+        drawInbox({ id: news[news.length - folded].id, act: "card" });
+      };
+      slot.append(olderButton);
+    } else if (num(a.more)) slot.append(textEl("div", "lnote", "+ " + num(a.more) + " older"));
+  };
   // Closed, Handled keeps what is still live: a yes that can be cancelled, a card acted on here in
   // the last minute, and a thread with a card still open.
   const fresh = (id) => {
     const d = inboxDone.get(id);
     return !!d && Date.now() - d.at <= 60000;
   };
-  const live = (c) => !!c.cancel || fresh(c.id) || (replies.get(c.id) || []).some((r) => r.status === "new" || !!r.cancel || fresh(r.id));
-  // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
-  // cancel made here is on a new card, so a card answered elsewhere since says the server's line;
-  // other lines (a dismiss, handled elsewhere) stay as said.
-  for (const c of handledCards) {
-    const d = inboxDone.get(c.id);
-    if (!handledIds.has(c.id)) {
-      const el = inboxCardEl(c, d.line);
-      el.hidden = !handledOpen && !fresh(c.id) && !c.cancel;
-      slot.append(el);
-      continue;
+  // The handled, behind their toggle; what was done here in the last minute shows even closed.
+  const drawHandledSection = () => {
+    const handled = handledAll.filter((c) => !shown.has(c.id) && rootOf(c) === undefined);
+    const handledIds = new Set(handled.map((c) => c.id));
+    const doneHere = [...inboxDone.values()].filter((d) => d.cwd === a.cwd).map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
+    const handledCards = newestFirst([...handled, ...doneHere]);
+    if (handledCards.length) {
+      const h = document.createElement("h3");
+      h.className = "grp";
+      const t = textEl("button", "grpt", "Handled");
+      t.type = "button";
+      t.setAttribute("aria-expanded", String(handledOpen));
+      t.onclick = () => {
+        handledOpen = !handledOpen;
+        drawInbox();
+      };
+      h.append(t);
+      slot.append(h);
+      if (toggleFocused) t.focus({ preventScroll: true });
     }
-    shown.add(c.id);
-    const hidden = !handledOpen && !live(c);
-    const el = inboxCardEl(c, d && !d.claim && !d.open ? d.line : c.line || (d && d.line));
-    el.hidden = hidden;
-    slot.append(el);
-    addReplies(c, hidden);
-  }
+    const live = (c) => !!c.cancel || fresh(c.id) || (replies.get(c.id) || []).some((r) => r.status === "new" || !!r.cancel || fresh(r.id));
+    // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
+    // cancel made here is on a new card, so a card answered elsewhere since says the server's line;
+    // other lines (a dismiss, handled elsewhere) stay as said.
+    for (const c of handledCards) {
+      const d = inboxDone.get(c.id);
+      if (!handledIds.has(c.id)) {
+        const el = inboxCardEl(c, d.line);
+        el.hidden = !handledOpen && !fresh(c.id) && !c.cancel;
+        slot.append(el);
+        continue;
+      }
+      shown.add(c.id);
+      const hidden = !handledOpen && !live(c);
+      const el = inboxCardEl(c, d && !d.claim && !d.open ? d.line : c.line || (d && d.line));
+      el.hidden = hidden;
+      slot.append(el);
+      addReplies(c, hidden);
+    }
+  };
+  drawDecisionSection();
+  slot = $("cardsSlot");
+  drawNewsSection();
+  drawHandledSection();
+  // The focus the redraw took, handed back: the forms as they were, then the seen mark or the
+  // older button that was replaced — or the list itself when neither is there any more.
+  const restoreFocus = () => {
+    restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
+    if (seenFocused) {
+      if (seenButton) seenButton.focus({ preventScroll: true });
+      else focusInboxList();
+    }
+    if (olderFocused && !nextFocus) {
+      if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
+      else focusInboxList();
+    }
+  };
   drawInboxAttention();
   observeInboxSize();
   measureNewsBodies();
-  restoreForms(nextFocus ?? focus, nextFocus ? undefined : { preventScroll: true });
-  if (seenFocused) {
-    if (seenButton) seenButton.focus({ preventScroll: true });
-    else focusInboxList();
-  }
-  if (olderFocused && !nextFocus) {
-    if (olderButton && !olderButton.disabled) olderButton.focus({ preventScroll: true });
-    else focusInboxList();
-  }
+  restoreFocus();
 }
 
 function hasOtherProjectFindings() {

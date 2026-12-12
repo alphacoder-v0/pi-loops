@@ -6,8 +6,8 @@ const page = {
 export default [
 	{
 		id: "01", title: "a tool approval sorts with the other decisions by time", file: "src/web/page.js",
-		find: "  const decisions = [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))];",
-		replace: "  const decisions = newestFirst(roots);",
+		find: "      decisions: [...newestFirst(roots.filter(isApproval)), ...newestFirst(roots.filter((c) => !isApproval(c)))],",
+		replace: "      decisions: newestFirst(roots),",
 		commands: [page],
 	},
 	{
