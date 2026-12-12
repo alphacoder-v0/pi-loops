@@ -776,32 +776,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "07da5e3990f11df1": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/handover.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cyclomatic complexity in afterUpgrade",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "adf85b42444ef86f": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/handover.ts",
-      "count": 1,
-      "metric": 32,
-      "metrics": [
-        32
-      ],
-      "sample": "32 cognitive complexity in afterUpgrade",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "d785bc666351c64a": {
       "check": "complexity",
       "rule": "complexity-cognitive",
@@ -995,32 +969,6 @@
         37
       ],
       "sample": "37 cognitive complexity in test(\"the request engine keeps its invariants...\")",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "07e8f87ca605d082": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 23,
-      "metrics": [
-        23
-      ],
-      "sample": "23 cyclomatic complexity in openPage",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "f3a65ff3b3abc434": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 28,
-      "metrics": [
-        28
-      ],
-      "sample": "28 cognitive complexity in openPage",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1541,19 +1489,6 @@
         17
       ],
       "sample": "17 cognitive complexity in meet",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "1c903e3e75a946e8": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/mcp.ts",
-      "count": 1,
-      "metric": 29,
-      "metrics": [
-        29
-      ],
-      "sample": "29 cognitive complexity in handleFrame",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -5502,17 +5437,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "ab9df81e79bd4c00": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/host-control.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: EnsureAction",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "97799105efe5a2b8": {
       "check": "dead-code",
       "rule": "unused-type",
@@ -7150,6 +7074,12 @@
       "at": "2026-12-12T13:40:16+00:00",
       "event": "prune",
       "removed": 4,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T14:23:53+00:00",
+      "event": "prune",
+      "removed": 6,
       "tightened": 0
     }
   ]
