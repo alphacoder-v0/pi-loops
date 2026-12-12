@@ -18,8 +18,8 @@ export default [
 	},
 	{
 		id: "03", title: "the result focus uses the finding ID instead of the activity ID", file: "src/web/page.js",
-		find: "      if (li.dataset.activityId === focusedActivityId) focusTarget = li;",
-		replace: "      if (li.dataset.inb === focusedActivityId) focusTarget = li;",
+		find: "    if (li.dataset.activityId === focusedActivityId) focused = true;",
+		replace: "    if (li.dataset.inb === focusedActivityId) focused = true;",
 		commands: [reading],
 	},
 ];
