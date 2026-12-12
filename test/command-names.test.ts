@@ -179,6 +179,15 @@ for (const c of COMMANDS) {
 	});
 }
 
+test("a word that is an Object prototype key is still an unknown subcommand", { timeout: 30_000 }, async () => {
+	// The /cron dispatcher is a table lookup; `/cron constructor` must print the usage menu,
+	// not call Object's constructor as a subcommand (a plain `table[sub]` lookup would).
+	for (const word of ["constructor", "toString", "hasOwnProperty"]) {
+		const text = await said("cron", word);
+		assert.ok(text.includes("usage:"), `/cron ${word} printed no usage: ${text}`);
+	}
+});
+
 test("the /cron and /triggers menus fit a notification, and say where the arguments went", { timeout: 30_000 }, async () => {
 	for (const name of ["CRON_USAGE", "TRIGGERS_USAGE"]) {
 		const command = name === "CRON_USAGE" ? "cron" : "triggers";
