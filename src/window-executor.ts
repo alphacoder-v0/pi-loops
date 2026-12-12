@@ -286,6 +286,55 @@ export class WindowExecutor implements Executor {
 		return queued ? landed(queued, proof) : proof.has(row);
 	}
 
+	/** A slot whose mark is written: only a person's prompt pi still holds behind a run stays, marked left, until the run settles. */
+	private deliveredKept(slot: Slot): Slot | undefined {
+		if (slot.whose !== "person") return undefined;
+		return slot.phase.is === "queued" || slot.phase.is === "opening" ? { ...slot, left: true as const } : undefined;
+	}
+
+	/** The person's own slot read: itself when nothing changed, gone when dropped, its marked self otherwise. */
+	private personKept(kept: Slot | "drop" | "fallthrough", slot: Slot): Slot | undefined {
+		if (kept === "fallthrough") return slot;
+		if (kept === "drop") return undefined;
+		return kept;
+	}
+
+	/** The slot after this reading: kept as it is, marked left, or gone — by whose it is and whether what it proves is written, queued or dropped. */
+	private slotKept(slot: Slot, empty: boolean, queuedNow: Set<string>): Slot | undefined {
+		if (slot.whose === "other") {
+			// A message someone sent during a run that pi no longer holds (the page cleared the queue).
+			return empty && slot.behind ? undefined : slot;
+		}
+		if (slot.whose === "turn") return this.turnSlotKept(slot, queuedNow);
+		// What pi wrote is in the conversation, whoever wrote it. A person's prompt pi still holds
+		// behind a run stays until the run settles.
+		if (this.delivered(rowOf(slot.mark))) return this.deliveredKept(slot);
+		if (slot.whose === "person") return this.personKept(this.personUndeliveredKept(slot, empty, queuedNow), slot);
+		return queuedNow.has(generation(rowOf(slot.mark))) ? slot : undefined;
+	}
+
+	/** A turn row's slot is the window's until its message is written or a run settles without it: pi tells nobody when it drops one, and no API shows one it holds (probes P12, P17). So it leaves here only by its mark in the conversation — one whose row left the file stays for the message pi may still write, aborted if a stop named it; a mark it did not write itself is another hand-over's of the same row, queued again. An answer's turn leaves by its own message only: a mark is in the request file for anyone to copy. Undefined when the slot leaves. */
+	private turnSlotKept(slot: Extract<Slot, { whose: "turn" }>, queuedNow: Set<string>): Slot | undefined {
+		if ((slot.at === "started" || (!slot.left && !slot.answer)) && this.delivered(rowOf(slot.mark))) return undefined;
+		return queuedNow.has(generation(rowOf(slot.mark))) || slot.left ? slot : { ...slot, left: true as const };
+	}
+
+	/** A person's slot pi has not written: dropped when the row and the queue are gone, kept left when the row left the file but pi may still write it — a prompt a cancel or a stop named stays, to be aborted if pi writes it after all; a refused one stays too, its mark then proves the row if the same row is queued again; one pi holds behind a run stays until the run settles. "fallthrough" when the row is still queued and nothing changed. */
+	private personUndeliveredKept(slot: Extract<Slot, { whose: "person" }>, empty: boolean, queuedNow: Set<string>): Slot | "drop" | "fallthrough" {
+		// A prompt queued behind a run that pi no longer holds. Not a prompt handed to the idle pi
+		// that it has not started (`pending`, or a `refused` one): `hasPendingMessages()` does not count those.
+		if (empty && slot.phase.is === "queued") {
+			this.gone.set(slot.mark.id, slot.stop ? "stopped" : "dropped");
+			return "drop";
+		}
+		if (!queuedNow.has(generation(rowOf(slot.mark)))) {
+			if (slot.stop && slot.phase.is !== "written" && slot.phase.is !== "writing") return { ...slot, left: true as const, ...(slot.phase.is === "opening" ? {} : { phase: { is: "refused" } as const }) };
+			if (slot.phase.is === "refused" || slot.phase.is === "queued" || slot.phase.is === "opening") return { ...slot, left: true as const };
+			return "drop";
+		}
+		return "fallthrough";
+	}
+
 	view(sessionId: string): ExecutorView {
 		const rows = this.rows();
 		const queued = new Set(rows.map((row) => row.id));
@@ -296,52 +345,10 @@ export class WindowExecutor implements Executor {
 		// `hasPendingMessages()` is used: true can be the person's own message (probe g9). It says
 		// nothing of a custom message, which it never counts (probe P17).
 		const empty = !this.running && (ctx?.isIdle() ?? true) && ctx?.hasPendingMessages?.() === false;
-		const next: Slot[] = [];
-		for (const slot of this.slots) {
-			if (slot.whose === "other") {
-				// A message someone sent during a run that pi no longer holds (the page cleared the queue).
-				if (!(empty && slot.behind)) next.push(slot);
-				continue;
-			}
-			if (slot.whose === "turn") {
-				// A turn row's slot is the window's until its message is written or a run settles without
-				// it: pi tells nobody when it drops one, and no API shows one it holds (probes P12, P17).
-				// So it leaves here only by its mark in the conversation. One whose row left the file stays
-				// for the message pi may still write, which is aborted if a stop named it; a mark it did
-				// not write itself is another hand-over's of the same row, queued again.
-				// An answer's turn leaves by its own message only: a mark is in the request file for anyone to copy.
-				if ((slot.at === "started" || (!slot.left && !slot.answer)) && this.delivered(rowOf(slot.mark))) continue;
-				next.push(queuedNow.has(generation(rowOf(slot.mark))) || slot.left ? slot : { ...slot, left: true });
-				continue;
-			}
-			// What pi wrote is in the conversation, whoever wrote it. A person's prompt pi still holds
-			// behind a run stays until the run settles.
-			if (this.delivered(rowOf(slot.mark))) {
-				if (slot.whose === "person" && (slot.phase.is === "queued" || slot.phase.is === "opening")) next.push({ ...slot, left: true });
-				continue;
-			}
-			if (slot.whose === "person") {
-				// A prompt queued behind a run that pi no longer holds. Not a prompt handed to the idle pi
-				// that it has not started (`pending`, or a `refused` one): `hasPendingMessages()` does not count those.
-				if (empty && slot.phase.is === "queued") {
-					this.gone.set(slot.mark.id, slot.stop ? "stopped" : "dropped");
-					continue;
-				}
-				if (!queuedNow.has(generation(rowOf(slot.mark)))) {
-					// The row left the file. A prompt a cancel or a stop named stays, to be aborted if pi
-					// writes it after all; anything else has nothing left to start.
-					if (slot.stop && slot.phase.is !== "written" && slot.phase.is !== "writing") next.push({ ...slot, left: true, ...(slot.phase.is === "opening" ? {} : { phase: { is: "refused" } as const }) });
-					// A refused one stays too: pi may still write it, and its mark then proves the row
-					// if the same row is queued again.
-					else if (slot.phase.is === "refused") next.push({ ...slot, left: true });
-					// One pi holds behind a run stays until the run settles: pi still writes it.
-					else if (slot.phase.is === "queued" || slot.phase.is === "opening") next.push({ ...slot, left: true });
-					continue;
-				}
-			} else if (!queuedNow.has(generation(rowOf(slot.mark)))) continue;
-			next.push(slot);
-		}
-		this.slots = next;
+		this.slots = this.slots.flatMap((slot) => {
+			const kept = this.slotKept(slot, empty, queuedNow);
+			return kept === undefined ? [] : [kept];
+		});
 		for (const id of [...this.gone.keys()]) if (!queued.has(id)) this.gone.delete(id);
 		// What this window produced is remembered for as long as the row can still start a turn: a
 		// window open for weeks produces a row per slot, and the file is where the rows that matter are.

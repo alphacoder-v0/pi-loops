@@ -1542,14 +1542,7 @@ async function drainOnce(sessionId: string, store: RequestStore, executor: Execu
 	// A window that does not hold the conversation (a viewer, one standing aside, a `pi -p` run)
 	// still runs what the person typed into it and its own goal's continuations; and the browser
 	// page's rows it was rung for, when the holder will not deliver them (`ExecutorView.holderDelivers`).
-	const own = (row: Row) => view.mine(row) && (isLocal(row) || (row.source === "person" && view.holderDelivers === false));
-	const listed = store.list(sessionId);
-	// A stop or a cancel that names one of those rows is this window's too: only its pi holds that
-	// row, so only it can take it out (the page's "clear queue" writes a cancel for each input row).
-	const ownIds = new Set(listed.filter(own).map((row) => row.id));
-	const ours = (row: Row) => own(row) || ((row.kind === "stop" || row.kind === "cancel") && !!row.target && "id" in row.target && ownIds.has(row.target.id));
-	const may = (row?: Row) => executor.holds(sessionId) || (!!row && ours(row));
-	const rows = may() ? listed : listed.filter(ours);
+	const { rows, may } = drainScope(sessionId, store, executor, view);
 	const lane = parseLane(sessionId);
 	if (!rows.length || !lane) return out;
 	const actions = decideDrain(lane.kind, rows, executor.proof(sessionId), sinks.jobs, view, now, opts);
@@ -1561,30 +1554,33 @@ async function drainOnce(sessionId: string, store: RequestStore, executor: Execu
 		leaveRow(store, sinks, row, exit);
 		out.removed.push(row.id);
 	};
+	await applyDrainActions(actions, sessionId, store, executor, now, sinks, out, may, moment, failed, leave);
+	return out;
+}
+
+/** The row an action names, where it names one. */
+function actionRow(action: Action): Row | undefined {
+	if ("row" in action) return action.row;
+	if ("stop" in action) return action.stop;
+	return undefined;
+}
+
+/** The drain's actions applied in order, the hold asked again before each one: the conversation can be taken while this drains. */
+async function applyDrainActions(actions: Action[], sessionId: string, store: RequestStore, executor: Executor, now: number, sinks: EngineSinks, out: DrainResult, may: (row?: Row) => boolean, moment: () => number, failed: (row: Row, why: string, retry: "never" | "backoff" | "now") => Promise<void>, leave: (row: Row, exit: Exclude<Exit, "dead">) => void): Promise<void> {
 	apply: for (const action of actions) {
 		// Before each one, not once: the conversation can be taken while this drains.
-		if (!may("row" in action ? action.row : "stop" in action ? action.stop : undefined)) break;
+		if (!may(actionRow(action))) break;
 		switch (action.do) {
 			case "wait":
 				out.waiting.push(action.row.id);
 				if (action.until !== undefined && (out.retryAt === undefined || action.until < out.retryAt)) out.retryAt = action.until;
 				break;
 			case "exit":
-				if (action.exit === "dead") {
-					await deadLetter(store, sinks, action.row, action.why);
-					out.dead.push(action.row.id);
-					break;
-				}
-				leave(action.row, action.exit);
+				await drainExit(action, store, sinks, out, leave);
 				break;
-			case "close": {
-				const closed = executor.close
-					? await executor.close(action.row, now)
-					: await closeRun(store, sinks, action.row, executor.proof(sessionId), now);
-				if (closed.outcome === "dead") out.failed.push(action.row.id);
-				out[closed.outcome].push(action.row.id);
+			case "close":
+				await drainClose(action, store, sinks, executor, sessionId, now, out);
 				break;
-			}
 			case "abort":
 				executor.abort();
 				break;
@@ -1597,42 +1593,73 @@ async function drainOnce(sessionId: string, store: RequestStore, executor: Execu
 				break;
 			case "append":
 			case "turn": {
-				const row = action.row;
-				// Drains overlap (the tick, the bell, a promotion), and one can hand a row over while this
-				// one awaits a dead letter: ask again at the moment of handing it over.
-				// And whether the row may start: a turn that this drain started holds the appends behind it.
-				const current = executor.view(sessionId);
-				if (current.inFlight.has(row.id) || landed(row, executor.proof(sessionId)) || current.blocked(row) !== undefined) break;
-				try {
-					// The stamp first, under the lock: what the page shows of a hand-over, and the start of a
-					// version 2 row's text proof. A crash between the two leaves a stamped row with no message,
-					// handed over again with a new stamp. A stamp that found no row hands nothing over: the row left the file since this drain
-					// read it (cancelled, or taken back by the page and sent over rpc), and a turn now would
-					// answer it a second time.
-					if (action.do === "turn" && !carriesPrefix(row.source) && !store.update(sessionId, row.id, { handed_at: stamp(moment()) })) break;
-					const handed = action.do === "append" ? executor.append(row, action.wakeAgent) : executor.turn(row, now);
-					// Awaited only when there is something to wait for: a hand-over that is done at once leaves no gap for pi's events.
-					const sent = typeof handed === "string" ? handed : await handed;
-					// The hold found another holder: nothing was sent, and nothing more of this drain is ours.
-					if (sent === "lease-lost") break apply;
-					if (sent === "no-slot") { out.waiting.push(row.id); break apply; }
-				} catch (err: any) {
-					// One attempt, not two: the row is read again, and a row that has a claim now is not
-					// failed here. Its closing counts the attempt, once.
-					const queued = store.list(sessionId).find((r) => r.id === row.id);
-					if (queued && !queued.run) await failed(queued, redact(errorText(err)), "backoff");
-					break;
-				}
-				out.delivered.push(row.id);
-				// Written into the conversation already (an idle window, the background process): gone now.
-				// Otherwise pi holds it as a follow-up and the next drain finds it in the file, or not.
-				// A row that a run has claimed leaves through its closing only.
-				if (landed(row, executor.proof(sessionId)) && store.removeIf(sessionId, row.id, (r) => !r.run).outcome === "removed") out.removed.push(row.id);
+				if ((await drainHandOver(action, sessionId, store, executor, out, now, moment, failed)) === "stop") break apply;
 				break;
 			}
 		}
 	}
-	return out;
+}
+
+/** What this drain may touch: everything when the window holds the conversation; otherwise only its own rows — a window that does not hold (a viewer, one standing aside, a `pi -p` run) still runs what the person typed into it and its own goal's continuations, and the browser page's rows it was rung for when the holder will not deliver them. A stop or a cancel that names one of those rows is this window's too: only its pi holds that row, so only it can take it out (the page's "clear queue" writes a cancel for each input row). */
+function drainScope(sessionId: string, store: RequestStore, executor: Executor, view: ExecutorView): { rows: Row[]; may: (row?: Row) => boolean } {
+	const own = (row: Row) => view.mine(row) && (isLocal(row) || (row.source === "person" && view.holderDelivers === false));
+	const listed = store.list(sessionId);
+	const ownIds = new Set(listed.filter(own).map((row) => row.id));
+	const ours = (row: Row) => own(row) || ((row.kind === "stop" || row.kind === "cancel") && !!row.target && "id" in row.target && ownIds.has(row.target.id));
+	const may = (row?: Row) => executor.holds(sessionId) || (!!row && ours(row));
+	return { rows: may() ? listed : listed.filter(ours), may };
+}
+
+/** A row leaving the file: dead-lettered when dead, left otherwise. */
+async function drainExit(action: Extract<Action, { do: "exit" }>, store: RequestStore, sinks: EngineSinks, out: DrainResult, leave: (row: Row, exit: Exclude<Exit, "dead">) => void): Promise<void> {
+	if (action.exit === "dead") {
+		await deadLetter(store, sinks, action.row, action.why);
+		out.dead.push(action.row.id);
+		return;
+	}
+	leave(action.row, action.exit);
+}
+
+/** A claimed row closed: its outcome counted, a dead one failed first. */
+async function drainClose(action: Extract<Action, { do: "close" }>, store: RequestStore, sinks: EngineSinks, executor: Executor, sessionId: string, now: number, out: DrainResult): Promise<void> {
+	const closed = executor.close
+		? await executor.close(action.row, now)
+		: await closeRun(store, sinks, action.row, executor.proof(sessionId), now);
+	if (closed.outcome === "dead") out.failed.push(action.row.id);
+	out[closed.outcome].push(action.row.id);
+}
+
+/** One row handed to pi: stamped first under the lock, appended or turned, its delivery counted — or the drain told to stop when the hold or the slots went. Drains overlap (the tick, the bell, a promotion), so the row is asked of the executor again at the moment of handing it over. */
+async function drainHandOver(action: Extract<Action, { do: "append" | "turn" }>, sessionId: string, store: RequestStore, executor: Executor, out: DrainResult, now: number, moment: () => number, failed: (row: Row, why: string, retry: "never" | "backoff" | "now") => Promise<void>): Promise<"stop" | undefined> {
+	const row = action.row;
+	const current = executor.view(sessionId);
+	if (current.inFlight.has(row.id) || landed(row, executor.proof(sessionId)) || current.blocked(row) !== undefined) return undefined;
+	try {
+		// The stamp first, under the lock: what the page shows of a hand-over, and the start of a
+		// version 2 row's text proof. A crash between the two leaves a stamped row with no message,
+		// handed over again with a new stamp. A stamp that found no row hands nothing over: the row left the file since this drain
+		// read it (cancelled, or taken back by the page and sent over rpc), and a turn now would
+		// answer it a second time.
+		if (action.do === "turn" && !carriesPrefix(row.source) && !store.update(sessionId, row.id, { handed_at: stamp(moment()) })) return undefined;
+		const handed = action.do === "append" ? executor.append(row, action.wakeAgent) : executor.turn(row, now);
+		// Awaited only when there is something to wait for: a hand-over that is done at once leaves no gap for pi's events.
+		const sent = typeof handed === "string" ? handed : await handed;
+		// The hold found another holder: nothing was sent, and nothing more of this drain is ours.
+		if (sent === "lease-lost") return "stop";
+		if (sent === "no-slot") { out.waiting.push(row.id); return "stop"; }
+	} catch (err: any) {
+		// One attempt, not two: the row is read again, and a row that has a claim now is not
+		// failed here. Its closing counts the attempt, once.
+		const queued = store.list(sessionId).find((r) => r.id === row.id);
+		if (queued && !queued.run) await failed(queued, redact(errorText(err)), "backoff");
+		return undefined;
+	}
+	out.delivered.push(row.id);
+	// Written into the conversation already (an idle window, the background process): gone now.
+	// Otherwise pi holds it as a follow-up and the next drain finds it in the file, or not.
+	// A row that a run has claimed leaves through its closing only.
+	if (landed(row, executor.proof(sessionId)) && store.removeIf(sessionId, row.id, (r) => !r.run).outcome === "removed") out.removed.push(row.id);
+	return undefined;
 }
 
 /**
