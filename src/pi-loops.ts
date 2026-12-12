@@ -2679,22 +2679,28 @@ export default function piLoops(pi: ExtensionAPI) {
 		const m = recipe.manifest;
 		// The one step a template cannot do: describe this project's tracker. Handed to the
 		// session as a turn row of this conversation; the wizard resumes when the file exists.
-		if (m.needsTracker && !fs.existsSync(path.join(project, TRACKER_FILE))) {
+		// True while the install waits on it — the tracker gate answered, or handed over.
+		const trackerGate = async (): Promise<boolean> => {
+			if (!m.needsTracker || fs.existsSync(path.join(project, TRACKER_FILE))) return false;
 			if (resumed) {
 				ctx.ui.notify(`${m.name} still has no ${TRACKER_FILE} to read; /recipe add ${ref} when it exists`, "warning");
-				return;
+				return true;
 			}
 			pendingRecipeAdd = { words, project };
 			const { written } = await handOver(recipeRow(trackerSetupPrompt(recipe, project), m.name, "tracker", rowAddress()));
 			ctx.ui.notify(written ? `${m.name} reads ${TRACKER_FILE}, and this project has none yet — the agent will write it with you now, and the install continues here as soon as it exists` : `${m.name} reads ${TRACKER_FILE}, and this project has none yet — the agent is already queued to write it with you; the install continues here as soon as it exists`, "info");
-			return;
-		}
-		const chosen = chooseLevel(m, levelFlag);
-		let level: AutonomyLevel | undefined = chosen === "ask" ? undefined : chosen;
-		if (chosen === "ask") {
+			return true;
+		};
+		if (await trackerGate()) return;
+		// The autonomy level: the flag's or the recipe's default when either decides, the person's
+		// pick from the levels the recipe offers when it asks. Undefined is a declined choice.
+		const chooseAutonomy = async (): Promise<AutonomyLevel | undefined> => {
+			const chosen = chooseLevel(m, levelFlag);
+			if (chosen !== "ask") return chosen;
 			const choice = await ctx.ui.select(`Autonomy level for ${m.name} (the lowest is the default)`, m.levels.map((l) => `${l} — ${LEVEL_TEXT[l]}`));
-			level = choice?.split(" ")[0] as AutonomyLevel | undefined;
-		}
+			return choice?.split(" ")[0] as AutonomyLevel | undefined;
+		};
+		const level = await chooseAutonomy();
 		if (!level) {
 			ctx.ui.notify("not installed", "info");
 			return;
@@ -2706,23 +2712,31 @@ export default function piLoops(pi: ExtensionAPI) {
 		}
 		const plan = planInstall(recipe, project, level);
 		const preflight = await preflightLines(recipe, project, level);
-		let overwrite = false;
-		if (plan.changed.length) {
-			overwrite = await ctx.ui.confirm(`Overwrite ${plural(plan.changed.length, "edited file")}?`, [...plan.changed.map((f) => `  ${f}`), "", "These differ from what would be written. Yes replaces them with the packaged version; No keeps your copies (the record is still written, and /recipe update merges later)."].join("\n"));
-		}
+		// Edited files the install would replace: kept unless the person says overwrite, and the
+		// record is written either way (/recipe update merges later).
+		const askOverwrite = async (): Promise<boolean> => {
+			if (!plan.changed.length) return false;
+			return await ctx.ui.confirm(`Overwrite ${plural(plan.changed.length, "edited file")}?`, [...plan.changed.map((f) => `  ${f}`), "", "These differ from what would be written. Yes replaces them with the packaged version; No keeps your copies (the record is still written, and /recipe update merges later)."].join("\n"));
+		};
+		const overwrite = await askOverwrite();
 		const setupText = m.setup ? fs.readFileSync(path.join(recipe.dir, m.setup), "utf8") : undefined;
 		// The confirmation is the only gate before `sh <script>` runs with this session's
 		// environment. So the script is shown whole and as written — redaction here would
 		// hide exactly the `password=$(…)` a reader needs to see — or not run at all.
-		if (setupText !== undefined && setupText.length > MAX_SETUP_SHOWN) {
+		// True when the script is too big for a confirmation to show and the install stops here.
+		const setupTooBig = (): boolean => {
+			if (setupText === undefined || setupText.length <= MAX_SETUP_SHOWN) return false;
 			show(ctx, `not installed: ${m.setup} is ${setupText.length} characters, more than a confirmation can show`, [`  read ${path.join(recipe.dir, m.setup ?? "")} yourself, run it by hand in ${homeRel(project)}, then install a copy of the recipe without \`setup\` in its recipe.toml`]);
-			return;
-		}
+			return true;
+		};
+		if (setupTooBig()) return;
 		const fromPath = !isRecipeName(resolved.source);
 		// A dialog clips what does not fit the terminal, so the script goes into the transcript
 		// first — whole, scrollable, unredacted — and the dialog points at it.
 		if (setupText !== undefined) show(ctx, `setup script ${m.setup} of recipe ${m.name} — runs once in ${homeRel(project)} with this session's environment, if you say yes below`, setupText.split("\n").map((l) => `  ${l}`));
-		const body = [
+		// What the confirmation says: the files with their fate, the script's warning, the
+		// forbidden list, the jobs, the budget and the preflight, each only when there is one.
+		const confirmBody = (): string => [
 			...(fromPath ? [`NOT shipped with pi-loops: ${homeRel(recipe.dir)}. Its playbooks will be followed by unattended runs, with this session's tools and credentials — read them before saying yes:`, ...plan.files.map((f) => `  ${path.join(recipe.dir, f)}`), ""] : []),
 			`Files → ${homeRel(plan.targetDir)}/ (listed in .git/info/exclude, so nothing enters the repository):`,
 			...plan.files.map((f) => `  ${f}${plan.changed.includes(f) ? (overwrite ? "  (overwritten)" : "  (kept as edited)") : ""}`),
@@ -2733,41 +2747,54 @@ export default function piLoops(pi: ExtensionAPI) {
 			...plan.addLines.map((l) => `  /cron add ${l}`),
 			...(m.budgetHintUsd ? ["", `Budget hint: about $${m.budgetHintUsd}/day — cap it with [limits] daily_budget_usd in config.toml`] : []),
 			...(preflight.length ? ["", "Before the first run (checked now; nothing here blocks the install):", ...preflight] : []),
-		];
-		const ok = await ctx.ui.confirm(`Install recipe ${m.name} at level "${level}"?`, body.join("\n"));
+		].join("\n");
+		const ok = await ctx.ui.confirm(`Install recipe ${m.name} at level "${level}"?`, confirmBody());
 		if (!ok) {
 			ctx.ui.notify("not installed", "info");
 			return;
 		}
 		const lines: string[] = [];
-		const record = installFiles(recipe, project, level, { overwrite, source: resolved.source });
-		lines.push(`  ${plural(record.files.length, "file")} → ${homeRel(plan.targetDir)}/`);
-		const excluded = ensureExcluded(project, path.join(INSTALL_ROOT, m.name));
-		// The tracker description names an account and a workflow; it is the project's to keep, not
-		// the repository's to publish — so it stays out of history the same way the playbooks do.
-		const trackerExcluded = m.needsTracker ? ensureExcluded(project, TRACKER_FILE, "file") : undefined;
-		lines.push(excluded === "no-git" ? "  not a git repository: nothing to exclude" : `  .git/info/exclude: ${excluded === "added" ? "added" : "already listed"}${trackerExcluded ? `, ${TRACKER_FILE} ${trackerExcluded === "added" ? "added" : "already listed"}` : ""}`);
-		if (m.setup) {
+		// The files on disk and out of the repository's history: the tracker description names an
+		// account and a workflow; it is the project's to keep, not the repository's to publish —
+		// so it stays out of history the same way the playbooks do.
+		const writeFiles = (): void => {
+			const record = installFiles(recipe, project, level, { overwrite, source: resolved.source });
+			lines.push(`  ${plural(record.files.length, "file")} → ${homeRel(plan.targetDir)}/`);
+			const excluded = ensureExcluded(project, path.join(INSTALL_ROOT, m.name));
+			const trackerExcluded = m.needsTracker ? ensureExcluded(project, TRACKER_FILE, "file") : undefined;
+			lines.push(excluded === "no-git" ? "  not a git repository: nothing to exclude" : `  .git/info/exclude: ${excluded === "added" ? "added" : "already listed"}${trackerExcluded ? `, ${TRACKER_FILE} ${trackerExcluded === "added" ? "added" : "already listed"}` : ""}`);
+		};
+		writeFiles();
+		// The setup script runs once, now that its person said yes. False means it failed and the
+		// install answered with why; the jobs are not created either way it fails.
+		const runSetup = async (): Promise<boolean> => {
+			if (!m.setup) return true;
 			const r = await runShellScript(path.join(plan.targetDir, m.setup), project);
 			const out = capRedacted(r.output, 2000).split("\n").map((l) => `    ${l}`);
 			if (r.code !== 0) {
 				show(ctx, `setup script ${m.setup} failed (exit ${r.code}); no jobs were created`, [...lines, `  ${m.setup}:`, ...out, "", `  the files are in place — fix what it needs and run /recipe add ${ref} again`]);
-				return;
+				return false;
 			}
 			lines.push(`  ${m.setup}: ok`, ...out);
-		}
+			return true;
+		};
+		if (!(await runSetup())) return;
 		// A conversation pi has not saved yet (a starter's Add in a new page conversation) cannot own a loop.
 		const owner = installScope(ctx.sessionManager.getSessionFile());
 		if (owner.projectOwned) lines.push("  the loops belong to this project, because this conversation is not saved yet");
-		for (const line of plan.addLines) {
-			const parsed = parseAddArgs(line);
-			const job = await createJob({ ...jobInputOf(parsed), recipe: m.name }, owner);
-			cronControlAudit("add", "slash", undefined, job);
-			const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
-			lines.push(`  job ${job.name}: ${formatSchedule(job.schedule)}${next ? ` (next run ${formatLocal(next)})` : ""}${job.stateful ? "" : " · runs in this chat, and in the background while it is closed (each run a model turn)"}`);
-			const dropped = toolsDropped(parsed.tools, job.tools);
-			if (dropped.length) lines.push(`    dropped from its tools: ${dropped.join(", ")} (this chat does not have it)`);
-		}
+		// One job per add line, reported with its schedule and what its chat does not have.
+		const createJobs = async (): Promise<void> => {
+			for (const line of plan.addLines) {
+				const parsed = parseAddArgs(line);
+				const job = await createJob({ ...jobInputOf(parsed), recipe: m.name }, owner);
+				cronControlAudit("add", "slash", undefined, job);
+				const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
+				lines.push(`  job ${job.name}: ${formatSchedule(job.schedule)}${next ? ` (next run ${formatLocal(next)})` : ""}${job.stateful ? "" : " · runs in this chat, and in the background while it is closed (each run a model turn)"}`);
+				const dropped = toolsDropped(parsed.tools, job.tools);
+				if (dropped.length) lines.push(`    dropped from its tools: ${dropped.join(", ")} (this chat does not have it)`);
+			}
+		};
+		await createJobs();
 		// What every loop here takes to the background, said once for the recipe rather than per job.
 		lines.push("", `  loops run in the background with this chat's built-in tools (${(session.builtinTools ?? []).join(", ") || "none"}), not this window's -e extensions or flags${trustClause(projectTrustState(getAgentDir(), session.cwd), false)}`);
 		lines.push("", `  edit the playbooks in ${path.join(INSTALL_ROOT, m.name)}/ — a run reads them fresh every time; /cron run <job> tries one now`);

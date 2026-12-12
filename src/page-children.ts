@@ -458,6 +458,40 @@ export class PageChild {
 	}
 
 	/** Fold the events that carry state a late-joining browser still needs. */
+	// A dialog offered to the page: timed ones expire inside pi without a word, so past the timeout
+	// they are not offered again and one replayed carries what is left.
+	private observeDialog(ev: any) {
+		if (!isDialog(ev)) return;
+		const timed = typeof ev.timeout === "number" && ev.timeout > 0;
+		const held = timed ? { ...ev, expiresAt: Date.now() + ev.timeout } : ev;
+		this.live.pendingAsks.set(ev.id, held);
+		if (this.toolCalls.size && timed) this.toolAsks.add(ev.id);
+		if (timed) setTimeout(guard(this.log, "dialog timeout", () => this.live.pendingAsks.get(ev.id) === held && this.live.pendingAsks.delete(ev.id)), ev.timeout).unref();
+		while (this.live.pendingAsks.size > MAX_PENDING_ASKS) this.live.pendingAsks.delete(this.live.pendingAsks.keys().next().value as string);
+	}
+
+	// pi-loops writes its own state into the session as custom entries, so the panel can read it
+	// structurally instead of parsing the text it prints for a person.
+	private observeEntryAppended(ev: any) {
+		this.entriesCache = { at: 0, value: undefined }; // the session moved; search and undo must re-read
+		const entry = ev.entry;
+		if (entry?.type !== "custom") return;
+		if (entry.customType === "goal_state") this.live.goal = entry.data;
+		if (entry.customType === "trigger_result") this.live.lastPoll = { ...entry.data, at: entry.timestamp };
+		// Which MCP servers actually connected, what they exposed, whether pi-loops runs: state that
+		// lives in the pi process and is in no file this side could open.
+		if (entry.customType === "pi_loops_snapshot") this.live.runtime = entry.data;
+	}
+
+	// pi refused a `sendUserMessage` (compaction in progress, no credentials). The holder finds the
+	// row it handed over and never saw start once the grace has passed; ring it then, so the row
+	// comes back to the composer without waiting for the tick.
+	// pi's reason is kept for the page's Not sent line: the holder knows only that no turn started.
+	private observeSendError(ev: any) {
+		if (typeof ev.error === "string" && ev.error) this.live.refusedSend = { error: ev.error, at: Date.now() };
+		setTimeout(guard(this.log, "ring after a refused send", () => this.opts.ring()), PERSON_SEND_GRACE_MS + 500).unref();
+	}
+
 	observe(ev: any) {
 		const turn = (RPC_TURN_EVENTS as Record<string, readonly ["run" | "compaction", boolean]>)[ev.type];
 		if (turn) {
@@ -475,36 +509,9 @@ export class PageChild {
 			this.toolCalls.clear();
 		}
 		if (ev.type === "queue_update") this.live.queue = { steering: ev.steering ?? [], followUp: ev.followUp ?? [] };
-		// pi refused a `sendUserMessage` (compaction in progress, no credentials). The holder finds the
-		// row it handed over and never saw start once the grace has passed; ring it then, so the row
-		// comes back to the composer without waiting for the tick.
-		// pi's reason is kept for the page's Not sent line: the holder knows only that no turn started.
-		if (ev.type === "extension_error" && ev.event === "send_user_message" && typeof ev.error === "string" && ev.error) this.live.refusedSend = { error: ev.error, at: Date.now() };
-		if (ev.type === "extension_error" && ev.event === "send_user_message") setTimeout(guard(this.log, "ring after a refused send", () => this.opts.ring()), PERSON_SEND_GRACE_MS + 500).unref();
-		if (ev.type === "extension_ui_request") {
-			if (isDialog(ev)) {
-				// pi answers a dialog with a timeout itself when it elapses and tells nobody; past that an
-				// answer goes nowhere, so the dialog is not offered again, and one replayed carries what is left.
-				const timed = typeof ev.timeout === "number" && ev.timeout > 0;
-				const held = timed ? { ...ev, expiresAt: Date.now() + ev.timeout } : ev;
-				this.live.pendingAsks.set(ev.id, held);
-				if (this.toolCalls.size && timed) this.toolAsks.add(ev.id);
-				if (timed) setTimeout(guard(this.log, "dialog timeout", () => this.live.pendingAsks.get(ev.id) === held && this.live.pendingAsks.delete(ev.id)), ev.timeout).unref();
-				while (this.live.pendingAsks.size > MAX_PENDING_ASKS) this.live.pendingAsks.delete(this.live.pendingAsks.keys().next().value as string);
-			}
-		}
-		if (ev.type === "entry_appended") {
-			this.entriesCache = { at: 0, value: undefined }; // the session moved; search and undo must re-read
-			const entry = ev.entry;
-			if (entry?.type !== "custom") return;
-			// pi-loops writes its own state into the session as custom entries, so the panel can read it
-			// structurally instead of parsing the text it prints for a person.
-			if (entry.customType === "goal_state") this.live.goal = entry.data;
-			if (entry.customType === "trigger_result") this.live.lastPoll = { ...entry.data, at: entry.timestamp };
-			// Which MCP servers actually connected, what they exposed, whether pi-loops runs: state that
-			// lives in the pi process and is in no file this side could open.
-			if (entry.customType === "pi_loops_snapshot") this.live.runtime = entry.data;
-		}
+		if (ev.type === "extension_error" && ev.event === "send_user_message") this.observeSendError(ev);
+		if (ev.type === "extension_ui_request") this.observeDialog(ev);
+		if (ev.type === "entry_appended") this.observeEntryAppended(ev);
 	}
 
 	/** pi's command list, and from it whether pi-loops is loaded. */
