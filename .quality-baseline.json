@@ -146,84 +146,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "9ca0166c76925b75": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 84,
-      "metrics": [
-        84
-      ],
-      "sample": "84 cyclomatic complexity in runCli",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "72f38af2982819c0": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 134,
-      "metrics": [
-        134
-      ],
-      "sample": "134 cognitive complexity in runCli",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "49119ea65134ae04": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 75,
-      "metrics": [
-        75
-      ],
-      "sample": "75 cyclomatic complexity in serviceCommand",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "c8f0511847ef39c7": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 145,
-      "metrics": [
-        145
-      ],
-      "sample": "145 cognitive complexity in serviceCommand",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "a8d5e8a2da0aef90": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 71,
-      "metrics": [
-        71
-      ],
-      "sample": "71 cyclomatic complexity in renderMessage",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "159c327801b3613f": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 100,
-      "metrics": [
-        100
-      ],
-      "sample": "100 cognitive complexity in renderMessage",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "75707f7496490865": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -5593,28 +5515,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "811ee96d97a8afd2": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/archive.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: ImportSummary",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "0bcfd87af85dc239": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/archive.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: ActivateMode",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "8dc780855d012c0c": {
       "check": "dead-code",
       "rule": "unused-type",
@@ -8158,6 +8058,12 @@
       "at": "2026-12-12T00:24:36+00:00",
       "event": "prune",
       "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T01:16:30+00:00",
+      "event": "prune",
+      "removed": 8,
       "tightened": 0
     }
   ]
