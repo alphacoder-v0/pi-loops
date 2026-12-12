@@ -534,25 +534,7 @@ function findingJson(e: InboxEntry): Record<string, unknown> {
  * gate reading a run of that loop (`cron-run:`, a run and not a slot). The id is looked up in the log,
  * never used as a path. Replay writes rows only: pi-loops in the background hears the lane file.
  */
-async function eventsCommand(positional: string[], opts: { limit: string | true | undefined }, loopsDir: string, out: (line: string) => void): Promise<number> {
-	const [verb, ref] = positional;
-	if (verb !== "list" && verb !== "replay") throw new UsageError(verb === undefined ? "events needs a subcommand: list | replay <id>" : `events: unknown subcommand ${JSON.stringify(verb)}`);
-	if (opts.limit !== undefined && verb === "replay") throw new UsageError("events replay does not take --limit");
-	const events = new EventLog(loopsDir, "background");
-	if (verb === "list") {
-		if (positional[1] !== undefined) throw new UsageError(`events: unexpected argument ${JSON.stringify(positional[1])}`);
-		if (opts.limit !== undefined && (typeof opts.limit !== "string" || !/^\d+$/.test(opts.limit) || Number(opts.limit) < 1))
-			throw new UsageError(`--limit takes a whole number of events ≥ 1; got ${opts.limit === true ? "nothing" : JSON.stringify(opts.limit)}`);
-		const limit = opts.limit === undefined ? 20 : Number(opts.limit);
-		const newest = events.newest();
-		if (!newest.length) {
-			out("no events in events.jsonl");
-			return 0;
-		}
-		for (const event of newest.slice(0, limit)) out(plainLine(`${event.id}  ${Number.isFinite(Date.parse(event.received_at)) ? formatLocal(Date.parse(event.received_at)) : "?"}  ${event.source}${event.project === undefined ? "" : `  ${event.project}`}`));
-		if (newest.length > limit) out(`… ${newest.length - limit} more (--limit ${newest.length} lists them all)`);
-		return 0;
-	}
+async function eventsReplay(ref: string, events: EventLog, loopsDir: string, out: (line: string) => void): Promise<number> {
 	if (!ref?.trim()) throw new UsageError("events replay needs an event id");
 	const lookup = ref.trim();
 	const newest = events.newest();
@@ -585,21 +567,46 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 		return 0;
 	};
 	const source = plainLine(event.source);
-	if (event.source.startsWith("mcp:")) {
-		const trigger = pushTrigger(event);
-		if (!trigger) return refuse(`event ${shown} is a push from ${source.slice("mcp:".length)} that maps to no trigger: nothing checks it`);
-		// A push that injects into a chat was never a check: a window stores only those, and mcp.toml says which servers inject.
-		const { deliveryOf } = await import("./push.ts");
-		const { loadMcpConfigFiles } = await import("./mcp.ts");
-		const server = event.source.slice("mcp:".length);
-		const cfg = loadMcpConfigFiles({ dir: loopsDir, projectTrusted: false }).servers.find((s) => s.name === server);
-		const injected = event.delivery !== undefined ? event.delivery !== "sub_agent" : event.receiver.kind === "window" || (cfg !== undefined && deliveryOf(cfg) !== "sub_agent");
-		if (injected) return refuse(`event ${shown} is a push from ${plainLine(server)} that injects into a chat: a replay writes no row for it`);
-		const lanes = replayPush({ requests: stores.requests, rules: stores.rules, createdBy: () => by }, event, trigger, now, at);
-		if (!lanes.length) return refuse(`event ${shown}: no project has an enabled rule that checks a push`);
-		return said(lanes);
-	}
+	if (event.source.startsWith("mcp:")) return replayPushEvent(event, shown, loopsDir, stores, by, now, at, pushTrigger, replayPush, refuse, said);
 	if (!event.source.startsWith("gate:")) return refuse(`event ${shown} is from ${source}: only a push (mcp:) or a gate reading (gate:) is replayed`);
+	return replayGateEvent(event, shown, stores, by, now, at, checkRow, refuse, said);}
+
+/** `events list`: the newest first, one line an event, and how many more the log keeps. */
+function eventsList(positional: string[], opts: { limit: string | true | undefined }, events: EventLog, out: (line: string) => void): number {
+	if (positional[1] !== undefined) throw new UsageError(`events: unexpected argument ${JSON.stringify(positional[1])}`);
+	if (opts.limit !== undefined && (typeof opts.limit !== "string" || !/^\d+$/.test(opts.limit) || Number(opts.limit) < 1))
+		throw new UsageError(`--limit takes a whole number of events ≥ 1; got ${opts.limit === true ? "nothing" : JSON.stringify(opts.limit)}`);
+	const limit = opts.limit === undefined ? 20 : Number(opts.limit);
+	const newest = events.newest();
+	if (!newest.length) {
+		out("no events in events.jsonl");
+		return 0;
+	}
+	for (const event of newest.slice(0, limit)) out(plainLine(`${event.id}  ${Number.isFinite(Date.parse(event.received_at)) ? formatLocal(Date.parse(event.received_at)) : "?"}  ${event.source}${event.project === undefined ? "" : `  ${event.project}`}`));
+	if (newest.length > limit) out(`… ${newest.length - limit} more (--limit ${newest.length} lists them all)`);
+	return 0;
+}
+
+type ReplayStores = ReturnType<typeof openStores>;
+type ReplayBy = { pid: number; instance: string; procStart: string | undefined; version: string };
+
+/** A push replayed: the rows its enabled rules take, or why none is written. A push that injects into a chat was never a check: a window stores only those, and mcp.toml says which servers inject. */
+async function replayPushEvent(event: ReturnType<EventLog["newest"]>[number], shown: string, loopsDir: string, stores: ReplayStores, by: ReplayBy, now: number, at: string, pushTrigger: typeof import("./push.ts").pushTrigger, replayPush: typeof import("./push.ts").replayPush, refuse: (why: string) => number, said: (lanes: readonly string[]) => number): Promise<number> {
+	const trigger = pushTrigger(event);
+	if (!trigger) return refuse(`event ${shown} is a push from ${plainLine(event.source).slice("mcp:".length)} that maps to no trigger: nothing checks it`);
+	const { deliveryOf } = await import("./push.ts");
+	const { loadMcpConfigFiles } = await import("./mcp.ts");
+	const server = event.source.slice("mcp:".length);
+	const cfg = loadMcpConfigFiles({ dir: loopsDir, projectTrusted: false }).servers.find((s) => s.name === server);
+	const injected = event.delivery !== undefined ? event.delivery !== "sub_agent" : event.receiver.kind === "window" || (cfg !== undefined && deliveryOf(cfg) !== "sub_agent");
+	if (injected) return refuse(`event ${shown} is a push from ${plainLine(server)} that injects into a chat: a replay writes no row for it`);
+	const lanes = replayPush({ requests: stores.requests, rules: stores.rules, createdBy: () => by }, event, trigger, now, at);
+	if (!lanes.length) return refuse(`event ${shown}: no project has an enabled rule that checks a push`);
+	return said(lanes);
+}
+
+/** A gate reading replayed: its owner's check row, or its loop's run row past the enabled check, the budget and the slots — a proposed loop is refused as `/cron run` refuses it, and a disabled loop takes no gate reading. */
+function replayGateEvent(event: ReturnType<EventLog["newest"]>[number], shown: string, stores: ReplayStores, by: ReplayBy, now: number, at: string, checkRow: typeof import("./check-tick.ts").checkRow, refuse: (why: string) => number, said: (lanes: readonly string[]) => number): number {
 	const owner = event.source.slice("gate:".length);
 	const rule = stores.rules.load().find((r) => r.id === owner);
 	if (rule) {
@@ -611,8 +618,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	if (!job) return refuse(`event ${shown}: ${owner.startsWith("cron-") ? "job" : "rule"} ${plainLine(owner)} is gone`);
 	const lane = job.stateful ? loopLane(job.id) : undefined;
 	if (!lane) return refuse(`event ${shown}: job ${plainLine(owner)} is not a loop`);
-	// A `cron-run:` row runs past the enabled check, the budget and the slots. A proposed loop is refused as
-	// `/cron run` refuses it; a disabled loop takes no gate reading, so its replay is refused too.
 	const name = plainLine(job.name ?? job.id);
 	if (job.proposed) return refuse(`event ${shown}: ${name} ${proposedWaits(name)}`);
 	if (!job.enabled) return refuse(`event ${shown}: ${name} is disabled — /cron enable ${name} first`);
@@ -620,6 +625,16 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	const row = { ...base, payload: { ...base.payload!, events: [event.id] } };
 	if (!stores.requests.appendIfAbsent(row)) return refuse(`event ${shown}: its replay is already queued`);
 	return said([lane]);
+}
+
+async function eventsCommand(positional: string[], opts: { limit: string | true | undefined }, loopsDir: string, out: (line: string) => void): Promise<number> {
+	const [verb, ref] = positional;
+	if (verb !== "list" && verb !== "replay") throw new UsageError(verb === undefined ? "events needs a subcommand: list | replay <id>" : `events: unknown subcommand ${JSON.stringify(verb)}`);
+	if (opts.limit !== undefined && verb === "replay") throw new UsageError("events replay does not take --limit");
+	const events = new EventLog(loopsDir, "background");
+	if (verb === "list") return eventsList(positional, opts, events, out);
+	if (!ref?.trim()) throw new UsageError("events replay needs an event id");
+	return eventsReplay(ref, events, loopsDir, out);
 }
 
 /**
