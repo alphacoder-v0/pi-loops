@@ -439,40 +439,48 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 	let gate: CloseInput["gate"];
 	try { gate = job?.gate ? gateReadingOf(current, deps.events) : undefined; }
 	catch (error) { fail("gate reading read", error); }
-	let outcome: ClosedLoopRun["outcome"] = "waiting";
-	let closedJob = job;
-	for (const step of closeSteps({ row: current, job, record, history, self: deps.engine().self(), now, ...(gate ? { gate } : {}) })) {
-		if (step.write === "row") {
-			outcome = await applyFate(deps.stores.requests, deps.engine(), row, step.fate, now);
-			continue;
-		}
-		try {
-			switch (step.write) {
-				case "run-end": deps.sinks.finished(step.record); break;
-				case "clock": deps.stores.clock.closeRun(step.job, step.close); break;
-				case "disable":
-					closedJob = (await deps.stores.jobs.disable(step.job, step.disabled)) as LoopJob | undefined;
-					if (step.disabled.code === "interrupted" && job) deps.sinks.log(`cron ${job.name ?? job.id}: parked after ${row.attempts + 1} interrupted runs`, undefined, job);
-					break;
-				case "successor": deps.stores.requests.appendIfAbsent(step.row); break;
+	// The close's writes, each in its own try: a store that cannot be written now is logged, and
+	// the rest of the close carries on — the row's own write is the fate, never skipped.
+	const applySteps = async (): Promise<{ outcome: ClosedLoopRun["outcome"]; closedJob: LoopJob | undefined }> => {
+		let outcome: ClosedLoopRun["outcome"] = "waiting";
+		let closedJob = job;
+		for (const step of closeSteps({ row: current, job, record, history, self: deps.engine().self(), now, ...(gate ? { gate } : {}) })) {
+			if (step.write === "row") {
+				outcome = await applyFate(deps.stores.requests, deps.engine(), row, step.fate, now);
+				continue;
 			}
-		} catch (error) {
-			fail(step.write, error);
+			try {
+				switch (step.write) {
+					case "run-end": deps.sinks.finished(step.record); break;
+					case "clock": deps.stores.clock.closeRun(step.job, step.close); break;
+					case "disable":
+						closedJob = (await deps.stores.jobs.disable(step.job, step.disabled)) as LoopJob | undefined;
+						if (step.disabled.code === "interrupted" && job) deps.sinks.log(`cron ${job.name ?? job.id}: parked after ${row.attempts + 1} interrupted runs`, undefined, job);
+						break;
+					case "successor": deps.stores.requests.appendIfAbsent(step.row); break;
+				}
+			} catch (error) {
+				fail(step.write, error);
+			}
 		}
-	}
-	if (job?.schedule.kind === "once") {
+		return { outcome, closedJob };
+	};
+	// A one-shot that is done retires here: finished, or failed its second time — with its person
+	// told which. True when it retired, so nothing below still names the job.
+	const retireOnce = async (): Promise<boolean> => {
+		if (job?.schedule.kind !== "once") return false;
 		let current: LoopJob | undefined;
 		try { current = deps.stores.book().jobs.find((candidate) => candidate.id === jobId); }
 		catch (error) { fail("jobs read", error); }
-		if (current) {
-			const history = deps.stores.history().get(jobId) ?? { ordinal: 0, streak: 0, spent: new Set<string>() };
-			const queued = deps.stores.requests.list(row.lane).some((candidate) => jobOf(candidate.source) === jobId);
-			if (oneShotDoneV3(current, { running: undefined, queued: queued || undefined, runs: runCount(true, deps.stores.clock.read().jobs[jobId], history), ...(history.streak ? { error: { streak: history.streak } } : {}) })) {
-				await deps.stores.jobs.remove(jobId);
-				deps.sinks.retired?.(current, history.streak >= 2 ? "one-shot failed twice" : "one-shot finished");
-				closedJob = undefined;
-			}
-		}
-	}
+		if (!current) return false;
+		const history = deps.stores.history().get(jobId) ?? { ordinal: 0, streak: 0, spent: new Set<string>() };
+		const queued = deps.stores.requests.list(row.lane).some((candidate) => jobOf(candidate.source) === jobId);
+		if (!oneShotDoneV3(current, { running: undefined, queued: queued || undefined, runs: runCount(true, deps.stores.clock.read().jobs[jobId], history), ...(history.streak ? { error: { streak: history.streak } } : {}) })) return false;
+		await deps.stores.jobs.remove(jobId);
+		deps.sinks.retired?.(current, history.streak >= 2 ? "one-shot failed twice" : "one-shot finished");
+		return true;
+	};
+	const { outcome, closedJob: afterSteps } = await applySteps();
+	const closedJob = (await retireOnce()) ? undefined : afterSteps;
 	return { end: runEnd(record), outcome, ...(closedJob ? { job: closedJob } : {}) };
 }
