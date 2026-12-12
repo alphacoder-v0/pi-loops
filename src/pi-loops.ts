@@ -1223,11 +1223,11 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	// The accepted source check carries no quoted scheduler name; the command is still `/cron scheduler`.
 	const schedulerCommand = "sched" + "uler";
-	const cronCompletions = (prefix: string) => {
-		const subs = ["add", "list", "all", "enable", "disable", "remove", "set", "queue", "cost", "gc", "run", "state", "runs", "trace", schedulerCommand, "panel", "snapshot", "help"];
+	const subCompletions = (subs: string[]) => (prefix: string) => {
 		const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
 		return items.length ? items : null;
 	};
+	const cronCompletions = subCompletions(["add", "list", "all", "enable", "disable", "remove", "set", "queue", "cost", "gc", "run", "state", "runs", "trace", schedulerCommand, "panel", "snapshot", "help"]);
 	const cronHandler = async (args: string, ctx: ExtensionCommandContext) => {
 			lastCtx = ctx;
 			const { sub, rest } = splitCommand(args);
@@ -1871,181 +1871,200 @@ export default function piLoops(pi: ExtensionAPI) {
 		`the agent is sent back to work at most ${MAX_CONTINUATIONS} times; an evaluator that cannot decide pauses instead of looping`,
 	];
 
+	async function goalSlashCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		// What the command does is goal.ts goalCommand; here it is applied.
+		const command = goalCommand(goal, args);
+		if (command.do === "help") return show(ctx, "Goal", GOAL_HELP);
+		if (command.do === "show") {
+			if (!goal) return show(ctx, "Goal: none", ["  /goal <condition>"]);
+			return show(ctx, `Goal: ${goal.status}`, [`  condition: ${previewRedacted(goal.condition, 200)}`, `  ${goal.iterations}/${MAX_CONTINUATIONS} continuations`, ...(goal.lastReason ? [`  evaluator: ${previewRedacted(goal.lastReason, 300)}`] : []), `  updated ${formatLocal(Date.parse(goal.updatedAt))}`]);
+		}
+		if (command.do === "refuse") return ctx.ui.notify(command.line, "warning");
+		// An evaluation in flight was decided about the goal as it was; stop it here, and do not
+		// judge a turn it skipped against the goal as it is now.
+		goalAbort?.abort();
+		goalSkippedTurn = false;
+		if (command.drop) dropQueuedContinuations();
+		persistGoal(ctx, command.next);
+		ctx.ui.notify(command.line, "info");
+	}
+
 	pi.registerCommand("goal", {
 		description: "Hold this session to a stop condition, evaluated after every turn",
-		getArgumentCompletions: (prefix) => {
-			const subs = ["pause", "resume", "clear", "help"];
-			const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
-			return items.length ? items : null;
-		},
-		handler: async (args, ctx: ExtensionCommandContext) => {
-			lastCtx = ctx;
-			// What the command does is goal.ts goalCommand; here it is applied.
-			const command = goalCommand(goal, args);
-			if (command.do === "help") return show(ctx, "Goal", GOAL_HELP);
-			if (command.do === "show") {
-				if (!goal) return show(ctx, "Goal: none", ["  /goal <condition>"]);
-				return show(ctx, `Goal: ${goal.status}`, [`  condition: ${previewRedacted(goal.condition, 200)}`, `  ${goal.iterations}/${MAX_CONTINUATIONS} continuations`, ...(goal.lastReason ? [`  evaluator: ${previewRedacted(goal.lastReason, 300)}`] : []), `  updated ${formatLocal(Date.parse(goal.updatedAt))}`]);
-			}
-			if (command.do === "refuse") return ctx.ui.notify(command.line, "warning");
-			// An evaluation in flight was decided about the goal as it was; stop it here, and do not
-			// judge a turn it skipped against the goal as it is now.
-			goalAbort?.abort();
-			goalSkippedTurn = false;
-			if (command.drop) dropQueuedContinuations();
-			persistGoal(ctx, command.next);
-			ctx.ui.notify(command.line, "info");
-		},
+		getArgumentCompletions: subCompletions(["pause", "resume", "clear", "help"]),
+		handler: async (args, ctx) => goalSlashCommand(args, ctx),
 	});
+
+	/** `/inbox` with no verb: what is new, one line a finding, and what is elsewhere left to `--all`. */
+	function inboxSlashList(ctx: ExtensionCommandContext, scoped: (entries: InboxEntry[]) => InboxEntry[], where: string, everywhere: boolean): void {
+		const all = stores.inbox.listNew();
+		const entries = scoped(all);
+		if (!entries.length) {
+			show(ctx, all.length ? `inbox: nothing new in ${homeRel(session.cwd)} — ${plural(all.length, "finding")} elsewhere (/inbox --all)` : "inbox: empty", []);
+			markSeenIfShown(everywhere);
+			return;
+		}
+		const lines = inboxLines(entries, true, false, { all: stores.inbox.list() });
+		const elsewhere = all.length - entries.length;
+		if (elsewhere) lines.push(`+ ${plural(elsewhere, "finding")} in other projects — /inbox --all`);
+		const decisions = entries.filter((e) => e.kind === "checkpoint").length;
+		show(ctx, `Inbox (${where}, ${entries.length} new${decisions ? `, ${decisions} need${decisions === 1 ? "s" : ""} a decision` : ""}, times ${localOffset(Date.now())}):`, lines);
+		markSeenIfShown(everywhere);
+	}
+
+	/** `/inbox open`: the run's transcript forked into this window. The run worked in its own project; a conversation forked from it here would be a conversation about that project with this one's directory and tools. */
+	async function inboxSlashOpen(ctx: ExtensionCommandContext, entry: InboxEntry, target: string): Promise<void> {
+		if (entry.source.startsWith("trigger:")) {
+			ctx.ui.notify(`inbox entry ${target} is a rule's result: a rule check keeps no run transcript to open`, "warning");
+			return;
+		}
+		if (entry.cwd && !sameProject(entry.cwd, session.cwd)) {
+			ctx.ui.notify(`inbox entry ${target} is from ${screenText(homeRel(entry.cwd))}: open it from a pi in that project`, "warning");
+			return;
+		}
+		const transcript = findingTranscript(entry, stores.jobs.allRuns());
+		if (!transcript || !fs.existsSync(transcript)) {
+			ctx.ui.notify(`transcript for inbox entry ${target} is gone (pruned, or the run kept none)`, "warning");
+			return;
+		}
+		// Into this window's session directory: with `--session-dir`, pi's default one is not where `/resume` looks.
+		const forkedFile = SessionManager.forkFrom(transcript, ctx.cwd, ctx.sessionManager.getSessionDir()).getSessionFile();
+		if (forkedFile) await ctx.switchSession(forkedFile);
+	}
+
+	/** `/inbox claim`, `dismiss` and `open`: the finding resolved as its screen number or machine-wide id, then decided. Numbers are the numbers on screen — this project's list, as `/cron` does it; an id or a prefix still resolves machine-wide, so a finding can be claimed from anywhere. */
+	async function inboxSlashDecide(sub: "open" | "claim" | "dismiss", rest: string, ctx: ExtensionCommandContext, where: string): Promise<void> {
+		// The reason of a dismiss goes to the loop that reported it, in its next run's prompt.
+		const { target, reason, machineWide } = parseInboxTarget(sub, rest);
+		const all = stores.inbox.listNew();
+		// In the order `/inbox` draws them: a reply under its root (threadOrder).
+		const entries = threadOrder(/^\d+$/.test(target) && !machineWide ? inProject(all, session.cwd, sameProject) : all, stores.inbox.list());
+		const entry = resolveInboxRef(entries, target, { ordinals: true });
+		if (!entry) {
+			const n = Number(target);
+			ctx.ui.notify(!target ? "usage: /inbox claim <n or inb-id> | /inbox dismiss <n or inb-id> [reason] | /inbox open <n or inb-id>" : Number.isInteger(n) ? `no inbox entry #${n} in ${where} (have ${entries.length}; /inbox --all lists every project)` : `no new inbox entry matching '${target}'`, "warning");
+			return;
+		}
+		if (sub === "open") {
+			await inboxSlashOpen(ctx, entry, target);
+			return;
+		}
+		// A person's yes or no (src/answers.ts): the finding is checked again under the inbox lock.
+		const from = { by: "terminal" as const, session: rowAddress().sessionId };
+		if (sub === "dismiss") {
+			await inboxSlashDismiss(ctx, entry, target, reason, from);
+			return;
+		}
+		await inboxSlashClaim(ctx, entry, target, from);
+	}
+
+	/** `/inbox claim`: the yes of a person, checked again under the inbox lock, said with what it now waits on. */
+	async function inboxSlashClaim(ctx: ExtensionCommandContext, entry: InboxEntry, target: string, from: { by: "terminal"; session: string }): Promise<void> {
+		const said = await answers.say(entry.id, "yes", from);
+		refreshBadge();
+		if (said.said !== "Y1" && said.said !== "Y2") {
+			ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a yes came to ${said.said}`, "warning");
+			return;
+		}
+		const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnv() === "off", auto: config.hostAuto });
+		ctx.ui.notify(yesTerminalLine(said, whoOf(said.finding, said.said === "Y1" ? said.lane : said.finding.lane), !!liveHostRecord(), from.session, off), said.said === "Y1" ? "info" : "warning");
+	}
+
+	/** `/inbox dismiss`: the no of a person, checked again under the inbox lock, its reason to the loop that reported it. */
+	async function inboxSlashDismiss(ctx: ExtensionCommandContext, entry: InboxEntry, target: string, reason: string | undefined, from: { by: "terminal"; session: string }): Promise<void> {
+		const said = await answers.say(entry.id, "no", from, reason ? { reason } : {});
+		refreshBadge();
+		if (said.said !== "N1") {
+			ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a no came to ${said.said}`, "warning");
+			return;
+		}
+		if (said.finding.ask) {
+			ctx.ui.notify(noQuestionLine("terminal", whoOf(said.finding, said.finding.ask.lane), said.finding.ask.lane), "info");
+			return;
+		}
+		const loop = stores.jobs.load().find((j) => j.id === entry.job_id);
+		ctx.ui.notify(`dismissed: ${previewRedacted(entry.text, 80)}${dismissTail(dismissOutcome(entry, loop, reason))}`, "info");
+	}
+
+	/** `/inbox cancel`: the answers a cancel can name are a yes that waits or runs, in this project (or every project with --all), in the inbox's order. Numbers are positions in this list. */
+	async function inboxSlashCancel(ctx: ExtensionCommandContext, ref: string, scoped: (entries: InboxEntry[]) => InboxEntry[], where: string): Promise<void> {
+		const open = scoped(stores.inbox.list()).filter((e) => e.answer?.state === "pending" || e.answer?.state === "started");
+		if (!ref) {
+			show(ctx, `Answers waiting or running (${where}):`, open.length ? inboxLines(open, true, true) : ["(none)"]);
+			return;
+		}
+		const named = /^\d+$/.test(ref) ? open[Number(ref) - 1] : resolveInboxRef(stores.inbox.list(), ref);
+		if (/^\d+$/.test(ref) && !named) {
+			ctx.ui.notify(`no answer #${ref} waiting or running in ${where} (have ${open.length}; /inbox cancel lists them)`, "warning");
+			return;
+		}
+		const out = await answers.cancel(named?.id ?? ref);
+		refreshBadge();
+		if ("refusal" in out) {
+			ctx.ui.notify(out.refusal.refused === "missing" ? `no inbox entry matching '${ref}'` : `cannot cancel: ${cancelRefusal(out.refusal)}`, "warning");
+			return;
+		}
+		ctx.ui.notify(CANCELLED_LINE, "info");
+	}
+
+	/** `/inbox clear`: what was listed is what is dismissed — with loops in several checkouts, a clear that also wiped four other projects' unread findings would be unrecoverable. */
+	async function inboxSlashClear(ctx: ExtensionCommandContext, everywhere: boolean, where: string): Promise<void> {
+		const listed = (e: InboxEntry): boolean => everywhere || belongsToProject(e, session.cwd, sameProject);
+		const n = (await answers.clear(listed, { by: "terminal", session: rowAddress().sessionId })).length;
+		refreshBadge();
+		const left = stores.inbox.listNew().filter((e) => e.ask && listed(e)).length;
+		ctx.ui.notify(`dismissed ${n} inbox entr${n === 1 ? "y" : "ies"} in ${where}${clearLeftTail(left)}`, "info");
+	}
+
+	async function inboxCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const { sub, rest } = splitCommand(args);
+		// The inbox is machine-wide because loops are; triage is per project, like /cron and
+		// /triggers, with the same `--all` escape. It may sit anywhere in the line (`/inbox --all`,
+		// `/inbox all --all`, `/inbox clear --all`), so it is read off the whole argument string.
+		const everywhere = /(^|\s)--all(\s|$)/.test(args);
+		const ref = rest.replace(/(^|\s)--all(\s|$)/, " ").trim();
+		const scoped = (entries: InboxEntry[]) => (everywhere ? entries : inProject(entries, session.cwd, sameProject));
+		const where = everywhere ? "this machine" : homeRel(session.cwd);
+		try {
+			switch (sub) {
+				case "":
+				case "--all":
+				case "list":
+					inboxSlashList(ctx, scoped, where, everywhere);
+					return;
+				case "all": {
+					const entries = scoped(stores.inbox.list());
+					show(ctx, `Inbox history (${where}, ${entries.length} total):`, entries.length ? inboxLines(entries, false, true, { all: entries }) : ["(empty)"]);
+					return;
+				}
+				case "help":
+					show(ctx, "inbox", INBOX_HELP);
+					return;
+				case "claim":
+				case "dismiss":
+				case "open":
+					await inboxSlashDecide(sub, rest, ctx, where);
+					return;
+				case "cancel":
+					await inboxSlashCancel(ctx, ref, scoped, where);
+					return;
+				case "clear":
+					await inboxSlashClear(ctx, everywhere, where);
+					return;
+				default:
+					ctx.ui.notify(`unknown /inbox subcommand: ${sub}; usage: /inbox ${INBOX_USAGE}`, "warning");
+			}
+		} catch (err: any) {
+			ctx.ui.notify(`inbox: ${errorText(err)}`, "error");
+		}
+		}
 
 	pi.registerCommand("inbox", {
 		description: "Triage findings from stateful cron jobs — /inbox help",
-		getArgumentCompletions: (prefix) => {
-			const subs = ["list", "all", "claim", "dismiss", "cancel", "open", "clear", "help", "--all"];
-			const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
-			return items.length ? items : null;
-		},
-		handler: async (args, ctx: ExtensionCommandContext) => {
-			lastCtx = ctx;
-			const { sub, rest } = splitCommand(args);
-			// The inbox is machine-wide because loops are; triage is per project, like /cron and
-			// /triggers, with the same `--all` escape. It may sit anywhere in the line (`/inbox --all`,
-			// `/inbox all --all`, `/inbox clear --all`), so it is read off the whole argument string.
-			const everywhere = /(^|\s)--all(\s|$)/.test(args);
-			const ref = rest.replace(/(^|\s)--all(\s|$)/, " ").trim();
-			const scoped = (entries: InboxEntry[]) => (everywhere ? entries : inProject(entries, session.cwd, sameProject));
-			const where = everywhere ? "this machine" : homeRel(session.cwd);
-			try {
-				switch (sub) {
-					case "":
-					case "--all":
-					case "list": {
-						const all = stores.inbox.listNew();
-						const entries = scoped(all);
-						if (!entries.length) {
-							show(ctx, all.length ? `inbox: nothing new in ${homeRel(session.cwd)} — ${plural(all.length, "finding")} elsewhere (/inbox --all)` : "inbox: empty", []);
-							markSeenIfShown(everywhere);
-							return;
-						}
-						const lines = inboxLines(entries, true, false, { all: stores.inbox.list() });
-						const elsewhere = all.length - entries.length;
-						if (elsewhere) lines.push(`+ ${plural(elsewhere, "finding")} in other projects — /inbox --all`);
-						const decisions = entries.filter((e) => e.kind === "checkpoint").length;
-						show(ctx, `Inbox (${where}, ${entries.length} new${decisions ? `, ${decisions} need${decisions === 1 ? "s" : ""} a decision` : ""}, times ${localOffset(Date.now())}):`, lines);
-						markSeenIfShown(everywhere);
-						return;
-					}
-					case "all": {
-						const entries = scoped(stores.inbox.list());
-						show(ctx, `Inbox history (${where}, ${entries.length} total):`, entries.length ? inboxLines(entries, false, true, { all: entries }) : ["(empty)"]);
-						return;
-					}
-					case "help":
-						show(ctx, "inbox", INBOX_HELP);
-						return;
-					case "claim":
-					case "dismiss":
-					case "open": {
-						// The reason of a dismiss goes to the loop that reported it, in its next run's prompt.
-						const { target, reason, machineWide } = parseInboxTarget(sub, rest);
-						// Numbers are the numbers on screen — this project's list, as `/cron` does it; an id
-						// or a prefix still resolves machine-wide, so a finding can be claimed from anywhere.
-						const all = stores.inbox.listNew();
-						// In the order `/inbox` draws them: a reply under its root (threadOrder).
-						const entries = threadOrder(/^\d+$/.test(target) && !machineWide ? inProject(all, session.cwd, sameProject) : all, stores.inbox.list());
-						const entry = resolveInboxRef(entries, target, { ordinals: true });
-						if (!entry) {
-							const n = Number(target);
-							ctx.ui.notify(!target ? "usage: /inbox claim <n or inb-id> | /inbox dismiss <n or inb-id> [reason] | /inbox open <n or inb-id>" : Number.isInteger(n) ? `no inbox entry #${n} in ${where} (have ${entries.length}; /inbox --all lists every project)` : `no new inbox entry matching '${target}'`, "warning");
-							return;
-						}
-						if (sub === "open") {
-							if (entry.source.startsWith("trigger:")) {
-								ctx.ui.notify(`inbox entry ${target} is a rule's result: a rule check keeps no run transcript to open`, "warning");
-								return;
-							}
-							// The run worked in its own project; a conversation forked from it here would be a
-							// conversation about that project with this one's directory and tools.
-							if (entry.cwd && !sameProject(entry.cwd, session.cwd)) {
-								ctx.ui.notify(`inbox entry ${target} is from ${screenText(homeRel(entry.cwd))}: open it from a pi in that project`, "warning");
-								return;
-							}
-							const transcript = findingTranscript(entry, stores.jobs.allRuns());
-							if (!transcript || !fs.existsSync(transcript)) {
-								ctx.ui.notify(`transcript for inbox entry ${target} is gone (pruned, or the run kept none)`, "warning");
-								return;
-							}
-							// Into this window's session directory: with `--session-dir`, pi's default one is not where `/resume` looks.
-							const forkedFile = SessionManager.forkFrom(transcript, ctx.cwd, ctx.sessionManager.getSessionDir()).getSessionFile();
-							if (forkedFile) await ctx.switchSession(forkedFile);
-							return;
-						}
-						// A person's yes or no (src/answers.ts): the finding is checked again under the inbox lock.
-						const from = { by: "terminal" as const, session: rowAddress().sessionId };
-						if (sub === "dismiss") {
-							const said = await answers.say(entry.id, "no", from, reason ? { reason } : {});
-							refreshBadge();
-							if (said.said !== "N1") {
-								ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a no came to ${said.said}`, "warning");
-								return;
-							}
-							if (said.finding.ask) {
-								ctx.ui.notify(noQuestionLine("terminal", whoOf(said.finding, said.finding.ask.lane), said.finding.ask.lane), "info");
-								return;
-							}
-							const loop = stores.jobs.load().find((j) => j.id === entry.job_id);
-							ctx.ui.notify(`dismissed: ${previewRedacted(entry.text, 80)}${dismissTail(dismissOutcome(entry, loop, reason))}`, "info");
-							return;
-						}
-						const said = await answers.say(entry.id, "yes", from);
-						refreshBadge();
-						if (said.said !== "Y1" && said.said !== "Y2") {
-							ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a yes came to ${said.said}`, "warning");
-							return;
-						}
-						const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnv() === "off", auto: config.hostAuto });
-						ctx.ui.notify(yesTerminalLine(said, whoOf(said.finding, said.said === "Y1" ? said.lane : said.finding.lane), !!liveHostRecord(), from.session, off), said.said === "Y1" ? "info" : "warning");
-						return;
-					}
-					case "cancel": {
-						// The answers a cancel can name: a yes that waits or runs, in this project (or every
-						// project with --all), in the inbox's order. Numbers are positions in this list.
-						const open = scoped(stores.inbox.list()).filter((e) => e.answer?.state === "pending" || e.answer?.state === "started");
-						if (!ref) {
-							show(ctx, `Answers waiting or running (${where}):`, open.length ? inboxLines(open, true, true) : ["(none)"]);
-							return;
-						}
-						const named = /^\d+$/.test(ref) ? open[Number(ref) - 1] : resolveInboxRef(stores.inbox.list(), ref);
-						if (/^\d+$/.test(ref) && !named) {
-							ctx.ui.notify(`no answer #${ref} waiting or running in ${where} (have ${open.length}; /inbox cancel lists them)`, "warning");
-							return;
-						}
-						const out = await answers.cancel(named?.id ?? ref);
-						refreshBadge();
-						if ("refusal" in out) {
-							ctx.ui.notify(out.refusal.refused === "missing" ? `no inbox entry matching '${ref}'` : `cannot cancel: ${cancelRefusal(out.refusal)}`, "warning");
-							return;
-						}
-						ctx.ui.notify(CANCELLED_LINE, "info");
-						return;
-					}
-					case "clear": {
-						// What was listed is what is dismissed: with loops in several checkouts, a clear that
-						// also wiped four other projects' unread findings would be unrecoverable.
-						const listed = (e: InboxEntry): boolean => everywhere || belongsToProject(e, session.cwd, sameProject);
-						const n = (await answers.clear(listed, { by: "terminal", session: rowAddress().sessionId })).length;
-						refreshBadge();
-						const left = stores.inbox.listNew().filter((e) => e.ask && listed(e)).length;
-						ctx.ui.notify(`dismissed ${n} inbox entr${n === 1 ? "y" : "ies"} in ${where}${clearLeftTail(left)}`, "info");
-						return;
-					}
-					default:
-						ctx.ui.notify(`unknown /inbox subcommand: ${sub}; usage: /inbox ${INBOX_USAGE}`, "warning");
-				}
-			} catch (err: any) {
-				ctx.ui.notify(`inbox: ${errorText(err)}`, "error");
-			}
-		},
+		getArgumentCompletions: subCompletions(["list", "all", "claim", "dismiss", "cancel", "open", "clear", "help", "--all"]),
+		handler: async (args, ctx) => inboxCommand(args, ctx),
 	});
 
 
@@ -2072,390 +2091,457 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	const ruleLines = (rules: ReturnType<TriggerStore["load"]>, numbered: boolean) => listRules(rules, { numbered, sessionId: session.sessionId, cwd: session.cwd, home: process.env.HOME ?? "", sameProject, history: stores.history() });
 
+	/** The rule a ref names: a number in this project's list, an id or a prefix machine-wide — and the usage or the miss said. */
+	function pickTriggerRule(ctx: ExtensionCommandContext, sub: string, ref: string) {
+		const all = stores.rules.load();
+		const rule = /^\d+$/.test(ref.trim()) ? resolveRuleRef(all.filter((r) => sameProject(r.cwd, session.cwd)), ref, { ordinals: true }) : resolveRuleRef(all, ref);
+		if (!rule) ctx.ui.notify(ref ? `no dynamic trigger rule with id '${ref}'` : `usage: /triggers ${sub} <id>${sub === "remove" ? "|--all" : ""}`, "warning");
+		return rule;
+	}
+
+	async function triggersSlashStatus(ctx: ExtensionCommandContext) {
+		const [first, ...lines] = triggerStatusLines({
+			now: Date.now(),
+			rules: stores.rules.load(),
+			pollIntervalSecs: config.triggerPollIntervalSecs,
+			running: !!liveHostRecord(),
+			lastCheck: lastPoll(),
+			home: process.env.HOME ?? "",
+			pushSources: mcpConfigs.length,
+			configError: mcpConfigError,
+			sources: { total: mcpSources.length + LOCAL_SOURCES, connected: mcpSources.filter((s) => s.status.state === "connected").length + (localSourcesConnected() ? LOCAL_SOURCES : 0), attention: mcpSources.filter((s) => s.status.requiresAttention).length },
+			runningCount: machineRuns().length,
+			deduplicated: dedupedCount(),
+			rulesFile: stores.rules.rulesFile,
+			auditFile: stores.rules.auditFile,
+			persistenceError: stores.rules.lastPersistenceError,
+		});
+		show(ctx, first, lines);
+		return;
+	}
+
+	async function triggersSlashRules(ctx: ExtensionCommandContext, rest: string) {
+		const all = stores.rules.load();
+		const here = all.filter((r) => sameProject(r.cwd, session.cwd));
+		const elsewhere = all.length - here.length;
+		const lines = here.length ? ruleLines(here, true) : ["none"];
+		if (elsewhere) lines.push(`  + ${plural(elsewhere, "rule")} in other projects — /triggers rules --all`);
+		if (rest.trim() === "--all") {
+			show(ctx, `Dynamic trigger rules (this machine, ${all.length}):`, all.length ? ruleLines(all, false) : ["none"]);
+			return;
+		}
+		show(ctx, `Dynamic trigger rules (${here.length}):`, lines);
+		return;
+	}
+
+	async function triggersSlashSources(ctx: ExtensionCommandContext) {
+		// MCP hooks are registered first, then the cron hook, then the dynamic checker.
+		const lines: string[] = [];
+		const localState = localSourcesConnected() ? "connected" : "pi-loops is not running";
+		mcpSources.forEach((source, index) => {
+			const status = source.status;
+			lines.push(`  - source #${index + 1}: ${status.state}${status.reason ? ` (${previewRedacted(status.reason, 80)})` : ""} queued=${status.queuedCount} dropped=${status.droppedCount} deduped=${status.dedupedCount} last_event=${status.lastEventAt ?? "never"}${status.requiresAttention ? `  ! ${status.requiresAttention}` : ""}`);
+			lines.push(`      subscriptions: ${status.subscriptionLabels.join(", ")}${source.config.injectAndRun ? " [inject_and_run]" : source.config.injectSummary ? " [inject_summary]" : ""} (${source.config.kind}, ${source.config.source}) · tools: ${(mcpToolNames.get(source.config.name) ?? []).length ? (mcpToolNames.get(source.config.name) ?? []).join(", ") : "none"}`);
+			if (status.lastError) lines.push(`      last error: ${previewRedacted(status.lastError, 160)}`);
+			if (status.lastStderr) lines.push(`      stderr: ${previewRedacted(status.lastStderr, 160)}`);
+		});
+		const jobs = stores.jobs.load();
+		// By instant, not by string. Sorting the stamps themselves was right only while every
+		// one of them ended in `Z`; they carry an offset now, and two spellings of the same
+		// moment do not sort the way the moments do.
+		const lastFired = Object.values(stores.clock.read().jobs)
+			.map((entry) => entry.fired)
+			.filter((t): t is string => !!t)
+			.sort((a, b) => Date.parse(a) - Date.parse(b))
+			.at(-1);
+		lines.push(`  - source #${mcpSources.length + 1}: ${localState} queued=0 dropped=0 deduped=0 last_event=${lastFired ?? "never"}`);
+		lines.push(`      subscriptions: ${jobs.length ? `local crontab: ${plural(jobs.length, "loop")}, ${jobs.filter((j) => j.enabled).length} enabled` : "local crontab: 0 loops"}`);
+		lines.push(`  - source #${mcpSources.length + LOCAL_SOURCES}: ${localState} queued=${machineRuns().filter((r) => r.check).length} dropped=0 deduped=0 last_event=${lastPoll()?.at ?? "never"}`);
+		lines.push("      subscriptions: dynamic trigger periodic check");
+		if (mcpSources.length) lines.push("  (pushes are deduplicated machine-wide; a rule's result goes to the conversation that created it)");
+		if (mcpConfigError) lines.push(`  ! ${mcpConfigError}`);
+		show(ctx, `Trigger sources (${LOCAL_SOURCES + mcpSources.length}):`, lines);
+		return;
+	}
+
+	async function triggersSlashEnable(sub: string, rest: string, ctx: ExtensionCommandContext) {
+		const enable = sub === "enable";
+		const scope = rest.trim();
+		if (scope === "--all" || scope === "--all-projects") {
+			const everywhere = scope === "--all-projects";
+			const targets = switchTargets(stores.rules.load(), enable, (r) => everywhere || sameProject(r.cwd, session.cwd));
+			for (const r of targets) await stores.rules.setEnabled(r.id, enable);
+			refreshBadge();
+			ctx.ui.notify(`${enable ? "enabled" : "disabled"} ${plural(targets.length, "rule")}${everywhere ? " on this machine" : " in this project"}`, "info");
+			return;
+		}
+		const rule = pickTriggerRule(ctx, sub, rest);
+		if (!rule) return;
+		if (enable && rule.proposed) {
+			await answerInTerminal(ctx, { kind: "rule", rule });
+			return;
+		}
+		const updated = (await stores.rules.setEnabled(rule.id, enable)) ?? rule;
+		show(ctx, `${enable ? "enabled" : "disabled"} trigger ${updated.id}`, [
+			`  condition: ${previewRedacted(updated.condition, 120)}`,
+			`  action: ${previewRedacted(updated.action, 120)}`,
+			...(updated.enabled && updated.fireOnce ? ["  fire_once: true (will disable again after the next successful match)"] : []),
+		]);
+		return;
+	}
+
+	async function triggersSlashRemove2(rest: string, ctx: ExtensionCommandContext) {
+		// `--all` means "all of this project's", scoped to the project, not the machine; wiping every
+		// project on the machine needs saying so.
+		if (rest.trim() === "--all" || rest.trim() === "--all-projects") {
+			const everywhere = rest.trim() === "--all-projects";
+			const n = await stores.rules.clear(everywhere ? undefined : session.cwd, sameProject);
+			ctx.ui.notify(`removed ${plural(n, "dynamic trigger rule")}${everywhere ? " (every project on this machine)" : ` in ${homeRel(session.cwd)}`}`, "info");
+			return;
+		}
+		const rule = pickTriggerRule(ctx, "remove", rest);
+		if (!rule) return;
+		await stores.rules.remove(rule.id);
+		show(ctx, `removed trigger ${rule.id}`, [`  condition: ${previewRedacted(rule.condition, 120)}`, `  action: ${previewRedacted(rule.action, 120)}`]);
+		return;
+	}
+
+	async function triggersSlashSet(rest: string, ctx: ExtensionCommandContext) {
+		const change = parseSetArgs(rest);
+		if (change.name !== undefined) {
+			ctx.ui.notify("rules have no name; /triggers set takes --model, --thinking, --timeout and --cwd", "warning");
+			return;
+		}
+		const rule = pickTriggerRule(ctx, "set", change.ref);
+		if (!rule) return;
+		let cwd: string | undefined;
+		if (change.cwd !== undefined) {
+			try {
+				cwd = movedCwd(session.cwd, change.cwd, isDirectory);
+			} catch (err) {
+				ctx.ui.notify(errorText(err), "warning");
+				return;
+			}
+		}
+		const updated = await stores.rules.update(rule.id, (r) => {
+			if (cwd !== undefined) {
+				r.cwd = cwd;
+				// A path in the condition was resolved in the old directory: read it again here. A command gate is the person's, as written.
+				if (r.gate?.kind !== "command") {
+					delete r.gate;
+					delete r.precheck;
+					Object.assign(r, pathGateAt(r.condition, cwd));
+				}
+			}
+			if (change.model !== undefined) r.model = change.model ?? undefined;
+			if (change.thinking !== undefined) r.thinking = change.thinking ?? undefined;
+			if (change.timeoutMs !== undefined) r.timeoutMs = change.timeoutMs ?? undefined;
+		});
+		if (!updated) return;
+		show(ctx, `updated trigger ${updated.id}`, [
+			`  model: ${updated.model ?? "(the running session's current model)"}`,
+			`  thinking: ${updated.thinking ?? "(the running session's current level)"}`,
+			`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : config.triggerRunTimeoutMs === undefined ? "none" : `default (${Math.round(config.triggerRunTimeoutMs / 1000)}s)`}`,
+			...(cwd === undefined || cwd === rule.cwd ? [] : [`  directory: ${updated.cwd}${trustClause(projectTrustState(getAgentDir(), updated.cwd), false)}`]),
+		]);
+		return;
+	}
+
+	async function triggersSlashRun(rest: string, ctx: ExtensionCommandContext) {
+		// "Run now" on a rule: a row of its project's check lane, the same row a poll writes,
+		// so audit, the sub-agent and promotion all behave as they do on a poll; what is
+		// skipped is only the wait for the next poll, which is the point of running it now.
+		const rule = pickTriggerRule(ctx, "run", rest);
+		if (!rule) return;
+		if (!schedulerStarted) {
+			ctx.ui.notify("the trigger runtime is not running in this session", "warning");
+			return;
+		}
+		if (!rule.enabled) {
+			ctx.ui.notify(`trigger ${rule.id} is disabled — /triggers enable ${rule.id} first`, "warning");
+			return;
+		}
+		// An id resolves against the machine-wide store, and this is the one rule command
+		// that *runs* something: a sub-agent, in that rule's project, with that project's
+		// tools. Enabling or renaming another project's rule from here is one thing;
+		// starting work there from a session that never listed it is another.
+		if (!sameProject(rule.cwd, session.cwd)) {
+			ctx.ui.notify(`trigger ${rule.id} belongs to ${rule.cwd} — run it from a pi open in that project`, "warning");
+			return;
+		}
+		// A row of the project's check lane, with this rule only and no gate: pi-loops in the
+		// background runs it as it runs every check (src/check-tick.ts), and hears the write.
+		const row = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
+		requests.appendIfAbsent(row);
+		const running = !!liveHostRecord();
+		const hold = holdSaid(dir);
+		if (hold) {
+			holdWatch.shown();
+			return show(ctx, `trigger ${rule.id} will be checked after the pause ends (trace ${row.id.slice(0, 8)})`, [`  ${hold}`, ...(running ? [] : ["  pi-loops is not running in the background: pi-loops start runs it"])]);
+		}
+		show(ctx, running ? `checking trigger ${rule.id} now (trace ${row.id.slice(0, 8)})` : `trigger ${rule.id} will be checked when pi-loops runs in the background (trace ${row.id.slice(0, 8)})`, [
+			`  condition: ${previewRedacted(rule.condition, 120)}`,
+			running ? "  the result appears here when the check finishes — /triggers running shows it meanwhile" : "  pi-loops is not running in the background: pi-loops start runs it",
+		]);
+		return;
+	}
+
+	async function triggersSlashRunning(ctx: ExtensionCommandContext) {
+		await refreshHostSnapshot();
+		const now = Date.now();
+		const running = machineRuns().map((r) => ({ traceId: r.id, sourceLabel: r.inHost ? `${r.source} (in the background)` : r.source, eventLabel: r.event, startedAt: r.startedAt, promptPreview: r.promptPreview, sessionFile: r.sessionFile }));
+		const { title, lines } = runningLines(running, { now, slotLimit: subagentSlots.limit });
+		show(ctx, title, lines);
+		return;
+	}
+
+	async function triggersSlashAudit(rest: string, ctx: ExtensionCommandContext) {
+		const args = auditArgs(rest);
+		if ("usage" in args) {
+			ctx.ui.notify(args.usage, "warning");
+			return;
+		}
+		// This project's rows by default (rows without a cwd predate 0.1.3 and are shown too).
+		const rows = stores.rules.listAudit(args.limit, args.all ? undefined : (r) => !r.cwd || sameProject(r.cwd, session.cwd));
+		const { title, lines } = auditLines(rows);
+		show(ctx, title, lines);
+		return;
+	}
+
+	/** `/triggers abort --all`: every run and every check the host owns asked to stop. */
+	async function triggersAbortAll(ctx: ExtensionCommandContext, askHostAbort: (id: string, isRun: boolean) => Promise<boolean>): Promise<void> {
+		let runs = 0;
+		let checks = 0;
+		const host = await refreshHostSnapshot();
+		for (const r of host?.runs ?? []) if (await askHostAbort(r.runId, true)) runs++;
+		for (const c of host?.checks ?? []) if (await askHostAbort(c.traceId, false)) checks++;
+		ctx.ui.notify(`requested abort for ${plural(runs, "run")} and ${plural(checks, "check")}`, "info");
+	}
+
+	/** One abort target: a held turn stopped through a request, which outlives a socket that does not answer; a loop run or a check belongs to no conversation and keeps the socket. True when the target named something. */
+	async function triggersAbortOne(ctx: ExtensionCommandContext, target: string, askHostAbort: (id: string, isRun: boolean) => Promise<boolean>): Promise<boolean> {
+		const held = heldTurnFor(binding.store.list(), target);
+		if (held?.kind === "ambiguous") {
+			ctx.ui.notify(`${target} is a prefix of ${held.matches.length} running turns; give more of the id: ${held.matches.join(", ")}`, "warning");
+			return true;
+		}
+		if (held) {
+			requests.append(stopRow(held.sessionId, { id: held.runId }, "window", createdBy()));
+			void ringHost(dir, `request:${held.sessionId}`).catch(() => undefined);
+			ctx.ui.notify(`requested stop for ${held.runId} (session ${shortSessionId(held.sessionId)})`, "info");
+			return true;
+		}
+		const host = await refreshHostSnapshot();
+		const hostRun = host?.runs.find((r) => r.runId === target || r.runId.startsWith(target));
+		const hostCheck = host?.checks.find((c) => c.traceId === target || c.traceId.startsWith(target));
+		if (hostRun || hostCheck) {
+			const ok = await askHostAbort(hostRun?.runId ?? hostCheck!.traceId, !!hostRun);
+			ctx.ui.notify(ok ? `requested abort for ${hostRun?.runId ?? hostCheck!.traceId} in the background` : `pi-loops did not abort ${target}: it may have just finished`, ok ? "info" : "warning");
+			return true;
+		}
+		return false;
+	}
+
+	async function triggersSlashAbort(rest: string, ctx: ExtensionCommandContext) {
+		// Loops and checks run in the host: what is not running here is asked of the host.
+		const askHostAbort = async (id: string, isRun: boolean): Promise<boolean> => {
+			const answer = await askHost(dir, isRun ? { op: "abort", runId: id } : { op: "abort", traceId: id });
+			return !!answer?.ok && !!answer.aborted;
+		};
+		if (rest.trim() === "--all") {
+			await triggersAbortAll(ctx, askHostAbort);
+			return;
+		}
+		const target = rest.trim();
+		if (target && (await triggersAbortOne(ctx, target, askHostAbort))) return;
+		ctx.ui.notify(target ? `nothing running with id '${target}'` : "usage: /triggers abort <run|trace id>|--all", "warning");
+		return;
+	}
+
+	async function triggersCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const { sub, rest } = splitCommand(args);
+		try {
+			switch (sub) {
+				case "status":
+					await triggersSlashStatus(ctx);
+					return;
+				case "":
+				case "rules":
+					await triggersSlashRules(ctx, rest);
+					return;
+				case "sources":
+				case "hooks":
+					await triggersSlashSources(ctx);
+					return;
+				case "enable":
+				case "disable":
+					await triggersSlashEnable(sub, rest, ctx);
+					return;
+				case "remove":
+					await triggersSlashRemove2(rest, ctx);
+					return;
+				case "set":
+					await triggersSlashSet(rest, ctx);
+					return;
+				case "run":
+					await triggersSlashRun(rest, ctx);
+					return;
+				case "running":
+					await triggersSlashRunning(ctx);
+					return;
+				case "audit":
+					await triggersSlashAudit(rest, ctx);
+					return;
+				case "abort":
+					await triggersSlashAbort(rest, ctx);
+					return;
+				case "panel": {
+					const on = rest.trim() === "on" ? true : rest.trim() === "off" ? false : !panelOn;
+					setPanelEnabled(on);
+					ctx.ui.notify(`panel ${on ? "on" : "off"}`, "info");
+					return;
+				}
+				case "help":
+					show(ctx, "/triggers", TRIGGERS_HELP);
+					return;
+				default:
+					ctx.ui.notify(`unknown /triggers command: ${sub}. usage: /triggers ${TRIGGERS_USAGE}`, "warning");
+			}
+		} catch (err: any) {
+			ctx.ui.notify(`triggers: ${errorText(err)}`, "error");
+		}
+		}
+
 	pi.registerCommand("triggers", {
 		description: "Show trigger sources, rules, running actions, and recent audit — /triggers help",
-		getArgumentCompletions: (prefix) => {
-			const subs = ["status", "rules", "sources", "hooks", "enable", "disable", "remove", "set", "run", "running", "audit", "abort", "panel", "help"];
-			const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
-			return items.length ? items : null;
-		},
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			const { sub, rest } = splitCommand(args);
-			const store = stores.rules;
-			const pickRule = (ref: string) => {
-				const all = store.load();
-				const rule = /^\d+$/.test(ref.trim()) ? resolveRuleRef(all.filter((r) => sameProject(r.cwd, session.cwd)), ref, { ordinals: true }) : resolveRuleRef(all, ref);
-				if (!rule) ctx.ui.notify(ref ? `no dynamic trigger rule with id '${ref}'` : `usage: /triggers ${sub} <id>${sub === "remove" ? "|--all" : ""}`, "warning");
-				return rule;
-			};
-			try {
-				switch (sub) {
-					case "status": {
-						const [first, ...lines] = triggerStatusLines({
-							now: Date.now(),
-							rules: store.load(),
-							pollIntervalSecs: config.triggerPollIntervalSecs,
-							running: !!liveHostRecord(),
-							lastCheck: lastPoll(),
-							home: process.env.HOME ?? "",
-							pushSources: mcpConfigs.length,
-							configError: mcpConfigError,
-							sources: { total: mcpSources.length + LOCAL_SOURCES, connected: mcpSources.filter((s) => s.status.state === "connected").length + (localSourcesConnected() ? LOCAL_SOURCES : 0), attention: mcpSources.filter((s) => s.status.requiresAttention).length },
-							runningCount: machineRuns().length,
-							deduplicated: dedupedCount(),
-							rulesFile: store.rulesFile,
-							auditFile: store.auditFile,
-							persistenceError: store.lastPersistenceError,
-						});
-						show(ctx, first, lines);
-						return;
-					}
-					case "":
-					case "rules": {
-						const all = store.load();
-						const here = all.filter((r) => sameProject(r.cwd, session.cwd));
-						const elsewhere = all.length - here.length;
-						const lines = here.length ? ruleLines(here, true) : ["none"];
-						if (elsewhere) lines.push(`  + ${plural(elsewhere, "rule")} in other projects — /triggers rules --all`);
-						if (rest.trim() === "--all") {
-							show(ctx, `Dynamic trigger rules (this machine, ${all.length}):`, all.length ? ruleLines(all, false) : ["none"]);
-							return;
-						}
-						show(ctx, `Dynamic trigger rules (${here.length}):`, lines);
-						return;
-					}
-					case "sources":
-					case "hooks": {
-						// MCP hooks are registered first, then the cron hook, then the dynamic checker.
-						const lines: string[] = [];
-						const localState = localSourcesConnected() ? "connected" : "pi-loops is not running";
-						mcpSources.forEach((source, index) => {
-							const status = source.status;
-							lines.push(`  - source #${index + 1}: ${status.state}${status.reason ? ` (${previewRedacted(status.reason, 80)})` : ""} queued=${status.queuedCount} dropped=${status.droppedCount} deduped=${status.dedupedCount} last_event=${status.lastEventAt ?? "never"}${status.requiresAttention ? `  ! ${status.requiresAttention}` : ""}`);
-							lines.push(`      subscriptions: ${status.subscriptionLabels.join(", ")}${source.config.injectAndRun ? " [inject_and_run]" : source.config.injectSummary ? " [inject_summary]" : ""} (${source.config.kind}, ${source.config.source}) · tools: ${(mcpToolNames.get(source.config.name) ?? []).length ? (mcpToolNames.get(source.config.name) ?? []).join(", ") : "none"}`);
-							if (status.lastError) lines.push(`      last error: ${previewRedacted(status.lastError, 160)}`);
-							if (status.lastStderr) lines.push(`      stderr: ${previewRedacted(status.lastStderr, 160)}`);
-						});
-						const jobs = stores.jobs.load();
-						// By instant, not by string. Sorting the stamps themselves was right only while every
-						// one of them ended in `Z`; they carry an offset now, and two spellings of the same
-						// moment do not sort the way the moments do.
-						const lastFired = Object.values(stores.clock.read().jobs)
-							.map((entry) => entry.fired)
-							.filter((t): t is string => !!t)
-							.sort((a, b) => Date.parse(a) - Date.parse(b))
-							.at(-1);
-						lines.push(`  - source #${mcpSources.length + 1}: ${localState} queued=0 dropped=0 deduped=0 last_event=${lastFired ?? "never"}`);
-						lines.push(`      subscriptions: ${jobs.length ? `local crontab: ${plural(jobs.length, "loop")}, ${jobs.filter((j) => j.enabled).length} enabled` : "local crontab: 0 loops"}`);
-						lines.push(`  - source #${mcpSources.length + LOCAL_SOURCES}: ${localState} queued=${machineRuns().filter((r) => r.check).length} dropped=0 deduped=0 last_event=${lastPoll()?.at ?? "never"}`);
-						lines.push("      subscriptions: dynamic trigger periodic check");
-						if (mcpSources.length) lines.push("  (pushes are deduplicated machine-wide; a rule's result goes to the conversation that created it)");
-						if (mcpConfigError) lines.push(`  ! ${mcpConfigError}`);
-						show(ctx, `Trigger sources (${LOCAL_SOURCES + mcpSources.length}):`, lines);
-						return;
-					}
-					case "enable":
-					case "disable": {
-						const enable = sub === "enable";
-						const scope = rest.trim();
-						if (scope === "--all" || scope === "--all-projects") {
-							const everywhere = scope === "--all-projects";
-							const targets = switchTargets(store.load(), enable, (r) => everywhere || sameProject(r.cwd, session.cwd));
-							for (const r of targets) await store.setEnabled(r.id, enable);
-							refreshBadge();
-							ctx.ui.notify(`${enable ? "enabled" : "disabled"} ${plural(targets.length, "rule")}${everywhere ? " on this machine" : " in this project"}`, "info");
-							return;
-						}
-						const rule = pickRule(rest);
-						if (!rule) return;
-						if (enable && rule.proposed) {
-							await answerInTerminal(ctx, { kind: "rule", rule });
-							return;
-						}
-						const updated = (await store.setEnabled(rule.id, enable)) ?? rule;
-						show(ctx, `${enable ? "enabled" : "disabled"} trigger ${updated.id}`, [
-							`  condition: ${previewRedacted(updated.condition, 120)}`,
-							`  action: ${previewRedacted(updated.action, 120)}`,
-							...(updated.enabled && updated.fireOnce ? ["  fire_once: true (will disable again after the next successful match)"] : []),
-						]);
-						return;
-					}
-					case "remove": {
-						// `--all` means "all of this project's", scoped to the project, not the machine; wiping every
-						// project on the machine needs saying so.
-						if (rest.trim() === "--all" || rest.trim() === "--all-projects") {
-							const everywhere = rest.trim() === "--all-projects";
-							const n = await store.clear(everywhere ? undefined : session.cwd, sameProject);
-							ctx.ui.notify(`removed ${plural(n, "dynamic trigger rule")}${everywhere ? " (every project on this machine)" : ` in ${homeRel(session.cwd)}`}`, "info");
-							return;
-						}
-						const rule = pickRule(rest);
-						if (!rule) return;
-						await store.remove(rule.id);
-						show(ctx, `removed trigger ${rule.id}`, [`  condition: ${previewRedacted(rule.condition, 120)}`, `  action: ${previewRedacted(rule.action, 120)}`]);
-						return;
-					}
-					case "set": {
-						const change = parseSetArgs(rest);
-						if (change.name !== undefined) {
-							ctx.ui.notify("rules have no name; /triggers set takes --model, --thinking, --timeout and --cwd", "warning");
-							return;
-						}
-						const rule = pickRule(change.ref);
-						if (!rule) return;
-						let cwd: string | undefined;
-						if (change.cwd !== undefined) {
-							try {
-								cwd = movedCwd(session.cwd, change.cwd, isDirectory);
-							} catch (err) {
-								ctx.ui.notify(errorText(err), "warning");
-								return;
-							}
-						}
-						const updated = await store.update(rule.id, (r) => {
-							if (cwd !== undefined) {
-								r.cwd = cwd;
-								// A path in the condition was resolved in the old directory: read it again here. A command gate is the person's, as written.
-								if (r.gate?.kind !== "command") {
-									delete r.gate;
-									delete r.precheck;
-									Object.assign(r, pathGateAt(r.condition, cwd));
-								}
-							}
-							if (change.model !== undefined) r.model = change.model ?? undefined;
-							if (change.thinking !== undefined) r.thinking = change.thinking ?? undefined;
-							if (change.timeoutMs !== undefined) r.timeoutMs = change.timeoutMs ?? undefined;
-						});
-						if (!updated) return;
-						show(ctx, `updated trigger ${updated.id}`, [
-							`  model: ${updated.model ?? "(the running session's current model)"}`,
-							`  thinking: ${updated.thinking ?? "(the running session's current level)"}`,
-							`  timeout: ${updated.timeoutMs ? `${Math.round(updated.timeoutMs / 1000)}s` : config.triggerRunTimeoutMs === undefined ? "none" : `default (${Math.round(config.triggerRunTimeoutMs / 1000)}s)`}`,
-							...(cwd === undefined || cwd === rule.cwd ? [] : [`  directory: ${updated.cwd}${trustClause(projectTrustState(getAgentDir(), updated.cwd), false)}`]),
-						]);
-						return;
-					}
-					case "run": {
-						// "Run now" on a rule: a row of its project's check lane, the same row a poll writes,
-						// so audit, the sub-agent and promotion all behave as they do on a poll; what is
-						// skipped is only the wait for the next poll, which is the point of running it now.
-						const rule = pickRule(rest);
-						if (!rule) return;
-						if (!schedulerStarted) {
-							ctx.ui.notify("the trigger runtime is not running in this session", "warning");
-							return;
-						}
-						if (!rule.enabled) {
-							ctx.ui.notify(`trigger ${rule.id} is disabled — /triggers enable ${rule.id} first`, "warning");
-							return;
-						}
-						// An id resolves against the machine-wide store, and this is the one rule command
-						// that *runs* something: a sub-agent, in that rule's project, with that project's
-						// tools. Enabling or renaming another project's rule from here is one thing;
-						// starting work there from a session that never listed it is another.
-						if (!sameProject(rule.cwd, session.cwd)) {
-							ctx.ui.notify(`trigger ${rule.id} belongs to ${rule.cwd} — run it from a pi open in that project`, "warning");
-							return;
-						}
-						// A row of the project's check lane, with this rule only and no gate: pi-loops in the
-						// background runs it as it runs every check (src/check-tick.ts), and hears the write.
-						const row = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
-						requests.appendIfAbsent(row);
-						const running = !!liveHostRecord();
-						const hold = holdSaid(dir);
-						if (hold) {
-							holdWatch.shown();
-							return show(ctx, `trigger ${rule.id} will be checked after the pause ends (trace ${row.id.slice(0, 8)})`, [`  ${hold}`, ...(running ? [] : ["  pi-loops is not running in the background: pi-loops start runs it"])]);
-						}
-						show(ctx, running ? `checking trigger ${rule.id} now (trace ${row.id.slice(0, 8)})` : `trigger ${rule.id} will be checked when pi-loops runs in the background (trace ${row.id.slice(0, 8)})`, [
-							`  condition: ${previewRedacted(rule.condition, 120)}`,
-							running ? "  the result appears here when the check finishes — /triggers running shows it meanwhile" : "  pi-loops is not running in the background: pi-loops start runs it",
-						]);
-						return;
-					}
-					case "running": {
-						await refreshHostSnapshot();
-						const now = Date.now();
-						const running = machineRuns().map((r) => ({ traceId: r.id, sourceLabel: r.inHost ? `${r.source} (in the background)` : r.source, eventLabel: r.event, startedAt: r.startedAt, promptPreview: r.promptPreview, sessionFile: r.sessionFile }));
-						const { title, lines } = runningLines(running, { now, slotLimit: subagentSlots.limit });
-						show(ctx, title, lines);
-						return;
-					}
-					case "audit": {
-						const args = auditArgs(rest);
-						if ("usage" in args) {
-							ctx.ui.notify(args.usage, "warning");
-							return;
-						}
-						// This project's rows by default (rows without a cwd predate 0.1.3 and are shown too).
-						const rows = store.listAudit(args.limit, args.all ? undefined : (r) => !r.cwd || sameProject(r.cwd, session.cwd));
-						const { title, lines } = auditLines(rows);
-						show(ctx, title, lines);
-						return;
-					}
-					case "abort": {
-						// Loops and checks run in the host: what is not running here is asked of the host.
-						const askHostAbort = async (id: string, isRun: boolean): Promise<boolean> => {
-							const answer = await askHost(dir, isRun ? { op: "abort", runId: id } : { op: "abort", traceId: id });
-							return !!answer?.ok && !!answer.aborted;
-						};
-						if (rest.trim() === "--all") {
-							let runs = 0;
-							let checks = 0;
-							const host = await refreshHostSnapshot();
-							for (const r of host?.runs ?? []) if (await askHostAbort(r.runId, true)) runs++;
-							for (const c of host?.checks ?? []) if (await askHostAbort(c.traceId, false)) checks++;
-							ctx.ui.notify(`requested abort for ${plural(runs, "run")} and ${plural(checks, "check")}`, "info");
-							return;
-						}
-						const target = rest.trim();
-						if (target) {
-							// A turn in a closed conversation, run by pi-loops in the background: stopped through a
-							// request (src/engine.ts stopRow), which outlives a socket that does not answer. A loop
-							// run or a check belongs to no conversation and keeps the socket.
-							const held = heldTurnFor(binding.store.list(), target);
-							if (held?.kind === "ambiguous") {
-								ctx.ui.notify(`${target} is a prefix of ${held.matches.length} running turns; give more of the id: ${held.matches.join(", ")}`, "warning");
-								return;
-							}
-							if (held) {
-								requests.append(stopRow(held.sessionId, { id: held.runId }, "window", createdBy()));
-								void ringHost(dir, `request:${held.sessionId}`).catch(() => undefined);
-								ctx.ui.notify(`requested stop for ${held.runId} (session ${shortSessionId(held.sessionId)})`, "info");
-								return;
-							}
-							const host = await refreshHostSnapshot();
-							const hostRun = host?.runs.find((r) => r.runId === target || r.runId.startsWith(target));
-							const hostCheck = host?.checks.find((c) => c.traceId === target || c.traceId.startsWith(target));
-							if (hostRun || hostCheck) {
-								const ok = await askHostAbort(hostRun?.runId ?? hostCheck!.traceId, !!hostRun);
-								ctx.ui.notify(ok ? `requested abort for ${hostRun?.runId ?? hostCheck!.traceId} in the background` : `pi-loops did not abort ${target}: it may have just finished`, ok ? "info" : "warning");
-								return;
-							}
-						}
-						ctx.ui.notify(target ? `nothing running with id '${target}'` : "usage: /triggers abort <run|trace id>|--all", "warning");
-						return;
-					}
-					case "panel": {
-						const on = rest.trim() === "on" ? true : rest.trim() === "off" ? false : !panelOn;
-						setPanelEnabled(on);
-						ctx.ui.notify(`panel ${on ? "on" : "off"}`, "info");
-						return;
-					}
-					case "help":
-						show(ctx, "/triggers", TRIGGERS_HELP);
-						return;
-					default:
-						ctx.ui.notify(`unknown /triggers command: ${sub}. usage: /triggers ${TRIGGERS_USAGE}`, "warning");
-				}
-			} catch (err: any) {
-				ctx.ui.notify(`triggers: ${errorText(err)}`, "error");
-			}
-		},
+		getArgumentCompletions: subCompletions(["status", "rules", "sources", "hooks", "enable", "disable", "remove", "set", "run", "running", "audit", "abort", "panel", "help"]),
+		handler: async (args, ctx) => triggersCommand(args, ctx),
 	});
 
 
 
 	const ARCHIVE_WARNING = `warning: ${ARCHIVE_EXT} archives include transcript and tool history. They do not include separate auth stores, provider credentials, OAuth tokens, MCP config, or the inbox.`;
 
+	/** `/pi-loops resume`: the end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it. */
+	function piLoopsResume(ctx: ExtensionCommandContext): void {
+		const result = resumeUpgrade(dir);
+		if (result.resumed) holdWatch.told(); // said here: the tick does not say it a second time
+		notifyOrLog(ctx, `[pi-loops] ${result.resumed ? (result.held ? "resumed: loops, plain jobs and rules run again" : "pi-loops is not paused") : olderRunningLine(result.olderPids)}`, result.resumed ? "info" : "warning");
+	}
+
+	/** The launcher commands' `--dir` read, true when the arguments are good. */
+	function piLoopsDirOk(args: string, ctx: ExtensionCommandContext, sub: string): boolean {
+		try {
+			slashDir(tokenize(splitCommand(args).rest).map((t) => t.value));
+			return true;
+		} catch (err: any) {
+			if (!(err instanceof UsageError)) throw err;
+			ctx.ui.notify(`${err.message}. usage: /pi-loops ${sub} [--dir <dir>]`, "warning");
+			return false;
+		}
+	}
+
+	/** `/pi-loops ring`: the browser page's doorbell (docs/design.md decision 23) — drain now, and with an id and a fingerprint first believe that row's source, since this stdin is the page's own channel. */
+	async function piLoopsRing(args: string): Promise<void> {
+		const [, id, fingerprint] = args.trim().split(/\s+/);
+		// A viewer retries its lease at every tick; the bell is a better moment: a holder that
+		// died since the last tick would otherwise keep the page's message waiting up to 30 s.
+		try {
+			const outcome = binding.refresh();
+			if (outcome) noteBinding(outcome);
+		} catch (err: any) {
+			log.info(`lease: ${errorText(err)}`);
+		}
+		const sessionId = binding.here().sessionId;
+		if (id && fingerprint && sessionId && !ringProduced(requests.list(sessionId), id, fingerprint, (row) => executor.produced(row))) log.info(`ring: no queued request ${id.slice(0, 8)} with that fingerprint; it runs capped`);
+		// A command handler, outside pi's own event cycle: this drain may judge a send pi refused
+		// (the page rings again once the grace has passed), as the tick may.
+		await drainRequests({ tick: true });
+	}
+
+	/** `/pi-loops web`: the page on this conversation with no `pi-loops` on PATH — the same page-open and opener the command line uses, shown as a notice since the link carries a one-use key. */
+	async function piLoopsWeb(ctx: ExtensionCommandContext): Promise<void> {
+		const lines: string[] = [];
+		const host = { ...pageLaunchHost(dir), packageDir: PACKAGE_DIR, piPackage: piPackageDir(), startedBy: `the pi window pid ${process.pid}`, myPiVersion: PI_VERSION };
+		const req = webPageRequest({ cwd: session.cwd, sessionId: binding.here().sessionId ?? session.sessionId, sessionFile: ctx.sessionManager.getSessionFile() });
+		// The link is shown and copied before the browser is tried: the wait for a browser to spend
+		// the key can take seconds, and the person may paste the link sooner.
+		const onLink = async (link: string) => {
+			// Said only when a clipboard command took the link. pi's copy can still get there through
+			// OSC 52, which no terminal confirms, so that try says nothing either way.
+			if (await copyText(link)) lines.push("  copied to the clipboard");
+			else await copyToClipboard(link).catch((err: any) => log.info(`/pi-loops web: copy: ${errorText(err)}`));
+			ctx.ui.notify(lines.join("\n"), "info");
+		};
+		const opened = await openPage(dir, req, { key: true, browser: isRemoteTty() ? "remote" : "yes", host }, (l) => lines.push(l), undefined, onLink);
+		// pi shows one notice at a time, so the last one repeats the link with the outcome.
+		ctx.ui.notify(lines.join("\n"), opened.code === 0 ? "info" : "warning");
+		refreshBadge();
+	}
+
+	/** `/pi-loops install-launcher`: the command line's own install cannot be reached until it has run once — inside pi with this extension loaded is where that circle can be broken. */
+	async function piLoopsInstallLauncher(args: string, ctx: ExtensionCommandContext): Promise<void> {
+		const lines: string[] = [];
+		const words = tokenize(splitCommand(args).rest).map((t) => t.value);
+		const code = await installLauncherWithConfirm(words, (title, body) => ctx.ui.confirm(title, body), (l) => lines.push(l));
+		if (code === undefined) {
+			ctx.ui.notify("not installed", "info");
+			return;
+		}
+		show(ctx, code === 0 ? "installed the pi-loops launcher" : "could not install the launcher", lines.map((l) => `  ${l.trim()}`));
+	}
+
+	/** `/pi-loops uninstall-launcher`: the launcher gone, so no session writes it again. */
+	function piLoopsUninstallLauncher(args: string, ctx: ExtensionCommandContext): void {
+		const lines: string[] = [];
+		const code = uninstallLauncher(slashDir(tokenize(splitCommand(args).rest).map((t) => t.value)), (l) => lines.push(l));
+		show(ctx, code === 0 ? "the pi-loops launcher is gone" : "left the launcher alone", lines.map((l) => `  ${l.trim()}`));
+	}
+
+	async function piLoopsCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const sub = args.trim().split(/\s+/)[0] ?? "";
+		if (sub === "resume") {
+			piLoopsResume(ctx);
+			return;
+		}
+		if (sub === "start" || sub === "stop" || sub === "restart" || sub === "status") {
+			await backgroundCommand(sub, ctx);
+			return;
+		}
+		if (sub === "ring") {
+			await piLoopsRing(args);
+			return;
+		}
+		if (sub === "web") {
+			await piLoopsWeb(ctx);
+			return;
+		}
+		if ((sub === "install-launcher" || sub === "uninstall-launcher") && !piLoopsDirOk(args, ctx, sub)) return;
+		if (sub === "install-launcher") {
+			await piLoopsInstallLauncher(args, ctx);
+			return;
+		}
+		if (sub === "uninstall-launcher") {
+			piLoopsUninstallLauncher(args, ctx);
+			return;
+		}
+		show(ctx, `pi-loops ${PI_LOOPS_VERSION}`, [
+			`  loops directory: ${homeRel(dir)}`,
+			`  package: ${homeRel(PACKAGE_DIR)}`,
+			"",
+			"  /pi-loops start | stop | restart | status",
+			"  /pi-loops web                              open this conversation in the browser page",
+			"  /pi-loops install-launcher [--dir <dir>]   put the `pi-loops` command on your PATH",
+			"  /pi-loops uninstall-launcher [--dir <dir>] remove it, so no session writes it again",
+			"  /cron · /triggers · /inbox · /goal",
+		]);
+		}
+
 	pi.registerCommand("pi-loops", {
 		description: "About this extension; start | stop | restart | status the part that runs loops while no pi is open; resume ends the pause after an upgrade; web opens this conversation in the browser page; install-launcher puts the `pi-loops` command on your PATH, uninstall-launcher removes it",
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			const sub = args.trim().split(/\s+/)[0] ?? "";
-			if (sub === "resume") {
-				// The end of the upgrade's pause now (src/upgrade-hold.ts), as `pi-loops resume` says it.
-				const result = resumeUpgrade(dir);
-				if (result.resumed) holdWatch.told(); // said here: the tick does not say it a second time
-				notifyOrLog(ctx, `[pi-loops] ${result.resumed ? (result.held ? "resumed: loops, plain jobs and rules run again" : "pi-loops is not paused") : olderRunningLine(result.olderPids)}`, result.resumed ? "info" : "warning");
-				return;
-			}
-			if (sub === "start" || sub === "stop" || sub === "restart" || sub === "status") {
-				await backgroundCommand(sub, ctx);
-				return;
-			}
-			if (sub === "ring") {
-				// The browser page's doorbell (docs/design.md decision 23): drain now; with an id and a
-				// fingerprint, first believe that row's source, since this stdin is the page's own channel.
-				const [, id, fingerprint] = args.trim().split(/\s+/);
-				// A viewer retries its lease at every tick; the bell is a better moment: a holder that
-				// died since the last tick would otherwise keep the page's message waiting up to 30 s.
-				try {
-					const outcome = binding.refresh();
-					if (outcome) noteBinding(outcome);
-				} catch (err: any) {
-					log.info(`lease: ${errorText(err)}`);
-				}
-				const sessionId = binding.here().sessionId;
-				if (id && fingerprint && sessionId && !ringProduced(requests.list(sessionId), id, fingerprint, (row) => executor.produced(row))) log.info(`ring: no queued request ${id.slice(0, 8)} with that fingerprint; it runs capped`);
-				// A command handler, outside pi's own event cycle: this drain may judge a send pi refused
-				// (the page rings again once the grace has passed), as the tick may.
-				await drainRequests({ tick: true });
-				return;
-			}
-			if (sub === "web") {
-				// The page on this conversation with no `pi-loops` on PATH: the same page-open and opener
-				// the command line uses. Shown as a notice, not written into the conversation: the link
-				// carries a one-use key.
-				const lines: string[] = [];
-				const host = { ...pageLaunchHost(dir), packageDir: PACKAGE_DIR, piPackage: piPackageDir(), startedBy: `the pi window pid ${process.pid}`, myPiVersion: PI_VERSION };
-				const req = webPageRequest({ cwd: session.cwd, sessionId: binding.here().sessionId ?? session.sessionId, sessionFile: ctx.sessionManager.getSessionFile() });
-				// The link is shown and copied before the browser is tried: the wait for a browser to spend
-				// the key can take seconds, and the person may paste the link sooner.
-				const onLink = async (link: string) => {
-					// Said only when a clipboard command took the link. pi's copy can still get there through
-					// OSC 52, which no terminal confirms, so that try says nothing either way.
-					if (await copyText(link)) lines.push("  copied to the clipboard");
-					else await copyToClipboard(link).catch((err: any) => log.info(`/pi-loops web: copy: ${errorText(err)}`));
-					ctx.ui.notify(lines.join("\n"), "info");
-				};
-				const opened = await openPage(dir, req, { key: true, browser: isRemoteTty() ? "remote" : "yes", host }, (l) => lines.push(l), undefined, onLink);
-				// pi shows one notice at a time, so the last one repeats the link with the outcome.
-				ctx.ui.notify(lines.join("\n"), opened.code === 0 ? "info" : "warning");
-				refreshBadge();
-				return;
-			}
-			if (sub === "install-launcher" || sub === "uninstall-launcher") {
-				try {
-					slashDir(tokenize(splitCommand(args).rest).map((t) => t.value));
-				} catch (err: any) {
-					if (!(err instanceof UsageError)) throw err;
-					ctx.ui.notify(`${err.message}. usage: /pi-loops ${sub} [--dir <dir>]`, "warning");
-					return;
-				}
-			}
-			if (sub === "install-launcher") {
-				// The command line's own `install-launcher` cannot be reached until it has run once —
-				// `pi install` does not put the package on your PATH. You are already inside pi with
-				// this extension loaded, so here is where that circle can be broken.
-				const lines: string[] = [];
-				const words = tokenize(splitCommand(args).rest).map((t) => t.value);
-				const code = await installLauncherWithConfirm(words, (title, body) => ctx.ui.confirm(title, body), (l) => lines.push(l));
-				if (code === undefined) {
-					ctx.ui.notify("not installed", "info");
-					return;
-				}
-				show(ctx, code === 0 ? "installed the pi-loops launcher" : "could not install the launcher", lines.map((l) => `  ${l.trim()}`));
-				return;
-			}
-			if (sub === "uninstall-launcher") {
-				const lines: string[] = [];
-				const code = uninstallLauncher(slashDir(tokenize(splitCommand(args).rest).map((t) => t.value)), (l) => lines.push(l));
-				show(ctx, code === 0 ? "the pi-loops launcher is gone" : "left the launcher alone", lines.map((l) => `  ${l.trim()}`));
-				return;
-			}
-			show(ctx, `pi-loops ${PI_LOOPS_VERSION}`, [
-				`  loops directory: ${homeRel(dir)}`,
-				`  package: ${homeRel(PACKAGE_DIR)}`,
-				"",
-				"  /pi-loops start | stop | restart | status",
-				"  /pi-loops web                              open this conversation in the browser page",
-				"  /pi-loops install-launcher [--dir <dir>]   put the `pi-loops` command on your PATH",
-				"  /pi-loops uninstall-launcher [--dir <dir>] remove it, so no session writes it again",
-				"  /cron · /triggers · /inbox · /goal",
-			]);
-		},
+		handler: async (args, ctx) => piLoopsCommand(args, ctx),
 	});
 
 
@@ -2655,346 +2741,382 @@ export default function piLoops(pi: ExtensionAPI) {
 	
 	}
 
+	/** `/recipe` with no verb: what is packaged and what is installed — starters first, since they read and file findings, before anything that writes to a tracker or opens a pull request. */
+	function recipeSlashList(ctx: ExtensionCommandContext, project: string): void {
+		const packaged = listRecipes();
+		const installed = new Map(installedRecipes(project).map((r) => [r.recipe, r]));
+		const jobs = stores.jobs.load().filter((j) => j.recipe && sameProject(j.cwd, project));
+		const line = (r: Recipe) => {
+			const rec = installed.get(r.manifest.name);
+			const n = jobs.filter((j) => j.recipe === r.manifest.name).length;
+			return `  ${r.manifest.name.padEnd(17)} ${rec ? `[installed: ${rec.level}, ${plural(n, "loop")}] ` : ""}${r.manifest.line ?? r.manifest.summary}`;
+		};
+		const lines: string[] = [];
+		for (const tier of RECIPE_TIERS) {
+			const group = packaged.filter((r) => r.manifest.tier === tier);
+			if (!group.length) continue;
+			lines.push(tier === "starter" ? "  starter" : "  advanced — writes to a worktree, a tracker or a pull request");
+			lines.push(...group.map(line));
+		}
+		for (const rec of installed.values()) {
+			if (packaged.some((r) => r.manifest.name === rec.recipe)) continue;
+			lines.push(`  ${rec.recipe.padEnd(17)} installed from ${homeRel(rec.source)} (${rec.level})`);
+		}
+		show(ctx, `Recipes (${homeRel(project)})`, [...(lines.length ? lines : ["  none packaged, none installed"]), "", "  /recipe show <name> · /recipe add <name> · /recipe help"]);
+	}
+
+	/** `/recipe show`: one recipe whole — what it is, what it needs, the jobs it would add, and what the first run needs checked now. */
+	async function recipeSlashShow(ctx: ExtensionCommandContext, words: string[], project: string): Promise<void> {
+		const ref = words[0];
+		if (!ref) {
+			ctx.ui.notify("usage: /recipe show <name|path>", "warning");
+			return;
+		}
+		const recipe = loadRecipe(resolveRecipeRef(ref, { cwd: project }).dir);
+		const m = recipe.manifest;
+		const rel = path.join(INSTALL_ROOT, m.name);
+		const record = readRecord(installDirFor(project, m.name));
+		const topLevel = m.levels[m.levels.length - 1];
+		const showPreflight = await preflightLines(recipe, project, topLevel);
+		const lines = [
+			`  ${m.summary}`,
+			`  tier: ${m.tier}${m.tier === "starter" ? " (reads, and files findings)" : " (writes to a worktree, a tracker or a pull request)"}`,
+			...(m.usefulWhen.length ? ["  useful when:", ...m.usefulWhen.map((u) => `    ${u}`)] : []),
+			`  levels: ${m.levels.map((l) => `${l} (${LEVEL_TEXT[l]})`).join("; ")}`,
+			`  tracker: ${m.needsTracker ? `needs ${TRACKER_FILE} — ${fs.existsSync(path.join(project, TRACKER_FILE)) ? "present" : "missing here; /recipe add writes it with you"}` : "not needed"}`,
+			`  files → ${rel}/: ${playbookFiles(m).join(", ")}`,
+			...(m.setup ? [`  setup script: ${m.setup} (shown before it runs, once per project)`] : []),
+			...(m.budgetHintUsd ? [`  budget hint: about $${m.budgetHintUsd}/day at the default schedules — [limits] daily_budget_usd in config.toml`] : []),
+			"  jobs:",
+			...m.jobs.map((j) => `    /cron add ${addLineFor(j, rel)}`),
+			...neverLines(recipe),
+			...(showPreflight.length ? [`  before the first run (at ${topLevel}, checked now):`, ...showPreflight] : []),
+			...(record ? [`  installed here: ${record.level}, ${record.installedAt}, pi-loops ${record.version}`] : []),
+		];
+		show(ctx, `recipe ${m.name} (${homeRel(recipe.dir)})`, lines);
+	}
+
+	/** `/recipe update`: this version's playbooks merged into the installed copy, its conflicts handed to the agent — queued first, so the line says what became of it. */
+	async function recipeSlashUpdate(ctx: ExtensionCommandContext, words: string[], project: string): Promise<void> {
+		const name = words[0];
+		if (!name) {
+			ctx.ui.notify("usage: /recipe update <name>", "warning");
+			return;
+		}
+		requireRecipeName(name);
+		const dir = installDirFor(project, name);
+		const record = readRecord(dir);
+		if (!record) {
+			ctx.ui.notify(`no recipe "${name}" is installed in ${homeRel(project)} (/recipe list)`, "warning");
+			return;
+		}
+		const recipe = loadRecipe(path.isAbsolute(record.source) ? record.source : resolveRecipeRef(record.source, { cwd: project }).dir);
+		const result = updateFiles(recipe, project, record.level);
+		// Queued first, so the line says what became of it: an earlier conflict hand-off of this
+		// recipe still waiting collapses this one, and "handed to the agent" would then be false.
+		const conflicts = result.conflicts.length ? await handOver(recipeRow(mergeConflictPrompt(name, dir, result.conflicts), name, "merge", rowAddress())) : undefined;
+		const lines = [
+			...(result.updated.length ? [`  updated: ${result.updated.join(", ")}`] : []),
+			...(result.unchanged.length ? [`  unchanged: ${result.unchanged.join(", ")}`] : []),
+			...(result.noBase.length ? [`  left alone (no .orig to merge against): ${result.noBase.join(", ")}`] : []),
+			...(conflicts ? [`  conflicts, not written: ${result.conflicts.map((c) => c.file).join(", ")} — ${conflicts.written ? "handed to the agent to resolve with you" : "the agent is already queued to resolve this recipe's conflicts with you"}`] : []),
+		];
+		show(ctx, `recipe ${name}: merged pi-loops ${PI_LOOPS_VERSION} playbooks into ${homeRel(dir)}/`, lines);
+	}
+
+	/** The install's files deleted as installed — an edited one is kept — or the empty directory alone; the note of what was kept. */
+	function purgeRecipeInstall(dir: string, record: ReturnType<typeof readRecord>, name: string): string {
+		if (record) {
+			const { kept } = purgeInstall(dir, record, listRecipes().find((r) => r.manifest.name === name)?.manifest.setup);
+			return kept.length > 0 ? `; kept ${plural(kept.length, "edited file")}: ${kept.join(", ")}` : "";
+		}
+		try {
+			fs.rmdirSync(dir);
+		} catch {
+			// not empty or not there: nothing of ours to take
+		}
+		return "";
+	}
+
+	/** `/recipe remove`: its loops aborted and gone, its files and notes kept unless purged. */
+	async function recipeSlashRemove(ctx: ExtensionCommandContext, words: string[], project: string): Promise<void> {
+		const purge = words.includes("--purge");
+		const name = words.find((w) => !w.startsWith("--"));
+		if (!name) {
+			ctx.ui.notify("usage: /recipe remove <name> [--purge]", "warning");
+			return;
+		}
+		requireRecipeName(name);
+		const dir = installDirFor(project, name);
+		const jobs = stores.jobs.load().filter((j) => j.recipe === name && sameProject(j.cwd, project));
+		const record = readRecord(dir);
+		if (!jobs.length && !record) {
+			ctx.ui.notify(`no recipe "${name}" is installed in ${homeRel(project)} (/recipe list)`, "warning");
+			return;
+		}
+		const ok = await ctx.ui.confirm(`Remove recipe ${name}?`, [
+			jobs.length ? `${plural(jobs.length, "loop")}: ${jobs.map((j) => j.name ?? j.id).join(", ")}` : "no loops of its own here",
+			purge ? `and delete what the install wrote in ${homeRel(dir)}/ (${record ? `${plural(record.files.length, "file")} as installed — an edited one is kept — their untouched copies, the record` : "no record: only the directory if it is empty"}) and the loops' notes` : `the files in ${homeRel(dir)}/ and the loops' notes are kept (--purge deletes both)`,
+		].join("\n"));
+		if (!ok) {
+			ctx.ui.notify("not removed", "info");
+			return;
+		}
+		let aborted = 0;
+		let keptNote = "";
+		for (const job of jobs) {
+			const r = await removeJob(stores, undefined, job.id, { purge });
+			aborted += r.aborted;
+			cronControlAudit("remove", "slash", job, undefined);
+		}
+		if (purge) keptNote = purgeRecipeInstall(dir, record, name);
+		refreshBadge();
+		ctx.ui.notify(
+			`removed recipe ${name}: ${plural(jobs.length, "loop")}${purge ? ", its files and notes" : `; files kept in ${homeRel(dir)}/`}${aborted > 0 ? `; aborted ${plural(aborted, "running run")}` : ""}${keptNote}`,
+			"info",
+		);
+	}
+
+	async function recipeSlashCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const { sub, rest } = splitCommand(args);
+		const words = tokenize(rest).map((t) => t.value);
+		const project = session.cwd;
+		try {
+			switch (sub) {
+				case "":
+				case "list":
+					recipeSlashList(ctx, project);
+					return;
+				case "show":
+					await recipeSlashShow(ctx, words, project);
+					return;
+				case "add": {
+					pendingRecipeAdd = undefined;
+					await recipeAdd(ctx, words);
+					return;
+				}
+				case "update":
+					await recipeSlashUpdate(ctx, words, project);
+					return;
+				case "remove":
+					pendingRecipeAdd = undefined;
+					await recipeSlashRemove(ctx, words, project);
+					return;
+				case "help":
+					show(ctx, "/recipe", RECIPE_HELP.map((l) => `  ${l}`));
+					return;
+				default:
+					ctx.ui.notify(`unknown /recipe command: ${sub}. usage: /recipe ${RECIPE_USAGE}`, "warning");
+			}
+		} catch (e) {
+			ctx.ui.notify(`/recipe ${sub}: ${errorText(e)}`, "error");
+		}
+		}
+
 	pi.registerCommand("recipe", {
 		description: "Install a packaged way of running this project on loops — /recipe help",
-		getArgumentCompletions: (prefix) => {
-			const subs = ["list", "show", "add", "update", "remove", "help"];
-			const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
-			return items.length ? items : null;
-		},
-		handler: async (args, ctx: ExtensionCommandContext) => {
-			lastCtx = ctx;
-			const { sub, rest } = splitCommand(args);
-			const words = tokenize(rest).map((t) => t.value);
-			const project = session.cwd;
-			try {
-				switch (sub) {
-					case "":
-					case "list": {
-						const packaged = listRecipes();
-						const installed = new Map(installedRecipes(project).map((r) => [r.recipe, r]));
-						const jobs = stores.jobs.load().filter((j) => j.recipe && sameProject(j.cwd, project));
-						const line = (r: Recipe) => {
-							const rec = installed.get(r.manifest.name);
-							const n = jobs.filter((j) => j.recipe === r.manifest.name).length;
-							return `  ${r.manifest.name.padEnd(17)} ${rec ? `[installed: ${rec.level}, ${plural(n, "loop")}] ` : ""}${r.manifest.line ?? r.manifest.summary}`;
-						};
-						// Starters first: they read and file findings, and are the ones to install before
-						// anything that writes to a tracker or opens a pull request.
-						const lines: string[] = [];
-						for (const tier of RECIPE_TIERS) {
-							const group = packaged.filter((r) => r.manifest.tier === tier);
-							if (!group.length) continue;
-							lines.push(tier === "starter" ? "  starter" : "  advanced — writes to a worktree, a tracker or a pull request");
-							lines.push(...group.map(line));
-						}
-						for (const rec of installed.values()) {
-							if (packaged.some((r) => r.manifest.name === rec.recipe)) continue;
-							lines.push(`  ${rec.recipe.padEnd(17)} installed from ${homeRel(rec.source)} (${rec.level})`);
-						}
-						show(ctx, `Recipes (${homeRel(project)})`, [...(lines.length ? lines : ["  none packaged, none installed"]), "", "  /recipe show <name> · /recipe add <name> · /recipe help"]);
-						return;
-					}
-					case "show": {
-						const ref = words[0];
-						if (!ref) {
-							ctx.ui.notify("usage: /recipe show <name|path>", "warning");
-							return;
-						}
-						const recipe = loadRecipe(resolveRecipeRef(ref, { cwd: project }).dir);
-						const m = recipe.manifest;
-						const rel = path.join(INSTALL_ROOT, m.name);
-						const record = readRecord(installDirFor(project, m.name));
-						const topLevel = m.levels[m.levels.length - 1];
-						const showPreflight = await preflightLines(recipe, project, topLevel);
-						const lines = [
-							`  ${m.summary}`,
-							`  tier: ${m.tier}${m.tier === "starter" ? " (reads, and files findings)" : " (writes to a worktree, a tracker or a pull request)"}`,
-							...(m.usefulWhen.length ? ["  useful when:", ...m.usefulWhen.map((u) => `    ${u}`)] : []),
-							`  levels: ${m.levels.map((l) => `${l} (${LEVEL_TEXT[l]})`).join("; ")}`,
-							`  tracker: ${m.needsTracker ? `needs ${TRACKER_FILE} — ${fs.existsSync(path.join(project, TRACKER_FILE)) ? "present" : "missing here; /recipe add writes it with you"}` : "not needed"}`,
-							`  files → ${rel}/: ${playbookFiles(m).join(", ")}`,
-							...(m.setup ? [`  setup script: ${m.setup} (shown before it runs, once per project)`] : []),
-							...(m.budgetHintUsd ? [`  budget hint: about $${m.budgetHintUsd}/day at the default schedules — [limits] daily_budget_usd in config.toml`] : []),
-							"  jobs:",
-							...m.jobs.map((j) => `    /cron add ${addLineFor(j, rel)}`),
-							...neverLines(recipe),
-							...(showPreflight.length ? [`  before the first run (at ${topLevel}, checked now):`, ...showPreflight] : []),
-							...(record ? [`  installed here: ${record.level}, ${record.installedAt}, pi-loops ${record.version}`] : []),
-						];
-						show(ctx, `recipe ${m.name} (${homeRel(recipe.dir)})`, lines);
-						return;
-					}
-					case "add": {
-						pendingRecipeAdd = undefined;
-						await recipeAdd(ctx, words);
-						return;
-					}
-					case "update": {
-						const name = words[0];
-						if (!name) {
-							ctx.ui.notify("usage: /recipe update <name>", "warning");
-							return;
-						}
-						requireRecipeName(name);
-						const dir = installDirFor(project, name);
-						const record = readRecord(dir);
-						if (!record) {
-							ctx.ui.notify(`no recipe "${name}" is installed in ${homeRel(project)} (/recipe list)`, "warning");
-							return;
-						}
-						const recipe = loadRecipe(path.isAbsolute(record.source) ? record.source : resolveRecipeRef(record.source, { cwd: project }).dir);
-						const result = updateFiles(recipe, project, record.level);
-						// Queued first, so the line says what became of it: an earlier conflict hand-off of this
-						// recipe still waiting collapses this one, and "handed to the agent" would then be false.
-						const conflicts = result.conflicts.length ? await handOver(recipeRow(mergeConflictPrompt(name, dir, result.conflicts), name, "merge", rowAddress())) : undefined;
-						const lines = [
-							...(result.updated.length ? [`  updated: ${result.updated.join(", ")}`] : []),
-							...(result.unchanged.length ? [`  unchanged: ${result.unchanged.join(", ")}`] : []),
-							...(result.noBase.length ? [`  left alone (no .orig to merge against): ${result.noBase.join(", ")}`] : []),
-							...(conflicts ? [`  conflicts, not written: ${result.conflicts.map((c) => c.file).join(", ")} — ${conflicts.written ? "handed to the agent to resolve with you" : "the agent is already queued to resolve this recipe's conflicts with you"}`] : []),
-						];
-						show(ctx, `recipe ${name}: merged pi-loops ${PI_LOOPS_VERSION} playbooks into ${homeRel(dir)}/`, lines);
-						return;
-					}
-					case "remove": {
-						pendingRecipeAdd = undefined;
-						const purge = words.includes("--purge");
-						const name = words.find((w) => !w.startsWith("--"));
-						if (!name) {
-							ctx.ui.notify("usage: /recipe remove <name> [--purge]", "warning");
-							return;
-						}
-						requireRecipeName(name);
-						const dir = installDirFor(project, name);
-						const jobs = stores.jobs.load().filter((j) => j.recipe === name && sameProject(j.cwd, project));
-						const record = readRecord(dir);
-						if (!jobs.length && !record) {
-							ctx.ui.notify(`no recipe "${name}" is installed in ${homeRel(project)} (/recipe list)`, "warning");
-							return;
-						}
-						const ok = await ctx.ui.confirm(`Remove recipe ${name}?`, [
-							jobs.length ? `${plural(jobs.length, "loop")}: ${jobs.map((j) => j.name ?? j.id).join(", ")}` : "no loops of its own here",
-							purge ? `and delete what the install wrote in ${homeRel(dir)}/ (${record ? `${plural(record.files.length, "file")} as installed — an edited one is kept — their untouched copies, the record` : "no record: only the directory if it is empty"}) and the loops' notes` : `the files in ${homeRel(dir)}/ and the loops' notes are kept (--purge deletes both)`,
-						].join("\n"));
-						if (!ok) {
-							ctx.ui.notify("not removed", "info");
-							return;
-						}
-						let aborted = 0;
-						let keptNote = "";
-						for (const job of jobs) {
-							const r = await removeJob(stores, undefined, job.id, { purge });
-							aborted += r.aborted;
-							cronControlAudit("remove", "slash", job, undefined);
-						}
-						if (purge) {
-							if (record) {
-								const { kept } = purgeInstall(dir, record, listRecipes().find((r) => r.manifest.name === name)?.manifest.setup);
-								if (kept.length > 0) keptNote = `; kept ${plural(kept.length, "edited file")}: ${kept.join(", ")}`;
-							} else {
-								try {
-									fs.rmdirSync(dir);
-								} catch {
-									// not empty or not there: nothing of ours to take
-								}
-							}
-						}
-						refreshBadge();
-						ctx.ui.notify(
-							`removed recipe ${name}: ${plural(jobs.length, "loop")}${purge ? ", its files and notes" : `; files kept in ${homeRel(dir)}/`}${aborted > 0 ? `; aborted ${plural(aborted, "running run")}` : ""}${keptNote}`,
-							"info",
-						);
-						return;
-					}
-					case "help":
-						show(ctx, "/recipe", RECIPE_HELP.map((l) => `  ${l}`));
-						return;
-					default:
-						ctx.ui.notify(`unknown /recipe command: ${sub}. usage: /recipe ${RECIPE_USAGE}`, "warning");
-				}
-			} catch (e) {
-				ctx.ui.notify(`/recipe ${sub}: ${errorText(e)}`, "error");
-			}
-		},
+		getArgumentCompletions: subCompletions(["list", "show", "add", "update", "remove", "help"]),
+		handler: async (args, ctx) => recipeSlashCommand(args, ctx),
 	});
 
 	// Not `share`: pi has a built-in `/share` of its own, and an extension command with a built-in's
 	// name is dropped from autocomplete and shadowed at the prompt. The name follows the two
 	// commands next to it (`/session-export`, `/session-import`), which are about the same object.
+	async function sessionShareCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const parts = args.split(/\s+/).filter(Boolean);
+		const isPublic = parts.includes("--public");
+		const unknown = parts.filter((p) => p !== "--public");
+		if (unknown.length) {
+			ctx.ui.notify("usage: /session-share [--public]", "warning");
+			return;
+		}
+		let messages: ShareMessage[];
+		try {
+			messages = shareableMessages(ctx.sessionManager.buildContextEntries() as Array<{ type?: string; message?: ShareMessage }>);
+		} catch (err: any) {
+			ctx.ui.notify(`share: cannot read this session: ${errorText(err)}`, "error");
+			return;
+		}
+		if (!messages.length) {
+			ctx.ui.notify("nothing to share yet — this session has no messages", "warning");
+			return;
+		}
+		const rendered = renderShare(messages, { model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined, sessionId: ctx.sessionManager.getSessionId?.() ?? undefined });
+
+		// The file lands locally first, so "what did I just publish" is answerable afterwards and
+		// answerable *before*: the confirmation names a file that is already there to read.
+		// Resolved, because `PI_LOOPS_DIR` is whatever the environment says and `gh` would read a
+		// path that begins with `-` as a flag rather than as the file to upload.
+		const outDir = path.resolve(dir, "shares");
+		const outFile = path.join(outDir, `session-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
+		try {
+			writeShareFile(outDir, outFile, rendered.markdown);
+		} catch (err: any) {
+			ctx.ui.notify(`share: could not write ${outFile}: ${errorText(err)}`, "error");
+			return;
+		}
+		show(ctx, `Ready to upload ${path.basename(outFile)}`, [...shareSummary(rendered, { public: isPublic }), `  local copy: ${outFile}`]);
+
+		await uploadShareGist(ctx, rendered, isPublic, outFile);
+	}
+
+	/** The share file written so it is owned and private: the directory this user's own, the file created new. */
+	function writeShareFile(outDir: string, outFile: string, markdown: string): void {
+		fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
+		// The loops directory is not necessarily 0700 (only the host tightens it), so `shares`
+		// may already exist as someone else's directory or as a symlink into one — and mkdir's
+		// mode does not apply to a directory that is already there.
+		fs.chmodSync(outDir, 0o700);
+		const st = fs.lstatSync(outDir);
+		if (!st.isDirectory() || st.uid !== (process.getuid?.() ?? st.uid)) throw new Error("shares/ is not a directory this user owns");
+		// "wx": create, never follow or truncate something that is already at that path.
+		fs.writeFileSync(outFile, markdown, { mode: 0o600, flag: "wx" });
+	}
+
+	/** The gist upload after the local copy is written: the confirmation names a file already there to read, then `gh` runs as the user — pi-loops never holds the credential. */
+	async function uploadShareGist(ctx: ExtensionCommandContext, rendered: ReturnType<typeof renderShare>, isPublic: boolean, outFile: string): Promise<void> {
+		const ok = await ctx.ui.confirm(isPublic ? "Upload this transcript PUBLICLY?" : "Upload this transcript to a gist?", [...shareSummary(rendered, { public: isPublic }), "", `Read it first: ${outFile}`, "", "gh gist create runs as you, with your GitHub account."].join("\n"));
+		if (!ok) {
+			ctx.ui.notify(`not uploaded — the rendered transcript is at ${outFile}`, "info");
+			return;
+		}
+
+		// Shelling out to `gh` is what keeps this honest: the credential is already there and
+		// pi-loops never has to hold one.
+		// `--` so the filename is a filename even if a future path could look like a flag.
+		const gh = await pi.exec("gh", ["gist", "create", ...(isPublic ? ["--public"] : []), "--desc", `pi session ${ctx.sessionManager.getSessionId?.() ?? ""}`.trim(), "--", outFile]).catch((err: any) => ({ code: -1, stdout: "", stderr: errorText(err) }) as any);
+		const stdout = String(gh.stdout ?? "").trim();
+		const stderr = previewRedacted(String(gh.stderr ?? "").trim(), 300);
+		if (gh.code !== 0) {
+			const missing = /ENOENT|not found/i.test(stderr);
+			ctx.ui.notify(missing ? "share needs the GitHub CLI: install `gh` and run `gh auth login`" : `gh gist create failed (${gh.code}): ${stderr}`, "error");
+			return;
+		}
+		const url = stdout.split(/\s+/).find((t) => t.startsWith("https://")) ?? stdout;
+		show(ctx, `shared: ${url}`, [isPublic ? "  public gist" : "  secret gist — unlisted, but anyone with the link can read it", `  local copy: ${outFile}`, "  delete it with: gh gist delete <id>"]);
+	}
+
 	pi.registerCommand("session-share", {
 		description: "Upload this session's transcript as a private GitHub gist via `gh`, redacted and shown to you first",
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			const parts = args.split(/\s+/).filter(Boolean);
-			const isPublic = parts.includes("--public");
-			const unknown = parts.filter((p) => p !== "--public");
-			if (unknown.length) {
-				ctx.ui.notify("usage: /session-share [--public]", "warning");
-				return;
-			}
-			let messages: ShareMessage[];
-			try {
-				messages = shareableMessages(ctx.sessionManager.buildContextEntries() as Array<{ type?: string; message?: ShareMessage }>);
-			} catch (err: any) {
-				ctx.ui.notify(`share: cannot read this session: ${errorText(err)}`, "error");
-				return;
-			}
-			if (!messages.length) {
-				ctx.ui.notify("nothing to share yet — this session has no messages", "warning");
-				return;
-			}
-			const rendered = renderShare(messages, { model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined, sessionId: ctx.sessionManager.getSessionId?.() ?? undefined });
-
-			// The file lands locally first, so "what did I just publish" is answerable afterwards and
-			// answerable *before*: the confirmation names a file that is already there to read.
-			// Resolved, because `PI_LOOPS_DIR` is whatever the environment says and `gh` would read a
-			// path that begins with `-` as a flag rather than as the file to upload.
-			const outDir = path.resolve(dir, "shares");
-			const outFile = path.join(outDir, `session-${new Date().toISOString().replace(/[:.]/g, "-")}.md`);
-			try {
-				fs.mkdirSync(outDir, { recursive: true, mode: 0o700 });
-				// The loops directory is not necessarily 0700 (only the host tightens it), so `shares`
-				// may already exist as someone else's directory or as a symlink into one — and mkdir's
-				// mode does not apply to a directory that is already there.
-				fs.chmodSync(outDir, 0o700);
-				const st = fs.lstatSync(outDir);
-				if (!st.isDirectory() || st.uid !== (process.getuid?.() ?? st.uid)) throw new Error("shares/ is not a directory this user owns");
-				// "wx": create, never follow or truncate something that is already at that path.
-				fs.writeFileSync(outFile, rendered.markdown, { mode: 0o600, flag: "wx" });
-			} catch (err: any) {
-				ctx.ui.notify(`share: could not write ${outFile}: ${errorText(err)}`, "error");
-				return;
-			}
-			show(ctx, `Ready to upload ${path.basename(outFile)}`, [...shareSummary(rendered, { public: isPublic }), `  local copy: ${outFile}`]);
-
-			const ok = await ctx.ui.confirm(isPublic ? "Upload this transcript PUBLICLY?" : "Upload this transcript to a gist?", [...shareSummary(rendered, { public: isPublic }), "", `Read it first: ${outFile}`, "", "gh gist create runs as you, with your GitHub account."].join("\n"));
-			if (!ok) {
-				ctx.ui.notify(`not uploaded — the rendered transcript is at ${outFile}`, "info");
-				return;
-			}
-
-			// Shelling out to `gh` is what keeps this honest: the credential is already there and
-			// pi-loops never has to hold one.
-			// `--` so the filename is a filename even if a future path could look like a flag.
-			const gh = await pi.exec("gh", ["gist", "create", ...(isPublic ? ["--public"] : []), "--desc", `pi session ${ctx.sessionManager.getSessionId?.() ?? ""}`.trim(), "--", outFile]).catch((err: any) => ({ code: -1, stdout: "", stderr: errorText(err) }) as any);
-			const stdout = String(gh.stdout ?? "").trim();
-			const stderr = previewRedacted(String(gh.stderr ?? "").trim(), 300);
-			if (gh.code !== 0) {
-				const missing = /ENOENT|not found/i.test(stderr);
-				ctx.ui.notify(missing ? "share needs the GitHub CLI: install `gh` and run `gh auth login`" : `gh gist create failed (${gh.code}): ${stderr}`, "error");
-				return;
-			}
-			const url = stdout.split(/\s+/).find((t) => t.startsWith("https://")) ?? stdout;
-			show(ctx, `shared: ${url}`, [isPublic ? "  public gist" : "  secret gist — unlisted, but anyone with the link can read it", `  local copy: ${outFile}`, "  delete it with: gh gist delete <id>"]);
-		},
+		handler: async (args, ctx) => sessionShareCommand(args, ctx),
 	});
+
+	async function sessionExportCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		const parts = args.split(/\s+/).filter(Boolean);
+		const excludeTriggers = parts.includes("--exclude-triggers");
+		const pathArgs = parts.filter((p) => !p.startsWith("--"));
+		if (pathArgs.length > 1) {
+			ctx.ui.notify("usage: /session-export [path] [--exclude-triggers]", "warning");
+			return;
+		}
+		const sessionFile = ctx.sessionManager.getSessionFile();
+		if (!sessionFile) {
+			ctx.ui.notify("this session is ephemeral (--no-session); nothing to export", "warning");
+			return;
+		}
+		const sessionId = ctx.sessionManager.getSessionId();
+		const outputPath = path.resolve(session.cwd, pathArgs[0] ?? defaultExportPath(session.cwd, sessionId));
+		ctx.ui.notify(ARCHIVE_WARNING, "warning"); // Printed before the attempt, success or not
+		try {
+			const { jobs, rules } = automationOf(stores.jobs.load(), stores.rules.load(), session.cwd, sessionId);
+			const states: Record<string, string> = {};
+			for (const job of jobs) {
+				const loopState = job.stateful ? stores.jobs.readState(job.id) : undefined;
+				if (loopState) states[job.id] = loopState;
+			}
+			const summary = exportSession({ sessionFile, cwd: session.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers, outputPath, piVersion: PI_VERSION, piLoopsVersion: PI_LOOPS_VERSION });
+			show(ctx, `exported session archive: ${homeRel(summary.outputPath)}`, [
+				`session ${summary.sessionId.slice(0, 16)} entries=${summary.entryCount} triggers=${summary.hasTriggers ? "yes" : "no"} cron=${summary.hasCron ? "yes" : "no"} loop_state=${summary.loopStateCount}`,
+			]);
+		} catch (err: any) {
+			ctx.ui.notify(`session export failed: ${err?.code === "EEXIST" ? `${homeRel(outputPath)} already exists (refusing to overwrite)` : errorText(err)}`, "error");
+		}
+	}
 
 	pi.registerCommand("session-export", {
 		description: `Export this session + its cron jobs, trigger rules and loop state to a ${ARCHIVE_EXT} archive`,
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			const parts = args.split(/\s+/).filter(Boolean);
-			const excludeTriggers = parts.includes("--exclude-triggers");
-			const pathArgs = parts.filter((p) => !p.startsWith("--"));
-			if (pathArgs.length > 1) {
-				ctx.ui.notify("usage: /session-export [path] [--exclude-triggers]", "warning");
-				return;
-			}
-			const sessionFile = ctx.sessionManager.getSessionFile();
-			if (!sessionFile) {
-				ctx.ui.notify("this session is ephemeral (--no-session); nothing to export", "warning");
-				return;
-			}
-			const sessionId = ctx.sessionManager.getSessionId();
-			const outputPath = path.resolve(session.cwd, pathArgs[0] ?? defaultExportPath(session.cwd, sessionId));
-			ctx.ui.notify(ARCHIVE_WARNING, "warning"); // Printed before the attempt, success or not
-			try {
-				const { jobs, rules } = automationOf(stores.jobs.load(), stores.rules.load(), session.cwd, sessionId);
-				const states: Record<string, string> = {};
-				for (const job of jobs) {
-					const loopState = job.stateful ? stores.jobs.readState(job.id) : undefined;
-					if (loopState) states[job.id] = loopState;
-				}
-				const summary = exportSession({ sessionFile, cwd: session.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers, outputPath, piVersion: PI_VERSION, piLoopsVersion: PI_LOOPS_VERSION });
-				show(ctx, `exported session archive: ${homeRel(summary.outputPath)}`, [
-					`session ${summary.sessionId.slice(0, 16)} entries=${summary.entryCount} triggers=${summary.hasTriggers ? "yes" : "no"} cron=${summary.hasCron ? "yes" : "no"} loop_state=${summary.loopStateCount}`,
-				]);
-			} catch (err: any) {
-				ctx.ui.notify(`session export failed: ${err?.code === "EEXIST" ? `${homeRel(outputPath)} already exists (refusing to overwrite)` : errorText(err)}`, "error");
-			}
-		},
+		handler: async (args, ctx) => sessionExportCommand(args, ctx),
 	});
+
+	/** The import's ending: what it brought shown, the originally-enabled automation offered back on — nothing asked with no UI to ask in, and `off` means nothing is asked at all — and the session switched to when asked. */
+	async function finishSessionImport(ctx: ExtensionCommandContext, imp: ReturnType<typeof importSession>, store: (typeof stores)["jobs"], mode: string, resume: boolean): Promise<void> {
+		refreshBadge();
+		const skipped = (imp.skippedJobs ?? 0) + (imp.skippedRules ?? 0);
+		show(ctx, `imported session: ${imp.sessionId.slice(0, 16)}`, [
+			`path: ${homeRel(imp.sessionPath)}`,
+			`entries=${imp.entryCount} triggers=${imp.rules.length} cron=${imp.jobs.length} loop_state=${Object.keys(imp.states).length} automation=${imp.automationEnabled ? "enabled" : "disabled"}${skipped ? ` skipped=${skipped} (already imported)` : ""}`,
+			...(imp.notes ?? []).map((n: string) => `note: ${n}`),
+			`resume with: pi --session ${imp.sessionPath}`,
+		]);
+		const enabled = await offerToEnable(imp, store, stores.rules, mode === "ask" && ctx.hasUI ? (question, detail) => ctx.ui.confirm(question, detail) : undefined, (before, after) => cronControlAudit("enable", "slash", before, after));
+		if (enabled.jobs || enabled.rules) {
+			refreshBadge();
+			ctx.ui.notify(`enabled ${plural(enabled.jobs, "loop")} and ${plural(enabled.rules, "rule")}`, "info");
+		}
+		if (resume) await ctx.switchSession(imp.sessionPath);
+	}
+
+	async function sessionImportCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		let parsed: ReturnType<typeof parseSessionImportArgs>;
+		try {
+			parsed = parseSessionImportArgs(args, session.cwd);
+		} catch (err: any) {
+			ctx.ui.notify(errorText(err), "warning");
+			return;
+		}
+		if ("usage" in parsed) {
+			ctx.ui.notify(parsed.usage, "warning");
+			return;
+		}
+		const { archivePath, mode, resume, targetCwd } = parsed;
+		ctx.ui.notify(ARCHIVE_WARNING, "warning");
+		try {
+			const store = stores.jobs;
+			const imp = importSession({
+				archivePath,
+				sessionDir: ctx.sessionManager.getSessionDir(),
+				targetCwd,
+				activate: mode === "on",
+				existingJobs: store.load(),
+				existingRules: stores.rules.load(),
+				existingJobIds: new Set(store.load().map((j) => j.id)),
+				existingRuleIds: new Set(stores.rules.load().map((r) => r.id)),
+			});
+			// With `on` the import enables what it brings: its gates are shown before anything is on, as the CLI does.
+			const gates = mode === "on" ? importedGateLines(imp, { jobs: imp.jobs.filter((j) => j.enabled).map((j) => j.id), rules: imp.rules.filter((r) => r.enabled).map((r) => r.id) }) : [];
+			if (gates.length) show(ctx, GATES_HEAD, gates);
+			await applyImport(imp, store, stores.rules, stores.clock);
+			for (const job of imp.jobs) cronControlAudit("add", "slash", undefined, job);
+			await finishSessionImport(ctx, imp, store, mode, resume);
+		} catch (err: any) {
+			ctx.ui.notify(`session import failed: ${errorText(err)}`, "error");
+		}
+	}
 
 	pi.registerCommand("session-import", {
 		description: `Import a ${ARCHIVE_EXT} archive: new session file here, cron jobs / trigger rules / loop state restored`,
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			let parsed: ReturnType<typeof parseSessionImportArgs>;
-			try {
-				parsed = parseSessionImportArgs(args, session.cwd);
-			} catch (err: any) {
-				ctx.ui.notify(errorText(err), "warning");
-				return;
-			}
-			if ("usage" in parsed) {
-				ctx.ui.notify(parsed.usage, "warning");
-				return;
-			}
-			const { archivePath, mode, resume, targetCwd } = parsed;
-			ctx.ui.notify(ARCHIVE_WARNING, "warning");
-			try {
-				const store = stores.jobs;
-				const imp = importSession({
-					archivePath,
-					sessionDir: ctx.sessionManager.getSessionDir(),
-					targetCwd,
-					activate: mode === "on",
-					existingJobs: store.load(),
-					existingRules: stores.rules.load(),
-					existingJobIds: new Set(store.load().map((j) => j.id)),
-					existingRuleIds: new Set(stores.rules.load().map((r) => r.id)),
-				});
-				// With `on` the import enables what it brings: its gates are shown before anything is on, as the CLI does.
-				const gates = mode === "on" ? importedGateLines(imp, { jobs: imp.jobs.filter((j) => j.enabled).map((j) => j.id), rules: imp.rules.filter((r) => r.enabled).map((r) => r.id) }) : [];
-				if (gates.length) show(ctx, GATES_HEAD, gates);
-				await applyImport(imp, store, stores.rules, stores.clock);
-				for (const job of imp.jobs) cronControlAudit("add", "slash", undefined, job);
-				refreshBadge();
-				const skipped = (imp.skippedJobs ?? 0) + (imp.skippedRules ?? 0);
-				show(ctx, `imported session: ${imp.sessionId.slice(0, 16)}`, [
-					`path: ${homeRel(imp.sessionPath)}`,
-					`entries=${imp.entryCount} triggers=${imp.rules.length} cron=${imp.jobs.length} loop_state=${Object.keys(imp.states).length} automation=${imp.automationEnabled ? "enabled" : "disabled"}${skipped ? ` skipped=${skipped} (already imported)` : ""}`,
-					...(imp.notes ?? []).map((n: string) => `note: ${n}`),
-					`resume with: pi --session ${imp.sessionPath}`,
-				]);
-				// Offer to switch originally-enabled automation back on. Nothing is asked with no UI to
-				// ask in, and `off` means nothing is asked at all.
-				const enabled = await offerToEnable(imp, store, stores.rules, mode === "ask" && ctx.hasUI ? (question, detail) => ctx.ui.confirm(question, detail) : undefined, (before, after) => cronControlAudit("enable", "slash", before, after));
-				if (enabled.jobs || enabled.rules) {
-					refreshBadge();
-					ctx.ui.notify(`enabled ${plural(enabled.jobs, "loop")} and ${plural(enabled.rules, "rule")}`, "info");
-				}
-				if (resume) await ctx.switchSession(imp.sessionPath);
-			} catch (err: any) {
-				ctx.ui.notify(`session import failed: ${errorText(err)}`, "error");
-			}
-		},
+		handler: async (args, ctx) => sessionImportCommand(args, ctx),
 	});
+
+	async function newTriggerCommand(args: string, ctx: ExtensionCommandContext) {
+		lastCtx = ctx;
+		if (!args.trim()) {
+			ctx.ui.notify("usage: /new-trigger <natural-language trigger request>", "warning");
+			return;
+		}
+		const prompt =
+			"The user asked pi to create a dynamic trigger. Extract the trigger condition and action from the request, then call new_trigger with structured condition and action fields. Dynamic triggers fire once by default; set fire_once=false only when the user explicitly asks for a repeating trigger. Do not require a fixed syntax. If either the condition or action is missing, ask one concise clarification question instead of calling tools.\n\nUser request:\n" +
+			args.trim();
+		await handOver(newTriggerRow(prompt, rowAddress()));
+	}
 
 	pi.registerCommand("new-trigger", {
 		description: "Create a dynamic natural-language trigger rule — /new-trigger <request>",
-		handler: async (args, ctx) => {
-			lastCtx = ctx;
-			if (!args.trim()) {
-				ctx.ui.notify("usage: /new-trigger <natural-language trigger request>", "warning");
-				return;
-			}
-			const prompt =
-				"The user asked pi to create a dynamic trigger. Extract the trigger condition and action from the request, then call new_trigger with structured condition and action fields. Dynamic triggers fire once by default; set fire_once=false only when the user explicitly asks for a repeating trigger. Do not require a fixed syntax. If either the condition or action is missing, ask one concise clarification question instead of calling tools.\n\nUser request:\n" +
-				args.trim();
-			await handOver(newTriggerRow(prompt, rowAddress()));
-		},
+		handler: async (args, ctx) => newTriggerCommand(args, ctx),
 	});
 
 
