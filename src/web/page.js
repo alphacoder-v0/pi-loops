@@ -1066,100 +1066,128 @@ const drawnViews = new Set();
  * a live one may be the echo of something this page already drew, and a live assistant message has
  * already been rendered by the deltas that built it.
  */
+/** A run card, or a view a terminal wrote (/cron, /inbox): one notice, as text. Once by its entry id: a card saved while /history was read is in the transcript and arrives as an event too. */
+function renderViewMessage(message) {
+  if (message.id !== undefined) {
+    if (drawnViews.has(str(message.id))) return;
+    drawnViews.add(str(message.id));
+  }
+  const lines = Array.isArray(message.lines) ? message.lines.map(str) : [];
+  row("notice view", "", capped([str(message.title), ...lines].join("\n"), 4000));
+}
+
+/** A user message's text and how many images it carries, however the content is shaped. */
+function userMessageContent(message) {
+  const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  const imgs = typeof message.content === "string" ? 0 : (message.content || []).filter((c) => c.type === "image").length;
+  return { text, imgs };
+}
+
+/** What you sent, shown back. A line saying "[2 image(s)]" is a receipt, not a message. */
+function renderUserMessage(message, fromStream) {
+  const { text, imgs } = userMessageContent(message);
+  const shown = text + (imgs ? "\n[" + plural(imgs, "image") + "]" : "");
+  // The Watch box's sentence, echoed: the turn that carries it is the one whose end counts.
+  if (fromStream && watchReading && text === watchReading.text) watchReading.turn = true;
+  saidFirst(text);
+  if (fromStream && alreadyDrawn(shown)) return;
+  if (text || imgs) {
+    const body = row("user", "you", text);
+    for (const c of Array.isArray(message.content) ? message.content : []) {
+      if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
+    }
+  }
+}
+
+/** A tool's result, with its pictures: a tool that answers with a picture was answering with nothing at all until the image blocks were kept. */
+function renderToolResultMessage(message, fromStream) {
+  const parts = Array.isArray(message.content) ? message.content : [message.content];
+  const text = parts.map((c) => (typeof c === "string" ? c : (c?.text ?? ""))).join("");
+  const el = toolResult(message.toolName || "tool", text, message.isError, message.toolCallId ?? message.id);
+  for (const c of parts) if (c && c.type === "image" && c.data) el.append(imageOf(c));
+  // A create tool's proposal, as it lands: its card is fetched at once.
+  if ((message.toolName === "cron_create" || message.toolName === "new_trigger") && fromStream) watchResult(message);
+}
+
+/** pi-loops's own turn: a recipe's hand-over is folded to its first sentence, a click opening the rest. */
+function renderTurnMessage(message) {
+  if (message.display === false) return;
+  const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
+  // A recipe's hand-over (`/recipe add`, `/recipe update`) is a long brief for the model: it is
+  // folded to its first sentence, and a click opens the rest. Its row id, in its details and at
+  // the head of its text, says it is one.
+  const recipe = /^recipe-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger recipe-/.test(text);
+  const body = row("user", "pi-loops", recipe ? "" : text);
+  if (recipe) {
+    body.append(foldedBrief(text));
+    body.raw = text; // the copy button copies the whole brief, folded or not
+  }
+  for (const c of Array.isArray(message.content) ? message.content : []) {
+    if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
+  }
+}
+
+/** A note inside the stretch of work it belongs to, when a tool group is open. */
+function noteInGroup(message, shown) {
+  const el = document.createElement("div");
+  el.className = "note";
+  const name = document.createElement("div");
+  name.className = "role";
+  name.textContent = message.customType || "note";
+  const body = document.createElement("span");
+  body.textContent = plain(shown);
+  el.append(name, body);
+  toolGroup.append(el);
+  toolGroup.names.push(message.customType || "note");
+  describeGroup(toolGroup, clipChars(plain(shown), 120));
+  scroll();
+}
+
+/** A promotion pi-loops pushed into the chat ("[Trigger ...] ..."), or another extension message. display:false means the model sees it and the person is not meant to. */
+function renderCustomMessage(message) {
+  if (message.display === false) return;
+  const text = typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "");
+  const shown = capped(text, 4000);
+  /**
+   * Where it goes depends on when it arrived. An extension that logs what a tool just did — "wrote
+   * 166 lines to x.html" — speaks in the middle of a stretch of work, and belongs inside it: as a
+   * row of its own it both takes a line and cuts the stretch in two, so six steps and thirty-five
+   * become three rows instead of one. A message that arrives between turns is a message.
+   */
+  if (toolGroup) {
+    noteInGroup(message, shown);
+    return;
+  }
+  row("tool", message.customType || "custom", shown);
+}
+
+/** An assistant message replayed from the transcript: its text, thinking and tool calls, each as its row. */
+function renderAssistantReplay(message) {
+  for (const c of message.content || []) {
+    if (c.type === "text" && c.text) mdInto(row("", "assistant", ""), c.text);
+    else if (c.type === "thinking" && c.thinking) {
+      const p = thinkRow();
+      p.textContent = plain(c.thinking);
+      p.onGrow();
+    }
+    else if (c.type === "toolCall") toolRow(c.name, c.arguments, c.id).state.textContent = "";
+  }
+}
+
 function renderMessage(message, fromStream) {
   if (!message) return;
   // A try that failed after it said something is a row of its own, under what it said.
   const fail = message.role === "assistant" && message.stopReason === "error";
   if (!fail || (message.content || []).length) failed = undefined;
   if (message.role === "pi-loops:view") {
-    // A run card, or a view a terminal wrote (/cron, /inbox): one notice, as text. Once by its entry
-    // id: a card saved while /history was read is in the transcript and arrives as an event too.
-    if (message.id !== undefined) {
-      if (drawnViews.has(str(message.id))) return;
-      drawnViews.add(str(message.id));
-    }
-    const lines = Array.isArray(message.lines) ? message.lines.map(str) : [];
-    row("notice view", "", capped([str(message.title), ...lines].join("\n"), 4000));
+    renderViewMessage(message);
     return;
   }
-  if (message.role === "user") {
-    const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    const imgs = typeof message.content === "string" ? 0 : (message.content || []).filter((c) => c.type === "image").length;
-    const shown = text + (imgs ? "\n[" + plural(imgs, "image") + "]" : "");
-    // The Watch box's sentence, echoed: the turn that carries it is the one whose end counts.
-    if (fromStream && watchReading && text === watchReading.text) watchReading.turn = true;
-    saidFirst(text);
-    if (fromStream && alreadyDrawn(shown)) return;
-    if (text || imgs) {
-      const body = row("user", "you", text);
-      // What you sent, shown back. A line saying "[2 image(s)]" is a receipt, not a message.
-      for (const c of Array.isArray(message.content) ? message.content : []) {
-        if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
-      }
-    }
-  } else if (message.role === "toolResult") {
-    const parts = Array.isArray(message.content) ? message.content : [message.content];
-    const text = parts.map((c) => (typeof c === "string" ? c : (c?.text ?? ""))).join("");
-    const el = toolResult(message.toolName || "tool", text, message.isError, message.toolCallId ?? message.id);
-    // A tool that answers with a picture was answering with nothing at all until now: the image
-    // blocks were filtered out and only the text of the result was kept.
-    for (const c of parts) if (c && c.type === "image" && c.data) el.append(imageOf(c));
-    // A create tool's proposal, as it lands: its card is fetched at once.
-    if ((message.toolName === "cron_create" || message.toolName === "new_trigger") && fromStream) watchResult(message);
-  } else if (message.role === "custom" && message.customType === "pi-loops:turn") {
-    if (message.display === false) return;
-    const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-    // A recipe's hand-over (`/recipe add`, `/recipe update`) is a long brief for the model: it is
-    // folded to its first sentence, and a click opens the rest. Its row id, in its details and at
-    // the head of its text, says it is one.
-    const recipe = /^recipe-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger recipe-/.test(text);
-    const body = row("user", "pi-loops", recipe ? "" : text);
-    if (recipe) {
-      body.append(foldedBrief(text));
-      body.raw = text; // the copy button copies the whole brief, folded or not
-    }
-    for (const c of Array.isArray(message.content) ? message.content : []) {
-      if (c?.type === "image" && c.data) body.parentElement.append(imageOf(c));
-    }
-  } else if (message.role === "custom") {
-    // A promotion pi-loops pushed into the chat ("[Trigger ...] ..."), or another extension message.
-    // display:false means the model sees it and the person is not meant to.
-    if (message.display === false) return;
-    const text = typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "");
-    const shown = capped(text, 4000);
-    /**
-     * Where it goes depends on when it arrived. An extension that logs what a tool just did — "wrote
-     * 166 lines to x.html" — speaks in the middle of a stretch of work, and belongs inside it: as a
-     * row of its own it both takes a line and cuts the stretch in two, so six steps and thirty-five
-     * become three rows instead of one. A message that arrives between turns is a message.
-     */
-    if (toolGroup) {
-      const el = document.createElement("div");
-      el.className = "note";
-      const name = document.createElement("div");
-      name.className = "role";
-      name.textContent = message.customType || "note";
-      const body = document.createElement("span");
-      body.textContent = plain(shown);
-      el.append(name, body);
-      toolGroup.append(el);
-      toolGroup.names.push(message.customType || "note");
-      describeGroup(toolGroup, clipChars(plain(shown), 120));
-      scroll();
-      return;
-    }
-    row("tool", message.customType || "custom", shown);
-  } else if (message.role === "assistant" && !fromStream) {
-    for (const c of message.content || []) {
-      if (c.type === "text" && c.text) mdInto(row("", "assistant", ""), c.text);
-      else if (c.type === "thinking" && c.thinking) {
-        const p = thinkRow();
-        p.textContent = plain(c.thinking);
-        p.onGrow();
-      }
-      else if (c.type === "toolCall") toolRow(c.name, c.arguments, c.id).state.textContent = "";
-    }
-  }
+  if (message.role === "user") renderUserMessage(message, fromStream);
+  else if (message.role === "toolResult") renderToolResultMessage(message, fromStream);
+  else if (message.role === "custom" && message.customType === "pi-loops:turn") renderTurnMessage(message);
+  else if (message.role === "custom") renderCustomMessage(message);
+  else if (message.role === "assistant" && !fromStream) renderAssistantReplay(message);
   if (fail) failedReply(message.errorMessage);
 }
 

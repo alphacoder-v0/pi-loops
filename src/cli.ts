@@ -20,7 +20,7 @@ import * as path from "node:path";
 import * as readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import { isRemoteTty, openFileTarget, openUrl, thisMachine } from "./browser-open.ts";
-import { GATES_HEAD, applyImport, automationOf, exportSession, defaultExportPath, importSession, importedGateLines, inspectArchive, offerToEnable, parseActivateMode } from "./archive.ts";
+import { GATES_HEAD, type ActivateMode, type ImportSummary, applyImport, automationOf, exportSession, defaultExportPath, importSession, importedGateLines, inspectArchive, offerToEnable, parseActivateMode } from "./archive.ts";
 import { API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, COPY_KEY_MS, askHost, hostSocketPath, openConversations, renderHostSnapshot, requestLines, requestQueues, ringHost } from "./host-control-channel.ts";
 import { heldTurnFor, loopRunRow, plainRunId, stopRow } from "./engine.ts";
 import { proposedWaits } from "./clock.ts";
@@ -38,11 +38,11 @@ import { crashPaused, crashPauseText, ensureHost, liveHostService, noPageComing,
 import { hostEnv, loadConfig, defaultLoopsDir, piAgentDir, pagePortOf, expandHome } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
-import { JobStore } from "./store.ts";
+import { JobStore, type LoopJob } from "./store.ts";
 import { automationBadge, previewText, readSessionHead, shortSessionId } from "./session-head.ts";
 import { readWaitingGoal } from "./session-goal.ts";
 import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
-import { TriggerStore } from "./triggers.ts";
+import { type DynamicTriggerRule, TriggerStore } from "./triggers.ts";
 import { holdSaid, olderRunningLine, resumeUpgrade } from "./upgrade-hold.ts";
 import { openStores } from "./stores.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
@@ -304,16 +304,8 @@ function piVersionOnDisk(): string {
 }
 
 export async function runCli(argv: string[], out: (line: string) => void = console.log): Promise<number> {
-	const route = cliRoute(argv);
-	if (route === "launch") return launch(argv, out);
-	if (route === "version") {
-		out(`pi-loops v${PI_LOOPS_VERSION}`);
-		return 0;
-	}
-	if (route === "help") {
-		out(usageFor(argv[0]));
-		return 0;
-	}
+	const early = earlyCliRoute(argv, out);
+	if (early !== undefined) return early;
 	const { command, positional, flags } = parseCliArgs(argv);
 	// `host` is the 0.22.8 spelling of the service verbs; `stop help` asks how stop works.
 	const [verb, words] = command === "host" ? [positional[0] ?? "status", positional.slice(1)] : [command, positional];
@@ -327,137 +319,61 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	const cwd = path.resolve(str("cwd") ?? process.cwd());
 
 	if (command === "web" || command === "tui") return launch(argv, out);
-	// What the door tells a browser with no way in to run: the project's newest conversation, so
-	// signing in adds none, or a new one where there is none yet. The keyed link is printed with no
-	// terminal too: printing it is what this command is for.
-	if (command === "open") {
-		const named = str("loops-dir");
-		const args = [...(named ? [`--loops-dir=${named}`] : []), ...(listSessions(path.join(agentDir, "sessions")).some((s) => sameProject(s.cwd, cwd)) ? ["--continue"] : [])];
-		return launch(["web", ...args], out, cwd, { key: true });
-	}
-	if (command === "upgrade") return upgrade(flags.has("check"), loopsDir, out);
-	if (command === "install-launcher") return installLauncher(launcherDirFlag(flags), out);
-	if (command === "uninstall-launcher") return uninstallLauncher(launcherDirFlag(flags), out);
-	if (command === "recipe") return recipeCommand(positional, { level: str("level"), overwrite: flags.has("overwrite") }, cwd, loopsDir, out);
-	if (command === "inbox") return inboxCommand(positional, { all: flags.has("all"), json: flags.has("json"), reason: flags.get("reason") }, cwd, loopsDir, out);
-	if (command === "events") return eventsCommand(positional, { limit: flags.get("limit") }, loopsDir, out);
-
-	if (command === "sessions") {
-		// A count, so anything that is not a whole number ≥ 1 would reach `slice` as NaN, a
-		// negative offset or a fraction, and change what is listed without ever saying so.
-		const limitFlag = flags.get("limit");
-		if (limitFlag !== undefined && (typeof limitFlag !== "string" || !/^\d+$/.test(limitFlag) || Number(limitFlag) < 1))
-			throw new UsageError(`--limit takes a whole number of sessions ≥ 1; got ${limitFlag === true ? "nothing" : JSON.stringify(limitFlag)}`);
-		const limit = limitFlag === undefined ? 20 : Number(limitFlag);
-		// `pickSession` refuses an unknown id, and there was no way to discover one.
-		const sessions = listSessions(path.join(agentDir, "sessions"));
-		const here = flags.has("all") ? sessions : sessions.filter((s) => sameProject(s.cwd, cwd));
-		if (!here.length) {
-			out(flags.has("all") ? "no sessions recorded" : `no sessions recorded for ${cwd} (use --all)`);
-			return 1;
-		}
-		// One line a person can tell sessions apart by: short id, when it started, the automation the
-		// session has, what was first said in it. With --all the cwd sits after the id.
-		const jobs = new JobStore(loopsDir).load();
-		const rules = new TriggerStore(loopsDir).load();
-		for (const s of here.slice(0, limit)) {
-			const badge = automationBadge(s.id, jobs, rules);
-			const goal = await readWaitingGoal(s.file) ? "  [goal: waiting on you]" : "";
-			// The header is pi's raw UTC; the file mtime and the header say the same instant, so both
-			// read through the machine's clock: a UTC machine is the only one that saw the same
-			// number either way, and the page and the status line beside this one are local.
-			const started = s.startedAt !== undefined ? Date.parse(s.startedAt) : NaN;
-			out(`${s.id.slice(0, 16)}  ${flags.has("all") ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}${goal}  ${s.title ? previewText(s.title) : ""}`.trimEnd());
-		}
-		return 0;
-	}
-
-	if (command === "inspect") {
-		// What is in this archive, without writing anything.
-		const file = positional[0];
-		if (!file) throw new UsageError("inspect needs an archive path");
-		const info = inspectArchive(path.resolve(file));
-		out(`${plainLine(info.schema)}  exported ${plainLine(info.createdAt)}  from ${plainLine(info.sourceCwd)}`);
-		// The counts come out of the same manifest and are only numbers if it says so.
-		out(`entries=${plainLine(String(info.entryCount))} cron=${info.jobs.length} triggers=${info.rules.length} loop-state=${plainLine(String(info.loopStateCount))}`);
-		for (const j of info.jobs) out(`  cron  ${j.enabled ? "enabled " : "disabled"} ${plainLine(j.schedule)}  ${plainLine(j.prompt)}${j.gate === undefined ? "" : `  gate: ${j.gate}`}`);
-		for (const r of info.rules) out(`  rule  ${r.enabled ? "enabled " : "disabled"} when ${plainLine(r.condition)} -> ${plainLine(r.action)}${r.gate === undefined ? "" : `  gate: ${r.gate}`}`);
-		return 0;
-	}
-
-	if (command === "export") {
-		const sessions = listSessions(path.join(agentDir, "sessions"));
-		const picked = pickSession(sessions, { id: str("session"), cwd });
-		// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
-		const stores = openStores(loopsDir);
-		const jobStore = stores.jobs;
-		// The archive carries what the picked session created in its project — the one rule
-		// `/session-export` follows too, in `automationOf`.
-		const { jobs, rules } = automationOf(jobStore.load(), stores.rules.load(), picked.cwd, picked.id);
-		const states: Record<string, string> = {};
-		for (const job of jobs) {
-			const loopState = job.stateful ? jobStore.readState(job.id) : undefined;
-			if (loopState) states[job.id] = loopState;
-		}
-		const outputPath = path.resolve(str("output") ?? defaultExportPath(process.cwd(), picked.id));
-		const summary = exportSession({ sessionFile: picked.file, cwd: picked.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers: flags.has("exclude-triggers"), outputPath, piVersion: piVersionOnDisk(), piLoopsVersion: PI_LOOPS_VERSION });
-		out(`exported ${picked.id} → ${outputPath}`);
-		out(`entries=${summary.entryCount} cron=${summary.hasCron ? jobs.length : 0} triggers=${summary.hasTriggers ? rules.length : 0} loop-state=${summary.loopStateCount}`);
-		// The conversion above may have paused pi-loops: this can be the first command after an upgrade.
-		sayHold(loopsDir, out);
-		return 0;
-	}
-
-	if (command === "import") {
-		const file = positional[0];
-		if (!file) throw new UsageError("import needs an archive path");
-		const mode = parseActivateMode(str("activate-triggers"));
-		// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
-		const stores = openStores(loopsDir);
-		const jobStore = stores.jobs;
-		const triggerStore = stores.rules;
-		// pi encodes a project as `--home-u-proj--` and `SessionManager.list()` reads only that one
-		// directory, with no fallback — a hand-rolled name here would restore a session pi never sees.
-		// Loaded here, not at the top: pi's SDK takes about a second, and only this verb needs it.
-		const { SessionManager } = await import("@earendil-works/pi-coding-agent");
-		const sessionDir = SessionManager.create(cwd).getSessionDir();
-		const existingJobs = jobStore.load();
-		const existingRules = triggerStore.load();
-		const summary = importSession({ archivePath: path.resolve(file), sessionDir, targetCwd: cwd, activate: mode === "on", existingJobs, existingRules, existingJobIds: new Set(existingJobs.map((j) => j.id)), existingRuleIds: new Set(existingRules.map((r) => r.id)) });
-		// With `on` the write below enables them: each gate is said before it, as the question says it on `ask`.
-		const gates = importedGateLines(summary, { jobs: summary.jobs.filter((j) => j.enabled).map((j) => j.id), rules: summary.rules.filter((r) => r.enabled).map((r) => r.id) });
-		if (gates.length) for (const line of [GATES_HEAD, ...gates]) out(line);
-		// The writes and the rollback the slash command does, in `applyImport`.
-		await applyImport(summary, jobStore, triggerStore, stores.clock);
-		const skipped = (summary.skippedJobs ?? 0) + (summary.skippedRules ?? 0);
-		// The id and the notes come out of the archive's own header, like everything `inspect` prints.
-		out(`imported ${plainLine(summary.originalSessionId)} → ${summary.sessionId}`);
-		out(`entries=${plainLine(String(summary.entryCount))} cron=${summary.jobs.length} triggers=${summary.rules.length} automation=${summary.automationEnabled ? "enabled" : "disabled"}${skipped ? ` skipped=${skipped} (already imported)` : ""}`);
-		for (const note of summary.notes ?? []) out(`note: ${plainLine(note)}`);
-		out(`session: ${summary.sessionPath}`);
-		// `ask` is the default: the same question the slash command asks, once, after the import.
-		// `askYesNo` already answers no with no terminal to ask at.
-		const enabled = await offerToEnable(summary, jobStore, triggerStore, mode === "ask" ? (question, detail) => {
-			if (process.stdin.isTTY) out(detail); // what the dialog shows above the question
-			return askYesNo(question);
-		} : undefined);
-		if (enabled.jobs || enabled.rules) out(`enabled ${enabled.jobs} ${enabled.jobs === 1 ? "loop" : "loops"} and ${enabled.rules} ${enabled.rules === 1 ? "rule" : "rules"}`);
-		else if (!summary.automationEnabled && (summary.jobs.length || summary.rules.length)) out("automation is disabled; enable it with /cron enable <id> or re-import with --activate-triggers=on");
-		sayHold(loopsDir, out);
-		return 0;
-	}
-
-	if (command === "resume") return resumeCommand(loopsDir, out);
+	if (command === "open") return openCommand(str, agentDir, cwd, out);
+	// Each verb's command, in the order the usage lists them. A match runs its command; nothing else does.
+	const routes: readonly (readonly [string, () => Promise<number> | number])[] = [
+		["upgrade", () => upgrade(flags.has("check"), loopsDir, out)],
+		["install-launcher", () => installLauncher(launcherDirFlag(flags), out)],
+		["uninstall-launcher", () => uninstallLauncher(launcherDirFlag(flags), out)],
+		["recipe", () => recipeCommand(positional, { level: str("level"), overwrite: flags.has("overwrite") }, cwd, loopsDir, out)],
+		["inbox", () => inboxCommand(positional, { all: flags.has("all"), json: flags.has("json"), reason: flags.get("reason") }, cwd, loopsDir, out)],
+		["events", () => eventsCommand(positional, { limit: flags.get("limit") }, loopsDir, out)],
+		["sessions", () => sessionsCommand(flags, agentDir, loopsDir, cwd, out)],
+		["inspect", () => inspectCommand(positional, out)],
+		["export", () => exportCommand(flags, str, agentDir, loopsDir, cwd, out)],
+		["import", () => importCommand(positional, str, loopsDir, cwd, out)],
+		["resume", () => resumeCommand(loopsDir, out)],
+	];
+	for (const [name, run] of routes) if (command === name) return run();
 
 	// 0.22.8 shipped `pi-loops host status|abort|stop`: they stay spellings of the same commands.
-	if (SERVICE_VERBS.has(command) || command === "host") {
-		const code = await serviceCommand(verb, words, flags, loopsDir, out);
-		// In 0.22.8 this spelling stopped the running process and recorded nothing; a script written then
-		// should learn that it now pauses everything.
-		if (command === "host" && verb === "stop" && code === 0 && !flags.has("help") && !words.includes("help")) out("pi-loops host stop: stopped; nothing runs until `pi-loops start` (every loop, every rule, and the plain jobs of closed conversations)");
-		return code;
-	}
+	if (SERVICE_VERBS.has(command) || command === "host") return serviceDispatch(command, verb, words, flags, loopsDir, out);
+	return unknownCommand(command, agentDir, out);
+}
 
+/** The routes that never reach a command: launching the app, the version, and the usage. */
+function earlyCliRoute(argv: string[], out: (line: string) => void): Promise<number> | number | undefined {
+	const route = cliRoute(argv);
+	if (route === "launch") return launch(argv, out);
+	if (route === "version") {
+		out(`pi-loops v${PI_LOOPS_VERSION}`);
+		return 0;
+	}
+	if (route === "help") {
+		out(usageFor(argv[0]));
+		return 0;
+	}
+	return undefined;
+}
+
+/** What the door tells a browser with no way in to run: the project's newest conversation, so signing in adds none, or a new one where there is none yet. The keyed link is printed with no terminal too: printing it is what this command is for. */
+function openCommand(str: (name: string) => string | undefined, agentDir: string, cwd: string, out: (line: string) => void): Promise<number> | number {
+	const named = str("loops-dir");
+	const args = [...(named ? [`--loops-dir=${named}`] : []), ...(listSessions(path.join(agentDir, "sessions")).some((s) => sameProject(s.cwd, cwd)) ? ["--continue"] : [])];
+	return launch(["web", ...args], out, cwd, { key: true });
+}
+
+/** The service verbs, and the note a 0.22.8 script should learn: a `host stop` now pauses everything. */
+async function serviceDispatch(command: string, verb: string, words: string[], flags: Map<string, string | true>, loopsDir: string, out: (line: string) => void): Promise<number> {
+	const code = await serviceCommand(verb, words, flags, loopsDir, out);
+	// In 0.22.8 this spelling stopped the running process and recorded nothing; a script written then
+	// should learn that it now pauses everything.
+	if (command === "host" && verb === "stop" && code === 0 && !flags.has("help") && !words.includes("help")) out("pi-loops host stop: stopped; nothing runs until `pi-loops start` (every loop, every rule, and the plain jobs of closed conversations)");
+	return code;
+}
+
+/** What an unknown command is answered with: the version running, since the likeliest reason is that it was added after the copy you have. */
+function unknownCommand(command: string, agentDir: string, out: (line: string) => void): number {
 	const asked = command && command !== "help" && command !== "--help";
 	if (asked) {
 		// Naming the command, and the version running, because the likeliest reason a subcommand is
@@ -2144,180 +2060,339 @@ async function stopThroughRow(loopsDir: string, sessionId: string, target: NonNu
  */
 async function serviceCommand(verb: string, args: string[], flags: Map<string, string | true>, loopsDir: string, out: (line: string) => void): Promise<number> {
 	// Asking how a command works must not run it: `pi-loops stop --help` stopped every loop.
-	if (flags.has("help") || args.includes("help")) {
-		const lines = CLI_USAGE.split("\n");
-		const at = lines.findIndex((line) => line.startsWith(verb === "pair" ? "pi-loops pair" : "pi-loops start | stop"));
-		for (const line of lines.slice(at, lines.indexOf("", at))) out(line);
-		return 0;
-	}
-	const live = (): HostServiceRecord | undefined => liveHostService(loopsDir);
-	if (verb === "status" && flags.has("url")) {
-		// The token is in the URL so the page can be opened with one click; it is printed only when asked.
-		const rec = live();
-		if (!rec) {
-			out("pi-loops is not running");
-			return 1;
-		}
-		if (!rec.url) {
-			out(`pi-loops (pid ${rec.pid}) has no page: its port could not be bound (see ${path.join(loopsDir, HOST_LOG)})`);
-			return 1;
-		}
-		out(`${rec.url}?token=${rec.token}`);
-		return 0;
-	}
-	if (verb === "pair") {
-		const rec = live();
-		if (!rec) {
-			out("pi-loops is not running; pi-loops start starts it");
-			return 1;
-		}
-		const res = await askHost(loopsDir, { op: "pair" });
-		if (!res) {
-			out(`pi-loops (pid ${rec.pid}) is not answering; see ${path.join(loopsDir, HOST_LOG)}`);
-			return 1;
-		}
-		if (!res.ok) {
-			out(`pi-loops: ${res.error}`);
-			return 1;
-		}
-		out(`pairing code for another device: ${res.code} (10 minutes)`);
-		for (const address of res.addresses ?? []) out(`  on that device, open ${address} and type it`);
-		if (!res.addresses?.length) out(`  only this machine can reach ${rec.url ?? "the page"}: tailscale serve, or [page] host in config.toml, gives that device an address`);
-		return 0;
-	}
+	if (flags.has("help") || args.includes("help")) return serviceHelp(verb, out);
+	if (verb === "status" && flags.has("url")) return serviceStatusUrl(loopsDir, out);
+	if (verb === "pair") return servicePair(loopsDir, out);
 	if (verb === "start" && flags.has("foreground")) return runInForeground(loopsDir);
-	if (verb === "start") {
-		// A person asking by name: the stop mark goes, and it starts even with nothing to run yet. The
-		// "started" mark is what keeps it, under `[host] auto = false`, after the last window: also when it
-		// is already running, started by a window.
-		writeUiPref(loopsDir, "host", "started");
-		const running = live();
-		if (running) {
-			out("pi-loops is already running");
-			// A start after an upgrade converts the directory and pauses: the person is told here, not only in status.
-			sayHold(loopsDir, out);
-			return 0;
-		}
-		const res = await ensureHost({
-			dir: loopsDir,
-			packageDir: packageRoot(),
-			piPackage: process.env.PI_LOOPS_PI_PACKAGE,
-			startedBy: "the shell that ran pi-loops start",
-			automation: { loops: 0, rules: 0, pushServers: 0 },
-			auto: true,
-			stopped: false,
-			asked: true,
-			myVersion: PI_LOOPS_VERSION,
-		});
-		let rec = live();
-		// A window starting it at this moment is not a failure: that start is waited for.
-		if (!rec && res.action.kind === "none" && res.action.why === "starting") {
-			for (const deadline = Date.now() + START_WAIT_MS; !rec && Date.now() < deadline; rec = live()) await new Promise((r) => setTimeout(r, 100));
-		}
-		if (rec) {
-			out("pi-loops is running");
-			sayHold(loopsDir, out);
-			return 0;
-		}
-		out(`pi-loops did not start: ${res.error ?? (res.action.kind === "none" ? res.action.reason : `see ${path.join(loopsDir, HOST_LOG)}`)}`);
+	if (verb === "start") return serviceStart(loopsDir, out);
+	if (verb === "restart") return serviceRestart(loopsDir, out);
+	if (verb === "status") return serviceStatus(loopsDir, out);
+	if (verb === "abort") return serviceAbort(args, loopsDir, out);
+	if (verb === "stop") return serviceStop(loopsDir, out);
+	throw new Error(`unknown command ${JSON.stringify(verb)}: pi-loops start | stop | restart | status | abort <id>`);
+}
+
+/** How a service verb works, from the usage text. */
+function serviceHelp(verb: string, out: (line: string) => void): number {
+	const lines = CLI_USAGE.split("\n");
+	const at = lines.findIndex((line) => line.startsWith(verb === "pair" ? "pi-loops pair" : "pi-loops start | stop"));
+	for (const line of lines.slice(at, lines.indexOf("", at))) out(line);
+	return 0;
+}
+
+/** `restart`: the old process stops first — a restart starts the new one only once it has gone. */
+async function serviceRestart(loopsDir: string, out: (line: string) => void): Promise<number> {
+	const old = liveHostService(loopsDir);
+	if (old) out(RESTART_WAIT_LINE);
+	if (old && !(await stopAndWait(loopsDir, old, () => undefined, { reason: "restart" }))) {
+		out(`pi-loops (pid ${old.pid}) has not exited after ${LEAVE_WAIT_MS / 1000} s, and it is marked stopped: run pi-loops start once it has gone (see ${path.join(loopsDir, HOST_LOG)})`);
 		return 1;
 	}
-	if (verb === "restart") {
-		const old = live();
-		if (old) out(RESTART_WAIT_LINE);
-		if (old && !(await stopAndWait(loopsDir, old, () => undefined, { reason: "restart" }))) {
-			out(`pi-loops (pid ${old.pid}) has not exited after ${LEAVE_WAIT_MS / 1000} s, and it is marked stopped: run pi-loops start once it has gone (see ${path.join(loopsDir, HOST_LOG)})`);
-			return 1;
-		}
-		return serviceCommand("start", [], new Map(), loopsDir, out);
+	return serviceCommand("start", [], new Map(), loopsDir, out);
+}
+
+/** `sessions`: the sessions pi recorded, newest first, each with the automation it has. */
+async function sessionsCommand(flags: Map<string, string | true>, agentDir: string, loopsDir: string, cwd: string, out: (line: string) => void): Promise<number> {
+	const limit = sessionLimit(flags);
+	// `pickSession` refuses an unknown id, and there was no way to discover one.
+	const sessions = listSessions(path.join(agentDir, "sessions"));
+	const here = flags.has("all") ? sessions : sessions.filter((s) => sameProject(s.cwd, cwd));
+	if (!here.length) {
+		out(flags.has("all") ? "no sessions recorded" : `no sessions recorded for ${cwd} (use --all)`);
+		return 1;
 	}
-	if (verb === "status") {
-		// The upgrade's pause, before anything else (src/upgrade-hold.ts).
+	// One line a person can tell sessions apart by: short id, when it started, the automation the
+	// session has, what was first said in it. With --all the cwd sits after the id.
+	const jobs = new JobStore(loopsDir).load();
+	const rules = new TriggerStore(loopsDir).load();
+	for (const s of here.slice(0, limit)) out(await sessionLine(s, flags.has("all"), jobs, rules));
+	return 0;
+}
+
+/** A count, so anything that is not a whole number ≥ 1 would reach `slice` as NaN, a negative offset or a fraction, and change what is listed without ever saying so. */
+function sessionLimit(flags: Map<string, string | true>): number {
+	const limitFlag = flags.get("limit");
+	if (limitFlag !== undefined && (typeof limitFlag !== "string" || !/^\d+$/.test(limitFlag) || Number(limitFlag) < 1))
+		throw new UsageError(`--limit takes a whole number of sessions ≥ 1; got ${limitFlag === true ? "nothing" : JSON.stringify(limitFlag)}`);
+	return limitFlag === undefined ? 20 : Number(limitFlag);
+}
+
+/** One line a person can tell sessions apart by: short id, when it started, the automation the session has, what was first said in it. With --all the cwd sits after the id. */
+async function sessionLine(s: ListedSession, all: boolean, jobs: LoopJob[], rules: DynamicTriggerRule[]): Promise<string> {
+	const badge = automationBadge(s.id, jobs, rules);
+	const goal = await readWaitingGoal(s.file) ? "  [goal: waiting on you]" : "";
+	// The header is pi's raw UTC; the file mtime and the header say the same instant, so both
+	// read through the machine's clock: a UTC machine is the only one that saw the same
+	// number either way, and the page and the status line beside this one are local.
+	const started = s.startedAt !== undefined ? Date.parse(s.startedAt) : NaN;
+	return `${s.id.slice(0, 16)}  ${all ? `${s.cwd}  ` : ""}${formatLocal(Number.isFinite(started) ? started : s.mtimeMs)}${badge ? `  [${badge}]` : ""}${goal}  ${s.title ? previewText(s.title) : ""}`.trimEnd();
+}
+
+/** `inspect`: what is in this archive, without writing anything. */
+function inspectCommand(positional: string[], out: (line: string) => void): number {
+	const file = positional[0];
+	if (!file) throw new UsageError("inspect needs an archive path");
+	const info = inspectArchive(path.resolve(file));
+	out(`${plainLine(info.schema)}  exported ${plainLine(info.createdAt)}  from ${plainLine(info.sourceCwd)}`);
+	// The counts come out of the same manifest and are only numbers if it says so.
+	out(`entries=${plainLine(String(info.entryCount))} cron=${info.jobs.length} triggers=${info.rules.length} loop-state=${plainLine(String(info.loopStateCount))}`);
+	for (const j of info.jobs) out(`  cron  ${j.enabled ? "enabled " : "disabled"} ${plainLine(j.schedule)}  ${plainLine(j.prompt)}${j.gate === undefined ? "" : `  gate: ${j.gate}`}`);
+	for (const r of info.rules) out(`  rule  ${r.enabled ? "enabled " : "disabled"} when ${plainLine(r.condition)} -> ${plainLine(r.action)}${r.gate === undefined ? "" : `  gate: ${r.gate}`}`);
+	return 0;
+}
+
+/** `export`: the picked session and the automation it created in its project, as one archive. */
+function exportCommand(flags: Map<string, string | true>, str: (name: string) => string | undefined, agentDir: string, loopsDir: string, cwd: string, out: (line: string) => void): number {
+	const sessions = listSessions(path.join(agentDir, "sessions"));
+	const picked = pickSession(sessions, { id: str("session"), cwd });
+	// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
+	const stores = openStores(loopsDir);
+	const jobStore = stores.jobs;
+	// The archive carries what the picked session created in its project — the one rule
+	// `/session-export` follows too, in `automationOf`.
+	const { jobs, rules } = automationOf(jobStore.load(), stores.rules.load(), picked.cwd, picked.id);
+	const states: Record<string, string> = {};
+	for (const job of jobs) {
+		const loopState = job.stateful ? jobStore.readState(job.id) : undefined;
+		if (loopState) states[job.id] = loopState;
+	}
+	const outputPath = path.resolve(str("output") ?? defaultExportPath(process.cwd(), picked.id));
+	const summary = exportSession({ sessionFile: picked.file, cwd: picked.cwd, jobs, clock: stores.clock.read(), rules, states, excludeTriggers: flags.has("exclude-triggers"), outputPath, piVersion: piVersionOnDisk(), piLoopsVersion: PI_LOOPS_VERSION });
+	out(`exported ${picked.id} → ${outputPath}`);
+	out(`entries=${summary.entryCount} cron=${summary.hasCron ? jobs.length : 0} triggers=${summary.hasTriggers ? rules.length : 0} loop-state=${summary.loopStateCount}`);
+	// The conversion above may have paused pi-loops: this can be the first command after an upgrade.
+	sayHold(loopsDir, out);
+	return 0;
+}
+
+/** `import`: an archive's session and automation into this project, with the same question the slash command asks. */
+async function importCommand(positional: string[], str: (name: string) => string | undefined, loopsDir: string, cwd: string, out: (line: string) => void): Promise<number> {
+	const file = positional[0];
+	if (!file) throw new UsageError("import needs an archive path");
+	const mode = parseActivateMode(str("activate-triggers"));
+	// The stores as pi-loops opens them: a directory 0.24.2 left is converted first.
+	const stores = openStores(loopsDir);
+	const jobStore = stores.jobs;
+	const triggerStore = stores.rules;
+	// pi encodes a project as `--home-u-proj--` and `SessionManager.list()` reads only that one
+	// directory, with no fallback — a hand-rolled name here would restore a session pi never sees.
+	// Loaded here, not at the top: pi's SDK takes about a second, and only this verb needs it.
+	const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+	const sessionDir = SessionManager.create(cwd).getSessionDir();
+	const existingJobs = jobStore.load();
+	const existingRules = triggerStore.load();
+	const summary = importSession({ archivePath: path.resolve(file), sessionDir, targetCwd: cwd, activate: mode === "on", existingJobs, existingRules, existingJobIds: new Set(existingJobs.map((j) => j.id)), existingRuleIds: new Set(existingRules.map((r) => r.id)) });
+	// With `on` the write below enables them: each gate is said before it, as the question says it on `ask`.
+	const gates = importedGateLines(summary, { jobs: summary.jobs.filter((j) => j.enabled).map((j) => j.id), rules: summary.rules.filter((r) => r.enabled).map((r) => r.id) });
+	if (gates.length) for (const line of [GATES_HEAD, ...gates]) out(line);
+	// The writes and the rollback the slash command does, in `applyImport`.
+	await applyImport(summary, jobStore, triggerStore, stores.clock);
+	await importReport(summary, mode, jobStore, triggerStore, loopsDir, out);
+	return 0;
+}
+
+/** What the import did, and the same question the slash command asks once after it. */
+async function importReport(summary: ImportSummary, mode: ActivateMode, jobStore: JobStore, triggerStore: TriggerStore, loopsDir: string, out: (line: string) => void): Promise<void> {
+	const skipped = (summary.skippedJobs ?? 0) + (summary.skippedRules ?? 0);
+	// The id and the notes come out of the archive's own header, like everything `inspect` prints.
+	out(`imported ${plainLine(summary.originalSessionId)} → ${summary.sessionId}`);
+	out(`entries=${plainLine(String(summary.entryCount))} cron=${summary.jobs.length} triggers=${summary.rules.length} automation=${summary.automationEnabled ? "enabled" : "disabled"}${skipped ? ` skipped=${skipped} (already imported)` : ""}`);
+	for (const note of summary.notes ?? []) out(`note: ${plainLine(note)}`);
+	out(`session: ${summary.sessionPath}`);
+	await importOfferEnable(summary, mode, jobStore, triggerStore, out);
+	sayHold(loopsDir, out);
+}
+
+/** `ask` is the default: the same question the slash command asks, once, after the import. `askYesNo` already answers no with no terminal to ask at. */
+async function importOfferEnable(summary: ImportSummary, mode: ActivateMode, jobStore: JobStore, triggerStore: TriggerStore, out: (line: string) => void): Promise<void> {
+	const enabled = await offerToEnable(summary, jobStore, triggerStore, mode === "ask" ? (question, detail) => {
+		if (process.stdin.isTTY) out(detail); // what the dialog shows above the question
+		return askYesNo(question);
+	} : undefined);
+	if (enabled.jobs || enabled.rules) out(`enabled ${enabled.jobs} ${enabled.jobs === 1 ? "loop" : "loops"} and ${enabled.rules} ${enabled.rules === 1 ? "rule" : "rules"}`);
+	else if (!summary.automationEnabled && (summary.jobs.length || summary.rules.length)) out("automation is disabled; enable it with /cron enable <id> or re-import with --activate-triggers=on");
+}
+
+/** `status --url`: the token is in the URL so the page can be opened with one click; it is printed only when asked. */
+function serviceStatusUrl(loopsDir: string, out: (line: string) => void): number {
+	const rec = liveHostService(loopsDir);
+	if (!rec) {
+		out("pi-loops is not running");
+		return 1;
+	}
+	if (!rec.url) {
+		out(`pi-loops (pid ${rec.pid}) has no page: its port could not be bound (see ${path.join(loopsDir, HOST_LOG)})`);
+		return 1;
+	}
+	out(`${rec.url}?token=${rec.token}`);
+	return 0;
+}
+
+/** `pair`: a pairing code for another device, asked of the running host. */
+async function servicePair(loopsDir: string, out: (line: string) => void): Promise<number> {
+	const rec = liveHostService(loopsDir);
+	if (!rec) {
+		out("pi-loops is not running; pi-loops start starts it");
+		return 1;
+	}
+	const res = await askHost(loopsDir, { op: "pair" });
+	if (!res) {
+		out(`pi-loops (pid ${rec.pid}) is not answering; see ${path.join(loopsDir, HOST_LOG)}`);
+		return 1;
+	}
+	if (!res.ok) {
+		out(`pi-loops: ${res.error}`);
+		return 1;
+	}
+	out(`pairing code for another device: ${res.code} (10 minutes)`);
+	for (const address of res.addresses ?? []) out(`  on that device, open ${address} and type it`);
+	if (!res.addresses?.length) out(`  only this machine can reach ${rec.url ?? "the page"}: tailscale serve, or [page] host in config.toml, gives that device an address`);
+	return 0;
+}
+
+/** `start`: a person asking by name. The stop mark goes, and it starts even with nothing to run yet. The "started" mark is what keeps it, under `[host] auto = false`, after the last window: also when it is already running, started by a window. */
+async function serviceStart(loopsDir: string, out: (line: string) => void): Promise<number> {
+	writeUiPref(loopsDir, "host", "started");
+	const running = liveHostService(loopsDir);
+	if (running) {
+		out("pi-loops is already running");
+		// A start after an upgrade converts the directory and pauses: the person is told here, not only in status.
 		sayHold(loopsDir, out);
-		const res = await askHost(loopsDir, { op: "status" });
-		if (!res) {
-			// What waits for each conversation, from the files: a live host says it in its snapshot, and
-			// a row waiting for a closed conversation is exactly what a person wants to see when it is down.
-			const queues = () => requestLines(requestQueues(new RequestStore(loopsDir), new LeaseStore(loopsDir)), Date.now());
-			// No answer is not the same as not running: one wedged on a hung MCP read still holds the
-			// record. Fall back to it, so the person gets a pid and a log to look at.
-			const rec = live();
-			if (rec) {
-				out(`pi-loops (pid ${rec.pid}) is not answering (started ${formatLocal(Date.parse(rec.startedAt))})`);
-				out(`  log: ${path.join(loopsDir, HOST_LOG)}`);
-				out("  stop it with: pi-loops stop");
-				for (const l of queues()) out(l);
-				return 1;
-			}
-			// Why, when something keeps it from starting: each of these pauses every loop and check.
-			const spawns = readSpawnLog(loopsDir);
-			const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: hostEnv() === "off", auto: loadConfig(loopsDir).hostAuto });
-			const why = off === "stopped" ? `${BACKGROUND_OFF_WHY.stopped}; pi-loops start, or pi-loops opening the page, starts it` : off === "env-off" ? BACKGROUND_OFF_WHY["env-off"] : off === "auto-off" ? `${BACKGROUND_OFF_WHY["auto-off"]}; pi-loops start starts it` : crashPaused(spawns, Date.now()) ? `${crashPauseText(spawns, "pi-loops start")} (last: ${spawns.lastError ?? "?"})` : spawns.notBefore && Date.now() < Date.parse(spawns.notBefore) ? `it could not start (${spawns.lastError ?? `see ${HOST_LOG}`}); retrying after ${formatLocal(Date.parse(spawns.notBefore))}` : undefined;
-			// A crash within the hour, when nothing above explains it: with no window open, nobody else says it.
-			const last = why ? undefined : recentCrashReason(spawns, Date.now());
-			out(why ? `pi-loops is not running: ${why}` : `pi-loops is not running (a pi window starts it when there is work to run)${last ? ` (last: ${last})` : ""}`);
-			for (const l of queues()) out(l);
-			return 1;
-		}
-		if (!res.ok) {
-			// An error it answered with is about it, not about how this command was typed: no usage.
-			out(`pi-loops is running but could not say how it is: ${res.error}`);
-			out(`  log: ${path.join(loopsDir, HOST_LOG)}`);
-			return 1;
-		}
-		out("pi-loops");
-		for (const line of renderHostSnapshot(res.snapshot!)) out(line);
 		return 0;
 	}
-	if (verb === "abort") {
-		const ref = args[0];
-		if (!ref) throw new UsageError("abort needs a run id, a trigger trace id or a session id");
-		const leases = new LeaseStore(loopsDir);
-		let target: AbortTarget;
-		try {
-			target = abortTarget(ref, [...leases.list().map((l) => l.sessionId), ...new RequestStore(loopsDir).sessions()]);
-		} catch {
-			throw new Error(`${JSON.stringify(ref)} is not a run id, a trigger trace id or a session id`);
-		}
-		if (target.kind === "ambiguous") {
-			out(`${ref} is a prefix of ${target.matches.length} sessions; give more of the id:`);
-			for (const id of target.matches) out(`  ${id}`);
-			return 1;
-		}
-		if (target.kind === "session") return stopThroughRow(loopsDir, target.sessionId, { current: true, started_before: stamp() }, out);
-		const res = await askHost(loopsDir, target.kind === "run" ? { op: "abort", runId: ref } : { op: "abort", traceId: ref });
-		if (res) {
-			if (!res.ok) throw new Error(res.error);
-			out(res.aborted ? `aborted ${ref}` : `nothing running with id ${ref}`);
-			return res.aborted ? 0 : 1;
-		}
-		// No answer, but a turn in a conversation is on the leases: the row reaches it where the socket could not.
-		const held = target.kind === "run" ? heldTurnFor(leases.list(), ref) : undefined;
-		if (held?.kind === "ambiguous") {
-			out(`${ref} is a prefix of ${held.matches.length} running turns; give more of the id:`);
-			for (const id of held.matches) out(`  ${id}`);
-			return 1;
-		}
-		if (!held) throw new Error("pi-loops is not running");
-		return stopThroughRow(loopsDir, held.sessionId, { id: held.runId }, out);
+	const res = await ensureHost({
+		dir: loopsDir,
+		packageDir: packageRoot(),
+		piPackage: process.env.PI_LOOPS_PI_PACKAGE,
+		startedBy: "the shell that ran pi-loops start",
+		automation: { loops: 0, rules: 0, pushServers: 0 },
+		auto: true,
+		stopped: false,
+		asked: true,
+		myVersion: PI_LOOPS_VERSION,
+	});
+	let rec = liveHostService(loopsDir);
+	// A window starting it at this moment is not a failure: that start is waited for.
+	if (!rec && res.action.kind === "none" && res.action.why === "starting") {
+		for (const deadline = Date.now() + START_WAIT_MS; !rec && Date.now() < deadline; rec = liveHostService(loopsDir)) await new Promise((r) => setTimeout(r, 100));
 	}
-	if (verb === "stop") {
-		// Stopped by hand stays stopped: without this mark the next window's tick starts it again.
-		writeUiPref(loopsDir, "host", "stopped");
-		const rec = live();
-		if (!rec) {
-			out(`pi-loops is not running; the stop is recorded, so nothing starts it until ${STARTS_AGAIN}`);
-			return 0;
-		}
-		// How many conversations the page had open, asked before it goes: they close with it.
-		const before = await askHost(loopsDir, { op: "status" });
-		const open = before?.ok ? Number(before.snapshot?.pageOpen) || 0 : 0;
-		// Waited on, so a process too wedged to run its SIGTERM handler is killed rather than left running.
-		const stopped = await stopAndWait(loopsDir, rec, out, { reason: "stop", waitMs: 15_000 });
-		if (open) out(`  the page and its ${openConversations(open)} closed with it; pi-loops start opens it again`);
-		return stopped ? 0 : 1;
+	if (rec) {
+		out("pi-loops is running");
+		sayHold(loopsDir, out);
+		return 0;
 	}
-	throw new Error(`unknown command ${JSON.stringify(verb)}: pi-loops start | stop | restart | status | abort <id>`);
+	out(`pi-loops did not start: ${res.error ?? (res.action.kind === "none" ? res.action.reason : `see ${path.join(loopsDir, HOST_LOG)}`)}`);
+	return 1;
+}
+
+/** Why nothing is running, when something keeps it from starting or a crash paused it. */
+function serviceDownWhy(loopsDir: string): string | undefined {
+	const spawns = readSpawnLog(loopsDir);
+	const off = backgroundOff({ stopped: readUiPrefs(loopsDir).host === "stopped", envOff: hostEnv() === "off", auto: loadConfig(loopsDir).hostAuto });
+	if (off === "stopped") return `${BACKGROUND_OFF_WHY.stopped}; pi-loops start, or pi-loops opening the page, starts it`;
+	if (off === "env-off") return BACKGROUND_OFF_WHY["env-off"];
+	if (off === "auto-off") return `${BACKGROUND_OFF_WHY["auto-off"]}; pi-loops start starts it`;
+	if (crashPaused(spawns, Date.now())) return `${crashPauseText(spawns, "pi-loops start")} (last: ${spawns.lastError ?? "?"})`;
+	if (spawns.notBefore && Date.now() < Date.parse(spawns.notBefore)) return `it could not start (${spawns.lastError ?? `see ${HOST_LOG}`}); retrying after ${formatLocal(Date.parse(spawns.notBefore))}`;
+	return undefined;
+}
+
+/** What the files say when the host cannot answer: a live record to look at, or why nothing runs and what waits. */
+function serviceStatusDown(loopsDir: string, out: (line: string) => void): number {
+	// What waits for each conversation, from the files: a live host says it in its snapshot, and
+	// a row waiting for a closed conversation is exactly what a person wants to see when it is down.
+	const queues = () => requestLines(requestQueues(new RequestStore(loopsDir), new LeaseStore(loopsDir)), Date.now());
+	// No answer is not the same as not running: one wedged on a hung MCP read still holds the
+	// record. Fall back to it, so the person gets a pid and a log to look at.
+	const rec = liveHostService(loopsDir);
+	if (rec) {
+		out(`pi-loops (pid ${rec.pid}) is not answering (started ${formatLocal(Date.parse(rec.startedAt))})`);
+		out(`  log: ${path.join(loopsDir, HOST_LOG)}`);
+		out("  stop it with: pi-loops stop");
+		for (const l of queues()) out(l);
+		return 1;
+	}
+	// Why, when something keeps it from starting: each of these pauses every loop and check.
+	const spawns = readSpawnLog(loopsDir);
+	const why = serviceDownWhy(loopsDir);
+	// A crash within the hour, when nothing above explains it: with no window open, nobody else says it.
+	const last = why ? undefined : recentCrashReason(spawns, Date.now());
+	out(why ? `pi-loops is not running: ${why}` : `pi-loops is not running (a pi window starts it when there is work to run)${last ? ` (last: ${last})` : ""}`);
+	for (const l of queues()) out(l);
+	return 1;
+}
+
+/** `status`: how the host is, asked of it; what the files say when it cannot answer. */
+async function serviceStatus(loopsDir: string, out: (line: string) => void): Promise<number> {
+	// The upgrade's pause, before anything else (src/upgrade-hold.ts).
+	sayHold(loopsDir, out);
+	const res = await askHost(loopsDir, { op: "status" });
+	if (!res) return serviceStatusDown(loopsDir, out);
+	if (!res.ok) {
+		// An error it answered with is about it, not about how this command was typed: no usage.
+		out(`pi-loops is running but could not say how it is: ${res.error}`);
+		out(`  log: ${path.join(loopsDir, HOST_LOG)}`);
+		return 1;
+	}
+	out("pi-loops");
+	for (const line of renderHostSnapshot(res.snapshot!)) out(line);
+	return 0;
+}
+
+/** `abort`: a run, a trigger's trace or a conversation's turn, by id or unique prefix. */
+async function serviceAbort(args: string[], loopsDir: string, out: (line: string) => void): Promise<number> {
+	const ref = args[0];
+	if (!ref) throw new UsageError("abort needs a run id, a trigger trace id or a session id");
+	const leases = new LeaseStore(loopsDir);
+	let target: AbortTarget;
+	try {
+		target = abortTarget(ref, [...leases.list().map((l) => l.sessionId), ...new RequestStore(loopsDir).sessions()]);
+	} catch {
+		throw new Error(`${JSON.stringify(ref)} is not a run id, a trigger trace id or a session id`);
+	}
+	if (target.kind === "ambiguous") {
+		out(`${ref} is a prefix of ${target.matches.length} sessions; give more of the id:`);
+		for (const id of target.matches) out(`  ${id}`);
+		return 1;
+	}
+	if (target.kind === "session") return stopThroughRow(loopsDir, target.sessionId, { current: true, started_before: stamp() }, out);
+	const res = await askHost(loopsDir, target.kind === "run" ? { op: "abort", runId: ref } : { op: "abort", traceId: ref });
+	if (res) {
+		if (!res.ok) throw new Error(res.error);
+		out(res.aborted ? `aborted ${ref}` : `nothing running with id ${ref}`);
+		return res.aborted ? 0 : 1;
+	}
+	// No answer, but a turn in a conversation is on the leases: the row reaches it where the socket could not.
+	return abortThroughLease(leases, target, ref, loopsDir, out);
+}
+
+/** The abort of a run the host cannot be asked about: the turn's lease, when one holds it. */
+async function abortThroughLease(leases: LeaseStore, target: AbortTarget, ref: string, loopsDir: string, out: (line: string) => void): Promise<number> {
+	const held = target.kind === "run" ? heldTurnFor(leases.list(), ref) : undefined;
+	if (held?.kind === "ambiguous") {
+		out(`${ref} is a prefix of ${held.matches.length} running turns; give more of the id:`);
+		for (const id of held.matches) out(`  ${id}`);
+		return 1;
+	}
+	if (!held) throw new Error("pi-loops is not running");
+	return stopThroughRow(loopsDir, held.sessionId, { id: held.runId }, out);
+}
+
+/** `stop`: stopped by hand stays stopped — without the mark the next window's tick starts it again. */
+async function serviceStop(loopsDir: string, out: (line: string) => void): Promise<number> {
+	writeUiPref(loopsDir, "host", "stopped");
+	const rec = liveHostService(loopsDir);
+	if (!rec) {
+		out(`pi-loops is not running; the stop is recorded, so nothing starts it until ${STARTS_AGAIN}`);
+		return 0;
+	}
+	// How many conversations the page had open, asked before it goes: they close with it.
+	const before = await askHost(loopsDir, { op: "status" });
+	const open = before?.ok ? Number(before.snapshot?.pageOpen) || 0 : 0;
+	// Waited on, so a process too wedged to run its SIGTERM handler is killed rather than left running.
+	const stopped = await stopAndWait(loopsDir, rec, out, { reason: "stop", waitMs: 15_000 });
+	if (open) out(`  the page and its ${openConversations(open)} closed with it; pi-loops start opens it again`);
+	return stopped ? 0 : 1;
 }
 
 /**
