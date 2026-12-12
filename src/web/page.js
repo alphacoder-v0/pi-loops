@@ -4710,35 +4710,29 @@ function drawStrip() {
 }
 
 let inboxNavigationRevision = 0;
-async function openInboxFinding(id, project) {
-  const revision = ++inboxNavigationRevision;
-  const currentProject = listSelection.cwd ?? listedProject();
-  const differentProject = typeof project === "string" && project !== currentProject;
-  showPane("inbox");
-  let selection = listSelection;
-  const navigationIsCurrent = () => revision === inboxNavigationRevision && selection === listSelection && document.body.dataset.pane === "inbox";
+// Open the inbox on another project, with a way back when its list never comes.
+async function switchInboxProject(project, navigationIsCurrent, updateSelection) {
+  const projectsReady = await refreshList();
+  if (!navigationIsCurrent()) return false;
+  if (!projectsReady || !listAnswer?.projects?.some((p) => p.cwd === project)) { focusInboxList(); return false; }
+  const previous = listSelection.cwd;
+  setListProject(project);
+  updateSelection();
+  const projectReady = await refreshList();
+  if (!navigationIsCurrent()) return false;
+  if (!projectReady && inboxAnswer?.cwd !== project) {
+    setListProject(previous);
+    updateSelection();
+    await refreshList();
+    if (navigationIsCurrent()) focusInboxList();
+    return false;
+  }
+  return true;
+}
+
+// The card of a finding, opening the section it hides in when it has one.
+function revealInboxCard(id) {
   const listed = () => [inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id));
-  if (differentProject && project) {
-    const projectsReady = await refreshList();
-    if (!navigationIsCurrent()) return;
-    if (!projectsReady || !listAnswer?.projects?.some((p) => p.cwd === project)) return focusInboxList();
-
-    const previous = selection.cwd;
-    setListProject(project);
-    selection = listSelection;
-    const projectReady = await refreshList();
-    if (!navigationIsCurrent()) return;
-    if (!projectReady && inboxAnswer?.cwd !== project) {
-      setListProject(previous);
-      selection = listSelection;
-      await refreshList();
-      if (navigationIsCurrent()) focusInboxList();
-      return;
-    }
-  } else if (!inboxAnswer) await refreshList();
-  else if (!cardParts.has(id) && !listed()) await refreshInbox();
-  if (!navigationIsCurrent()) return;
-
   let card = cardParts.get(id)?.card;
   if (!card && listed()) {
     newsOpen = true;
@@ -4749,6 +4743,25 @@ async function openInboxFinding(id, project) {
     drawInbox();
     card = cardParts.get(id)?.card;
   }
+  return card;
+}
+
+async function openInboxFinding(id, project) {
+  const revision = ++inboxNavigationRevision;
+  const currentProject = listSelection.cwd ?? listedProject();
+  const differentProject = typeof project === "string" && project !== currentProject;
+  showPane("inbox");
+  let selection = listSelection;
+  const navigationIsCurrent = () => revision === inboxNavigationRevision && selection === listSelection && document.body.dataset.pane === "inbox";
+  const updateSelection = () => { selection = listSelection; };
+  const listed = () => [inboxAnswer?.cards, inboxAnswer?.handled].some((cards) => Array.isArray(cards) && cards.some((c) => c?.id === id));
+  if (differentProject && project) {
+    const switched = await switchInboxProject(project, navigationIsCurrent, updateSelection);
+    if (!switched) return;
+  } else if (!inboxAnswer) await refreshList();
+  else if (!cardParts.has(id) && !listed()) await refreshInbox();
+  if (!navigationIsCurrent()) return;
+  const card = revealInboxCard(id);
   if (!card || card.hidden) return focusInboxList();
   card.tabIndex = -1;
   card.focus({ preventScroll: true });

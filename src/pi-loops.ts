@@ -1242,353 +1242,387 @@ export default function piLoops(pi: ExtensionAPI) {
 			// on a line a notification can show, and `/cron help` has them all. A name left out of here
 			// is a subcommand nobody finds, which is the worse of the two.
 			const CRON_USAGE = "[list|all|add|set|run|queue|enable|disable|remove|state|runs|trace|cost|gc|sched" + "uler|panel|snapshot|help] — /cron help for the arguments";
-			try {
-				switch (sub) {
-					case "":
-					case "list":
-					case "status":
-					case "all": {
-						const all = jobs();
-						if (!all.length) {
-							show(ctx, "Loops: none", ['/cron add [--stateful] "0 9 * * *" <prompt>   (/cron help for more)']);
-							return;
-						}
-						if (sub === "all") {
-							show(ctx, `Loops (this machine, ${all.length}, times ${localOffset(Date.now())}):`, jobLines(all, true));
-							return;
-						}
-						const here = all.filter((j) => sameProject(j.cwd, session.cwd));
-						const elsewhere = all.length - here.length;
-						const lines = here.length ? jobLines(here) : ["(none in this project)"];
-						if (elsewhere) lines.push(`+ ${plural(elsewhere, "loop")} in other projects — /cron all`);
-						show(ctx, `Loops (${homeRel(session.cwd)}, ${here.length}, times ${localOffset(Date.now())}):`, lines);
-						return;
-					}
-					case "help":
-						show(ctx, "/cron", CRON_HELP);
-						return;
-					case "queue": {
-						// What waits for this conversation, and the way to take it out: the file a plain job's
-						// prompt, a claim or a rule's result sits in while pi is busy, and runs from once pi is
-						// idle (Esc stops the turn, not the queue). The listing and the pick are src/job-lines.ts.
-						const sessionId = binding.here().sessionId;
-						if (!sessionId) {
-							ctx.ui.notify("no conversation here (--no-session): nothing can be queued for it", "warning");
-							return;
-						}
-						const { sub: action, rest: ref } = splitCommand(rest);
-						const rows = requests.list(sessionId);
-						const names = new Map(jobs().map((j) => [j.id, j.name ?? j.id] as const));
-						if (action === "" || action === "list") {
-							show(ctx, `Queued for this conversation (${rows.filter((r) => r.kind === "input").length}):`, [...queueLines(rows, { now: Date.now(), jobName: (id) => names.get(id), inFlight: executor.handedOver }), "/cron queue cancel <n|id>   /cron queue clear"]);
-							return;
-						}
-						if (action !== "cancel" && action !== "clear") {
-							ctx.ui.notify("usage: /cron queue [cancel <n|id>|clear]", "warning");
-							return;
-						}
-						const targets = action === "clear" ? rows.filter((r) => r.kind === "input") : [pickQueued(rows, ref)].filter((r): r is Row => r !== undefined);
-						if (!targets.length) {
-							ctx.ui.notify(action === "clear" ? "nothing is queued for this conversation" : `nothing queued matches '${ref}'; /cron queue lists what is`, "warning");
-							return;
-						}
-						// A cancel is a row too (src/engine.ts cancelRow): the holder removes the queued row and
-						// audits it, whoever holds the conversation; one pi already has is left to pi, where Esc stops it.
-						for (const row of targets) requests.append(cancelRow(sessionId, { id: row.id }, "window", createdBy()));
-						const result = await drainRequests();
-						const gone = targets.filter((row) => result?.removed.includes(row.id)).length;
-						ctx.ui.notify(gone === targets.length ? `cancelled ${plural(gone, "queued item")}` : `cancelled ${gone} of ${targets.length}; the rest are handed to pi already (Esc stops the turn) or are for the window that has this conversation to cancel`, "info");
-						refreshBadge();
-						return;
-					}
-					case "panel": {
-						const on = rest.trim() === "on" ? true : rest.trim() === "off" ? false : !panelOn;
-						setPanelEnabled(on);
-						ctx.ui.notify(`panel ${on ? "on" : "off"} (Rules / Loops / Runs / MCP above the editor)`, "info");
-						return;
-					}
-					case "snapshot": {
-						// The panel's contents as a `pi_loops_snapshot` session entry: which MCP servers
-						// connected, what they exposed, the active tools, whether the host runs. A front end
-						// that is not a terminal (src/web.mjs) reads that instead of the widget.
-						if (!mayAppend()) {
-							ctx.ui.notify(binding.standingAside ? "this window shows an older copy of this conversation and writes nothing into it; /resume this session first" : `this conversation is also ${openWhere(binding.holderKindOf(binding.here().sessionId ?? ""))}, which writes its snapshot; this window writes nothing into it`, "info");
-							return;
-						}
-						emitSnapshot(true);
-						ctx.ui.notify("wrote a pi_loops_snapshot entry to the session", "info");
-						return;
-					}
-					case "add": {
-						const parsed = parseAddArgs(rest);
-						const job = await createJob(jobInputOf(parsed));
-						const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
-						cronControlAudit("add", "slash", undefined, job);
-						const dropped = toolsDropped(parsed.tools, job.tools);
-						show(ctx, `added cron job ${job.name ? `"${job.name}"` : job.id}`, [
-							...(dropped.length ? [`  dropped from --tools: ${dropped.join(", ")} (this chat does not have it)`] : []),
-							// A paused background process runs no loop: no next run is promised for a run that will not
-							// happen. This chat's own plain job runs here, paused or not.
-							`  schedule: ${formatSchedule(job.schedule)}${job.stateful && hostPauseReason() ? ` (paused: ${hostPauseReason()})` : next ? ` (next run ${formatLocal(next)})` : ""}`,
-							...(job.stateful
-								? [
-										`  mode: stateful loop (findings go to /inbox${job.verify ? " after the checker" : ""})`,
-										// It runs elsewhere: say what goes with it, and what stays with this window.
-										`  runs in the background with ${toolsWords(job)}${job.model ? ` on ${job.model}` : ""}${trustClause(projectTrustState(getAgentDir(), job.cwd), true)}; not this window's -e extensions or flags`,
-									]
-								: ["  mode: inject-and-run (the result appears in this chat; while this chat is closed it still runs, in the background, and each run is a model turn)"]),
-							`  action: ${previewRedacted(job.prompt, 120)}`,
-							...(job.gate ? [`  gate: \`${gateShown(job.gate.command)}\` runs first, at most once a minute; no model call while it prints what the last run saw`] : []),
-						]);
-						refreshBadge();
-						return;
-					}
-					case "run": {
-						const job = pick(rest);
-						if (!job) return;
-						if (job.proposed) {
-							ctx.ui.notify(`${job.name ?? job.id} ${proposedWaits(job.name ?? job.id)}`, "warning");
-							return;
-						}
-						// A loop runs in the host; a plain job in the window holding its conversation, or, when it is
-						// closed, in the background (src/clock.ts decideRunNow).
-						let ran: true | string;
-						if (job.stateful) {
-							if (!liveHostRecord()) await hostTick(false);
-							// Who asked, so the run's card comes back here whatever its run number (src/run-card.ts).
-							const asker = binding.here().sessionId ?? session.sessionId;
-							const answer = await askHost(dir, { op: "run", jobId: job.id, ...(asker ? { requestedBy: { sessionId: asker } } : {}) });
-							ran = answer?.ok ? (answer.ran ?? true) : `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; loops do not run in this window`;
-						} else {
-							const sessionId = job.sessionId ?? "";
-							const now = Date.now();
-							const book = stores.book();
-							const decision = decideRunNow(book.jobs.find((item) => item.id === job.id), book.clock.jobs[job.id], stores.requests.list(sessionId), { kind: "window", self: createdBy(), view: ownerView(), epoch: binding.heldEpoch(sessionId) }, now);
-							// A closed conversation's run is the background's (epoch undefined): asked of a background that is not
-							// running, it would only wait, so it is refused as a loop's run is.
-							let backgroundDown = false;
-							if (!("refused" in decision) && decision.epoch === undefined && !liveHostRecord()) {
-								await hostTick(false);
-								backgroundDown = !liveHostRecord();
-							}
-							if ("refused" in decision) ran = decision.refused;
-							else if (backgroundDown) ran = `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; its conversation is closed, so it runs in the background`;
-							else if (!stores.requests.appendIfAbsent(decision.row)) ran = "is already running";
-							else {
-								executor.produced(decision.row);
-								const line = waitingLine(decision.row.source, decision.row.id, loopLabel(job));
-								if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
-								stores.clock.advance(decision.move, () => binding.heldEpoch(decision.session) === decision.epoch);
-								ran = true;
-							}
-						}
-						// A refusal comes back as the reason, phrased to follow the job's name — the shape
-						// this line has always had ("nightly is already running").
-						const hold = ran === true ? holdSaid(dir) : undefined;
-						if (hold) holdWatch.shown();
-						ctx.ui.notify(ran === true ? (hold ? `${job.name ?? job.id} runs after the pause ends: ${hold}` : `running ${job.name ?? job.id} in the background…`) : `${job.name ?? job.id} ${ran}`, ran === true ? "info" : "warning");
-						return;
-					}
-					case "enable":
-					case "disable": {
-						const enable = sub === "enable";
-						// Quitting pi is the *on* switch here (the host takes over), so "stop everything"
-						// has to be one command rather than one per job.
-						const scope = rest.trim();
-						if (scope === "--all" || scope === "--all-projects") {
-							const everywhere = scope === "--all-projects";
-							const targets = switchTargets(stores.jobs.load(), enable, (j) => everywhere || sameProject(j.cwd, session.cwd));
-							for (const j of targets) {
-								const after = await switchJob(stores, j.id, enable);
-								cronControlAudit(enable ? "enable" : "disable", "slash", j, after ?? j);
-							}
-							refreshBadge();
-							ctx.ui.notify(`${enable ? "enabled" : "disabled"} ${plural(targets.length, "loop")}${everywhere ? " on this machine" : " in this project"}`, "info");
-							return;
-						}
-						const job = pick(rest);
-						if (!job) return;
-						if (enable && job.proposed) {
-							await answerInTerminal(ctx, { kind: "schedule", job });
-							return;
-						}
-						const after = await switchJob(stores, job.id, enable);
-						cronControlAudit(enable ? "enable" : "disable", "slash", job, after ?? job);
-						ctx.ui.notify(`${enable ? "enabled" : "disabled"} cron job ${job.name ? `"${job.name}"` : job.id}`, "info");
-						return;
-					}
-					case "remove": {
-						// `--purge` also deletes the loop's notes and transcripts. Without it they are kept:
-						// remove-and-re-add is how a schedule or prompt gets changed, and that must not
-						// throw away months of accumulated state.
-						const purge = /(^|\s)--purge(\s|$)/.test(rest);
-						// `pick` resolves a name machine-wide, which is right for `/cron run ci` and wrong
-						// here: a removal cannot be undone, and a name this project does not have would
-						// reach into a checkout nobody was looking at and delete its job with a message
-						// that never says so. `resolveJobRefScoped` is the rule `cron_remove` already
-						// follows — a name resolves in this project, another project's job needs its
-						// exact id — so the two faces of the same deletion agree.
-						const ref = rest.replace(/(^|\s)--purge(\s|$)/, " ").trim();
-						const job = resolveCronRef(jobs(), ref, session.cwd, "remove");
-						if (!job) {
-							ctx.ui.notify(ref ? `no cron job with id '${ref}' in ${homeRel(session.cwd)} (another project's job needs its exact id)` : "usage: /cron remove <id> [--purge]", "warning");
-							return;
-						}
-						const { aborted } = await removeJob(stores, undefined, job.id, { purge });
-						cronControlAudit("remove", "slash", job, undefined);
-						// An exact id may still name another project's job. Say which, so a removal that
-						// reached outside this checkout is never a line that looks like any other.
-						ctx.ui.notify(removedLine(job, { purge, aborted, statePath: homeRel(stores.jobs.statePath(job.id)), elsewhere: sameProject(job.cwd, session.cwd) ? undefined : homeRel(job.cwd) }), "info");
-						return;
-					}
-					case "host": {
-						// 0.22.8's spelling of /pi-loops start | stop | status.
-						await backgroundCommand(rest.trim() || "status", ctx);
-						return;
-					}
-					case "cost": {
-						// The run log already holds every number; nothing added them up before, so a
-						// headless host could run for a week before anyone saw the bill.
-						const window = costWindow(rest.trim() || "today", Date.now());
-						if (!window) {
-							ctx.ui.notify("usage: /cron cost [today|7d|all]", "warning");
-							return;
-						}
-						const runsInLog = stores.jobs.allRuns();
-						const inboxAll = stores.inbox.list();
-						const said = costLines(window.label, stores.jobs.spend(window.since), budgetState(stores.jobs, config.dailyBudgetUsd, Date.now()), (id) => signalSummary(loopSignal(id, runsInLog, inboxAll, window.since)));
-						show(ctx, said.title, said.lines);
-						return;
-					}
-					case "gc": {
-						// The store is machine-wide, so an unscoped gc here would delete another
-						// project's jobs — and with --purge their loop state — from a session that
-						// never listed them. Every other listing is project-scoped; so is this.
-						const all = /(^|\s)--all(\s|$)/.test(rest);
-						const removed = await stores.jobs.removeWhere((j) => (all || sameProject(j.cwd, session.cwd)) && !j.enabled && j.disabled?.code === "session-gone", { purge: true });
-						for (const job of removed) cronControlAudit("remove", "slash", job, undefined);
-						const orphans = stores.jobs.orphanStates();
-						const purge = /(^|\s)--purge(\s|$)/.test(rest);
-						if (purge && orphans.length) for (const o of orphans) stores.jobs.purgeState(o.id);
-						show(ctx, `removed ${plural(removed.length, "plain job")} whose session no longer exists${all ? " (every project)" : " in this project"}`, [
-							...removed.map((j) => `  - ${j.id}${j.name ? ` "${j.name}"` : ""}  (session ${shortSessionId(j.sessionId ?? "?")})`),
-							...(orphans.length && !purge ? [`  ${plural(orphans.length, "loop")} that ${orphans.length === 1 ? "is" : "are"} gone left loop state or transcripts behind (${Math.round(orphans.reduce((n, o) => n + o.bytes, 0) / 1024)} KB) — /cron gc --purge deletes them`] : []),
-							...(all ? [] : ["  --all also collects other projects' dead plain jobs"]),
-							...(purge && orphans.length ? [`  deleted the loop state and transcripts of ${plural(orphans.length, "loop")} that ${orphans.length === 1 ? "is" : "are"} gone`] : []),
-						]);
-						refreshBadge();
-						return;
-					}
-					case "set": {
-						// A pin here is explicit and editable.
-						// --prompt and --schedule edit the job in place: its id, and therefore the loop's
-						// notes at state/<id>.md, survive a rewording that used to cost a remove-and-re-add.
-						const change = parseSetArgs(rest, { job: true });
-						const job = pick(change.ref);
-						if (!job) return;
-						// What this edit means — which stamp to anchor, whether the job is now due at once,
-						// whether the new expression will ever match — is decided in src/job-edit.ts, where
-						// it can be tested. Anything it refuses throws before the store is touched.
-						let cwd: string | undefined;
-						if (change.cwd !== undefined) {
-							try {
-								cwd = movedCwd(session.cwd, change.cwd, isDirectory);
-							} catch (err) {
-								ctx.ui.notify(errorText(err), "warning");
-								return;
-							}
-						}
-						const applied = applyJobEdit(job, stores.clock.read().jobs[job.id], { ...change, cwd }, {
-							now: Date.now(),
-							maxPromptBytes: MAX_PROMPT_BYTES,
-							checkName: checkJobName,
-							others: stores.jobs.load().filter((j) => j.id !== job.id),
-						});
-						// The patch carries only the edited fields: `update` re-reads under a lock, and a tick
-						// that started a run in between has already set `running` on the copy it hands back.
-						if (applied.slot !== undefined) stores.clock.reset(job.id, applied.slot);
-						const woke = applied.clearWake ? stores.clock.clearWake(job.id) : undefined;
-						const updated = await stores.jobs.update(job.id, (j) => Object.assign(j, applied.patch));
-						if (!updated) return;
-						// The row the page writes for a schedule change, in the shared audit; nothing for an edit
-						// that left the schedule alone (src/job-tune.ts scheduleAudit decides).
-						const setRow = scheduleAudit(job, updated, { sourceLabel: "slash" });
-						if (setRow) stores.rules.appendAudit({ ...setRow, traceId: newTraceId() });
-						for (const line of applied.changed) log.info(`cron ${updated.id}: ${line}`);
-						const said = editLines(updated, applied.nextRun, { woke, gate: change.gate !== undefined, ...(applied.patch.cwd === undefined ? {} : { cwd: trustClause(projectTrustState(getAgentDir(), updated.cwd), false) }) });
-						show(ctx, said.title, said.lines);
-						return;
-					}
-					case "state": {
-						const job = pick(rest);
-						if (!job) return;
-						if (!job.stateful) {
-							ctx.ui.notify(`${job.name ?? job.id} is not stateful; only --stateful jobs keep notes`, "warning");
-							return;
-						}
-						const state = stores.jobs.readState(job.id);
-						show(ctx, `loop state of ${job.name ?? job.id} (${homeRel(stores.jobs.statePath(job.id))})`, state ? state.split("\n") : ["(first run — no notes yet)"]);
-						return;
-					}
-					case "runs": {
-						const job = rest ? pick(rest) : undefined;
-						if (rest && !job) return;
-						const listed = cronRunsLines(jobRuns(stores.jobs.allRuns(), job?.id, 15), job);
-						show(ctx, listed.title, listed.lines);
-						return;
-					}
-					case "trace": {
-						const { ref, k, checker: wantChecker } = parseTraceArgs(rest);
-						const job = ref ? pick(ref) : undefined;
-						if (ref && !job) return;
-						if (!Number.isInteger(k) || k < 1) {
-							ctx.ui.notify("usage: /cron trace [job] [k]   (k = 1 is the latest run)", "warning");
-							return;
-						}
-						const runs = jobRuns(stores.jobs.allRuns(), job?.id, 200).reverse();
-						const run = runs[k - 1];
-						if (!run) {
-							ctx.ui.notify(`no run #${k}${job ? ` for ${job.name ?? job.id}` : ""} (have ${runs.length})`, "warning");
-							return;
-						}
-						const head = `${run.jobName ?? run.jobId} · ${formatLocal(Date.parse(run.startedAt))} · ${run.ok ? "ok" : "FAILED"}`;
-						if (wantChecker) {
-							if (!run.checker) {
-								ctx.ui.notify("that run had no checker (job not created with --verify, or the maker reported nothing)", "warning");
-								return;
-							}
-							const checker = run.checker;
-							const lines = checkerLines(checker);
-							if (checker.sessionFile) lines.push("", ...summarizeSessionFile(checker.sessionFile, { maxLines: 60 }).map((line) => line.text), "", `full transcript: pi --session ${checker.sessionFile}`);
-							show(ctx, `checker trace: ${head}`, lines);
-							return;
-						}
-						if (!run.sessionFile) {
-							show(ctx, `trace: ${head}`, [run.error ? `! ${run.error}` : "", run.summary ?? "(no transcript kept for this run)"].filter(Boolean));
-							return;
-						}
-						const lines = summarizeSessionFile(run.sessionFile, { maxLines: 60 }).map((l) => l.text);
-						lines.push("", `full transcript: pi --session ${run.sessionFile}`);
-						show(ctx, `trace: ${head}`, lines);
-						return;
-					}
-					case schedulerCommand: {
-						const live = liveHostRecord();
-						const here = binding.here();
-						show(ctx, `Cron scheduler (pi-loops ${PI_LOOPS_VERSION} on pi ${PI_VERSION})`, [
-							`this window: pid ${process.pid}, ${schedulerStarted ? "firing the plain jobs of its conversation" : "not scheduling (non-interactive)"}${here.sessionId ? ` · conversation ${shortSessionId(here.sessionId)} ${here.holds ? "runs here" : binding.viewerOf !== undefined ? "open in another window" : binding.standingAside ? "does not run here: this window's copy is older than the file, /resume it" : "does not run here"}` : ""}`,
-							`pi-loops: ${live ? `pid ${live.pid}, version ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} (runs every loop and check in the background)` : `not running${notRunningWhy() ? ` — ${notRunningWhy()}` : ""}`}`,
-							...machineRuns().filter((r) => r.inHost).map((r) => `  running: ${r.label} since ${formatLocal(Date.parse(r.startedAt))}`),
-							`store: ${homeRel(dir)}`,
-							`log: ${homeRel(path.join(dir, HOST_LOG))} (loops and checks) · ${homeRel(log.file)} (this window)`,
-							`inbox: ${stores.inbox.newCount()} new`,
-						]);
-						return;
-					}
-
-					default:
-						ctx.ui.notify(`unknown /cron command: ${sub}. usage: /cron ${CRON_USAGE}`, "warning");
+			const cronList = async () => {
+				const all = jobs();
+				if (!all.length) {
+					show(ctx, "Loops: none", ['/cron add [--stateful] "0 9 * * *" <prompt>   (/cron help for more)']);
+					return;
 				}
+				if (sub === "all") {
+					show(ctx, `Loops (this machine, ${all.length}, times ${localOffset(Date.now())}):`, jobLines(all, true));
+					return;
+				}
+				const here = all.filter((j) => sameProject(j.cwd, session.cwd));
+				const elsewhere = all.length - here.length;
+				const lines = here.length ? jobLines(here) : ["(none in this project)"];
+				if (elsewhere) lines.push(`+ ${plural(elsewhere, "loop")} in other projects — /cron all`);
+				show(ctx, `Loops (${homeRel(session.cwd)}, ${here.length}, times ${localOffset(Date.now())}):`, lines);
+				return;
+			};
+
+			const cronHelp = async () => {
+				show(ctx, "/cron", CRON_HELP);
+				return;
+			};
+
+			const cronQueue = async () => {
+				// What waits for this conversation, and the way to take it out: the file a plain job's
+				// prompt, a claim or a rule's result sits in while pi is busy, and runs from once pi is
+				// idle (Esc stops the turn, not the queue). The listing and the pick are src/job-lines.ts.
+				const sessionId = binding.here().sessionId;
+				if (!sessionId) {
+					ctx.ui.notify("no conversation here (--no-session): nothing can be queued for it", "warning");
+					return;
+				}
+				const { sub: action, rest: ref } = splitCommand(rest);
+				const rows = requests.list(sessionId);
+				const names = new Map(jobs().map((j) => [j.id, j.name ?? j.id] as const));
+				if (action === "" || action === "list") {
+					show(ctx, `Queued for this conversation (${rows.filter((r) => r.kind === "input").length}):`, [...queueLines(rows, { now: Date.now(), jobName: (id) => names.get(id), inFlight: executor.handedOver }), "/cron queue cancel <n|id>   /cron queue clear"]);
+					return;
+				}
+				if (action !== "cancel" && action !== "clear") {
+					ctx.ui.notify("usage: /cron queue [cancel <n|id>|clear]", "warning");
+					return;
+				}
+				const targets = action === "clear" ? rows.filter((r) => r.kind === "input") : [pickQueued(rows, ref)].filter((r): r is Row => r !== undefined);
+				if (!targets.length) {
+					ctx.ui.notify(action === "clear" ? "nothing is queued for this conversation" : `nothing queued matches '${ref}'; /cron queue lists what is`, "warning");
+					return;
+				}
+				// A cancel is a row too (src/engine.ts cancelRow): the holder removes the queued row and
+				// audits it, whoever holds the conversation; one pi already has is left to pi, where Esc stops it.
+				for (const row of targets) requests.append(cancelRow(sessionId, { id: row.id }, "window", createdBy()));
+				const result = await drainRequests();
+				const gone = targets.filter((row) => result?.removed.includes(row.id)).length;
+				ctx.ui.notify(gone === targets.length ? `cancelled ${plural(gone, "queued item")}` : `cancelled ${gone} of ${targets.length}; the rest are handed to pi already (Esc stops the turn) or are for the window that has this conversation to cancel`, "info");
+				refreshBadge();
+				return;
+			};
+
+			const cronPanel = async () => {
+				const on = rest.trim() === "on" ? true : rest.trim() === "off" ? false : !panelOn;
+				setPanelEnabled(on);
+				ctx.ui.notify(`panel ${on ? "on" : "off"} (Rules / Loops / Runs / MCP above the editor)`, "info");
+				return;
+			};
+
+			const cronSnapshot = async () => {
+				// The panel's contents as a `pi_loops_snapshot` session entry: which MCP servers
+				// connected, what they exposed, the active tools, whether the host runs. A front end
+				// that is not a terminal (src/web.mjs) reads that instead of the widget.
+				if (!mayAppend()) {
+					ctx.ui.notify(binding.standingAside ? "this window shows an older copy of this conversation and writes nothing into it; /resume this session first" : `this conversation is also ${openWhere(binding.holderKindOf(binding.here().sessionId ?? ""))}, which writes its snapshot; this window writes nothing into it`, "info");
+					return;
+				}
+				emitSnapshot(true);
+				ctx.ui.notify("wrote a pi_loops_snapshot entry to the session", "info");
+				return;
+			};
+
+			const cronAdd = async () => {
+				const parsed = parseAddArgs(rest);
+				const job = await createJob(jobInputOf(parsed));
+				const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
+				cronControlAudit("add", "slash", undefined, job);
+				const dropped = toolsDropped(parsed.tools, job.tools);
+				show(ctx, `added cron job ${job.name ? `"${job.name}"` : job.id}`, [
+					...(dropped.length ? [`  dropped from --tools: ${dropped.join(", ")} (this chat does not have it)`] : []),
+					// A paused background process runs no loop: no next run is promised for a run that will not
+					// happen. This chat's own plain job runs here, paused or not.
+					`  schedule: ${formatSchedule(job.schedule)}${job.stateful && hostPauseReason() ? ` (paused: ${hostPauseReason()})` : next ? ` (next run ${formatLocal(next)})` : ""}`,
+					...(job.stateful
+						? [
+								`  mode: stateful loop (findings go to /inbox${job.verify ? " after the checker" : ""})`,
+								// It runs elsewhere: say what goes with it, and what stays with this window.
+								`  runs in the background with ${toolsWords(job)}${job.model ? ` on ${job.model}` : ""}${trustClause(projectTrustState(getAgentDir(), job.cwd), true)}; not this window's -e extensions or flags`,
+							]
+						: ["  mode: inject-and-run (the result appears in this chat; while this chat is closed it still runs, in the background, and each run is a model turn)"]),
+					`  action: ${previewRedacted(job.prompt, 120)}`,
+					...(job.gate ? [`  gate: \`${gateShown(job.gate.command)}\` runs first, at most once a minute; no model call while it prints what the last run saw`] : []),
+				]);
+				refreshBadge();
+				return;
+			};
+
+			// A loop's run is the host's: asked there, or a refusal when no background runs.
+			const runStatefulCron = async (job: LoopJob): Promise<true | string> => {
+				if (!liveHostRecord()) await hostTick(false);
+				// Who asked, so the run's card comes back here whatever its run number (src/run-card.ts).
+				const asker = binding.here().sessionId ?? session.sessionId;
+				const answer = await askHost(dir, { op: "run", jobId: job.id, ...(asker ? { requestedBy: { sessionId: asker } } : {}) });
+				return answer?.ok ? (answer.ran ?? true) : `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; loops do not run in this window`;
+			};
+
+			// A plain job's run: the row, the cursor move and the refusal, as decideRunNow reads the placement.
+			const runPlainCron = async (job: LoopJob): Promise<true | string> => {
+				const sessionId = job.sessionId ?? "";
+				const now = Date.now();
+				const book = stores.book();
+				const decision = decideRunNow(book.jobs.find((item) => item.id === job.id), book.clock.jobs[job.id], stores.requests.list(sessionId), { kind: "window", self: createdBy(), view: ownerView(), epoch: binding.heldEpoch(sessionId) }, now);
+				// A closed conversation's run is the background's (epoch undefined): asked of a background that is not
+				// running, it would only wait, so it is refused as a loop's run is.
+				let backgroundDown = false;
+				if (!("refused" in decision) && decision.epoch === undefined && !liveHostRecord()) {
+					await hostTick(false);
+					backgroundDown = !liveHostRecord();
+				}
+				if ("refused" in decision) return decision.refused;
+				if (backgroundDown) return `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; its conversation is closed, so it runs in the background`;
+				if (!stores.requests.appendIfAbsent(decision.row)) return "is already running";
+				executor.produced(decision.row);
+				const line = waitingLine(decision.row.source, decision.row.id, loopLabel(job));
+				if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
+				stores.clock.advance(decision.move, () => binding.heldEpoch(decision.session) === decision.epoch);
+				return true;
+			};
+
+			const cronRun = async () => {
+				const job = pick(rest);
+				if (!job) return;
+				if (job.proposed) {
+					ctx.ui.notify(`${job.name ?? job.id} ${proposedWaits(job.name ?? job.id)}`, "warning");
+					return;
+				}
+				// A loop runs in the host; a plain job in the window holding its conversation, or, when it is
+				// closed, in the background (src/clock.ts decideRunNow).
+				const ran = job.stateful ? await runStatefulCron(job) : await runPlainCron(job);
+				// A refusal comes back as the reason, phrased to follow the job's name — the shape
+				// this line has always had ("nightly is already running").
+				const hold = ran === true ? holdSaid(dir) : undefined;
+				if (hold) holdWatch.shown();
+				ctx.ui.notify(ran === true ? (hold ? `${job.name ?? job.id} runs after the pause ends: ${hold}` : `running ${job.name ?? job.id} in the background…`) : `${job.name ?? job.id} ${ran}`, ran === true ? "info" : "warning");
+				return;
+			};
+
+			// Every job of the scope at once: quitting pi is the *on* switch here (the host takes over).
+			const cronSwitchAll = async (enable: boolean, scope: string) => {
+				const everywhere = scope === "--all-projects";
+				const targets = switchTargets(stores.jobs.load(), enable, (j) => everywhere || sameProject(j.cwd, session.cwd));
+				for (const j of targets) {
+					const after = await switchJob(stores, j.id, enable);
+					cronControlAudit(enable ? "enable" : "disable", "slash", j, after ?? j);
+				}
+				refreshBadge();
+				ctx.ui.notify(`${enable ? "enabled" : "disabled"} ${plural(targets.length, "loop")}${everywhere ? " on this machine" : " in this project"}`, "info");
+			};
+
+			const cronSwitch = async () => {
+				const enable = sub === "enable";
+				// Quitting pi is the *on* switch here (the host takes over), so "stop everything"
+				// has to be one command rather than one per job.
+				const scope = rest.trim();
+				if (scope === "--all" || scope === "--all-projects") return await cronSwitchAll(enable, scope);
+				const job = pick(rest);
+				if (!job) return;
+				if (enable && job.proposed) {
+					await answerInTerminal(ctx, { kind: "schedule", job });
+					return;
+				}
+				const after = await switchJob(stores, job.id, enable);
+				cronControlAudit(enable ? "enable" : "disable", "slash", job, after ?? job);
+				ctx.ui.notify(`${enable ? "enabled" : "disabled"} cron job ${job.name ? `"${job.name}"` : job.id}`, "info");
+				return;
+			};
+
+			const cronRemove = async () => {
+				// `--purge` also deletes the loop's notes and transcripts. Without it they are kept:
+				// remove-and-re-add is how a schedule or prompt gets changed, and that must not
+				// throw away months of accumulated state.
+				const purge = /(^|\s)--purge(\s|$)/.test(rest);
+				// `pick` resolves a name machine-wide, which is right for `/cron run ci` and wrong
+				// here: a removal cannot be undone, and a name this project does not have would
+				// reach into a checkout nobody was looking at and delete its job with a message
+				// that never says so. `resolveJobRefScoped` is the rule `cron_remove` already
+				// follows — a name resolves in this project, another project's job needs its
+				// exact id — so the two faces of the same deletion agree.
+				const ref = rest.replace(/(^|\s)--purge(\s|$)/, " ").trim();
+				const job = resolveCronRef(jobs(), ref, session.cwd, "remove");
+				if (!job) {
+					ctx.ui.notify(ref ? `no cron job with id '${ref}' in ${homeRel(session.cwd)} (another project's job needs its exact id)` : "usage: /cron remove <id> [--purge]", "warning");
+					return;
+				}
+				const { aborted } = await removeJob(stores, undefined, job.id, { purge });
+				cronControlAudit("remove", "slash", job, undefined);
+				// An exact id may still name another project's job. Say which, so a removal that
+				// reached outside this checkout is never a line that looks like any other.
+				ctx.ui.notify(removedLine(job, { purge, aborted, statePath: homeRel(stores.jobs.statePath(job.id)), elsewhere: sameProject(job.cwd, session.cwd) ? undefined : homeRel(job.cwd) }), "info");
+				return;
+			};
+
+			const cronHost = async () => {
+				// 0.22.8's spelling of /pi-loops start | stop | status.
+				await backgroundCommand(rest.trim() || "status", ctx);
+				return;
+			};
+
+			const cronCost = async () => {
+				// The run log already holds every number; nothing added them up before, so a
+				// headless host could run for a week before anyone saw the bill.
+				const window = costWindow(rest.trim() || "today", Date.now());
+				if (!window) {
+					ctx.ui.notify("usage: /cron cost [today|7d|all]", "warning");
+					return;
+				}
+				const runsInLog = stores.jobs.allRuns();
+				const inboxAll = stores.inbox.list();
+				const said = costLines(window.label, stores.jobs.spend(window.since), budgetState(stores.jobs, config.dailyBudgetUsd, Date.now()), (id) => signalSummary(loopSignal(id, runsInLog, inboxAll, window.since)));
+				show(ctx, said.title, said.lines);
+				return;
+			};
+
+			const cronGc = async () => {
+				// The store is machine-wide, so an unscoped gc here would delete another
+				// project's jobs — and with --purge their loop state — from a session that
+				// never listed them. Every other listing is project-scoped; so is this.
+				const all = /(^|\s)--all(\s|$)/.test(rest);
+				const removed = await stores.jobs.removeWhere((j) => (all || sameProject(j.cwd, session.cwd)) && !j.enabled && j.disabled?.code === "session-gone", { purge: true });
+				for (const job of removed) cronControlAudit("remove", "slash", job, undefined);
+				const orphans = stores.jobs.orphanStates();
+				const purge = /(^|\s)--purge(\s|$)/.test(rest);
+				if (purge && orphans.length) for (const o of orphans) stores.jobs.purgeState(o.id);
+				show(ctx, `removed ${plural(removed.length, "plain job")} whose session no longer exists${all ? " (every project)" : " in this project"}`, [
+					...removed.map((j) => `  - ${j.id}${j.name ? ` "${j.name}"` : ""}  (session ${shortSessionId(j.sessionId ?? "?")})`),
+					...(orphans.length && !purge ? [`  ${plural(orphans.length, "loop")} that ${orphans.length === 1 ? "is" : "are"} gone left loop state or transcripts behind (${Math.round(orphans.reduce((n, o) => n + o.bytes, 0) / 1024)} KB) — /cron gc --purge deletes them`] : []),
+					...(all ? [] : ["  --all also collects other projects' dead plain jobs"]),
+					...(purge && orphans.length ? [`  deleted the loop state and transcripts of ${plural(orphans.length, "loop")} that ${orphans.length === 1 ? "is" : "are"} gone`] : []),
+				]);
+				refreshBadge();
+				return;
+			};
+
+			const cronSet = async () => {
+				// A pin here is explicit and editable.
+				// --prompt and --schedule edit the job in place: its id, and therefore the loop's
+				// notes at state/<id>.md, survive a rewording that used to cost a remove-and-re-add.
+				const change = parseSetArgs(rest, { job: true });
+				const job = pick(change.ref);
+				if (!job) return;
+				// What this edit means — which stamp to anchor, whether the job is now due at once,
+				// whether the new expression will ever match — is decided in src/job-edit.ts, where
+				// it can be tested. Anything it refuses throws before the store is touched.
+				let cwd: string | undefined;
+				if (change.cwd !== undefined) {
+					try {
+						cwd = movedCwd(session.cwd, change.cwd, isDirectory);
+					} catch (err) {
+						ctx.ui.notify(errorText(err), "warning");
+						return;
+					}
+				}
+				const applied = applyJobEdit(job, stores.clock.read().jobs[job.id], { ...change, cwd }, {
+					now: Date.now(),
+					maxPromptBytes: MAX_PROMPT_BYTES,
+					checkName: checkJobName,
+					others: stores.jobs.load().filter((j) => j.id !== job.id),
+				});
+				// The patch carries only the edited fields: `update` re-reads under a lock, and a tick
+				// that started a run in between has already set `running` on the copy it hands back.
+				if (applied.slot !== undefined) stores.clock.reset(job.id, applied.slot);
+				const woke = applied.clearWake ? stores.clock.clearWake(job.id) : undefined;
+				const updated = await stores.jobs.update(job.id, (j) => Object.assign(j, applied.patch));
+				if (!updated) return;
+				// The row the page writes for a schedule change, in the shared audit; nothing for an edit
+				// that left the schedule alone (src/job-tune.ts scheduleAudit decides).
+				const setRow = scheduleAudit(job, updated, { sourceLabel: "slash" });
+				if (setRow) stores.rules.appendAudit({ ...setRow, traceId: newTraceId() });
+				for (const line of applied.changed) log.info(`cron ${updated.id}: ${line}`);
+				const said = editLines(updated, applied.nextRun, { woke, gate: change.gate !== undefined, ...(applied.patch.cwd === undefined ? {} : { cwd: trustClause(projectTrustState(getAgentDir(), updated.cwd), false) }) });
+				show(ctx, said.title, said.lines);
+				return;
+			};
+
+			const cronState = async () => {
+				const job = pick(rest);
+				if (!job) return;
+				if (!job.stateful) {
+					ctx.ui.notify(`${job.name ?? job.id} is not stateful; only --stateful jobs keep notes`, "warning");
+					return;
+				}
+				const state = stores.jobs.readState(job.id);
+				show(ctx, `loop state of ${job.name ?? job.id} (${homeRel(stores.jobs.statePath(job.id))})`, state ? state.split("\n") : ["(first run — no notes yet)"]);
+				return;
+			};
+
+			const cronRuns = async () => {
+				const job = rest ? pick(rest) : undefined;
+				if (rest && !job) return;
+				const listed = cronRunsLines(jobRuns(stores.jobs.allRuns(), job?.id, 15), job);
+				show(ctx, listed.title, listed.lines);
+				return;
+			};
+
+			// The checker's half of a trace: its lines and its transcript, or why there is none.
+			const cronCheckerTrace = (run: RunRecord, head: string) => {
+				if (!run.checker) {
+					ctx.ui.notify("that run had no checker (job not created with --verify, or the maker reported nothing)", "warning");
+					return;
+				}
+				const checker = run.checker;
+				const lines = checkerLines(checker);
+				if (checker.sessionFile) lines.push("", ...summarizeSessionFile(checker.sessionFile, { maxLines: 60 }).map((line) => line.text), "", `full transcript: pi --session ${checker.sessionFile}`);
+				show(ctx, `checker trace: ${head}`, lines);
+			};
+
+			// The maker's half of a trace: its transcript lines, or its error and summary when none was kept.
+			const cronRunTrace = (run: RunRecord, head: string) => {
+				if (!run.sessionFile) {
+					show(ctx, `trace: ${head}`, [run.error ? `! ${run.error}` : "", run.summary ?? "(no transcript kept for this run)"].filter(Boolean));
+					return;
+				}
+				const lines = summarizeSessionFile(run.sessionFile, { maxLines: 60 }).map((l) => l.text);
+				lines.push("", `full transcript: pi --session ${run.sessionFile}`);
+				show(ctx, `trace: ${head}`, lines);
+			};
+
+			const cronTrace = async () => {
+				const { ref, k, checker: wantChecker } = parseTraceArgs(rest);
+				const job = ref ? pick(ref) : undefined;
+				if (ref && !job) return;
+				if (!Number.isInteger(k) || k < 1) {
+					ctx.ui.notify("usage: /cron trace [job] [k]   (k = 1 is the latest run)", "warning");
+					return;
+				}
+				const runs = jobRuns(stores.jobs.allRuns(), job?.id, 200).reverse();
+				const run = runs[k - 1];
+				if (!run) {
+					ctx.ui.notify(`no run #${k}${job ? ` for ${job.name ?? job.id}` : ""} (have ${runs.length})`, "warning");
+					return;
+				}
+				const head = `${run.jobName ?? run.jobId} · ${formatLocal(Date.parse(run.startedAt))} · ${run.ok ? "ok" : "FAILED"}`;
+				if (wantChecker) return cronCheckerTrace(run, head);
+				cronRunTrace(run, head);
+				return;
+			};
+
+			const cronScheduler = async () => {
+				const live = liveHostRecord();
+				const here = binding.here();
+				show(ctx, `Cron scheduler (pi-loops ${PI_LOOPS_VERSION} on pi ${PI_VERSION})`, [
+					`this window: pid ${process.pid}, ${schedulerStarted ? "firing the plain jobs of its conversation" : "not scheduling (non-interactive)"}${here.sessionId ? ` · conversation ${shortSessionId(here.sessionId)} ${here.holds ? "runs here" : binding.viewerOf !== undefined ? "open in another window" : binding.standingAside ? "does not run here: this window's copy is older than the file, /resume it" : "does not run here"}` : ""}`,
+					`pi-loops: ${live ? `pid ${live.pid}, version ${live.version}, since ${formatLocal(Date.parse(live.startedAt))} (runs every loop and check in the background)` : `not running${notRunningWhy() ? ` — ${notRunningWhy()}` : ""}`}`,
+					...machineRuns().filter((r) => r.inHost).map((r) => `  running: ${r.label} since ${formatLocal(Date.parse(r.startedAt))}`),
+					`store: ${homeRel(dir)}`,
+					`log: ${homeRel(path.join(dir, HOST_LOG))} (loops and checks) · ${homeRel(log.file)} (this window)`,
+					`inbox: ${stores.inbox.newCount()} new`,
+				]);
+				return;
+			};
+
+			try {
+				// One closure per subcommand keeps each branch small enough to read whole; the keys
+				// are quoted so test/command-names.test.ts can read which words the dispatcher accepts.
+				const table: Record<string, () => Promise<void>> = {
+					"": cronList, "list": cronList, "status": cronList, "all": cronList,
+					"help": cronHelp, "queue": cronQueue, "panel": cronPanel, "snapshot": cronSnapshot,
+					"add": cronAdd, "run": cronRun, "enable": cronSwitch, "disable": cronSwitch,
+					"remove": cronRemove, "host": cronHost, "cost": cronCost, "gc": cronGc,
+					"set": cronSet, "state": cronState, "runs": cronRuns, "trace": cronTrace,
+					[schedulerCommand]: cronScheduler,
+				};
+				const handler = table[sub];
+				if (handler) return await handler();
+				ctx.ui.notify(`unknown /cron command: ${sub}. usage: /cron ${CRON_USAGE}`, "warning");
 			} catch (err: any) {
 				ctx.ui.notify(`cron: ${errorText(err)}`, "error");
 			}

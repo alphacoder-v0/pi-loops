@@ -33,32 +33,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "a91fe20b5ba14191": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/pi-loops.ts",
-      "count": 1,
-      "metric": 158,
-      "metrics": [
-        158
-      ],
-      "sample": "158 cyclomatic complexity in cronHandler",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "fa4514d01d576fd1": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/pi-loops.ts",
-      "count": 1,
-      "metric": 268,
-      "metrics": [
-        268
-      ],
-      "sample": "268 cognitive complexity in cronHandler",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "ec792146d900c231": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -969,32 +943,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "6d986df9edb62bed": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 27,
-      "metrics": [
-        27
-      ],
-      "sample": "27 cyclomatic complexity in openInboxFinding",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "81ed82651821f2df": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 26,
-      "metrics": [
-        26
-      ],
-      "sample": "26 cognitive complexity in openInboxFinding",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "24f7038bcfaa428e": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -1723,19 +1671,6 @@
         35
       ],
       "sample": "35 cognitive complexity in activityLine",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "7128461352569d6d": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/window-executor.ts",
-      "count": 1,
-      "metric": 21,
-      "metrics": [
-        21
-      ],
-      "sample": "21 cyclomatic complexity in seatOf",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -7638,6 +7573,12 @@
       "at": "2026-12-12T05:27:10+00:00",
       "event": "prune",
       "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T06:12:42+00:00",
+      "event": "prune",
+      "removed": 5,
       "tightened": 0
     }
   ]
