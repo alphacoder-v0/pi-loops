@@ -2527,14 +2527,15 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const verdict = checkRequest(facts, CHECK);
 		const tokened = "ok" in verdict;
 		const known = trusted && devices.known(facts.device);
-		let keyed: string | undefined;
-		let paired = false;
-		if (trusted || (hostAllowed(facts, CHECK) && topLevelNavigation(facts))) {
-			keyed = spendOpenKey(url.searchParams.get("open"));
-			// A key opens its own conversation and no other.
-			if (keyed !== undefined && pathId !== undefined && pathId !== keyed) keyed = undefined;
-		}
-		if (trusted && keyed === undefined && !tokened && !known) paired = spendPairCode(url.searchParams.get("pair"));
+		// The open key: whichever load presents it first spends it, signed in or not, so nobody else
+		// has a minute to trade it in. It opens its own conversation and no other.
+		const spendKey = (): string | undefined => {
+			if (!trusted && !(hostAllowed(facts, CHECK) && topLevelNavigation(facts))) return undefined;
+			const key = spendOpenKey(url.searchParams.get("open"));
+			return key !== undefined && pathId !== undefined && pathId !== key ? undefined : key;
+		};
+		const keyed = spendKey();
+		const paired = trusted && keyed === undefined && !tokened && !known ? spendPairCode(url.searchParams.get("pair")) : false;
 		// The token in the header, on a device this server knows, is a page asking with what it already
 		// holds (a fetch that followed a redirect, a tab with the token in memory): a new secret here is
 		// one that page never learns, and its next reload meets the door. `?token=` is a person opening
@@ -2552,72 +2553,99 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		}
 		// A person opened this address: the answer is a page with a way back, never JSON.
 		const noSuch = () => plainPage(res, 404, '<p>No such conversation.</p><p><a href="/">Back</a></p>', { secret });
+		// The conversation's page itself: its headers keep the token it carries out of every cache
+		// and every other origin, and its placeholders are filled in one pass.
+		const serveConversationPage = (sessionId: string) => {
+			pool.touch(sessionId);
+			opts.rememberPage?.(sessionId);
+			res.writeHead(200, {
+				"content-type": "text/html; charset=utf-8",
+				// The URL can carry the token, so no other site should ever be told it — and a first visit's
+				// page carries it, so it must not sit in the browser's disk cache either.
+				"referrer-policy": "no-referrer",
+				"cache-control": "no-store",
+				"x-content-type-options": "nosniff",
+				/*
+				 * The page carries the token in a variable, and the Markdown renderer turns model
+				 * output into DOM. Those two facts are fine today and the review found nothing to get
+				 * through the renderer — but a mistake there tomorrow would be a mistake that can
+				 * exfiltrate a credential which never expires. This says: no origin but this one, for
+				 * anything. Inline script and style are what this page is made of; the value is in
+				 * connect-src and frame-ancestors, which is where a stolen token would have to go and
+				 * how a hostile page would have to reach in.
+				 */
+				"content-security-policy":
+					"default-src 'none'; connect-src 'self'; img-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+				// How a second launch on the same port knows the thing already there is one of these.
+				"x-pi-loops-web": "1",
+			});
+			// PI_LOOPS_PAGE_DEV=1: the page as it is on disk now, so an edit shows on the next reload.
+			// One pass: a value put in (a person's own token may hold `__`) is never read as another placeholder.
+			const filled: Record<string, string> = { TOKEN: first ? TOKEN : "", DEVICE_SECRET: secret ?? "", DEVICE_KEY: DEVICE_STORAGE_KEY, VERSION, SESSION: sessionId };
+			res.end((process.env.PI_LOOPS_PAGE_DEV === "1" ? readPage() : PAGE).replace(/__(TOKEN|DEVICE_SECRET|DEVICE_KEY|VERSION|SESSION)__/g, (_, name: string) => filled[name]));
+		};
+
+	// The page a not-yet-running conversation gets: waiting, unsaved, crash-looping or the error
+	// its start gave — never JSON, always with a way back. True when it answered.
+	const answerDecision = (opened: { status: number; body: Record<string, unknown>; decision?: any }, sessionId: string): boolean => {
+		const d = opened.decision;
+		if (d?.kind === "wait-background") {
+			// A delivery is a write, not a run: it has nothing to stop and ends on its own.
+			if (d.label === DELIVERY_LABEL) plainPage(res, 200, `<p>${escapeHtml(waitingLine(d.label))}</p>`, { refresh: true, secret });
+			else plainPage(res, 200, `<p>${escapeHtml(waitingLine(d.label))}</p><p><button id="stop">Stop it</button></p>`, { refresh: true, secret, script: stopScript(sessionId) });
+			return true;
+		}
+		if (d?.kind === "wait-terminal") {
+			plainPage(res, 200, `<p>${escapeHtml(unsavedLine)}.</p>`, { refresh: true, secret });
+			return true;
+		}
+		if (d?.kind === "crash-looping") {
+			const words = pool.lastWords(sessionId);
+			plainPage(res, 503, `<p>${escapeHtml(crashLine)}.</p>${words ? `<pre>${escapeHtml(words)}</pre>` : ""}<p><a href="/c/${encodeURIComponent(sessionId)}/?again=1">Start again</a></p>`, { secret });
+			return true;
+		}
+		// pi could not be started: every one of the page's six is busy, say. A person reads this.
+		if (opened.status === 404) noSuch();
+		else plainPage(res, opened.status, `<p>${escapeHtml(opened.body.error)}.</p><p><a href="/">Back</a></p>`, { secret });
+		return true;
+	};
 		if (pathId === null) return void noSuch();
 
 		// The token (in the address or a header), an open key or a pairing code: what starts a conversation
 		// or shows the Background view here. A browser with its cookie alone trades for the token first.
 		const mayAct = first || tokened;
-		let sessionId = pathId ?? keyed;
-		if (sessionId === undefined) {
+		// Which conversation the page is for: the path's, the key's, the root's — or a new one the
+		// root page starts. A failure here answers the request; undefined carries on with sessionId set.
+		const resolveSession = async (): Promise<"answered" | undefined> => {
+			if (sessionId !== undefined) return undefined;
 			const root = rootPage();
 			if (root && "newIn" in root) {
-				if (!mayAct) return void tokenShell(res, START_SHELL);
+				if (!mayAct) {
+					tokenShell(res, START_SHELL);
+					return "answered";
+				}
 				const fresh = await startConversation(pool, root.newIn, argsFor(undefined, root.newIn)).catch((err: any) => ({ error: errorText(err) }));
-				if ("error" in fresh) return void plainPage(res, 503, `<p>${escapeHtml(fresh.error)}.</p><p><a href="/">Back</a></p>`, { secret });
+				if ("error" in fresh) {
+					plainPage(res, 503, `<p>${escapeHtml(fresh.error)}.</p><p><a href="/">Back</a></p>`, { secret });
+					return "answered";
+				}
 				sessionId = fresh.sessionId;
 			} else sessionId = root?.sessionId;
-		}
-		if (sessionId === undefined) {
+			return undefined;
+		};
+		// No conversation and none to start: the Background view, or the nothing-open page.
+		const answerNoSession = () => {
 			if (opts.background && !mayAct) return void tokenShell(res, backgroundShell("/background"));
 			if (opts.background) return void background(res, opts.background, "html", secret);
 			return void plainPage(res, 404, "<p>No conversation is open in the page yet.</p>", { secret });
-		}
+		};
+		let sessionId = pathId ?? keyed;
+		if ((await resolveSession()) === "answered") return;
+		if (sessionId === undefined) return void answerNoSession();
 		if (url.searchParams.get("again") === "1") pool.clearCrashes(sessionId);
 		const opened = await conversation(sessionId);
-		if ("status" in opened) {
-			const d = opened.decision;
-			if (d?.kind === "wait-background") {
-				// A delivery is a write, not a run: it has nothing to stop and ends on its own.
-				if (d.label === DELIVERY_LABEL) return void plainPage(res, 200, `<p>${escapeHtml(waitingLine(d.label))}</p>`, { refresh: true, secret });
-				return void plainPage(res, 200, `<p>${escapeHtml(waitingLine(d.label))}</p><p><button id="stop">Stop it</button></p>`, { refresh: true, secret, script: stopScript(sessionId) });
-			}
-			if (d?.kind === "wait-terminal") return void plainPage(res, 200, `<p>${escapeHtml(unsavedLine)}.</p>`, { refresh: true, secret });
-			if (d?.kind === "crash-looping") {
-				const words = pool.lastWords(sessionId);
-				return void plainPage(res, 503, `<p>${escapeHtml(crashLine)}.</p>${words ? `<pre>${escapeHtml(words)}</pre>` : ""}<p><a href="/c/${encodeURIComponent(sessionId)}/?again=1">Start again</a></p>`, { secret });
-			}
-			// pi could not be started: every one of the page's six is busy, say. A person reads this.
-			if (opened.status === 404) return void noSuch();
-			return void plainPage(res, opened.status, `<p>${escapeHtml(opened.body.error)}.</p><p><a href="/">Back</a></p>`, { secret });
-		}
-		pool.touch(sessionId);
-		opts.rememberPage?.(sessionId);
-		res.writeHead(200, {
-			"content-type": "text/html; charset=utf-8",
-			// The URL can carry the token, so no other site should ever be told it — and a first visit's
-			// page carries it, so it must not sit in the browser's disk cache either.
-			"referrer-policy": "no-referrer",
-			"cache-control": "no-store",
-			"x-content-type-options": "nosniff",
-			/*
-			 * The page carries the token in a variable, and the Markdown renderer turns model
-			 * output into DOM. Those two facts are fine today and the review found nothing to get
-			 * through the renderer — but a mistake there tomorrow would be a mistake that can
-			 * exfiltrate a credential which never expires. This says: no origin but this one, for
-			 * anything. Inline script and style are what this page is made of; the value is in
-			 * connect-src and frame-ancestors, which is where a stolen token would have to go and
-			 * how a hostile page would have to reach in.
-			 */
-			"content-security-policy":
-				"default-src 'none'; connect-src 'self'; img-src 'self' data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-			// How a second launch on the same port knows the thing already there is one of these.
-			"x-pi-loops-web": "1",
-		});
-		const id = sessionId;
-		// PI_LOOPS_PAGE_DEV=1: the page as it is on disk now, so an edit shows on the next reload.
-		// One pass: a value put in (a person's own token may hold `__`) is never read as another placeholder.
-		const filled: Record<string, string> = { TOKEN: first ? TOKEN : "", DEVICE_SECRET: secret ?? "", DEVICE_KEY: DEVICE_STORAGE_KEY, VERSION, SESSION: id };
-		res.end((process.env.PI_LOOPS_PAGE_DEV === "1" ? readPage() : PAGE).replace(/__(TOKEN|DEVICE_SECRET|DEVICE_KEY|VERSION|SESSION)__/g, (_, name: string) => filled[name]));
+		if ("status" in opened) return void answerDecision(opened, sessionId);
+		serveConversationPage(sessionId);
 	}
 
 	const server = http.createServer(
