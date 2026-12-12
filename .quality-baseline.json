@@ -163,32 +163,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "d6087c653af4aecc": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/background-executor.ts",
-      "count": 1,
-      "metric": 53,
-      "metrics": [
-        53
-      ],
-      "sample": "53 cyclomatic complexity in runTurn",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "e26d66890691a048": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/background-executor.ts",
-      "count": 1,
-      "metric": 56,
-      "metrics": [
-        56
-      ],
-      "sample": "56 cognitive complexity in runTurn",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "31e992dd1d28d2c1": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -992,58 +966,6 @@
         44
       ],
       "sample": "44 cognitive complexity in readLists",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "621f72bb0a96caaa": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/background-executor.ts",
-      "count": 1,
-      "metric": 31,
-      "metrics": [
-        31
-      ],
-      "sample": "31 cyclomatic complexity in turn",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "f9e0da012fd92ec4": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/background-executor.ts",
-      "count": 1,
-      "metric": 33,
-      "metrics": [
-        33
-      ],
-      "sample": "33 cognitive complexity in turn",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "acc53e7283a5c62a": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 31,
-      "metrics": [
-        31
-      ],
-      "sample": "31 cyclomatic complexity in recipeCommand",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "41ce000e0d9b637b": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/cli.ts",
-      "count": 1,
-      "metric": 61,
-      "metrics": [
-        61
-      ],
-      "sample": "61 cognitive complexity in recipeCommand",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -7852,6 +7774,12 @@
     },
     {
       "at": "2026-12-12T03:16:51+00:00",
+      "event": "prune",
+      "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-12T04:13:39+00:00",
       "event": "prune",
       "removed": 6,
       "tightened": 0

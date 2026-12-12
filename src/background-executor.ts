@@ -289,14 +289,8 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 	}
 
 	/** One held turn, from its claim to its closing. It never rejects. */
-	async function runTurn(row: ClaimedRow, held: Held, job: LoopJob): Promise<void> {
-		const runId = row.run.id;
-		const name = job.name ?? job.id;
-		const run = runs.get(runId);
-		const signal = run?.ctrl.signal ?? AbortSignal.abort();
-		const stillHolds = () => leases.holds(held.sessionId, deps.holder(), held.epoch);
-		log(`cron ${name}: turn ${runId.slice(0, 12)} in session ${shortSessionId(held.sessionId)}`);
-		let result: RunnerResult;
+	/** The turn itself, once its queued requests are drained: nothing when it was stopped or taken back before it began, the job's prompt otherwise. */
+	async function executeHeldTurn(row: ClaimedRow, held: Held, job: LoopJob, runId: string, name: string, signal: AbortSignal, stillHolds: () => boolean): Promise<RunnerResult> {
 		try {
 			// A stop that was queued before the model is asked names this run already: read it now, under
 			// the turn's own lease. The inputs wait (`blocked`); only a stop or a cancel acts.
@@ -308,20 +302,23 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			if (signal.aborted || !stillHolds()) {
 				// Stopped or taken back before it began: nothing to run, and no model call to start.
 				log(`cron ${name}: turn ${runId.slice(0, 12)} stopped before it began`);
-				result = failedRun("aborted", { stopReason: "aborted" });
-			} else {
-				// As the conversation's owner: pi's own trust for its directory, read now, and the job's
-				// declared tools. Without the conversation's own directory (an older lease), the job's cwd
-				// could be one a model chose: no owner trust then. No model or thinking level: the turn is
-				// the conversation's own and runs on what the conversation is on, as its window turn does.
-				const cwd = held.cwd ?? job.cwd;
-				// The guard's seat: a dangerous call files a question in this conversation's lane, as a loop's run does in its own.
-				const guard = { lane: held.sessionId, origin: { source: `cron:${name}`, run_id: runId, cwd, job_id: job.id, session_id: held.sessionId, who: name }, cap: heldCap(job, cwd, deps.turnTimeoutMs) };
-				result = await deps.runner({ cwd, prompt: row.payload?.text ?? "", tools: job.tools, builtinTools: job.builtinTools, trusted: held.cwd ? !!deps.ownerTrusts?.(held.cwd) : false, timeoutMs: job.timeoutMs ?? deps.turnTimeoutMs, signal, hop: 1, kind: "held", jobId: job.id, runId, sessionFile: held.sessionFile, sessionId: held.sessionId, stillHolds, parentSessionId: held.sessionId, parentCwd: cwd, guard });
+				return failedRun("aborted", { stopReason: "aborted" });
 			}
+			// As the conversation's owner: pi's own trust for its directory, read now, and the job's
+			// declared tools. Without the conversation's own directory (an older lease), the job's cwd
+			// could be one a model chose: no owner trust then. No model or thinking level: the turn is
+			// the conversation's own and runs on what the conversation is on, as its window turn does.
+			const cwd = held.cwd ?? job.cwd;
+			// The guard's seat: a dangerous call files a question in this conversation's lane, as a loop's run does in its own.
+			const guard = { lane: held.sessionId, origin: { source: `cron:${name}`, run_id: runId, cwd, job_id: job.id, session_id: held.sessionId, who: name }, cap: heldCap(job, cwd, deps.turnTimeoutMs) };
+			return await deps.runner({ cwd, prompt: row.payload?.text ?? "", tools: job.tools, builtinTools: job.builtinTools, trusted: held.cwd ? !!deps.ownerTrusts?.(held.cwd) : false, timeoutMs: job.timeoutMs ?? deps.turnTimeoutMs, signal, hop: 1, kind: "held", jobId: job.id, runId, sessionFile: held.sessionFile, sessionId: held.sessionId, stillHolds, parentSessionId: held.sessionId, parentCwd: cwd, guard });
 		} catch (err: any) {
-			result = failedRun(errorText(err));
+			return failedRun(errorText(err));
 		}
+	}
+
+	/** How a finished turn ended: done, stopped by its person, or handed back unrun — and what stopped it. */
+	function classifyTurnOutcome(result: RunnerResult, signal: AbortSignal, stillHolds: () => boolean, run: { stoppedFrom?: "page" | "cli" } | undefined): { preempted: boolean; stopped: boolean; handedBack: boolean; stoppedFrom: "page" | "cli" } {
 		// Taken back only if the turn did not complete: a window that arrives as the answer is saved
 		// has nothing to run again.
 		const preempted = !result.ok && !stillHolds();
@@ -331,10 +328,16 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		// Handed back unrun: a window took the conversation, or this process stopped the turn itself
 		// (a quit, an upgrade, a removed job, the daily budget).
 		const handedBack = !result.ok && !stopped && (preempted || signal.aborted || budgetStopped);
-		const stoppedFrom = run?.stoppedFrom ?? "cli";
-		log(`cron ${name}: ${preempted ? "a window took the session back; its turn stopped" : result.ok ? "turn done" : stopped ? `turn stopped by you (from ${stoppedFrom === "page" ? "the page" : "a terminal"})` : `turn FAILED (${redact(result.errorMessage ?? "unknown error")})`}`);
-		// The record of this run, written by its closing. `startedAt` is the claim's stamp, so the
-		// closing finds the record by the claim.
+		return { preempted, stopped, handedBack, stoppedFrom: run?.stoppedFrom ?? "cli" };
+	}
+
+	/** One line about how the turn ended. */
+	function logTurnOutcome(name: string, result: RunnerResult, outcome: { preempted: boolean; stopped: boolean; stoppedFrom: string }): void {
+		log(`cron ${name}: ${outcome.preempted ? "a window took the session back; its turn stopped" : result.ok ? "turn done" : outcome.stopped ? `turn stopped by you (from ${outcome.stoppedFrom === "page" ? "the page" : "a terminal"})` : `turn FAILED (${redact(result.errorMessage ?? "unknown error")})`}`);
+	}
+
+	/** The record of this run, written by its closing. `startedAt` is the claim's stamp, so the closing finds the record by the claim. */
+	function turnRunRecord(row: ClaimedRow, held: Held, job: LoopJob, runId: string, result: RunnerResult, outcome: { stopped: boolean; handedBack: boolean; stoppedFrom: "page" | "cli" }): RunRecord {
 		const record: RunRecord = {
 			runId,
 			row: row.id,
@@ -347,7 +350,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			finishedAt: stamp(),
 			ok: result.ok,
 			exitCode: result.exitCode,
-			error: result.ok ? undefined : stopped ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
+			error: result.ok ? undefined : outcome.stopped ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
 			findings: 0,
 			droppedFindings: 0,
 			stateUpdated: false,
@@ -360,16 +363,21 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 			sessionId: held.sessionId,
 			sessionFile: held.sessionFile,
 			forSession: job.createdBy?.sessionId ?? held.sessionId,
-			...(stopped || handedBack ? { aborted: true as const } : {}),
-			...(stopped ? { stoppedBy: "person" as const, stoppedFrom } : {}),
+			...(outcome.stopped || outcome.handedBack ? { aborted: true as const } : {}),
+			...(outcome.stopped ? { stoppedBy: "person" as const, stoppedFrom: outcome.stoppedFrom } : {}),
 		};
+		return record;
+	}
+
+	/** Close the run out: clear its claim, log its ending, fail its job when it failed, retire a finished one-shot. */
+	async function closeHeldTurn(row: ClaimedRow, held: Held, job: LoopJob, runId: string, name: string, record: RunRecord, outcome: { preempted: boolean; stopped: boolean; handedBack: boolean }): Promise<void> {
 		try {
 			// The closing asks for no lease and opens no conversation: after a window took it back, the
 			// claim is still cleared, and the window is not held by it.
 			const closed = await closeRun(requests, deps.sinks(), row, fileProof(held.sessionId, held.sessionFile), Date.now(), record);
 			const fate = closed.settlement.row;
-			if (handedBack) log(`cron ${name}: ${preempted ? `a window opened session ${shortSessionId(held.sessionId)} during its turn; that window runs it` : `turn stopped (${record.error}); ${fate.do === "leave" ? "a fresh prompt is queued for it" : "its slot is owed"}`}`);
-			if (stopped) log(`cron ${name}: turn stopped; it is done`, "info");
+			if (outcome.handedBack) log(`cron ${name}: ${outcome.preempted ? `a window opened session ${shortSessionId(held.sessionId)} during its turn; that window runs it` : `turn stopped (${record.error}); ${fate.do === "leave" ? "a fresh prompt is queued for it" : "its slot is owed"}`}`);
+			if (outcome.stopped) log(`cron ${name}: turn stopped; it is done`, "info");
 			const streak = closed.job ? deps.sinks().counts(closed.job.id).streak : 0;
 			if (closed.job && closed.end.how === "failed") deps.failing?.(closed.job);
 			// The one-shot rule, asked at once; the tick asks it again after a crash.
@@ -380,6 +388,20 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		} finally {
 			runs.remove(runId);
 		}
+	}
+
+	async function runTurn(row: ClaimedRow, held: Held, job: LoopJob): Promise<void> {
+		const runId = row.run.id;
+		const name = job.name ?? job.id;
+		const run = runs.get(runId);
+		const signal = run?.ctrl.signal ?? AbortSignal.abort();
+		const stillHolds = () => leases.holds(held.sessionId, deps.holder(), held.epoch);
+		log(`cron ${name}: turn ${runId.slice(0, 12)} in session ${shortSessionId(held.sessionId)}`);
+		const result = await executeHeldTurn(row, held, job, runId, name, signal, stillHolds);
+		const outcome = classifyTurnOutcome(result, signal, stillHolds, run);
+		logTurnOutcome(name, result, outcome);
+		const record = turnRunRecord(row, held, job, runId, result, outcome);
+		await closeHeldTurn(row, held, job, runId, name, record, outcome);
 	}
 
 	async function fire(job: LoopJob, due: string | undefined, _permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<void> {
@@ -790,6 +812,63 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			deps.log(`trigger ${row.id.slice(0, 12)} ${state}: ${why}`);
 			return "sent";
 		};
+		/** The trigger a check row evaluates: the periodic one it names, or the push its stored event makes. `leave` is how the row goes when its event is gone. */
+		const resolveTrigger = (row: UnclaimedRow, cwd: string, periodic: boolean): { trigger: Trigger; rules: DynamicTriggerRule[]; gates: GateLet | undefined } | { dead: string } => {
+			if (periodic) {
+				// A periodic check, or `/triggers run`: the rules it names that are still enabled, as the gates let them through.
+				const named = new Set(row.payload?.rules ?? []);
+				const rules = rulesOf(cwd).filter((r) => named.has(r.id));
+				const trigger = { ...buildPeriodicCheckTrigger(cwd, rules.length, new Date(Date.parse(row.created_at) || now), String(process.pid)), traceId: row.id };
+				const p = row.payload;
+				const gates = { ...(p?.prechecked?.length ? { prechecked: p.prechecked } : {}), ...(p?.events?.length ? { events: p.events } : {}), ...(p?.seen?.length ? { seen: p.seen } : {}) };
+				return { trigger, rules, gates };
+			}
+			const eventId = row.payload?.events?.[0];
+			const event = eventId === undefined ? undefined : deps.events.get(eventId);
+			const stored = event === undefined ? undefined : pushTrigger(event);
+			if (!stored) return { dead: eventId === undefined ? "the row names no stored event" : `its stored event ${eventId} is gone or is not a push` };
+			// Held past one tick: the model is told the event is not now (src/triggers.ts `deferredMs`).
+			const waited = now - Date.parse(event!.received_at);
+			return { trigger: { ...stored, traceId: row.id, cwd, ...(waited >= 30_000 ? { deferredMs: waited } : {}) }, rules: rulesOf(cwd), gates: undefined };
+		};
+
+		/** Nothing left to evaluate (the rules were disabled, removed or proposed since): the row leaves, with the audit row a check writes for this, and no run. */
+		const dropWithoutRules = (row: UnclaimedRow, cwd: string, trigger: Trigger): "sent" => {
+			requests.remove(lane, [row.id]);
+			deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: row.id, state: "no_rules", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", row: row.id, ...envelopeOf(trigger) } });
+			return "sent";
+		};
+
+		/** Claim the row and start its check under a sub-agent permit; the permit goes back either way. */
+		const startCheck = (row: UnclaimedRow, cwd: string, periodic: boolean, trigger: Trigger, rules: DynamicTriggerRule[], gates: GateLet | undefined, permit: SubagentSlot): "sent" => {
+			const claimed = runs.claim(requests, row, self, { jobId: lane, label: `the check of ${path.basename(cwd) || cwd}`, promptPreview: previewRedacted(row.payload?.text ?? "", 120), ctrl: new AbortController(), check: { cwd, sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel } }, now);
+			if (!claimed) { permit.release(); return "sent"; }
+			// A push's row was audited `accepted` when it was derived (src/push.ts); a periodic check is accepted as it starts.
+			if (periodic) deps.rules.appendAudit({ cwd, type: "trigger", traceId: row.id, state: "accepted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", evaluator_decision: { outcome: "accept", permission: "allow" }, row: row.id, ...envelopeOf(trigger) } });
+			const signal = runs.get(claimed.run.id)?.ctrl.signal ?? new AbortController().signal;
+			const task = runCheck(deps.check(), { trigger, rules, ...(gates ? { gates } : {}), signal, run: { id: claimed.run.id, row: row.id, cause: periodic ? "check" : "push", since: claimed.run.started_at } })
+				.then(async () => { await closeRun(requests, deps.engine(), claimed, proofOf(lane, () => [], deps.allRuns), Date.now()); })
+				.finally(() => { runs.remove(claimed.run.id); permit.release(); inFlight.delete(task); })
+				.catch((error) => deps.log(`check lane ${lane}: ${errorText(error)}`));
+			inFlight.add(task);
+			return "sent";
+		};
+
+		/** What one check row becomes: a started run, a leaving row, or a slot that waits. */
+		const turnRow = (row: UnclaimedRow): "sent" | "no-slot" => {
+			if (stopped) return "no-slot";
+			const budget = deps.budget();
+			if (budget.over) return leave(row, "budget_exceeded", `today's automation has cost $${budget.spent.toFixed(2)} of the $${budget.cap.toFixed(2)} budget`, { spent_usd: budget.spent, cap_usd: budget.cap });
+			const cwd = row.payload?.cwd ?? "";
+			const periodic = row.source.startsWith("check:");
+			const resolved = resolveTrigger(row, cwd, periodic);
+			if ("dead" in resolved) return leave(row, "dead", resolved.dead);
+			if (!resolved.rules.length) return dropWithoutRules(row, cwd, resolved.trigger);
+			const permit = slots.acquire();
+			if (!permit) return "no-slot";
+			return startCheck(row, cwd, periodic, resolved.trigger, resolved.rules, resolved.gates, permit);
+		};
+
 		const executor: Executor = {
 			holds: () => true,
 			proof: () => proof,
@@ -805,52 +884,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 					return undefined;
 				},
 			}),
-			turn: (row) => {
-				if (stopped) return "no-slot";
-				const budget = deps.budget();
-				if (budget.over) return leave(row, "budget_exceeded", `today's automation has cost $${budget.spent.toFixed(2)} of the $${budget.cap.toFixed(2)} budget`, { spent_usd: budget.spent, cap_usd: budget.cap });
-				const cwd = row.payload?.cwd ?? "";
-				const periodic = row.source.startsWith("check:");
-				let trigger: Trigger;
-				let rules: DynamicTriggerRule[];
-				let gates: GateLet | undefined;
-				if (periodic) {
-					// A periodic check, or `/triggers run`: the rules it names that are still enabled, as the gates let them through.
-					const named = new Set(row.payload?.rules ?? []);
-					rules = rulesOf(cwd).filter((r) => named.has(r.id));
-					trigger = { ...buildPeriodicCheckTrigger(cwd, rules.length, new Date(Date.parse(row.created_at) || now), String(process.pid)), traceId: row.id };
-					const p = row.payload;
-					gates = { ...(p?.prechecked?.length ? { prechecked: p.prechecked } : {}), ...(p?.events?.length ? { events: p.events } : {}), ...(p?.seen?.length ? { seen: p.seen } : {}) };
-				} else {
-					const eventId = row.payload?.events?.[0];
-					const event = eventId === undefined ? undefined : deps.events.get(eventId);
-					const stored = event === undefined ? undefined : pushTrigger(event);
-					if (!stored) return leave(row, "dead", eventId === undefined ? "the row names no stored event" : `its stored event ${eventId} is gone or is not a push`);
-					// Held past one tick: the model is told the event is not now (src/triggers.ts `deferredMs`).
-					const waited = now - Date.parse(event!.received_at);
-					trigger = { ...stored, traceId: row.id, cwd, ...(waited >= 30_000 ? { deferredMs: waited } : {}) };
-					rules = rulesOf(cwd);
-				}
-				if (!rules.length) {
-					// Nothing left to evaluate (the rules were disabled, removed or proposed since): the row leaves, with the audit row a check writes for this, and no run.
-					requests.remove(lane, [row.id]);
-					deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: row.id, state: "no_rules", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", row: row.id, ...envelopeOf(trigger) } });
-					return "sent";
-				}
-				const permit = slots.acquire();
-				if (!permit) return "no-slot";
-				const claimed = runs.claim(requests, row, self, { jobId: lane, label: `the check of ${path.basename(cwd) || cwd}`, promptPreview: previewRedacted(row.payload?.text ?? "", 120), ctrl: new AbortController(), check: { cwd, sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel } }, now);
-				if (!claimed) { permit.release(); return "sent"; }
-				// A push's row was audited `accepted` when it was derived (src/push.ts); a periodic check is accepted as it starts.
-				if (periodic) deps.rules.appendAudit({ cwd, type: "trigger", traceId: row.id, state: "accepted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", evaluator_decision: { outcome: "accept", permission: "allow" }, row: row.id, ...envelopeOf(trigger) } });
-				const signal = runs.get(claimed.run.id)?.ctrl.signal ?? new AbortController().signal;
-				const task = runCheck(deps.check(), { trigger, rules, ...(gates ? { gates } : {}), signal, run: { id: claimed.run.id, row: row.id, cause: periodic ? "check" : "push", since: claimed.run.started_at } })
-					.then(async () => { await closeRun(requests, deps.engine(), claimed, proofOf(lane, () => [], deps.allRuns), Date.now()); })
-					.finally(() => { runs.remove(claimed.run.id); permit.release(); inFlight.delete(task); })
-					.catch((error) => deps.log(`check lane ${lane}: ${errorText(error)}`));
-				inFlight.add(task);
-				return "sent";
-			},
+			turn: (row) => turnRow(row),
 			append: () => "sent",
 			abort: () => { for (const run of runs.all()) if (run.jobId === lane) runs.stop(run.runId); },
 			abortWhenStarted: () => undefined, refused: () => undefined,
