@@ -3476,17 +3476,20 @@ export default function piLoops(pi: ExtensionAPI) {
 				// was closed, and closing it was how people stopped one. Now the host runs them, and they cost turns.
 				// Said once, the first start that has it: a notice is marked shown only once it is on the
 				// screen — one used up unseen is never said again. True when the pref already marks it.
-				const sayOnceNotice = (pref: "heldJobsNotice" | "toolsCapNotice", line: string | undefined): void => {
-					if (!ctx.hasUI || readUiPrefs(dir)[pref] === "shown" || !line) return;
+				const sayOnceNotice = (pref: "heldJobsNotice" | "toolsCapNotice", build: () => string | undefined): void => {
+					if (!ctx.hasUI || readUiPrefs(dir)[pref] === "shown") return;
+					// Built only here: a notice nobody is shown costs no job-store read.
+					const line = build();
+					if (!line) return;
 					sayInfo(line);
 					startShown.push(() => writeUiPref(dir, pref, "shown"));
 				};
 				// Every conversation's plain jobs (src/job-lines.ts heldJobsNotice): one an older pi-loops last
 				// had open runs in the background too, once it has been opened here; a count of what runs
 				// right now was spent on the first start and said nothing about the rest.
-				sayOnceNotice("heldJobsNotice", heldJobsNotice(stores.jobs.load()));
+				sayOnceNotice("heldJobsNotice", () => heldJobsNotice(stores.jobs.load()));
 				// A 0.22 plain job's `--tools` was never used; now it caps the job's turns (docs/loops.md).
-				sayOnceNotice("toolsCapNotice", toolsCapNotice(stores.jobs.load(), capWords));
+				sayOnceNotice("toolsCapNotice", () => toolsCapNotice(stores.jobs.load(), capWords));
 				if (ctx.hasUI) {
 					// A watch proposed here waits for its answer on every start, and says which command asks again (design 6.3).
 					const line = proposalsNotice(loadOrNone(() => stores.jobs.load()), loadOrNone(() => stores.rules.load()), session.sessionId);
