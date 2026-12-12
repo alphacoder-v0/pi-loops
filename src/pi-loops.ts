@@ -1639,44 +1639,41 @@ export default function piLoops(pi: ExtensionAPI) {
 			}
 	};
 
-	/**
-	 * `/pi-loops start | stop | restart | status`: the process that runs loops and rule checks while no
-	 * pi is open, by the name a person knows it by. "host" is the code's word for it, not theirs.
-	 */
-	async function backgroundCommand(action: string, ctx: ExtensionCommandContext): Promise<void> {
-		if (action === "stop" || action === "restart") {
-			const live = liveHostRecord();
-			const said: string[] = [];
-			if (!live) writeUiPref(dir, "host", "stopped");
-			else if (action === "stop") await stopService(dir, live, (l) => said.push(l));
-			// Started only once the old process has gone: until then a start finds it and does nothing.
-			else {
-				ctx.ui.notify(RESTART_WAIT_LINE, "info");
-				if (!(await stopAndWait(dir, live, (l) => said.push(l), { reason: "restart" }))) {
-					ctx.ui.notify(`pi-loops has not exited after ${LEAVE_WAIT_MS / 1000} s, and it is marked stopped: /pi-loops start once it has gone (see ${homeRel(path.join(dir, HOST_LOG))})`, "warning");
-					refreshBadge();
-					return;
-				}
-			}
-			if (action === "stop") {
-				ctx.ui.notify(live ? `${said.join("; ")}; loops and checks are paused` : "pi-loops is not running; nothing starts it until /pi-loops start, pi-loops start or pi-loops opening the page", "info");
+	/** The stop half of stop and restart; "done" when the command ends there, "start" for a restart that may proceed. */
+	async function bgStopPhase(action: string, ctx: ExtensionCommandContext): Promise<"done" | "start"> {
+		const live = liveHostRecord();
+		const said: string[] = [];
+		if (!live) writeUiPref(dir, "host", "stopped");
+		else if (action === "stop") await stopService(dir, live, (l) => said.push(l));
+		// Started only once the old process has gone: until then a start finds it and does nothing.
+		else {
+			ctx.ui.notify(RESTART_WAIT_LINE, "info");
+			if (!(await stopAndWait(dir, live, (l) => said.push(l), { reason: "restart" }))) {
+				ctx.ui.notify(`pi-loops has not exited after ${LEAVE_WAIT_MS / 1000} s, and it is marked stopped: /pi-loops start once it has gone (see ${homeRel(path.join(dir, HOST_LOG))})`, "warning");
 				refreshBadge();
-				return;
+				return "done";
 			}
 		}
-		if (action === "start" || action === "restart") {
-			// Asked by name: kept after the last window under `[host] auto = false`, until a stop.
-			writeUiPref(dir, "host", "started");
-			const out = await hostTick(false, true);
-			const live = liveHostRecord();
-			ctx.ui.notify(live ? "pi-loops is running in the background" : `pi-loops is not running: ${out?.error ?? (out?.action.kind === "none" ? out.action.reason : "it did not start")}`, live ? "info" : "warning");
+		if (action === "stop") {
+			ctx.ui.notify(live ? `${said.join("; ")}; loops and checks are paused` : "pi-loops is not running; nothing starts it until /pi-loops start, pi-loops start or pi-loops opening the page", "info");
 			refreshBadge();
-			return;
+			return "done";
 		}
-		if (action !== "status") {
-			ctx.ui.notify("usage: /pi-loops start | stop | restart | status", "warning");
-			return;
-		}
+		return "start";
+	}
+
+	/** The start half of start and restart. */
+	async function bgStartPhase(ctx: ExtensionCommandContext): Promise<void> {
+		// Asked by name: kept after the last window under `[host] auto = false`, until a stop.
+		writeUiPref(dir, "host", "started");
+		const out = await hostTick(false, true);
+		const live = liveHostRecord();
+		ctx.ui.notify(live ? "pi-loops is running in the background" : `pi-loops is not running: ${out?.error ?? (out?.action.kind === "none" ? out.action.reason : "it did not start")}`, live ? "info" : "warning");
+		refreshBadge();
+	}
+
+	/** The status listing: the live snapshot when the host answers, its record when it does not. */
+	async function bgStatus(ctx: ExtensionCommandContext): Promise<void> {
 		const live = liveHostRecord();
 		const answer = live ? await askHost(dir, { op: "status" }) : undefined;
 		const snapshot = answer?.ok ? answer.snapshot : undefined;
@@ -1688,6 +1685,25 @@ export default function piLoops(pi: ExtensionAPI) {
 			`  log: ${homeRel(path.join(dir, HOST_LOG))}`,
 			"  /pi-loops start | stop | restart",
 		]);
+	}
+
+	/**
+	 * `/pi-loops start | stop | restart | status`: the process that runs loops and rule checks while no
+	 * pi is open, by the name a person knows it by. "host" is the code's word for it, not theirs.
+	 */
+	async function backgroundCommand(action: string, ctx: ExtensionCommandContext): Promise<void> {
+		if (action === "stop" || action === "restart") {
+			if ((await bgStopPhase(action, ctx)) === "done") return;
+		}
+		if (action === "start" || action === "restart") {
+			await bgStartPhase(ctx);
+			return;
+		}
+		if (action !== "status") {
+			ctx.ui.notify("usage: /pi-loops start | stop | restart | status", "warning");
+			return;
+		}
+		await bgStatus(ctx);
 	}
 
 	pi.registerCommand("cron", {
@@ -1770,6 +1786,66 @@ export default function piLoops(pi: ExtensionAPI) {
 		dropContinuations(requests, sessionId, self, executor.view(sessionId).producerAlive);
 	}
 
+	/** The evaluator's answer as a goal outcome: a failure or an unreadable decision pauses instead of looping. */
+	function decideOutcome(pursued: GoalState, result: Awaited<ReturnType<typeof runner>>): { state: GoalState; action: GoalAction } {
+		if (!result.ok) return pauseFor(pursued, `goal evaluator failed: ${result.errorMessage ?? "unknown error"}`);
+		try {
+			return applyDecision(pursued, parseDecision(result.text));
+		} catch (err: any) {
+			return pauseFor(pursued, errorText(err));
+		}
+	}
+
+	/** The evaluation in the run log, as every model call is, or `/cron cost` would under-report. */
+	function logEvaluationRun(result: Awaited<ReturnType<typeof runner>>, state: GoalState, evaluatorStartedAt: number): void {
+		stores.jobs.appendRun({
+			runId: newId("run"),
+			jobId: "goal",
+			jobName: "goal evaluator",
+			stateful: false,
+			cwd: session.cwd,
+			pid: process.pid,
+			startedAt: stamp(evaluatorStartedAt),
+			finishedAt: stamp(),
+			ok: result.ok,
+			error: result.ok ? undefined : result.errorMessage,
+			findings: 0,
+			droppedFindings: 0,
+			stateUpdated: false,
+			model: result.model,
+			usage: result.usage,
+			summary: previewRedacted(state.lastReason ?? "", 200),
+			sessionFile: result.sessionFile,
+		});
+		stores.jobs.pruneSessions("goal", 20);
+	}
+
+	/** What the person and the agent are told of an outcome, and the continuation handed over. True when one was. */
+	async function actOnOutcome(ctx: ExtensionContext, outcome: { state: GoalState; action: GoalAction }, held: boolean): Promise<boolean> {
+		if (outcome.action.kind === "stop") {
+			show(ctx, "Goal achieved", [`  condition: ${previewRedacted(outcome.state.condition, 200)}`, `  evidence: ${previewRedacted(outcome.state.lastReason ?? "", 300)}`, `  ${plural(outcome.state.iterations, "continuation")}`]);
+		} else if (outcome.action.kind === "pause") {
+			notifyOrLog(ctx, `[goal] paused: ${previewRedacted(outcome.action.reason, 200)} — /goal resume to continue`, "warning");
+		} else if (held) {
+			log.info(`goal: ${outcome.action.kind === "wait" ? "wait" : "continuation"} held, the session moved on while the evaluator ran (${previewRedacted(outcome.state.lastReason ?? "", 160)})`);
+			if (outcome.action.kind === "continue") notifyOrLog(ctx, "[goal] not satisfied, but you sent something meanwhile — the continuation is held and re-evaluated when this turn settles", "info");
+		} else if (outcome.action.kind === "wait") {
+			// A warning, so it stays after a redraw: the person is the one who moves the goal on now.
+			notifyOrLog(ctx, goalWaitingLine(outcome.action.reason), "warning");
+		} else {
+			notifyOrLog(ctx, `[goal] not satisfied (${outcome.state.iterations}/${MAX_CONTINUATIONS}): ${previewRedacted(outcome.state.lastReason ?? "", 160)}`, "info");
+			// The reason is model output derived from a transcript that can contain hostile file,
+			// web or MCP content, and this is the highest-trust channel in the session — so it is
+			// redacted and capped before it is handed back to the agent. `iterations` is already
+			// persisted above; the continuation is a row the window hands to pi while idle, and
+			// `settledTurn` keeps the next settle from charging it again while it is on its way.
+			const prompt = continuationPrompt(outcome.state.condition, capRedacted(outcome.state.lastReason ?? "", 2000));
+			await handOver(goalRow(prompt, outcome.state, rowAddress()));
+			return true;
+		}
+		return false;
+	}
+
 	/** Evaluates the goal at the end of a turn. True when it sent a continuation, which is the next turn. */
 	async function evaluateGoal(ctx: ExtensionContext): Promise<boolean> {
 		const pursued = goal;
@@ -1822,15 +1898,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// the goal they had must not be written over the one they have now.
 			// An aborted evaluation is discarded: whoever aborted it has already written the goal.
 			if (!evaluationApplies(goal, pursued, ctrl.signal.aborted)) return false;
-			let outcome: { state: GoalState; action: GoalAction };
-			if (!result.ok) outcome = pauseFor(pursued, `goal evaluator failed: ${result.errorMessage ?? "unknown error"}`);
-			else {
-				try {
-					outcome = applyDecision(pursued, parseDecision(result.text));
-				} catch (err: any) {
-					outcome = pauseFor(pursued, errorText(err));
-				}
-			}
+			const outcome = decideOutcome(pursued, result);
 			// A continuation or a wait belongs to the point the evaluation started from. If the session has
 			// moved on since — an unrelated prompt, a rewind, the person's answer — it is held rather than
 			// delivered on top of somebody else's turn; the turn now running settles into another
@@ -1839,48 +1907,8 @@ export default function piLoops(pi: ExtensionAPI) {
 			persistGoal(ctx, written);
 			// The evaluator is a model call like any other: it belongs in the run log, or `/cron cost`
 			// would under-report every session that has a goal set.
-			stores.jobs.appendRun({
-				runId: newId("run"),
-				jobId: "goal",
-				jobName: "goal evaluator",
-				stateful: false,
-				cwd: session.cwd,
-				pid: process.pid,
-				startedAt: stamp(evaluatorStartedAt),
-				finishedAt: stamp(),
-				ok: result.ok,
-				error: result.ok ? undefined : result.errorMessage,
-				findings: 0,
-				droppedFindings: 0,
-				stateUpdated: false,
-				model: result.model,
-				usage: result.usage,
-				summary: previewRedacted(outcome.state.lastReason ?? "", 200),
-				sessionFile: result.sessionFile,
-			});
-			stores.jobs.pruneSessions("goal", 20);
-			if (outcome.action.kind === "stop") {
-				show(ctx, "Goal achieved", [`  condition: ${previewRedacted(outcome.state.condition, 200)}`, `  evidence: ${previewRedacted(outcome.state.lastReason ?? "", 300)}`, `  ${plural(outcome.state.iterations, "continuation")}`]);
-			} else if (outcome.action.kind === "pause") {
-				notifyOrLog(ctx, `[goal] paused: ${previewRedacted(outcome.action.reason, 200)} — /goal resume to continue`, "warning");
-			} else if (held) {
-				log.info(`goal: ${outcome.action.kind === "wait" ? "wait" : "continuation"} held, the session moved on while the evaluator ran (${previewRedacted(outcome.state.lastReason ?? "", 160)})`);
-				if (outcome.action.kind === "continue") notifyOrLog(ctx, "[goal] not satisfied, but you sent something meanwhile — the continuation is held and re-evaluated when this turn settles", "info");
-			} else if (outcome.action.kind === "wait") {
-				// A warning, so it stays after a redraw: the person is the one who moves the goal on now.
-				notifyOrLog(ctx, goalWaitingLine(outcome.action.reason), "warning");
-			} else {
-				notifyOrLog(ctx, `[goal] not satisfied (${outcome.state.iterations}/${MAX_CONTINUATIONS}): ${previewRedacted(outcome.state.lastReason ?? "", 160)}`, "info");
-				// The reason is model output derived from a transcript that can contain hostile file,
-				// web or MCP content, and this is the highest-trust channel in the session — so it is
-				// redacted and capped before it is handed back to the agent. `iterations` is already
-				// persisted above; the continuation is a row the window hands to pi while idle, and
-				// `settledTurn` keeps the next settle from charging it again while it is on its way.
-				const prompt = continuationPrompt(outcome.state.condition, capRedacted(outcome.state.lastReason ?? "", 2000));
-				await handOver(goalRow(prompt, outcome.state, rowAddress()));
-				return true;
-			}
-			return false;
+			logEvaluationRun(result, outcome.state, evaluatorStartedAt);
+			return actOnOutcome(ctx, outcome, held);
 		} finally {
 			slot.release();
 			goalEvaluating = false;
