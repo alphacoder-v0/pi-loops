@@ -1908,7 +1908,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			// The evaluator is a model call like any other: it belongs in the run log, or `/cron cost`
 			// would under-report every session that has a goal set.
 			logEvaluationRun(result, outcome.state, evaluatorStartedAt);
-			return actOnOutcome(ctx, outcome, held);
+			// Awaited so the finally keeps the evaluator busy until the continuation is handed over:
+			// a settle in that gap must defer re-evaluation, not start a second one.
+			return await actOnOutcome(ctx, outcome, held);
 		} finally {
 			slot.release();
 			goalEvaluating = false;
