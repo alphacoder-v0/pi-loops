@@ -907,8 +907,10 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (hostTickRunning) return undefined;
 		hostTickRunning = true;
 		try {
-			const rec = liveHostRecord();
-			if (rec) {
+			// A live host on record is asked how it is: its snapshot shown, and one that stopped answering
+			// for three ticks replaced. One whose heartbeat is fresh but whose socket does not answer is
+			// left running, and the window says so.
+			const probeLiveHost = async (rec: NonNullable<ReturnType<typeof liveHostRecord>>): Promise<void> => {
 				const answer = await askHost(dir, { op: "status" });
 				hostSnapshot = answer?.ok ? answer.snapshot : undefined;
 				if (hostSnapshot) {
@@ -930,7 +932,9 @@ export default function piLoops(pi: ExtensionAPI) {
 					// Waited on, and killed, only while that pid is still this host (its start time and entry).
 					await evictHost(dir, rec.pid, { alive: () => hostServiceAlive(rec) });
 				}
-			}
+			};
+			const rec = liveHostRecord();
+			if (rec) await probeLiveHost(rec);
 			const out = await ensureHost({ dir, packageDir: PACKAGE_DIR, piPackage: piPackageDir(), startedBy: `the pi window pid ${process.pid}`, automation: automationCounts(), auto: config.hostAuto, stopped: readUiPrefs(dir).host === "stopped", asked, myVersion: PI_LOOPS_VERSION, myPiVersion: PI_VERSION, wait });
 			const before = hostProblemText();
 			// The spawn log's reason in both branches: the attempt's own error and the backoff's are the
@@ -942,6 +946,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			else if (out.action.kind === "upgrade") log.info("asked pi-loops to make way for this version");
 			hostState = nextHostState(hostState, out, startError);
 			if (hostChannelBroken && liveHostRecord()) hostState = { kind: "channel-broken", detail: hostChannelBroken };
+			// What the person is told: a new problem once, a pause when it starts, and the badge whenever
+			// the answer or the host's pid changed.
+			const reportHostState = (): void => {
 			const now = hostProblemText();
 			// A crash-pause is said by the pause line below, in the same words: once, not twice.
 			if (problemIsNews(before, now, hostState) && lastCtx?.hasUI) lastCtx.ui.notify(`[cron] ${now}`, "warning");
@@ -958,6 +965,8 @@ export default function piLoops(pi: ExtensionAPI) {
 				shownHostPid = livePid;
 				refreshBadge();
 			}
+			};
+			reportHostState();
 			return out;
 		} finally {
 			hostTickRunning = false;
@@ -3381,36 +3390,40 @@ export default function piLoops(pi: ExtensionAPI) {
 		startShown = [];
 		try {
 			bindSession(ctx);
-			config = loadConfig(dir);
-			// The goal lives in the session, so `--resume` picks up where it left off.
-			goal = latestGoal(ctx.sessionManager.getEntries() as any);
-			if (goal && ctx.hasUI) ctx.ui.setStatus(GOAL_STATUS_KEY, `goal: ${goal.status}`);
-			// Rules are checked by the host, which reads config.toml and no window's flags: the flag is kept
-			// so a command line that passes it still starts, and says where the interval is set now.
-			const flagRaw = pi.getFlag("trigger-poll-secs");
-			if (flagRaw !== undefined && flagRaw !== "") config.errors.push(`triggers: --trigger-poll-secs is ignored: pi-loops checks rules every [triggers] poll_interval_secs in config.toml (now ${config.triggerPollIntervalSecs}s)`);
-			// Without a UI, hook failures go to stderr instead of vanishing.
-			const warnHook = (message: string) => {
-				log.warn(`hooks: ${message}`);
-				if (ctx.hasUI) ctx.ui.notify(`[hooks] ${message}`, "warning");
-				else process.stderr.write(`[pi-loops hooks] ${message}\n`);
+			// Config, hooks and MCP: what this start loads, and what it warns about. Without a UI, hook
+			// failures go to stderr instead of vanishing. A project's own hooks.toml and mcp.toml both run
+			// commands as the person: one trust answer for both.
+			const loadResources = async (): Promise<void> => {
+				config = loadConfig(dir);
+				// The goal lives in the session, so `--resume` picks up where it left off.
+				goal = latestGoal(ctx.sessionManager.getEntries() as any);
+				if (goal && ctx.hasUI) ctx.ui.setStatus(GOAL_STATUS_KEY, `goal: ${goal.status}`);
+				// Rules are checked by the host, which reads config.toml and no window's flags: the flag is kept
+				// so a command line that passes it still starts, and says where the interval is set now.
+				const flagRaw = pi.getFlag("trigger-poll-secs");
+				if (flagRaw !== undefined && flagRaw !== "") config.errors.push(`triggers: --trigger-poll-secs is ignored: pi-loops checks rules every [triggers] poll_interval_secs in config.toml (now ${config.triggerPollIntervalSecs}s)`);
+				const warnHook = (message: string) => {
+					log.warn(`hooks: ${message}`);
+					if (ctx.hasUI) ctx.ui.notify(`[hooks] ${message}`, "warning");
+					else process.stderr.write(`[pi-loops hooks] ${message}\n`);
+				};
+				const projectTrusted = windowTrusted(getAgentDir(), ctx.cwd, ctx.isProjectTrusted(), APPROVED);
+				hookRunner = new HookRunner({ loopsDir: dir, projectCwd: ctx.cwd, allowProjectHooks: config.allowProjectHooks, projectTrust: projectTrusted || UNTRUSTED_PROJECT_HOOKS, getSession: () => session, warn: warnHook, log: (msg) => log.info(msg) });
+				hookRunner.load();
+				for (const e of [...config.errors, ...hookRunner.diagnostics]) {
+					log.warn(e);
+					if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${e}`, "warning");
+				}
+				loadMcpConfig(projectTrusted);
+				for (const d of mcpDiagnostics) {
+					log.warn(`mcp: ${d}`);
+					if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
+				}
+				await startMcpSources(); // tools for every process; pushes are consumed by interactive processes only
+				// A launcher that cannot be written or kept is logged, and never stops the session starting.
+				void keepLauncher(ctx).catch((err: any) => log.info(`launcher: ${errorText(err)}`));
 			};
-			// A project's own hooks.toml and mcp.toml both run commands as the person: one trust answer for both.
-			const projectTrusted = windowTrusted(getAgentDir(), ctx.cwd, ctx.isProjectTrusted(), APPROVED);
-			hookRunner = new HookRunner({ loopsDir: dir, projectCwd: ctx.cwd, allowProjectHooks: config.allowProjectHooks, projectTrust: projectTrusted || UNTRUSTED_PROJECT_HOOKS, getSession: () => session, warn: warnHook, log: (msg) => log.info(msg) });
-			hookRunner.load();
-			for (const e of [...config.errors, ...hookRunner.diagnostics]) {
-				log.warn(e);
-				if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${e}`, "warning");
-			}
-			loadMcpConfig(projectTrusted);
-			for (const d of mcpDiagnostics) {
-				log.warn(`mcp: ${d}`);
-				if (ctx.hasUI) ctx.ui.notify(`[pi-loops] ${d}`, "warning");
-			}
-			await startMcpSources(); // tools for every process; pushes are consumed by interactive processes only
-			// A launcher that cannot be written or kept is logged, and never stops the session starting.
-			void keepLauncher(ctx).catch((err: any) => log.info(`launcher: ${errorText(err)}`));
+			await loadResources();
 			// tui and rpc processes stay alive and run the clock; `PI_LOOPS_HOST=1` starts it in a `pi -p`
 			// run too, which queues its conversation's due prompts but hands none to pi (the window
 			// executor delivers only in tui and rpc mode): a window or pi-loops in the background does.
@@ -3435,65 +3448,65 @@ export default function piLoops(pi: ExtensionAPI) {
 			// What was loaded is printed on every start; without a line here a session
 			// can begin with loops and rules the user has entirely forgotten about.
 			// "Active here" means it: a plain job of another session is asleep, not active.
-			const myJobs = listedNow().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && runsHere(j, ownerView()));
-			const myRules = loadOrNone(() => stores.rules.load()).filter((r) => sameProject(r.cwd, session.cwd) && r.enabled);
-			// What is scheduled says nothing about what is working: a loop that has failed every night
-			// since Tuesday is still counted as active, and this line is the only one a user reads.
-			const failing = failingSummary(myJobs);
-			log.info(`session start: ${myJobs.length} enabled loop(s), ${myRules.length} enabled rule(s)${failing ? `, ${failing}` : ""} in ${session.cwd}`);
-			{
-				// While the upgrade's pause holds (src/upgrade-hold.ts), every start says so first.
-				// A pause that nothing holds any more ends here instead (src/upgrade-hold.ts holdSaid).
-				const hold = ctx.hasUI ? holdSaid(dir) : undefined;
-				if (hold) {
-					holdWatch.shown();
-					afterHistory(ctx, () => ctx.ui.notify(`[pi-loops] ${hold}`, "warning"));
+			const sayStartLines = (): void => {
+				// What was loaded is printed on every start; without a line here a session
+				// can begin with loops and rules the user has entirely forgotten about.
+				// "Active here" means it: a plain job of another session is asleep, not active.
+				const myJobs = listedNow().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && runsHere(j, ownerView()));
+				const myRules = loadOrNone(() => stores.rules.load()).filter((r) => sameProject(r.cwd, session.cwd) && r.enabled);
+				// What is scheduled says nothing about what is working: a loop that has failed every night
+				// since Tuesday is still counted as active, and this line is the only one a user reads.
+				const failing = failingSummary(myJobs);
+				log.info(`session start: ${myJobs.length} enabled loop(s), ${myRules.length} enabled rule(s)${failing ? `, ${failing}` : ""} in ${session.cwd}`);
+				{
+					// While the upgrade's pause holds (src/upgrade-hold.ts), every start says so first.
+					// A pause that nothing holds any more ends here instead (src/upgrade-hold.ts holdSaid).
+					const hold = ctx.hasUI ? holdSaid(dir) : undefined;
+					if (hold) {
+						holdWatch.shown();
+						afterHistory(ctx, () => ctx.ui.notify(`[pi-loops] ${hold}`, "warning"));
+					}
 				}
-			}
-			{
-				const line = awayLine(awayHere());
-				// After pi has drawn the resumed history: said now, a long conversation pushed it off the screen.
-				if (line) sayInfo(line);
-			}
-			// Said once, the first time this version starts: plain jobs used to sleep while their conversation
-			// was closed, and closing it was how people stopped one. Now the host runs them, and they cost turns.
-			if (ctx.hasUI && readUiPrefs(dir).heldJobsNotice !== "shown") {
+				{
+					const line = awayLine(awayHere());
+					// After pi has drawn the resumed history: said now, a long conversation pushed it off the screen.
+					if (line) sayInfo(line);
+				}
+				// Said once, the first time this version starts: plain jobs used to sleep while their conversation
+				// was closed, and closing it was how people stopped one. Now the host runs them, and they cost turns.
+				// Said once, the first start that has it: a notice is marked shown only once it is on the
+				// screen — one used up unseen is never said again. True when the pref already marks it.
+				const sayOnceNotice = (pref: "heldJobsNotice" | "toolsCapNotice", line: string | undefined): void => {
+					if (!ctx.hasUI || readUiPrefs(dir)[pref] === "shown" || !line) return;
+					sayInfo(line);
+					startShown.push(() => writeUiPref(dir, pref, "shown"));
+				};
 				// Every conversation's plain jobs (src/job-lines.ts heldJobsNotice): one an older pi-loops last
 				// had open runs in the background too, once it has been opened here; a count of what runs
 				// right now was spent on the first start and said nothing about the rest.
-				const line = heldJobsNotice(stores.jobs.load());
-				if (line) {
-					sayInfo(line);
-					// Marked only once it is on the screen: a notice used up unseen is never said again.
-					startShown.push(() => writeUiPref(dir, "heldJobsNotice", "shown"));
-				}
-			}
-			if (ctx.hasUI && readUiPrefs(dir).toolsCapNotice !== "shown") {
+				sayOnceNotice("heldJobsNotice", heldJobsNotice(stores.jobs.load()));
 				// A 0.22 plain job's `--tools` was never used; now it caps the job's turns (docs/loops.md).
-				const line = toolsCapNotice(stores.jobs.load(), capWords);
-				if (line) {
-					sayInfo(line);
-					startShown.push(() => writeUiPref(dir, "toolsCapNotice", "shown"));
+				sayOnceNotice("toolsCapNotice", toolsCapNotice(stores.jobs.load(), capWords));
+				if (ctx.hasUI) {
+					// A watch proposed here waits for its answer on every start, and says which command asks again (design 6.3).
+					const line = proposalsNotice(loadOrNone(() => stores.jobs.load()), loadOrNone(() => stores.rules.load()), session.sessionId);
+					if (line) sayInfo(line);
 				}
-			}
-			if (ctx.hasUI) {
-				// A watch proposed here waits for its answer on every start, and says which command asks again (design 6.3).
-				const line = proposalsNotice(loadOrNone(() => stores.jobs.load()), loadOrNone(() => stores.rules.load()), session.sessionId);
-				if (line) sayInfo(line);
-			}
-			if (leftLine) {
-				sayInfo(leftLine);
-				leftLine = undefined;
-			}
-			const started = startLine({
-				pausedLoops: stores.jobs.load().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful).length,
-				active: myJobs,
-				rules: myRules.length,
-				paused: hostPauseReason(),
-				failing,
-			}, Date.now());
-			if (ctx.hasUI && started?.level === "warning") afterHistory(ctx, () => ctx.ui.notify(started.text, "warning"));
-			else if (ctx.hasUI && started) sayInfo(started.text);
+				if (leftLine) {
+					sayInfo(leftLine);
+					leftLine = undefined;
+				}
+				const started = startLine({
+					pausedLoops: stores.jobs.load().filter((j) => sameProject(j.cwd, session.cwd) && j.enabled && j.stateful).length,
+					active: myJobs,
+					rules: myRules.length,
+					paused: hostPauseReason(),
+					failing,
+				}, Date.now());
+				if (ctx.hasUI && started?.level === "warning") afterHistory(ctx, () => ctx.ui.notify(started.text, "warning"));
+				else if (ctx.hasUI && started) sayInfo(started.text);
+			};
+			sayStartLines();
 		} finally {
 			flushStartLines(ctx);
 		}

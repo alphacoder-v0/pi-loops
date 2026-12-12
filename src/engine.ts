@@ -1071,35 +1071,42 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 	const queued = new Map(rows.flatMap((row) => (row.kind === "input" && !row.run && !isAnswerRow(row) ? [[row.id, row] as const] : [])));
 	const inputs = queueOrder(rows);
 	const cancelled = new Set<string>();
-	for (const row of rows) {
-		if (row.kind === "input") continue;
+	// What a stop or a cancel comes to against the rows still queued: abort the running turn, abort
+	// pi's held prompt when it starts, or take the row out. True when one of those landed.
+	const settleStopCancel = (row: Row): boolean => {
 		let done = false;
 		const target = row.target;
-		// A stop or a cancel of a row another live window produced is that window's: only its pi
-		// holds that row, so it decides (drainOnce, `ours`), as it runs the row.
-		const named = target && "id" in target ? queued.get(target.id) : undefined;
-		if (named && isLocal(named) && !view.mine(named) && view.producerAlive(named)) continue;
 		if (target && "id" in target) {
-			if (row.kind === "stop" && view.running?.requestId === target.id) {
+			// pi holds the row and has not begun it: behind a running turn, or kept after a stop. The
+			// page's "clear queue" writes this cancel and then empties pi, which tells no extension
+			// (issue 259). The row leaves now, and the window aborts a turn if pi writes it after all.
+			// An `append` row's message starts no turn of its own to abort: one pi still holds (the
+			// page's ✕ on that row, which leaves pi as it is) lands as it would have landed before this cancel.
+			const cancelHeld = (stopRow: UnclaimedRow): void => {
+				cancelled.add(target.id);
+				actions.push({ do: "abortWhenStarted", stop: stopRow, target: target.id });
+				actions.push({ do: "exit", row: queued.get(target.id)!, exit: "cancelled" });
+			};
+			const cancelQueued = (): void => {
+				cancelled.add(target.id);
+				actions.push({ do: "exit", row: queued.get(target.id)!, exit: "cancelled" });
+			};
+			// Where the target is: running now, held by pi and not begun, or still only a row.
+			const runningTarget = view.running?.requestId === target.id;
+			const heldTarget = view.inFlight.has(target.id);
+			const queuedTarget = queued.has(target.id) && !cancelled.has(target.id);
+			if (row.kind === "stop" && runningTarget) {
 				actions.push({ do: "abort", stop: row });
 				done = true;
-			} else if (row.kind === "stop" && view.inFlight.has(target.id)) {
+			} else if (row.kind === "stop" && heldTarget) {
 				// pi holds it (the idle-check race): removing the row would not keep pi from running it.
 				actions.push({ do: "abortWhenStarted", stop: row, target: target.id });
 				done = true;
-			} else if (row.kind === "cancel" && view.inFlight.has(target.id) && view.running?.requestId !== target.id && queued.has(target.id) && !cancelled.has(target.id)) {
-				// pi holds the row and has not begun it: behind a running turn, or kept after a stop. The
-				// page's "clear queue" writes this cancel and then empties pi, which tells no extension
-				// (issue 259). The row leaves now, and the window aborts a turn if pi writes it after all.
-				// An `append` row's message starts no turn of its own to abort: one pi still holds (the
-				// page's ✕ on that row, which leaves pi as it is) lands as it would have landed before this cancel.
-				cancelled.add(target.id);
-				actions.push({ do: "abortWhenStarted", stop: row, target: target.id });
-				actions.push({ do: "exit", row: queued.get(target.id)!, exit: "cancelled" });
+			} else if (row.kind === "cancel" && heldTarget && !runningTarget && queuedTarget) {
+				cancelHeld(row);
 				done = true;
-			} else if (queued.has(target.id) && !view.inFlight.has(target.id) && !cancelled.has(target.id)) {
-				cancelled.add(target.id);
-				actions.push({ do: "exit", row: queued.get(target.id)!, exit: "cancelled" });
+			} else if (queuedTarget && !heldTarget) {
+				cancelQueued();
 				done = true;
 			}
 		} else if (target && row.kind === "stop" && view.running && Date.parse(view.running.startedAt) < Date.parse(target.started_before)) {
@@ -1107,6 +1114,16 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 			actions.push({ do: "abort", stop: row });
 			done = true;
 		}
+		return done;
+	};
+	for (const row of rows) {
+		if (row.kind === "input") continue;
+		// A stop or a cancel of a row another live window produced is that window's: only its pi
+		// holds that row, so it decides (drainOnce, `ours`), as it runs the row.
+		const target = row.target;
+		const named = target && "id" in target ? queued.get(target.id) : undefined;
+		if (named && isLocal(named) && !view.mine(named) && view.producerAlive(named)) continue;
+		const done = settleStopCancel(row);
 		actions.push({ do: "exit", row, exit: done ? "delivered" : "stale" });
 	}
 
@@ -1296,28 +1313,37 @@ export function decideDrain(lane: Lane["kind"], rows: readonly Row[], proof: Pro
 
 	/** A claim that 0.24.2 queued: it waits for the conversion and holds nothing. */
 	const oldClaim = (row: Row): Sorted => ({ actions: [{ do: "wait", row, why: OLD_CLAIM_WAITS }], holding: false });
-	const sorted = inputs.filter((row) => !cancelled.has(row.id)).map((row) => (isAnswerRow(row) ? answer(row) : isOldClaim(row) ? oldClaim(row) : row.run ? claimed(row) : unclaimed(row)));
+	// What one input row is: an answer waits, a 0.24.2 claim waits for the conversion, a claimed row
+	// follows its run, and the rest the gates decide.
+	const sortRow = (row: (typeof inputs)[number]): Sorted =>
+		isAnswerRow(row) ? answer(row) : isOldClaim(row) ? oldClaim(row) : row.run ? claimed(row) : unclaimed(row);
+	const sorted = inputs.filter((row) => !cancelled.has(row.id)).map(sortRow);
 	// The lane is taken from all the rows, before any of them is started.
 	const taken = sorted.some((s) => s.holding);
 	let busy = !view.idle;
 	// What pi is to abort as it starts goes first: a prompt handed over in this drain must not go to
 	// pi while the window still counts a prompt pi will abort as one it is owed.
 	for (const { actions: own } of sorted) actions.push(...own.filter((a) => a.do === "abortWhenStarted"));
-	for (const { actions: own, holding, ready } of sorted) {
-		actions.push(...own.filter((a) => a.do !== "abortWhenStarted"));
-		if (holding) busy = true;
-		if (!ready) continue;
-		if (ready.wake !== "turn") {
-			actions.push({ do: "append", row: ready, wakeAgent: busy });
-			continue;
+	// The lane's rows in order: what holds it makes it busy, one turn starts while pi is free, and the
+	// rest appends or waits.
+	const placeReady = (): void => {
+		for (const { actions: own, holding, ready } of sorted) {
+			actions.push(...own.filter((a) => a.do !== "abortWhenStarted"));
+			if (holding) busy = true;
+			if (!ready) continue;
+			if (ready.wake !== "turn") {
+				actions.push({ do: "append", row: ready, wakeAgent: busy });
+				continue;
+			}
+			if (busy || taken) {
+				actions.push({ do: "wait", row: ready, why: "pi is busy" });
+				continue;
+			}
+			busy = true;
+			actions.push({ do: "turn", row: ready });
 		}
-		if (busy || taken) {
-			actions.push({ do: "wait", row: ready, why: "pi is busy" });
-			continue;
-		}
-		busy = true;
-		actions.push({ do: "turn", row: ready });
-	}
+	};
+	placeReady();
 	return actions;
 }
 
