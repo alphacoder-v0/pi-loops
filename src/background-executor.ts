@@ -288,7 +288,6 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		};
 	}
 
-	/** One held turn, from its claim to its closing. It never rejects. */
 	/** The turn itself, once its queued requests are drained: nothing when it was stopped or taken back before it began, the job's prompt otherwise. */
 	async function executeHeldTurn(row: ClaimedRow, held: Held, job: LoopJob, runId: string, name: string, signal: AbortSignal, stillHolds: () => boolean): Promise<RunnerResult> {
 		try {
@@ -390,6 +389,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		}
 	}
 
+	/** One held turn, from its claim to its closing. It never rejects. */
 	async function runTurn(row: ClaimedRow, held: Held, job: LoopJob): Promise<void> {
 		const runId = row.run.id;
 		const name = job.name ?? job.id;

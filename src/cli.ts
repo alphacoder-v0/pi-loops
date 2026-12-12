@@ -637,12 +637,6 @@ async function eventsCommand(positional: string[], opts: { limit: string | true 
 	return eventsReplay(ref, events, loopsDir, out);
 }
 
-/**
- * `pi-loops recipe`: the deterministic part of `/recipe`, for a shell with no pi open. `add` copies
- * the playbooks, lists the directory in `.git/info/exclude` and writes the record — and stops there:
- * the setup script is shown to a person before it runs and the jobs are created after a
- * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
- */
 /** The packaged and installed recipes, one line each. */
 function recipeList(cwd: string, loopsDir: string, out: (line: string) => void): number {
 	const packaged = listRecipes();
@@ -697,6 +691,12 @@ function recipeAdd(recipe: ReturnType<typeof loadRecipe>, resolved: ReturnType<t
 	return 0;
 }
 
+/**
+ * `pi-loops recipe`: the deterministic part of `/recipe`, for a shell with no pi open. `add` copies
+ * the playbooks, lists the directory in `.git/info/exclude` and writes the record — and stops there:
+ * the setup script is shown to a person before it runs and the jobs are created after a
+ * confirmation, both of which need the pi that `/recipe add` runs in. It finds the copies in place.
+ */
 async function recipeCommand(positional: string[], opts: { level?: string; overwrite: boolean }, cwd: string, loopsDir: string, out: (line: string) => void): Promise<number> {
 	const sub = positional[0] ?? "list";
 	if (sub === "list") return recipeList(cwd, loopsDir, out);
