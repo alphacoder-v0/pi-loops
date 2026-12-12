@@ -551,39 +551,42 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 			const answer = async (): Promise<HostResponse> => {
 				const req = JSON.parse(raw) as HostRequest;
 				if (req.op === "page-open") socket.setTimeout(timeouts["page-open"]);
-				if (req.op === "status") return { ok: true, snapshot: handlers.status() };
-				if (req.op === "abort") {
+				// A run's stop by its id, or a check's by its trace, when there is no run id.
+				const answerAbort = (req: Extract<HostRequest, { op: "abort" }>): HostResponse => {
 					if (req.runId) {
 						const answer = handlers.stopRun(req.runId);
 						return "stopping" in answer ? { ok: true, aborted: true, stopping: answer.stopping } : { ok: true, aborted: false };
 					}
 					return { ok: true, aborted: req.traceId ? handlers.abortCheck(req.traceId) : false };
-				}
-				if (req.op === "run") {
+				};
+				// Who asked decides the run's shape: a bare ask runs plainly, a named session's run comes back to it.
+				const answerRun = async (req: Extract<HostRequest, { op: "run" }>): Promise<HostResponse> => {
 					if (typeof req.jobId !== "string") return { ok: false, error: "run needs a jobId" };
 					const by: unknown = req.requestedBy;
 					if (by === undefined) return { ok: true, ran: await handlers.run(req.jobId) };
 					const sessionId = by && typeof by === "object" ? (by as { sessionId?: unknown }).sessionId : undefined;
 					if (typeof sessionId !== "string" || !sessionId) return { ok: false, error: "run's requestedBy needs a sessionId" };
 					return { ok: true, ran: await handlers.run(req.jobId, { sessionId }) };
-				}
-				if (req.op === "ring") {
+				};
+				const answerRing = (req: Extract<HostRequest, { op: "ring" }>): HostResponse => {
 					const note = parseRingNote(req.note);
 					if (!note) return { ok: false, error: "ring needs a note of the form request:<session> or lease:<session>" };
 					handlers.ring(note.sessionId);
 					return { ok: true };
-				}
-				if (req.op === "page-open") {
+				};
+				const answerPageOpen = async (req: PageOpenRequest): Promise<HostResponse> => {
 					const refused = pageOpenRefusal(req);
 					if (refused) return { ok: false, error: refused };
 					const opened = await handlers.pageOpen({ cwd: req.cwd, sessionId: req.sessionId, sessionFile: req.sessionFile, piArgs: req.piArgs, ...(req.openFile ? { openFile: true } : {}), ...(req.copyKey ? { copyKey: true } : {}) });
 					return "error" in opened ? { ok: false, error: opened.error } : { ok: true, ...opened };
-				}
-				if (req.op === "pair") {
+				};
+				const answerPair = (): HostResponse => {
 					const paired = handlers.pair();
 					return "error" in paired ? { ok: false, error: paired.error } : { ok: true, code: paired.code, addresses: paired.addresses };
-				}
-				if (req.op === "stop" || req.op === "upgrade") {
+				};
+				// One leave per process: the first stop or upgrade wins; a later plain stop may still
+				// end the wait once, so two windows asking at once never restart it.
+				const answerStop = (req: Extract<HostRequest, { op: "stop" } | { op: "upgrade" }>): HostResponse => {
 					const reason: StopReason = req.op === "upgrade" ? "upgrade" : req.reason === "restart" || req.reason === "upgrade" ? req.reason : "stop";
 					const first = !leaving;
 					if (!first && !(reason === "stop" && leaving !== "stop")) return { ok: true, note: ALREADY_LEAVING };
@@ -591,7 +594,14 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 					leaving = reason;
 					setTimeout(() => handlers.stop(reason), 50).unref?.();
 					return first ? { ok: true } : { ok: true, note: ALREADY_LEAVING };
-				}
+				};
+				if (req.op === "status") return { ok: true, snapshot: handlers.status() };
+				if (req.op === "abort") return answerAbort(req);
+				if (req.op === "run") return await answerRun(req);
+				if (req.op === "ring") return answerRing(req);
+				if (req.op === "page-open") return await answerPageOpen(req);
+				if (req.op === "pair") return answerPair();
+				if (req.op === "stop" || req.op === "upgrade") return answerStop(req);
 				if (req.op === "handover" && handlers.handover) return { ok: true, handover: handlers.handover() };
 				return { ok: false, error: `unknown op ${JSON.stringify((req as any).op)}` };
 			};
