@@ -650,6 +650,61 @@ export class WindowExecutor implements Executor {
 		return personInput(input.source, undefined);
 	}
 
+	/** A turn row's message starting: its slot starts, its cap is the row's, a stop aborts it before it answers. */
+	private turnMessageStarted(message: unknown, turn: NonNullable<ReturnType<typeof turnOn>>, place: number, foreign: () => void): boolean {
+		// Two hand-overs of one row carry the same message: the one no stop named takes it first, so
+		// that a stop for a request that left does not abort the message of the same row queued again.
+		const named = turn.mark;
+		// Its mark and the very content this window handed: a message of another sender with a copied mark is no slot's.
+		const content = canonicalJson((message as { content?: unknown }).content);
+		const held = this.slots.filter((slot): slot is TurnSlot => slot.whose === "turn" && named !== undefined && slot.mark.id === named.id && slot.mark.at === named.at && slot.at !== "started" && slot.handed === content);
+		const slot = held.find((s) => !s.stop) ?? held[0];
+		this.slots = this.slots.map((s) => (s === slot ? { ...slot, at: "started" } : s));
+		if (this.current?.kind !== "row") this.foreign = false;
+		// The message names its row; the cap is the one this window gave that row. A message of this
+		// type that no slot here sent (pi kept it over a `/reload`, or another extension sent it) runs
+		// under the cap of its row in the file, read as any row this instance did not write is.
+		const row = named === undefined ? undefined : this.rows().find((r) => r.id === named.id && r.created_at === named.at);
+		this.current = slot?.cap ?? (row ? this.capOf(row) : { kind: "row", id: named?.id ?? "unknown", mode: "unattended", tools: [] });
+		if (this.running && named !== undefined) this.running = { ...this.running, requestId: named.id };
+		// Only the message this window handed counts as its row's turn having started.
+		if (slot) this.startedThisRun.set(generation(rowOf(slot.mark)), place);
+		else foreign();
+		this.abortedAtStart = slot?.stop ? generation(rowOf(slot.mark)) : undefined;
+		if (slot?.stop) this.ctx()?.abort();
+		return !slot?.stop && personInput("extension", slot);
+	}
+
+	/** A custom message starting: the window's own only as an append row's trigger it handed. */
+	private customMessageStarted(message: unknown, foreign: () => void): boolean {
+		// An append row's message is the window's own, known by its slot; any other custom message is not.
+		const mark = markOn({ type: "custom_message", details: (message as { details?: unknown }).details });
+		const ours = (message as { customType?: unknown }).customType === "pi-loops:trigger" && mark !== undefined && this.slots.some((slot) => slot.whose === "append" && slot.mark.id === mark.id && slot.mark.at === mark.at);
+		if (!ours) foreign();
+		return false;
+	}
+
+	/** A user message starting: the writing claim of the person row it belongs to, or someone else's typing. */
+	private userMessageStarted(message: unknown, now: number, foreign: () => void): boolean {
+		const theirs = this.foreign || this.slots.some((slot) => slot.whose === "other" && slot.from === "extension");
+		if (!(this.current?.kind === "row" && theirs)) this.current = { kind: "person" };
+		this.slots = this.slots.map((slot) => (slot.whose === "person" && slot.phase.is === "pending" ? { ...slot, phase: { is: "pending", since: now } } : slot));
+		const text = userTextOf(message);
+		if (text === undefined) return false;
+		const claim = claimOf(text, this.slots);
+		// A user message is the window's own only as the page message of a person row it handed.
+		if (claim.by !== "person") foreign();
+		this.slots = this.slots.flatMap((slot): Slot[] => {
+			if (claim.by === "person" && slot === claim.slot) return [{ ...slot, phase: { is: "writing", claim } }];
+			if (claim.by === "other" && slot === claim.slot) return [];
+			return slot.whose === "person" && slot.phase.is === "opening" ? [{ ...slot, phase: { is: "queued" } }] : [slot];
+		});
+		if (claim.by !== "person") return false;
+		if (this.running) this.running = { ...this.running, requestId: claim.slot.mark.id };
+		if (claim.slot.stop) this.ctx()?.abort();
+		return false;
+	}
+
 	/**
 	 * At `message_start`, the cap of what follows.
 	 * - A turn row's custom message: the cap of the row it names (`turnOn`), as its slot holds it; with
@@ -672,55 +727,11 @@ export class WindowExecutor implements Executor {
 		const turn = turnOn(message);
 		const place = ++this.messagesThisRun;
 		const foreign = (): void => void (this.lastForeign = place);
-		if (turn) {
-			// Two hand-overs of one row carry the same message: the one no stop named takes it first, so
-			// that a stop for a request that left does not abort the message of the same row queued again.
-			const named = turn.mark;
-			// Its mark and the very content this window handed: a message of another sender with a copied mark is no slot's.
-			const content = canonicalJson((message as { content?: unknown }).content);
-			const held = this.slots.filter((slot): slot is TurnSlot => slot.whose === "turn" && named !== undefined && slot.mark.id === named.id && slot.mark.at === named.at && slot.at !== "started" && slot.handed === content);
-			const slot = held.find((s) => !s.stop) ?? held[0];
-			this.slots = this.slots.map((s) => (s === slot ? { ...slot, at: "started" } : s));
-			if (this.current?.kind !== "row") this.foreign = false;
-			// The message names its row; the cap is the one this window gave that row. A message of this
-			// type that no slot here sent (pi kept it over a `/reload`, or another extension sent it) runs
-			// under the cap of its row in the file, read as any row this instance did not write is.
-			const row = named === undefined ? undefined : this.rows().find((r) => r.id === named.id && r.created_at === named.at);
-			this.current = slot?.cap ?? (row ? this.capOf(row) : { kind: "row", id: named?.id ?? "unknown", mode: "unattended", tools: [] });
-			if (this.running && named !== undefined) this.running = { ...this.running, requestId: named.id };
-			// Only the message this window handed counts as its row's turn having started.
-			if (slot) this.startedThisRun.set(generation(rowOf(slot.mark)), place);
-			else foreign();
-			this.abortedAtStart = slot?.stop ? generation(rowOf(slot.mark)) : undefined;
-			if (slot?.stop) this.ctx()?.abort();
-			return !slot?.stop && personInput("extension", slot);
-		}
+		if (turn) return this.turnMessageStarted(message, turn, place, foreign);
 		const role = (message as { role?: unknown } | undefined)?.role;
-		if (role === "custom") {
-			// An append row's message is the window's own, known by its slot; any other custom message is not.
-			const mark = markOn({ type: "custom_message", details: (message as { details?: unknown }).details });
-			const ours = (message as { customType?: unknown }).customType === "pi-loops:trigger" && mark !== undefined && this.slots.some((slot) => slot.whose === "append" && slot.mark.id === mark.id && slot.mark.at === mark.at);
-			if (!ours) foreign();
-			return false;
-		}
+		if (role === "custom") return this.customMessageStarted(message, foreign);
 		if (role !== "user") return false;
-		const theirs = this.foreign || this.slots.some((slot) => slot.whose === "other" && slot.from === "extension");
-		if (!(this.current?.kind === "row" && theirs)) this.current = { kind: "person" };
-		this.slots = this.slots.map((slot) => (slot.whose === "person" && slot.phase.is === "pending" ? { ...slot, phase: { is: "pending", since: now } } : slot));
-		const text = userTextOf(message);
-		if (text === undefined) return false;
-		const claim = claimOf(text, this.slots);
-		// A user message is the window's own only as the page message of a person row it handed.
-		if (claim.by !== "person") foreign();
-		this.slots = this.slots.flatMap((slot): Slot[] => {
-			if (claim.by === "person" && slot === claim.slot) return [{ ...slot, phase: { is: "writing", claim } }];
-			if (claim.by === "other" && slot === claim.slot) return [];
-			return slot.whose === "person" && slot.phase.is === "opening" ? [{ ...slot, phase: { is: "queued" } }] : [slot];
-		});
-		if (claim.by !== "person") return false;
-		if (this.running) this.running = { ...this.running, requestId: claim.slot.mark.id };
-		if (claim.slot.stop) this.ctx()?.abort();
-		return false;
+		return this.userMessageStarted(message, now, foreign);
 	}
 
 	/**
