@@ -180,6 +180,11 @@ interface Project {
 /** One look at every directory: the projects found, by cwd. Asked once per answer and handed to both `projects` and `rows`. */
 export type ProjectScan = ReadonlyMap<string, Project>;
 
+/** What `byId` answers: the session file whose header id matched, and the cwd that header names. */
+type Hit = { sessionFile: string; cwd: string } | undefined;
+type Found = (f: SessionFile) => Hit;
+type FilesOf = (dir: string) => SessionFile[];
+
 /**
  * pi's session files, read for the list. One per page server, in memory; it reads nothing until it
  * is asked. Each file's head is kept with the size and mtime it was read at, so a warm answer reads
@@ -359,6 +364,45 @@ export class ConversationIndex {
 		return { rows, more: files.length - at };
 	}
 
+	/** The fast path in one directory: the id is in a file's name, so its head is the only read. */
+	private byFileName(dir: string, id: string, found: Found, filesOf: FilesOf): Hit | undefined {
+		let names: string[];
+		try {
+			names = fs.readdirSync(dir).slice(0, DIR_ENTRIES_CAP);
+		} catch {
+			return undefined; // gone, or not a directory
+		}
+		if (!names.some((n) => n.endsWith(".jsonl") && n.includes(id))) return undefined;
+		for (const f of filesOf(dir)) {
+			if (!path.basename(f.file).includes(id)) continue;
+			const hit = found(f);
+			if (hit) return hit;
+		}
+		return undefined;
+	}
+
+	/** The slow path in one directory: every file's header id, with the misses remembered. */
+	private byHeadScan(dir: string, id: string, found: Found, filesOf: FilesOf): Hit | undefined {
+		let mtimeMs: number;
+		try {
+			mtimeMs = fs.statSync(dir).mtimeMs;
+		} catch {
+			return undefined; // gone since it was listed
+		}
+		const missed = this.misses.get(dir);
+		if (missed && missed.mtimeMs === mtimeMs && missed.ids.has(id)) return undefined;
+		for (const f of filesOf(dir)) {
+			if (this.idOf(f) !== id) continue;
+			const hit = found(f);
+			if (hit) return hit;
+		}
+		const keep = missed && missed.mtimeMs === mtimeMs ? missed : { mtimeMs, ids: new Set<string>() };
+		if (keep.ids.size >= MISS_CAP) keep.ids.clear();
+		keep.ids.add(id);
+		this.misses.set(dir, keep);
+		return undefined;
+	}
+
 	/**
 	 * The session file whose header id is `id`, and the cwd that header names; undefined for an id
 	 * that is not a usable file name or that no file here has. What `pi --session <id>` accepts, under
@@ -370,52 +414,29 @@ export class ConversationIndex {
 	 * header's first line alone, each read once; and an id not found in a directory is not looked for
 	 * there again until a file is added to it or taken away (its mtime changes).
 	 */
-	byId(id: string): { sessionFile: string; cwd: string } | undefined {
+	byId(id: string): Hit {
 		try {
 			sessionFileName(id);
 		} catch {
 			return undefined; // `..`, a slash: not an id
 		}
 		const dirs = this.dirs();
-		const found = (f: SessionFile) => {
+		const found: Found = (f: SessionFile) => {
 			const head = this.head(f);
 			return head?.id === id && head.cwd ? { sessionFile: f.file, cwd: head.cwd } : undefined;
 		};
 		const listed = new Map<string, SessionFile[]>();
-		const filesOf = (dir: string) => {
+		const filesOf: FilesOf = (dir: string) => {
 			if (!listed.has(dir)) listed.set(dir, this.files(dir));
 			return listed.get(dir) as SessionFile[];
 		};
 		for (const dir of dirs) {
-			let names: string[];
-			try {
-				names = fs.readdirSync(dir).slice(0, DIR_ENTRIES_CAP);
-			} catch {
-				continue; // gone, or not a directory
-			}
-			if (!names.some((n) => n.endsWith(".jsonl") && n.includes(id))) continue;
-			for (const f of filesOf(dir)) if (path.basename(f.file).includes(id)) {
-				const hit = found(f);
-				if (hit) return hit;
-			}
+			const hit = this.byFileName(dir, id, found, filesOf);
+			if (hit) return hit;
 		}
 		for (const dir of dirs) {
-			let mtimeMs: number;
-			try {
-				mtimeMs = fs.statSync(dir).mtimeMs;
-			} catch {
-				continue; // gone since it was listed
-			}
-			const missed = this.misses.get(dir);
-			if (missed && missed.mtimeMs === mtimeMs && missed.ids.has(id)) continue;
-			for (const f of filesOf(dir)) if (this.idOf(f) === id) {
-				const hit = found(f);
-				if (hit) return hit;
-			}
-			const keep = missed && missed.mtimeMs === mtimeMs ? missed : { mtimeMs, ids: new Set<string>() };
-			if (keep.ids.size >= MISS_CAP) keep.ids.clear();
-			keep.ids.add(id);
-			this.misses.set(dir, keep);
+			const hit = this.byHeadScan(dir, id, found, filesOf);
+			if (hit) return hit;
 		}
 		return undefined;
 	}
