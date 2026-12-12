@@ -4862,6 +4862,59 @@ async function openInboxFinding(id, project) {
   card.scrollIntoView?.({ block: "nearest" });
 }
 
+/** The strip's summary span: the day line, then what went wrong or that all is well. */
+function stripSummaryLine(a, sum, today) {
+  const summary = textEl("span", "strip-summary", today);
+  // The daily budget stops runs as stopped, not failed, so a held day has no failure to name: the
+  // answer's attention.budget is the one sign of it, and the line says it instead of "all ok" (#422).
+  const paused = !!a.attention?.budget;
+  if (today !== "Nothing ran today yet.") {
+    if (sum.failures.length) summary.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
+    else if (!paused) summary.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
+  }
+  if (paused) summary.append(textEl("span", "bad", " · dispatching is paused until tomorrow"));
+  return summary;
+}
+
+/** One activity row of the strip's list; `focused` when it held the focus before the redraw. */
+function stripListItem(i, a, focusedActivityId) {
+  const li = document.createElement("li");
+  li.className = "act" + (i.ok === false && !i.stopped ? " bad" : "");
+  const line = activityLine(i);
+  li.append(textEl("span", "when", clock(i.finishedAt)), textEl("span", "mark", line.mark), textEl("span", "t", line.text));
+  li.title = line.text;
+  let focused = false;
+  const ids = Array.isArray(i.inboxIds) ? i.inboxIds : [];
+  if (ids.length) {
+    // A rule's result is a card in the inbox: the row takes you there (the Inbox pane on a phone).
+    li.dataset.inb = str(ids[0]);
+    li.dataset.activityId = str(i.id);
+    if (li.dataset.activityId === focusedActivityId) focused = true;
+    li.tabIndex = 0;
+    li.setAttribute("role", "link");
+    const go = () => openInboxFinding(li.dataset.inb, a.cwd).catch(() => {});
+    li.addEventListener("click", go);
+    li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+  }
+  return { li, focused };
+}
+
+/** The strip's open list: one row per activity, the overflow line, scroll kept. Answers the row that held the focus, if one did. */
+function drawStripList(slot, a, focusedActivityId, oldScrollTop) {
+  const list = document.createElement("ul");
+  list.setAttribute("role", "list");
+  let focusedLi;
+  for (const i of a.items) {
+    const { li, focused } = stripListItem(i, a, focusedActivityId);
+    if (focused) focusedLi = li;
+    list.append(li);
+  }
+  if (num(a.more)) list.append(textEl("li", "act dim", "… " + num(a.more) + " more in the last day"));
+  slot.append(list);
+  list.scrollTop = oldScrollTop;
+  return focusedLi;
+}
+
 function drawStripInto(slot) {
   const oldHead = slot.children[0];
   const oldList = slot.children[1];
@@ -4878,16 +4931,7 @@ function drawStripInto(slot) {
   head.className = "strip-head";
   head.setAttribute("aria-expanded", stripOpen ? "true" : "false");
   const today = words[0] === "Nothing ran today yet." ? words[0] : "Today: " + words[0];
-  const summary = textEl("span", "strip-summary", today);
-  // The daily budget stops runs as stopped, not failed, so a held day has no failure to name: the
-  // answer's attention.budget is the one sign of it, and the line says it instead of "all ok" (#422).
-  const paused = !!a.attention?.budget;
-  if (today !== "Nothing ran today yet.") {
-    if (sum.failures.length) summary.append(textEl("span", "bad", " · " + failedNames(sum.failures) + " failed"));
-    else if (!paused) summary.append(textEl("span", "", " · all ok" + (sum.recovered ? " now" : "")));
-  }
-  if (paused) summary.append(textEl("span", "bad", " · dispatching is paused until tomorrow"));
-  head.append(summary);
+  head.append(stripSummaryLine(a, sum, today));
   // With nothing in the last day there is no list to open: the line is only the line.
   if (!a.items.length) {
     head.disabled = true;
@@ -4909,32 +4953,8 @@ function drawStripInto(slot) {
     focusTarget?.focus({ preventScroll: true });
     return;
   }
-  const list = document.createElement("ul");
-  list.setAttribute("role", "list");
-  for (const i of a.items) {
-    const li = document.createElement("li");
-    li.className = "act" + (i.ok === false && !i.stopped ? " bad" : "");
-    const line = activityLine(i);
-    li.append(textEl("span", "when", clock(i.finishedAt)), textEl("span", "mark", line.mark), textEl("span", "t", line.text));
-    li.title = line.text;
-    const ids = Array.isArray(i.inboxIds) ? i.inboxIds : [];
-    if (ids.length) {
-      // A rule's result is a card in the inbox: the row takes you there (the Inbox pane on a phone).
-      li.dataset.inb = str(ids[0]);
-      li.dataset.activityId = str(i.id);
-      if (li.dataset.activityId === focusedActivityId) focusTarget = li;
-      li.tabIndex = 0;
-      li.setAttribute("role", "link");
-      const go = () => openInboxFinding(li.dataset.inb, a.cwd).catch(() => {});
-      li.addEventListener("click", go);
-      li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
-    }
-    list.append(li);
-  }
-  if (num(a.more)) list.append(textEl("li", "act dim", "… " + num(a.more) + " more in the last day"));
-  slot.append(list);
-  list.scrollTop = oldScrollTop;
-  focusTarget?.focus({ preventScroll: true });
+  const focusedLi = drawStripList(slot, a, focusedActivityId, oldScrollTop);
+  (focusedLi ?? focusTarget)?.focus({ preventScroll: true });
 }
 
 /**
