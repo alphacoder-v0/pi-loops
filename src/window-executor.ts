@@ -1141,6 +1141,21 @@ export function windowGuard(deps: WindowGuardDeps): (event: { toolName: string; 
 	const seats = deps.seats ?? new GuardSeats();
 	/** The seat in force: for one session and one cap object, the one the turn in force runs under. */
 	let held: { session: object; cap: RowCap; seat?: GuardSeat; leave?: () => void; answer?: AnswerSeatOffer } | undefined;
+	/** Enter a seat for the cap's turn: an answer's with its grant, a scheduled turn's with the seed of its job. */
+	const enterSeat = (cap: RowCap, ctx: WindowContext | undefined, session: NonNullable<WindowContext["sessionManager"]>): GuardSeat | undefined => {
+		const sessionId = session.getSessionId();
+		const file = session.getSessionFile();
+		if (file === undefined || parseLane(sessionId)?.kind !== "conversation") {
+			held = { session, cap };
+			return undefined;
+		}
+		const answer = deps.answerTurn?.(cap);
+		const job = answer ? undefined : deps.jobOf(cap.id, sessionId);
+		const entered = seats.enter(session, file, answer?.seed ?? windowSeed(cap, sessionId, ctx?.cwd ?? job?.cwd ?? process.cwd(), job));
+		held = { session, cap, seat: entered.seat, leave: () => void entered.leave(), ...(answer ? { answer } : {}) };
+		answer?.seated(entered.seat);
+		return entered.seat;
+	};
 	const seatOf = (cap: RowCap, ctx: WindowContext | undefined): GuardSeat | undefined => {
 		const session = ctx?.sessionManager;
 		// The very cap of the turn in force, not its row's id: a later message that names the row runs
@@ -1149,19 +1164,7 @@ export function windowGuard(deps: WindowGuardDeps): (event: { toolName: string; 
 		held?.leave?.();
 		held = undefined;
 		if (!session) return undefined;
-		const sessionId = session.getSessionId();
-		const file = session.getSessionFile();
-		if (file === undefined || parseLane(sessionId)?.kind !== "conversation") {
-			held = { session, cap };
-			return undefined;
-		}
-		// An answer's turn is seated with its grant; a scheduled turn with the seed of its job.
-		const answer = deps.answerTurn?.(cap);
-		const job = answer ? undefined : deps.jobOf(cap.id, sessionId);
-		const entered = seats.enter(session, file, answer?.seed ?? windowSeed(cap, sessionId, ctx?.cwd ?? job?.cwd ?? process.cwd(), job));
-		held = { session, cap, seat: entered.seat, leave: () => void entered.leave(), ...(answer ? { answer } : {}) };
-		answer?.seated(entered.seat);
-		return entered.seat;
+		return enterSeat(cap, ctx, session);
 	};
 	return async (event, ctx) => {
 		let current: CurrentTurn | undefined;

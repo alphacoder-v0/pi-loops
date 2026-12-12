@@ -31,25 +31,35 @@ test("no command of ours has the name of one of pi's own", { timeout: 30_000 }, 
 });
 
 /**
- * Which subcommands a command has is decided by its `switch (sub)`; which ones a person is *told*
- * about is three hand-maintained lists beside it — the menu printed on a mistyped word, the text
- * `<cmd> help` prints, and the completion popup. They drifted: `/cron`'s menu was missing `set`,
- * `clear`, `cost`, `gc` and `host`, `/cron help` never mentioned `snapshot`, `/triggers` had lost
- * `hooks` and `panel` from its menu and its completions both, and `/inbox` had lost `list`. The
- * tests below read the `case` labels out of the dispatcher and hold all three lists to them, so a
- * `case` added later fails here until every list that claims to describe it says so.
+ * Which subcommands a command has is decided by its dispatcher — a `switch (sub)` or a dispatch
+ * table; which ones a person is *told* about is three hand-maintained lists beside it — the menu
+ * printed on a mistyped word, the text `<cmd> help` prints, and the completion popup. They
+ * drifted: `/cron`'s menu was missing `set`, `clear`, `cost`, `gc` and `host`, `/cron help` never
+ * mentioned `snapshot`, `/triggers` had lost `hooks` and `panel` from its menu and its completions
+ * both, and `/inbox` had lost `list`. The tests below read the accepted spellings out of the
+ * dispatcher and hold all three lists to them, so a spelling added later fails here until every
+ * list that claims to describe it says so.
  */
 const EXTENSION = fs.readFileSync(path.join(process.cwd(), "src", "pi-loops.ts"), "utf8");
 
-/** The `case "…"` labels of the `switch (sub)` whose `default:` arm prints `unknown /<command> …`. */
+/**
+ * The subcommand spellings of the dispatcher whose default notice prints `unknown /<command> …`:
+ * the `case "…"` labels of a `switch (sub)`, or the quoted keys of its dispatch table — either
+ * shape is the dispatcher's own list of the words it accepts, so either is the list the menu,
+ * the help text and the completions are held to.
+ */
 function dispatcherCases(command: string): string[] {
 	const end = EXTENSION.indexOf(`unknown /${command} `);
 	assert.ok(end > 0, `no \`unknown /${command}\` arm in src/pi-loops.ts — this test's parser has gone stale`);
 	const start = EXTENSION.lastIndexOf("switch (sub) {", end);
-	assert.ok(start > 0, `no \`switch (sub)\` before the /${command} default arm — this test's parser has gone stale`);
-	const cases = [...EXTENSION.slice(start, end).matchAll(/\bcase "([a-z-]*)":/g)].map((m) => m[1]);
-	assert.ok(cases.length > 5, `read ${cases.length} /${command} subcommands — this test's parser has gone stale`);
-	return cases;
+	if (start > 0) {
+		const cases = [...EXTENSION.slice(start, end).matchAll(/\bcase "([a-z-]*)":/g)].map((m) => m[1]);
+		assert.ok(cases.length > 5, `read ${cases.length} /${command} subcommands — this test's parser has gone stale`);
+		return cases;
+	}
+	const keys = [...EXTENSION.slice(Math.max(0, end - 4_000), end).matchAll(/"([a-z-]*)":\s*\w+,/g)].map((m) => m[1]);
+	assert.ok(keys.length > 5, `read ${keys.length} /${command} subcommands — this test's parser has gone stale`);
+	return keys;
 }
 
 /** The extension, loaded once for these tests: what it prints and offers is read from it running. */
