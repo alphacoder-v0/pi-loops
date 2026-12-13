@@ -697,6 +697,22 @@ export function laneClaimLive(row: ClaimedRow, self: { readonly pid: number; rea
 export function proofOf(lane: LaneId, entries: () => readonly unknown[], runs: () => readonly RunRecord[]): Proof {
 	// A drain asks about several rows: the run log is parsed once for this proof, and only when a row needs it.
 	let records: readonly RunRecord[] | undefined;
+	/** The end of the newest run that spent an unclaimed row's slot, or undefined while one may still claim it. */
+	const spentEnd = (row: Row, lane: LaneId, read: () => readonly RunRecord[]): RunEnd | undefined => {
+		if (!claimable(row)) return undefined;
+		let spent: RunEnd | undefined;
+		const conversation = parseLane(lane)?.kind === "conversation";
+		for (const r of read()) if (r.runId === row.id && (!conversation || r.sessionId === lane)) { const end = runEnd(r); if (spendsSlot(end)) spent = end; } // the newest one that spent it
+		return spent;
+	};
+	/** The end of the newest run of a claimed row's claim. */
+	const claimEnd = (row: Row, read: () => readonly RunRecord[]): RunEnd | undefined => {
+		const id = row.run!.id;
+		const from = Date.parse(row.run!.started_at);
+		let record: RunRecord | undefined;
+		for (const r of read()) if (r.runId === id && Date.parse(r.startedAt) >= from) record = r; // the newest one of this claim
+		return record && runEnd(record);
+	};
 	const read = (): readonly RunRecord[] => (records ??= runs());
 	return {
 		has: (row) =>
@@ -706,20 +722,7 @@ export function proofOf(lane: LaneId, entries: () => readonly unknown[], runs: (
 			}),
 		older: (row) => olderProved(row, entries()),
 		heldRunWrote: (row) => conversationHas(entries(), row.id),
-		ran: (row) => {
-			if (!row.run) {
-				if (!claimable(row)) return undefined;
-				let spent: RunEnd | undefined;
-				const conversation = parseLane(lane)?.kind === "conversation";
-				for (const r of read()) if (r.runId === row.id && (!conversation || r.sessionId === lane)) { const end = runEnd(r); if (spendsSlot(end)) spent = end; } // the newest one that spent it
-				return spent;
-			}
-			const id = row.run.id;
-			const from = Date.parse(row.run.started_at);
-			let record: RunRecord | undefined;
-			for (const r of read()) if (r.runId === id && Date.parse(r.startedAt) >= from) record = r; // the newest one of this claim
-			return record && runEnd(record);
-		},
+		ran: (row) => (row.run ? claimEnd(row, read) : spentEnd(row, lane, read)),
 	};
 }
 
