@@ -49,49 +49,76 @@ function piOnPath(pathEnv) {
  * the environment (which `npm root -g` runs in too), this Node's path and the `npm root -g` question
  * are passed in.
  */
+/** The env-named directory, when it is set. */
+function toldPi(env, looked) {
+	const told = env.PI_LOOPS_PI_PACKAGE;
+	if (!told) return undefined;
+	if (hasPi(told)) return told;
+	looked.push(`${told} (PI_LOOPS_PI_PACKAGE)`);
+	return undefined;
+}
+
+/** A managed install: `pi` on PATH links to `<agentDir>/bin/pi`, a launcher beside `install/`. */
+function pathPi(env, looked) {
+	const onPath = piOnPath(env.PATH);
+	if (!onPath || path.basename(onPath) !== "pi" || path.basename(path.dirname(onPath)) !== "bin") return undefined;
+	const root = path.dirname(path.dirname(onPath));
+	const found = managedPi(root);
+	if (found) return found;
+	looked.push(`${path.join(root, "install")} (the pi on PATH, ${onPath})`);
+	return undefined;
+}
+
+/** pi beside Node's own library tree, at `<node>/lib/node_modules`. */
+function besidePi(execPath, looked) {
+	const beside = path.join(path.dirname(path.dirname(execPath)), "lib", "node_modules", PI_SCOPE);
+	if (hasPi(beside)) return beside;
+	looked.push(beside);
+	return undefined;
+}
+
+/** npm on Windows keeps global packages in `<prefix>\node_modules`, with no lib: Node's own folder under
+ * nvm-windows, %APPDATA%\npm by default. Read from the disk, because npm is a console program, and
+ * one started from the background, which has no console, opens a window of its own. */
+function windowsPi(env, execPath, platform, looked) {
+	if (platform !== "win32") return undefined;
+	for (const root of [path.dirname(execPath), env.APPDATA && path.join(env.APPDATA, "npm")]) {
+		if (!root) continue;
+		const there = path.join(root, "node_modules", PI_SCOPE);
+		if (hasPi(there)) return there;
+		looked.push(there);
+	}
+	return undefined;
+}
+
+/** The last resort, and the one that can fail on its own: no npm on PATH. */
+function npmPi(npmRoot, looked) {
+	try {
+		const global = path.join(npmRoot(), PI_SCOPE);
+		if (hasPi(global)) return global;
+		looked.push(`${global} (npm root -g)`);
+	} catch {
+		looked.push("npm root -g (npm did not answer)");
+	}
+	return undefined;
+}
+
 export function findPiPackage({ env = process.env, execPath = process.execPath, npmRoot = () => execSync("npm root -g", { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim(), platform = process.platform } = {}) {
 	const looked = [];
-	const told = env.PI_LOOPS_PI_PACKAGE;
-	if (told) {
-		if (hasPi(told)) return { dir: told, looked };
-		looked.push(`${told} (PI_LOOPS_PI_PACKAGE)`);
-	}
-	// A managed install: `pi` on PATH links to `<agentDir>/bin/pi`, a launcher beside `install/`.
-	const onPath = piOnPath(env.PATH);
-	if (onPath && path.basename(onPath) === "pi" && path.basename(path.dirname(onPath)) === "bin") {
-		const root = path.dirname(path.dirname(onPath));
-		const found = managedPi(root);
-		if (found) return { dir: found, looked };
-		looked.push(`${path.join(root, "install")} (the pi on PATH, ${onPath})`);
-	}
+	const told = toldPi(env, looked);
+	if (told) return { dir: told, looked };
+	const onPath = pathPi(env, looked);
+	if (onPath) return { dir: onPath, looked };
 	const home = env.HOME || os.homedir();
 	const agentDir = env.PI_CODING_AGENT_DIR ? env.PI_CODING_AGENT_DIR.replace(/^~(?=$|\/)/, home) : path.join(home, ".pi", "agent");
 	const managed = managedPi(agentDir);
 	if (managed) return { dir: managed, looked };
 	looked.push(path.join(agentDir, "install"));
-	const beside = path.join(path.dirname(path.dirname(execPath)), "lib", "node_modules", PI_SCOPE);
-	if (hasPi(beside)) return { dir: beside, looked };
-	looked.push(beside);
-	// npm on Windows keeps global packages in <prefix>\node_modules, with no lib: Node's own folder under
-	// nvm-windows, %APPDATA%\npm by default. Read from the disk, because npm is a console program, and
-	// one started from the background, which has no console, opens a window of its own.
-	if (platform === "win32") {
-		for (const root of [path.dirname(execPath), env.APPDATA && path.join(env.APPDATA, "npm")]) {
-			if (!root) continue;
-			const there = path.join(root, "node_modules", PI_SCOPE);
-			if (hasPi(there)) return { dir: there, looked };
-			looked.push(there);
-		}
-	}
-	// The last resort, and the one that can fail on its own: no npm on PATH.
-	try {
-		const global = path.join(npmRoot(), PI_SCOPE);
-		if (hasPi(global)) return { dir: global, looked };
-		looked.push(`${global} (npm root -g)`);
-	} catch {
-		looked.push("npm root -g (npm did not answer)");
-	}
-	return { dir: undefined, looked };
+	const beside = besidePi(execPath, looked);
+	if (beside) return { dir: beside, looked };
+	const win = windowsPi(env, execPath, platform, looked);
+	if (win) return { dir: win, looked };
+	return { dir: npmPi(npmRoot, looked), looked };
 }
 
 /** The one error for no pi anywhere: every place `findPiPackage` looked at, and the way out. */

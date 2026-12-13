@@ -104,6 +104,31 @@ export async function confirmControlPlane(ctx: Pick<ExtensionContext, "hasUI" | 
 /** How many rule ids a `remove_trigger` target names before it names the rest by their digest. */
 const TARGET_IDS_SHOWN = 5;
 
+/** The target of a cron control: part of what a yes binds to, and the window and pi-loops in the
+ * background may run in different time zones. The job's id says which job it is; a one-shot's time,
+ * which reads differently in each zone, is left out. */
+function cronTarget(host: Pick<ToolHost, "stores" | "rules">, input: unknown, cwd: string): string {
+	const params = (input ?? {}) as { ref?: unknown };
+	const job = typeof params.ref === "string" ? resolveJobRefScoped(jobsOf(host).load(), params.ref, cwd) : undefined;
+	if (!job) return "no job matches";
+	const when = job.schedule.kind === "once" ? "once" : formatSchedule(job.schedule);
+	return `job ${job.id} "${job.name ?? job.id}" ${when}`;
+}
+
+/** Every rule of the project an `all` removal binds to: the ids, or a digest of them past the cap. */
+function allRulesTarget(host: Pick<ToolHost, "stores" | "rules">, cwd: string): string {
+	const ids = host.rules.load().filter((r) => sameProject(r.cwd, cwd)).map((r) => r.id).sort();
+	if (ids.length <= TARGET_IDS_SHOWN) return `${plural(ids.length, "rule")}${ids.length ? `: ${ids.join(", ")}` : ""}`;
+	const digest = createHash("sha256").update(ids.join("\n")).digest("hex").slice(0, 12);
+	return `${plural(ids.length, "rule")}: ${ids.slice(0, TARGET_IDS_SHOWN).join(", ")}, … (all ids sha256 ${digest})`;
+}
+
+function ruleTarget(host: Pick<ToolHost, "stores" | "rules">, input: unknown, cwd: string): string {
+	const params = (input ?? {}) as { id?: unknown };
+	const rule = typeof params.id === "string" ? resolveRuleRefScoped(host.rules.load(), params.id, cwd) : undefined;
+	return rule ? `rule ${rule.id}` : "no rule matches";
+}
+
 /**
  * Pure over the stores. What a control-plane call would change now, resolved as the tool resolves
  * it in the project of `cwd`, as one line: a job's id, name and schedule; a rule's id; for
@@ -112,26 +137,10 @@ const TARGET_IDS_SHOWN = 5;
  * a yes runs only on the target the person saw. undefined for any other tool.
  */
 export function controlTarget(host: Pick<ToolHost, "stores" | "rules">, tool: string, input: unknown, cwd: string): string | undefined {
-	const params = (input ?? {}) as { ref?: unknown; id?: unknown; all?: unknown };
-	if (tool === "cron_remove" || tool === "set_cron_job_state") {
-		const job = typeof params.ref === "string" ? resolveJobRefScoped(jobsOf(host).load(), params.ref, cwd) : undefined;
-		if (!job) return "no job matches";
-		// The target is part of what a yes binds to, and the window and pi-loops in the background may
-		// run in different time zones. The job's id says which job it is; a one-shot's time, which reads
-		// differently in each zone, is left out.
-		const when = job.schedule.kind === "once" ? "once" : formatSchedule(job.schedule);
-		return `job ${job.id} "${job.name ?? job.id}" ${when}`;
-	}
-	if (tool === "remove_trigger" && params.all === true) {
-		const ids = host.rules.load().filter((r) => sameProject(r.cwd, cwd)).map((r) => r.id).sort();
-		if (ids.length <= TARGET_IDS_SHOWN) return `${plural(ids.length, "rule")}${ids.length ? `: ${ids.join(", ")}` : ""}`;
-		const digest = createHash("sha256").update(ids.join("\n")).digest("hex").slice(0, 12);
-		return `${plural(ids.length, "rule")}: ${ids.slice(0, TARGET_IDS_SHOWN).join(", ")}, … (all ids sha256 ${digest})`;
-	}
-	if (tool === "remove_trigger" || tool === "set_trigger_state") {
-		const rule = typeof params.id === "string" ? resolveRuleRefScoped(host.rules.load(), params.id, cwd) : undefined;
-		return rule ? `rule ${rule.id}` : "no rule matches";
-	}
+	const params = (input ?? {}) as { all?: unknown };
+	if (tool === "cron_remove" || tool === "set_cron_job_state") return cronTarget(host, input, cwd);
+	if (tool === "remove_trigger" && params.all === true) return allRulesTarget(host, cwd);
+	if (tool === "remove_trigger" || tool === "set_trigger_state") return ruleTarget(host, input, cwd);
 	return undefined;
 }
 
@@ -357,6 +366,50 @@ const WATCH_SENTENCE = " A message that starts with `Watch for:` comes from the 
  * pi-loops started and nobody may be watching; or a sub-agent's run at hop 1.
  */
 type CreateTurn = "person" | "no-ui" | "unattended" | "sub-agent";
+/** Nobody could answer a proposal here: the rule is asked for as before proposals, with
+ * `confirmTool`, which a pi with no UI refuses. */
+async function addTriggerNoUi(host: ToolHost, scope: ToolScope, ctx: unknown, params: Record<string, unknown>, condition: string, action: string, fromSpec: boolean, s: ReturnType<ToolHost["session"]>) {
+	const reason = fromSpec ? "create dynamic trigger from `spec` field" : "create dynamic trigger from `condition` + `action` fields";
+	const denied = await host.confirmTool(ctx as never, { label: "create dynamic trigger", tool: "new_trigger", reason, preview: `when ${previewRedacted(condition, 80)} -> ${previewRedacted(action, 80)}`, args: params }, scope.hop);
+	if (denied) return deny(denied);
+	return addRule(host, { condition, action, cwd: s.cwd, sessionId: s.sessionId, model: s.model, thinking: s.thinking, fireOnce: (params.fire_once as boolean | undefined) ?? true, promoteToChat: (params.promote_to_chat as boolean | undefined) ?? false });
+}
+
+/** Re-enabling is gated; pausing another project's job is just as much a surprise, so it is gated
+ * too (a sub-agent is refused outright, having nobody to ask). Undefined when nothing needs asking. */
+async function jobStateConfirm(host: ToolHost, scope: ToolScope, ctx: unknown, params: { enabled: boolean }, job: LoopJob, jobCwd: string): Promise<string | undefined> {
+	if (!params.enabled && job.cwd === jobCwd) return undefined;
+	return host.confirmTool(ctx as never, { label: `${params.enabled ? "enable" : "disable"} cron job ${job.name ?? job.id}`, tool: "set_cron_job_state", reason: params.enabled ? "enable a cron job from a model-facing tool (`enabled` = true)" : "disable a cron job of another project", preview: `${formatSchedule(job.schedule)}: ${previewRedacted(job.prompt, 120)}`, args: params }, scope.hop);
+}
+
+/** P1 (design 2.5): a proposal, which nothing runs until the person says yes. A schedule's Result
+ * starts at the inbox (a loop) unless the model said plainly that it belongs in this chat. Checked
+ * now as a create would be, so the person is never asked about a job their yes cannot make. */
+async function proposeCronJob(host: ToolHost, scope: ToolScope, params: { action: string; stateful?: boolean; verify?: boolean; name?: string; cwd?: string; catch_up?: boolean }, schedule: LoopJob["schedule"], gate: { kind: "command"; command: string } | undefined) {
+	const s = host.session();
+	if (!s.sessionId) return deny(NO_CONVERSATION);
+	// A gate is a loop's: a gated watch starts at the inbox, and its card offers no plain job.
+	const where = params.stateful === false && !params.verify && !gate ? "chat" : "inbox";
+	const draft = { schedule, prompt: params.action, verify: params.verify ?? false, name: params.name, catchUp: params.catch_up, ...(gate ? { gate } : {}) };
+	let cwd: string;
+	try {
+		cwd = checkJobInput({ ...draft, stateful: where === "inbox", cwd: params.cwd }, jobsOf(host).load(), s);
+	} catch (err: any) {
+		return deny(errorText(err));
+	}
+	// The question is the consent, and it does not show a directory: a job it sets up runs in
+	// this project, so a `cwd` elsewhere (a prompt-injected one, say) is refused here.
+	if (!withinProject(s.cwd, cwd)) return deny(`a watch you are asked about runs in this project (${s.cwd}): cwd ${cwd} is outside it; /cron add --cwd sets one up elsewhere`);
+	// The model and thinking are captured now whatever the first option: the answer may make it a loop, which runs in the background.
+	const job = await host.createJob({ ...draft, cwd, stateful: where === "inbox", model: s.model, thinking: s.thinking, proposed: { at: stamp(), session: s.sessionId } }, scope);
+	const auditEntryId = host.cronControlAudit("add", scope.actor, undefined, job);
+	host.refreshBadge();
+	return {
+		content: [{ type: "text" as const, text: proposedText(`cron job ${job.id}${job.name ? ` "${job.name}"` : ""}`) }],
+		details: { id: job.id as string | undefined, name: job.name, schedule: formatSchedule(job.schedule), action: job.prompt, enabled: false, proposed: true, stateful: job.stateful, verify: job.verify ?? false, audit_entry_id: auditEntryId },
+	};
+}
+
 /** The trigger's condition and action: as given, or parsed out of the spec. `error` is the refusal,
  * and the condition alone is where a schedule request lives — an action that names a routine
  * ("post the daily report") is never one. */
@@ -604,14 +657,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			if (typeof gate === "string") return deny(gate);
 			// A gate needs a person (design 3.3): only a proposal, which they see on the card, carries one.
 			if (gate && turn === "no-ui") return deny(RULE_GATE_NEEDS_PERSON);
-			if (turn === "no-ui") {
-				// Nobody could answer a proposal here: the rule is asked for as before proposals, with
-				// `confirmTool`, which a pi with no UI refuses.
-				const reason = fromSpec ? "create dynamic trigger from `spec` field" : "create dynamic trigger from `condition` + `action` fields";
-				const denied = await host.confirmTool(ctx, { label: "create dynamic trigger", tool: "new_trigger", reason, preview: `when ${previewRedacted(condition, 80)} -> ${previewRedacted(action, 80)}`, args: params }, scope.hop);
-				if (denied) return deny(denied);
-				return addRule(host, { condition, action, cwd: s.cwd, sessionId: s.sessionId, model: s.model, thinking: s.thinking, fireOnce: params.fire_once ?? true, promoteToChat: params.promote_to_chat ?? false });
-			}
+			if (turn === "no-ui") return addTriggerNoUi(host, scope, ctx, params, condition, action, fromSpec, s);
 			if (!s.sessionId) return deny(NO_CONVERSATION);
 			// A proposal: in the person's own turn and in a scheduled or held one alike, a rule runs only
 			// after the person says yes. Its defaults are the question's first option: in the person's own
@@ -723,34 +769,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			if (params.gate !== undefined && turn !== "person") return deny(GATE_NEEDS_PERSON);
 			const gate = params.gate === undefined ? undefined : gateOf(params.gate, host.stores.dir);
 			if (typeof gate === "string") return deny(gate);
-			if (turn === "person") {
-				// P1 (design 2.5): a proposal, which nothing runs until the person says yes. A schedule's
-				// Result starts at the inbox (a loop) unless the model said plainly that it belongs in this
-				// chat. Checked now as a create would be, so the person is never asked about a job their yes
-				// cannot make.
-				const s = host.session();
-				if (!s.sessionId) return deny(NO_CONVERSATION);
-				// A gate is a loop's: a gated watch starts at the inbox, and its card offers no plain job.
-				const where = params.stateful === false && !params.verify && !gate ? "chat" : "inbox";
-				const draft = { schedule, prompt: params.action, verify: params.verify ?? false, name: params.name, catchUp: params.catch_up, ...(gate ? { gate } : {}) };
-				let cwd: string;
-				try {
-					cwd = checkJobInput({ ...draft, stateful: where === "inbox", cwd: params.cwd }, jobsOf(host).load(), s);
-				} catch (err: any) {
-					return deny(errorText(err));
-				}
-				// The question is the consent, and it does not show a directory: a job it sets up runs in
-				// this project, so a `cwd` elsewhere (a prompt-injected one, say) is refused here.
-				if (!withinProject(s.cwd, cwd)) return deny(`a watch you are asked about runs in this project (${s.cwd}): cwd ${cwd} is outside it; /cron add --cwd sets one up elsewhere`);
-				// The model and thinking are captured now whatever the first option: the answer may make it a loop, which runs in the background.
-				const job = await host.createJob({ ...draft, cwd, stateful: where === "inbox", model: s.model, thinking: s.thinking, proposed: { at: stamp(), session: s.sessionId } }, scope);
-				const auditEntryId = host.cronControlAudit("add", scope.actor, undefined, job);
-				host.refreshBadge();
-				return {
-					content: [{ type: "text" as const, text: proposedText(`cron job ${job.id}${job.name ? ` "${job.name}"` : ""}`) }],
-					details: { id: job.id as string | undefined, name: job.name, schedule: formatSchedule(job.schedule), action: job.prompt, enabled: false, proposed: true, stateful: job.stateful, verify: job.verify ?? false, audit_entry_id: auditEntryId },
-				};
-			}
+			if (turn === "person") return proposeCronJob(host, scope, params, schedule, gate);
 			// verify implies a loop: a checker only reviews loop findings (`args.ts` does the same for `--verify`)
 			return createCron(host, scope, { schedule, prompt: params.action, stateful: params.stateful ?? params.verify ?? false, verify: params.verify ?? false, name: params.name, cwd: params.cwd, catchUp: params.catch_up });
 		},
@@ -824,10 +843,8 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			const job = resolveJobRefScoped(jobsOf(host).load(), params.ref, jobCwd);
 			if (!job) return deny(`no cron job matching '${params.ref}' in this project; cron_list shows the ids and names`);
 			if (job.proposed) return deny(proposedRefusal(`cron job "${job.name ?? job.id}"`, `/cron enable ${job.name ?? job.id}`));
-			if (params.enabled || job.cwd !== jobCwd) {
-				const denied = await host.confirmTool(ctx, { label: `${params.enabled ? "enable" : "disable"} cron job ${job.name ?? job.id}`, tool: "set_cron_job_state", reason: params.enabled ? "enable a cron job from a model-facing tool (`enabled` = true)" : "disable a cron job of another project", preview: `${formatSchedule(job.schedule)}: ${previewRedacted(job.prompt, 120)}`, args: params }, scope.hop);
-				if (denied) return deny(denied);
-			}
+			const denied = await jobStateConfirm(host, scope, ctx, params, job, jobCwd);
+			if (denied) return deny(denied);
 			const updated = (await switchJob(host.stores, job.id, params.enabled)) ?? job;
 			const auditEntryId = host.cronControlAudit(params.enabled ? "enable" : "disable", scope.actor, job, updated);
 			return {
