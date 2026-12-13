@@ -37,6 +37,6 @@ export default [
 		"clock(Math.min(...ahead))",
 		"clock(Math.max(...ahead))"),
 	at("10", "one loop is counted, not named",
-		"const who = jobs.length === 1 && !rules.length",
-		"const who = false"),
+		"if (jobs.length === 1 && !rules.length)",
+		"if (false)"),
 ];
