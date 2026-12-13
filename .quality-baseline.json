@@ -1138,19 +1138,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "8c0919d941a380b2": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/background-executor.ts",
-      "count": 1,
-      "metric": 19,
-      "metrics": [
-        19
-      ],
-      "sample": "19 cognitive complexity in runNow",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "0f294c98466f8da2": {
       "check": "complexity",
       "rule": "complexity-cognitive",
@@ -1281,19 +1268,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "3f6496426ebd7d24": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/session-goal.ts",
-      "count": 1,
-      "metric": 23,
-      "metrics": [
-        23
-      ],
-      "sample": "23 cognitive complexity in readWaitingGoal",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "b5360ea1acbc0550": {
       "check": "complexity",
       "rule": "complexity-cognitive",
@@ -1330,19 +1304,6 @@
         17
       ],
       "sample": "17 cognitive complexity in decidePush",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6dfb9983dc221039": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/run-card.ts",
-      "count": 1,
-      "metric": 19,
-      "metrics": [
-        19
-      ],
-      "sample": "19 cognitive complexity in lines",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -6542,6 +6503,12 @@
     },
     {
       "at": "2026-12-13T22:15:47+00:00",
+      "event": "prune",
+      "removed": 3,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-13T23:22:05+00:00",
       "event": "prune",
       "removed": 3,
       "tightened": 0
