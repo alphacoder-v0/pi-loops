@@ -887,6 +887,16 @@ export interface SessionRowsInput {
 	jobName: (jobId: string) => string | undefined;
 }
 
+/** Where a session is open as the rows draw it. The host's busy is named the way the page's waiting
+ * line names it: a job's id is 32 characters no person typed. */
+function holderView(holder: LeaseHolder | null | undefined, input: SessionRowsInput): SessionHolderView {
+	if (!holder || !input.alive(holder)) return { kind: "nobody" };
+	const kind = holderKind(holder);
+	if (kind === "page") return { kind: "page", pid: holder.pid, since: holder.acquiredAt };
+	if (kind === "terminal") return { kind: "terminal", pid: holder.pid, ...(holder.mode ? { mode: holder.mode } : {}), since: holder.acquiredAt, pushServers: holder.pushServers };
+	return { kind: "host", ...(holder.busy ? { busy: (holder.busy.jobId && input.jobName(holder.busy.jobId)) || holder.busy.runId.slice(0, 12) } : {}), since: holder.acquiredAt };
+}
+
 /** Combines ownership and automation counts so an idle conversation remains visible. */
 export function sessionRows(input: SessionRowsInput): SessionRow[] {
 	const leases = new Map(input.leases.map((lease) => [lease.sessionId, lease]));
@@ -901,15 +911,7 @@ export function sessionRows(input: SessionRowsInput): SessionRow[] {
 	const rank = { terminal: 0, page: 1, host: 2, nobody: 3 };
 	return [...ids].map((sessionId): SessionRow => {
 		const lease = leases.get(sessionId);
-		const holder = lease?.holder;
-		let view: SessionHolderView;
-		if (holder && input.alive(holder)) {
-			const kind = holderKind(holder);
-			if (kind === "page") view = { kind: "page", pid: holder.pid, since: holder.acquiredAt };
-			else if (kind === "terminal") view = { kind: "terminal", pid: holder.pid, ...(holder.mode ? { mode: holder.mode } : {}), since: holder.acquiredAt, pushServers: holder.pushServers };
-			// Named the way the page's waiting line names it: a job's id is 32 characters no person typed.
-			else view = { kind: "host", ...(holder.busy ? { busy: (holder.busy.jobId && input.jobName(holder.busy.jobId)) || holder.busy.runId.slice(0, 12) } : {}), since: holder.acquiredAt };
-		} else view = { kind: "nobody" };
+		const view = holderView(lease?.holder, input);
 		const title = lease?.sessionFile !== undefined ? input.title(lease.sessionFile) : undefined;
 		return {
 			sessionId,
