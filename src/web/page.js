@@ -1263,6 +1263,46 @@ function setStatus() {
  * until you choose. After Stop your own queued messages wait until you send again or press "send
  * queued (n)".
  */
+function queueButton(label, title, onclick) {
+  const b = document.createElement("button");
+  b.type = "button"; b.textContent = label; b.title = title; b.onclick = onclick;
+  return b;
+}
+
+/** One queued request: who it is, what it says, and the buttons its state offers. Stuck: this
+ * page's message that nobody took in fifteen seconds (the pi holding the session stands aside,
+ * is busy or suspended, or is not interactive); the server writes the line and names the offer.
+ * Offered: whole and wrapped, since send vouches for every word of it. */
+function queueRow(q, cancel, send, sendHere) {
+  const line = document.createElement("div");
+  const stuck = q.stuck;
+  line.className = "qrow" + (q.offered ? " offered" : stuck ? " stuck" : "");
+  const who = document.createElement("span");
+  who.className = "m";
+  who.textContent = q.offered ? "not sent before pi stopped" : stuck ? stuck.line : q.label;
+  const what = document.createElement("span");
+  what.className = q.offered ? "qtext full" : "qtext";
+  what.textContent = q.text + (q.images ? " [" + plural(q.images, "image") + "]" : "");
+  line.append(who, what);
+  if (q.offered) line.append(queueButton("send", "Send it now, from this page", send(q.id)), queueButton("discard", "Forget it", cancel(q.id)));
+  else if (stuck && stuck.button) line.append(queueButton(stuck.button, "Take it out of the queue and send it to this page's pi, as before 0.24", sendHere(q.id)), queueButton("✕", "Cancel this before it runs", cancel(q.id)));
+  else line.append(queueButton("✕", "Cancel this before it runs", cancel(q.id)));
+  return line;
+}
+
+function piQueueRow(text) {
+  const line = document.createElement("div");
+  line.className = "qrow pi";
+  const who = document.createElement("span");
+  who.className = "m";
+  who.textContent = "pi";
+  const what = document.createElement("span");
+  what.className = "qtext";
+  what.textContent = String(text);
+  line.append(who, what);
+  return line;
+}
+
 function drawQueue() {
   const box = $("queued");
   const list = state.requests || [];
@@ -1270,46 +1310,11 @@ function drawQueue() {
   box.hidden = !list.length && !inPi.length;
   box.innerHTML = "";
   if (box.hidden) return;
-  const button = (label, title, onclick) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = label; b.title = title; b.onclick = onclick;
-    return b;
-  };
   const cancel = (id) => () => api("/queue/cancel", { id }).then(refresh);
   const send = (id) => () => api("/queue/send", id === undefined ? {} : { id }).then(refresh);
   const sendHere = (id) => () => api("/queue/send-here", { id }).then(refresh);
-  for (const q of list) {
-    const line = document.createElement("div");
-    // Stuck: this page's message that nobody took in fifteen seconds (the pi holding the session
-    // stands aside, is busy or suspended, or is not interactive); the server writes the line and
-    // names the offer, if there is one.
-    const stuck = q.stuck;
-    line.className = "qrow" + (q.offered ? " offered" : stuck ? " stuck" : "");
-    const who = document.createElement("span");
-    who.className = "m";
-    who.textContent = q.offered ? "not sent before pi stopped" : stuck ? stuck.line : q.label;
-    const what = document.createElement("span");
-    // Offered: whole and wrapped, since send vouches for every word of it.
-    what.className = q.offered ? "qtext full" : "qtext";
-    what.textContent = q.text + (q.images ? " [" + plural(q.images, "image") + "]" : "");
-    line.append(who, what);
-    if (q.offered) line.append(button("send", "Send it now, from this page", send(q.id)), button("discard", "Forget it", cancel(q.id)));
-    else if (stuck && stuck.button) line.append(button(stuck.button, "Take it out of the queue and send it to this page's pi, as before 0.24", sendHere(q.id)), button("✕", "Cancel this before it runs", cancel(q.id)));
-    else line.append(button("✕", "Cancel this before it runs", cancel(q.id)));
-    box.append(line);
-  }
-  for (const text of inPi) {
-    const line = document.createElement("div");
-    line.className = "qrow pi";
-    const who = document.createElement("span");
-    who.className = "m";
-    who.textContent = "pi";
-    const what = document.createElement("span");
-    what.className = "qtext";
-    what.textContent = String(text);
-    line.append(who, what);
-    box.append(line);
-  }
+  for (const q of list) box.append(queueRow(q, cancel, send, sendHere));
+  for (const text of inPi) box.append(piQueueRow(text));
 }
 
 // Quotes included: the sidebar interpolates a job id into an attribute, and jobs.json is a file on
