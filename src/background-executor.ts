@@ -744,6 +744,29 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		return result;
 	}
 
+	/** Why a /cron run of this job waits, or undefined when it may start. A proposal runs only after
+	 * the person sets it up, whoever asks for a run (design 2.5). */
+	const runNowRefusal = (job: LoopJob | undefined, jobId: string, lane: LaneId | undefined): string | undefined => {
+		if (!job) return "is no longer in the store";
+		if (!job.stateful) return "cannot run: its id is not a loop id";
+		if (job.proposed) return proposedWaits(job.name ?? job.id);
+		if (runs.all().some((run) => run.jobId === jobId) || (lane !== undefined && stores.requests.list(lane).some((row) => !!row.run))) return "is already running";
+		if (stopped) return "cannot run: pi-loops is stopping";
+		if (!lane) return "cannot run: its id is not a loop id";
+		return undefined;
+	};
+
+	/** Main's run moved the last fire to now, so for an every or a one-shot schedule a slot that waited
+	 * (for a slot, the budget, a backoff) was not run after it: that slot's row is spent by this run.
+	 * A cron expression's slot stayed due; it runs after, unless a drain finds this run still going
+	 * (main's overlap at its next tick, `drainLane`). */
+	const spendWaitingSlots = (job: LoopJob, lane: LaneId): void => {
+		const owed = stores.requests.list(lane).filter((item) => !item.run && item.kind === "input" && slotJobOf(item) === job.id);
+		if (!owed.length) return;
+		stores.requests.remove(lane, owed.map((item) => item.id));
+		deps.sinks.log(`cron ${job.name ?? job.id}: /cron run spends its waiting slot${owed.length === 1 ? "" : "s"} (${owed.map((item) => item.payload?.slot ?? item.created_at).join(", ")})`, "info", job);
+	};
+
 	return {
 		async drainAll(now) {
 			for (const lane of stores.requests.lanes()) if (lane.kind === "loop") {
@@ -760,31 +783,18 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		drain: drainLane,
 		async runNow(jobId, requestedBy) {
 			const job = stores.book().jobs.find((item) => item.id === jobId);
-			if (!job) return "is no longer in the store";
-			if (!job.stateful) return "cannot run: its id is not a loop id";
-			// A proposal runs only after the person sets it up, whoever asks for a run (design 2.5).
-			if (job.proposed) return proposedWaits(job.name ?? job.id);
-			const lane = loopLane(job.id);
-			if (runs.all().some((run) => run.jobId === jobId) || (lane !== undefined && stores.requests.list(lane).some((row) => !!row.run))) return "is already running";
-			if (stopped) return "cannot run: pi-loops is stopping";
-			if (!lane) return "cannot run: its id is not a loop id";
-			const id = plainRunId(job.id, stamp());
-			const base = loopRunRow(job, lane, id, deps.engine().self(), Date.now());
+			const lane = job?.stateful ? loopLane(job.id) : undefined;
+			const refusal = runNowRefusal(job, jobId, lane);
+			if (refusal !== undefined) return refusal;
+			const runJob = job as LoopJob;
+			const runLane = lane as LaneId;
+			const id = plainRunId(runJob.id, stamp());
+			const base = loopRunRow(runJob, runLane, id, deps.engine().self(), Date.now());
 			const row: UnclaimedRow = { ...base, payload: { ...base.payload!, ...(requestedBy ? { requested_by: requestedBy.sessionId } : {}) } };
 			stores.requests.appendIfAbsent(row);
-			// Main's run moved the last fire to now, so for an every or a one-shot schedule a slot that waited
-			// (for a slot, the budget, a backoff) was not run after it: that slot's row is spent by this run.
-			// A cron expression's slot stayed due; it runs after, unless a drain finds this run still going
-			// (main's overlap at its next tick, `drainLane`).
-			if (job.schedule.kind === "every" || job.schedule.kind === "once") {
-				const owed = stores.requests.list(lane).filter((item) => !item.run && item.kind === "input" && slotJobOf(item) === job.id);
-				if (owed.length) {
-					stores.requests.remove(lane, owed.map((item) => item.id));
-					deps.sinks.log(`cron ${job.name ?? job.id}: /cron run spends its waiting slot${owed.length === 1 ? "" : "s"} (${owed.map((item) => item.payload?.slot ?? item.created_at).join(", ")})`, "info", job as LoopJob);
-				}
-			}
-			try { await drainLane(parseLane(lane) as Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, Date.now()); }
-			catch (error) { deps.sinks.log(`loop lane ${lane}: ${errorText(error)}`); }
+			if (runJob.schedule.kind === "every" || runJob.schedule.kind === "once") spendWaitingSlots(runJob, runLane);
+			try { await drainLane(parseLane(runLane) as Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, Date.now()); }
+			catch (error) { deps.sinks.log(`loop lane ${runLane}: ${errorText(error)}`); }
 			return true;
 		},
 		async stop(drainMs) {
