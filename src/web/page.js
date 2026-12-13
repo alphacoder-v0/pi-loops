@@ -300,28 +300,41 @@ const MASKS = [
   (r, c) => (((r + c) % 2) + ((r * c) % 3)) % 2 === 0,
 ];
 
-function penalty(m, s) {
+/** What one row or column scores for its runs of five or more of one colour. */
+function runScore(line, s) {
   let score = 0;
-  // Rule 1: runs of five or more of the same colour, in both directions.
-  for (let i = 0; i < s; i++) {
-    for (const line of [m[i], m.map((row) => row[i])]) {
-      let run = 1;
-      for (let j = 1; j < s; j++) {
-        if (line[j] === line[j - 1]) run++;
-        else { if (run >= 5) score += run - 2; run = 1; }
-      }
-      if (run >= 5) score += run - 2;
-    }
+  let run = 1;
+  for (let j = 1; j < s; j++) {
+    if (line[j] === line[j - 1]) run++;
+    else { if (run >= 5) score += run - 2; run = 1; }
   }
-  // Rule 2: every 2x2 block of one colour.
+  if (run >= 5) score += run - 2;
+  return score;
+}
+
+/** Rule 1 of the mask score: runs of five or more of the same colour, in both directions. */
+function penaltyRuns(m, s) {
+  let score = 0;
+  for (let i = 0; i < s; i++) for (const line of [m[i], m.map((row) => row[i])]) score += runScore(line, s);
+  return score;
+}
+
+/** Rule 2 of the mask score: every 2x2 block of one colour. */
+function penaltyBlocks(m, s) {
+  let score = 0;
   for (let r = 0; r < s - 1; r++) for (let c = 0; c < s - 1; c++) {
     const v = m[r][c];
     if (v === m[r][c + 1] && v === m[r + 1][c] && v === m[r + 1][c + 1]) score += 3;
   }
-  // Rule 3: the finder-like pattern, which must not appear in the data.
+  return score;
+}
+
+/** Rule 3 of the mask score: the finder-like pattern, which must not appear in the data. */
+function penaltyFinder(m, s) {
   const A = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
   const B = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
   const matches = (line, at, pat) => pat.every((v, k) => line[at + k] === v);
+  let score = 0;
   for (let i = 0; i < s; i++) {
     const row = m[i];
     const col = m.map((r) => r[i]);
@@ -329,11 +342,18 @@ function penalty(m, s) {
       for (const line of [row, col]) if (matches(line, j, A) || matches(line, j, B)) score += 40;
     }
   }
-  // Rule 4: how far the proportion of dark modules is from half.
+  return score;
+}
+
+/** Rule 4 of the mask score: how far the proportion of dark modules is from half. */
+function penaltyDark(m, s) {
   let dark = 0;
   for (const row of m) for (const v of row) dark += v;
-  score += Math.floor(Math.abs((dark * 100) / (s * s) - 50) / 5) * 10;
-  return score;
+  return Math.floor(Math.abs((dark * 100) / (s * s) - 50) / 5) * 10;
+}
+
+function penalty(m, s) {
+  return penaltyRuns(m, s) + penaltyBlocks(m, s) + penaltyFinder(m, s) + penaltyDark(m, s);
 }
 
 function matrixWithMask(text, only) {
@@ -4082,6 +4102,51 @@ async function showRun(id) {
 }
 
 /** Posts a card's act at the press; the card then says what the server answered. */
+function inboxPostFor(act, id, reason) {
+  if (act === "claim") return inboxPost("/inbox/claim", { id, from: SESSION });
+  if (act === "withdraw") return inboxPost("/inbox/cancel", { id });
+  return inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
+}
+
+/** A cancel that came too late says why in the server's words: it started, or it ended. */
+function inboxLateWords(r) {
+  if (r.status !== 409 || !r.body || typeof r.body.error !== "string") return undefined;
+  return plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + ".";
+}
+
+/** The line a settled action draws, or undefined when the server did not settle it. */
+function inboxSettledLine(r, act) {
+  if (r.status === 200) return plain(str(r.body.line));
+  const late = act === "withdraw" ? inboxLateWords(r) : undefined;
+  if (late !== undefined) return late;
+  if (r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed")) return r.body.status === "claimed" ? "Already claimed." : "Already dismissed.";
+  return undefined;
+}
+
+/** A settled card leaves the open forms, draws its line, and the keyboard keeps its place on it. */
+function inboxSettledDone(c, act, r, settled, responseCwd, had) {
+  const withdrawn = act === "withdraw" && r.status === 200;
+  inboxDone.set(c.id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
+  openForms.delete(c.id);
+  drawInbox();
+  if (had) restoreForms({ id: c.id, act: "line" });
+  refreshList().catch(() => {});
+  refresh().catch(() => {});
+}
+
+function inboxFailed(c, parts, act, r, responseCwd, had) {
+  const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
+  if (act !== "withdraw") {
+    // The card is answerable again with the line, across redraws, for a minute; its form as it was.
+    inboxDone.set(c.id, { line: notSent, at: Date.now(), card: c, cwd: responseCwd, claim: false, open: true });
+    drawInbox();
+    restoreForms(had);
+    return;
+  }
+  for (const b of parts.buttons) b.disabled = false;
+  parts.stat.textContent = notSent;
+}
+
 async function inboxAct(c, parts, act, reason) {
   const responseCwd = inboxAnswer?.cwd;
   const id = c.id;
@@ -4091,34 +4156,16 @@ async function inboxAct(c, parts, act, reason) {
   for (const b of parts.buttons) b.disabled = true;
   let r;
   try {
-    r = act === "claim" ? await inboxPost("/inbox/claim", { id, from: SESSION }) : act === "withdraw" ? await inboxPost("/inbox/cancel", { id }) : await inboxPost("/inbox/dismiss", reason ? { id, reason } : { id });
+    r = await inboxPostFor(act, id, reason);
   } finally {
     sending.delete(id);
   }
-  // A cancel that came too late says why in the server's words: it started, or it ended.
-  const late = act === "withdraw" && r.status === 409 && r.body && typeof r.body.error === "string" ? plain(r.body.error[0].toUpperCase() + r.body.error.slice(1)) + "." : undefined;
-  const settled = r.status === 200 ? plain(str(r.body.line)) : late !== undefined ? late : r.status === 409 && (r.body.status === "claimed" || r.body.status === "dismissed") ? (r.body.status === "claimed" ? "Already claimed." : "Already dismissed.") : undefined;
+  const settled = inboxSettledLine(r, act);
   if (settled !== undefined) {
-    const withdrawn = act === "withdraw" && r.status === 200;
-    inboxDone.set(id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
-    openForms.delete(id);
-    drawInbox();
-    // The keyboard keeps its place: the focus goes to the card's line.
-    if (had) restoreForms({ id, act: "line" });
-    refreshList().catch(() => {});
-    refresh().catch(() => {});
+    inboxSettledDone(c, act, r, settled, responseCwd, had);
     return;
   }
-  const notSent = "Not sent: " + plain(str(r.body && r.body.error)) + ". Try again.";
-  if (act !== "withdraw") {
-    // The card is answerable again with the line, across redraws, for a minute; its form as it was.
-    inboxDone.set(id, { line: notSent, at: Date.now(), card: c, cwd: responseCwd, claim: false, open: true });
-    drawInbox();
-    restoreForms(had);
-    return;
-  }
-  for (const b of parts.buttons) b.disabled = false;
-  parts.stat.textContent = notSent;
+  inboxFailed(c, parts, act, r, responseCwd, had);
 }
 
 /* clock: */
