@@ -1662,6 +1662,25 @@ function staleReason(old: string, entryDir: string, node: string): string {
 	return "this version of pi-loops writes it differently";
 }
 
+/** The line `launch` prints and the code it exits with before pi is even resolved, or undefined to go on. */
+function launchEarlyExit(has: (name: string) => boolean, ours: string[], pi: string[], misplaced: string[]): { line: string; code: number } | undefined {
+	if (has("help")) return { line: CLI_USAGE, code: 0 };
+	if (misplaced.length) return { line: `pi-loops: ${misplaced[0]} goes to pi, so it belongs after --: ${["pi-loops", ...ours, "--", ...misplaced, ...pi].join(" ")}`, code: 2 };
+	return undefined;
+}
+
+/** What a page open first refuses, or the target it opens. The api-key refusal comes before anything
+ * starts: the page would refuse it after pi-loops was up. */
+function pageOpenPreflight(ours: string[], withDefaults: string[], cwd: string): { refusal: { lines: string[]; code: number } } | { target: Exclude<ReturnType<typeof pageTarget>, { error: string }> } {
+	const refused = pageFlagRefusal(ours);
+	if (refused) return { refusal: { lines: refused, code: 2 } };
+	if (withDefaults.some((a) => a === "--resume" || a === "-r" || a.startsWith("--resume="))) return { refusal: { lines: ["pi-loops: --resume is pi's picker, which the page has as /resume; pi-loops --session <id> opens one by id"], code: 2 } };
+	const target = pageTarget(withDefaults, cwd);
+	if ("error" in target) return { refusal: { lines: [`pi-loops: ${target.error}`], code: 1 } };
+	if (target.piArgs.some((a) => a === "--api-key" || a.startsWith("--api-key="))) return { refusal: { lines: [`pi-loops: ${API_KEY_REFUSAL}`], code: 1 } };
+	return { target };
+}
+
 /**
  * Start a session: the browser page, or pi itself. Both are complete pi sessions — the page's is a
  * `pi --mode rpc` that pi-loops runs in the background — so this is a choice of window, not of
@@ -1670,13 +1689,10 @@ function staleReason(old: string, entryDir: string, node: string): string {
 async function launch(argv: string[], out: (line: string) => void, cwd = process.cwd(), opts: { key?: boolean } = {}): Promise<number> {
 	const { ours, pi, misplaced } = splitLaunchArgs(argv[0] === "web" || argv[0] === "tui" ? argv.slice(1) : argv);
 	const has = (name: string) => ours.some((a) => a === `--${name}` || a.startsWith(`--${name}=`));
-	if (has("help")) {
-		out(CLI_USAGE);
-		return 0;
-	}
-	if (misplaced.length) {
-		out(`pi-loops: ${misplaced[0]} goes to pi, so it belongs after --: ${["pi-loops", ...ours, "--", ...misplaced, ...pi].join(" ")}`);
-		return 2;
+	const early = launchEarlyExit(has, ours, pi, misplaced);
+	if (early) {
+		out(early.line);
+		return early.code;
 	}
 	const asked = { web: argv[0] === "web" || has("web"), tui: argv[0] === "tui" || has("tui"), interactiveTty: !!process.stdout.isTTY && !!process.stdin.isTTY };
 	const noTerminal = noTerminalRefusal({ ...asked, piArgs: pi });
@@ -1693,26 +1709,12 @@ async function launch(argv: string[], out: (line: string) => void, cwd = process
 		return runChild(how.command, [...how.args, ...withDefaults], has("loops-dir") ? { ...process.env, PI_LOOPS_DIR: dir } : undefined);
 	}
 
-	const refused = pageFlagRefusal(ours);
-	if (refused) {
-		for (const line of refused) out(line);
-		return 2;
+	const preflight = pageOpenPreflight(ours, withDefaults, cwd);
+	if ("refusal" in preflight) {
+		for (const line of preflight.refusal.lines) out(line);
+		return preflight.refusal.code;
 	}
-	if (withDefaults.some((a) => a === "--resume" || a === "-r" || a.startsWith("--resume="))) {
-		out("pi-loops: --resume is pi's picker, which the page has as /resume; pi-loops --session <id> opens one by id");
-		return 2;
-	}
-	const target = pageTarget(withDefaults, cwd);
-	if ("error" in target) {
-		out(`pi-loops: ${target.error}`);
-		return 1;
-	}
-
-	// Refused here, before anything starts: the page would refuse it after pi-loops was up.
-	if (target.piArgs.some((a) => a === "--api-key" || a.startsWith("--api-key="))) {
-		out(`pi-loops: ${API_KEY_REFUSAL}`);
-		return 1;
-	}
+	const target = preflight.target;
 	const tty = !!process.stdout.isTTY;
 	const browser = !tty || has("no-open") ? "no" : isRemoteTty() ? "remote" : "yes";
 	const key = tty || !!opts.key;
