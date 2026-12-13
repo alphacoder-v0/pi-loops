@@ -2,9 +2,13 @@ node_modules/
 *.tmp
 .DS_Store
 
-# Local task worktrees and Claude state.
-/.worktrees/
-.claude/
+# A directory whose name starts with a dot holds a tool's state, a session's checkout,
+# scratch work or design notes kept beside the checkout (`.docs/`), at any depth. It is
+# not part of the product. The two that the repository owns are named here; a new one
+# needs a line like theirs, or Git does not show its files.
+.*/
+!/.agents/
+!/.github/
 
 # The autoresearch example is Python; running its evaluator leaves this behind.
 __pycache__/
@@ -12,14 +16,5 @@ __pycache__/
 # A person's own MCP servers for working in this checkout: their machine, their paths.
 .mcp.json
 
-# Design proposals, investigations and plans: kept beside the checkout, not in the repository.
-.docs/
-
-# LoopX's goal state for this checkout: local progress, not part of the repository.
-.loopx/
-
 # Lessons an agent on this machine keeps for itself: local notes, not part of the repository.
 LESSONS.md
-
-# The impeccable design tool's config, cache and critiques for this checkout: local state, not part of the repository.
-.impeccable/
