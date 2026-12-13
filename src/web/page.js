@@ -1977,6 +1977,32 @@ const asked = new Set();
  * above, which a resync empties on purpose.
  */
 let showingAsk;
+/**
+ * What a confirmation is about, split from why it was stopped, on the first blank line: what is
+ * about to run goes in a box of its own, the reasoning goes under it.
+ */
+function askParts(text) {
+  const cut = text.indexOf("\n\n");
+  return { subject: cut === -1 ? text : text.slice(0, cut), why: cut === -1 ? "" : text.slice(cut + 2).trim() };
+}
+
+/** The input a select, input or editor ask draws in its field, or null for a confirm. */
+function askInput(req, field) {
+  if (req.method === "select") {
+    const input = document.createElement("select");
+    for (const o of req.options || []) input.append(new Option(o, o));
+    field.append(input);
+    return input;
+  }
+  if (req.method === "input" || req.method === "editor") {
+    const input = document.createElement("textarea");
+    input.style.width = "100%"; input.rows = req.method === "editor" ? 8 : 2; input.value = req.prefill || "";
+    field.append(input);
+    return input;
+  }
+  return null;
+}
+
 function onAsk(req) {
   if (req.method === "notify") { row("notice", "", req.message); return; }
   if (!["confirm", "select", "input", "editor"].includes(req.method)) return;
@@ -1993,23 +2019,14 @@ function onAsk(req) {
    * one paragraph they read as prose and get waved through. Split on the first blank line: what is
    * about to run goes in a box of its own, the reasoning goes under it.
    */
-  const text = String(req.message || "");
-  const cut = text.indexOf("\n\n");
-  const subject = cut === -1 ? text : text.slice(0, cut);
-  const why = cut === -1 ? "" : text.slice(cut + 2).trim();
+  const { subject, why } = askParts(String(req.message || ""));
   $("askBody").textContent = plain(subject);
   const reason = $("askWhy");
   reason.textContent = plain(why);
   reason.hidden = !why;
   const field = $("askField");
   field.innerHTML = "";
-  let input = null;
-  if (req.method === "select") { input = document.createElement("select"); for (const o of req.options || []) input.append(new Option(o, o)); field.append(input); }
-  if (req.method === "input" || req.method === "editor") {
-    input = document.createElement("textarea");
-    input.style.width = "100%"; input.rows = req.method === "editor" ? 8 : 2; input.value = req.prefill || "";
-    field.append(input);
-  }
+  const input = askInput(req, field);
   $("askOk").textContent = req.method === "confirm" ? "approve" : "ok";
   // Esc closes a dialog with no returnValue, which is already "declined". What must not happen is a
   // stray Enter approving something: the cancel button holds the focus, so it is what Enter hits.
