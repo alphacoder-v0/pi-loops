@@ -28,8 +28,8 @@ export default [
 		id: "03",
 		title: "the background runs a disabled job's /cron run row",
 		file: "src/host-runtime.ts",
-		find: "!canHold(job.sessionId) || !job.enabled) continue;",
-		replace: "!canHold(job.sessionId)) continue;",
+		find: "!canHold(job.sessionId) || !job.enabled);",
+		replace: "!canHold(job.sessionId));",
 		commands: held,
 	},
 	{

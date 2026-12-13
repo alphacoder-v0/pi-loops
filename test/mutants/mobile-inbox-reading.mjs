@@ -17,7 +17,7 @@ export default [
 		id: "02",
 		title: "returning to Inbox keeps only the raw pixel offset",
 		file: "src/web/page.js",
-		find: "      restoreVisibleInboxCards(list, position.cards);",
+		find: "    restoreVisibleInboxCards(list, position.cards);",
 		replace: "",
 		commands: [named("^phone Inbox keeps")],
 	},
