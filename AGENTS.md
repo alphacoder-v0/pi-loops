@@ -2,6 +2,11 @@
 
 Read [AGENT-LESSONS.md](AGENT-LESSONS.md) before starting and use its checklist before merging. Read local `LESSONS.md` too when present.
 
+## Git safety
+
+- Never push to `main`. Never use `git stash`.
+- Never discard or overwrite an uncommitted change that is not yours. `git reset --hard`, `git restore`, `git checkout -- <path>` and `git clean` discard changes without a question: use one only when every change that it discards is the task's.
+
 ## Git planning
 
 These rules also fit a repository with no remote: read `origin/main` as `main` and skip each `git fetch`.
