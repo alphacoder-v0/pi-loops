@@ -182,20 +182,41 @@ export function parentRuntimeFlags(argv: string[], parentCwd = process.cwd()): P
 				break;
 		}
 	};
-	for (let i = 2; i < argv.length; i++) {
+	const booleans: Record<string, "noSkills" | "noExtensions" | "noContextFiles" | "noPromptTemplates"> = {
+		"--no-skills": "noSkills",
+		"-ns": "noSkills",
+		"--no-extensions": "noExtensions",
+		"-ne": "noExtensions",
+		"--no-context-files": "noContextFiles",
+		"-nc": "noContextFiles",
+		"--no-prompt-templates": "noPromptTemplates",
+		"-np": "noPromptTemplates",
+	};
+	/** What one argv word does to the flags, as the number of extra words it consumes. */
+	const takeFlag = (i: number): number => {
 		const a = argv[i];
-		if (a === "--") break;
 		if (valued.has(a)) {
-			if (i + 1 < argv.length) take(a, argv[++i]);
-		} else if (a === "--no-skills" || a === "-ns") out.noSkills = true;
-		else if (a === "--no-extensions" || a === "-ne") out.noExtensions = true;
-		else if (a === "--no-context-files" || a === "-nc") out.noContextFiles = true;
-		else if (a === "--no-prompt-templates" || a === "-np") out.noPromptTemplates = true;
-		else if (skipValued.has(a)) i++;
-		else if (a.startsWith("--") && a.includes("=")) {
+			if (i + 1 < argv.length) {
+				take(a, argv[i + 1]);
+				return 1;
+			}
+			return 0;
+		}
+		const boolean = booleans[a];
+		if (boolean) {
+			out[boolean] = true;
+			return 0;
+		}
+		if (skipValued.has(a)) return 1;
+		if (a.startsWith("--") && a.includes("=")) {
 			const [k, v] = a.split(/=(.*)/s);
 			if (valued.has(k)) take(k, v);
 		}
+		return 0;
+	};
+	for (let i = 2; i < argv.length; i++) {
+		if (argv[i] === "--") break;
+		i += takeFlag(i);
 	}
 	return out;
 }
