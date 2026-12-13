@@ -35,7 +35,7 @@ export default [
 	},
 	{
 		id: "05", title: "Chat keeps another project's loops beside the conversation", file: "src/web/page.js",
-		find: "if (p === \"chat\" && listSelection.cwd !== undefined) {", replace: "if (false && p === \"chat\" && listSelection.cwd !== undefined) {",
+		find: "if (p === \"chat\" && listSelection.cwd !== undefined) dropListProject();", replace: "if (false && p === \"chat\" && listSelection.cwd !== undefined) dropListProject();",
 		commands: [page],
 	},
 	{
