@@ -2867,49 +2867,58 @@ function trackComposition(el) {
 trackComposition($("input"));
 const midWord = (e) => composing || e.isComposing || e.keyCode === 229 || Date.now() - composedAt < 50;
 
+/** Prompt history, but only while the caret is on the first/last line, so arrows still navigate
+ * a multi-line draft. True when the key was taken. */
+function promptHistoryKey(e) {
+  if (completions.length || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return false;
+  const el = $("input");
+  const before = el.value.slice(0, el.selectionStart);
+  const after = el.value.slice(el.selectionStart);
+  const atTop = !before.includes("\n");
+  const atEnd = !after.includes("\n");
+  if (e.key === "ArrowUp" && atTop && sentPrompts.length) {
+    if (promptIdx === -1) promptDraft = el.value;
+    promptIdx = Math.min(promptIdx + 1, sentPrompts.length - 1);
+    el.value = sentPrompts[sentPrompts.length - 1 - promptIdx];
+    autoGrow();
+    e.preventDefault();
+    return true;
+  }
+  if (e.key === "ArrowDown" && atEnd && promptIdx >= 0) {
+    promptIdx -= 1;
+    el.value = promptIdx === -1 ? promptDraft : sentPrompts[sentPrompts.length - 1 - promptIdx];
+    autoGrow();
+    e.preventDefault();
+    return true;
+  }
+  return false;
+}
+
+/** A key while the completion popover is open. True when the key was taken. */
+function completionKey(e) {
+  if (!completions.length) return false;
+  if (e.key === "ArrowDown") { e.preventDefault(); completionIdx = (completionIdx + 1) % completions.length; renderCompletions(); return true; }
+  if (e.key === "ArrowUp") { e.preventDefault(); completionIdx = (completionIdx - 1 + completions.length) % completions.length; renderCompletions(); return true; }
+  if (e.key === "Tab") { e.preventDefault(); accept(completionIdx); return true; }
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    // A command you have typed out in full needs no completing, and Enter on it means run it —
+    // which is what it means in a terminal. "/inbox" then Enter used to accept the completion it
+    // was already equal to and add a space, so every argumentless command took two Enters. Only
+    // when there is nothing left to add: a shorter prefix still gets the candidate, as before.
+    const it = completions[completionIdx];
+    if (it && completionToken(it) === it.value) { hidePop(); $("composer").requestSubmit(); return true; }
+    accept(completionIdx);
+    return true;
+  }
+  if (e.key === "Escape") { hidePop(); return true; }
+  return false;
+}
+
 $("input").onkeydown = (e) => {
   if (midWord(e)) return;
-  // Prompt history, but only while the caret is on the first/last line, so arrows still navigate
-  // a multi-line draft.
-  if (!completions.length && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
-    const el = $("input");
-    const before = el.value.slice(0, el.selectionStart);
-    const after = el.value.slice(el.selectionStart);
-    const atTop = !before.includes("\n");
-    const atEnd = !after.includes("\n");
-    if (e.key === "ArrowUp" && atTop && sentPrompts.length) {
-      if (promptIdx === -1) promptDraft = el.value;
-      promptIdx = Math.min(promptIdx + 1, sentPrompts.length - 1);
-      el.value = sentPrompts[sentPrompts.length - 1 - promptIdx];
-      autoGrow();
-      e.preventDefault();
-      return;
-    }
-    if (e.key === "ArrowDown" && atEnd && promptIdx >= 0) {
-      promptIdx -= 1;
-      el.value = promptIdx === -1 ? promptDraft : sentPrompts[sentPrompts.length - 1 - promptIdx];
-      autoGrow();
-      e.preventDefault();
-      return;
-    }
-  }
-  if (completions.length) {
-    if (e.key === "ArrowDown") { e.preventDefault(); completionIdx = (completionIdx + 1) % completions.length; renderCompletions(); return; }
-    if (e.key === "ArrowUp") { e.preventDefault(); completionIdx = (completionIdx - 1 + completions.length) % completions.length; renderCompletions(); return; }
-    if (e.key === "Tab") { e.preventDefault(); accept(completionIdx); return; }
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      // A command you have typed out in full needs no completing, and Enter on it means run it —
-      // which is what it means in a terminal. "/inbox" then Enter used to accept the completion it
-      // was already equal to and add a space, so every argumentless command took two Enters. Only
-      // when there is nothing left to add: a shorter prefix still gets the candidate, as before.
-      const it = completions[completionIdx];
-      if (it && completionToken(it) === it.value) { hidePop(); $("composer").requestSubmit(); return; }
-      accept(completionIdx);
-      return;
-    }
-    if (e.key === "Escape") { hidePop(); return; }
-  }
+  if (promptHistoryKey(e)) return;
+  if (completionKey(e)) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("composer").requestSubmit(); }
 };
 $("input").oninput = () => {
@@ -4008,6 +4017,21 @@ function inboxAttention(otherProjects = hasOtherProjectFindings()) {
   return otherProjects ? "new in other projects" : "";
 }
 
+/** What the all-clear line says when nothing is on: the loops exist but are off, or the starters invite the first one. */
+function nothingWatchingWords(allJobs, allRules) {
+  if (allJobs.length || allRules.length) return "Nothing needs you, and no loop here is on.";
+  // The starters say how to begin, in the list or in the conversation's place: one way is enough.
+  return offeredStarters().length ? "" : "Nothing is watching yet. Use + Watch for… to start a loop.";
+}
+
+/** Who watches, as a sentence start: the one loop's name, or a count of what watches — a fact that
+ * grows only when the person adds a loop, not an unread count. */
+function whoWatchesWords(jobs, rules) {
+  if (jobs.length === 1 && !rules.length) return plain(str(jobs[0].label || jobs[0].name || jobs[0].id)) + " is watching";
+  const counted = [jobs.length ? plural(jobs.length, "loop") : "", rules.length ? plural(rules.length, "rule") : ""];
+  return counted.filter(Boolean).join(" and ") + (jobs.length + rules.length === 1 ? " is" : " are") + " watching";
+}
+
 /**
  * An inbox with nothing for the person says so in one line (#484): silence alone reads the same as
  * nothing set up or the wrong project. A card, a proposal, a failing or a paused note replaces it.
@@ -4022,18 +4046,9 @@ function allClearWords() {
   const [allJobs, allRules] = [listOf(r.automation.jobs), listOf(r.automation.rules)];
   const jobs = allJobs.filter((j) => j.enabled);
   const rules = allRules.filter((x) => x.enabled);
-  if (!jobs.length && !rules.length) {
-    if (allJobs.length || allRules.length) return "Nothing needs you, and no loop here is on.";
-    // The starters say how to begin, in the list or in the conversation's place: one way is enough.
-    return offeredStarters().length ? "" : "Nothing is watching yet. Use + Watch for… to start a loop.";
-  }
-  // A count of what watches is a fact that grows only when the person adds a loop, not an unread count.
-  const counted = [jobs.length ? plural(jobs.length, "loop") : "", rules.length ? plural(rules.length, "rule") : ""];
-  const who = jobs.length === 1 && !rules.length
-    ? plain(str(jobs[0].label || jobs[0].name || jobs[0].id)) + " is watching"
-    : counted.filter(Boolean).join(" and ") + (jobs.length + rules.length === 1 ? " is" : " are") + " watching";
+  if (!jobs.length && !rules.length) return nothingWatchingWords(allJobs, allRules);
   const ahead = jobs.map((j) => Date.parse(j.next)).filter((at) => at > Date.now());
-  return "Nothing needs you. " + who + (ahead.length ? " · next " + clock(Math.min(...ahead)) : "") + ".";
+  return "Nothing needs you. " + whoWatchesWords(jobs, rules) + (ahead.length ? " · next " + clock(Math.min(...ahead)) : "") + ".";
 }
 
 function drawInboxAttention() {
