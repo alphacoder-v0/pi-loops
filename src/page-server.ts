@@ -773,16 +773,22 @@ const NO_ROUTE_AT_ALL = new Set(["new_session", "clone"]);
  */
 const VIRTUAL = /^(docker|virbr|br-|veth|vmnet|vboxnet|lxcbr|podman|cni|flannel|kube)/i;
 
+/** One interface's address as a row, or undefined when it is not one a browser elsewhere can use. */
+function lanRow(ni: os.NetworkInterfaceInfo, port: number, via: string): { url: string; via: string; rank: number } | undefined {
+	if (ni.family !== "IPv4" || ni.internal) return undefined;
+	const [a, b] = ni.address.split(".").map(Number);
+	// 100.64/10 is the range Tailscale hands out: if there is one, it is the answer.
+	const rank = a === 100 && b >= 64 && b <= 127 ? 0 : a === 192 && b === 168 ? 1 : a === 10 ? 2 : 3;
+	return { url: `http://${ni.address}:${port}/`, via, rank };
+}
+
 export function lanAddresses(port: number) {
 	const out = [];
 	for (const [name, list] of Object.entries(os.networkInterfaces())) {
 		if (VIRTUAL.test(name)) continue;
 		for (const ni of list ?? []) {
-			if (ni.family !== "IPv4" || ni.internal) continue;
-			const [a, b] = ni.address.split(".").map(Number);
-			// 100.64/10 is the range Tailscale hands out: if there is one, it is the answer.
-			const rank = a === 100 && b >= 64 && b <= 127 ? 0 : a === 192 && b === 168 ? 1 : a === 10 ? 2 : 3;
-			out.push({ url: `http://${ni.address}:${port}/`, via: name, rank });
+			const row = lanRow(ni, port, name);
+			if (row) out.push(row);
 		}
 	}
 	return out.sort((x, y) => x.rank - y.rank).map(({ url, via }) => ({ url, via }));
