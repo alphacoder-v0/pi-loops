@@ -3720,45 +3720,48 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (results.some((r) => (r.kind === "question" && r.said !== "esc") || (r.kind === "proposal" && (r.outcome === "set" || r.outcome === "cancelled")))) await drainRequests();
 	});
 
-	pi.on("session_shutdown", async (event, ctx) => {
-		sessionGeneration++;
-		leaving = true;
-		// Said on the way out, as it was when the last window handed loops on: closing the window does
-		// not stop them, and a person who just closed it is deciding whether they keep running. pi
-		// draws no notification while it quits, so the line goes to the terminal once pi has left it.
-		// A store that cannot be read must not cost the lease release and the stops below.
-		// This conversation's plain jobs too: closing it used to stop them, and now it does not. The
-		// line is worded at exit, once the background process has been started for them (below).
-		let mine = 0;
-		/** Set when this quit started pi-loops in the background and did not wait for it to register. */
-		let startedOnQuit = false;
-		if (event.reason === "quit") {
-			try {
-				// Only once pi has written the conversation's file: until then there is nothing to run them in.
-				const file = ctx.sessionManager.getSessionFile();
-				mine = file && fs.existsSync(file) ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === session.sessionId).length : 0;
-				const work = automationCounts();
-				const what = quitWhat(work, mine);
-				if (what && ctx.hasUI && ctx.mode === "tui") {
-					process.once("exit", () => {
-						const live = liveHostRecord();
-						const pause = hostPauseReason();
-						// `[host] auto = false`: with no other window open, pi-loops leaves with this one (0.22.8).
-						const lastWindow = !config.hostAuto && readUiPrefs(dir).host !== "started" && ![...openWindowPids(binding.store)].some((pid) => pid !== process.pid);
-						const line = quitLine(what, { lastWindow, live: !!live, startedOnQuit, pause });
-						process.stderr.write(`[pi-loops] ${line}\n`);
-					});
-				}
-			} catch (err: any) {
-				log.info(`quit line: ${errorText(err)}`);
+	/** The quit line's shared state: the exit hook reads startedOnQuit after the spawn below sets it. */
+	interface QuitLineState {
+		mine: number;
+		startedOnQuit: boolean;
+	}
+
+	/** Said on the way out, as it was when the last window handed loops on: closing the window does
+	 * not stop them, and a person who just closed it is deciding whether they keep running. pi
+	 * draws no notification while it quits, so the line goes to the terminal once pi has left it.
+	 * A store that cannot be read must not cost the lease release and the stops below.
+	 * This conversation's plain jobs too: closing it used to stop them, and now it does not. The
+	 * line is worded at exit, once the background process has been started for them (below). */
+	function noteQuitLine(event: { reason?: string }, ctx: ExtensionContext, state: QuitLineState): void {
+		if (event.reason !== "quit") return;
+		try {
+			// Only once pi has written the conversation's file: until then there is nothing to run them in.
+			const file = ctx.sessionManager.getSessionFile();
+			state.mine = file && fs.existsSync(file) ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === session.sessionId).length : 0;
+			const work = automationCounts();
+			const what = quitWhat(work, state.mine);
+			if (what && ctx.hasUI && ctx.mode === "tui") {
+				process.once("exit", () => {
+					const live = liveHostRecord();
+					const pause = hostPauseReason();
+					// `[host] auto = false`: with no other window open, pi-loops leaves with this one (0.22.8).
+					const lastWindow = !config.hostAuto && readUiPrefs(dir).host !== "started" && ![...openWindowPids(binding.store)].some((pid) => pid !== process.pid);
+					const line = quitLine(what, { lastWindow, live: !!live, startedOnQuit: state.startedOnQuit, pause });
+					process.stderr.write(`[pi-loops] ${line}\n`);
+				});
 			}
+		} catch (err: any) {
+			log.info(`quit line: ${errorText(err)}`);
 		}
-		// The host keeps running whatever this window does: nothing is handed off.
-		//
-		// `/new`, `/resume`, `/reload` and `/fork` replace the session inside the same process, and pi
-		// rebuilds the extension with it — so this scheduler must stop, or two would run at once.
-		// A run aborted by the swap gives its slot back (see `launch`), and the replacement session
-		// re-fires it on its first tick instead of losing it until the next due time.
+	}
+
+	/** The host keeps running whatever this window does: nothing is handed off.
+	 *
+	 * `/new`, `/resume`, `/reload` and `/fork` replace the session inside the same process, and pi
+	 * rebuilds the extension with it — so this scheduler must stop, or two would run at once.
+	 * A run aborted by the swap gives its slot back (see `launch`), and the replacement session
+	 * re-fires it on its first tick instead of losing it until the next due time. */
+	async function stopSchedulerAndWatches(): Promise<void> {
 		startHandled = false;
 		if (schedulerStarted) {
 			schedulerStarted = false;
@@ -3771,7 +3774,10 @@ export default function piLoops(pi: ExtensionAPI) {
 		storeWatch = undefined;
 		clearTimeout(storeWatchTimer);
 		storeWatchTimer = undefined;
-		// An answer's turn this window runs closes before the lease goes back.
+	}
+
+	/** An answer's turn this window runs closes before the lease goes back. */
+	async function releaseAnswersSessionLease(): Promise<void> {
 		await windowAnswers.leave(Date.now()).catch((err: any) => log.info(`answers: ${errorText(err)}`));
 		try {
 			leaveSession();
@@ -3783,28 +3789,44 @@ export default function piLoops(pi: ExtensionAPI) {
 		} catch (err: any) {
 			log.info(`lease release: ${errorText(err)}`);
 		}
+	}
+
+	/** Leaving by /new or /resume: in 0.22.8 that stopped the conversation's plain jobs, and now it
+	 * does not. Said once the next session has drawn, since pi draws nothing during the swap. */
+	function noteLeftLine(event: { reason?: string }): void {
+		try {
+			// A reload keeps the conversation; new, resume and fork leave it.
+			const left = event.reason !== "reload" ? session.sessionId : undefined;
+			const plain = left ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === left).length : 0;
+			leftLine = left ? leftConversationLine(left, plain, config.hostAuto) : undefined;
+		} catch (err: any) {
+			log.info(`left line: ${errorText(err)}`);
+		}
+	}
+
+	/** Closed now: its plain jobs are the background process's to run, and with no loop or rule on
+	 * this machine nothing has started one yet. With `[host] auto = false` and this the last window,
+	 * a process started now would only leave again.
+	 * Started, not waited for: quitting has nothing to do with the answer, and the wait cost seconds. */
+	async function startPlainJobsOnQuit(state: QuitLineState): Promise<void> {
+		if (!state.mine || !config.hostAuto) return;
+		const out = await hostTick(false, false, false).catch((err: any) => void log.info(`host: ${errorText(err)}`));
+		state.startedOnQuit = out?.action.kind === "spawn" && !!out.pid && !out.error;
+	}
+
+	pi.on("session_shutdown", async (event, ctx) => {
+		sessionGeneration++;
+		leaving = true;
+		const quitState: QuitLineState = { mine: 0, startedOnQuit: false };
+		noteQuitLine(event, ctx, quitState);
+		await stopSchedulerAndWatches();
+		await releaseAnswersSessionLease();
 		if (event.reason !== "quit") {
-			// Leaving by /new or /resume: in 0.22.8 that stopped the conversation's plain jobs, and now it
-			// does not. Said once the next session has drawn, since pi draws nothing during the swap.
-			try {
-				// A reload keeps the conversation; new, resume and fork leave it.
-				const left = event.reason !== "reload" ? session.sessionId : undefined;
-				const plain = left ? stores.jobs.load().filter((j) => j.enabled && !j.stateful && j.sessionId === left).length : 0;
-				leftLine = left ? leftConversationLine(left, plain, config.hostAuto) : undefined;
-			} catch (err: any) {
-				log.info(`left line: ${errorText(err)}`);
-			}
+			noteLeftLine(event);
 			await hookRunner?.drain(3000);
 			return; // the replacement session_start starts everything again
 		}
-		// Closed now: its plain jobs are the background process's to run, and with no loop or rule on
-		// this machine nothing has started one yet. With `[host] auto = false` and this the last window,
-		// a process started now would only leave again.
-		// Started, not waited for: quitting has nothing to do with the answer, and the wait cost seconds.
-		if (mine && config.hostAuto) {
-			const out = await hostTick(false, false, false).catch((err: any) => void log.info(`host: ${errorText(err)}`));
-			startedOnQuit = out?.action.kind === "spawn" && !!out.pid && !out.error;
-		}
+		await startPlainJobsOnQuit(quitState);
 		await hookRunner?.drain(3000);
 		await mcpPool.stopAll();
 		await stopMcpSources();
