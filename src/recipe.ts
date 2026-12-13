@@ -643,6 +643,28 @@ function refuseSymlinks(projectDir: string, targetDir: string, files: string[]):
 	}
 }
 
+/** One playbook file installed, or kept as edited: the level line is the wizard's, so it still
+ * moves, in the copy and in the base the next update merges against. */
+function installFile(recipe: Recipe, targetDir: string, f: string, level: AutonomyLevel, overwrite: boolean): void {
+	const dest = path.join(targetDir, f);
+	fs.mkdirSync(path.dirname(dest), { recursive: true });
+	const content = renderFile(recipe, f, level);
+	if (fs.existsSync(dest) && !overwrite) {
+		const existing = fs.readFileSync(dest, "utf8");
+		if (editedBeyondLevel(existing, content, level, isPlaybook(recipe, f))) {
+			if (isPlaybook(recipe, f)) {
+				const relevelled = setLevelLine(existing, level);
+				if (relevelled !== existing) fs.writeFileSync(dest, relevelled);
+				const orig = origPath(targetDir, f);
+				if (fs.existsSync(orig)) fs.writeFileSync(orig, setLevelLine(fs.readFileSync(orig, "utf8"), level));
+			}
+			return;
+		}
+	}
+	fs.writeFileSync(dest, content);
+	fs.writeFileSync(origPath(targetDir, f), content);
+}
+
 /**
  * Write the files and the untouched copies `update` merges against. Existing files are
  * overwritten only when `overwrite` says so — `planInstall().changed` is what the wizard shows
@@ -653,27 +675,7 @@ export function installFiles(recipe: Recipe, projectDir: string, level: Autonomy
 	const files = playbookFiles(recipe.manifest);
 	refuseSymlinks(projectDir, targetDir, [...files, ...(recipe.manifest.setup ? [recipe.manifest.setup] : [])]);
 	fs.mkdirSync(targetDir, { recursive: true });
-	for (const f of files) {
-		const dest = path.join(targetDir, f);
-		fs.mkdirSync(path.dirname(dest), { recursive: true });
-		const content = renderFile(recipe, f, level);
-		if (fs.existsSync(dest) && !opts.overwrite) {
-			const existing = fs.readFileSync(dest, "utf8");
-			if (editedBeyondLevel(existing, content, level, isPlaybook(recipe, f))) {
-				// Kept as edited — but the level line is the wizard's, so it still moves, in the copy and
-				// in the base the next update merges against.
-				if (isPlaybook(recipe, f)) {
-					const relevelled = setLevelLine(existing, level);
-					if (relevelled !== existing) fs.writeFileSync(dest, relevelled);
-					const orig = origPath(targetDir, f);
-					if (fs.existsSync(orig)) fs.writeFileSync(orig, setLevelLine(fs.readFileSync(orig, "utf8"), level));
-				}
-				continue;
-			}
-		}
-		fs.writeFileSync(dest, content);
-		fs.writeFileSync(origPath(targetDir, f), content);
-	}
+	for (const f of files) installFile(recipe, targetDir, f, level, opts.overwrite);
 	if (recipe.manifest.setup) {
 		// The setup script is copied too, so what ran is what is there to read afterwards — and its
 		// untouched copy is kept the way a playbook's is, so `--purge` can tell an edit from the original.

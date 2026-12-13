@@ -244,6 +244,16 @@ function reserveFormat(grid) {
   place(grid, s - 8, 8, 1); // the dark module, always set
 }
 
+/** The 5x5 alignment pattern centred on (r, c): light ring inside dark. */
+function alignRing(grid, r, c) {
+  for (let dr = -2; dr <= 2; dr++) {
+    for (let dc = -2; dc <= 2; dc++) {
+      const ring = Math.max(Math.abs(dr), Math.abs(dc));
+      place(grid, r + dr, c + dc, ring === 1 ? 0 : 1);
+    }
+  }
+}
+
 function skeleton(version) {
   const grid = blank(17 + version * 4);
   const s = grid.size;
@@ -257,16 +267,24 @@ function skeleton(version) {
   for (const r of ALIGN[version]) {
     for (const c of ALIGN[version]) {
       if (grid.m[r][c] !== -1) continue; // never on top of a finder
-      for (let dr = -2; dr <= 2; dr++) {
-        for (let dc = -2; dc <= 2; dc++) {
-          const ring = Math.max(Math.abs(dr), Math.abs(dc));
-          place(grid, r + dr, c + dc, ring === 1 ? 0 : 1);
-        }
-      }
+      alignRing(grid, r, c);
     }
   }
   reserveFormat(grid);
   return grid;
+}
+
+/** One pair of columns, bottom up or top down: what one zigzag pass places, as the bit index after it. */
+function fillPair(grid, right, up, bits, at) {
+  const s = grid.size;
+  for (let step = 0; step < s; step++) {
+    const row = up ? s - 1 - step : step;
+    for (const col of [right, right - 1]) {
+      if (grid.m[row][col] !== -1) continue;
+      grid.m[row][col] = at < bits.length ? bits[at++] : 0;
+    }
+  }
+  return at;
 }
 
 /** The zigzag: two columns at a time, right to left, skipping the timing column. */
@@ -278,13 +296,7 @@ function fill(grid, words) {
   let up = true;
   for (let right = s - 1; right > 0; right -= 2) {
     if (right === 6) right = 5; // the vertical timing pattern is not a data column
-    for (let step = 0; step < s; step++) {
-      const row = up ? s - 1 - step : step;
-      for (const col of [right, right - 1]) {
-        if (grid.m[row][col] !== -1) continue;
-        grid.m[row][col] = at < bits.length ? bits[at++] : 0;
-      }
-    }
+    at = fillPair(grid, right, up, bits, at);
     up = !up;
   }
 }
