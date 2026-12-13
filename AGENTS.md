@@ -2,11 +2,24 @@
 
 Read [AGENT-LESSONS.md](AGENT-LESSONS.md) before starting and use its checklist before merging. Read local `LESSONS.md` too when present.
 
+## Git planning
+
+These rules also fit a repository with no remote: read `origin/main` as `main` and skip each `git fetch`.
+
+1. Plan before you edit: list the changes and mark which change depends on which.
+2. Give each independent change its own `<type>/<slug>` branch from `origin/main`. Do not stack it.
+3. Stack only changes with a real dependency, in at most 4 layers. Name the layers `stack/<feature>/01-<name>`, `02-<name>`, and start each layer above `01` from the layer below it. Keep a whole stack in one checkout. Outside the check in rule 6, change a lower layer with a new commit: an amend on that branch leaves the old commit in the layers above. `git rebase --update-refs stack/<feature>/<layer>` from the top of the stack brings the new commit into the layers above.
+4. Put a shared contract (a type, an interface, a schema, a configuration key) in layer `01`.
+5. One commit does one thing. A subject that needs "and" is two commits.
+6. When a layer is complete, run the check on every commit, from the top of the stack: `git rebase --keep-base --update-refs -x "npm run typecheck && npm run lint" origin/main`. `--keep-base` leaves the commits where they are. The rebase stops at the first commit that fails; fix that commit there. If the layer of that commit is pushed, the fix rewrites it: first get the authorization in step 4 of the [git workflow](#git-workflow).
+7. When `origin/main` moves, run this from the top of the stack: `git fetch origin main && git rebase --update-refs origin/main`. `--update-refs` moves every local branch that points into the stack; without it the lower layers stay behind. A backup of a layer is a tag, because a backup branch moves too. Do not run this while a layer is pushed and not merged: it rewrites that layer, and a rewrite needs the authorization in step 4 of the [git workflow](#git-workflow). Right after a layer merges, the move in rule 8 comes first.
+8. Land a stack from the bottom up. Each layer is its own pull request to `main` through the [git workflow](#git-workflow): push a layer only after the layer below it has merged. Each time a layer merges, move the layers above it once, from the top of the stack, before any other rebase. Take the merged commit from that pull request, not from `$head`: `merged=$(gh pr view "$pr" --json state,headRefOid --jq 'select(.state == "MERGED") | .headRefOid')`, then `git fetch origin main "refs/pull/$pr/head" && git rebase --update-refs --onto origin/main "$merged"`. Then check out the next layer, set `branch` to its name and continue at step 4 of the workflow. In a repository with no remote, merge each layer instead, `01` first, in the checkout that holds `main`: `git merge --ff-only stack/<feature>/01-<name>`.
+
 ## Git workflow
 
 For a repository change, follow these steps in order. Stop at the last action the owner authorized. On a follow-up before the pull request merges, reuse the task branch and resume at the first step whose result is missing or stale. A follow-up after the merge is a new task. A failed command or check stops the next step until the failure is resolved.
 
-1. **Select the branch before editing.** For a task that already has a branch, set `branch` to its name and check it out. If the branch is only on `origin`, run `git fetch origin "$branch"` first. If another checkout holds the branch, stop and report. For a new task, choose an unused `<type>/<slug>` branch. Use a type such as `fix`, `feat`, `refactor`, `docs`, `test`, or `chore`. Describe the change in lowercase words joined by hyphens. For example:
+1. **Select the branch before editing.** For a task that already has a branch, set `branch` to its name and check it out. If the branch is only on `origin`, run `git fetch origin "$branch"` first. If another checkout holds the branch, stop and report. For a new task, choose an unused `<type>/<slug>` branch. Use a type such as `fix`, `feat`, `refactor`, `docs`, `test`, or `chore`. Describe the change in lowercase words joined by hyphens. A layer of a stack takes its name and its start from [Git planning](#git-planning). For example:
 
    ```sh
    branch=docs/order-git-workflow
