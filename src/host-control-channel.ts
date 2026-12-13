@@ -358,6 +358,22 @@ export const API_KEY_REFUSAL = "--api-key would be kept on disk with the page's 
 /** pi arguments that would make a page's pi something other than a window: never passed through. */
 const NOT_A_WINDOW = ["--mode", "-p", "--print", "--session-dir"];
 
+/** Why one of pi's arguments keeps the child from being a window, or undefined. */
+function piArgRefusal(piArgs: string[]): string | undefined {
+	for (const arg of piArgs) {
+		if (arg === "--api-key" || arg.startsWith("--api-key=")) return API_KEY_REFUSAL;
+		const flag = NOT_A_WINDOW.find((f) => arg === f || arg.startsWith(`${f}=`));
+		if (flag) return `${flag} would make the child something other than a window`;
+	}
+	return undefined;
+}
+
+/** Why one of the boolean fields is mistyped, or undefined. */
+function booleanRefusal(req: Partial<PageOpenRequest>): string | undefined {
+	for (const field of ["openFile", "copyKey"] as const) if (req[field] !== undefined && typeof req[field] !== "boolean") return `page-open: ${field} must be true or false`;
+	return undefined;
+}
+
 /**
  * What `page-open` refuses before anything is started, or undefined. The request came over the
  * socket: `cwd` has to be a directory that exists, named absolutely, and every pi argument a string.
@@ -365,16 +381,11 @@ const NOT_A_WINDOW = ["--mode", "-p", "--print", "--session-dir"];
 export function pageOpenRefusal(req: Partial<PageOpenRequest>): string | undefined {
 	if (typeof req.cwd !== "string" || !path.isAbsolute(req.cwd) || !isDirectory(req.cwd)) return "page-open needs cwd, an absolute path to a directory";
 	if (!Array.isArray(req.piArgs) || !req.piArgs.every((a) => typeof a === "string")) return "page-open needs piArgs, a list of strings";
-	for (const arg of req.piArgs) {
-		if (arg === "--api-key" || arg.startsWith("--api-key=")) return API_KEY_REFUSAL;
-		const flag = NOT_A_WINDOW.find((f) => arg === f || arg.startsWith(`${f}=`));
-		if (flag) return `${flag} would make the child something other than a window`;
-	}
+	const argRefusal = piArgRefusal(req.piArgs);
+	if (argRefusal) return argRefusal;
 	if (req.sessionId !== undefined && typeof req.sessionId !== "string") return "page-open: sessionId must be a string";
 	if (req.sessionFile !== undefined && (typeof req.sessionFile !== "string" || !path.isAbsolute(req.sessionFile))) return "page-open: sessionFile must be an absolute path";
-	if (req.openFile !== undefined && typeof req.openFile !== "boolean") return "page-open: openFile must be true or false";
-	if (req.copyKey !== undefined && typeof req.copyKey !== "boolean") return "page-open: copyKey must be true or false";
-	return undefined;
+	return booleanRefusal(req);
 }
 
 function isDirectory(p: string): boolean {

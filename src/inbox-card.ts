@@ -170,6 +170,18 @@ function ruleField(ruleId: string, ctx: CardContext): NonNullable<InboxCard["rul
 	return condition ? { id: ruleId, condition: capChars(redact(screenText(condition)).replace(/\s+/g, " "), RULE_CONDITION_CHARS - 1) } : { id: ruleId };
 }
 
+/** What filed the entry as the card classifies it, with the loop or rule it belongs to. A rule
+ * check files its result with the first matched rule's id (src/check-run.ts); a push with no rule
+ * files its source label there, which names no rule. */
+function originOf(entry: InboxEntry): { origin: "rule" | "undelivered" | "loop"; loopId: string | undefined; ruleId: string | undefined } {
+	const origin = entry.source.startsWith("trigger:") ? "rule" : deadLetterParts(entry) ? "undelivered" : "loop";
+	return {
+		origin,
+		loopId: origin === "loop" ? entry.job_id : undefined,
+		ruleId: origin === "rule" && entry.job_id?.startsWith("dyn-") ? entry.job_id : undefined,
+	};
+}
+
 /**
  * One finding as a card, or undefined for a line with no id or no text: `readFinding` turns a
  * line `{}` into an entry with both empty, and a button that sends an empty id names nothing.
@@ -179,11 +191,7 @@ function ruleField(ruleId: string, ctx: CardContext): NonNullable<InboxCard["rul
 export function inboxCard(entry: InboxEntry, ctx: CardContext): InboxCard | undefined {
 	if (!entry.id || !entry.text) return undefined;
 	const text = capChars(cardText(entry.text), INBOX_TEXT_MAX_CHARS);
-	const origin = entry.source.startsWith("trigger:") ? "rule" : deadLetterParts(entry) ? "undelivered" : "loop";
-	const loopId = origin === "loop" ? entry.job_id : undefined;
-	// A rule check files its result with the first matched rule's id (src/check-run.ts); a push
-	// with no rule files its source label there, which names no rule.
-	const ruleId = origin === "rule" && entry.job_id?.startsWith("dyn-") ? entry.job_id : undefined;
+	const { origin, loopId, ruleId } = originOf(entry);
 	return {
 		id: entry.id,
 		kind: entry.ask || entry.kind === "checkpoint" ? "decision" : "news",
@@ -455,6 +463,19 @@ export function answerLineFrom(finding: InboxEntry, read: AnswerReads): string |
 	return answerLine(finding, row, summary, questionWindowOpen(finding, read.lease));
 }
 
+/** What a pending answer's line says. A conversation's question runs in the window that has it
+ * open, as a turn after the current one (design 6.4). */
+function pendingLine(why: string, finding: InboxEntry, conversationOpen: boolean): string {
+	if (why) return `Waiting to run: ${why}`;
+	return conversationOpen && finding.ask && parseLane(finding.ask.lane)?.kind === "conversation" ? CONVERSATION_YES : "Waiting to run";
+}
+
+/** What a done answer's line says: the run's first line of summary when there is one. */
+function doneLine(summary: string | undefined): string {
+	const first = cardText(summary?.split("\n").find((line) => line.trim()) ?? "").trim();
+	return first ? `Done · ${first}` : "Done";
+}
+
 /**
  * What a card, `/inbox all` and the CLI say of a finding's answer (design 6.1), or undefined when
  * there is nothing to say: a finding that is not claimed, or an answer this version cannot read.
@@ -470,15 +491,11 @@ export function answerLine(finding: InboxEntry, row?: Row, summary?: string, con
 	const why = cardText(status.why ?? "");
 	switch (status.status) {
 		case "pending":
-			if (why) return `Waiting to run: ${why}`;
-			// A conversation's question runs in the window that has it open, as a turn after the current one (design 6.4).
-			return conversationOpen && finding.ask && parseLane(finding.ask.lane)?.kind === "conversation" ? CONVERSATION_YES : "Waiting to run";
+			return pendingLine(why, finding, conversationOpen);
 		case "started":
 			return "Running";
-		case "done": {
-			const first = cardText(summary?.split("\n").find((line) => line.trim()) ?? "").trim();
-			return first ? `Done · ${first}` : "Done";
-		}
+		case "done":
+			return doneLine(summary);
 		case "unfinished":
 			return `Started and did not finish (${why}).${finding.ask ? ` ${status.ending ?? MAY_HAVE_RUN}` : ""}`;
 		case "not_run":
