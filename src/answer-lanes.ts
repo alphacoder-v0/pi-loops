@@ -207,6 +207,17 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 		}
 	}
 
+	/** A row's executor, with the conversation's lease taken when the read without it finds the row
+	 * ready to start. A conversation's lease is a lock of its own, taken before `inbox.lock`; without
+	 * it, no meet can start a run. */
+	function meetTarget(lane: Lane, row: { id: string }, at: number): { executor: ReturnType<typeof executorFor>; held: Held | undefined } {
+		let executor = lane.kind === "conversation" ? executorFor(lane, undefined, NOT_TAKEN) : executorFor(lane);
+		if (lane.kind !== "conversation" || answers.foresee(lane, row.id, executorFor(lane), at) !== "E4") return { executor, held: undefined };
+		const got = deps.conversations.hold(lane.id, row.id, at);
+		if ("refused" in got) return { executor: executorFor(lane, undefined, `${NOT_TAKEN} (${got.refused})`), held: undefined };
+		return { executor: executorFor(lane, got), held: got };
+	}
+
 	async function drainRows(lane: Lane, at: number): Promise<MeetOutcome[]> {
 		const rows = stores.requests.list(lane.id).filter(isAnswerRow).sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
 		const out: MeetOutcome[] = [];
@@ -214,18 +225,9 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 			let met: MeetOutcome;
 			let held: Held | undefined;
 			try {
-				// A conversation's lease is a lock of its own, taken before `inbox.lock` and only for a row
-				// the read without the lock finds ready to start. Without it, no meet can start a run.
-				let executor = lane.kind === "conversation" ? executorFor(lane, undefined, NOT_TAKEN) : executorFor(lane);
-				if (lane.kind === "conversation" && answers.foresee(lane, row.id, executorFor(lane), at) === "E4") {
-					const got = deps.conversations.hold(lane.id, row.id, at);
-					if ("refused" in got) executor = executorFor(lane, undefined, `${NOT_TAKEN} (${got.refused})`);
-					else {
-						held = got;
-						executor = executorFor(lane, held);
-					}
-				}
-				met = await answers.meet(lane, row.id, executor, at);
+				const target = meetTarget(lane, row, at);
+				held = target.held;
+				met = await answers.meet(lane, row.id, target.executor, at);
 			} catch (error) {
 				if (held) deps.conversations.release(held, false);
 				deps.log(`answer ${row.id.slice(0, 12)} in ${lane.id}: ${errorText(error)}`);

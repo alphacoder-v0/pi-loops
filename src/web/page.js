@@ -5157,20 +5157,45 @@ drawNotifyToggle();
 /** Which pane shows: the address says; with no word from it, the conversation. The page never moves by itself (#452). */
 const PANES = { inbox: $("tabInbox"), chat: $("tabChat"), loops: $("tabLoops") };
 let savedInboxPosition;
+/** Where the inbox was, kept for the phone's way back to it. */
+function saveInboxPlace() {
+  const list = $("lscroll");
+  savedInboxPosition = { selection: listSelection, scrollTop: list.scrollTop, cards: visibleInboxCards(list) };
+}
+
+/** The inbox as it was left, when the selection is still the one that was left. */
+function restoreInboxPlace() {
+  const position = savedInboxPosition;
+  savedInboxPosition = undefined;
+  const list = $("lscroll");
+  if (position?.selection === listSelection) {
+    list.scrollTop = position.scrollTop;
+    restoreVisibleInboxCards(list, position.cards);
+  } else {
+    list.scrollTop = 0;
+  }
+}
+
+/** The list's project filter dropped, as going to a conversation's Chat means. */
+function dropListProject() {
+  setListProject(undefined);
+  refreshList().catch(() => {});
+}
+
+/** The composer's height and the feed's bottom, taken again once Chat shows. */
+function rescrollChat() {
+  autoGrow();
+  if (atBottom) feed.scrollTop = feed.scrollHeight;
+}
+
 function showPane(pane) {
   // No pane named: the conversation, where a first run's starters are (#435).
   const p = PANES[pane] ? pane : "chat";
   // Inside a conversation the rail beside it shows its own project's loops (#473).
-  if (p === "chat" && listSelection.cwd !== undefined) {
-    setListProject(undefined);
-    refreshList().catch(() => {});
-  }
+  if (p === "chat" && listSelection.cwd !== undefined) dropListProject();
   const previous = document.body.dataset.pane;
   const switchingOnPhone = previous !== p && phone();
-  if (switchingOnPhone && previous === "inbox") {
-    const list = $("lscroll");
-    savedInboxPosition = { selection: listSelection, scrollTop: list.scrollTop, cards: visibleInboxCards(list) };
-  }
+  if (switchingOnPhone && previous === "inbox") saveInboxPlace();
   document.body.dataset.pane = p;
   // One loop's findings is a look from its count, not a mode: leaving home ends it.
   if (p !== "inbox" && loopFilter) { loopFilter = undefined; drawInbox(); }
@@ -5180,22 +5205,9 @@ function showPane(pane) {
   $("railChat").classList.toggle("on", p === "chat");
   drawStarters();
   applyPanelHere();
-  if (switchingOnPhone && previous && p === "inbox") {
-    const position = savedInboxPosition;
-    savedInboxPosition = undefined;
-    const list = $("lscroll");
-    if (position?.selection === listSelection) {
-      list.scrollTop = position.scrollTop;
-      restoreVisibleInboxCards(list, position.cards);
-    } else {
-      list.scrollTop = 0;
-    }
-  }
+  if (switchingOnPhone && previous && p === "inbox") restoreInboxPlace();
   // A pane that was display:none measured nothing: the composer's height and the feed's bottom are taken again once Chat shows.
-  if (p === "chat") {
-    autoGrow();
-    if (atBottom) feed.scrollTop = feed.scrollHeight;
-  }
+  if (p === "chat") rescrollChat();
 }
 /** What a tab at the bottom does: the pane, kept in the address so Back returns. */
 function goToPane(k) {
