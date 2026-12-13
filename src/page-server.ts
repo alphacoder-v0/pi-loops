@@ -1793,6 +1793,21 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 
 	type Opened = { child: PageChild } | { status: number; body: Record<string, unknown>; decision?: ReturnType<typeof decideOpen> };
 
+	/** A conversation no lease names (from before 0.23, a `pi -p` run, a pi without pi-loops) opens
+	 * from pi's own file, found by its header id under pi's sessions root: what `pi --session` takes. */
+	function conversationLease(sessionId: string): Partial<Pick<SessionLease, "sessionFile" | "cwd" | "holder">> | undefined {
+		return opts.sessions.known(sessionId) ?? (pool.get(sessionId) ? undefined : index.byId(sessionId));
+	}
+
+	/** An open that cannot start says why in one line: a run in the background, an unsaved terminal,
+	 * a crash loop. Undefined when the open can go ahead. */
+	function openRefusal(decision: ReturnType<typeof decideOpen>): Opened | undefined {
+		if (decision.kind === "wait-background") return { status: 409, body: { error: waitingLine(decision.label), waiting: { runId: decision.runId, label: decision.label } }, decision };
+		if (decision.kind === "wait-terminal") return { status: 409, body: { error: unsavedLine }, decision };
+		if (decision.kind === "crash-looping") return { status: 503, body: { error: crashLine }, decision };
+		return undefined;
+	}
+
 	/**
 	 * The child of a conversation named in a URL, started when the conversation is one pi-loops knows
 	 * and `decideOpen` says start. A session id is accepted only when it is a usable file name and the
@@ -1800,9 +1815,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	 */
 	async function conversation(sessionId: string | undefined): Promise<Opened> {
 		if (sessionId === undefined) return { status: 404, body: NO_SUCH };
-		// A conversation no lease names (from before 0.23, a `pi -p` run, a pi without pi-loops) opens
-		// from pi's own file, found by its header id under pi's sessions root: what `pi --session` takes.
-		const lease: Partial<Pick<SessionLease, "sessionFile" | "cwd" | "holder">> | undefined = opts.sessions.known(sessionId) ?? (pool.get(sessionId) ? undefined : index.byId(sessionId));
+		const lease = conversationLease(sessionId);
 		const fileMissing = !!lease?.sessionFile && !fs.existsSync(lease.sessionFile);
 		// Its own file now: a conversation pi started another one for opens as itself again.
 		if (lease?.sessionFile && !fileMissing) pool.forgetMove(sessionId);
@@ -1810,9 +1823,8 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const known = have ? undefined : lease;
 		if (!have && !(known?.cwd && known.sessionFile)) return { status: 404, body: NO_SUCH };
 		const decision = decideOpen({ child: have ? viewOf(sessionId) : undefined, heldTurn: opts.heldTurn?.(sessionId), lease: known, fileMissing, crashes: pool.crashes(sessionId), now: Date.now() });
-		if (decision.kind === "wait-background") return { status: 409, body: { error: waitingLine(decision.label), waiting: { runId: decision.runId, label: decision.label } }, decision };
-		if (decision.kind === "wait-terminal") return { status: 409, body: { error: unsavedLine }, decision };
-		if (decision.kind === "crash-looping") return { status: 503, body: { error: crashLine }, decision };
+		const refusal = openRefusal(decision);
+		if (refusal) return refusal;
 		if (have) return { child: have };
 		try {
 			return { child: await pool.open({ sessionId, sessionFile: known?.sessionFile, cwd: known?.cwd as string, piArgs: argsFor(sessionId, known?.cwd as string) }) };

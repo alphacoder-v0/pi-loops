@@ -192,6 +192,15 @@ export interface SnapshotExtra {
 	automation: (cwd: string, sessionId: any) => unknown;
 }
 
+/** The session file a swap targets. `reopen`: the session pi is in, read again from disk, where
+ * another window wrote after pi read it. */
+function swapTarget(file: string | undefined, reopen: boolean, current: string | undefined): { file: string } | { error: string } {
+	if (reopen) file = current;
+	if (!file) return { error: "this session has no file on disk (pi was started with --no-session)" };
+	if (!reopen && current && realpathish(file) === realpathish(current)) return { error: "this is the session you are already in" };
+	return { file };
+}
+
 export class PageChild {
 	/** The producer identity of this child's rows: one per spawn. */
 	readonly instance = randomUUID();
@@ -756,10 +765,9 @@ export class PageChild {
 		if (!before?.success) return { success: false, error: before?.error ?? "pi did not answer" };
 		if (before.data?.isStreaming || before.data?.isCompacting) return { success: false, error: "a turn is running — stop it first" };
 		const current = before.data?.sessionFile;
-		// `reopen`: the session pi is in, read again from disk, where another window wrote after pi read it.
-		if (reopen) file = current;
-		if (!file) return { success: false, error: "this session has no file on disk (pi was started with --no-session)" };
-		if (!reopen && current && realpathish(file) === realpathish(current)) return { success: false, error: "this is the session you are already in" };
+		const target = swapTarget(file, reopen, current);
+		if ("error" in target) return { success: false, error: target.error };
+		file = target.file;
 		const answer = await this.rpc({ type: "switch_session", sessionPath: file }, 60_000);
 		if (!answer?.success) return answer ?? { success: false, error: "pi did not answer" };
 		if (answer.data?.cancelled) return { success: true, data: { cancelled: true } };
