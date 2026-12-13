@@ -1253,6 +1253,33 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			const claim = jobClaim(j.id, rows);
 			return claim && claimAlive(claim) ? claim.run : undefined;
 		};
+		/** The run Stop this run names: the whole id, which the page posts back as it is.
+		 * Only a run pi-loops in the background holds (a loop's run, a held turn) can be stopped from
+		 * here; a plain job's turn in a window is that window's to stop. A held turn is the claim on
+		 * the job's row, written by the background process. */
+		const runStopOf = (j: any): { runId: string; since: string } | undefined => {
+			if (j.status.run && typeof j.status.run.runId === "string" && hostPid !== undefined && j.status.run.pid === hostPid) return { runId: j.status.run.runId, since: j.status.run.startedAt };
+			const held = heldClaim(j);
+			if (held && hostPid !== undefined && held.pid === hostPid) return { runId: held.id, since: held.started_at };
+			return undefined;
+		};
+		/** The loop's gate (design 6.7): its command, how many looks held it since its output changed and when that was, or why it is failing. */
+		const gateRowOf = (j: any): Record<string, unknown> | undefined => {
+			if (!j.stateful || !j.status.gate) return undefined;
+			return { command: gateShown(j.status.gate.command), looks: j.status.gate.looks, ...(j.status.gate.since ? { since: j.status.gate.since } : {}), ...(j.status.gate.failing !== undefined ? { failing: gateShown(j.status.gate.failing) } : {}) };
+		};
+		/** What the loop set for itself with wake_me (design 6.6): its next wake, and its quiet while that is ahead. */
+		const wakeRowOf = (j: any, now: number): { wake?: unknown; quiet?: unknown } => ({
+			wake: j.stateful && j.status.wake ? { at: j.status.wake.at, note: plainLine(maskSecrets(j.status.wake.note)) } : undefined,
+			quiet: j.stateful && j.status.quiet && Date.parse(j.status.quiet.until) > now ? { until: j.status.quiet.until, why: plainLine(maskSecrets(j.status.quiet.why)) } : undefined,
+		});
+		/** Only for a job that is actually going to run, which is the rule `/cron` follows. The time is
+		 * computed from the job when the page asks for its state. Where it runs when that is not here,
+		 * in the terminal's words (src/job-owner.ts); a disabled one runs nowhere, and the card says it. */
+		const nextRowOf = (j: any, now: number): { next?: unknown; asleep?: unknown } => ({
+			next: j.enabled && runsSomewhere(owned(j), view) ? nextRunStamp({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now) : undefined,
+			asleep: j.enabled ? asleepNote(owned(j), view) : undefined,
+		});
 		const jobs = allJobs.filter(inThisProject).map((j: any) => cleanRow({
 			id: j.id,
 			name: j.name,
@@ -1269,20 +1296,13 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			// The streak, only for a loop that counts as failing by the rule `/cron` and the Background view use.
 			failing: failingJobs([j])[0]?.status.streak,
 			running: !!j.status.run || heldClaim(j) !== undefined,
-			// The run Stop this run names: the whole id, which the page posts back as it is.
-			// Only a run pi-loops in the background holds (a loop's run, a held turn) can be stopped from
-			// here; a plain job's turn in a window is that window's to stop. A held turn is the claim on
-			// the job's row, written by the background process.
-			run: j.status.run && typeof j.status.run.runId === "string" && hostPid !== undefined && j.status.run.pid === hostPid ? { runId: j.status.run.runId, since: j.status.run.startedAt } : heldClaim(j) && hostPid !== undefined && heldClaim(j)!.pid === hostPid ? { runId: heldClaim(j)!.id, since: heldClaim(j)!.started_at } : undefined,
+			run: runStopOf(j),
 			// How the loop's latest run ended, which is what the row says once a stop is through.
 			lastEnd: lastEndOf(j.id),
 			// A loop's worth, and at most one suggestion that never applies itself (src/job-tune.ts).
 			...loopWorth(j, now),
-			// What the loop set for itself with wake_me (design 6.6): its next wake, and its quiet while that is ahead.
-			wake: j.stateful && j.status.wake ? { at: j.status.wake.at, note: plainLine(maskSecrets(j.status.wake.note)) } : undefined,
-			quiet: j.stateful && j.status.quiet && Date.parse(j.status.quiet.until) > now ? { until: j.status.quiet.until, why: plainLine(maskSecrets(j.status.quiet.why)) } : undefined,
-			// The loop's gate (design 6.7): its command, how many looks held it since its output changed and when that was, or why it is failing.
-			gate: j.stateful && j.status.gate ? { command: gateShown(j.status.gate.command), looks: j.status.gate.looks, ...(j.status.gate.since ? { since: j.status.gate.since } : {}), ...(j.status.gate.failing !== undefined ? { failing: gateShown(j.status.gate.failing) } : {}) } : undefined,
+			...wakeRowOf(j, now),
+			gate: gateRowOf(j),
 			// The open body of a card shows these, which the terminal's `/cron` line has and the panel
 			// did not; they leave the store as they were written, no reshaping.
 			cwd: j.cwd,
@@ -1295,12 +1315,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			// is the position in a numbered list — which this panel does not have, so telling someone to
 			// use one was telling them to go and find a terminal. A name or a full id resolves anywhere.
 			ref: j.name || j.id,
-			// Only for a job that is actually going to run, which is the rule `/cron` follows. The time
-			// is computed from the job when the page asks for its state.
-			next: j.enabled && runsSomewhere(owned(j), view) ? nextRunStamp({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now) : undefined,
-			// Where it runs when that is not here, in the terminal's words (src/job-owner.ts). A disabled
-			// one runs nowhere, and the card already says it is off.
-			asleep: j.enabled ? asleepNote(owned(j), view) : undefined,
+			...nextRowOf(j, now),
 		}));
 		const allRules = rulesHere();
 		const rules = allRules
