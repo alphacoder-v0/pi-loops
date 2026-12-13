@@ -104,6 +104,17 @@ const shownLines = (text: string) => redact(text.split("\n").map(plainLine).join
 /** A value as `/cron add` reads one quoted token (src/args.ts `tokenize`). */
 const quoted = (value: string) => `'${value.replace(/[\\']/g, (c) => `\\${c}`)}'`;
 
+/** The schedule as `/cron add` types it: a cron expression, an every, or an at. */
+function specOf(schedule: Extract<WatchPlan, { kind: "schedule" }>["job"]["schedule"]): string {
+	return schedule.kind === "cron" ? schedule.expr : schedule.kind === "every" ? `every ${formatDuration(schedule.ms)}` : `at ${stamp(schedule.at).slice(0, 16)}`;
+}
+
+/** The terminal line that would add the job the card proposes. */
+function cronAddCommand(plan: WatchPlan & { kind: "schedule" }): string {
+	const spec = specOf(plan.job.schedule);
+	return `/cron add${plan.where === "inbox" ? " --stateful" : ""}${plan.job.name ? ` --name ${plan.job.name}` : ""}${plan.job.gate ? ` --gate ${quoted(plan.job.gate.command)}` : ""} "${spec}" ${plan.job.prompt}`;
+}
+
 /**
  * Every row of the card goes through `plainLine` (the gate's own through `gateShown`): a terminal
  * escape, a bidi override or a zero-width character in a condition, an action or a name would
@@ -116,7 +127,6 @@ export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; 
 		const { schedule } = plan.job;
 		// An every-schedule counts from the answer (`proposalPatch` sets `createdAt`): its next run is not known yet.
 		const next = schedule.kind === "every" ? undefined : computeNext({ schedule, createdAt: ctx.now }, ctx.now);
-		const spec = plan.job.schedule.kind === "cron" ? plan.job.schedule.expr : plan.job.schedule.kind === "every" ? `every ${formatDuration(plan.job.schedule.ms)}` : `at ${stamp(plan.job.schedule.at).slice(0, 16)}`;
 		return {
 			kind: "schedule",
 			when: plan.job.schedule.kind === "once" && next !== undefined ? "once" : scheduleWords(plan.job.schedule),
@@ -126,7 +136,7 @@ export function planCard(plan: WatchPlan, ctx: { now: number; pollSecs: number; 
 			verify: plan.job.verify || undefined,
 			danger: actionDanger(plan.job.prompt, ctx.home),
 			...(plan.job.gate ? { gate: gateShown(plan.job.gate.command) } : {}),
-			command: oneLine(`/cron add${plan.where === "inbox" ? " --stateful" : ""}${plan.job.name ? ` --name ${plan.job.name}` : ""}${plan.job.gate ? ` --gate ${quoted(plan.job.gate.command)}` : ""} "${spec}" ${plan.job.prompt}`),
+			command: oneLine(cronAddCommand(plan)),
 		};
 	}
 	return {

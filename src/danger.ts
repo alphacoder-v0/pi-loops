@@ -1257,6 +1257,33 @@ function within(child: string, parent: string): boolean {
 /** The longest path a file system takes (PATH_MAX on Linux; macOS and Windows take less). */
 const PATH_MAX = 4096;
 
+/** The path the call names, or `.` for the tools that default to the cwd, or undefined for none. */
+function writtenPathOf(call: { toolName: string; input?: unknown }): string | undefined {
+	const given = (call.input as { path?: unknown } | undefined)?.path;
+	return typeof given === "string" && given ? given : PATH_DEFAULTS_TO_CWD.has(call.toolName) ? "." : undefined;
+}
+
+/** The call's path and the loops root, real and folded for the volume's case rule. undefined: the
+ * resolved path is longer than any file system takes — refused by the system before it is opened
+ * (ENAMETOOLONG), and resolving it level by level costs time that grows with its square. */
+function pathFacts(p: string, cwd: string | undefined, loopsDir: string, platform: NodeJS.Platform): { real: string; target: string; root: string } | undefined {
+	const fold = foldsCase(platform) ? (s: string) => s.toLowerCase() : (s: string) => s;
+	const resolved = cwd === undefined ? path.resolve(p) : path.resolve(cwd, p);
+	if (resolved.length > PATH_MAX) return undefined;
+	const real = realpathish(resolved);
+	return { real, target: fold(real), root: fold(realpathish(loopsDir)) };
+}
+
+/** Whether `real` is inside the notes directory of the loop `ownJob`. The exception is compared
+ * without folding letter case: on a volume that tells `cron-AAAA` from `cron-aaaa`, folding would let
+ * one loop into another's notes. A path written in another case on a volume that ignores it is not
+ * the exception, and is refused (fail closed). Only where the loops directory says it is: a link at
+ * `state` or at `state/<id>` could make it any directory. */
+function insideOwnNotes(real: string, loopsDir: string, ownJob: string): boolean {
+	const notes = realpathish(notesDirOf(loopsDir, ownJob));
+	return notes === path.join(realpathish(loopsDir), "state", ownJob) && within(real, notes);
+}
+
 /**
  * The reason a call of a path tool (`PATH_TOOLS`) is refused for an unattended run, or undefined:
  * `OWN_FILES` when its path is the loops directory or inside it, or for `grep`, which reads every
@@ -1276,28 +1303,15 @@ const PATH_MAX = 4096;
  */
 export function pathToolReason(call: { toolName: string; input?: unknown }, cwd: string | undefined, loopsDir: string, platform: NodeJS.Platform = process.platform, ownJob?: string): string | undefined {
 	if (!PATH_TOOLS.has(call.toolName)) return undefined;
-	const given = (call.input as { path?: unknown } | undefined)?.path;
-	const written = typeof given === "string" && given ? given : PATH_DEFAULTS_TO_CWD.has(call.toolName) ? "." : undefined;
+	const written = writtenPathOf(call);
 	if (written === undefined) return undefined;
 	const p = expandToolPath(written);
 	if (p === undefined) return OWN_FILES; // a URL that pi's tool reads in a way this cannot: fail closed
 	if (!path.isAbsolute(p) && cwd === undefined) return undefined;
-	const fold = foldsCase(platform) ? (s: string) => s.toLowerCase() : (s: string) => s;
-	const resolved = cwd === undefined ? path.resolve(p) : path.resolve(cwd, p);
-	// A path longer than any file system takes is refused by the system before it is opened
-	// (ENAMETOOLONG), and resolving it level by level costs time that grows with its square.
-	if (resolved.length > PATH_MAX) return undefined;
-	const real = realpathish(resolved);
-	const target = fold(real);
-	const root = fold(realpathish(loopsDir));
-	if (ownJob !== undefined) {
-		// The exception is compared without folding letter case: on a volume that tells `cron-AAAA` from
-		// `cron-aaaa`, folding would let one loop into another's notes. A path written in another case
-		// on a volume that ignores it is not the exception, and is refused below (fail closed).
-		const notes = realpathish(notesDirOf(loopsDir, ownJob));
-		// Only where the loops directory says it is: a link at `state` or at `state/<id>` could make it any directory.
-		if (notes === path.join(realpathish(loopsDir), "state", ownJob) && within(real, notes)) return undefined;
-	}
+	const facts = pathFacts(p, cwd, loopsDir, platform);
+	if (facts === undefined) return undefined;
+	const { real, target, root } = facts;
+	if (ownJob !== undefined && insideOwnNotes(real, loopsDir, ownJob)) return undefined;
 	return within(target, root) || (call.toolName === "grep" && within(root, target)) ? OWN_FILES : undefined;
 }
 
