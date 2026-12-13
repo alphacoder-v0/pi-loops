@@ -2018,22 +2018,22 @@ export async function openOutcome(target: string, file: string, open: (t: string
 /** How long a launch waits for the browser to spend the key before it says it cannot tell. */
 const OPEN_CONFIRM_MS = 8_000;
 
+/** The first line of the page's outcome: what opened where, or what to open by hand. */
+function openedLine(key: boolean, outcome: OpenOutcome, once: string): string {
+	if (!key) return "  pi-loops open prints a link that signs a browser in";
+	switch (outcome) {
+		case "opened": return "  opened in your browser";
+		case "remote": return "  open the link above in a browser on this machine";
+		case "unconfirmed": return `  if no browser opened, open the link above (${once})`;
+		case "failed": return `  could not open a browser here; open the link above (${once})`;
+		default: return `  open the link above in a browser (${once})`;
+	}
+}
+
 /** The lines after the link: what the browser did, and the pi arguments an open conversation did not take. */
 export function pageOutcomeLines(i: { outcome: OpenOutcome; key: boolean; ignoredArgs?: string[] }): string[] {
 	const once = `it works once, for ${COPY_KEY_MS / 60_000} minutes`;
-	const lines = [
-		!i.key
-			? "  pi-loops open prints a link that signs a browser in"
-			: i.outcome === "opened"
-				? "  opened in your browser"
-				: i.outcome === "remote"
-					? "  open the link above in a browser on this machine"
-					: i.outcome === "unconfirmed"
-						? `  if no browser opened, open the link above (${once})`
-						: i.outcome === "failed"
-						? `  could not open a browser here; open the link above (${once})`
-						: `  open the link above in a browser (${once})`,
-	];
+	const lines = [openedLine(i.key, i.outcome, once)];
 	if (i.ignoredArgs?.length) {
 		const flags = i.ignoredArgs.filter((a) => a.startsWith("-"));
 		const named = flags.length ? flags : i.ignoredArgs;

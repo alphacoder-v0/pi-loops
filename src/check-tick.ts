@@ -150,27 +150,32 @@ export function createCheckTick(deps: CheckTickDeps): CheckTick {
 			if (!rules.length) return;
 			const byCwd = new Map<string, DynamicTriggerRule[]>();
 			for (const r of rules) byCwd.set(r.cwd, [...(byCwd.get(r.cwd) ?? []), r]);
+			/** The rules of a checkout that is gone are disabled one at a time and audited: without this guard they poll, and bill, forever. */
+			const disableMissing = async (cwd: string, group: DynamicTriggerRule[]): Promise<void> => {
+				for (const rule of group) {
+					await deps.rules.setEnabled(rule.id, false).catch((err: unknown) => deps.log(`rule ${rule.id}: not disabled: ${errorText(err)}`));
+					deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "disabled", sourceLabel: "local:dynamic", eventLabel: rule.id, summary: `cwd ${cwd} no longer exists`, details: { reason: "cwd missing" } });
+				}
+				deps.log(`disabled ${group.length} rule(s): cwd ${cwd} no longer exists (/triggers set ${group[0].id} --cwd <dir> moves one, then /triggers enable ${group[0].id}; or restore the directory)`);
+			};
+			/** Entering the backoff is audited as `backoff`, once per failure (docs/triggers.md). */
+			const noteBackoff = (cwd: string, lane: string, group: DynamicTriggerRule[]): void => {
+				const history = deps.history().get(lane)!;
+				if (backoffSaid.get(lane) === history.failed!.at) return;
+				backoffSaid.set(lane, history.failed!.at);
+				const ids = group.map((r) => r.id);
+				deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "backoff", sourceLabel: "local:dynamic", eventLabel: ids.join(" "), summary: `${ids.length} rule(s) checked with a widening gap after ${history.streak} failed check(s) in a row`, details: { rule_ids: ids, consecutive_failures: history.streak } });
+				deps.log(`${ids.length} trigger rule(s) failed ${history.streak} checks in a row; polling them with a widening gap`);
+			};
 			for (const [cwd, group] of byCwd) {
-				// A checkout that is gone cannot be checked: without this guard the rules poll, and bill, forever.
 				if (cwd && !fs.existsSync(cwd)) {
-					for (const rule of group) {
-						await deps.rules.setEnabled(rule.id, false).catch((err: unknown) => deps.log(`rule ${rule.id}: not disabled: ${errorText(err)}`));
-						deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "disabled", sourceLabel: "local:dynamic", eventLabel: rule.id, summary: `cwd ${cwd} no longer exists`, details: { reason: "cwd missing" } });
-					}
-					deps.log(`disabled ${group.length} rule(s): cwd ${cwd} no longer exists (/triggers set ${group[0].id} --cwd <dir> moves one, then /triggers enable ${group[0].id}; or restore the directory)`);
+					await disableMissing(cwd, group);
 					continue;
 				}
 				const lane = checkLane(cwd);
 				if (!lane) continue;
 				if (backingOff(lane, now)) {
-					// Said once per failure: entering the backoff is audited as `backoff` (docs/triggers.md).
-					const history = deps.history().get(lane)!;
-					if (backoffSaid.get(lane) !== history.failed!.at) {
-						backoffSaid.set(lane, history.failed!.at);
-						const ids = group.map((r) => r.id);
-						deps.rules.appendAudit({ cwd, type: "trigger", traceId: newTraceId(), state: "backoff", sourceLabel: "local:dynamic", eventLabel: ids.join(" "), summary: `${ids.length} rule(s) checked with a widening gap after ${history.streak} failed check(s) in a row`, details: { rule_ids: ids, consecutive_failures: history.streak } });
-						deps.log(`${ids.length} trigger rule(s) failed ${history.streak} checks in a row; polling them with a widening gap`);
-					}
+					noteBackoff(cwd, lane, group);
 					continue;
 				}
 				if (!deps.clock.claimCheck(lane, now, deps.pollIntervalSecs() * 1000)) continue;
