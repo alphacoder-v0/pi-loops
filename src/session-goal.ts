@@ -23,6 +23,25 @@ function goalStatus(line: Buffer): string | undefined {
 	return undefined;
 }
 
+/** The waiting status of the newest goal line in one tail-read chunk, scanning backwards. A line cut
+ * by the chunk's start stays as the bytes before the cut in suffix, prepended to by the next chunk's
+ * tail; a line's status consumed the suffix. end is how far the scan got: the bytes the next chunk joins. */
+function statusInChunk(chunk: Buffer, length: number, offset: number, suffix: Buffer[]): { status: boolean | undefined; end: number } {
+	let end = length;
+	while (end > 0) {
+		const newline = chunk.lastIndexOf(10, end - 1);
+		if (newline === -1 && offset > 0) break;
+		const start = newline + 1;
+		const head = chunk.subarray(start, end);
+		const line = suffix.length ? Buffer.concat([head, ...suffix.reverse()]) : head;
+		const status = goalStatus(line);
+		if (status !== undefined) return { status: status === "waiting", end };
+		suffix.length = 0;
+		end = Math.max(0, newline);
+	}
+	return { status: undefined, end };
+}
+
 export async function readWaitingGoal(file: string, listedStat?: Stats): Promise<boolean | undefined> {
 	try {
 		const flags = constants.O_RDONLY | constants.O_NONBLOCK | (listedStat ? constants.O_NOFOLLOW : 0);
@@ -37,19 +56,9 @@ export async function readWaitingGoal(file: string, listedStat?: Stats): Promise
 				const chunk = Buffer.allocUnsafe(length);
 				offset -= length;
 				if ((await fd.read(chunk, 0, length, offset)).bytesRead !== length) return undefined;
-				let end = length;
-				while (end > 0) {
-					const newline = chunk.lastIndexOf(10, end - 1);
-					if (newline === -1 && offset > 0) break;
-					const start = newline + 1;
-					const head = chunk.subarray(start, end);
-					const line = suffix.length ? Buffer.concat([head, ...suffix.reverse()]) : head;
-					const status = goalStatus(line);
-					if (status !== undefined) return status === "waiting";
-					suffix.length = 0;
-					end = Math.max(0, newline);
-				}
-				if (end > 0) suffix.push(chunk.subarray(0, end));
+				const scanned = statusInChunk(chunk, length, offset, suffix);
+				if (scanned.status !== undefined) return scanned.status;
+				if (scanned.end > 0) suffix.push(chunk.subarray(0, scanned.end));
 			}
 			return false;
 		} finally {
