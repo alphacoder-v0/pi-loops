@@ -169,18 +169,8 @@ function bitsOf(text) {
   return { bits, length: bytes.length };
 }
 
-function encode(text) {
-  const { bits, length } = bitsOf(text);
-  const version = CAP.findIndex((c, i) => i > 0 && c >= length);
-  if (version < 1) return undefined; // longer than this encoder covers
-  const dataWords = TOTAL[version] - BLOCKS[version] * ECPB[version];
-  for (let i = 0; i < 4 && bits.length < dataWords * 8; i++) bits.push(0);
-  while (bits.length % 8) bits.push(0);
-  const words = [];
-  for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
-  for (let pad = 0; words.length < dataWords; pad++) words.push(pad % 2 ? 0x11 : 0xec);
-
-  // Split into blocks, each with its own error correction, then interleave both halves.
+/** The data words in blocks, each with its own error correction, then both halves interleaved. */
+function interleaved(words, dataWords, version) {
   const n = BLOCKS[version];
   const short = Math.floor(dataWords / n);
   const long = dataWords % n; // that many blocks at the end carry one extra data codeword
@@ -195,7 +185,21 @@ function encode(text) {
   const out = [];
   for (let i = 0; i < short + 1; i++) for (const b of blocks) if (i < b.data.length) out.push(b.data[i]);
   for (let i = 0; i < ECPB[version]; i++) for (const b of blocks) out.push(b.ec[i]);
-  return { version, size: 17 + version * 4, words: out };
+  return out;
+}
+
+function encode(text) {
+  const { bits, length } = bitsOf(text);
+  const version = CAP.findIndex((c, i) => i > 0 && c >= length);
+  if (version < 1) return undefined; // longer than this encoder covers
+  const dataWords = TOTAL[version] - BLOCKS[version] * ECPB[version];
+  for (let i = 0; i < 4 && bits.length < dataWords * 8; i++) bits.push(0);
+  while (bits.length % 8) bits.push(0);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+  for (let pad = 0; words.length < dataWords; pad++) words.push(pad % 2 ? 0x11 : 0xec);
+
+  return { version, size: 17 + version * 4, words: interleaved(words, dataWords, version) };
 }
 
 
