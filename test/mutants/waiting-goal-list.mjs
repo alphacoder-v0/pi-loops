@@ -6,8 +6,8 @@ const named = (pattern, file) => ({
 export default [
 	{
 		id: "01", title: "the goal reader keeps an old waiting state after a clear", file: "src/session-goal.ts",
-		find: 'if (status !== undefined) return status === "waiting";',
-		replace: 'if (status === "waiting") return true;',
+		find: 'if (status !== undefined) return { status: status === "waiting", end };',
+		replace: 'if (status === "waiting") return { status: true, end };',
 		commands: [named("a list reads the latest valid goal past the head", "test/conversation-rows.test.ts")],
 	},
 	{
