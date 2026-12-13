@@ -465,6 +465,48 @@ export class McpSource {
 	static readonly STABLE_MS = 30_000;
 	private stableTimer?: NodeJS.Timeout;
 
+	/** A restarted remote server drops its sessions: carrying the old id would 404 every POST for the
+	 * life of the process. A plain reconnect keeps the id (and resumes the stream from Last-Event-ID);
+	 * a session the server rejected is started fresh. */
+	private resetLostSession(): void {
+		if (!this.sessionLost) return;
+		this.httpSessionId = undefined;
+		this.lastEventId = undefined;
+		this.sessionLost = false;
+	}
+
+	private async runOne(): Promise<void> {
+		if (this.config.kind === "stdio") await this.runStdio();
+		else {
+			this.resetLostSession();
+			await this.runHttp();
+		}
+	}
+
+	/** Only a real auth status stops the loop for good, and only from the HTTP transport: a stdio
+	 * command path containing "auth" (`authbind`, /opt/oauth-mcp/…) or an exit code that happens to
+	 * read 403 used to disable the server permanently. True when the loop must stop. */
+	private authFailed(msg: string): boolean {
+		if (this.config.kind === "stdio" || !/MCP HTTP (SSE )?status (401|403)\b|unauthori[sz]ed/i.test(msg)) return false;
+		this.setState("auth_failed", msg);
+		this.hooks.log?.(`mcp:${this.config.name}: ${msg}`);
+		return true;
+	}
+
+	/** Say it once per distinct error, not once per attempt: a broken command must not turn into a
+	 * notification every 30 seconds. Returns what was last logged. */
+	private logReconnectError(msg: string, lastLogged: string | undefined, maxAttempts: number): string | undefined {
+		if (msg === lastLogged) return lastLogged;
+		this.hooks.log?.(`mcp:${this.config.name}: ${msg} (retrying with backoff, up to ${maxAttempts} attempts)`);
+		return msg;
+	}
+
+	private giveUpReconnecting(): void {
+		this.setState("disconnected", `reconnect attempts exhausted (${this.attempts}); last error: ${this.status.lastError ?? "unknown"}`);
+		this.status.requiresAttention = "fix the server config and restart pi, or /reload";
+		this.hooks.log?.(`mcp:${this.config.name}: giving up after ${this.attempts} attempts`);
+	}
+
 	private async connectLoop(): Promise<void> {
 		const rc = this.config.reconnect;
 
@@ -473,18 +515,7 @@ export class McpSource {
 		while (!this.stopped) {
 			try {
 				this.attempts++;
-				if (this.config.kind === "stdio") await this.runStdio();
-				else {
-					// A restarted remote server drops its sessions: carrying the old id would 404 every
-					// POST for the life of the process. A plain reconnect keeps the id (and resumes the
-					// stream from Last-Event-ID); a session the server rejected is started fresh.
-					if (this.sessionLost) {
-						this.httpSessionId = undefined;
-						this.lastEventId = undefined;
-						this.sessionLost = false;
-					}
-					await this.runHttp();
-				}
+				await this.runOne();
 				this.cancelStableTimer();
 				if (this.stopped) return;
 				this.setState("reconnecting", "connection closed");
@@ -492,26 +523,12 @@ export class McpSource {
 				this.cancelStableTimer();
 				if (this.stopped) return;
 				const msg = errorText(err);
-				// Only a real auth status stops the loop for good, and only from the HTTP transport: a
-				// stdio command path containing "auth" (`authbind`, /opt/oauth-mcp/…) or an exit code
-				// that happens to read 403 used to disable the server permanently.
-				if (this.config.kind !== "stdio" && /MCP HTTP (SSE )?status (401|403)\b|unauthori[sz]ed/i.test(msg)) {
-					this.setState("auth_failed", msg);
-					this.hooks.log?.(`mcp:${this.config.name}: ${msg}`);
-					return;
-				}
+				if (this.authFailed(msg)) return;
 				this.setState("reconnecting", msg);
-				// Say it once per distinct error, not once per attempt: a broken command must not
-				// turn into a notification every 30 seconds.
-				if (msg !== lastLogged) {
-					lastLogged = msg;
-					this.hooks.log?.(`mcp:${this.config.name}: ${msg} (retrying with backoff, up to ${maxAttempts} attempts)`);
-				}
+				lastLogged = this.logReconnectError(msg, lastLogged, maxAttempts);
 			}
 			if (this.attempts >= maxAttempts) {
-				this.setState("disconnected", `reconnect attempts exhausted (${this.attempts}); last error: ${this.status.lastError ?? "unknown"}`);
-				this.status.requiresAttention = "fix the server config and restart pi, or /reload";
-				this.hooks.log?.(`mcp:${this.config.name}: giving up after ${this.attempts} attempts`);
+				this.giveUpReconnecting();
 				return;
 			}
 			const delay = Math.min(rc.maxMs, rc.initialMs * 2 ** Math.min(this.attempts - 1, 16));
