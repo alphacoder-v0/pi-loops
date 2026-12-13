@@ -205,6 +205,35 @@ function descend(root: TomlTable, path: string[], lineNo: number): TomlTable {
 	return cur;
 }
 
+/** The table a `[[name]]` header opens: pushed onto the array of its name under the path's parent. */
+function arrayTable(root: TomlTable, raw: string, lineNo: number): TomlTable {
+	if (!raw.endsWith("]]")) throw new Error(`TOML line ${lineNo}: bad array table header`);
+	const path = new Parser(raw.slice(2, -2), lineNo).parseDottedKey();
+	const parent = descend(root, path.slice(0, -1), lineNo);
+	const name = path[path.length - 1];
+	let arr = parent[name];
+	if (arr === undefined) {
+		arr = [];
+		parent[name] = arr;
+	}
+	if (!Array.isArray(arr)) throw new Error(`TOML line ${lineNo}: ${name} is not an array of tables`);
+	const table: TomlTable = {};
+	arr.push(table);
+	return table;
+}
+
+/** One `key = value` line written into the current table. */
+function keyValue(current: TomlTable, raw: string, lineNo: number): void {
+	const p = new Parser(raw, lineNo);
+	const keyPath = p.parseDottedKey();
+	p.skipWs();
+	p.expect("=", "after key");
+	const value = p.parseValue();
+	p.expectEnd();
+	const target = descend(current, keyPath.slice(0, -1), lineNo);
+	target[keyPath[keyPath.length - 1]] = value;
+}
+
 export function parseToml(text: string): TomlTable {
 	const root: TomlTable = {};
 	let current: TomlTable = root;
@@ -214,19 +243,7 @@ export function parseToml(text: string): TomlTable {
 		const raw = stripComment(lines[i]).trim();
 		if (!raw) continue;
 		if (raw.startsWith("[[")) {
-			if (!raw.endsWith("]]")) throw new Error(`TOML line ${lineNo}: bad array table header`);
-			const path = new Parser(raw.slice(2, -2), lineNo).parseDottedKey();
-			const parent = descend(root, path.slice(0, -1), lineNo);
-			const name = path[path.length - 1];
-			let arr = parent[name];
-			if (arr === undefined) {
-				arr = [];
-				parent[name] = arr;
-			}
-			if (!Array.isArray(arr)) throw new Error(`TOML line ${lineNo}: ${name} is not an array of tables`);
-			const table: TomlTable = {};
-			arr.push(table);
-			current = table;
+			current = arrayTable(root, raw, lineNo);
 			continue;
 		}
 		if (raw.startsWith("[")) {
@@ -235,14 +252,7 @@ export function parseToml(text: string): TomlTable {
 			current = descend(root, path, lineNo);
 			continue;
 		}
-		const p = new Parser(raw, lineNo);
-		const keyPath = p.parseDottedKey();
-		p.skipWs();
-		p.expect("=", "after key");
-		const value = p.parseValue();
-		p.expectEnd();
-		const target = descend(current, keyPath.slice(0, -1), lineNo);
-		target[keyPath[keyPath.length - 1]] = value;
+		keyValue(current, raw, lineNo);
 	}
 	return root;
 }

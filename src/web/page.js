@@ -3462,6 +3462,17 @@ function keepForms() {
   }
   return focus;
 }
+/** The comment field's selection as it was left, when its form is open with one. */
+function restoreCommentSelection(id, parts) {
+  const f = openForms.get(id);
+  if (typeof f?.selStart !== "number" || typeof f?.selEnd !== "number") return;
+  if (typeof parts.field.setSelectionRange === "function") parts.field.setSelectionRange(f.selStart, f.selEnd);
+  else {
+    parts.field.selectionStart = f.selStart;
+    parts.field.selectionEnd = f.selEnd;
+  }
+}
+
 /** After a redraw, restores the focused card control and a comment's selection. */
 function restoreForms(focus, options) {
   if (!focus) return;
@@ -3482,16 +3493,7 @@ function restoreForms(focus, options) {
   const control = parts.buttons.find((b) => b.dataset.act === focus.act && (focus.act !== "reason" || b.dataset.reason === focus.reason));
   if (!control) return;
   control.focus(options);
-  if (focus.act === "comment") {
-    const f = openForms.get(focus.id);
-    if (typeof f?.selStart === "number" && typeof f?.selEnd === "number") {
-      if (typeof parts.field.setSelectionRange === "function") parts.field.setSelectionRange(f.selStart, f.selEnd);
-      else {
-        parts.field.selectionStart = f.selStart;
-        parts.field.selectionEnd = f.selEnd;
-      }
-    }
-  }
+  if (focus.act === "comment") restoreCommentSelection(focus.id, parts);
 }
 
 function visibleInboxCards(list) {
