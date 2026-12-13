@@ -722,32 +722,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "f3901425bd155c7d": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/page-children.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cyclomatic complexity in swapSession",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6389b9834188cd8f": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "src/page-server.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cyclomatic complexity in conversation",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "91b9830fcd066680": {
       "check": "complexity",
       "rule": "complexity-cognitive",
@@ -1499,19 +1473,6 @@
         20
       ],
       "sample": "20 cognitive complexity in encode",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "63bc96888c6dd97e": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "src/web/page.js",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cognitive complexity in drawQueue",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -6819,6 +6780,12 @@
     },
     {
       "at": "2026-12-13T17:15:04+00:00",
+      "event": "prune",
+      "removed": 3,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-13T17:39:52+00:00",
       "event": "prune",
       "removed": 3,
       "tightened": 0
