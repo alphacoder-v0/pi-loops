@@ -2160,6 +2160,15 @@ $("composer").onsubmit = async (e) => {
   // A send that neither succeeds nor fails is a send the browser has queued behind its connection
   // pool — every other tab of this address holding a stream is the usual reason (#14). The fetch is
   // not given up on; the page says what is happening instead of looking alive.
+  await sendPrompt(payload);
+  refreshList().catch(() => {});
+};
+
+/** The send of one composed message: what the page says while it is in the air, and what the answer
+ * means for the rows. A send that neither succeeds nor fails is a send the browser has queued behind
+ * its connection pool — every other tab of this address holding a stream is the usual reason (#14).
+ * The fetch is not given up on; the page says what is happening instead of looking alive. */
+async function sendPrompt(payload) {
   const slow = setTimeout(() => { statusEl.textContent = "still sending — if it never lands, close the other tabs of this address"; }, SEND_WATCHDOG_MS);
   let r;
   try {
@@ -2175,8 +2184,7 @@ $("composer").onsubmit = async (e) => {
   // until pi reads it again (the server asks once pi is idle), and the message waits until then.
   else if (r.aside) row("notice", "", "this page shows an older copy of this conversation: your message is answered once it reads the new one");
   else if (r.queued) refresh();
-  refreshList().catch(() => {});
-};
+}
 $("stop").onclick = () => api("/abort", {});
 
 // The rows of the last search: a new search replaces them, and closing the bar takes them away.
@@ -3263,6 +3271,25 @@ function convRow(r) {
   return a;
 }
 
+/** The folder names more than one project of the list shares. */
+function sharedNames(projects) {
+  const seen = new Set(), shared = new Set();
+  for (const project of projects) {
+    const n = projectName(project.cwd);
+    if (seen.has(n)) shared.add(n);
+    seen.add(n);
+  }
+  return shared;
+}
+
+/** A project option's label: its folder name, told apart by the folder above when another project
+ * shares it, and its open findings when it is not the one shown. */
+function projectLabel(project, selectedCwd, shared) {
+  const projectCwd = str(project.cwd);
+  const name = projectName(projectCwd) + (shared.has(projectName(projectCwd)) ? " (" + projectName(projectParent(projectCwd)) + ")" : "");
+  return name + (project.hasInboxFindings === true && projectCwd !== selectedCwd ? " · Open findings" : "");
+}
+
 function drawProjects(projects, current) {
   const picker = $("project");
   const selectedCwd = str(current);
@@ -3270,16 +3297,10 @@ function drawProjects(projects, current) {
   const rebuild = picker.dataset.n !== key;
   if (rebuild) picker.innerHTML = "";
   // Two projects with one folder name are told apart by the folder above, not by a hover (#456).
-  const seen = new Set(), shared = new Set();
-  for (const project of projects) {
-    const n = projectName(project.cwd);
-    if (seen.has(n)) shared.add(n);
-    seen.add(n);
-  }
+  const shared = sharedNames(projects);
   for (const [i, project] of projects.entries()) {
     const projectCwd = str(project.cwd);
-    const name = projectName(projectCwd) + (shared.has(projectName(projectCwd)) ? " (" + projectName(projectParent(projectCwd)) + ")" : "");
-    const label = name + (project.hasInboxFindings === true && projectCwd !== selectedCwd ? " · Open findings" : "");
+    const label = projectLabel(project, selectedCwd, shared);
     if (rebuild) {
       const option = new Option(label, projectCwd);
       option.title = plain(projectCwd);

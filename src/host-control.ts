@@ -540,6 +540,18 @@ export function readSpawnLog(dir: string): HostSpawnLog {
 	}
 }
 
+/** The consecutive failures at the attempts' tail: a died or no-node counts, an eviction is skipped
+ * (it was this process's own doing, not the spawn's), anything else ends the count. */
+function tailFailures(attempts: HostSpawnLog["attempts"]): number {
+	let failures = 0;
+	for (const a of [...attempts].reverse()) {
+		if (a.outcome === "evicted") continue;
+		if (a.outcome === "died" || a.outcome === "no-node") failures++;
+		else break;
+	}
+	return failures;
+}
+
 export function recordSpawn(dir: string, event: { kind: "attempt"; by: number } | { kind: "outcome"; by: number; outcome: SpawnOutcome; error?: string }, now = Date.now()): HostSpawnLog {
 	return withSpawnLog(dir, (log, save) => {
 		if (event.kind === "attempt") log.attempts.push({ at: stamp(now), by: event.by });
@@ -551,12 +563,7 @@ export function recordSpawn(dir: string, event: { kind: "attempt"; by: number } 
 			}
 			attempt.outcome = event.outcome;
 			if (event.error !== undefined) log.lastError = event.error;
-			let failures = 0;
-			for (const a of [...log.attempts].reverse()) {
-				if (a.outcome === "evicted") continue;
-				if (a.outcome === "died" || a.outcome === "no-node") failures++;
-				else break;
-			}
+			const failures = tailFailures(log.attempts);
 			if (!failures) {
 				delete log.notBefore;
 				if (event.outcome === "up") delete log.lastError;
