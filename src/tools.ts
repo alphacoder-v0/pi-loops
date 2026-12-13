@@ -357,6 +357,27 @@ const WATCH_SENTENCE = " A message that starts with `Watch for:` comes from the 
  * pi-loops started and nobody may be watching; or a sub-agent's run at hop 1.
  */
 type CreateTurn = "person" | "no-ui" | "unattended" | "sub-agent";
+/** The trigger's condition and action: as given, or parsed out of the spec. `error` is the refusal,
+ * and the condition alone is where a schedule request lives — an action that names a routine
+ * ("post the daily report") is never one. */
+function triggerConditionAction(params: { condition?: string; action?: string; spec?: string }): { condition: string; action: string; fromSpec: boolean } | { error: string } {
+	const condition = cleanCondition(params.condition ?? "");
+	const action = params.action?.trim() ?? "";
+	const fromSpec = !condition || !action;
+	if (!fromSpec) {
+		if (looksLikeFixedScheduleRequest(params.condition ?? "")) return { error: "fixed scheduled jobs must use cron_create, not new_trigger" };
+		return { condition, action, fromSpec };
+	}
+	if (!params.spec) return { error: "missing required args: provide condition and action" };
+	// On the raw spec, so a schedule it cannot split ("every day at 9:00 remind me") gets the cron pointer, not the split error.
+	if (looksLikeFixedScheduleRequest(params.spec)) return { error: "fixed scheduled jobs must use cron_create, not new_trigger" };
+	try {
+		return { ...parseTriggerRule(params.spec), fromSpec };
+	} catch (err: any) {
+		return { error: errorText(err) };
+	}
+}
+
 function turnOf(scope: ToolScope, host: ToolHost, ctx: Pick<ExtensionContext, "hasUI"> | undefined): CreateTurn {
 	if (scope.hop > 0) return "sub-agent";
 	if (host.scheduledTurn?.()) return "unattended";
@@ -574,21 +595,9 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			{ additionalProperties: false },
 		),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			let condition = cleanCondition(params.condition ?? "");
-			let action = params.action?.trim() ?? "";
-			const fromSpec = !condition || !action;
-			if (fromSpec) {
-				if (!params.spec) return deny("missing required args: provide condition and action");
-				// On the raw spec, so a schedule it cannot split ("every day at 9:00 remind me") gets the cron pointer, not the split error.
-				if (looksLikeFixedScheduleRequest(params.spec)) return deny("fixed scheduled jobs must use cron_create, not new_trigger");
-				try {
-					({ condition, action } = parseTriggerRule(params.spec));
-				} catch (err: any) {
-					return deny(errorText(err));
-				}
-			}
-			// The condition alone is where a schedule request lives: an action that names a routine ("post the daily report") is never one.
-			if (!fromSpec && looksLikeFixedScheduleRequest(params.condition ?? "")) return deny("fixed scheduled jobs must use cron_create, not new_trigger");
+			const parsed = triggerConditionAction(params);
+			if ("error" in parsed) return deny(parsed.error);
+			const { condition, action, fromSpec } = parsed;
 			const s = host.session();
 			const turn = turnOf(scope, host, ctx);
 			const gate = params.gate === undefined ? undefined : gateOf(params.gate, host.stores.dir);
