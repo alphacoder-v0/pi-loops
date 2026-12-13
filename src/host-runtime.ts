@@ -626,6 +626,35 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const file = leases.read(lane)?.sessionFile;
 		return proofOf(lane, () => (file ? sessionFileEntries(file) : []), () => stores.jobs.allRuns());
 	};
+	/** The slot the clock would decide for a plain job (clock.ts slotDue, over the rows that have not
+	 * landed, as runClockTick reads them), asked before a conversation is taken for it. null when the
+	 * read or the decision threw: the job is logged and left for the next tick. */
+	function plainSlotDue(job: LoopJob, book: ReturnType<typeof stores.book>, now: number): number | undefined | null {
+		try {
+			const proof = plainProof(job.sessionId!);
+			return slotDue(job, book.clock.jobs[job.id], stores.requests.list(job.sessionId!).filter((row) => !landed(row, proof)), now);
+		} catch (error) {
+			log(`cron ${job.name ?? job.id}: ${errorText(error)}`);
+			return null;
+		}
+	}
+
+	/** Whether a plain job's row may run in the background at all: it is not stateful, its conversation
+	 * can be held, and a person did not turn it off after asking. A row of a disabled job waits; a
+	 * window that opens the conversation runs it as the person's own turn (src/engine.ts, as before #272). */
+	function fireablePlain(job: LoopJob): boolean {
+		return !(job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled);
+	}
+
+	/** Whether a plain job's fire waits this tick: nothing owes it, the day is over budget, or its
+	 * failure pause has not ended. */
+	function skipsFire(job: LoopJob, due: number | undefined, manual: boolean, budgetOver: boolean, now: number): boolean {
+		if (due === undefined && !background.owes(job, now)) return true;
+		if (due !== undefined && budgetOver) return true;
+		const pauseEnds = failurePauseEnds(stores.history().get(job.id));
+		return !manual && pauseEnds !== undefined && now < pauseEnds;
+	}
+
 	function firePlain(now: number): void {
 		const book = stores.book();
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
@@ -633,19 +662,11 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			// In the background a disabled job runs nothing, its `/cron run` row included: a person turned it
 			// off after asking. The row waits; a window that opens the conversation runs it as the person's
 			// own turn (src/engine.ts lets a `cron-run:` row of a disabled job through, as before #272).
-			if (job.stateful || !job.sessionId || !canHold(job.sessionId) || !job.enabled) continue;
+			if (!fireablePlain(job)) continue;
 			const manual = background.manualOwed(job, now);
-			// The slot the clock would decide (clock.ts slotDue, over the rows that have not landed, as runClockTick reads them): asked before a conversation is taken for it.
-			let due: number | undefined;
-			try {
-				const proof = plainProof(job.sessionId);
-				due = slotDue(job, book.clock.jobs[job.id], stores.requests.list(job.sessionId).filter((row) => !landed(row, proof)), now);
-			}
-			catch (error) { log(`cron ${job.name ?? job.id}: ${errorText(error)}`); continue; }
-			if (due === undefined && !background.owes(job, now)) continue;
-			if (due !== undefined && budget.over) continue;
-			const pauseEnds = failurePauseEnds(stores.history().get(job.id));
-			if (!manual && pauseEnds !== undefined && now < pauseEnds) continue;
+			const due = plainSlotDue(job, book, now);
+			if (due === null) continue;
+			if (skipsFire(job, due, manual, budget.over, now)) continue;
 			const permit = slots.acquire();
 			if (!permit) continue;
 			const dueAt = due === undefined ? undefined : stamp(due);
