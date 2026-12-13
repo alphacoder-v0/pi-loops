@@ -160,6 +160,25 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 		};
 	}
 
+	/** A conversation seat: the held turn's cap, narrowed by what the question recorded. */
+	function conversationSeat(lane: Lane, start: AnswerStart, held: Held, asked: Parameters<typeof narrowCap>[1]): AnswerSeat {
+		const plain = plainOf(stores.book().jobs, lane, start.finding.job_id);
+		// A turn in the conversation, as its job's turn is there: `heldCap`, the cap the question recorded too.
+		const capped = narrowCap(heldCap(plain, held.cwd ?? plain?.cwd ?? start.finding.cwd), asked);
+		if ("refused" in capped) return { lane: "refused", ...(plain ? { job: plain } : {}), why: `the question was asked in ${capped.asked}, and this run would be in ${capped.cwd}` };
+		return { lane: "conversation", held, ...(plain ? { job: plain } : {}), cap: capped };
+	}
+
+	/** A loop's or a check's seat: its job as `jobs.json` has it now, or the finding's project. */
+	function jobSeat(lane: Lane, start: AnswerStart, asked: Parameters<typeof narrowCap>[1]): AnswerSeat | undefined {
+		const job = lane.kind === "loop" ? loopOf(stores.book().jobs, lane) : undefined;
+		if (lane.kind === "loop" && !job) return undefined;
+		const cwd = job?.cwd ?? start.finding.cwd;
+		const cap = narrowCap(job ? resolveCap(job) : deps.checkCap(cwd), asked);
+		if ("refused" in cap) return { lane: "refused", ...(job ? { job } : {}), why: `the question was asked in ${cap.asked}, and this run would be in ${cap.cwd}` };
+		return job ? { lane: "loop", job, cap, sessionDir: stores.jobs.sessionDirFor(job.id) } : { lane: "check", cwd, cap, sessionDir: deps.checkSessionDir(cwd) };
+	}
+
 	/**
 	 * The seat of a run E4 started: its loop as `jobs.json` has it now, or the finding's project, or
 	 * the conversation it holds, with the cap made of it, narrowed by the cap the question recorded.
@@ -169,18 +188,9 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 		const asked = start.finding.ask?.run;
 		if (lane.kind === "conversation") {
 			if (!held) return undefined;
-			const plain = plainOf(stores.book().jobs, lane, start.finding.job_id);
-			// A turn in the conversation, as its job's turn is there: `heldCap`, the cap the question recorded too.
-			const capped = narrowCap(heldCap(plain, held.cwd ?? plain?.cwd ?? start.finding.cwd), asked);
-			if ("refused" in capped) return { lane: "refused", ...(plain ? { job: plain } : {}), why: `the question was asked in ${capped.asked}, and this run would be in ${capped.cwd}` };
-			return { lane: "conversation", held, ...(plain ? { job: plain } : {}), cap: capped };
+			return conversationSeat(lane, start, held, asked);
 		}
-		const job = lane.kind === "loop" ? loopOf(stores.book().jobs, lane) : undefined;
-		if (lane.kind === "loop" && !job) return undefined;
-		const cwd = job?.cwd ?? start.finding.cwd;
-		const cap = narrowCap(job ? resolveCap(job) : deps.checkCap(cwd), asked);
-		if ("refused" in cap) return { lane: "refused", ...(job ? { job } : {}), why: `the question was asked in ${cap.asked}, and this run would be in ${cap.cwd}` };
-		return job ? { lane: "loop", job, cap, sessionDir: stores.jobs.sessionDirFor(job.id) } : { lane: "check", cwd, cap, sessionDir: deps.checkSessionDir(cwd) };
+		return jobSeat(lane, start, asked);
 	}
 
 	/** The lanes a drain is going in: a ring and the tick can ask for one conversation at once. */
