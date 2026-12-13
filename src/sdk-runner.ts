@@ -973,19 +973,31 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 			// whose cost has actually landed in the session's stats (`getSessionStats` adds up its
 			// entries), and the point where stopping wastes nothing that was already paid for. Checking
 			// on every event would re-read the whole session for deltas that cannot have changed.
+			const traceTool = (e: any): void => {
+				if (!debug) return;
+				if (e.type === "tool_execution_start") deps.log?.(`debug ${label}: ${e.toolName} ${previewRedacted(JSON.stringify(e.args ?? {}), 160)}`);
+				if (e.type === "tool_execution_end") deps.log?.(`debug ${label}: ${e.toolName} ${e.isError ? "FAILED" : "ok"}`);
+			};
 			const watchEvent = (e: any): void => {
 				if (e.type === "auto_retry_start") {
 					telemetry.retries++;
 					if (debug) deps.log?.(`debug ${label}: provider retry`);
-				} else if (e.type === "message_end") {
+					return;
+				}
+				if (e.type === "message_end") {
 					telemetry.cut = cutAfter(telemetry.cut, e);
-				} else if (e.type === "compaction_end" && !e.aborted) {
+					return;
+				}
+				if (e.type === "compaction_end" && !e.aborted) {
 					telemetry.compactions++;
 					if (debug) deps.log?.(`debug ${label}: context compacted`);
-				} else if (e.type === "turn_end") {
+					return;
+				}
+				if (e.type === "turn_end") {
 					overBudget();
-				} else if (debug && e.type === "tool_execution_start") deps.log?.(`debug ${label}: ${e.toolName} ${previewRedacted(JSON.stringify(e.args ?? {}), 160)}`);
-				else if (debug && e.type === "tool_execution_end") deps.log?.(`debug ${label}: ${e.toolName} ${e.isError ? "FAILED" : "ok"}`);
+					return;
+				}
+				traceTool(e);
 			};
 			unsubscribe = running.subscribe((e: any) => {
 				// The per-event lease check of a held turn. pi persists at message and tool boundaries, so
