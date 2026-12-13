@@ -385,25 +385,38 @@ export interface CloseInput {
 	readonly gate?: { readonly reading: CommandReading; readonly at: string };
 }
 
-export function closeSteps(input: CloseInput): ClosePlan {
-	const { row, job, record, history, self, now } = input;
-	const settled: LoopSettlement = settleLoop(row, job, loopEnd(record, history), aloneIn(record));
-	const end = runEnd(record);
-	// `seen` only after a run that did not fail (design 3.3): a failed one leaves it, and the same change wakes the loop again.
+/** What a close writes onto the clock: the parts of the run's end the clock keeps. `seen` only after
+ * a run that did not fail (design 3.3): a failed one leaves it, and the same change wakes the loop again. */
+function closeOf(input: CloseInput, end: ReturnType<typeof runEnd>): RunClose {
+	const { row, job, history } = input;
 	const digest = input.gate && end.how === "succeeded" && input.gate.reading.command === job?.gate?.command ? readingDigest(input.gate.reading) : undefined;
-	const close: RunClose = {
+	return {
 		...(end.how === "succeeded" || end.how === "failed" ? { ordinal: history.ordinal } : {}),
 		...((end.how === "succeeded" || end.how === "failed" || end.how === "stopped") && firedBy(row) !== undefined ? { fired: firedBy(row) } : {}),
 		...(row.payload?.woken_ids?.length ? { followups: row.payload.woken_ids } : {}),
 		...(row.collapsed_slot === undefined ? {} : { slot: row.collapsed_slot }),
 		...(digest === undefined ? {} : { seen: { digest, at: input.gate!.at } }),
 	};
+}
+
+/** The successor row a delivered leave starts, on the run's lane, unattended for a stateful job. */
+function successorStep(row: CloseInput["row"], job: LoopJob, settled: LoopSettlement, self: CloseInput["self"], now: number): CloseStep | undefined {
+	if (!(settled.row.do === "leave" && settled.row.exit === "delivered" && settled.row.successor)) return undefined;
+	const successor = plainJobRow(job, plainRunId(job.id, `after ${row.id}`), `cron:${job.id}`, "", self, now);
+	return { write: "successor", row: { ...successor, lane: row.lane, ...(job.stateful ? { mode: "unattended" as const } : {}) } };
+}
+
+export function closeSteps(input: CloseInput): ClosePlan {
+	const { row, job, record, history, self, now } = input;
+	const settled: LoopSettlement = settleLoop(row, job, loopEnd(record, history), aloneIn(record));
+	const end = runEnd(record);
+	const close: RunClose = closeOf(input, end);
 	const steps: CloseStep[] = [{ write: "run-end", record }];
 	if (job && Object.keys(close).length) steps.push({ write: "clock", job: job.id, close });
 	if (job && settled.job) steps.push({ write: "disable", job: job.id, disabled: settled.job.disabled });
-	if (job && settled.row.do === "leave" && settled.row.exit === "delivered" && settled.row.successor) {
-		const successor = plainJobRow(job, plainRunId(job.id, `after ${row.id}`), `cron:${job.id}`, "", self, now);
-		steps.push({ write: "successor", row: { ...successor, lane: row.lane, ...(job.stateful ? { mode: "unattended" as const } : {}) } });
+	if (job) {
+		const successor = successorStep(row, job, settled, self, now);
+		if (successor) steps.push(successor);
 	}
 	return [...steps, { write: "row", fate: settled.row }] as ClosePlan;
 }
