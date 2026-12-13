@@ -122,6 +122,24 @@ export function freshRuns<R extends Pick<RunRecord, "stateful" | "finishedAt">>(
 	return { fresh, cursor };
 }
 
+/** How a run ended, for its row in the recent-runs list: its findings and what the run did, its stop, or its failure. */
+function tailOf(r: RunRecord, chk: string): string {
+	if (r.ok) return `${plural(r.findings, "finding")}${chk}${r.stateUpdated ? ", state updated" : ""}${notesCutWords(r)}${wokeWords(r)}`;
+	if (r.stoppedBy === "person") return `stopped by you ${r.stoppedFrom === "page" ? "from the page" : "from a terminal"}`;
+	if (r.aborted) return "stopped";
+	return `FAILED: ${previewRedacted(r.error ?? "?", 80)}`;
+}
+
+/** One run's row in the recent-runs list: when, who, how long, what it cost, and how it ended. */
+function recentRunLine(r: RunRecord, i: number, job?: Pick<LoopJob, "id" | "name">): string {
+	const secs = Math.max(0, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000));
+	const who = job ? "" : `${r.jobName ?? r.jobId} `;
+	const cost = r.usage?.cost ? ` $${r.usage.cost.toFixed(3)}` : "";
+	const chk = r.checker ? (r.checker.ok ? `, checker kept ${r.checker.kept}/${r.checker.kept + r.checker.dropped.length + r.checker.unreviewed}` : ", checker FAILED") : "";
+	return `${String(i + 1).padStart(2)}. ${formatLocal(Date.parse(r.startedAt))} ${who}${secs}s${cost} · ${tailOf(r, chk)}${warningWords(r)}${r.sessionFile ? "" : " (no transcript)"}`;
+}
+
+
 /**
  * What `/cron runs` shows for `runs` (oldest first), of `job` or of every job: a title, then one
  * line for each run, newest first, and where its transcript is. Each line through `plainLine` as
@@ -133,14 +151,7 @@ export function cronRunsLines(runs: readonly RunRecord[], job?: Pick<LoopJob, "i
 	return {
 		title: plainLine(`Recent runs${job ? ` of ${job.name ?? job.id}` : ""} (${runs.length}, newest first)`),
 		lines: [
-			...newestFirst.map((r, i) => {
-				const secs = Math.max(0, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000));
-				const who = job ? "" : `${r.jobName ?? r.jobId} `;
-				const cost = r.usage?.cost ? ` $${r.usage.cost.toFixed(3)}` : "";
-				const chk = r.checker ? (r.checker.ok ? `, checker kept ${r.checker.kept}/${r.checker.kept + r.checker.dropped.length + r.checker.unreviewed}` : ", checker FAILED") : "";
-				const tail = r.ok ? `${plural(r.findings, "finding")}${chk}${r.stateUpdated ? ", state updated" : ""}${notesCutWords(r)}${wokeWords(r)}` : r.stoppedBy === "person" ? `stopped by you ${r.stoppedFrom === "page" ? "from the page" : "from a terminal"}` : r.aborted ? "stopped" : `FAILED: ${previewRedacted(r.error ?? "?", 80)}`;
-				return `${String(i + 1).padStart(2)}. ${formatLocal(Date.parse(r.startedAt))} ${who}${secs}s${cost} · ${tail}${warningWords(r)}${r.sessionFile ? "" : " (no transcript)"}`;
-			}),
+			...newestFirst.map((r, i) => recentRunLine(r, i, job)),
 			job ? `transcript: /cron trace ${job.name ?? job.id} <k>` : "transcript: /cron trace <job> <k>",
 		].map(plainLine),
 	};
