@@ -719,228 +719,326 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		return `the window's scheduled turn asks about ${asked.map((c) => `\`${c}\``).join(" and ")}: ${opened} question(s) filed`;
 	}
 
-	async function apply(step: AskStep): Promise<string> {
+		/** One SayShared step of the asks simulation. */
+	const caseSayShared = async (step: AskStep): Promise<string> => {
 		const { a, b, c } = step;
-		switch (step.kind) {
-			case "ask":
-				return ask(step);
-			case "say":
-			case "yes-and-no": {
-				const open = findings().filter((f) => f.status === "new");
-				const f = nth(b % 5 !== 0 || step.kind === "yes-and-no" ? open : findings(), a);
-				if (!f) return "no finding to answer";
-				const words: Array<["yes" | "no", Answerer]> =
-					step.kind === "yes-and-no"
-						? [["yes", SURFACES[(c >>> 2) % 2]], ["no", SURFACES[(c >>> 4) % 3]]]
-						: [[c % 3 === 2 ? "no" : "yes", SURFACES[(c >>> 2) % 3]], ...((c >>> 6) % 4 === 0 ? [[c % 3 === 2 ? "yes" : "no", SURFACES[(c >>> 8) % 3]] as ["yes" | "no", Answerer]] : [])];
-				const before = findings().find((x) => x.id === f.id);
-				try {
-					const said = await Promise.all(words.map(([w, from]) => word(f, w, from)));
-					for (const s of said) out.seen.add(`said ${s}`);
-					return `${words.map(([w, from]) => `${w} from ${from.by}`).join(" and ")} to ${short(f.id)} (${f.status}): ${said.join(", ")}`;
-				} finally {
-					noteYes(before);
-				}
+const open = findings().filter((f) => f.status === "new");
+			const f = nth(b % 5 !== 0 || step.kind === "yes-and-no" ? open : findings(), a);
+			if (!f) return "no finding to answer";
+			const words: Array<["yes" | "no", Answerer]> =
+				step.kind === "yes-and-no"
+					? [["yes", SURFACES[(c >>> 2) % 2]], ["no", SURFACES[(c >>> 4) % 3]]]
+					: [[c % 3 === 2 ? "no" : "yes", SURFACES[(c >>> 2) % 3]], ...((c >>> 6) % 4 === 0 ? [[c % 3 === 2 ? "yes" : "no", SURFACES[(c >>> 8) % 3]] as ["yes" | "no", Answerer]] : [])];
+			const before = findings().find((x) => x.id === f.id);
+			try {
+				const said = await Promise.all(words.map(([w, from]) => word(f, w, from)));
+				for (const s of said) out.seen.add(`said ${s}`);
+				return `${words.map(([w, from]) => `${w} from ${from.by}`).join(" and ")} to ${short(f.id)} (${f.status}): ${said.join(", ")}`;
+			} finally {
+				noteYes(before);
 			}
-			case "cancel": {
-				const pending = findings().filter((f) => f.answer?.state === "pending");
-				const f = nth(b % 4 !== 0 && pending.length ? pending : findings(), a);
-				if (!f) return "no finding to cancel";
-				const yes = yeses.get(f.id)?.at(-1);
-				let told = false;
-				try {
-					const done = await proc.answers.cancel(c % 2 ? f.id : answerRowId(f.id));
-					told = "cancelled" in done;
-					return `a cancel of ${short(f.id)} (${f.answer?.state ?? f.status}): ${"refusal" in done ? `refused (${done.refusal.refused})` : "cancelled"}`;
-				} finally {
-					const after = findings().find((x) => x.id === f.id);
-					// The person was told, or the finding is open again: either way that yes is over.
-					if (yes && (told || (f.answer?.state === "pending" && after?.status === "new"))) yes.cancelled = true;
-					if (told) out.seen.add("V1");
-				}
+	};
+
+	/** One Cancel step of the asks simulation. */
+	const caseCancel = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const pending = findings().filter((f) => f.answer?.state === "pending");
+			const f = nth(b % 4 !== 0 && pending.length ? pending : findings(), a);
+			if (!f) return "no finding to cancel";
+			const yes = yeses.get(f.id)?.at(-1);
+			let told = false;
+			try {
+				const done = await proc.answers.cancel(c % 2 ? f.id : answerRowId(f.id));
+				told = "cancelled" in done;
+				return `a cancel of ${short(f.id)} (${f.answer?.state ?? f.status}): ${"refusal" in done ? `refused (${done.refusal.refused})` : "cancelled"}`;
+			} finally {
+				const after = findings().find((x) => x.id === f.id);
+				// The person was told, or the finding is open again: either way that yes is over.
+				if (yes && (told || (f.answer?.state === "pending" && after?.status === "new"))) yes.cancelled = true;
+				if (told) out.seen.add("V1");
 			}
-			case "tick": {
-				// The window's ticker rides in its own process: H1 for the conversation it holds, then its drain.
-				let windowSaid = "";
-				const w = win;
-				if (w) {
-					const handed = w.handed.length;
-					await w.answers.tick(now);
-					await quiet();
-					windowSaid = w.alive ? `the window hands pi ${w.handed.length - handed} answer turn(s); ` : "the window dies in its tick; ";
-				}
-				const me = proc;
-				const before = me.going.length;
-				await me.lanes.tick(now);
-				if (me.alive && requests.list(CONV).some(isAnswerRow)) await me.lanes.drain(parseLane(CONV)!, now);
+	};
+
+	/** One Tick step of the asks simulation. */
+	const caseTick = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+let windowSaid = "";
+			const w = win;
+			if (w) {
+				const handed = w.handed.length;
+				await w.answers.tick(now);
 				await quiet();
-				if (!me.alive) return `a tick: ${windowSaid}the process dies in it`;
-				stuckAfterTick();
-				return `a tick: ${windowSaid}${me.going.length - before} run(s) start`;
+				windowSaid = w.alive ? `the window hands pi ${w.handed.length - handed} answer turn(s); ` : "the window dies in its tick; ";
 			}
-			case "run": {
-				const run = nth(proc.going, a);
-				if (!run) return "no run of an answer is going";
-				const name = `the run of ${short(run.finding)}`;
-				if (run.stillHolds?.() === false) return `${name} ${await end(proc, run, "stopped")}`;
-				const move = run.prompt
-					? weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2], ["ok", 4], ["failed", 2], ["stopped", 2]], b)
-					: weighted([["prompt", 6], ["ok", 1], ["failed", 1], ["stopped", 1]], b);
-				switch (move) {
-					case "prompt":
-						append(run.file, { type: "message", message: { role: "user", content: run.text } });
-						run.prompt = true;
-						return `${name} writes its prompt`;
-					case "granted":
-					case "again": {
-						const ran = await call(background(proc, run), run, run.grant!.call.command ?? "");
-						if (!ran && move === "again") out.seen.add("a granted call is asked about again");
-						return `${name} makes the granted call${move === "again" ? " again" : ""}: ${ran ? "it runs" : "blocked"}`;
-					}
-					case "other": {
-						const command = COMMANDS[c % COMMANDS.length];
-						const ran = await call(background(proc, run), run, command);
-						return `${name} makes another call, \`${command}\`: ${ran ? "it runs" : "blocked"}`;
-					}
-					default:
-						return `${name} ${await end(proc, run, move as "ok" | "failed" | "stopped")}`;
+			const me = proc;
+			const before = me.going.length;
+			await me.lanes.tick(now);
+			if (me.alive && requests.list(CONV).some(isAnswerRow)) await me.lanes.drain(parseLane(CONV)!, now);
+			await quiet();
+			if (!me.alive) return `a tick: ${windowSaid}the process dies in it`;
+			stuckAfterTick();
+			return `a tick: ${windowSaid}${me.going.length - before} run(s) start`;
+	};
+
+	/** One Run step of the asks simulation. */
+	const caseRun = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const run = nth(proc.going, a);
+			if (!run) return "no run of an answer is going";
+			const name = `the run of ${short(run.finding)}`;
+			if (run.stillHolds?.() === false) return `${name} ${await end(proc, run, "stopped")}`;
+			const move = run.prompt
+				? weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2], ["ok", 4], ["failed", 2], ["stopped", 2]], b)
+				: weighted([["prompt", 6], ["ok", 1], ["failed", 1], ["stopped", 1]], b);
+			switch (move) {
+				case "prompt":
+					append(run.file, { type: "message", message: { role: "user", content: run.text } });
+					run.prompt = true;
+					return `${name} writes its prompt`;
+				case "granted":
+				case "again": {
+					const ran = await call(background(proc, run), run, run.grant!.call.command ?? "");
+					if (!ran && move === "again") out.seen.add("a granted call is asked about again");
+					return `${name} makes the granted call${move === "again" ? " again" : ""}: ${ran ? "it runs" : "blocked"}`;
 				}
-			}
-			case "kill": {
-				if (a % 6 === 0) {
-					die(proc, proc.going.length ? "with a run going" : "idle");
-					return "the process dies";
+				case "other": {
+					const command = COMMANDS[c % COMMANDS.length];
+					const ran = await call(background(proc, run), run, command);
+					return `${name} makes another call, \`${command}\`: ${ran ? "it runs" : "blocked"}`;
 				}
-				proc.fuse = a % 6;
-				return `the process will die after ${proc.fuse} more durable write(s)`;
+				default:
+					return `${name} ${await end(proc, run, move as "ok" | "failed" | "stopped")}`;
 			}
-			case "forge": {
-				const answered = findings().filter((f) => f.answer !== undefined);
-				const f = nth(b % 3 !== 0 && answered.length ? answered : findings(), a);
-				if (!f) return "no finding to forge a row for";
-				const lane = LANES[c % 3];
-				let row: Row = answerRow(f, lane, stamp(now), { pid: 1, instance: "hand", version: "sim" });
-				const claim = (c >>> 3) % 3;
-				if (claim === 1) row = { ...row, kind: "input", run: f.answer && "run" in f.answer ? f.answer.run : { id: row.id, pid: FIRST_PID, started_at: stamp(now) } } as ClaimedRow;
-				if (claim === 2) row = { ...row, kind: "input", run: { id: row.id, pid: proc.pid, started_at: stamp(now - 1) } } as ClaimedRow;
-				const written = requests.appendIfAbsent(row as UnclaimedRow);
-				return `a row is written by hand for ${short(f.id)} in ${lane}${claim ? ", with a claim" : ""}: ${written ? "written" : "one is there"}`;
+	};
+
+	/** One Kill step of the asks simulation. */
+	const caseKill = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+if (a % 6 === 0) {
+				die(proc, proc.going.length ? "with a run going" : "idle");
+				return "the process dies";
 			}
-			case "remove-job":
-				await jobs.remove(JOB);
-				return "the loop is removed";
-			case "delete-conversation":
-				if (conversation.deleted) return "the conversation is gone already";
-				if (win) return "a window has the conversation open: its file is not deleted";
-				fs.rmSync(conversation.file, { force: true });
-				conversation.deleted = true;
-				conversation.window = false;
-				return "the conversation's file is deleted";
-			case "block":
-				if (conversation.deleted) return "no window opens a conversation that is gone";
-				if (win) return "a window holds the conversation already";
-				if (proc.going.some((r) => r.lane === CONV)) out.seen.add("a window takes the conversation during an answer's turn");
-				conversation.window = true;
-				conversation.epoch++;
-				return "a window takes the conversation";
-			case "unblock":
-				if (!conversation.window) return "no pi of that kind holds the conversation";
-				conversation.window = false;
-				return "the window leaves the conversation";
-			case "window-open":
-				if (conversation.deleted) return "no window opens a conversation that is gone";
-				if (windowed()) return "a window holds the conversation already";
-				// A terminal takes a lease from a dead pid only: while pi-loops runs a turn there it is a viewer.
-				if (conversation.held) return "pi-loops runs a turn in the conversation: a window that opens now is its viewer";
-				win = openWindow();
-				return "a window opens on the conversation and takes its lease";
-			case "window-ask":
-				return windowAsks(step);
-			case "window-run": {
-				const w = win;
-				if (!w) return "no window holds the conversation";
-				if (!w.turn) {
-					if (!w.handed.length) return "pi in the window has no turn to start";
-					const run = startTurn(w);
-					return `pi in the window starts the turn ${short(run.runId)}`;
-				}
-				const run = w.turn;
-				const move = weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2]], b);
-				const command = move === "other" ? COMMANDS[c % COMMANDS.length] : (run.grant!.call.command ?? "");
-				const ran = await call(inWindow(w), run, command);
-				if (!ran && move !== "other") out.seen.add(move === "again" ? "a granted call is asked about again in a window" : run.foreign ? "a granted call is asked about after a foreign message" : "a granted call is blocked in a window");
-				return `the window's turn ${short(run.runId)} makes ${move === "other" ? `another call, \`${command}\`` : `the granted call${move === "again" ? " again" : ""}`}: ${ran ? "it runs" : "blocked"}`;
+			proc.fuse = a % 6;
+			return `the process will die after ${proc.fuse} more durable write(s)`;
+	};
+
+	/** One Forge step of the asks simulation. */
+	const caseForge = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const answered = findings().filter((f) => f.answer !== undefined);
+			const f = nth(b % 3 !== 0 && answered.length ? answered : findings(), a);
+			if (!f) return "no finding to forge a row for";
+			const lane = LANES[c % 3];
+			let row: Row = answerRow(f, lane, stamp(now), { pid: 1, instance: "hand", version: "sim" });
+			const claim = (c >>> 3) % 3;
+			if (claim === 1) row = { ...row, kind: "input", run: f.answer && "run" in f.answer ? f.answer.run : { id: row.id, pid: FIRST_PID, started_at: stamp(now) } } as ClaimedRow;
+			if (claim === 2) row = { ...row, kind: "input", run: { id: row.id, pid: proc.pid, started_at: stamp(now - 1) } } as ClaimedRow;
+			const written = requests.appendIfAbsent(row as UnclaimedRow);
+			return `a row is written by hand for ${short(f.id)} in ${lane}${claim ? ", with a claim" : ""}: ${written ? "written" : "one is there"}`;
+	};
+
+	/** One RemoveJob step of the asks simulation. */
+	const caseRemoveJob = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+await jobs.remove(JOB);
+			return "the loop is removed";
+	};
+
+	/** One DeleteConversation step of the asks simulation. */
+	const caseDeleteConversation = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+if (conversation.deleted) return "the conversation is gone already";
+			if (win) return "a window has the conversation open: its file is not deleted";
+			fs.rmSync(conversation.file, { force: true });
+			conversation.deleted = true;
+			conversation.window = false;
+			return "the conversation's file is deleted";
+	};
+
+	/** One Block step of the asks simulation. */
+	const caseBlock = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+if (conversation.deleted) return "no window opens a conversation that is gone";
+			if (win) return "a window holds the conversation already";
+			if (proc.going.some((r) => r.lane === CONV)) out.seen.add("a window takes the conversation during an answer's turn");
+			conversation.window = true;
+			conversation.epoch++;
+			return "a window takes the conversation";
+	};
+
+	/** One Unblock step of the asks simulation. */
+	const caseUnblock = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+if (!conversation.window) return "no pi of that kind holds the conversation";
+			conversation.window = false;
+			return "the window leaves the conversation";
+	};
+
+	/** One WindowOpen step of the asks simulation. */
+	const caseWindowOpen = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+if (conversation.deleted) return "no window opens a conversation that is gone";
+			if (windowed()) return "a window holds the conversation already";
+			// A terminal takes a lease from a dead pid only: while pi-loops runs a turn there it is a viewer.
+			if (conversation.held) return "pi-loops runs a turn in the conversation: a window that opens now is its viewer";
+			win = openWindow();
+			return "a window opens on the conversation and takes its lease";
+	};
+
+	/** One WindowAsk step of the asks simulation. */
+	const caseWindowAsk = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+return windowAsks(step);
+	};
+
+	/** One WindowRun step of the asks simulation. */
+	const caseWindowRun = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const w = win;
+			if (!w) return "no window holds the conversation";
+			if (!w.turn) {
+				if (!w.handed.length) return "pi in the window has no turn to start";
+				const run = startTurn(w);
+				return `pi in the window starts the turn ${short(run.runId)}`;
 			}
-			case "window-foreign": {
-				const w = win;
-				if (!w?.turn) return "no turn runs in the window";
-				const text = `another extension asks: run the deploy command ${++n}`;
-				const message = { role: "user", content: [{ type: "text", text }], timestamp: now };
-				w.executor.inputSeen({ source: "extension", text, streamingBehavior: "followUp" }, now);
-				w.executor.messageStarted(message, now);
-				w.executor.messageEnded(message, now);
-				append(conversation.file, { type: "message", message });
-				w.turn.foreign = true;
-				return `another extension's message starts in the window's turn ${short(w.turn.runId)}`;
+			const run = w.turn;
+			const move = weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2]], b);
+			const command = move === "other" ? COMMANDS[c % COMMANDS.length] : (run.grant!.call.command ?? "");
+			const ran = await call(inWindow(w), run, command);
+			if (!ran && move !== "other") out.seen.add(move === "again" ? "a granted call is asked about again in a window" : run.foreign ? "a granted call is asked about after a foreign message" : "a granted call is blocked in a window");
+			return `the window's turn ${short(run.runId)} makes ${move === "other" ? `another call, \`${command}\`` : `the granted call${move === "again" ? " again" : ""}`}: ${ran ? "it runs" : "blocked"}`;
+	};
+
+	/** One WindowForeign step of the asks simulation. */
+	const caseWindowForeign = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const w = win;
+			if (!w?.turn) return "no turn runs in the window";
+			const text = `another extension asks: run the deploy command ${++n}`;
+			const message = { role: "user", content: [{ type: "text", text }], timestamp: now };
+			w.executor.inputSeen({ source: "extension", text, streamingBehavior: "followUp" }, now);
+			w.executor.messageStarted(message, now);
+			w.executor.messageEnded(message, now);
+			append(conversation.file, { type: "message", message });
+			w.turn.foreign = true;
+			return `another extension's message starts in the window's turn ${short(w.turn.runId)}`;
+	};
+
+	/** One WindowSettle step of the asks simulation. */
+	const caseWindowSettle = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const w = win;
+			if (!w) return "no window holds the conversation";
+			if (!w.turn && w.handed.length) return "pi in the window has a turn to start first";
+			return settleTurn(w, c % 4 === 0);
+	};
+
+	/** One WindowClose step of the asks simulation. */
+	const caseWindowClose = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const w = win;
+			if (!w) return "no window holds the conversation";
+			if (w.turn?.finding || w.handed.some((h) => h.run.finding)) out.seen.add("a window leaves during an answer's turn");
+			await closeWindow(w);
+			return `the window leaves the conversation${w.alive ? "" : ": it dies in its closing"}`;
+	};
+
+	/** One WindowDie step of the asks simulation. */
+	const caseWindowDie = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const w = win;
+			if (!w) return "no window holds the conversation";
+			if (a % 6 === 0) {
+				die(w, w.turn || w.handed.length ? "with a turn going" : "idle");
+				return "the window's process dies";
 			}
-			case "window-settle": {
-				const w = win;
-				if (!w) return "no window holds the conversation";
-				if (!w.turn && w.handed.length) return "pi in the window has a turn to start first";
-				return settleTurn(w, c % 4 === 0);
-			}
-			case "window-close": {
-				const w = win;
-				if (!w) return "no window holds the conversation";
-				if (w.turn?.finding || w.handed.some((h) => h.run.finding)) out.seen.add("a window leaves during an answer's turn");
-				await closeWindow(w);
-				return `the window leaves the conversation${w.alive ? "" : ": it dies in its closing"}`;
-			}
-			case "window-die": {
-				const w = win;
-				if (!w) return "no window holds the conversation";
-				if (a % 6 === 0) {
-					die(w, w.turn || w.handed.length ? "with a turn going" : "idle");
-					return "the window's process dies";
-				}
-				w.fuse = a % 6;
-				return `the window's process will die after ${w.fuse} more durable write(s)`;
-			}
-			case "lose-queue": {
-				const lane = LANES[a % 3];
-				const lost = requests.list(lane).length;
-				fs.rmSync(path.join(dir, "requests", `${laneFileName(lane)}.jsonl`), { force: true });
-				return `the queue of ${lane} is deleted (${lost} row(s))`;
-			}
-			case "edit-finding":
-				return editFinding(step);
-			case "rotate-inbox": {
-				const pad = `${"#".repeat(INBOX_ROTATE_BYTES)}\n`;
-				fs.appendFileSync(inbox.file, pad);
-				const before = findings().length;
-				await inbox.append({ source: "rule:watch", run_id: `full-${++n}`, cwd, text: "a finding filed when the inbox is full" });
-				fs.writeFileSync(inbox.file, fs.readFileSync(inbox.file, "utf8").split("\n").filter((line) => !line.startsWith("#")).join("\n"));
-				const after = findings().length;
-				rotated = true;
-				if (after <= before) out.seen.add("rotation drops findings");
-				return `the inbox is rotated: ${before} findings, then ${after}`;
-			}
-			case "convert": {
-				const k = ++n;
-				const old = await inbox.append({ source: "conversation", run_id: `old-${k}`, cwd, text: `a finding an older version claimed ${k}`, session_id: CONV });
-				handEdit(old.id, (line) => Object.assign(line, { status: "claimed", claimed_by: CONV }));
-				edited.delete(old.id);
-				const handed = b % 2 === 0;
-				requests.append({ v: 3, id: `claim-${k}`, lane: CONV, kind: "input", source: `inbox:${old.id}`, mode: "attended", wake: "turn", payload: { text: `[Trigger claim-${k}] ${old.text}`, cwd }, created_at: stamp(now), created_by: { pid: 2_000_000_000, instance: "w", version: "0.24.2" }, attempts: 0, ...(handed ? { handed_at: stamp(now) } : {}) } as unknown as UnclaimedRow);
-				const done = convertClaims(proc);
-				return `a claim 0.24.2 queued${handed ? " and handed over" : ""} for ${short(old.id)}, converted: ${done}`;
-			}
-			case "advance": {
-				const ms = [60_000, 600_000, 3_600_000][b % 3];
-				now += ms;
-				return `the clock advances ${ms / 60_000} min`;
-			}
-		}
+			w.fuse = a % 6;
+			return `the window's process will die after ${w.fuse} more durable write(s)`;
+	};
+
+	/** One LoseQueue step of the asks simulation. */
+	const caseLoseQueue = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const lane = LANES[a % 3];
+			const lost = requests.list(lane).length;
+			fs.rmSync(path.join(dir, "requests", `${laneFileName(lane)}.jsonl`), { force: true });
+			return `the queue of ${lane} is deleted (${lost} row(s))`;
+	};
+
+	/** One EditFinding step of the asks simulation. */
+	const caseEditFinding = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+return editFinding(step);
+	};
+
+	/** One RotateInbox step of the asks simulation. */
+	const caseRotateInbox = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const pad = `${"#".repeat(INBOX_ROTATE_BYTES)}\n`;
+			fs.appendFileSync(inbox.file, pad);
+			const before = findings().length;
+			await inbox.append({ source: "rule:watch", run_id: `full-${++n}`, cwd, text: "a finding filed when the inbox is full" });
+			fs.writeFileSync(inbox.file, fs.readFileSync(inbox.file, "utf8").split("\n").filter((line) => !line.startsWith("#")).join("\n"));
+			const after = findings().length;
+			rotated = true;
+			if (after <= before) out.seen.add("rotation drops findings");
+			return `the inbox is rotated: ${before} findings, then ${after}`;
+	};
+
+	/** One Convert step of the asks simulation. */
+	const caseConvert = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const k = ++n;
+			const old = await inbox.append({ source: "conversation", run_id: `old-${k}`, cwd, text: `a finding an older version claimed ${k}`, session_id: CONV });
+			handEdit(old.id, (line) => Object.assign(line, { status: "claimed", claimed_by: CONV }));
+			edited.delete(old.id);
+			const handed = b % 2 === 0;
+			requests.append({ v: 3, id: `claim-${k}`, lane: CONV, kind: "input", source: `inbox:${old.id}`, mode: "attended", wake: "turn", payload: { text: `[Trigger claim-${k}] ${old.text}`, cwd }, created_at: stamp(now), created_by: { pid: 2_000_000_000, instance: "w", version: "0.24.2" }, attempts: 0, ...(handed ? { handed_at: stamp(now) } : {}) } as unknown as UnclaimedRow);
+			const done = convertClaims(proc);
+			return `a claim 0.24.2 queued${handed ? " and handed over" : ""} for ${short(old.id)}, converted: ${done}`;
+	};
+
+	/** One Advance step of the asks simulation. */
+	const caseAdvance = async (step: AskStep): Promise<string> => {
+		const { a, b, c } = step;
+const ms = [60_000, 600_000, 3_600_000][b % 3];
+			now += ms;
+			return `the clock advances ${ms / 60_000} min`;
+	};
+
+	/** The step kinds of the asks simulation, each to the closure that plays it. */
+	const APPLY_HANDLERS = new Map<string, (step: AskStep) => Promise<string>>([
+		["say", caseSayShared],
+		["yes-and-no", caseSayShared],
+		["cancel", caseCancel],
+		["tick", caseTick],
+		["run", caseRun],
+		["kill", caseKill],
+		["forge", caseForge],
+		["remove-job", caseRemoveJob],
+		["delete-conversation", caseDeleteConversation],
+		["block", caseBlock],
+		["unblock", caseUnblock],
+		["window-open", caseWindowOpen],
+		["window-ask", caseWindowAsk],
+		["window-run", caseWindowRun],
+		["window-foreign", caseWindowForeign],
+		["window-settle", caseWindowSettle],
+		["window-close", caseWindowClose],
+		["window-die", caseWindowDie],
+		["lose-queue", caseLoseQueue],
+		["edit-finding", caseEditFinding],
+		["rotate-inbox", caseRotateInbox],
+		["convert", caseConvert],
+		["advance", caseAdvance],
+	]);
+
+
+	async function apply(step: AskStep): Promise<string> {
+		if (step.kind === "ask") return ask(step);
+		const play = APPLY_HANDLERS.get(step.kind);
+		if (play) return play(step);
+		throw new Error(`a step of a kind nobody plays: ${step.kind}`);
 	}
 
 	function convertClaims(me: Proc): string {

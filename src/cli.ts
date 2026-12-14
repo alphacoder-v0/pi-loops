@@ -179,6 +179,29 @@ interface ListedSession {
 	title?: string;
 }
 
+/** The readable sessions of one project's directory pushed onto out: a file that is no session or
+ * one that cannot be read is skipped, as is a directory that cannot be listed. */
+function scanProject(sessionsRoot: string, project: string, out: ListedSession[]): void {
+	const dir = path.join(sessionsRoot, project);
+	let files: string[];
+	try {
+		files = fs.readdirSync(dir);
+	} catch {
+		return;
+	}
+	for (const name of files) {
+		if (!name.endsWith(".jsonl")) continue;
+		const file = path.join(dir, name);
+		try {
+			const head = readSessionHead(file);
+			if (!head) continue;
+			out.push({ id: head.id, file, cwd: head.cwd, mtimeMs: fs.statSync(file).mtimeMs, startedAt: head.startedAt, title: head.name ?? head.first });
+		} catch {
+			/* not a readable session */
+		}
+	}
+}
+
 /** pi keeps `<agentDir>/sessions/<encoded cwd>/<timestamp>_<uuid>.jsonl`; the header names the cwd. */
 export function listSessions(sessionsRoot: string): ListedSession[] {
 	const out: ListedSession[] = [];
@@ -188,26 +211,7 @@ export function listSessions(sessionsRoot: string): ListedSession[] {
 	} catch {
 		return out;
 	}
-	for (const project of projects) {
-		const dir = path.join(sessionsRoot, project);
-		let files: string[];
-		try {
-			files = fs.readdirSync(dir);
-		} catch {
-			continue;
-		}
-		for (const name of files) {
-			if (!name.endsWith(".jsonl")) continue;
-			const file = path.join(dir, name);
-			try {
-				const head = readSessionHead(file);
-				if (!head) continue;
-				out.push({ id: head.id, file, cwd: head.cwd, mtimeMs: fs.statSync(file).mtimeMs, startedAt: head.startedAt, title: head.name ?? head.first });
-			} catch {
-				/* not a readable session */
-			}
-		}
-	}
+	for (const project of projects) scanProject(sessionsRoot, project, out);
 	return out.sort((a, b) => b.mtimeMs - a.mtimeMs);
 }
 

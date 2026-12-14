@@ -1426,11 +1426,18 @@ async function sendStop(j, runId) {
   renderSidebar();
 }
 
+/** What the tune answer means for the note under the loop: the kept or moved schedule, a changed suggestion, or the refusal. */
+function tuneNoteText(r, choice) {
+  if (r.status === 200) return choice === "keep" ? "Kept as it is." : str(r.body.line) + (r.body.nextAt ? " · next " + clock(r.body.nextAt) : r.body.due ? " · next run now" : "");
+  if (r.status === 409) return "The suggestion changed; here is the loop as it is now.";
+  return "Could not do that: " + str(r.body && r.body.error || "no answer");
+}
+
 async function sendTune(j, choice) {
   const key = j.suggestion && j.suggestion.key;
   if (!key) return;
   const r = await inboxPost("/loops/tune", { jobId: j.id, key, choice });
-  tuneNote.set(j.id, r.status === 200 ? (choice === "keep" ? "Kept as it is." : str(r.body.line) + (r.body.nextAt ? " · next " + clock(r.body.nextAt) : r.body.due ? " · next run now" : "")) : r.status === 409 ? "The suggestion changed; here is the loop as it is now." : "Could not do that: " + str(r.body && r.body.error || "no answer"));
+  tuneNote.set(j.id, tuneNoteText(r, choice));
   refresh().catch(() => {});
 }
 
