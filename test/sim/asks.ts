@@ -780,6 +780,35 @@ let windowSaid = "";
 			return `a tick: ${windowSaid}${me.going.length - before} run(s) start`;
 	};
 
+	/** The move a run of an answer makes next, weighted by whether its prompt is written yet. */
+	const runMoveOf = (run: SimRun, b: number): string =>
+		run.prompt
+			? weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2], ["ok", 4], ["failed", 2], ["stopped", 2]], b)
+			: weighted([["prompt", 6], ["ok", 1], ["failed", 1], ["stopped", 1]], b);
+
+	/** A run of an answer makes its move: it writes its prompt, calls, or ends. */
+	const runApplyMove = async (run: SimRun, move: string, c: number, name: string): Promise<string> => {
+		switch (move) {
+			case "prompt":
+				append(run.file, { type: "message", message: { role: "user", content: run.text } });
+				run.prompt = true;
+				return `${name} writes its prompt`;
+			case "granted":
+			case "again": {
+				const ran = await call(background(proc, run), run, run.grant!.call.command ?? "");
+				if (!ran && move === "again") out.seen.add("a granted call is asked about again");
+				return `${name} makes the granted call${move === "again" ? " again" : ""}: ${ran ? "it runs" : "blocked"}`;
+			}
+			case "other": {
+				const command = COMMANDS[c % COMMANDS.length];
+				const ran = await call(background(proc, run), run, command);
+				return `${name} makes another call, \`${command}\`: ${ran ? "it runs" : "blocked"}`;
+			}
+			default:
+				return `${name} ${await end(proc, run, move as "ok" | "failed" | "stopped")}`;
+		}
+	};
+
 	/** One Run step of the asks simulation. */
 	const caseRun = async (step: AskStep): Promise<string> => {
 		const { a, b, c } = step;
@@ -787,28 +816,7 @@ const run = nth(proc.going, a);
 			if (!run) return "no run of an answer is going";
 			const name = `the run of ${short(run.finding)}`;
 			if (run.stillHolds?.() === false) return `${name} ${await end(proc, run, "stopped")}`;
-			const move = run.prompt
-				? weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2], ["ok", 4], ["failed", 2], ["stopped", 2]], b)
-				: weighted([["prompt", 6], ["ok", 1], ["failed", 1], ["stopped", 1]], b);
-			switch (move) {
-				case "prompt":
-					append(run.file, { type: "message", message: { role: "user", content: run.text } });
-					run.prompt = true;
-					return `${name} writes its prompt`;
-				case "granted":
-				case "again": {
-					const ran = await call(background(proc, run), run, run.grant!.call.command ?? "");
-					if (!ran && move === "again") out.seen.add("a granted call is asked about again");
-					return `${name} makes the granted call${move === "again" ? " again" : ""}: ${ran ? "it runs" : "blocked"}`;
-				}
-				case "other": {
-					const command = COMMANDS[c % COMMANDS.length];
-					const ran = await call(background(proc, run), run, command);
-					return `${name} makes another call, \`${command}\`: ${ran ? "it runs" : "blocked"}`;
-				}
-				default:
-					return `${name} ${await end(proc, run, move as "ok" | "failed" | "stopped")}`;
-			}
+			return runApplyMove(run, runMoveOf(run, b), c, name);
 	};
 
 	/** One Kill step of the asks simulation. */
@@ -891,6 +899,23 @@ if (conversation.deleted) return "no window opens a conversation that is gone";
 return windowAsks(step);
 	};
 
+	/** What a blocked call in the window means, by the move it tried. */
+	const windowBlockNote = (move: string, run: SimRun): string =>
+		move === "again" ? "a granted call is asked about again in a window" : run.foreign ? "a granted call is asked about after a foreign message" : "a granted call is blocked in a window";
+
+	/** The line a call in the window's turn reports. */
+	const windowCallReport = (move: string, command: string, ran: boolean, run: SimRun): string =>
+		`the window's turn ${short(run.runId)} makes ${move === "other" ? `another call, \`${command}\`` : `the granted call${move === "again" ? " again" : ""}`}: ${ran ? "it runs" : "blocked"}`;
+
+	/** The window's turn makes its move: the granted call, again or not, or another. */
+	const windowTurnCall = async (w: Win, run: SimRun, b: number, c: number): Promise<string> => {
+		const move = weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2]], b);
+		const command = move === "other" ? COMMANDS[c % COMMANDS.length] : (run.grant!.call.command ?? "");
+		const ran = await call(inWindow(w), run, command);
+		if (!ran && move !== "other") out.seen.add(windowBlockNote(move, run));
+		return windowCallReport(move, command, ran, run);
+	};
+
 	/** One WindowRun step of the asks simulation. */
 	const caseWindowRun = async (step: AskStep): Promise<string> => {
 		const { a, b, c } = step;
@@ -901,12 +926,7 @@ const w = win;
 				const run = startTurn(w);
 				return `pi in the window starts the turn ${short(run.runId)}`;
 			}
-			const run = w.turn;
-			const move = weighted([["granted", run.grant && !run.grantedCalls ? 6 : 0], ["again", run.grant && run.grantedCalls ? 3 : 0], ["other", 2]], b);
-			const command = move === "other" ? COMMANDS[c % COMMANDS.length] : (run.grant!.call.command ?? "");
-			const ran = await call(inWindow(w), run, command);
-			if (!ran && move !== "other") out.seen.add(move === "again" ? "a granted call is asked about again in a window" : run.foreign ? "a granted call is asked about after a foreign message" : "a granted call is blocked in a window");
-			return `the window's turn ${short(run.runId)} makes ${move === "other" ? `another call, \`${command}\`` : `the granted call${move === "again" ? " again" : ""}`}: ${ran ? "it runs" : "blocked"}`;
+			return windowTurnCall(w, w.turn, b, c);
 	};
 
 	/** One WindowForeign step of the asks simulation. */
