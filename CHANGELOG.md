@@ -5,6 +5,13 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.27.3] - 2026-12-14
+
+### Changed
+
+- Internal only: the command handlers, the page and its server, the CLI, the run engine and the answer paths are
+  split into smaller functions. What pi-loops accepts, refuses, asks about, runs and shows does not change.
+
 ## [0.27.2] - 2026-12-11
 
 ### Fixed
