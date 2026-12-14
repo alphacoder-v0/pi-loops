@@ -1169,6 +1169,17 @@ const ms = [60_000, 600_000, 3_600_000][b % 3];
 
 	function check(end: boolean): void {
 		const all = findings();
+		checkRotation(all);
+		checkYesPromises(all);
+		const keys = checkRunRecords();
+		if (!end) return;
+		checkEndLanes();
+		checkEndFindings(all);
+		checkEndRuns(keys);
+	}
+
+	/** I7: a decided finding moves once, and a rotation never drops one that still stands. */
+	function checkRotation(all: Finding[]): void {
 		const { broken: moved, gone } = decidedOnceOver(memory, all, (id) => edited.has(id));
 		for (const message of moved) fail(I7, message);
 		for (const was of gone) {
@@ -1178,22 +1189,41 @@ const ms = [60_000, 600_000, 3_600_000][b % 3];
 			else if (s === "new" || s === "claimed:pending" || s === "claimed:started" || s === "claimed:unreadable" || holds) fail(I7, `the rotation dropped ${short(was.id)}, which is ${s}${holds ? ", a no that holds" : ""}`);
 		}
 		rotated = false;
-		// The news that a yes was not run is a promise: it is never made of a yes whose call ran.
+	}
+
+	/** I5: the news that a yes was not run is a promise: it is never made of a yes whose call ran. */
+	function checkYesPromises(all: Finding[]): void {
 		for (const f of all) {
 			const answer = f.answer;
 			if (answer?.state !== "unfinished" || answer.ending !== "The command was not run.") continue;
 			const yes = yeses.get(f.id)?.at(-1);
 			if (yes && yes.granted > 0) fail(I5, `${short(f.id)} says its command was not run, and its granted call ran`);
 		}
+	}
+
+	/** TWICE: a run has one record, and the record keys come back for the end checks. */
+	function checkRunRecords(): string[] {
 		const records = jobs.listRuns(undefined, Number.MAX_SAFE_INTEGER);
 		const keys = records.map((r) => `${r.runId} ${r.startedAt}`);
 		for (const key of new Set(keys)) if (keys.filter((k) => k === key).length > 1) fail(TWICE, `the run ${key} has ${keys.filter((k) => k === key).length} records`);
-		if (!end) return;
+		return keys;
+	}
+
+	/** STUCK at the end: no answer row is still in its lane when the schedule is over. */
+	function checkEndLanes(): void {
 		for (const lane of [...LANES, ...requests.sessions()]) for (const row of requests.list(lane).filter(isAnswerRow)) fail(STUCK, `${row.id.slice(0, 12)} is still in ${lane} when the schedule is over`);
+	}
+
+	/** STUCK at the end: no finding's answer is still going when the schedule is over. */
+	function checkEndFindings(all: Finding[]): void {
 		for (const f of all) {
 			const state = f.answer?.state;
 			if ((state === "pending" || state === "started") && !edited.has(f.id) && !(f.ask && askOf(f.ask.id) !== f.id)) fail(STUCK, `${short(f.id)} is ${state} when the schedule is over`);
 		}
+	}
+
+	/** TWICE at the end: every run the runner was asked for has its record. */
+	function checkEndRuns(keys: string[]): void {
 		for (const claim of started) if (!keys.includes(claim)) fail(TWICE, `the run ${claim} has no record`);
 	}
 

@@ -196,6 +196,20 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 	// In half the worlds one ticker is slow: it read and decided, and its writes come late, as a process that stalls between its read and its writes does. A copy of a slot that ran meanwhile comes only from such a read.
 	const slow = random() % 2 === 0 ? 0 : -1;
 	const cursorOf = new Map<string, string>();
+	/** How likely each step kind is this draw: a die goes where a commit is due, a wake only before the first wake. */
+	const drawChoices = (ticker: (typeof world.tickers)[number], stalls: boolean, wakes: boolean, waking: LaneId[]): Array<readonly [ClockStep["do"], number]> => {
+		const writeWeight = () => {
+			if (stalls) return 1;
+			return ticker.pending.length ? 8 : 1;
+		};
+		const dieWeight = () => {
+			if (!ticker.alive) return 0;
+			if (ticker.pending.some((item) => item.t2)) return 12;
+			if (ticker.pending.some((item) => item.written)) return 6;
+			return 2;
+		};
+		return [["tick", stalls ? 0 : 5], ["write", writeWeight()], ["die", dieWeight()], ["wake", wakes && waking.length ? 6 : 0], ["start", !ticker.alive ? 3 : 0], ["drain", 3], ["end", 2], ["deliver", 2], ["lease", 2], ["cancel", 1], ["forget", subject.forget && !wakes ? 1 : 0], ["newer", subject.newer && !wakes ? 1 : 0], ["advance", 4]];
+	};
 	const draw = (): ClockStep => {
 		const live = world.tickers.filter((ticker) => ticker.alive);
 		const ticker = world.tickers[random() % world.tickers.length];
@@ -207,23 +221,28 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 		const waking = claimed.filter((l) => requests.list(l).some((row) => row.run && !woke.has(row.run.id)));
 		const lane = busy.length && random() % 4 !== 0 ? busy[random() % busy.length] : lanes[random() % lanes.length];
 		const loop = claimed.length && random() % 4 !== 0 ? claimed[random() % claimed.length] : lanes.slice(0, 2)[random() % 2];
-		const choices: Array<readonly [ClockStep["do"], number]> = [["tick", stalls ? 0 : 5], ["write", stalls ? 1 : ticker.pending.length ? 8 : 1], ["die", !ticker.alive ? 0 : ticker.pending.some((item) => item.t2) ? 12 : ticker.pending.some((item) => item.written) ? 6 : 2], ["wake", wakes && waking.length ? 6 : 0], ["start", !ticker.alive ? 3 : 0], ["drain", 3], ["end", 2], ["deliver", 2], ["lease", 2], ["cancel", 1], ["forget", subject.forget && !wakes ? 1 : 0], ["newer", subject.newer && !wakes ? 1 : 0], ["advance", 4]];
+		const choices = drawChoices(ticker, stalls, wakes, waking);
 		const action = weighted(choices, random());
-		switch (action) {
-			case "tick": return { do: "tick", ticker: world.tickers.indexOf(ticker) };
-			case "write": return { do: "write", ticker: world.tickers.indexOf(ticker) };
-			case "die": return { do: "die", ticker: world.tickers.indexOf(ticker) };
-			case "start": return { do: "start", ticker: world.tickers.indexOf(ticker) };
-			case "drain": return { do: "drain", lane };
-			case "end": return { do: "end", lane: loop, how: weighted([["succeeded", 4], ["failed", 3], ["stopped", 1], ["handed-back", 2], ["interrupted", 2]], random()), ...(random() % 8 === 0 ? { dies: 1 + random() % 4 } : {}) };
-			case "deliver": return { do: "deliver" };
-			case "lease": return { do: "lease", to: live.length ? live[random() % live.length].pid : undefined };
-			case "cancel": return { do: "cancel", lane };
-			case "wake": return { do: "wake", lane: waking[random() % waking.length], ms: [5_000, 30_000, 90_000][random() % 3], quiet: random() % 4 === 0 };
-			case "forget": return { do: "forget" };
-			case "newer": return { do: "newer" };
-			default: return { do: "advance", ms: [60_000, 5 * 60_000, 30 * 60_000][random() % 3] };
-		}
+		const indexed = (doName: ClockStep["do"]): ClockStep => ({ do: doName, ticker: world.tickers.indexOf(ticker) } as ClockStep);
+		const drawEnd = (): ClockStep => ({ do: "end", lane: loop, how: weighted([["succeeded", 4], ["failed", 3], ["stopped", 1], ["handed-back", 2], ["interrupted", 2]], random()), ...(random() % 8 === 0 ? { dies: 1 + random() % 4 } : {}) });
+		const drawWake = (): ClockStep => ({ do: "wake", lane: waking[random() % waking.length], ms: [5_000, 30_000, 90_000][random() % 3], quiet: random() % 4 === 0 });
+		const DRAW_HANDLERS: ReadonlyMap<string, () => ClockStep> = new Map([
+			["tick", () => indexed("tick")],
+			["write", () => indexed("write")],
+			["die", () => indexed("die")],
+			["start", () => indexed("start")],
+			["drain", () => ({ do: "drain", lane })],
+			["end", drawEnd],
+			["deliver", () => ({ do: "deliver" })],
+			["lease", () => ({ do: "lease", to: live.length ? live[random() % live.length].pid : undefined })],
+			["cancel", () => ({ do: "cancel", lane })],
+			["wake", drawWake],
+			["forget", () => ({ do: "forget" })],
+			["newer", () => ({ do: "newer" })],
+		]);
+		const handler = DRAW_HANDLERS.get(action);
+		if (handler) return handler();
+		return { do: "advance", ms: [60_000, 5 * 60_000, 30 * 60_000][random() % 3] };
 	};
 	/** One tick step of the clock simulation. */
 	const stepTick = async (step: ClockStep): Promise<void> => {
