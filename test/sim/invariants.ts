@@ -85,45 +85,59 @@ function namedExit(world: World, memory: Memory, queues: Queues, coverage: Cover
 			out.push(`${name} left the queue of ${row.lane} with nothing to account for it: pi wrote no message for it, no finding carries its id, no audit line names it`);
 			continue;
 		}
-		memory.exited.add(key);
-		for (const copy of world.copies) if (copy.sessionId === row.lane && copy.rowId === row.id) memory.released.add(copy);
-		coverage.exits[gone.exit] = (coverage.exits[gone.exit] ?? 0) + 1;
+		accountExit(world, memory, coverage, gone, row, key);
 		const why = notItsExit(world, gone, gone.exit);
 		if (why) out.push(`${name} left the queue of ${row.lane} as ${gone.exit}, but ${why}`);
 	}
-	const now = new Map<string, string>();
-	for (const [sessionId, rows] of queues) for (const row of rows) now.set(keyOf(sessionId, row.id), label(world, row.id));
-	for (const [key, name] of memory.queued) if (!now.has(key) && !removed.has(key)) out.push(`${name} is gone from its queue (${key.split(" ")[0]}) and nothing removed it`);
-	memory.queued = now;
+	goneUnremoved(world, memory, queues, removed, out);
+	memory.queued = queuedNow(world, queues);
 	return out;
 }
 
-/** Why `exit` is not one `gone.row` could take, or undefined when it is. */
+/** The row's exit is accounted: its key is exited, its copies released, its coverage counted. */
+function accountExit(world: World, memory: Memory, coverage: Coverage, gone: Removal, row: Removal["row"], key: string): void {
+	memory.exited.add(key);
+	for (const copy of world.copies) if (copy.sessionId === row.lane && copy.rowId === row.id) memory.released.add(copy);
+	coverage.exits[gone.exit!] = (coverage.exits[gone.exit!] ?? 0) + 1;
+}
+
+/** The rows in their queues now, by key. */
+function queuedNow(world: World, queues: Queues): Map<string, string> {
+	const now = new Map<string, string>();
+	for (const [sessionId, rows] of queues) for (const row of rows) now.set(keyOf(sessionId, row.id), label(world, row.id));
+	return now;
+}
+
+/** A row that was queued and neither is nor was removed is gone with nothing to account for it. */
+function goneUnremoved(world: World, memory: Memory, queues: Queues, removed: Set<string>, out: string[]): void {
+	const now = queuedNow(world, queues);
+	for (const [key, name] of memory.queued) if (!now.has(key) && !removed.has(key)) out.push(`${name} is gone from its queue (${key.split(" ")[0]}) and nothing removed it`);
+}
+
+/** Why `exit` is not one `gone.row` could take, or undefined when it is: one check per exit the audit writes. */
+const NOT_EXIT: ReadonlyMap<string, (world: World, gone: Removal, input: boolean) => string | undefined> = new Map([
+	["delivered", (world, gone) => (world.tampered.has(gone.row.id) ? "its mode was widened in the file: such a row is refused, never run" : undefined)],
+	["dead", (_world, gone, input) => (input && gone.row.source !== "person" ? undefined : "only a pi-loops input becomes a dead letter")],
+	["done", (_world, _gone, input) => (input ? "an input is done only by its proof in the conversation" : undefined)],
+	["cancelled", (world, gone, input) => {
+		if (gone.heldByRemover) return "the pi of the process that removed it holds its turn and will run it";
+		return input && world.targeted.has(gone.row.id) ? undefined : "no stop and no cancel named it";
+	}],
+	["job-removed", (world, gone) => (gone.row.source.startsWith("cron:") && !world.jobs.get(gone.row.source.slice("cron:".length))?.exists ? undefined : "its job is there")],
+	["refused", (world, gone) => (world.tampered.has(gone.row.id) ? undefined : "its mode is the one its source gets")],
+	["stale", (world, gone, input) => {
+		if (!input) return undefined;
+		if (gone.row.source === "goal" && !conversationOf(world, gone.row.lane).goalActive) return undefined;
+		if (gone.row.source === "person" && gone.buried) return undefined;
+		return "it is an input its conversation is still owed";
+	}],
+]);
+
 function notItsExit(world: World, gone: Removal, exit: string): string | undefined {
-	const { row } = gone;
-	const input = row.kind === "input";
-	switch (exit) {
-		case "delivered":
-			return world.tampered.has(row.id) ? "its mode was widened in the file: such a row is refused, never run" : undefined;
-		case "dead":
-			return input && row.source !== "person" ? undefined : "only a pi-loops input becomes a dead letter";
-		case "done":
-			return input ? "an input is done only by its proof in the conversation" : undefined;
-		case "cancelled":
-			if (gone.heldByRemover) return "the pi of the process that removed it holds its turn and will run it";
-			return input && world.targeted.has(row.id) ? undefined : "no stop and no cancel named it";
-		case "job-removed":
-			return row.source.startsWith("cron:") && !world.jobs.get(row.source.slice("cron:".length))?.exists ? undefined : "its job is there";
-		case "refused":
-			return world.tampered.has(row.id) ? undefined : "its mode is the one its source gets";
-		case "stale":
-			if (!input) return undefined;
-			if (row.source === "goal" && !conversationOf(world, row.lane).goalActive) return undefined;
-			if (row.source === "person" && gone.buried) return undefined;
-			return "it is an input its conversation is still owed";
-		default:
-			return `the audit knows no exit called ${exit}`;
-	}
+	const input = gone.row.kind === "input";
+	const check = NOT_EXIT.get(exit);
+	if (!check) return `the audit knows no exit called ${exit}`;
+	return check(world, gone, input);
 }
 
 /**

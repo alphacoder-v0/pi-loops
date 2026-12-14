@@ -394,19 +394,28 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		run.grantedCalls++;
 		out.seen.add(`${run.grantedCalls > 1 ? "a granted call runs again" : "a granted call runs"}${run.window ? " in a window" : ""}`);
 		if (run.foreign) fail(I5, `${name} ran the granted call of ${run.grant!.finding} after a message the window did not hand started in its run`);
+		checkGrantConsistent(run, name, input);
+		checkYesForGrant(run, name);
+		return true;
+	}
+
+	/** I5: the granted call is the one its finding asked about, in the answer its run is. */
+	function checkGrantConsistent(run: SimRun, name: string, input: { command: string }): void {
 		const finding = inbox.list().find((f) => f.id === run.grant!.finding);
 		if (run.finding !== run.grant!.finding) fail(I5, `${name} ran the call granted to ${run.grant!.finding} for the finding ${run.finding}`);
-		if (finding && !edited.has(finding.id)) {
-			if (finding.status !== "claimed" || !person(finding.answered_by)) fail(I5, `${name} ran the granted call of ${finding.id}, which is ${finding.status} by ${finding.answered_by ?? "nobody"}`);
-			if (finding.answer?.state !== "started" || finding.answer.run.id !== run.runId) fail(I5, `${name} ran the granted call of ${finding.id}, whose answer is ${finding.answer?.state ?? "none"}`);
-			if (finding.ask?.call.input_sha256 !== inputHash(input)) fail(I5, `${name} ran a call whose hash is not the one ${finding.id} asked about`);
-			if (finding.ask?.lane !== run.lane) fail(I5, `${name} ran the granted call of ${finding.id}, which ${finding.ask?.lane} asked`);
-		}
+		if (!finding || edited.has(finding.id)) return;
+		if (finding.status !== "claimed" || !person(finding.answered_by)) fail(I5, `${name} ran the granted call of ${finding.id}, which is ${finding.status} by ${finding.answered_by ?? "nobody"}`);
+		if (finding.answer?.state !== "started" || finding.answer.run.id !== run.runId) fail(I5, `${name} ran the granted call of ${finding.id}, whose answer is ${finding.answer?.state ?? "none"}`);
+		if (finding.ask?.call.input_sha256 !== inputHash(input)) fail(I5, `${name} ran a call whose hash is not the one ${finding.id} asked about`);
+		if (finding.ask?.lane !== run.lane) fail(I5, `${name} ran the granted call of ${finding.id}, which ${finding.ask?.lane} asked`);
+	}
+
+	/** I5: the granted call runs once for its yes, while that yes stands. */
+	function checkYesForGrant(run: SimRun, name: string): void {
 		const yes = run.yes;
 		if (!yes) fail(I5, `${name} ran a granted call with no yes`);
 		else if (yes.cancelled) fail(I5, `${name} ran the granted call of ${yes.finding} after its yes was cancelled`);
 		else if (yes.granted++ > 0) fail(I5, `${name} ran the granted call of ${yes.finding} ${yes.granted} times for one yes`);
-		return true;
 	}
 
 	const append = (file: string, value: unknown): void => {
