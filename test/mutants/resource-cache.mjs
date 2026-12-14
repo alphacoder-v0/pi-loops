@@ -45,8 +45,8 @@ export default [
 		id: "05",
 		title: "a held turn is told its project is not trusted",
 		file: "src/sdk-runner.ts",
-		find: "if (!held && !trusted && !untrustedWarned.has(req.cwd) && projectNeedsTrust(req.cwd)) {",
-		replace: "if (!trusted && !untrustedWarned.has(req.cwd) && projectNeedsTrust(req.cwd)) {",
+		find: "if (!held && !trusted) warnUntrusted(req.cwd, deps);",
+		replace: "if (!trusted) warnUntrusted(req.cwd, deps);",
 		commands: [named("^a held turn takes the trust its request carries")],
 	},
 	{
