@@ -680,31 +680,35 @@ export function piMove(world: World, proc: Process, move: PiMove): void {
 	const pi = proc.pi;
 	const window = proc.window!;
 	const at = world.clock;
-	switch (move) {
-		case "start":
-			pi.running = true;
-			pi.startedAt = at;
-			pi.current = pi.queue.shift();
-			if (pi.current?.copy) pi.current.copy.leftQueueAt ??= at;
-			window.agentStarted(at);
-			break;
-		case "write":
-			write(world, proc, pi.current!);
-			pi.current = undefined;
-			break;
-		case "refuse":
-			leave(pi.queue.shift()?.copy, "refused", at);
-			break;
-		case "type":
-			// Into an editor that holds text, the person's words go behind it, unsent: one text.
-			if (pi.editor.text !== "") {
+		/** One start step of the simulation. */
+	const playStart = (): void => {
+pi.running = true;
+pi.startedAt = at;
+pi.current = pi.queue.shift();
+if (pi.current?.copy) pi.current.copy.leftQueueAt ??= at;
+window.agentStarted(at);
+	};
+
+	/** One write step of the simulation. */
+	const playWrite = (): void => {
+write(world, proc, pi.current!);
+pi.current = undefined;
+	};
+
+	/** One refuse step of the simulation. */
+	const playRefuse = (): void => {
+leave(pi.queue.shift()?.copy, "refused", at);
+	};
+
+	/** One type step of the simulation. */
+	const playType = (): void => {
+if (pi.editor.text !== "") {
 				const words = `typed #${++world.made}.`;
 				pi.editor.typed.push(words);
 				pi.editor.text = paragraphs(pi.editor.text, words);
-				break;
+				return;
 			}
-			// The person's own message: `input`, then a run that starts with it.
-			{
+{
 				const words = `typed #${++world.made}.`;
 				window.inputSeen({ source: proc.mode === "tui" ? "interactive" : "rpc", text: words }, at);
 				pi.running = true;
@@ -712,101 +716,120 @@ export function piMove(world: World, proc: Process, move: PiMove): void {
 				window.agentStarted(at);
 				write(world, proc, { text: words, custom: false });
 			}
-			break;
-		case "typeBehind":
-			// The person's message while a turn runs, sent to pi and not through a row: `input`, and a follow-up of no row.
-			{
+	};
+
+	/** One typeBehind step of the simulation. */
+	const playTypeBehind = (): void => {
+{
 				const words = `typed behind #${++world.made}.`;
 				window.inputSeen({ source: "rpc", text: words, streamingBehavior: "followUp" }, at);
 				pi.queue.push({ text: words, custom: false });
 			}
-			break;
-		case "steer": {
-			// Enter during a run in a terminal, or the page's steer (rpc `prompt` with `streamingBehavior:
-			// "steer"`, which pi queues the same way): `input` from the person, and a message behind the
-			// steers before it and ahead of the follow-ups (g16). In a terminal with text in the editor, the
-			// steer is that whole text, and the editor is empty (g16; pi's interactive mode does the same).
-			const sent = pi.editor.text !== "" ? pi.editor : undefined;
-			if (sent) pi.editor = idlePi().editor;
-			const item: Item = { text: sent ? sent.text : `steered #${++world.made}.`, custom: false, person: true, ...(sent ? { editor: sent } : {}) };
-			window.inputSeen({ source: proc.mode === "tui" ? "interactive" : "rpc", text: item.text, streamingBehavior: "steer" }, at);
-			const behindSteers = pi.queue.findIndex((queued) => !queued.person);
-			pi.queue.splice(behindSteers === -1 ? pi.queue.length : behindSteers, 0, item);
-			break;
-		}
-		case "otherRejected":
-			// Another extension's `sendUserMessage` with no `deliverAs` while a turn runs: `input`, then pi throws, and no message.
-			window.inputSeen({ source: "extension", text: `another extension says #${++world.made}.` }, at);
-			break;
-		case "otherSends": {
-			// Another extension's `sendUserMessage`: `input` with the source `extension`, so no submission of the person is counted.
-			const item: Item = { text: `another extension says #${++world.made}.`, custom: false, extension: true };
-			window.inputSeen({ source: "extension", text: item.text, ...(pi.running ? { streamingBehavior: "followUp" as const } : {}) }, at);
-			if (pi.running) pi.queue.push(item);
+	};
+
+	/** One steer step of the simulation. */
+	const playSteer = (): void => {
+const sent = pi.editor.text !== "" ? pi.editor : undefined;
+if (sent) pi.editor = idlePi().editor;
+const item: Item = { text: sent ? sent.text : `steered #${++world.made}.`, custom: false, person: true, ...(sent ? { editor: sent } : {}) };
+window.inputSeen({ source: proc.mode === "tui" ? "interactive" : "rpc", text: item.text, streamingBehavior: "steer" }, at);
+const behindSteers = pi.queue.findIndex((queued) => !queued.person);
+pi.queue.splice(behindSteers === -1 ? pi.queue.length : behindSteers, 0, item);
+	};
+
+	/** One otherRejected step of the simulation. */
+	const playOtherRejected = (): void => {
+window.inputSeen({ source: "extension", text: `another extension says #${++world.made}.` }, at);
+	};
+
+	/** One otherSends step of the simulation. */
+	const playOtherSends = (): void => {
+const item: Item = { text: `another extension says #${++world.made}.`, custom: false, extension: true };
+window.inputSeen({ source: "extension", text: item.text, ...(pi.running ? { streamingBehavior: "followUp" as const } : {}) }, at);
+if (pi.running) pi.queue.push(item);
 			else {
 				pi.running = true;
 				pi.startedAt = at;
 				window.agentStarted(at);
 				write(world, proc, item);
 			}
-			break;
+	};
+
+	/** One enter step of the simulation. */
+	const playEnter = (): void => {
+const sent = pi.editor;
+pi.editor = idlePi().editor;
+window.inputSeen({ source: "interactive", text: sent.text }, at);
+pi.running = true;
+pi.startedAt = at;
+window.agentStarted(at);
+write(world, proc, { text: sent.text, custom: false, editor: sent });
+	};
+
+	/** One settle/esc step of the simulation. */
+	const playSettle = (): void => {
+	/** What a stop in a terminal leaves in the editor: the queued user messages before what is there. */
+	const stopInTui = (waiting: Item[]): void => {
+		const put = waiting.filter((item) => !item.custom).map((item) => ({ paragraph: world.rewrites ? `${REWRITTEN}${item.text}` : item.text, copy: item.copy }));
+		for (const item of waiting) leave(item.copy, "dropped", at);
+		// A steer is the person's words: nothing may take them out of the editor. One
+		// that carried the editor's text is that editor again: the person's words, and what a stop put there.
+		for (const item of waiting) {
+			if (!item.person) continue;
+			if (item.editor) {
+				pi.editor.typed.push(...item.editor.typed);
+				pi.editor.put.push(...item.editor.put);
+			} else pi.editor.typed.push(world.rewrites ? `${REWRITTEN}${item.text}` : item.text);
 		}
-		case "enter": {
-			// The person sends the editor: one message, all of its text, and a run that starts with it.
-			// Each hand-over whose paragraph is still in the text is written now, by them.
-			const sent = pi.editor;
-			pi.editor = idlePi().editor;
-			window.inputSeen({ source: "interactive", text: sent.text }, at);
-			pi.running = true;
-			pi.startedAt = at;
-			window.agentStarted(at);
-			write(world, proc, { text: sent.text, custom: false, editor: sent });
-			break;
-		}
-		case "settle":
-		case "esc": {
-			if (pi.current) write(world, proc, pi.current);
-			pi.current = undefined;
-			// Pi takes what waits behind the turn one message at a time: what an earlier stop left
-			// first, then the follow-ups (pi has one queue). A stop ends that: Esc or the page's Stop
-			// (`esc`), or `ctx.abort()`, which the window can ask for as any of these messages starts.
-			// The message that asked is written; what waits behind it is not. A stop in a terminal
-			// clears pi's queue and puts the queued user messages into the editor, before what is
-			// there. A stop in the page's pi leaves the rest queued: pi holds it, and the window,
-			// which reads a settled pi's unwritten rows as dropped, stops waiting for it.
-			const waiting = [...pi.kept.splice(0), ...pi.queue.splice(0)];
-			let stopped = move === "esc" || pi.aborts > 0;
-			while (!stopped && waiting.length) {
+		pi.editor.put.push(...put);
+		pi.editor.text = paragraphs(...put.map((item) => item.paragraph), pi.editor.text);
+		pi.editor.afterStop = pi.editor.text;
+	};
+
+	/** What a stop in the page's pi leaves queued: pi holds it and the window stops waiting for it. */
+	const stopInPage = (waiting: Item[]): void => {
+		for (const item of waiting) if (item.copy) item.copy.gaveUp ??= "stop";
+		pi.kept.push(...waiting);
+	};
+
+if (pi.current) write(world, proc, pi.current);
+pi.current = undefined;
+// Pi takes what waits behind the turn one message at a time: what an earlier stop left
+// first, then the follow-ups (pi has one queue). A stop ends that: Esc or the page's Stop
+// (`esc`), or `ctx.abort()`, which the window can ask for as any of these messages starts.
+// The message that asked is written; what waits behind it is not. A stop in a terminal
+// clears pi's queue and puts the queued user messages into the editor, before what is
+// there. A stop in the page's pi leaves the rest queued: pi holds it, and the window,
+// which reads a settled pi's unwritten rows as dropped, stops waiting for it.
+const waiting = [...pi.kept.splice(0), ...pi.queue.splice(0)];
+let stopped = move === "esc" || pi.aborts > 0;
+while (!stopped && waiting.length) {
 				write(world, proc, waiting.shift()!, waiting);
 				stopped = pi.aborts > 0;
 			}
-			if (proc.mode === "tui") {
-				const put = waiting.filter((item) => !item.custom).map((item) => ({ paragraph: world.rewrites ? `${REWRITTEN}${item.text}` : item.text, copy: item.copy }));
-				for (const item of waiting) leave(item.copy, "dropped", at);
-				// A steer is the person's words: nothing may take them out of the editor. One
-				// that carried the editor's text is that editor again: the person's words, and what a stop put there.
-				for (const item of waiting) {
-					if (!item.person) continue;
-					if (item.editor) {
-						pi.editor.typed.push(...item.editor.typed);
-						pi.editor.put.push(...item.editor.put);
-					} else pi.editor.typed.push(world.rewrites ? `${REWRITTEN}${item.text}` : item.text);
-				}
-				pi.editor.put.push(...put);
-				pi.editor.text = paragraphs(...put.map((item) => item.paragraph), pi.editor.text);
-				pi.editor.afterStop = pi.editor.text;
-			} else {
-				for (const item of waiting) if (item.copy) item.copy.gaveUp ??= "stop";
-				pi.kept.push(...waiting);
-			}
-			// The last tool call of the run's last turn.
-			toolCall(world, proc);
-			Object.assign(pi, { running: false, aborts: 0, startedAt: undefined, turnOf: undefined, turnBy: undefined, capBy: undefined });
-			window.agentEnded();
-			window.settled(stopped);
-			break;
-		}
-	}
+if (proc.mode === "tui") stopInTui(waiting); else stopInPage(waiting);
+toolCall(world, proc);
+Object.assign(pi, { running: false, aborts: 0, startedAt: undefined, turnOf: undefined, turnBy: undefined, capBy: undefined });
+window.agentEnded();
+window.settled(stopped);
+	};
+
+	/** The steps of the simulation, each to the closure that plays it. */
+	const PI_MOVE_HANDLERS = new Map<string, () => void>([
+		["start", playStart],
+		["write", playWrite],
+		["refuse", playRefuse],
+		["type", playType],
+		["typeBehind", playTypeBehind],
+		["steer", playSteer],
+		["otherRejected", playOtherRejected],
+		["otherSends", playOtherSends],
+		["enter", playEnter],
+		["settle", playSettle],
+		["esc", playSettle],
+	]);
+
+{ const playMove = PI_MOVE_HANDLERS.get(move); if (playMove) playMove(); }
 }
 
 /**
