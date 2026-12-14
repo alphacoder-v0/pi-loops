@@ -46,31 +46,58 @@ const lanes = JOBS.map((job) => job.stateful ? loopLane(job.id) : job.sessionId!
 const keyOf = (job: string, slot: string): string => `${job}|${slot}`;
 
 /** Return the first violated I1 sentence, naming its job and slot. */
-export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly Row[]>): string | undefined {
-	const allRows = [...queues.values()].flat();
-	const internal = world as ClockWorld & { clock: Clock; subject: SimClockSubject; forgotten: boolean; newer: boolean };
+type ClockInternal = ClockWorld & { clock: Clock; subject: SimClockSubject; forgotten: boolean; newer: boolean };
+
+/** One slot's counts: one row, one spend, one commit, one collapse, one fire. */
+function ledgerCountWhy(entry: SlotLedger, internal: ClockInternal, say: (what: string) => string): string | undefined {
+	if (entry.ids.size > 1) return say("more than one row id was appended");
+	if (entry.spent > 1) return say("the slot was spent more than once");
+	if (!internal.forgotten && entry.commits > 1) return say("the cursor committed more than once");
+	if (entry.collapses > 1) return say("the collapse was counted more than once");
+	// After clock.json was deleted a slot may be decided and fired again (CONTRACT check 4).
+	if (!internal.forgotten && entry.fires > 1) return say("the plain job fired more than once");
+	return undefined;
+}
+
+/** One slot's copies: a committed slot keeps its row, a spent slot is not claimed or copied again. */
+function ledgerCopyWhy(entry: SlotLedger, rowId: string, world: ClockWorld, allRows: Row[], say: (what: string) => string): string | undefined {
+	const row = allRows.find((item) => item.id === rowId);
+	const hasClaim = !!row?.run;
+	if (entry.commits && entry.ids.size > 0 && !entry.exit && !row && !hasClaim && entry.spent === 0) return say("the committed slot has no row, run or exit");
+	if (entry.spent && allRows.some((item) => item.id === rowId && item.run && !world.records.some((record) => record.runId === rowId && record.startedAt === item.run!.started_at))) return say("a spent slot's copy was claimed again");
+	if (entry.spent && entry.appends > 1 && entry.ids.size > 1) return say("a spent slot was copied into a second row");
+	return undefined;
+}
+
+/** Each slot of the ledger: one row, one spend, one commit, one collapse, one fire. */
+function checkLedger(world: ClockWorld, internal: ClockInternal, allRows: Row[]): string | undefined {
 	for (const [key, entry] of world.ledger) {
 		const [job, slot] = key.split("|");
 		const say = (what: string): string => `${what} for job ${job}, slot ${slot}`;
-		if (entry.ids.size > 1) return say("more than one row id was appended");
-		if (entry.spent > 1) return `${say("the slot was spent more than once")}: ${entry.spent} spends; ${world.records.filter((record) => record.jobId === job && record.runId === plainRunId(job, slot)).map((record) => `${runEnd(record).how}@${record.startedAt}`).join(", ")}`;
-		if (!internal.forgotten && entry.commits > 1) return say("the cursor committed more than once");
-		if (entry.collapses > 1) return say("the collapse was counted more than once");
-		// After clock.json was deleted a slot may be decided and fired again (CONTRACT check 4).
-		if (!internal.forgotten && entry.fires > 1) return say("the plain job fired more than once");
-		const rowId = plainRunId(job, slot);
-		const row = allRows.find((item) => item.id === rowId);
-		const hasClaim = !!row?.run;
-		if (entry.commits && entry.ids.size > 0 && !entry.exit && !row && !hasClaim && entry.spent === 0) return say("the committed slot has no row, run or exit");
-		if (entry.spent && allRows.some((item) => item.id === rowId && item.run && !world.records.some((record) => record.runId === rowId && record.startedAt === item.run!.started_at))) return say("a spent slot's copy was claimed again");
-		if (entry.spent && entry.appends > 1 && entry.ids.size > 1) return say("a spent slot was copied into a second row");
+		const countWhy = ledgerCountWhy(entry, internal, say);
+		if (countWhy) {
+			if (entry.spent > 1) return `${countWhy}: ${entry.spent} spends; ${world.records.filter((record) => record.jobId === job && record.runId === plainRunId(job, slot)).map((record) => `${runEnd(record).how}@${record.startedAt}`).join(", ")}`;
+			return countWhy;
+		}
+		const copyWhy = ledgerCopyWhy(entry, plainRunId(job, slot), world, allRows, say);
+		if (copyWhy) return copyWhy;
 	}
+	return undefined;
+}
+
+/** Each follow-up: in clock.json or in a row, in one row, run once. */
+function checkFollowups(world: ClockWorld, internal: ClockInternal): string | undefined {
 	for (const [id, entry] of world.followups) {
 		if (!entry.replaced && entry.rows.size === 0 && readClock(internal, entry.job)?.followup?.id !== id) return `follow-up ${id} of job ${entry.job} left clock.json and is in no row`;
 		if (entry.rows.size > 1) return `follow-up ${id} of job ${entry.job} was put in ${entry.rows.size} rows: ${[...entry.rows].join(", ")}`;
 		const runs = world.records.filter((record) => record.woken_ids?.includes(id) && ["succeeded", "failed", "stopped"].includes(runEnd(record).how));
 		if (runs.length > 1) return `follow-up ${id} of job ${entry.job} ran ${runs.length} times: ${runs.map((record) => `${record.runId}@${record.startedAt}`).join(", ")}`;
 	}
+	return undefined;
+}
+
+/** Each job: its status's runs and streak agree with the records. */
+function checkJobStatus(world: ClockWorld, internal: ClockInternal, queues: ReadonlyMap<LaneId, readonly Row[]>): string | undefined {
 	for (const job of world.jobs) {
 		const queue = queues.get(job.stateful ? loopLane(job.id) : job.sessionId!) ?? [];
 		const clock = readClock(internal, job.id);
@@ -83,6 +110,12 @@ export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly 
 		if ((status.error?.streak ?? 0) !== expectedStreak) return `job ${job.id}, slot ${clock?.slot ?? "none"}: status streak disagrees with its records`;
 	}
 	return undefined;
+}
+
+export function checkI1(world: ClockWorld, queues: ReadonlyMap<LaneId, readonly Row[]>): string | undefined {
+	const allRows = [...queues.values()].flat();
+	const internal = world as ClockInternal;
+	return checkLedger(world, internal, allRows) ?? checkFollowups(world, internal) ?? checkJobStatus(world, internal, queues);
 }
 
 // The simulator keeps an in-memory mirror only to make checkI1 inspect actual store writes.

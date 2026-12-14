@@ -269,8 +269,8 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 	};
 
 
-	function check(final = false): void {
-		const rows = real.list(SESSION);
+	/** One row one run, one prompt one answer, one run one record. */
+	const checkClaimsAndRecords = (): void => {
 		if (liveClaims().length > 1) fail(`two rows have a run going: ${liveClaims().join(", ")}`);
 		for (const id of known) if (prompts(id) > 1) fail(`the prompt of ${id} is in the conversation ${prompts(id)} times: it was answered twice`);
 		// I4: a run has one record, also after its process was killed.
@@ -278,19 +278,27 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		for (const record of records) byClaim.set(`${record.runId} ${record.startedAt}`, (byClaim.get(`${record.runId} ${record.startedAt}`) ?? 0) + 1);
 		for (const [claim, n] of byClaim) if (n > 1) fail(`the run ${claim} has ${n} records`);
 		if (records.length > runs.length) fail(`${records.length} records for ${runs.length} runs`);
-		// I8: a failed run spends its slot; attempts count only a run whose process died before its prompt was written.
+	};
+
+	/** I8: a failed run spends its slot; attempts count only a run whose process died before its prompt was written. */
+	const checkAttempts = (rows: UnclaimedRow[]): void => {
 		for (const row of rows) {
 			const cutOff = runsOf(row.id).filter((r) => !r.wrote && r.end === "cut-off").length;
 			if (row.attempts > cutOff) fail(`${row.id} has ${row.attempts} attempt(s) and only ${cutOff} of its runs were cut off before the prompt: a failure, a stop or a hand-back counted`);
 			if (runsOf(row.id).some((r) => r.end === "ok" || r.end === "failed") && !row.run) fail(`${row.id} is queued again after a run of it ended: a run that ended spends its slot`);
 		}
-		// A closing writes nothing on the job but its disable: every count is the run log's.
+	};
+
+	/** A closing writes nothing on the job but its disable, and the job is off only when the log says so. */
+	const checkJobUntouched = (): void => {
 		const { enabled: _enabled, disabled, ...rest } = job;
 		if (!isDeepStrictEqual({ ...rest, enabled: true }, definition)) fail(`a closing wrote on the job: ${JSON.stringify(job)}`);
-		// The job is turned off only when the run log has the interrupted runs in a row that say so.
 		const interruptedInARow = records.reduce((acc, r) => { const end = runEnd(r).how; const run = end === "interrupted" ? acc.run + 1 : end === "handed-back" ? acc.run : 0; return { run, most: Math.max(acc.most, run) }; }, { run: 0, most: 0 }).most;
 		if (disabled && interruptedInARow < INTERRUPTIONS_BEFORE_PARKING) fail(`the job was turned off (${disabled.why}) and the run log has ${interruptedInARow} interrupted run(s) in a row`);
-		// A successor follows a run that was handed back with its prompt written, and nothing else; one each.
+	};
+
+	/** A successor follows a run that was handed back with its prompt written, one each way. */
+	const checkSuccessors = (rows: UnclaimedRow[]): void => {
 		for (const id of known) {
 			if (id.startsWith("slot-")) continue;
 			const before = known.find((k) => plainRunId(JOB, `after ${k}`) === id);
@@ -305,16 +313,33 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 			if (!record.aborted || record.stoppedBy || !wroteIt || rows.some((r) => r.id === record.runId)) continue;
 			if (!known.includes(plainRunId(JOB, `after ${record.runId}`))) fail(`${record.runId} was handed back with its prompt written and left with no successor: the prompt is never asked again`);
 		}
+	};
+
+	/** Nothing leaves its queue without an exit, and no run has two dead letters. */
+	const checkExitsAndLetters = (rows: UnclaimedRow[]): void => {
 		const queued = new Set(rows.map((row) => row.id));
 		for (const id of known) if (!queued.has(id) && !gone.has(id)) fail(`${id} is gone from its queue and nothing removed it`);
 		const letters = new Map<string, number>();
 		for (const entry of inbox.list()) letters.set(entry.run_id, (letters.get(entry.run_id) ?? 0) + 1);
 		for (const [id, n] of letters) if (n > 1) fail(`${id} has ${n} dead letters`);
-		if (!final) return;
+	};
+
+	/** At the end: nothing still queued, everything left, every run its record. */
+	const checkFinal = (rows: UnclaimedRow[]): void => {
 		if (rows.length) fail(`${rows.map((r) => r.id).join(", ")} still queued after every run was let to end: a row is stuck`);
 		for (const id of known) if (!gone.has(id)) fail(`${id} never left`);
 		if (records.length !== runs.length) fail(`${runs.length} runs and ${records.length} records: a run has no record`);
+	};
 
+	function check(final = false): void {
+		const rows = real.list(SESSION);
+		checkClaimsAndRecords();
+		checkAttempts(rows);
+		checkJobUntouched();
+		checkSuccessors(rows);
+		checkExitsAndLetters(rows);
+		if (!final) return;
+		checkFinal(rows);
 	}
 
 		/** One slot step of the simulation. */
