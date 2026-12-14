@@ -71,6 +71,28 @@ for (let i = 0; i < args.length; i++) {
 }
 
 
+/** One mutant entry's shape, or a stop naming what is wrong with it. */
+function checkEntry(m, at, ids) {
+	const str = (v) => typeof v === "string" && v.length > 0;
+	if (!m || !str(m.id) || !str(m.title) || !str(m.file) || !str(m.find) || typeof m.replace !== "string") stop(`${at}: id, title, file and find are strings that are not empty, and replace is a string`);
+	// A list is code that says which file to write: it writes none outside this tree.
+	const fromRoot = path.relative(ROOT, path.resolve(ROOT, m.file));
+	if (fromRoot.startsWith("..") || path.isAbsolute(fromRoot)) stop(`${at}: the file ${m.file} is not inside the repository`);
+	if (ids.has(m.id)) stop(`${at}: the id ${m.id} is in the list twice`);
+	ids.add(m.id);
+	checkCommands(m, at, str);
+}
+
+/** The commands of one entry: each names its argv, the test files it runs, and optional env. */
+function checkCommands(m, at, str) {
+	if (!Array.isArray(m.commands) || m.commands.length === 0) stop(`${at}: commands is a list of one command or more`);
+	for (const c of m.commands) {
+		if (!c || !Array.isArray(c.argv) || c.argv.length === 0 || !c.argv.every((a) => typeof a === "string")) stop(`${at}: a command's argv is a list of strings`);
+		if (!Array.isArray(c.files) || !c.files.every(str)) stop(`${at}: a command's files is a list of the test files it runs`);
+		if (c.env !== undefined && (typeof c.env !== "object" || Object.values(c.env).some((v) => typeof v !== "string"))) stop(`${at}: a command's env maps names to strings`);
+	}
+}
+
 /** Every mutant of test/mutants/, checked for its shape: a list is a file a person edits. */
 async function readLists() {
 	let files;
@@ -93,19 +115,7 @@ async function readLists() {
 		const ids = new Set();
 		for (const [i, m] of mutants.entries()) {
 			const at = `${where}, entry ${i + 1}`;
-			const str = (v) => typeof v === "string" && v.length > 0;
-			if (!m || !str(m.id) || !str(m.title) || !str(m.file) || !str(m.find) || typeof m.replace !== "string") stop(`${at}: id, title, file and find are strings that are not empty, and replace is a string`);
-			// A list is code that says which file to write: it writes none outside this tree.
-			const fromRoot = path.relative(ROOT, path.resolve(ROOT, m.file));
-			if (fromRoot.startsWith("..") || path.isAbsolute(fromRoot)) stop(`${at}: the file ${m.file} is not inside the repository`);
-			if (ids.has(m.id)) stop(`${at}: the id ${m.id} is in the list twice`);
-			ids.add(m.id);
-			if (!Array.isArray(m.commands) || m.commands.length === 0) stop(`${at}: commands is a list of one command or more`);
-			for (const c of m.commands) {
-				if (!c || !Array.isArray(c.argv) || c.argv.length === 0 || !c.argv.every((a) => typeof a === "string")) stop(`${at}: a command's argv is a list of strings`);
-				if (!Array.isArray(c.files) || !c.files.every(str)) stop(`${at}: a command's files is a list of the test files it runs`);
-				if (c.env !== undefined && (typeof c.env !== "object" || Object.values(c.env).some((v) => typeof v !== "string"))) stop(`${at}: a command's env maps names to strings`);
-			}
+			checkEntry(m, at, ids);
 			all.push({ ...m, name: `${list}/${m.id}`, list });
 		}
 	}
