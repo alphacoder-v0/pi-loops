@@ -681,6 +681,14 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 	}
 
 	/** A run of a lane makes `count` calls the policy asks about, or files a finding of its own. */
+	/** Where a run of `kind` asks from: its session, its transcript file, and the origin its rows carry. */
+	function askTarget(kind: "loop" | "check" | "conversation", k: number): { sessionId: string; file: string; origin: { source: string; run_id: string; cwd: string; job_id?: string; session_id?: string; who: string } } {
+		const sessionId = kind === "conversation" ? CONV : `run-session-${k}`;
+		const file = kind === "conversation" ? conversation.file : path.join(kind === "loop" ? jobs.sessionDirFor(JOB) : checkSessionDir(jobs, cwd), `${k}_${sessionId}.jsonl`);
+		const origin = kind === "loop" ? { source: `cron:${JOB}`, run_id: `run-${k}`, cwd, job_id: JOB, who: "the loop" } : kind === "check" ? { source: "rule:watch", run_id: `run-${k}`, cwd, who: "the check of proj" } : { source: "conversation", run_id: `run-${k}`, cwd, session_id: CONV, who: "the conversation" };
+		return { sessionId, file, origin };
+	}
+
 	async function ask(step: AskStep): Promise<string> {
 		const kind = (["loop", "check", "conversation"] as const)[step.a % 3];
 		if (kind === "loop" && !jobs.load().some((j) => j.id === JOB)) return "the loop was removed: no run of it asks";
@@ -688,10 +696,9 @@ export async function playAsks(dir: string, steps: readonly AskStep[]): Promise<
 		const lane = kind === "loop" ? LOOP : kind === "check" ? CHECK : CONV;
 		if (proc.going.some((r) => r.lane === lane)) return `a run of ${kind} is going: it is not run again beside it`;
 		const k = ++n;
-		const sessionId = kind === "conversation" ? CONV : `run-session-${k}`;
-		const file = kind === "conversation" ? conversation.file : path.join(kind === "loop" ? jobs.sessionDirFor(JOB) : checkSessionDir(jobs, cwd), `${k}_${sessionId}.jsonl`);
+		const target = askTarget(kind, k);
+		const { sessionId, file, origin } = target;
 		if (kind !== "conversation") append(file, { type: "session", id: sessionId, cwd });
-		const origin = kind === "loop" ? { source: `cron:${JOB}`, run_id: `run-${k}`, cwd, job_id: JOB, who: "the loop" } : kind === "check" ? { source: "rule:watch", run_id: `run-${k}`, cwd, who: "the check of proj" } : { source: "conversation", run_id: `run-${k}`, cwd, session_id: CONV, who: "the conversation" };
 		if (step.c % 5 === 0) {
 			const entry = await inbox.section((tx) => wrapTx(tx, proc).fileOnce({ ...origin, text: `the run ${k} found something`, lane, ...(kind === "conversation" ? {} : { transcript_id: sessionId }) }, findingId(`report ${k}`)));
 			return `a run of ${kind} files a finding of its own: ${short(entry.id)}`;
