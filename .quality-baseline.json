@@ -85,84 +85,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "438c315c1dd6fc8c": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/sim/clock.ts",
-      "count": 1,
-      "metric": 44,
-      "metrics": [
-        44
-      ],
-      "sample": "44 cyclomatic complexity in checkI1",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "854c095f9b00c017": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/sim/clock.ts",
-      "count": 1,
-      "metric": 45,
-      "metrics": [
-        45
-      ],
-      "sample": "45 cognitive complexity in checkI1",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "11912012d45526c2": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/sim/schedule.ts",
-      "count": 1,
-      "metric": 41,
-      "metrics": [
-        41
-      ],
-      "sample": "41 cyclomatic complexity in produce",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "327bac792d20f012": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/sim/schedule.ts",
-      "count": 1,
-      "metric": 56,
-      "metrics": [
-        56
-      ],
-      "sample": "56 cognitive complexity in produce",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4c3923b2dacdff62": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/sim/held.ts",
-      "count": 1,
-      "metric": 40,
-      "metrics": [
-        40
-      ],
-      "sample": "40 cyclomatic complexity in check",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "7bfc831154039096": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/sim/held.ts",
-      "count": 1,
-      "metric": 48,
-      "metrics": [
-        48
-      ],
-      "sample": "48 cognitive complexity in check",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "021a1e1a68f957c7": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -6168,6 +6090,12 @@
     },
     {
       "at": "2026-12-14T02:19:00+00:00",
+      "event": "prune",
+      "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-14T02:32:31+00:00",
       "event": "prune",
       "removed": 6,
       "tightened": 0
