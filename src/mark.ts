@@ -48,19 +48,25 @@ export function markDetails(mark: RowMark): { piLoopsRow: MarkRead } {
 	return { piLoopsRow: { lane: mark.lane, id: mark.id, at: mark.at } };
 }
 
+/** The piLoopsRow field of an entry that carries one: a user message's, or a custom message's details'. */
+function fieldOf(value: Record<string, unknown>): unknown {
+	if (value.type === "message" && value.message && typeof value.message === "object" && !Array.isArray(value.message) && (value.message as Record<string, unknown>).role === "user") {
+		return (value.message as Record<string, unknown>).piLoopsRow;
+	}
+	if (value.type === "custom_message" && value.details && typeof value.details === "object" && !Array.isArray(value.details)) {
+		return (value.details as Record<string, unknown>).piLoopsRow;
+	}
+	return undefined;
+}
+
 /** Read a row mark from a user message or custom message entry. */
 export function markOn(entry: unknown): MarkRead | undefined {
 	try {
 		if (!entry || typeof entry !== "object" || Array.isArray(entry)) return undefined;
 		const value = entry as Record<string, unknown>;
 		let field: unknown;
-		if (value.type === "message" && value.message && typeof value.message === "object" && !Array.isArray(value.message) && (value.message as Record<string, unknown>).role === "user") {
-			field = (value.message as Record<string, unknown>).piLoopsRow;
-		} else if (value.type === "custom_message" && value.details && typeof value.details === "object" && !Array.isArray(value.details)) {
-			field = (value.details as Record<string, unknown>).piLoopsRow;
-		} else {
-			return undefined;
-		}
+		field = fieldOf(value);
+		if (field === undefined) return undefined;
 		if (!field || typeof field !== "object" || Array.isArray(field)) return undefined;
 		const mark = field as Record<string, unknown>;
 		if (typeof mark.lane !== "string" || typeof mark.id !== "string" || typeof mark.at !== "string") return undefined;

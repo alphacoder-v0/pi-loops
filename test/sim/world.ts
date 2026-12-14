@@ -921,6 +921,20 @@ function fuse(after = Infinity) {
 type Fuse = ReturnType<typeof fuse>;
 
 /** The real store, with a look at every removal just before it happens, the fuse before every write, and a word to the caller after a removal. */
+/** The removal facts of one row: what accounts for its exit, what it named, and the pi of the stop that removed it. */
+function buildRemoval(world: World, conversation: Conversation, remover: Process | undefined, rows: readonly Row[], row: Row, sessionId: string): Removal {
+	const removal: Removal = { row, delivered: row.kind === "input" ? deliveredBy(world, row) : undefined, findings: findingsFor(world, row.id), dead: deadLines(world, row.id), audited: auditedExits(world, row.id), failures: failedHandOvers(world, row.id), buried: conversation.deleted, heldByRemover: !!remover && held(remover).some((copy) => copy.rowId === row.id && !copy.gaveUp && !copy.stopNamed) };
+	const target = row.kind !== "input" && row.target && "id" in row.target ? row.target.id : undefined;
+	// A pi was handed the named row and has neither written nor lost it; one that refused it in silence counts until a tick judges the refusal: its window cannot know before.
+	if (target !== undefined) removal.named = { queued: rows.some((r) => r.id === target && r.kind === "input" && !deliveredBy(world, r)), inFlight: world.copies.some((c) => c.sessionId === sessionId && c.rowId === target && c.process.alive && (c.state === "held" || (c.state === "refused" && c.gaveUp !== "refused"))) };
+	if (row.kind === "stop" && remover?.window) {
+		const pi = remover.pi;
+		removal.removerPi = { running: pi.running, startedAt: pi.startedAt, turnOf: pi.turnOf, aborted: pi.aborts > 0 };
+		for (const item of [pi.current, ...pi.queue]) if (item?.copy && item.copy.rowId === target && item.copy.wake === "turn" && !item.copy.gaveUp) item.copy.stopNamed = true;
+	}
+	return removal;
+}
+
 function watchedStore(world: World, fuse: Fuse, remover?: Process, removed: () => void = () => undefined): RequestStore {
 	const real = world.store;
 	const watched: RequestStore = Object.create(real);
@@ -935,16 +949,7 @@ function watchedStore(world: World, fuse: Fuse, remover?: Process, removed: () =
 		const rows = real.list(sessionId);
 		for (const row of rows) {
 			if (!gone.includes(row.id)) continue;
-			const removal: Removal = { row, delivered: row.kind === "input" ? deliveredBy(world, row) : undefined, findings: findingsFor(world, row.id), dead: deadLines(world, row.id), audited: auditedExits(world, row.id), failures: failedHandOvers(world, row.id), buried: conversation.deleted, heldByRemover: !!remover && held(remover).some((copy) => copy.rowId === row.id && !copy.gaveUp && !copy.stopNamed) };
-			const target = row.kind !== "input" && row.target && "id" in row.target ? row.target.id : undefined;
-			// A pi was handed the named row and has neither written nor lost it; one that refused it in silence counts until a tick judges the refusal: its window cannot know before.
-			if (target !== undefined) removal.named = { queued: rows.some((r) => r.id === target && r.kind === "input" && !deliveredBy(world, r)), inFlight: world.copies.some((c) => c.sessionId === sessionId && c.rowId === target && c.process.alive && (c.state === "held" || (c.state === "refused" && c.gaveUp !== "refused"))) };
-			if (row.kind === "stop" && remover?.window) {
-				const pi = remover.pi;
-				removal.removerPi = { running: pi.running, startedAt: pi.startedAt, turnOf: pi.turnOf, aborted: pi.aborts > 0 };
-				for (const item of [pi.current, ...pi.queue]) if (item?.copy && item.copy.rowId === target && item.copy.wake === "turn" && !item.copy.gaveUp) item.copy.stopNamed = true;
-			}
-			world.facts.removals.push(removal);
+			world.facts.removals.push(buildRemoval(world, conversation, remover, rows, row, sessionId));
 			// A row queued again with the same id after this (a loop's slot) is a new request, which the clear did not name.
 			for (const copy of world.cleared) if (copy.sessionId === sessionId && copy.rowId === row.id) world.clearedLeft.add(copy);
 		}
