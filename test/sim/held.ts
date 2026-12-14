@@ -317,109 +317,148 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 
 	}
 
-	for (let i = 0; i < steps && !out.violation; i++) {
-		now += 1_000;
-		const running = proc.alive && proc.running !== undefined;
-		const kind = !proc.alive
-			? weighted([["start", 6], ["slot", 2], ["take", 1], ["leave", 1], ["window drains", 2], ["advance", 2]], random())
-			: weighted([["slot", 4], ["drain", 8], ["crash", 3], ["write", running && !proc.running!.wrote ? 6 : 0], ["end", running ? 8 : 0], ["end and crash", running ? 2 : 0], ["die", 2], ["take", 2], ["leave", holder === "window" ? 3 : 0], ["window drains", holder === "window" ? 5 : 0], ["advance", 4]], random());
-		switch (kind) {
-			case "slot": {
-				const id = `slot-${known.filter((k) => k.startsWith("slot-")).length + 1}`;
-				const row: UnclaimedRow = { v: 3, id, lane: SESSION, kind: "input", source: `cron:${JOB}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, collapse_key: `cron:${JOB}`, created_at: stamp(now), created_by: { pid: proc.pid, instance: "background", version: "sim" }, attempts: 0 };
-				real.appendIfAbsent(row);
-				known.push(id);
-				out.steps.push(`the clock queues ${id}`);
-				break;
-			}
-			case "drain":
-				out.steps.push(`the background drains: ${await backgroundDrain()}`);
-				break;
-			case "crash": {
-				fuse = 1 + (random() % 4);
-				const what = await backgroundDrain();
-				out.steps.push(`the background drains and may die at one of its writes: ${what}`);
-				fuse = Infinity;
-				break;
-			}
-			case "write": {
-				const run = proc.running!;
-				if (holder !== "background") {
+		/** One slot step of the simulation. */
+	const playSlot = async (kind: string): Promise<void> => {
+const id = `slot-${known.filter((k) => k.startsWith("slot-")).length + 1}`;
+const row: UnclaimedRow = { v: 3, id, lane: SESSION, kind: "input", source: `cron:${JOB}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, collapse_key: `cron:${JOB}`, created_at: stamp(now), created_by: { pid: proc.pid, instance: "background", version: "sim" }, attempts: 0 };
+real.appendIfAbsent(row);
+known.push(id);
+out.steps.push(`the clock queues ${id}`);
+	};
+
+	/** One drain step of the simulation. */
+	const playDrain = async (kind: string): Promise<void> => {
+out.steps.push(`the background drains: ${await backgroundDrain()}`);
+	};
+
+	/** One crash step of the simulation. */
+	const playCrash = async (kind: string): Promise<void> => {
+fuse = 1 + (random() % 4);
+const what = await backgroundDrain();
+out.steps.push(`the background drains and may die at one of its writes: ${what}`);
+fuse = Infinity;
+	};
+
+	/** One write step of the simulation. */
+	const playWrite = async (kind: string): Promise<void> => {
+const run = proc.running!;
+if (holder !== "background") {
 					out.steps.push(`the run of ${run.rowId} cannot write: a window has the conversation`);
-					break;
+					return;
 				}
-				write(run.rowId);
-				run.wrote = true;
-				out.seen.add("a prompt is written");
-				out.steps.push(`the run of ${run.rowId} writes its prompt`);
-				break;
-			}
-			case "end":
-			case "end and crash": {
-				const run = proc.running!;
-				// A turn whose conversation was taken ends as handed back; a turn that succeeds has written its prompt.
-				let end: End = holder !== "background" ? "handed-back" : weighted<End>([["ok", 4], ["failed", 3], ["stopped", 2], ["handed-back", 2]], random());
-				if (end === "ok" && !run.wrote) {
+write(run.rowId);
+run.wrote = true;
+out.seen.add("a prompt is written");
+out.steps.push(`the run of ${run.rowId} writes its prompt`);
+	};
+
+	/** One end/end and crash step of the simulation. */
+	const playEnd = async (kind: string): Promise<void> => {
+const run = proc.running!;
+let end: End = holder !== "background" ? "handed-back" : weighted<End>([["ok", 4], ["failed", 3], ["stopped", 2], ["handed-back", 2]], random());
+if (end === "ok" && !run.wrote) {
 					write(run.rowId);
 					run.wrote = true;
 				}
-				if (kind === "end and crash") fuse = 1 + (random() % 5);
-				const what = await endRun(end);
-				fuse = Infinity;
-				out.seen.add(`a run ${end}${run.wrote ? ", written" : ", not written"}`);
-				out.steps.push(`the run of ${run.rowId} ends ${end}${run.wrote ? "" : " with no prompt written"}${kind === "end and crash" ? ", and the process may die in its closing" : ""}: ${what}`);
-				break;
-			}
-			case "die":
-				out.steps.push(`the background process dies${proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
-				die(proc.running ? "with a run going" : "idle");
-				break;
-			case "start":
-				proc = { pid: ++pids, alive: true, list: new RunList() };
-				out.steps.push("a background process starts");
-				break;
-			case "take":
-				holder = "window";
-				out.seen.add(proc.alive && proc.running ? "a window takes the conversation during a turn" : "a window takes the conversation");
-				out.steps.push(`a window takes the conversation${proc.alive && proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
-				break;
-			case "leave":
-				if (holder === "window") holder = undefined;
-				out.steps.push("the window leaves the conversation");
-				break;
-			case "window drains": {
-				if (holder !== "window") {
+if (kind === "end and crash") fuse = 1 + (random() % 5);
+const what = await endRun(end);
+fuse = Infinity;
+out.seen.add(`a run ${end}${run.wrote ? ", written" : ", not written"}`);
+out.steps.push(`the run of ${run.rowId} ends ${end}${run.wrote ? "" : " with no prompt written"}${kind === "end and crash" ? ", and the process may die in its closing" : ""}: ${what}`);
+	};
+
+	/** One die step of the simulation. */
+	const playDie = async (kind: string): Promise<void> => {
+out.steps.push(`the background process dies${proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
+die(proc.running ? "with a run going" : "idle");
+	};
+
+	/** One start step of the simulation. */
+	const playStart = async (kind: string): Promise<void> => {
+proc = { pid: ++pids, alive: true, list: new RunList() };
+out.steps.push("a background process starts");
+	};
+
+	/** One take step of the simulation. */
+	const playTake = async (kind: string): Promise<void> => {
+holder = "window";
+out.seen.add(proc.alive && proc.running ? "a window takes the conversation during a turn" : "a window takes the conversation");
+out.steps.push(`a window takes the conversation${proc.alive && proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
+	};
+
+	/** One leave step of the simulation. */
+	const playLeave = async (kind: string): Promise<void> => {
+if (holder === "window") holder = undefined;
+out.steps.push("the window leaves the conversation");
+	};
+
+	/** One window drains step of the simulation. */
+	const playWindowDrains = async (kind: string): Promise<void> => {
+if (holder !== "window") {
 					out.steps.push("no window holds the conversation");
-					break;
+					return;
 				}
-				const r = await drain(SESSION, window.store, windowExecutor, now, window.sinks, { tick: true });
-				out.steps.push(`the window drains: ${said(r)}`);
-				break;
+const r = await drain(SESSION, window.store, windowExecutor, now, window.sinks, { tick: true });
+out.steps.push(`the window drains: ${said(r)}`);
+	};
+
+	/** One advance step of the simulation. */
+	const playAdvance = async (kind: string): Promise<void> => {
+const ms = [60_000, 5 * 60_000, 30 * 60_000][random() % 3];
+now += ms;
+out.steps.push(`the clock advances ${ms / 60_000} min`);
+	};
+
+	/** The end of the schedule: the window leaves, a process lives, every run is let to end, and time passes for every backoff. */
+	const finalDrain = async (): Promise<void> => {
+		if (holder === "window") holder = undefined;
+		for (let i = 0; i < 6 * known.length + 16 && !out.violation && (i < 2 || real.list(SESSION).length > 0 || proc.running); i++) {
+			now += 6 * 3_600_000;
+			if (!proc.alive) proc = { pid: ++pids, alive: true, list: new RunList() };
+			if (proc.running) {
+				if (!proc.running.wrote) {
+					write(proc.running.rowId);
+					proc.running.wrote = true;
+				}
+				await endRun("ok");
 			}
-			case "advance": {
-				const ms = [60_000, 5 * 60_000, 30 * 60_000][random() % 3];
-				now += ms;
-				out.steps.push(`the clock advances ${ms / 60_000} min`);
-				break;
-			}
+			await backgroundDrain();
+			check();
 		}
+	};
+
+	/** The kind of the next step of the schedule, weighted by what the process is doing. */
+	const drawKind = (): string => {
+		const running = proc.alive && proc.running !== undefined;
+		return !proc.alive
+			? weighted([["start", 6], ["slot", 2], ["take", 1], ["leave", 1], ["window drains", 2], ["advance", 2]], random())
+			: weighted([["slot", 4], ["drain", 8], ["crash", 3], ["write", running && !proc.running!.wrote ? 6 : 0], ["end", running ? 8 : 0], ["end and crash", running ? 2 : 0], ["die", 2], ["take", 2], ["leave", holder === "window" ? 3 : 0], ["window drains", holder === "window" ? 5 : 0], ["advance", 4]], random());
+	};
+
+	/** The steps of the simulation, each to the closure that plays it. */
+	const HELD_HANDLERS = new Map<string, (kind: string) => Promise<void>>([
+		["slot", playSlot],
+		["drain", playDrain],
+		["crash", playCrash],
+		["write", playWrite],
+		["end", playEnd],
+		["end and crash", playEnd],
+		["die", playDie],
+		["start", playStart],
+		["take", playTake],
+		["leave", playLeave],
+		["window drains", playWindowDrains],
+		["advance", playAdvance],
+	]);
+
+for (let i = 0; i < steps && !out.violation; i++) {
+		now += 1_000;
+		const kind = drawKind();
+		{ const playStep = HELD_HANDLERS.get(kind); if (playStep) await playStep(kind); }
 		check();
 	}
 	// The end of the schedule: the window leaves, a process lives, every run is let to end, and time passes for every backoff.
-	if (holder === "window") holder = undefined;
-	for (let i = 0; i < 6 * known.length + 16 && !out.violation && (i < 2 || real.list(SESSION).length > 0 || proc.running); i++) {
-		now += 6 * 3_600_000;
-		if (!proc.alive) proc = { pid: ++pids, alive: true, list: new RunList() };
-		if (proc.running) {
-			if (!proc.running.wrote) {
-				write(proc.running.rowId);
-				proc.running.wrote = true;
-			}
-			await endRun("ok");
-		}
-		await backgroundDrain();
-		check();
-	}
+	await finalDrain();
 	if (!out.violation) check(true);
 	for (const exit of gone.values()) out.seen.add(`exit ${exit}`);
 	if (known.some((id) => !id.startsWith("slot-"))) out.seen.add("a successor is queued");

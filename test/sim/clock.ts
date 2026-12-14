@@ -192,68 +192,135 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 			default: return { do: "advance", ms: [60_000, 5 * 60_000, 30 * 60_000][random() % 3] };
 		}
 	};
-	const applyStep = async (step: ClockStep): Promise<void> => {
-		try {
-			switch (step.do) {
-				case "tick": tick(world.tickers[step.ticker]); break;
-				case "write": {
+	/** One tick step of the clock simulation. */
+	const stepTick = async (step: ClockStep): Promise<void> => {
+tick(world.tickers[step.ticker]);
+	};
+
+	/** A ticker's follow-up write: its row or join at T2, or the commit that removes it at T3. */
+	const writeFollowupPhases = (ticker: Ticker, next: Pending): void => {
+		const decision = next.decision as FollowupDecision;
+		if (next.t2 === undefined) {
+			next.t2 = writeFollowup(decision, store);
+			const item = world.followups.get(decision.followup.id);
+			if (item && next.t2 === "wrote" && decision.write === "row") { item.rows.add(decision.row.id); out.seen.add("follow-up row written"); }
+			if (item && next.t2 === "added" && decision.write === "onto") { item.rows.add(decision.onto); out.seen.add("follow-up joins a queued row"); }
+			out.steps.push(`ticker ${ticker.pid} T2 follow-up ${decision.job} ${decision.followup.id} ${decision.write}: ${next.t2}`);
+		} else {
+			const result = commitFollowup(decision, next.t2, store, world.now);
+			if ("t3" in result) out.steps.push(`ticker ${ticker.pid} T3 follow-up ${decision.job} ${decision.followup.id}: ${result.t3}`);
+			ticker.pending.shift();
+		}
+	};
+
+	/** A slot's first write at T2: the row or collapse answer goes down. */
+	const writeSlotRow = (ticker: Ticker, next: Pending): void => {
+		if (world.tickers.some((other) => other !== ticker && other.alive && other.pending.some((item) => item.written))) out.seen.add("two tickers cross T2 and T3");
+		next.written = writeSlot(next.decision, store);
+		if (next.decision.do === "row" && next.written.t2 === "wrote") { const item = ledger(next.decision.job, next.decision.slot); if (spentWhenRead.has(next.decision)) fail(`job ${next.decision.job}, slot ${next.decision.slot}: a ticker appended after reading the run that spent the slot`); item.ids.add(next.decision.row.id); item.appends++; }
+		if (next.decision.do === "collapse") { const answer = next.written.t2; if (answer === "counted") { ledger(next.decision.job, next.decision.slot).collapses++; out.seen.add("collapse counted"); if (next.decision.owner.kind === "loop") out.seen.add("loop collapse leaves fired"); } else if (answer === "counted-before") out.seen.add("collapse counted-before"); }
+		out.steps.push(`ticker ${ticker.pid} T2 ${next.decision.do} ${next.decision.job} ${next.decision.slot}`);
+	};
+
+	/** T3 moved: the cursor only goes forward, and the ledger counts the commit. */
+	const commitSlotMoved = (next: Pending, item: SlotLedger): void => {
+		// The cursor only goes forward: a move back would decide a spent slot again (unless clock.json was deleted).
+		const before = cursorOf.get(next.decision.job);
+		if (before !== undefined && Date.parse(next.decision.slot) < Date.parse(before) && !world.forgotten) fail(`job ${next.decision.job}, slot ${next.decision.slot}: the cursor moved back from ${before}`);
+		cursorOf.set(next.decision.job, next.decision.slot);
+		item.commits++;
+		if (next.decision.owner.kind === "plain" && (next.decision.do === "row" || next.decision.do === "cursor")) item.fires++;
+		if (next.written!.t2 === "missing") fail(`job ${next.decision.job}, slot ${next.decision.slot}: T3 moved after collapse found no row`);
+		if (next.decision.owner.kind === "plain" && store.heldEpoch(next.decision.owner.session) !== next.decision.owner.epoch) fail(`job ${next.decision.job}, slot ${next.decision.slot}: T3 moved without its lease epoch`);
+	};
+
+	/** A slot's commit at T3: the write lands, is lost, or the holder is gone. */
+	const commitSlotRow = (ticker: Ticker, next: Pending): void => {
+		const result = commitSlot(next.written!, store);
+		const item = ledger(next.decision.job, next.decision.slot);
+		if (result.t3 === "moved") commitSlotMoved(next, item);
+		if (result.t3 === "lost") { out.seen.add("lost T3"); if (next.decision.do === "row" && next.written!.t2 === "wrote") { orphans.add(next.decision.row.id); out.seen.add("lost T3 leaves orphan"); } }
+		if (result.t3 === "not-holder") out.seen.add("not-holder T3");
+		if (next.decision.do === "cursor" && next.decision.why === "spent") out.seen.add("cursor spent");
+		if (next.decision.do === "skip" && result.t3 === "moved") out.seen.add("skip leaves fired");
+		out.steps.push(`ticker ${ticker.pid} T3 ${result.t3} ${next.decision.do} ${next.decision.job} ${next.decision.slot} read=${next.decision.read.slot ?? "-"}/${next.decision.read.fired ?? "-"} now=${world.now}`);
+		ticker.pending.shift();
+	};
+
+	/** One write step of the clock simulation. */
+	const stepWrite = async (step: ClockStep): Promise<void> => {
 					const ticker = world.tickers[step.ticker]; const next = ticker.pending[0];
-					if (!ticker.alive || !next) break;
-					if (next.decision.do === "followup") {
-						const decision = next.decision;
-						if (next.t2 === undefined) {
-							next.t2 = writeFollowup(decision, store);
-							const item = world.followups.get(decision.followup.id);
-							if (item && next.t2 === "wrote" && decision.write === "row") { item.rows.add(decision.row.id); out.seen.add("follow-up row written"); }
-							if (item && next.t2 === "added" && decision.write === "onto") { item.rows.add(decision.onto); out.seen.add("follow-up joins a queued row"); }
-							out.steps.push(`ticker ${ticker.pid} T2 follow-up ${decision.job} ${decision.followup.id} ${decision.write}: ${next.t2}`);
-						} else {
-							const result = commitFollowup(decision, next.t2, store, world.now);
-							if ("t3" in result) out.steps.push(`ticker ${ticker.pid} T3 follow-up ${decision.job} ${decision.followup.id}: ${result.t3}`);
-							ticker.pending.shift();
-						}
-						break;
-					}
-					if (!next.written) {
-						if (world.tickers.some((other) => other !== ticker && other.alive && other.pending.some((item) => item.written))) out.seen.add("two tickers cross T2 and T3");
-						next.written = writeSlot(next.decision, store);
-						if (next.decision.do === "row" && next.written.t2 === "wrote") { const item = ledger(next.decision.job, next.decision.slot); if (spentWhenRead.has(next.decision)) fail(`job ${next.decision.job}, slot ${next.decision.slot}: a ticker appended after reading the run that spent the slot`); item.ids.add(next.decision.row.id); item.appends++; }
-						if (next.decision.do === "collapse") { const answer = next.written.t2; if (answer === "counted") { ledger(next.decision.job, next.decision.slot).collapses++; out.seen.add("collapse counted"); if (next.decision.owner.kind === "loop") out.seen.add("loop collapse leaves fired"); } else if (answer === "counted-before") out.seen.add("collapse counted-before"); }
-						out.steps.push(`ticker ${ticker.pid} T2 ${next.decision.do} ${next.decision.job} ${next.decision.slot}`);
-					} else {
-						const result = commitSlot(next.written, store);
-						const item = ledger(next.decision.job, next.decision.slot);
-						if (result.t3 === "moved") {
-							// The cursor only goes forward: a move back would decide a spent slot again (unless clock.json was deleted).
-							const before = cursorOf.get(next.decision.job);
-							if (before !== undefined && Date.parse(next.decision.slot) < Date.parse(before) && !world.forgotten) fail(`job ${next.decision.job}, slot ${next.decision.slot}: the cursor moved back from ${before}`);
-							cursorOf.set(next.decision.job, next.decision.slot);
-						}
-						if (result.t3 === "moved") { item.commits++; if (next.decision.owner.kind === "plain" && (next.decision.do === "row" || next.decision.do === "cursor")) item.fires++; if (next.written.t2 === "missing") fail(`job ${next.decision.job}, slot ${next.decision.slot}: T3 moved after collapse found no row`); if (next.decision.owner.kind === "plain" && store.heldEpoch(next.decision.owner.session) !== next.decision.owner.epoch) fail(`job ${next.decision.job}, slot ${next.decision.slot}: T3 moved without its lease epoch`); }
-						if (result.t3 === "lost") { out.seen.add("lost T3"); if (next.decision.do === "row" && next.written.t2 === "wrote") { orphans.add(next.decision.row.id); out.seen.add("lost T3 leaves orphan"); } }
-						if (result.t3 === "not-holder") out.seen.add("not-holder T3");
-						if (next.decision.do === "cursor" && next.decision.why === "spent") out.seen.add("cursor spent");
-						if (next.decision.do === "skip" && result.t3 === "moved") out.seen.add("skip leaves fired");
-						out.steps.push(`ticker ${ticker.pid} T3 ${result.t3} ${next.decision.do} ${next.decision.job} ${next.decision.slot} read=${next.decision.read.slot ?? "-"}/${next.decision.read.fired ?? "-"} now=${world.now}`);
-						ticker.pending.shift();
-					}
-					break;
-				}
-				case "die": { const ticker = world.tickers[step.ticker]; if (ticker.alive) { if (ticker.pending.some((item) => item.written)) out.seen.add("dies between T2 and T3"); if (ticker.pending.some((item) => item.t2)) out.seen.add("dies between a follow-up's row and its removal"); ticker.alive = false; ticker.pending = []; out.steps.push(`ticker ${ticker.pid} dies`); } break; }
-				case "start": { const ticker = world.tickers[step.ticker]; world.tickers[step.ticker] = { ...ticker, pid: ++nextPid, alive: true, startedAt: world.now, pending: [] }; out.steps.push(`ticker restarts as ${world.tickers[step.ticker].pid}`); break; }
-				case "drain": { if (!step.lane.startsWith("@cron-")) break; const row = requests.list(step.lane).find((item): item is UnclaimedRow => item.kind === "input" && !item.run); if (!row) break; if (landed(row, prove(step.lane))) { const proofRun = world.records.filter((record) => record.runId === row.id).at(-1); if (proofRun && !["succeeded", "failed", "stopped"].includes(runEnd(proofRun).how)) fail(`job ${JOBS.find((job) => loopLane(job.id) === row.lane)?.id}, slot ${slotFromId(row.id)}: an owed copy left without a run`); requests.remove(step.lane, [row.id]); markExit(row.id, "delivered"); if (proofRun) out.seen.add("spent copy leaves without a run"); out.steps.push(`proved ${row.id} leaves`); break; } const run = { id: row.id, pid: 900, started_at: stamp(world.now) } as ClaimedRow["run"] & { [key: string]: unknown }; if (requests.claim(step.lane, row.id, run as never)) { if (orphans.has(row.id)) { out.seen.add("orphan runs once"); orphans.delete(row.id); } const abandoned = world.records.find((record) => record.runId === row.id && !["succeeded", "failed", "stopped"].includes(runEnd(record).how)); if (abandoned) out.seen.add("owed copy runs"); out.steps.push(`claims ${row.id}`); } break; }
-				case "end": { const claimed = requests.list(step.lane).find((row): row is ClaimedRow => !!row.run); if (!claimed) break; out.steps.push(`end action ${step.how} for ${claimed.id} at ${claimed.run.started_at}`); await close(claimed, step.how, step.dies); break; }
-				case "deliver": { const row = requests.list("clock-conversation").find((item) => item.kind === "input" && !item.run); if (row) { world.entries.push({ type: "message", timestamp: stamp(world.now), message: { role: "user", content: `[Trigger ${row.id}] go`, piLoopsRow: { lane: row.lane, id: row.id, at: row.created_at } } }); requests.remove(row.lane, [row.id]); markExit(row.id, "delivered"); out.seen.add("window delivers"); } break; }
-				case "lease": world.lease.holder = step.to; world.lease.epoch++; break;
-				case "cancel": { const row = requests.list(step.lane).find((item) => !item.run); if (row) { requests.remove(step.lane, [row.id]); markExit(row.id, "cancelled"); } break; }
-				case "forget": subject.forget?.(); out.steps.push("clock.json is deleted"); world.forgotten = true; world.newer = false; out.seen.add("clock forgotten"); break;
-				case "newer": subject.newer?.(); out.steps.push("clock.json is replaced by a newer version"); world.newer = true; out.seen.add("clock newer"); break;
-				case "advance": world.now += step.ms; break;
-				case "wake": {
+					if (!ticker.alive || !next) return;
+					if (next.decision.do === "followup") { writeFollowupPhases(ticker, next); return; }
+					if (!next.written) { writeSlotRow(ticker, next); return; }
+					commitSlotRow(ticker, next);
+	};
+
+	/** One die step of the clock simulation. */
+	const stepDie = async (step: ClockStep): Promise<void> => {
+{ const ticker = world.tickers[step.ticker]; if (ticker.alive) { if (ticker.pending.some((item) => item.written)) out.seen.add("dies between T2 and T3"); if (ticker.pending.some((item) => item.t2)) out.seen.add("dies between a follow-up's row and its removal"); ticker.alive = false; ticker.pending = []; out.steps.push(`ticker ${ticker.pid} dies`); } return; }
+	};
+
+	/** One start step of the clock simulation. */
+	const stepStart = async (step: ClockStep): Promise<void> => {
+{ const ticker = world.tickers[step.ticker]; world.tickers[step.ticker] = { ...ticker, pid: ++nextPid, alive: true, startedAt: world.now, pending: [] }; out.steps.push(`ticker restarts as ${world.tickers[step.ticker].pid}`); return; }
+	};
+
+	/** One drain step of the clock simulation. */
+	const stepDrain = async (step: ClockStep): Promise<void> => {
+{ if (!step.lane.startsWith("@cron-")) return; const row = requests.list(step.lane).find((item): item is UnclaimedRow => item.kind === "input" && !item.run); if (!row) return; if (landed(row, prove(step.lane))) { const proofRun = world.records.filter((record) => record.runId === row.id).at(-1); if (proofRun && !["succeeded", "failed", "stopped"].includes(runEnd(proofRun).how)) fail(`job ${JOBS.find((job) => loopLane(job.id) === row.lane)?.id}, slot ${slotFromId(row.id)}: an owed copy left without a run`); requests.remove(step.lane, [row.id]); markExit(row.id, "delivered"); if (proofRun) out.seen.add("spent copy leaves without a run"); out.steps.push(`proved ${row.id} leaves`); return; } const run = { id: row.id, pid: 900, started_at: stamp(world.now) } as ClaimedRow["run"] & { [key: string]: unknown }; if (requests.claim(step.lane, row.id, run as never)) { if (orphans.has(row.id)) { out.seen.add("orphan runs once"); orphans.delete(row.id); } const abandoned = world.records.find((record) => record.runId === row.id && !["succeeded", "failed", "stopped"].includes(runEnd(record).how)); if (abandoned) out.seen.add("owed copy runs"); out.steps.push(`claims ${row.id}`); } return; }
+	};
+
+	/** One end step of the clock simulation. */
+	const stepEnd = async (step: ClockStep): Promise<void> => {
+{ const claimed = requests.list(step.lane).find((row): row is ClaimedRow => !!row.run); if (!claimed) return; out.steps.push(`end action ${step.how} for ${claimed.id} at ${claimed.run.started_at}`); await close(claimed, step.how, step.dies); return; }
+	};
+
+	/** One deliver step of the clock simulation. */
+	const stepDeliver = async (step: ClockStep): Promise<void> => {
+{ const row = requests.list("clock-conversation").find((item) => item.kind === "input" && !item.run); if (row) { world.entries.push({ type: "message", timestamp: stamp(world.now), message: { role: "user", content: `[Trigger ${row.id}] go`, piLoopsRow: { lane: row.lane, id: row.id, at: row.created_at } } }); requests.remove(row.lane, [row.id]); markExit(row.id, "delivered"); out.seen.add("window delivers"); } return; }
+	};
+
+	/** One lease step of the clock simulation. */
+	const stepLease = async (step: ClockStep): Promise<void> => {
+world.lease.holder = step.to;
+world.lease.epoch++;
+	};
+
+	/** One cancel step of the clock simulation. */
+	const stepCancel = async (step: ClockStep): Promise<void> => {
+{ const row = requests.list(step.lane).find((item) => !item.run); if (row) { requests.remove(step.lane, [row.id]); markExit(row.id, "cancelled"); } return; }
+	};
+
+	/** One forget step of the clock simulation. */
+	const stepForget = async (step: ClockStep): Promise<void> => {
+subject.forget?.();
+out.steps.push("clock.json is deleted");
+world.forgotten = true;
+world.newer = false;
+out.seen.add("clock forgotten");
+	};
+
+	/** One newer step of the clock simulation. */
+	const stepNewer = async (step: ClockStep): Promise<void> => {
+subject.newer?.();
+out.steps.push("clock.json is replaced by a newer version");
+world.newer = true;
+out.seen.add("clock newer");
+	};
+
+	/** One advance step of the clock simulation. */
+	const stepAdvance = async (step: ClockStep): Promise<void> => {
+world.now += step.ms;
+	};
+
+	/** One wake step of the clock simulation. */
+	const stepWake = async (step: ClockStep): Promise<void> => {
+{
 					// The loop's going run calls wake_me: a second call replaces the first.
 					const running = requests.list(step.lane).find((row) => row.run);
 					const job = JOBS.find((item) => loopLane(item.id) === step.lane);
-					if (!running?.run || !job) break;
+					if (!running?.run || !job) return;
 					woke.add(running.run.id);
 					const before = subject.read().jobs[job.id]?.followup;
 					const replaced = before && world.followups.get(before.id);
@@ -262,9 +329,31 @@ export async function play(dir: string, random: Random, steps: number, subject: 
 					const set = subject.read().jobs[job.id]?.followup;
 					if (set) world.followups.set(set.id, { job: job.id, rows: new Set() });
 					out.steps.push(`run ${running.run.id} of ${job.id} sets follow-up ${set?.id} for ${stamp(world.now + step.ms)}${step.quiet ? ", quiet until then" : ""}`);
-					break;
+					return;
 				}
-			}
+	};
+
+	/** The steps of the clock simulation, each to the closure that plays it. */
+	const CLOCK_HANDLERS = new Map<string, (step: ClockStep) => Promise<void>>([
+		["tick", stepTick],
+		["write", stepWrite],
+		["die", stepDie],
+		["start", stepStart],
+		["drain", stepDrain],
+		["end", stepEnd],
+		["deliver", stepDeliver],
+		["lease", stepLease],
+		["cancel", stepCancel],
+		["forget", stepForget],
+		["newer", stepNewer],
+		["advance", stepAdvance],
+		["wake", stepWake],
+	]);
+
+	const applyStep = async (step: ClockStep): Promise<void> => {
+		try {
+			const play = CLOCK_HANDLERS.get(step.do);
+			if (play) await play(step);
 		} catch (error) {
 			if (!(error instanceof ClockNewer)) throw error;
 		}
