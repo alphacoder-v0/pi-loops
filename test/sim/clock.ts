@@ -359,10 +359,56 @@ world.now += step.ms;
 		}
 	};
 	function markExit(id: string, exit: NonNullable<SlotLedger["exit"]>): void { for (const entry of world.ledger.values()) if (entry.ids.has(id)) entry.exit = exit; }
+	/** The record a closing run leaves: the one it already has, or a new one for how it ended. */
+	const recordOf = (row: ClaimedRow, job: LoopJob, how: RunEnd["how"], previous?: RunRecord): RunRecord =>
+		previous as RunRecord ?? { runId: row.id, row: row.id, jobId: job.id, stateful: job.stateful, cwd: job.cwd, pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(world.now), ok: how === "succeeded", ...(how === "failed" ? { error: "failed" } : {}), ...(how === "stopped" ? { aborted: true as const, stoppedBy: "person" as const } : how === "handed-back" ? { aborted: true as const } : how === "interrupted" ? { interrupted: true as const } : {}), findings: 0, droppedFindings: 0, stateUpdated: false, ordinal: world.records.filter((entry) => entry.jobId === job.id && (entry.ok || !!entry.error)).length + 1, ...(row.payload?.woken?.length ? { cause: "wake" as const, woken: row.payload.woken } : {}), ...(row.payload?.woken_ids?.length ? { woken_ids: row.payload.woken_ids } : {}) };
+
+	/** A closing that runs to its end: the real closing runs, and the exit it wrote is marked. */
+	const closeWhole = async (row: ClaimedRow, plan: ReturnType<typeof closeSteps>, how: RunEnd["how"], record: RunRecord): Promise<void> => {
+		try { await closeLoopRun(row, closeDeps, world.now, record); }
+		catch (error) { if (!(error instanceof ClockNewer)) throw error; }
+		// The exit the real closing wrote, as the cut path below marks it: a loop's row parked at its third interrupted attempt is one.
+		const last = plan[plan.length - 1];
+		if (last.write === "row" && !requests.list(row.lane).some((item) => item.id === row.id)) { if (last.fate.do === "leave") markExit(row.id, last.fate.exit); else if (last.fate.do === "dead") markExit(row.id, "dead"); }
+		out.seen.add(`end ${how}`);
+		out.steps.push(`closing ${row.id} as ${how}`);
+	};
+
+	/** One write of a closing's plan, replayed against the sim's stores. */
+	const replayWrite = (step: ReturnType<typeof closeSteps>[number], row: ClaimedRow): void => {
+		switch (step.write) {
+			case "run-end": break;
+			case "clock":
+				try { clock.closeRun(step.job, step.close); } catch (error) { if (!(error instanceof ClockNewer)) throw error; }
+				break;
+			case "disable": out.steps.push("job disabled by closing"); break;
+			case "successor":
+				requests.appendIfAbsent(step.row);
+				out.seen.add("successor queued");
+				break;
+			case "row": {
+				const fate = step.fate;
+				if (fate.do === "leave") { requests.remove(row.lane, [row.id]); markExit(row.id, fate.exit); }
+				else if (fate.do === "owed") requests.update(row.lane, row.id, { run: undefined });
+				else if (fate.do === "retry") requests.update(row.lane, row.id, { run: undefined, attempts: fate.attempts, last_error: fate.why });
+				else { requests.remove(row.lane, [row.id]); markExit(row.id, "dead"); }
+				break;
+			}
+		}
+	};
+
+	/** The note a dying closing leaves, by the write it died after. */
+	const cutNote = (step: ReturnType<typeof closeSteps>[number], dies: number): string => {
+		if (step.write === "run-end") return "closing cut after record";
+		if (step.write === "disable" || step.write === "clock") return dies === 3 ? "closing cut after successor" : "closing cut after job patch";
+		if (step.write === "successor") return "closing cut after successor";
+		return "closing cut after row";
+	};
+
 	async function close(row: ClaimedRow, how: RunEnd["how"], dies?: number): Promise<void> {
 		const job = JOBS.find((item) => loopLane(item.id) === row.lane)!;
 		const previous = world.records.find((record) => record.runId === row.id && record.startedAt === row.run.started_at);
-		const record: RunRecord = previous as RunRecord ?? { runId: row.id, row: row.id, jobId: job.id, stateful: job.stateful, cwd: job.cwd, pid: row.run.pid, startedAt: row.run.started_at, finishedAt: stamp(world.now), ok: how === "succeeded", ...(how === "failed" ? { error: "failed" } : {}), ...(how === "stopped" ? { aborted: true as const, stoppedBy: "person" as const } : how === "handed-back" ? { aborted: true as const } : how === "interrupted" ? { interrupted: true as const } : {}), findings: 0, droppedFindings: 0, stateUpdated: false, ordinal: world.records.filter((entry) => entry.jobId === job.id && (entry.ok || !!entry.error)).length + 1, ...(row.payload?.woken?.length ? { cause: "wake" as const, woken: row.payload.woken } : {}), ...(row.payload?.woken_ids?.length ? { woken_ids: row.payload.woken_ids } : {}) };
+		const record: RunRecord = recordOf(row, job, how, previous as RunRecord | undefined);
 		const item = ledger(job.id, slotFromId(row.id));
 		if (!previous) {
 			world.records.push(record);
@@ -372,42 +418,15 @@ world.now += step.ms;
 		const history = runHistory(world.records).get(job.id)!;
 		const plan = closeSteps({ row, job, record, history, self: row.created_by, now: world.now });
 		if (dies === undefined) {
-			try { await closeLoopRun(row, closeDeps, world.now, record); }
-			catch (error) { if (!(error instanceof ClockNewer)) throw error; }
-			// The exit the real closing wrote, as the cut path below marks it: a loop's row parked at its third interrupted attempt is one.
-			const last = plan[plan.length - 1];
-			if (last.write === "row" && !requests.list(row.lane).some((item) => item.id === row.id)) { if (last.fate.do === "leave") markExit(row.id, last.fate.exit); else if (last.fate.do === "dead") markExit(row.id, "dead"); }
-			out.seen.add(`end ${how}`);
-			out.steps.push(`closing ${row.id} as ${how}`);
+			await closeWhole(row, plan, how, record);
 			return;
 		}
 		let completed = 0;
 		for (const step of plan) {
-			switch (step.write) {
-				case "run-end": break;
-				case "clock":
-					try { clock.closeRun(step.job, step.close); } catch (error) { if (!(error instanceof ClockNewer)) throw error; }
-					break;
-				case "disable": out.steps.push("job disabled by closing"); break;
-				case "successor":
-					requests.appendIfAbsent(step.row);
-					out.seen.add("successor queued");
-					break;
-				case "row": {
-					const fate = step.fate;
-					if (fate.do === "leave") { requests.remove(row.lane, [row.id]); markExit(row.id, fate.exit); }
-					else if (fate.do === "owed") requests.update(row.lane, row.id, { run: undefined });
-					else if (fate.do === "retry") requests.update(row.lane, row.id, { run: undefined, attempts: fate.attempts, last_error: fate.why });
-					else { requests.remove(row.lane, [row.id]); markExit(row.id, "dead"); }
-					break;
-				}
-			}
+			replayWrite(step, row);
 			completed++;
 			if (dies === completed || (dies === 3 && step.write !== "row" && !plan.some((candidate) => candidate.write === "successor") && completed >= 2)) {
-				if (step.write === "run-end") out.seen.add("closing cut after record");
-				else if (step.write === "disable" || step.write === "clock") out.seen.add(dies === 3 ? "closing cut after successor" : "closing cut after job patch");
-				else if (step.write === "successor") out.seen.add("closing cut after successor");
-				else out.seen.add("closing cut after row");
+				out.seen.add(cutNote(step, dies));
 				return;
 			}
 		}

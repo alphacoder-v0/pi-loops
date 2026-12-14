@@ -1119,32 +1119,52 @@ const ms = [60_000, 600_000, 3_600_000][b % 3];
 	}
 
 	/** After a tick the process lived through: no row in a lane it drained means nothing, and an open answer has its row. */
-	function stuckAfterTick(): void {
-		const drained = [LOOP, CHECK, ...(windowed() ? [] : [CONV])];
-		const all = findings();
+	/** The row is not the row its finding says it should be. */
+	function notItsFindingsRow(row: Row, f: Finding, lane: string): boolean {
+		return row.id !== answerRowId(f.id) || f.lane !== lane || row.payload?.requested_by !== f.claimed_by || !!(f.ask && askOf(f.ask.id) !== f.id) || (lane === CHECK && checkLane(f.cwd) !== CHECK);
+	}
+
+	/** The row's claim is no run that is going. */
+	function claimNotGoing(row: Row, f: Finding): boolean {
+		return !!(row.run && (f.answer!.state !== "started" || f.answer!.run.id !== row.run.id || !proc.going.some((r) => r.runId === row.run!.id)));
+	}
+
+	/** Why an answer row still in a lane after a tick is stuck, or undefined when it is as it should be. */
+	function rowStuckWhy(row: Row, f: Finding | undefined, lane: string): string | undefined {
+		if (!f) return "its finding is not in the inbox";
+		if (f.status !== "claimed" || !person(f.answered_by)) return `its finding is ${f.status}`;
+		if (f.answer?.state !== "pending" && f.answer?.state !== "started") return `its finding's answer is ${f.answer?.state ?? "none"}`;
+		if (notItsFindingsRow(row, f, lane)) return "it is not its finding's row";
+		if (claimNotGoing(row, f)) return "its claim is no run that is going";
+		return undefined;
+	}
+
+	/** Every answer row still in a drained lane after a tick is stuck, with its reason. */
+	function stuckRows(drained: string[], all: Finding[]): void {
 		for (const lane of drained) {
 			for (const row of requests.list(lane).filter(isAnswerRow)) {
 				const f = all.find((x) => x.id === row.payload?.finding);
-				const why = !f
-					? "its finding is not in the inbox"
-					: f.status !== "claimed" || !person(f.answered_by)
-						? `its finding is ${f.status}`
-						: f.answer?.state !== "pending" && f.answer?.state !== "started"
-							? `its finding's answer is ${f.answer?.state ?? "none"}`
-							: row.id !== answerRowId(f.id) || f.lane !== lane || row.payload?.requested_by !== f.claimed_by || (f.ask && askOf(f.ask.id) !== f.id) || (lane === CHECK && checkLane(f.cwd) !== CHECK)
-								? "it is not its finding's row"
-								: row.run && (f.answer.state !== "started" || f.answer.run.id !== row.run.id || !proc.going.some((r) => r.runId === row.run!.id))
-									? "its claim is no run that is going"
-									: undefined;
+				const why = rowStuckWhy(row, f, lane);
 				if (why) fail(STUCK, `${row.id.slice(0, 12)} is still in ${lane} after a tick: ${why}`);
 			}
 		}
+	}
+
+	/** Every pending or started finding of a drained lane has its row there after a tick. */
+	function rowsMissing(drained: string[], all: Finding[]): void {
 		for (const f of all) {
 			const state = f.answer?.state;
 			if ((state !== "pending" && state !== "started") || edited.has(f.id) || (f.ask && askOf(f.ask.id) !== f.id)) continue;
 			if (f.lane === undefined || !drained.includes(f.lane)) continue;
 			if (!requests.list(f.lane).some((r) => r.id === answerRowId(f.id))) fail(STUCK, `${short(f.id)} is ${state} and has no row in ${f.lane} after a tick`);
 		}
+	}
+
+	function stuckAfterTick(): void {
+		const drained = [LOOP, CHECK, ...(windowed() ? [] : [CONV])];
+		const all = findings();
+		stuckRows(drained, all);
+		rowsMissing(drained, all);
 	}
 
 	function check(end: boolean): void {
