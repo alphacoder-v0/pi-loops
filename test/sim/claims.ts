@@ -195,54 +195,74 @@ export async function play(dir: string, random: Random, steps: number): Promise<
 		for (const [id, n] of letters) if (n > 1) fail(`${id} has ${n} dead letters`);
 	}
 
-	for (let i = 0; i < steps && !out.violation; i++) {
+		/** One slot step of the simulation. */
+	const playSlot = async (): Promise<void> => {
+const id = `slot-${slots.length + 1}`;
+const row: UnclaimedRow = { v: 3, id, lane: LANE, kind: "input", source: `cron:${JOB}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, created_at: stamp(now), created_by: { pid: proc.pid, instance: "background", version: "sim" }, attempts: 0 };
+real.appendIfAbsent(row);
+slots.push(id);
+out.steps.push(`the clock queues ${id}`);
+	};
+
+	/** One drain step of the simulation. */
+	const playDrain = async (): Promise<void> => {
+out.steps.push(`the background drains: ${await drainNow()}`);
+	};
+
+	/** One crash step of the simulation. */
+	const playCrash = async (): Promise<void> => {
+fuse = 1 + (random() % 4);
+const said = await drainNow();
+out.steps.push(`the background drains and may die after write ${fuse === Infinity ? "(it did)" : "(it did not)"}: ${said}`);
+fuse = Infinity;
+	};
+
+	/** One end step of the simulation. */
+	const playEnd = async (): Promise<void> => {
+const run = proc.running!;
+const end = weighted<End>([["ok", 4], ["failed", 2], ["stopped", 2], ["aborted", 3]], random());
+run.end = end;
+records.push({ runId: run.id, jobId: JOB, stateful: true, cwd: "/p", pid: proc.pid, startedAt: stamp(now), finishedAt: stamp(now), ok: end === "ok", findings: 0, ...(end === "stopped" ? { aborted: true, stoppedBy: "person" } : end === "aborted" ? { aborted: true } : {}) } as RunRecord);
+proc.running = undefined;
+out.seen.add(`a run ${end}`);
+out.steps.push(`the run of ${run.rowId} ends: ${end}`);
+	};
+
+	/** One die step of the simulation. */
+	const playDie = async (): Promise<void> => {
+out.steps.push(`the background process dies${proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
+die(proc.running ? "with a run going" : "idle");
+	};
+
+	/** One start step of the simulation. */
+	const playStart = async (): Promise<void> => {
+proc = { pid: ++pids, alive: true };
+out.steps.push("a background process starts");
+	};
+
+	/** One advance step of the simulation. */
+	const playAdvance = async (): Promise<void> => {
+const ms = [60_000, 5 * 60_000, 30 * 60_000][random() % 3];
+now += ms;
+out.steps.push(`the clock advances ${ms / 60_000} min`);
+	};
+
+	/** The steps of the simulation, each to the closure that plays it. */
+	const CLAIMS_HANDLERS = new Map<string, () => Promise<void>>([
+		["slot", playSlot],
+		["drain", playDrain],
+		["crash", playCrash],
+		["end", playEnd],
+		["die", playDie],
+		["start", playStart],
+		["advance", playAdvance],
+	]);
+
+for (let i = 0; i < steps && !out.violation; i++) {
 		const kind = !proc.alive
 			? weighted([["start", 6], ["slot", 2], ["advance", 2]], random())
 			: weighted([["slot", 4], ["drain", 8], ["crash", 3], ["end", proc.running ? 8 : 0], ["die", 2], ["advance", 4]], random());
-		switch (kind) {
-			case "slot": {
-				const id = `slot-${slots.length + 1}`;
-				const row: UnclaimedRow = { v: 3, id, lane: LANE, kind: "input", source: `cron:${JOB}`, mode: "unattended", wake: "turn", payload: { text: `[Trigger ${id}] go`, cwd: "/p" }, created_at: stamp(now), created_by: { pid: proc.pid, instance: "background", version: "sim" }, attempts: 0 };
-				real.appendIfAbsent(row);
-				slots.push(id);
-				out.steps.push(`the clock queues ${id}`);
-				break;
-			}
-			case "drain":
-				out.steps.push(`the background drains: ${await drainNow()}`);
-				break;
-			case "crash": {
-				fuse = 1 + (random() % 4);
-				const said = await drainNow();
-				out.steps.push(`the background drains and may die after write ${fuse === Infinity ? "(it did)" : "(it did not)"}: ${said}`);
-				fuse = Infinity;
-				break;
-			}
-			case "end": {
-				const run = proc.running!;
-				const end = weighted<End>([["ok", 4], ["failed", 2], ["stopped", 2], ["aborted", 3]], random());
-				run.end = end;
-				records.push({ runId: run.id, jobId: JOB, stateful: true, cwd: "/p", pid: proc.pid, startedAt: stamp(now), finishedAt: stamp(now), ok: end === "ok", findings: 0, ...(end === "stopped" ? { aborted: true, stoppedBy: "person" } : end === "aborted" ? { aborted: true } : {}) } as RunRecord);
-				proc.running = undefined;
-				out.seen.add(`a run ${end}`);
-				out.steps.push(`the run of ${run.rowId} ends: ${end}`);
-				break;
-			}
-			case "die":
-				out.steps.push(`the background process dies${proc.running ? ` while ${proc.running.rowId} runs` : ""}`);
-				die(proc.running ? "with a run going" : "idle");
-				break;
-			case "start":
-				proc = { pid: ++pids, alive: true };
-				out.steps.push("a background process starts");
-				break;
-			case "advance": {
-				const ms = [60_000, 5 * 60_000, 30 * 60_000][random() % 3];
-				now += ms;
-				out.steps.push(`the clock advances ${ms / 60_000} min`);
-				break;
-			}
-		}
+		{ const playStep = CLAIMS_HANDLERS.get(kind); if (playStep) await playStep(); }
 		check();
 	}
 	// The end of the schedule: a process that lives, and time enough for every backoff, settle the queue.
