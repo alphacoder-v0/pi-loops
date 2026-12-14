@@ -199,6 +199,29 @@ function releaseEntry(entry: LoadedEntry, cwd: string, deps: Pick<InProcessRunne
 	entry.release().catch((err: any) => deps.log?.(`resources released in ${cwd}: ${errorText(err)}`));
 }
 
+/** Said once per project: pi's trust prompt offers "trust the parent folder", which records the
+ * parent and deletes the child entry, and "this session only", which records nothing — so a run can
+ * silently lose the project's AGENTS.md, skills, extensions and settings. */
+function warnUntrusted(cwd: string, deps: Pick<InProcessRunnerDeps, "log" | "notice">): void {
+	if (untrustedWarned.has(cwd) || !projectNeedsTrust(cwd)) return;
+	untrustedWarned.add(cwd);
+	const message = `${cwd} is not trusted, so runs there get no project settings, skills or extensions (open pi in that directory and run /trust to change it)`;
+	deps.log?.(message);
+	deps.notice?.(message, cwd);
+}
+
+/** The set a slot's key replaces, marked outdated and released once the runs using it have ended:
+ * its extensions get their session_shutdown, or each edit would leave a live copy behind. */
+function evictOutdated(slot: string, key: string, cwd: string, deps: Pick<InProcessRunnerDeps, "log" | "notice" | "guard">): void {
+	const before = loadedKeyFor.get(slot);
+	if (before === undefined || before === key) return;
+	const outdated = loadedResources.get(before);
+	loadedResources.delete(before);
+	if (!outdated) return;
+	outdated.outdated = true;
+	if (outdated.inUse === 0) releaseEntry(outdated, cwd, deps);
+}
+
 /**
  * The loaded resources for one run, loaded once and then shared. pi re-invokes every extension
  * factory on each `reload()` and keys its module cache by a single process-global cwd
@@ -217,6 +240,7 @@ function releaseEntry(entry: LoadedEntry, cwd: string, deps: Pick<InProcessRunne
  * The trust decision is part of the key, so a loader built for a trusted project can never be
  * handed to an untrusted cwd. Every set is released after an hour idle and when the host stops.
  */
+
 export async function loadedSubSessionResources(req: Pick<SubagentRequest, "cwd" | "sessionFile" | "trusted">, deps: Pick<InProcessRunnerDeps, "agentDir" | "parentFlags" | "isTrusted" | "ownDir" | "log" | "notice" | "allowCommands" | "guard">): Promise<{ resources: SubSessionResources; done: () => void }> {
 	const held = req.sessionFile !== undefined;
 	// Loops and checks: saved trust for this exact directory only. A held turn's owner trust goes to its own loader.
@@ -224,29 +248,14 @@ export async function loadedSubSessionResources(req: Pick<SubagentRequest, "cwd"
 	// Worth saying out loud once per project: pi's trust prompt offers "trust the parent folder",
 	// which records the parent and deletes the child entry, and "this session only", which records
 	// nothing — so a run can silently lose the project's AGENTS.md, skills, extensions and settings.
-	if (!held && !trusted && !untrustedWarned.has(req.cwd) && projectNeedsTrust(req.cwd)) {
-		untrustedWarned.add(req.cwd);
-		const message = `${req.cwd} is not trusted, so runs there get no project settings, skills or extensions (open pi in that directory and run /trust to change it)`;
-		deps.log?.(message);
-		deps.notice?.(message, req.cwd);
-	}
+	if (!held && !trusted) warnUntrusted(req.cwd, deps);
 	// The files a loop's set was loaded from, by modification time: a background process lives for days,
 	// and an AGENTS.md or a skill edited meanwhile must reach the next run, as a new window's would.
 	const stamp = held ? null : resourceStamp(req.cwd, deps.agentDir);
 	const key = JSON.stringify([req.sessionFile ?? null, req.cwd, trusted, deps.agentDir, deps.ownDir, deps.parentFlags, stamp]);
 	// Per conversation, directory and trust: a trusted and an untrusted run in one directory do not evict each other.
 	const slot = JSON.stringify([req.sessionFile ?? null, req.cwd, trusted]);
-	const before = loadedKeyFor.get(slot);
-	if (before !== undefined && before !== key) {
-		// Its extensions get their session_shutdown, or each edit would leave a live copy behind; once
-		// the runs using it have ended.
-		const outdated = loadedResources.get(before);
-		loadedResources.delete(before);
-		if (outdated) {
-			outdated.outdated = true;
-			if (outdated.inUse === 0) releaseEntry(outdated, req.cwd, deps);
-		}
-	}
+	evictOutdated(slot, key, req.cwd, deps);
 	loadedKeyFor.set(slot, key);
 	if (held && !loadedResources.has(key)) await releaseLoadedResources({ keep: HELD_RESOURCES_MAX - 1 });
 	// Read after that await: another load of this key may have begun meanwhile, and it is shared, so no

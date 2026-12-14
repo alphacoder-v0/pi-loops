@@ -221,16 +221,21 @@ function place(grid, r, c, v) {
   grid.m[r][c] = v;
 }
 
+/** The module a finder's (dr, dc) is: light at the edge, dark on the ring and the core, light between. */
+function finderBit(dr, dc) {
+  const edge = dr === -1 || dr === 7 || dc === -1 || dc === 7;
+  const ring = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+  const core = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+  return edge ? 0 : ring || core ? 1 : 0;
+}
+
 function finder(grid, r, c) {
   for (let dr = -1; dr <= 7; dr++) {
     for (let dc = -1; dc <= 7; dc++) {
       const rr = r + dr;
       const cc = c + dc;
       if (rr < 0 || cc < 0 || rr >= grid.size || cc >= grid.size) continue;
-      const edge = dr === -1 || dr === 7 || dc === -1 || dc === 7;
-      const ring = dr === 0 || dr === 6 || dc === 0 || dc === 6;
-      const core = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
-      place(grid, rr, cc, edge ? 0 : ring || core ? 1 : 0);
+      place(grid, rr, cc, finderBit(dr, dc));
     }
   }
 }

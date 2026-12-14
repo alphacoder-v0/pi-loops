@@ -957,6 +957,14 @@ export function nextHostState(current: HostState | undefined, out: { action: Ens
 	}
 }
 
+/** The upgrader of record as decideEnsure reads it, with whether its process is still there: this
+ * one, or a live pid whose start stamp is the recorded one. */
+function upgraderOf(spawns: HostSpawnLog): (NonNullable<HostSpawnLog["upgradedBy"]> & { alive: boolean }) | undefined {
+	if (!spawns.upgradedBy) return undefined;
+	const up = spawns.upgradedBy;
+	return { ...up, alive: up.pid === process.pid || (pidAlive(up.pid) && (up.procStart === undefined || procStart(up.pid) === up.procStart)) };
+}
+
 /**
  * Make sure the host is running when there is automation for it: start it, ask an older one to make
  * way for this version, or leave it alone (src/host-control.ts decideEnsure decides which). Never
@@ -984,7 +992,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		myPiVersion: opts.myPiVersion,
 		asked: opts.asked,
 		page: opts.page,
-		upgrader: spawns.upgradedBy ? { ...spawns.upgradedBy, alive: spawns.upgradedBy.pid === process.pid || (pidAlive(spawns.upgradedBy.pid) && (spawns.upgradedBy.procStart === undefined || procStart(spawns.upgradedBy.pid) === spawns.upgradedBy.procStart)) } : undefined,
+		upgrader: upgraderOf(spawns),
 	});
 	if (action.kind === "upgrade") {
 		// Start this version at once after the old process has gone: the gap until the next tick is
