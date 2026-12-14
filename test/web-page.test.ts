@@ -45,6 +45,17 @@ function pageScript(served: { token?: string; secret?: string } = {}): string {
 }
 
 /** Taken before any test can mock the timers, so `settled` works while one does. */
+/** What the fetch mock's json() answers: the canned answer for the url, or the stand-in state of the page's own server. */
+function mockJsonBody(url: string, answered: string | undefined, answers: Record<string, unknown>, withStatus: boolean, given: any, state: any, history: unknown): unknown {
+	if (answered !== undefined) return withStatus ? given.__body : answers[answered];
+	if (url.includes("/automation")) return { cwd: state?.cwd ?? null, own: true, automation: state?.automation };
+	if (url.includes("/state")) return state;
+	if (url.includes("/history")) return history;
+	if (url.includes("/pair")) return { success: true, code: "123456", addresses: [] };
+	if (url.includes("/key")) return { key: "test-key" };
+	return { success: true };
+}
+
 /** What the element mock answers to a selector: the children its HTML scan minted for that selector's kind. */
 function selectAllIn(e: any, sel: string): any[] {
 	const exact: Record<string, any[]> = {
@@ -307,20 +318,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 		const withStatus = given && typeof given === "object" && "__status" in given;
 		return {
 			status: withStatus ? given.__status : 200,
-			json: async () =>
-				answered !== undefined
-					? withStatus ? given.__body : answers[answered]
-					: String(url).includes("/automation")
-						? { cwd: state?.cwd ?? null, own: true, automation: state?.automation }
-						: String(url).includes("/state")
-						? state
-						: String(url).includes("/history")
-							? history
-							: String(url).includes("/pair")
-								? { success: true, code: "123456", addresses: [] }
-								: String(url).includes("/key")
-									? { key: "test-key" }
-									: { success: true },
+			json: async () => mockJsonBody(String(url), answered, answers, withStatus, given, state, history),
 		};
 	};
 	// The page asks where it is, to decide which address a phone should be pointed at.

@@ -215,32 +215,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "106c596a5bec17aa": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/sim/world.ts",
-      "count": 1,
-      "metric": 26,
-      "metrics": [
-        26
-      ],
-      "sample": "26 cyclomatic complexity in write",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "fde5bc490df1ee20": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/sim/world.ts",
-      "count": 1,
-      "metric": 31,
-      "metrics": [
-        31
-      ],
-      "sample": "31 cognitive complexity in write",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "b88f5947fddf8e71": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -355,32 +329,6 @@
         18
       ],
       "sample": "18 cognitive complexity in run",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "282f9b3432811f21": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/extension-harness.ts",
-      "count": 1,
-      "metric": 22,
-      "metrics": [
-        22
-      ],
-      "sample": "22 cyclomatic complexity in loadExtension",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "6cdedf8456da32f4": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/extension-harness.ts",
-      "count": 1,
-      "metric": 27,
-      "metrics": [
-        27
-      ],
-      "sample": "27 cognitive complexity in loadExtension",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1005,19 +953,6 @@
         16
       ],
       "sample": "16 cognitive complexity in test(\"a browser message for a conversation who...\")",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "fa5831619b48c851": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/web-page.test.ts",
-      "count": 1,
-      "metric": 24,
-      "metrics": [
-        24
-      ],
-      "sample": "24 cognitive complexity in json",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -5921,6 +5856,12 @@
       "at": "2026-12-14T03:20:08+00:00",
       "event": "prune",
       "removed": 6,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-14T03:24:09+00:00",
+      "event": "prune",
+      "removed": 5,
       "tightened": 0
     }
   ]
