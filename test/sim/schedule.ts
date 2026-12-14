@@ -89,92 +89,108 @@ function produce(world: World, conversation: Conversation, b: number, c: number)
 		world.threw.set(row.id, (world.threw.get(row.id) ?? 0) + row.attempts);
 		return `, which failed ${row.attempts} times before`;
 	};
-	switch (b % 12) {
-		case 0:
-		case 1:
-		case 2: {
-			// The clock: a slot's id is derived, so the same slot written again is the same row.
-			const job = pick(["j1", "j1", "j2"], c);
-			const key = `${to}/${job}`;
-			const slot = (c >>> 4) % 4 === 0 && world.lastSlot.has(key) ? world.lastSlot.get(key)! : n;
-			world.lastSlot.set(key, slot);
-			const id = plainRunId(job, `${to}:${slot}`);
-			const name = `${job}#${slot}`;
-			world.labels.set(id, name);
-			const row = arrives(plainJobRow({ id: job, sessionId: to, prompt: `run ${job}, slot ${slot} of ${to}.`, cwd: CWD }, id, `cron:${job}`, "", signedBy(processes.length ? pick(processes, c >>> 16) : undefined), at), c);
-			const written = enqueue(world.store, row, (queued) => conversationHas(conversation.entries, queued));
-			return `the clock queues ${name} for ${to}${written ? history(row) : ": already queued, or collapsed onto a queued slot"}`;
+	/** The clock's production: a slot's row, derived so the same slot written again is the same row. */
+	const produceClock = (): string => {
+		// The clock: a slot's id is derived, so the same slot written again is the same row.
+		const job = pick(["j1", "j1", "j2"], c);
+		const key = `${to}/${job}`;
+		const slot = (c >>> 4) % 4 === 0 && world.lastSlot.has(key) ? world.lastSlot.get(key)! : n;
+		world.lastSlot.set(key, slot);
+		const id = plainRunId(job, `${to}:${slot}`);
+		const name = `${job}#${slot}`;
+		world.labels.set(id, name);
+		const row = arrives(plainJobRow({ id: job, sessionId: to, prompt: `run ${job}, slot ${slot} of ${to}.`, cwd: CWD }, id, `cron:${job}`, "", signedBy(processes.length ? pick(processes, c >>> 16) : undefined), at), c);
+		const written = enqueue(world.store, row, (queued) => conversationHas(conversation.entries, queued));
+		return `the clock queues ${name} for ${to}${written ? history(row) : ": already queued, or collapsed onto a queued slot"}`;
+	};
+
+	/** A rule's result, whole or flawed. */
+	const produceRule = (): string => {
+		const id = `rule-${n}`;
+		const flaw = pick(["", "", "", "", "", " without its prefix", " with its mode widened"], c);
+		world.labels.set(id, `rule#${n}`);
+		let row = ruleResultRow(to, `${flaw === " without its prefix" ? "" : `[Trigger ${id}] `}rule result ${n}.`, { traceId: id, sourceLabel: "r1", cwd: CWD }, signedBy(processes.length ? pick(processes, c >>> 16) : undefined), at);
+		if (flaw === " without its prefix") world.malformed.add(id);
+		else if (flaw === " with its mode widened") {
+			row = { ...row, mode: "unattended" };
+			world.tampered.add(id);
+		} else row = arrives(row, c);
+		world.store.append(row);
+		return `a rule's result rule#${n} is queued for ${to}${flaw}${history(row)}`;
+	};
+
+	/** A window pursues its goal another step. */
+	const produceGoal = (): string => {
+		if (!windows.length) return `${to}: no window pursues a goal`;
+		const window = pick(windows, c);
+		const row = goalRow(`goal: go on, step ${n}.`, { condition: "until it is done", iterations: n, updatedAt: stamp(at) }, { sessionId: to, cwd: CWD, createdBy: signedBy(window) }, at);
+		world.labels.set(row.id, `goal#${n}`);
+		const written = enqueue(world.store, row, (queued) => window.window!.delivered(queued));
+		window.window!.produced(row);
+		return `${who(window)} queues its goal's continuation goal#${n}${written ? "" : ": collapsed onto the one queued"}`;
+	};
+
+	/** The person says something, perhaps in the words of the message before it. */
+	const producePerson = (): string => {
+		const id = `person-${n}`;
+		world.labels.set(id, `person#${n}`);
+		// One message in four says what the last one said: the stamp of its hand-over is all that tells the two apart.
+		const again = (c >>> 6) % 4 === 0 ? world.lastWords.get(to) : undefined;
+		const row = personRow(id, again ?? `the person says ${n}.`, undefined, { sessionId: to, cwd: CWD, createdBy: PAGE }, at);
+		world.lastWords.set(to, row.payload!.text);
+		world.store.append(row);
+		const rung = c % 2 === 0 && windows.length ? (conversation.holder && windows.includes(conversation.holder) ? conversation.holder : pick(windows, c >>> 4)) : undefined;
+		if (rung) ringProduced(world.store.list(to), id, requestFingerprint(row), (queued) => rung.window!.produced(queued));
+		return `the page queues person#${n} for ${to}${again ? " in the words of the message before it" : ""}${rung ? `, and rings ${rung.name}` : ", and no ring comes"}`;
+	};
+
+	/** A stop for a row or the turn running now. */
+	const produceStop = (): string => {
+		const id = `stop-${n}`;
+		world.labels.set(id, `stop#${n}`);
+		// A stop is for something that runs or is about to: half of those that name a row name one pi already holds.
+		const inputs = queued();
+		const handed = inputs.filter((row) => everyProcess(world).some((p) => held(p).some((copy) => copy.rowId === row.id)));
+		const target: NonNullable<Row["target"]> = c % 3 === 0 || !inputs.length ? { current: true, started_before: stamp(at) } : { id: pick(handed.length && (c >>> 2) % 2 === 0 ? handed : inputs, c >>> 3).id };
+		if ("id" in target) world.targeted.add(target.id);
+		world.store.append({ ...stopRow(to, target, "cli", CLI, at), id });
+		return `stop#${n} is queued for ${to}, naming ${"id" in target ? label(world, target.id) : "the turn running now"}`;
+	};
+
+	/** A cancel of one row, or the page's clear of the whole queue. */
+	const produceCancel = (): string => {
+		// One cancel in eight is the page's "clear queue", where the page's pi is on the conversation: every input row, and pi's own queue.
+		if (b % 12 === 11 && c % 4 === 0) {
+			let k = 0;
+			const cancels = clearQueue(world, conversation, (target) => {
+				const id = `cancel-${n}.${++k}`;
+				world.labels.set(id, `cancel#${n}.${k}`);
+				world.targeted.add(target);
+				world.store.append({ ...cancelRow(to, { id: target }, "person", PAGE, at), id });
+				return id;
+			});
+			if (cancels) return `the page clears the queue of ${to}: ${cancels.length} cancels, and pi lets go of what it had queued`;
 		}
-		case 3:
-		case 4: {
-			const id = `rule-${n}`;
-			const flaw = pick(["", "", "", "", "", " without its prefix", " with its mode widened"], c);
-			world.labels.set(id, `rule#${n}`);
-			let row = ruleResultRow(to, `${flaw === " without its prefix" ? "" : `[Trigger ${id}] `}rule result ${n}.`, { traceId: id, sourceLabel: "r1", cwd: CWD }, signedBy(processes.length ? pick(processes, c >>> 16) : undefined), at);
-			if (flaw === " without its prefix") world.malformed.add(id);
-			else if (flaw === " with its mode widened") {
-				row = { ...row, mode: "unattended" };
-				world.tampered.add(id);
-			} else row = arrives(row, c);
-			world.store.append(row);
-			return `a rule's result rule#${n} is queued for ${to}${flaw}${history(row)}`;
-		}
-		case 5: {
-			if (!windows.length) return `${to}: no window pursues a goal`;
-			const window = pick(windows, c);
-			const row = goalRow(`goal: go on, step ${n}.`, { condition: "until it is done", iterations: n, updatedAt: stamp(at) }, { sessionId: to, cwd: CWD, createdBy: signedBy(window) }, at);
-			world.labels.set(row.id, `goal#${n}`);
-			const written = enqueue(world.store, row, (queued) => window.window!.delivered(queued));
-			window.window!.produced(row);
-			return `${who(window)} queues its goal's continuation goal#${n}${written ? "" : ": collapsed onto the one queued"}`;
-		}
-		case 6:
-		case 7:
-		case 8: {
-			const id = `person-${n}`;
-			world.labels.set(id, `person#${n}`);
-			// One message in four says what the last one said: the stamp of its hand-over is all that tells the two apart.
-			const again = (c >>> 6) % 4 === 0 ? world.lastWords.get(to) : undefined;
-			const row = personRow(id, again ?? `the person says ${n}.`, undefined, { sessionId: to, cwd: CWD, createdBy: PAGE }, at);
-			world.lastWords.set(to, row.payload!.text);
-			world.store.append(row);
-			const rung = c % 2 === 0 && windows.length ? (conversation.holder && windows.includes(conversation.holder) ? conversation.holder : pick(windows, c >>> 4)) : undefined;
-			if (rung) ringProduced(world.store.list(to), id, requestFingerprint(row), (queued) => rung.window!.produced(queued));
-			return `the page queues person#${n} for ${to}${again ? " in the words of the message before it" : ""}${rung ? `, and rings ${rung.name}` : ", and no ring comes"}`;
-		}
-		case 9: {
-			const id = `stop-${n}`;
-			world.labels.set(id, `stop#${n}`);
-			// A stop is for something that runs or is about to: half of those that name a row name one pi already holds.
-			const inputs = queued();
-			const handed = inputs.filter((row) => everyProcess(world).some((p) => held(p).some((copy) => copy.rowId === row.id)));
-			const target: NonNullable<Row["target"]> = c % 3 === 0 || !inputs.length ? { current: true, started_before: stamp(at) } : { id: pick(handed.length && (c >>> 2) % 2 === 0 ? handed : inputs, c >>> 3).id };
-			if ("id" in target) world.targeted.add(target.id);
-			world.store.append({ ...stopRow(to, target, "cli", CLI, at), id });
-			return `stop#${n} is queued for ${to}, naming ${"id" in target ? label(world, target.id) : "the turn running now"}`;
-		}
-		default: {
-			// One cancel in eight is the page's "clear queue", where the page's pi is on the conversation: every input row, and pi's own queue.
-			if (b % 12 === 11 && c % 4 === 0) {
-				let k = 0;
-				const cancels = clearQueue(world, conversation, (target) => {
-					const id = `cancel-${n}.${++k}`;
-					world.labels.set(id, `cancel#${n}.${k}`);
-					world.targeted.add(target);
-					world.store.append({ ...cancelRow(to, { id: target }, "person", PAGE, at), id });
-					return id;
-				});
-				if (cancels) return `the page clears the queue of ${to}: ${cancels.length} cancels, and pi lets go of what it had queued`;
-			}
-			const id = `cancel-${n}`;
-			world.labels.set(id, `cancel#${n}`);
-			const inputs = queued();
-			const target = inputs.length && c % 5 !== 0 ? pick(inputs, c >>> 3).id : "a-row-that-is-not-there";
-			world.targeted.add(target);
-			world.store.append({ ...cancelRow(to, { id: target }, "cli", CLI, at), id });
-			return `cancel#${n} is queued for ${to}, naming ${label(world, target)}`;
-		}
-	}
+		const id = `cancel-${n}`;
+		world.labels.set(id, `cancel#${n}`);
+		const inputs = queued();
+		const target = inputs.length && c % 5 !== 0 ? pick(inputs, c >>> 3).id : "a-row-that-is-not-there";
+		world.targeted.add(target);
+		world.store.append({ ...cancelRow(to, { id: target }, "cli", CLI, at), id });
+		return `cancel#${n} is queued for ${to}, naming ${label(world, target)}`;
+	};
+
+	/** The productions of the schedule simulation, each to the closure that makes it. */
+	const PRODUCE_HANDLERS = new Map<number, () => string>([
+		[0, produceClock], [1, produceClock], [2, produceClock],
+		[3, produceRule], [4, produceRule],
+		[5, produceGoal],
+		[6, producePerson], [7, producePerson], [8, producePerson],
+		[9, produceStop],
+	]);
+
+	const playProduce = PRODUCE_HANDLERS.get(b % 12) ?? produceCancel;
+	return playProduce();
 }
 
 /**
