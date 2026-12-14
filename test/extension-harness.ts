@@ -75,7 +75,8 @@ export interface HarnessOptions {
 let loaded: Promise<(pi: any) => void> | undefined;
 
 /** Load the extension into a fresh loops directory, project and session, and fire session_start. */
-export async function loadExtension(options: HarnessOptions = {}): Promise<ExtensionHarness> {
+/** The harness's temporary tree: the loops, agent, project and bin directories, plus the files the test asked for. */
+function setupDirs(options: HarnessOptions): { root: string; dir: string; agentDir: string; cwd: string; bin: string } {
 	const root = tmp("pi-loops-ext-");
 	const dir = path.join(root, "loops");
 	const agentDir = path.join(root, "agent");
@@ -88,20 +89,29 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		fs.writeFileSync(file, content);
 	}
+	return { root, dir, agentDir, cwd, bin };
+}
+
+/** The stand-in model: a loopback server pi reaches as provider `fake` through the agent directory's models.json. */
+async function startFakeModel(root: string, agentDir: string, options: HarnessOptions): Promise<ChildProcess | undefined> {
+	if (!options.model) return undefined;
+	const portFile = path.join(root, "model.port");
+	const modelServer = spawn(process.execPath, [path.join(process.cwd(), "test", "downstream", "fake-model.mjs"), portFile], { env: { ...process.env, FAKE_MODEL_REPLY: options.model.reply }, stdio: "ignore" });
+	for (const end = Date.now() + 10_000; !fs.existsSync(portFile) || !fs.readFileSync(portFile, "utf8").trim(); ) {
+		if (Date.now() > end) throw new Error("the stand-in model did not start");
+		await new Promise((resolve) => setTimeout(resolve, 20));
+	}
+	const port = fs.readFileSync(portFile, "utf8").trim();
+	fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
+	return modelServer;
+}
+
+export async function loadExtension(options: HarnessOptions = {}): Promise<ExtensionHarness> {
+	const { root, dir, agentDir, cwd, bin } = setupDirs(options);
 
 	if (options.trustSaved) new ProjectTrustStore(agentDir).set(cwd, true);
 	// The stand-in model: a loopback server pi reaches as provider `fake` through the agent directory's models.json.
-	let modelServer: ChildProcess | undefined;
-	if (options.model) {
-		const portFile = path.join(root, "model.port");
-		modelServer = spawn(process.execPath, [path.join(process.cwd(), "test", "downstream", "fake-model.mjs"), portFile], { env: { ...process.env, FAKE_MODEL_REPLY: options.model.reply }, stdio: "ignore" });
-		for (const end = Date.now() + 10_000; !fs.existsSync(portFile) || !fs.readFileSync(portFile, "utf8").trim(); ) {
-			if (Date.now() > end) throw new Error("the stand-in model did not start");
-			await new Promise((resolve) => setTimeout(resolve, 20));
-		}
-		const port = fs.readFileSync(portFile, "utf8").trim();
-		fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
-	}
+	const modelServer = await startFakeModel(root, agentDir, options);
 	const env: Record<string, string | undefined> = { HOME: root, PI_LOOPS_DIR: dir, PI_CODING_AGENT_DIR: agentDir, PI_LOOPS_HOST: "off", PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`, PI_LOOPS_PAGE_CHILD: undefined, PI_ALLOW_PROJECT_HOOKS: undefined };
 	const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
 	for (const [k, v] of Object.entries(env)) {

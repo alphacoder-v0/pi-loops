@@ -525,11 +525,8 @@ function toolCall(world: World, proc: Process): void {
 }
 
 /** `rest`: what still waits behind `item` when pi writes it out of a queue it took whole (a settle). */
-function write(world: World, proc: Process, item: Item, rest: readonly Item[] = []): void {
-	const at = world.clock;
-	const aborts = proc.pi.aborts;
-	// The last tool call of the turn before this message.
-	toolCall(world, proc);
+/** The message_start / message_end events of pi's agent loop for this write, and the entry it persists. */
+function emitAndPersist(world: World, proc: Process, item: Item, at: number): void {
 	// `message_start` first, then `message_end`, then the entry: pi's agent loop emits them back to
 	// back, and persists the message that `message_end` gave back, when it gave one.
 	// What pi writes of a user message is what the `input` handlers made of it.
@@ -549,15 +546,20 @@ function write(world: World, proc: Process, item: Item, rest: readonly Item[] = 
 		if (ended?.message.role === "user") message = ended.message;
 	}
 	proc.conversation.entries.push(item.custom ? { type: "custom_message", timestamp: stampOf(at), content: item.text, ...(details === undefined ? {} : { details }) } : { type: "message", timestamp: stampOf(at), message });
-	if (world.ticks) advance(world, 1);
-	// What the person sent from the editor: each hand-over whose paragraph is still in it is written now, by them.
+}
+
+/** What the person sent from the editor: each hand-over whose paragraph is still in it is written now, by them. */
+function writeEditorPuts(world: World, item: Item, at: number): void {
 	for (const put of item.editor?.put ?? []) {
 		if (!put.copy || !item.editor!.text.includes(put.paragraph)) continue;
 		const copy: Copy = { ...put.copy, state: "written", writtenAt: at, fromTheEditor: true };
 		world.copies.push(copy);
 		world.facts.written.push(copy);
 	}
-	// The turn that follows is this message's: a turn row's custom message, or someone's user message.
+}
+
+/** The turn that follows is this message's: a turn row's custom message, or someone's user message. */
+function assignTurn(world: World, proc: Process, item: Item): void {
 	// An `append` row's message changes nothing about whose turn it is. Another extension's message
 	// behind a turn row's leaves that row's cap in force; a message of the person may lift it.
 	if (item.customType === TURN_TYPE) proc.pi.turnBy = proc.pi.capBy = item.copy;
@@ -566,6 +568,10 @@ function write(world: World, proc: Process, item: Item, rest: readonly Item[] = 
 		if (!item.extension) proc.pi.capBy = undefined;
 		else if (proc.pi.capBy && proc.window) world.facts.toolCalls.push({ process: proc, copy: proc.pi.capBy, after: "another extension's message", decidedWith: proc.window.currentTurn(), vouched: proc.vouched.has(proc.pi.capBy.rowId) });
 	}
+}
+
+/** The copy the message carries: its mark, its turn, and its written facts. */
+function settleWrittenCopy(world: World, proc: Process, item: Item, at: number, aborts: number): void {
 	if (!item.copy) return;
 	const mark = markOn(proc.conversation.entries[proc.conversation.entries.length - 1]);
 	if (mark) item.copy.markedAs = mark.id;
@@ -579,6 +585,19 @@ function write(world: World, proc: Process, item: Item, rest: readonly Item[] = 
 	world.facts.written.push(item.copy);
 	// The first tool call of the turn this message started.
 	if (item.customType === TURN_TYPE) toolCall(world, proc);
+}
+
+/** `rest`: what still waits behind `item` when pi writes it out of a queue it took whole (a settle). */
+function write(world: World, proc: Process, item: Item, rest: readonly Item[] = []): void {
+	const at = world.clock;
+	const aborts = proc.pi.aborts;
+	// The last tool call of the turn before this message.
+	toolCall(world, proc);
+	emitAndPersist(world, proc, item, at);
+	if (world.ticks) advance(world, 1);
+	writeEditorPuts(world, item, at);
+	assignTurn(world, proc, item);
+	settleWrittenCopy(world, proc, item, at, aborts);
 }
 
 function windowProcess(world: World, base: Omit<Process, "executor">): Process {
