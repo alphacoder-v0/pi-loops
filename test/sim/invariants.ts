@@ -363,19 +363,20 @@ function decidedOnce(world: World, memory: Memory, queues: Queues, coverage: Cov
  * knows the person's own page message by its words, which two rows can share. And a turn pi kept
  * queued behind an aborted turn is left out (the page's pi does that): pi still holds it, and runs it later.
  */
-function stopsAndCancelsWork(world: World, memory: Memory): string[] {
+function removalsAbortTheirTurn(world: World): string[] {
 	const out: string[] = [];
 	for (const { row, named, removerPi: pi } of world.facts.removals) {
-		const target = row.target;
-		if (row.kind === "input" || !target) continue;
-		// A row the page cleared out of pi's queue has a check of its own (`clearedDoesNotComeBack`).
-		if (named?.queued && !named.inFlight && "id" in target && !clearedOutOfPi(world, row.lane, target.id)) out.push(`${label(world, row.id)} left the queue, and ${label(world, target.id)}, which it named, is still queued with no pi holding its turn`);
-		if (row.kind !== "stop" || !pi?.running || pi.aborted) continue;
-		// A run the window could not place (`Copy.markLess`) is not known as the row's: a stop that names the row by its id cannot reach it.
-		const unplaced = "id" in target && world.copies.some((copy) => copy.rowId === target.id && copy.markLess);
-		const runs = "id" in target ? pi.turnOf === target.id && !unplaced : pi.startedAt !== undefined && pi.startedAt < Date.parse(target.started_before);
-		if (runs) out.push(`${label(world, row.id)} named the turn pi was running, and pi was not asked to abort it`);
+		const left = removalLeavesQueue(world, row, named);
+		if (left) out.push(left);
+		const missed = stopMissedAbort(world, row, pi);
+		if (missed) out.push(missed);
 	}
+	return out;
+}
+
+/** A turn a stop named while pi held it unstarted never begins without an abort. */
+function stopNamedTurnsDoNotRun(world: World): string[] {
+	const out: string[] = [];
 	// Two hand-overs of one row with the same words (the row queued again after a cancel took it out)
 	// cannot be told apart: the stop holds when the other one, still held or written since, is the one aborted.
 	const swapped = (copy: Copy): boolean => world.copies.some((other) => other !== copy && other.sessionId === copy.sessionId && other.text === copy.text && !other.stopNamed && (other.state === "held" || other.abortedAtStart));
@@ -383,11 +384,43 @@ function stopsAndCancelsWork(world: World, memory: Memory): string[] {
 		// What the person sent from the editor is their own message: that a stopped prompt can be in it is the editor's defect (`stoppedRanFromTheEditor`).
 		if (copy.stopNamed && copy.wake === "turn" && !copy.fromTheEditor && !copy.provedByText && copy.gaveUp !== "stop" && !copy.abortedAtStart && !swapped(copy)) out.push(`pi began the turn ${label(world, copy.rowId)}, which a stop had named while pi held it unstarted, and was not asked to abort it`);
 	}
+	return out;
+}
+
+/** A copy pi dropped after a stop named it leaves as cancelled at that window's next drain. */
+function droppedLeaveAsCancelled(world: World, memory: Memory): string[] {
+	const out: string[] = [];
 	for (const copy of world.copies) {
 		if (!copy.stopNamed || copy.state !== "dropped" || copy.gaveUp || memory.released.has(copy) || !world.facts.drained.includes(copy.process)) continue;
 		out.push(`${label(world, copy.rowId)} is still queued after ${who(copy.process)} drained: a stop named it, pi dropped it, and it was to leave as cancelled`);
 	}
 	return out;
+}
+
+/** The removal's row is gone while a row it named stays queued with no pi holding its turn. */
+function removalLeavesQueue(world: World, row: World["facts"]["removals"][number]["row"], named: World["facts"]["removals"][number]["named"]): string | undefined {
+	const target = row.target;
+	if (row.kind === "input" || !target) return undefined;
+	// A row the page cleared out of pi's queue has a check of its own (`clearedDoesNotComeBack`).
+	if (!(named?.queued && !named.inFlight && "id" in target && !clearedOutOfPi(world, row.lane, target.id))) return undefined;
+	return `${label(world, row.id)} left the queue, and ${label(world, target.id)}, which it named, is still queued with no pi holding its turn`;
+}
+
+/** A stop that names the turn pi is running reaches it as an abort. */
+function stopMissedAbort(world: World, row: World["facts"]["removals"][number]["row"], pi: World["facts"]["removals"][number]["removerPi"]): string | undefined {
+	const target = row.target;
+	if (row.kind === "input" || !target) return undefined;
+	if (row.kind !== "stop" || !pi?.running || pi.aborted) return undefined;
+	// A run the window could not place (`Copy.markLess`) is not known as the row's: a stop that names the row by its id cannot reach it.
+	const unplaced = "id" in target && world.copies.some((copy) => copy.rowId === target.id && copy.markLess);
+	const runs = "id" in target ? pi.turnOf === target.id && !unplaced : pi.startedAt !== undefined && pi.startedAt < Date.parse(target.started_before);
+	if (!runs) return undefined;
+	return `${label(world, row.id)} named the turn pi was running, and pi was not asked to abort it`;
+}
+
+/** A stop or cancel that names a turn pi runs is asked to abort it; a queued name leaves with its pi. */
+function stopsAndCancelsWork(world: World, memory: Memory): string[] {
+	return [...removalsAbortTheirTurn(world), ...stopNamedTurnsDoNotRun(world), ...droppedLeaveAsCancelled(world, memory)];
 }
 
 /**
