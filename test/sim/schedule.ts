@@ -383,6 +383,24 @@ export const AFTER_RESTART = "I6 after every process is killed and started again
  * keeps its error for the page to take back. `check` runs after each conversation's restart, over
  * everything that happened in it; false stops the run. Returns the rows left over.
  */
+/** pi in the window makes its move: a start while idle, a write in its turn, a settle behind it. */
+function settlePi(world: World, window: Process): void {
+	while (window.pi.running || window.pi.queue.length) piMove(world, window, !window.pi.running ? "start" : window.pi.current ? "write" : "settle");
+}
+
+/** A conversation's whole restart: rounds of drains and settles until nothing is owed or the rounds run out. */
+async function restartDrain(world: World, conversation: Conversation, rows: Row[], crash: () => number | undefined, owed: () => Row[]): Promise<Row[]> {
+	let window = start(world, conversation, 0);
+	for (let round = 0, rounds = 2 * rows.length + 9; round < rounds && rows.length; round++) {
+		advance(world, PAST_EVERY_WAIT_MS);
+		await drainAs(world, window, true, round < 3 ? { crashAfter: crash() } : {});
+		if (!window.alive) window = start(world, conversation, 0);
+		settlePi(world, window);
+		rows = owed();
+	}
+	return rows;
+}
+
 async function killEveryProcessAndFinish(world: World, numbers: readonly number[], check: () => boolean): Promise<string[]> {
 	for (const proc of everyProcess(world)) if (proc.alive) kill(world, proc);
 	world.jobs.get("j1")!.enabled = true;
@@ -400,14 +418,7 @@ async function killEveryProcessAndFinish(world: World, numbers: readonly number[
 		if (conversation.deleted) {
 			if (!(await buryAs(world, conversation, crash()))) await buryAs(world, conversation);
 		} else {
-			let window = start(world, conversation, 0);
-			for (let round = 0, rounds = 2 * rows.length + 9; round < rounds && rows.length; round++) {
-				advance(world, PAST_EVERY_WAIT_MS);
-				await drainAs(world, window, true, round < 3 ? { crashAfter: crash() } : {});
-				if (!window.alive) window = start(world, conversation, 0);
-				while (window.pi.running || window.pi.queue.length) piMove(world, window, !window.pi.running ? "start" : window.pi.current ? "write" : "settle");
-				rows = owed();
-			}
+			rows = await restartDrain(world, conversation, rows, crash, owed);
 		}
 		if (!check()) return [];
 		left.push(...owed().map((row) => `${label(world, row.id)} (${conversation.id})`));

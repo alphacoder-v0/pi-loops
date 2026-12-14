@@ -87,11 +87,25 @@ function checkPin(file, lineNo, column, rule, read, expected, what) {
 	report(file, lineNo, column, rule, `${what} ${read}, expected ${expected} (package.json says version is ${version})`);
 }
 
-function checkLine(file, lineNo, text) {
-	/** Ranges an install spec already accounts for, so one wrong string is reported once. */
-	const consumed = [];
-	const inConsumed = (i) => consumed.some(([a, b]) => i >= a && i < b);
+/** An npm install spec: the package is ours, a pin is the version. */
+function checkNpmSpec(file, lineNo, column, spec) {
+	const { head, tail } = splitAtVersion(spec);
+	claims++;
+	if (head !== name) report(file, lineNo, column, "repository", `install command names the package ${head}, expected ${name} (package.json name)`);
+	if (tail !== undefined && !isPlaceholder(tail)) checkPin(file, lineNo, column, "pinned-tag", tail, version, "npm spec pins version");
+}
 
+/** A git install spec: the repository is ours, a pin is the version's tag. */
+function checkRepoSpec(file, lineNo, column, spec) {
+	const { head, tail } = splitAtVersion(spec);
+	claims++;
+	if (head !== repo.full)
+		report(file, lineNo, column, "repository", `install command names the repository ${head}, expected ${repo.full} (package.json repository.url)`);
+	if (tail !== undefined && !isPlaceholder(tail)) checkPin(file, lineNo, column, "pinned-tag", tail, `v${version}`, "install command pins tag");
+}
+
+/** The install commands of one line: the route is offered, the package or repository is ours, a pin matches the version. */
+function checkInstalls(file, lineNo, text, consumed) {
 	for (const m of text.matchAll(INSTALL_RE)) {
 		const [all, route, spec] = m;
 		const column = m.index + 1;
@@ -110,20 +124,13 @@ function checkLine(file, lineNo, text) {
 			continue;
 		}
 
-		if (route === "npm") {
-			const { head, tail } = splitAtVersion(spec);
-			claims++;
-			if (head !== name) report(file, lineNo, column, "repository", `install command names the package ${head}, expected ${name} (package.json name)`);
-			if (tail !== undefined && !isPlaceholder(tail)) checkPin(file, lineNo, column, "pinned-tag", tail, version, "npm spec pins version");
-		} else {
-			const { head, tail } = splitAtVersion(spec);
-			claims++;
-			if (head !== repo.full)
-				report(file, lineNo, column, "repository", `install command names the repository ${head}, expected ${repo.full} (package.json repository.url)`);
-			if (tail !== undefined && !isPlaceholder(tail)) checkPin(file, lineNo, column, "pinned-tag", tail, `v${version}`, "install command pins tag");
-		}
+		if (route === "npm") checkNpmSpec(file, lineNo, column, spec);
+		else checkRepoSpec(file, lineNo, column, spec);
 	}
+}
 
+/** The repository references of one line outside an install command: this repository's name, and a pin written by hand. */
+function checkRepoRefs(file, lineNo, text, inConsumed) {
 	for (const m of text.matchAll(REPO_REF_RE)) {
 		if (inConsumed(m.index)) continue;
 		const [all, host, owner, name3] = m;
@@ -137,17 +144,28 @@ function checkLine(file, lineNo, text) {
 		const pin = /^@([^\s`'",]+)/.exec(after);
 		if (pin && !isPlaceholder(pin[1])) checkPin(file, lineNo, m.index + 1, "pinned-tag", pin[1], `v${version}`, "pinned tag");
 	}
+}
 
-	if (scope) {
-		for (const m of text.matchAll(PKG_REF_RE)) {
-			if (inConsumed(m.index)) continue;
-			const [all] = m;
-			const [refScope, refBare] = [all.slice(0, all.indexOf("/")), all.slice(all.indexOf("/") + 1)];
-			if (refScope !== scope && refBare !== bare) continue;
-			claims++;
-			if (all !== name) report(file, lineNo, m.index + 1, "repository", `names the package ${all}, expected ${name} (package.json name)`);
-		}
+/** The scoped package references of one line: the scope or bare name is ours, the full name exact. */
+function checkPkgRefs(file, lineNo, text, inConsumed) {
+	if (!scope) return;
+	for (const m of text.matchAll(PKG_REF_RE)) {
+		if (inConsumed(m.index)) continue;
+		const [all] = m;
+		const [refScope, refBare] = [all.slice(0, all.indexOf("/")), all.slice(all.indexOf("/") + 1)];
+		if (refScope !== scope && refBare !== bare) continue;
+		claims++;
+		if (all !== name) report(file, lineNo, m.index + 1, "repository", `names the package ${all}, expected ${name} (package.json name)`);
 	}
+}
+
+function checkLine(file, lineNo, text) {
+	/** Ranges an install spec already accounts for, so one wrong string is reported once. */
+	const consumed = [];
+	const inConsumed = (i) => consumed.some(([a, b]) => i >= a && i < b);
+	checkInstalls(file, lineNo, text, consumed);
+	checkRepoRefs(file, lineNo, text, inConsumed);
+	checkPkgRefs(file, lineNo, text, inConsumed);
 }
 
 for (const file of files) {
