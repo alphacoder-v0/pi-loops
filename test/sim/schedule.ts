@@ -242,6 +242,96 @@ function open(world: World, conversation: Conversation, index: number): string {
 const PI_SAYS: Record<PiMove, string> = { start: "starts the turn it was handed", write: "writes the turn's message", settle: "settles", esc: "is stopped and settles", refuse: "refuses what it was handed, silently", type: "runs a message the person typed", enter: "runs what the person sent from the editor, where a stop had put it", typeBehind: "is sent a message by the person while its turn runs", otherSends: "is sent a message by another extension", otherRejected: "refuses a message another extension sent with no deliverAs while its turn runs", steer: "is steered by the person, who pressed Enter while its turn runs" };
 
 /** Make `step` happen in `world`, and say what happened in one line. */
+/** One clock step of the schedule simulation: time passes. */
+async function applyClock(world: World, b: number): Promise<string> {
+	const ms = pick(WAITS_MS, b);
+	advance(world, ms);
+	return `the clock advances ${seconds(ms)}`;
+}
+
+/** One drain step of the schedule simulation: a process of the conversation drains its queue. */
+async function applyDrain(world: World, conversation: Conversation, b: number, c: number): Promise<string> {
+	const { fault, says } = faultOf(c);
+	if (conversation.deleted) {
+		const buried = await buryAs(world, conversation, fault.crashAfter);
+		return `pi-loops buries the queue of ${conversation.id}${fault.crashAfter !== undefined ? says : ""}: ${buried ? `${buried.length} rows` : "the process died in it"}`;
+	}
+	const processes = live(conversation);
+	if (!processes.length) return open(world, conversation, b);
+	// The holder twice as often as the other: a viewer's drain finds only its own rows.
+	return drains(world, pick(conversation.holder?.alive ? [conversation.holder, ...processes] : processes, b), (c >>> 8) % 2 === 0, fault, says);
+}
+
+/** One pi step of the schedule simulation: pi in a window makes its move. */
+async function applyPi(world: World, conversation: Conversation, b: number, c: number): Promise<string> {
+	const windows = live(conversation).filter((p) => p.window);
+	if (!windows.length) return conversation.deleted ? `${conversation.id} is gone: no pi runs` : open(world, conversation, 0);
+	const proc = pick(windows, b);
+	const moves = piMoves(proc);
+	// An idle pi with nothing handed to it: the person types one time in three, and otherwise
+	// the window's tick comes round, or pi would run the person's turns most of the time.
+	if (moves.length === 1 && moves[0] === "type" && c % 3 !== 0) return drains(world, proc, true);
+	const move = pick(moves, c);
+	if (move === "type" && proc.pi.editor.text !== "") {
+		piMove(world, proc, move);
+		return `${who(proc)}: the person types words of their own into the editor, behind what a stop put there, and does not send them`;
+	}
+	piMove(world, proc, move);
+	return `${who(proc)}: pi ${move === "esc" ? (proc.mode === "tui" ? "is stopped with Esc and settles; what it had queued is in the editor" : "is stopped with the page's Stop and settles; it keeps what it had queued") : PI_SAYS[move]}`;
+}
+
+/** One process step of the schedule simulation: a process dies, or one starts on a slot. */
+async function applyProcess(world: World, conversation: Conversation, b: number, c: number): Promise<string> {
+	if (c % 16 === 0) {
+		for (const proc of everyProcess(world)) if (proc.alive) kill(world, proc);
+		return "every process dies";
+	}
+	if (conversation.deleted) return `${conversation.id} is gone: nothing starts on it`;
+	const chosen = conversation.slots[b % 2];
+	if (chosen.process?.alive && (c >>> 4) % 2 === 0) {
+		kill(world, chosen.process);
+		return `${who(chosen.process)} dies`;
+	}
+	const index = chosen.process?.alive ? conversation.slots.findIndex((slot) => !slot.process?.alive) : b % 2;
+	if (index < 0) return `${conversation.id}: both processes live on`;
+	return open(world, conversation, index);
+}
+
+/** One lease step of the schedule simulation: the lease moves and the taker drains. */
+async function applyLease(world: World, conversation: Conversation, b: number, c: number): Promise<string> {
+	const processes = live(conversation);
+	const taker = processes.length ? pick(processes, b) : undefined;
+	if (!taker || !leaseMayMove(conversation, taker)) return `${conversation.id}: the lease stays where it is`;
+	moveLease(conversation, taker);
+	// A process that takes a conversation drains it at once, while the one it took it from may still be at work.
+	const { fault, says } = faultOf(c);
+	return `the lease of ${conversation.id} goes to ${taker.name}; ${await drains(world, taker, true, fault, says)}`;
+}
+
+/** One setting step of the schedule simulation: a job or goal flips. */
+function applySetting(world: World, conversation: Conversation, b: number): string {
+	if (b % 4 === 0) {
+		world.jobs.get("j2")!.exists = false;
+		return "job j2 is removed";
+	}
+	if (b % 4 === 1) {
+		const job = world.jobs.get("j1")!;
+		job.enabled = !job.enabled;
+		return `job j1 is ${job.enabled ? "enabled" : "disabled"}`;
+	}
+	conversation.goalActive = !conversation.goalActive;
+	return `the goal of ${conversation.id} is ${conversation.goalActive ? "set" : "cleared"}`;
+}
+
+/** One delete step of the schedule simulation: the file goes and its queue is buried. */
+async function applyDelete(world: World, conversation: Conversation, c: number): Promise<string> {
+	if (conversation.deleted || c % 3 !== 0) return `${conversation.id}: its file stays`;
+	for (const proc of live(conversation)) kill(world, proc);
+	conversation.deleted = true;
+	const buried = await buryAs(world, conversation, (c >>> 4) % 4 === 0 ? writesBeforeACrash(c >>> 6) : undefined);
+	return `the file of ${conversation.id} is deleted and its processes end; pi-loops buries its queue: ${buried ? `${buried.length} rows` : "the process died in it"}`;
+}
+
 export async function apply(world: World, step: Step): Promise<string> {
 	const conversation = pick(world.conversations, step.a);
 	const { b, c } = step;
@@ -250,82 +340,20 @@ export async function apply(world: World, step: Step): Promise<string> {
 			return produce(world, conversation, b, c);
 		case "inbox":
 			return inbox(world, b, c);
-		case "clock": {
-			const ms = pick(WAITS_MS, b);
-			advance(world, ms);
-			return `the clock advances ${seconds(ms)}`;
-		}
-		case "drain": {
-			const { fault, says } = faultOf(c);
-			if (conversation.deleted) {
-				const buried = await buryAs(world, conversation, fault.crashAfter);
-				return `pi-loops buries the queue of ${conversation.id}${fault.crashAfter !== undefined ? says : ""}: ${buried ? `${buried.length} rows` : "the process died in it"}`;
-			}
-			const processes = live(conversation);
-			if (!processes.length) return open(world, conversation, b);
-			// The holder twice as often as the other: a viewer's drain finds only its own rows.
-			return drains(world, pick(conversation.holder?.alive ? [conversation.holder, ...processes] : processes, b), (c >>> 8) % 2 === 0, fault, says);
-		}
-		case "pi": {
-			const windows = live(conversation).filter((p) => p.window);
-			if (!windows.length) return conversation.deleted ? `${conversation.id} is gone: no pi runs` : open(world, conversation, 0);
-			const proc = pick(windows, b);
-			const moves = piMoves(proc);
-			// An idle pi with nothing handed to it: the person types one time in three, and otherwise
-			// the window's tick comes round, or pi would run the person's turns most of the time.
-			if (moves.length === 1 && moves[0] === "type" && c % 3 !== 0) return drains(world, proc, true);
-			const move = pick(moves, c);
-			if (move === "type" && proc.pi.editor.text !== "") {
-				piMove(world, proc, move);
-				return `${who(proc)}: the person types words of their own into the editor, behind what a stop put there, and does not send them`;
-			}
-			piMove(world, proc, move);
-			return `${who(proc)}: pi ${move === "esc" ? (proc.mode === "tui" ? "is stopped with Esc and settles; what it had queued is in the editor" : "is stopped with the page's Stop and settles; it keeps what it had queued") : PI_SAYS[move]}`;
-		}
-		case "process": {
-			if (c % 16 === 0) {
-				for (const proc of everyProcess(world)) if (proc.alive) kill(world, proc);
-				return "every process dies";
-			}
-			if (conversation.deleted) return `${conversation.id} is gone: nothing starts on it`;
-			const chosen = conversation.slots[b % 2];
-			if (chosen.process?.alive && (c >>> 4) % 2 === 0) {
-				kill(world, chosen.process);
-				return `${who(chosen.process)} dies`;
-			}
-			const index = chosen.process?.alive ? conversation.slots.findIndex((slot) => !slot.process?.alive) : b % 2;
-			if (index < 0) return `${conversation.id}: both processes live on`;
-			return open(world, conversation, index);
-		}
-		case "lease": {
-			const processes = live(conversation);
-			const taker = processes.length ? pick(processes, b) : undefined;
-			if (!taker || !leaseMayMove(conversation, taker)) return `${conversation.id}: the lease stays where it is`;
-			moveLease(conversation, taker);
-			// A process that takes a conversation drains it at once, while the one it took it from may still be at work.
-			const { fault, says } = faultOf(c);
-			return `the lease of ${conversation.id} goes to ${taker.name}; ${await drains(world, taker, true, fault, says)}`;
-		}
-		case "setting": {
-			if (b % 4 === 0) {
-				world.jobs.get("j2")!.exists = false;
-				return "job j2 is removed";
-			}
-			if (b % 4 === 1) {
-				const job = world.jobs.get("j1")!;
-				job.enabled = !job.enabled;
-				return `job j1 is ${job.enabled ? "enabled" : "disabled"}`;
-			}
-			conversation.goalActive = !conversation.goalActive;
-			return `the goal of ${conversation.id} is ${conversation.goalActive ? "set" : "cleared"}`;
-		}
-		case "delete": {
-			if (conversation.deleted || c % 3 !== 0) return `${conversation.id}: its file stays`;
-			for (const proc of live(conversation)) kill(world, proc);
-			conversation.deleted = true;
-			const buried = await buryAs(world, conversation, (c >>> 4) % 4 === 0 ? writesBeforeACrash(c >>> 6) : undefined);
-			return `the file of ${conversation.id} is deleted and its processes end; pi-loops buries its queue: ${buried ? `${buried.length} rows` : "the process died in it"}`;
-		}
+		case "clock":
+			return applyClock(world, b);
+		case "drain":
+			return applyDrain(world, conversation, b, c);
+		case "pi":
+			return applyPi(world, conversation, b, c);
+		case "process":
+			return applyProcess(world, conversation, b, c);
+		case "lease":
+			return applyLease(world, conversation, b, c);
+		case "setting":
+			return applySetting(world, conversation, b);
+		case "delete":
+			return applyDelete(world, conversation, c);
 	}
 }
 
