@@ -45,6 +45,22 @@ function pageScript(served: { token?: string; secret?: string } = {}): string {
 }
 
 /** Taken before any test can mock the timers, so `settled` works while one does. */
+/** What the element mock answers to a selector: the children its HTML scan minted for that selector's kind. */
+function selectAllIn(e: any, sel: string): any[] {
+	const exact: Record<string, any[]> = {
+		"[data-state]": e._stateButtons ?? [],
+		"[data-run]": e._runButtons ?? [],
+		"[data-answer]": e._answerButtons ?? [],
+		"img[data-file]": e._files ?? [],
+		'pre.code[data-lang="html"]': e._pres ?? [],
+	};
+	if (Object.hasOwn(exact, sel)) return exact[sel];
+	if (sel === ".mgrp > *") return (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children);
+	if (sel.includes("details[data-key]") || sel === "[data-key]") return e._details;
+	if (sel === "[data-loopx]" || sel === "[data-rulelook]") return (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset);
+	return [];
+}
+
 const realSetTimeout = globalThis.setTimeout;
 
 /**
@@ -175,7 +191,7 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 			},
 			get innerHTML() { return e._html ?? ""; },
 			querySelector: () => el(),
-			querySelectorAll: (sel: string) => (sel === ".mgrp > *" ? (e.children ?? []).filter((c: any) => c.className === "mgrp").flatMap((c: any) => c.children) : sel === "[data-state]" ? (e._stateButtons ?? []) : sel === "[data-run]" ? (e._runButtons ?? []) : sel === "[data-answer]" ? (e._answerButtons ?? []) : sel.includes("details[data-key]") || sel === "[data-key]" ? e._details : sel === "[data-loopx]" || sel === "[data-rulelook]" ? (e._slots ?? []).filter((x: any) => sel.slice(6, -1) in x.dataset) : sel === "img[data-file]" ? (e._files ?? []) : sel === 'pre.code[data-lang="html"]' ? (e._pres ?? []) : []),
+			querySelectorAll: (sel: string) => selectAllIn(e, sel),
 			addEventListener(type: string, fn: any) { (e._on ??= {})[type] = fn; },
 			removeAttribute(k: string) { if (e._attrs) delete e._attrs[k]; },
 			// What a browser does with Enter in a form, and the page's only way to send a line

@@ -111,32 +111,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "4fa2c9d72ca6e857": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "test/page-route-paths.test.ts",
-      "count": 1,
-      "metric": 39,
-      "metrics": [
-        39
-      ],
-      "sample": "39 cyclomatic complexity in sourceIssues",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "1f380a881297c162": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/page-route-paths.test.ts",
-      "count": 1,
-      "metric": 42,
-      "metrics": [
-        42
-      ],
-      "sample": "42 cognitive complexity in sourceIssues",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "ab9f392aaafab7b7": {
       "check": "complexity",
       "rule": "complexity-cyclomatic",
@@ -264,32 +238,6 @@
         25
       ],
       "sample": "25 cognitive complexity in stopsAndCancelsWork",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4651bef4b8d26a1a": {
-      "check": "complexity",
-      "rule": "complexity-cyclomatic",
-      "file": "scripts/mutate.mjs",
-      "count": 1,
-      "metric": 31,
-      "metrics": [
-        31
-      ],
-      "sample": "31 cyclomatic complexity in readLists",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "875bc0b9bd33eea7": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "scripts/mutate.mjs",
-      "count": 1,
-      "metric": 44,
-      "metrics": [
-        44
-      ],
-      "sample": "44 cognitive complexity in readLists",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -771,19 +719,6 @@
         25
       ],
       "sample": "25 cognitive complexity in namedExit",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b3393a57726d95ae": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/web-page.test.ts",
-      "count": 1,
-      "metric": 45,
-      "metrics": [
-        45
-      ],
-      "sample": "45 cognitive complexity in querySelectorAll",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -6053,6 +5988,12 @@
       "event": "prune",
       "removed": 4,
       "tightened": 1
+    },
+    {
+      "at": "2026-12-14T03:09:05+00:00",
+      "event": "prune",
+      "removed": 5,
+      "tightened": 0
     }
   ]
 }
