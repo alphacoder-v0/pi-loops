@@ -394,7 +394,7 @@ test("a phone gets in with the six-digit code, and the page is installable", { t
 		const refused = await fetch(`${url}?pair=${guess}`);
 		assert.equal(refused.status, 403);
 		const retry = await refused.text();
-		assert.match(retry, /That code did not work/);
+		assert.match(retry, /That code did not work\. Codes last up to ten minutes and work once\./);
 		assert.match(retry, /pi-loops pair<\/code> again for a fresh code/);
 		assert.ok(!retry.includes(guess));
 
