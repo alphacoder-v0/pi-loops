@@ -41,7 +41,7 @@ import { FRESH_RUNS_READ, burstLine, checkerLines, cronRunsLines, freshRuns, pan
 import { type ShareMessage, renderShare, shareSummary, shareableMessages } from "./share.ts";
 import { UsageError, addLauncher, installLauncherWithConfirm, installedByPi, launcherAction, launcherSource, launcherState, launcherTarget, openPage, pageLaunchHost, refreshLauncher, slashDir, stopAndWait, stopService, uninstallLauncher, webPageRequest } from "./cli.ts";
 import { copyText, isRemoteTty } from "./browser-open.ts";
-import { computeNext, formatLocal, formatSchedule, localOffset, stamp } from "./schedule.ts";
+import { computeNext, formatLocal, formatSchedule, localOffset, scheduleWords, stamp } from "./schedule.ts";
 import { applyJobEdit, editLines, movedCwd } from "./job-edit.ts";
 import { gateShown } from "./gate.ts";
 import { jobLines as cronJobLines, controlPlaneEntry, loopLabel } from "./job-lines.ts";
@@ -2773,10 +2773,22 @@ export default function piLoops(pi: ExtensionAPI) {
 		// A dialog clips what does not fit the terminal, so the script goes into the transcript
 		// first — whole, scrollable, unredacted — and the dialog points at it.
 		if (setupText !== undefined) show(ctx, `setup script ${m.setup} of recipe ${m.name} — runs once in ${homeRel(project)} with this session's environment, if you say yes below`, setupText.split("\n").map((l) => `  ${l}`));
-		// What the confirmation says: the files with their fate, the script's warning, the
-		// forbidden list, the jobs, the budget and the preflight, each only when there is one.
+		// What the confirmation says: first what saying yes gets — the recipe's own outcome line and
+		// each job's schedule in the Loops pane's words with its first run — because that is the
+		// decision; then the mechanics a careful reader verifies: the files with their fate, the
+		// script's warning, the forbidden list, the exact /cron add lines, the budget, the preflight.
+		const runLines = plan.addLines.map((line) => {
+			const parsed = parseAddArgs(line);
+			const next = computeNext({ schedule: parsed.schedule, createdAt: Date.now() }, Date.now());
+			return `  ${parsed.name ?? "run"} — ${scheduleWords(parsed.schedule)}${next ? `, first run ${formatLocal(next)}` : ""}`;
+		});
 		const confirmBody = (): string => [
 			...(fromPath ? [`NOT shipped with pi-loops: ${homeRel(recipe.dir)}. Its playbooks will be followed by unattended runs, with this session's tools and credentials — read them before saying yes:`, ...plan.files.map((f) => `  ${path.join(recipe.dir, f)}`), ""] : []),
+			m.summary,
+			"",
+			"Runs:",
+			...runLines,
+			"",
 			`Files → ${homeRel(plan.targetDir)}/ (listed in .git/info/exclude, so nothing enters the repository):`,
 			...plan.files.map((f) => `  ${f}${plan.changed.includes(f) ? (overwrite ? "  (overwritten)" : "  (kept as edited)") : ""}`),
 			...(setupText !== undefined ? ["", `Setup script ${m.setup} (${setupText.split("\n").length} lines, printed above and at ${path.join(recipe.dir, m.setup ?? "")}) runs once with this session's environment.`] : []),
@@ -2820,24 +2832,27 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (!(await runSetup())) return;
 		// A conversation pi has not saved yet (a starter's Add in a new page conversation) cannot own a loop.
 		const owner = installScope(ctx.sessionManager.getSessionFile());
-		if (owner.projectOwned) lines.push("  the loops belong to this project, because this conversation is not saved yet");
-		// One job per add line, reported with its schedule and what its chat does not have.
+		// One job per add line, reported with its schedule and what its chat does not have. The job
+		// lines lead the receipt — what you now have, in the Loops pane's words, before the mechanics
+		// of where the files went — as they lead the confirmation.
+		const jobLines: string[] = [];
+		if (owner.projectOwned) jobLines.push("  the loops belong to this project, because this conversation is not saved yet");
 		const createJobs = async (): Promise<void> => {
 			for (const line of plan.addLines) {
 				const parsed = parseAddArgs(line);
 				const job = await createJob({ ...jobInputOf(parsed), recipe: m.name }, owner);
 				cronControlAudit("add", "slash", undefined, job);
 				const next = computeNext({ schedule: job.schedule, createdAt: Date.parse(job.createdAt) }, Date.now());
-				lines.push(`  job ${job.name}: ${formatSchedule(job.schedule)}${next ? ` (next run ${formatLocal(next)})` : ""}${job.stateful ? "" : " · runs in this chat, and in the background while it is closed (each run a model turn)"}`);
+				jobLines.push(`  job ${job.name}: ${scheduleWords(job.schedule)}${next ? ` (next run ${formatLocal(next)})` : ""}${job.stateful ? "" : " · runs in this chat, and in the background while it is closed (each run a model turn)"}`);
 				const dropped = toolsDropped(parsed.tools, job.tools);
-				if (dropped.length) lines.push(`    dropped from its tools: ${dropped.join(", ")} (this chat does not have it)`);
+				if (dropped.length) jobLines.push(`    dropped from its tools: ${dropped.join(", ")} (this chat does not have it)`);
 			}
 		};
 		await createJobs();
 		// What every loop here takes to the background, said once for the recipe rather than per job.
 		lines.push("", `  loops run in the background with this chat's built-in tools (${(session.builtinTools ?? []).join(", ") || "none"}), not this window's -e extensions or flags${trustClause(projectTrustState(getAgentDir(), session.cwd), false)}`);
 		lines.push("", `  edit the playbooks in ${path.join(INSTALL_ROOT, m.name)}/ — a run reads them fresh every time; /cron run <job> tries one now`);
-		show(ctx, `installed recipe ${m.name} (${level})`, lines);
+		show(ctx, `installed recipe ${m.name} (${level})`, [...jobLines, ...(jobLines.length && lines.length ? [""] : []), ...lines]);
 		refreshBadge();
 		return;
 	

@@ -40,6 +40,8 @@ export interface ExtensionHarness {
 	readonly said: Said[];
 	/** What it handed pi to send into the conversation (`pi.sendMessage`, `pi.sendUserMessage`), in order. */
 	readonly sent: { kind: "message" | "user"; content: unknown; options: unknown }[];
+	/** Every `ctx.ui.confirm` it asked, with the title and body a person would read, in order. */
+	readonly confirmations: { title: string; body: string }[];
 	/** The status line's keys as it last set them (`ctx.ui.setStatus`). */
 	readonly status: ReadonlyMap<string, string | undefined>;
 	/** The context handed to every handler: the session, its UI and what pi answers about trust and idleness. */
@@ -147,6 +149,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 	const sessionManager = SessionManager.create(cwd, path.join(agentDir, "sessions", "--project--"));
 	options.beforeStart?.(sessionManager);
 	const confirms = [...(options.confirms ?? [])];
+	const confirmations: { title: string; body: string }[] = [];
 	const selects = [...(options.selects ?? [])];
 	const ctx = {
 		cwd,
@@ -160,7 +163,10 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		switchSession: async () => undefined,
 		ui: {
 			notify: (text: string, level = "info") => void said.push({ text, level }),
-			confirm: async () => confirms.shift() ?? false,
+			confirm: async (title: string, body: string) => {
+				confirmations.push({ title, body });
+				return confirms.shift() ?? false;
+			},
 			select: async (_title: string, items: string[]) => (selects.length ? selects.shift() : items[0]),
 			setStatus: (key: string, text: string | undefined) => void status.set(key, text),
 			setWidget: () => undefined,
@@ -192,6 +198,7 @@ export async function loadExtension(options: HarnessOptions = {}): Promise<Exten
 		entries,
 		said,
 		sent,
+		confirmations,
 		status,
 		ctx,
 		async fire(event, payload = {}) {
