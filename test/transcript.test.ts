@@ -33,3 +33,25 @@ test("the › line is the job text of a prompt protocol.ts composed, not of one 
 	const out = summarizeSessionFile(file);
 	assert.equal(out[0].text, "› check issues", "the state block and the protocol block are both trimmed away");
 });
+
+test("a message that is all protocol is never shown raw: what it filed is the line, and a state-only one is bookkeeping left out", () => {
+	const file = path.join(tmp("pi-loops-tr-"), "s.jsonl");
+	const lines = [
+		JSON.stringify({ type: "message", id: "a", message: { role: "assistant", content: [{ type: "text", text: "<inbox>3 unchecked TODO items need a look before release</inbox><loop-state>baseline: 3 unchecked TODO items</loop-state>" }] } }),
+		JSON.stringify({ type: "message", id: "b", message: { role: "assistant", content: [{ type: "text", text: "<loop-state>baseline: 3</loop-state>" }] } }),
+		JSON.stringify({ type: "message", id: "c", message: { role: "assistant", content: [{ type: "text", text: "<decision>Ship it?</decision>" }] } }),
+	];
+	fs.writeFileSync(file, `${lines.join("\n")}\n`);
+	const out = summarizeSessionFile(file);
+	assert.deepEqual(out.map((l) => l.kind), ["assistant", "assistant"], "the state-only message leaves no line");
+	assert.equal(out[0].text, "3 unchecked TODO items need a look before release", "what the run filed, not the tags it filed with");
+	assert.equal(out[1].text, "Ship it?", "a decision the same");
+	for (const l of out) assert.doesNotMatch(l.text, /<inbox>|<loop-state>|<decision>/, "no protocol markup");
+});
+
+test("a held turn's [Trigger <id>] prefix is bookkeeping: the line is what the run was asked", () => {
+	const file = path.join(tmp("pi-loops-tr-"), "s.jsonl");
+	fs.writeFileSync(file, `${JSON.stringify({ type: "message", id: "a", message: { role: "user", content: "[Trigger ans-0504de5bf805d058a2be323bbc455c68] A person read a finding your earlier run reported and said yes to looking into it." } })}\n`);
+	const out = summarizeSessionFile(file);
+	assert.equal(out[0].text, "› A person read a finding your earlier run reported and said yes to looking into it.");
+});

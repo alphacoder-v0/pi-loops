@@ -4,7 +4,7 @@
  * what it was asked, which tools it called, what came back, what it said.
  */
 import * as fs from "node:fs";
-import { jobTextOf, stripProtocolTags } from "./protocol.ts";
+import { extractTagBlock, jobTextOf, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted } from "./redact.ts";
 import { errorText } from "./error-text.ts";
 
@@ -37,8 +37,10 @@ function describeToolCall(name: string, args: Record<string, unknown>): string {
 
 function userTranscriptLine(msg: any, width: number): TranscriptLine {
 	const content = typeof msg.content === "string" ? msg.content : Array.isArray(msg.content) ? msg.content.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "";
-	// The loop prompt is long and known; show only the job text, which protocol.ts knows how to find.
-	const body = jobTextOf(content);
+	// The loop prompt is long and known; show only the job text, which protocol.ts knows how to
+	// find. A held turn's `[Trigger <row id>] ` is pi-loops' own bookkeeping: the words after it
+	// are what the run was asked, and the id is nothing a reader uses.
+	const body = jobTextOf(content).replace(/^\[Trigger [a-z]+-[0-9a-f]+\] /, "");
 	return { kind: "user", text: `› ${previewRedacted(body, width)}` };
 }
 
@@ -46,8 +48,12 @@ function assistantTranscriptLines(msg: any, width: number): TranscriptLine[] {
 	const lines: TranscriptLine[] = [];
 	for (const part of Array.isArray(msg.content) ? msg.content : []) {
 		if (part?.type === "text" && part.text?.trim()) {
-			const shown = stripProtocolTags(part.text) || part.text;
-			lines.push({ kind: "assistant", text: previewRedacted(shown, width * 2) });
+			// A message that is all protocol is never shown raw — the tags are how the run files, not
+			// what it said. What it filed is what it told the person, so that is the line; a
+			// state-only message is bookkeeping, and the transcript is better without it than with it.
+			const filed = extractTagBlock(part.text, "inbox") ?? extractTagBlock(part.text, "decision");
+			const shown = stripProtocolTags(part.text) || filed || "";
+			if (shown) lines.push({ kind: "assistant", text: previewRedacted(shown, width * 2) });
 		} else if (part?.type === "toolCall") {
 			lines.push({ kind: "tool", text: previewRedacted(describeToolCall(part.name, part.arguments ?? {}), width) });
 		}
