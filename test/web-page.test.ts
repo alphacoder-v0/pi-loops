@@ -4397,10 +4397,39 @@ test("the Loops pane shows Goal only while a goal is set, and has no This conver
 	let dom = await startPage(STATE, {});
 	const doc = () => (globalThis as any).document;
 	assert.equal(doc().getElementById("goalBox").hidden, true, "no goal: no section that says none");
+	assert.equal(doc().getElementById("goalbar").hidden, true, "and no bar above the composer");
 	dom.dispose();
-	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "active", iterations: 2 } }, {});
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, lastReason: "3 tests still fail" } }, {});
 	assert.equal(doc().getElementById("goalBox").hidden, false);
-	assert.equal(doc().getElementById("goal")._text, "tests pass — active (2)");
+	assert.deepEqual(doc().getElementById("goal").children.map((c: any) => c._text), ["tests pass", "pursuing (2)", "evaluator: 3 tests still fail"]);
+	dom.dispose();
+});
+
+test("an active goal says its state above the composer, where it is answered", { timeout: 20_000 }, async () => {
+	const doc = () => (globalThis as any).document;
+	const barText = () => {
+		const bar = doc().getElementById("goalbar");
+		return bar.children.map((c: any) => c._text).join("");
+	};
+	let dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, lastReason: "3 tests still fail" } }, {});
+	assert.equal(doc().getElementById("goalbar").hidden, false);
+	assert.equal(barText(), "Goal: tests pass — pursuing (2) — 3 tests still fail");
+	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "waiting", iterations: 2, lastReason: "which branch should I use?" } }, {});
+	assert.equal(barText(), "Goal: tests pass — waits on you — which branch should I use? Answer here and the goal goes on.", "a question keeps its own mark");
+	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "waiting", iterations: 0, lastReason: "the deploy target is yours to pick" } }, {});
+	assert.equal(barText(), "Goal: tests pass — waits on you — the deploy target is yours to pick. Answer here and the goal goes on.", "a reason without a mark gets a stop");
+	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "paused", iterations: 3, lastReason: "evaluator failed" } }, {});
+	assert.equal(barText(), "Goal: tests pass — paused — evaluator failed — /goal resume to continue");
+	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "budget_limited", iterations: 8, lastReason: "goal continuation limit reached (8); resume with /goal resume" } }, {});
+	assert.equal(barText(), "Goal: tests pass — budget limited — goal continuation limit reached (8); resume with /goal resume", "the reason already says how to resume");
+	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "achieved", iterations: 2 } }, {});
+	assert.equal(doc().getElementById("goalbar").hidden, true, "achieved is said in the conversation, not held on screen");
+	assert.equal(doc().getElementById("goalBox").hidden, false, "but the rail keeps the detail");
 	dom.dispose();
 });
 

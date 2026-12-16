@@ -794,6 +794,12 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Goal state when a goal is set, and pi-loops for the runtime, each one click open.
       `test/web-page.test.ts`: *the Loops pane shows Goal only while a goal is set, and has no This
       conversation section*.
+- [x] An active goal's state is present in the conversation it holds, above the composer, where a
+      waiting goal is answered: the condition and what to do, in the terminal's words. The bar is
+      read-only — a pause typed as `/goal pause` is queued behind a busy turn like any slash
+      command, so no button pretends it would act at once.
+      `test/web-page.test.ts`: *an active goal says its state above the composer, where it is
+      answered*.
 - [x] The rail's rows come from `GET /automation`, a file read for the project shown that opens no
       pi. Its run, Pause, Resume, tuning, wake and Stop this run act on the loop of the row, in any
       project; **Run** on another project's loop runs it, and its card comes to this conversation, as
