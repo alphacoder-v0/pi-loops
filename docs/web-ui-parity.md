@@ -704,7 +704,8 @@ weaker, and worth converting whenever one of them breaks.
       scroll position, returning focus to the disclosure if that row disappears. The line appears when the project has a stateful loop or rule;
       activity from a removed loop still shows its line. Open it for each loop run and matched or
       failed rule check from the last day, newest first, at most 100. Consecutive failures of one loop
-      with the same error share a row with a count and each run’s time and details. Runs with an Inbox
+      with the same displayed error summary share one row with a count and each run's time and details.
+      Summaries are redacted, reduced to one line and limited to 160 characters. Runs with an Inbox
       link keep their own row. `test/web-page.test.ts`: *Today groups adjacent failures without hiding
       run details or Inbox links*. A run carded in this
       conversation says `in chat`, whatever project is shown; a removed loop says `(removed)`; rule
