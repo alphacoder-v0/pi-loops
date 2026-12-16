@@ -703,7 +703,10 @@ weaker, and worth converting whenever one of them breaks.
       keyboard keeps focus on the disclosure, and refresh keeps the focused activity link and list
       scroll position, returning focus to the disclosure if that row disappears. The line appears when the project has a stateful loop or rule;
       activity from a removed loop still shows its line. Open it for each loop run and matched or
-      failed rule check from the last day, newest first, at most 100. A run carded in this
+      failed rule check from the last day, newest first, at most 100. Consecutive failures of one loop
+      with the same error share a row with a count and each run’s time and details. Runs with an Inbox
+      link keep their own row. `test/web-page.test.ts`: *Today groups adjacent failures without hiding
+      run details or Inbox links*. A run carded in this
       conversation says `in chat`, whatever project is shown; a removed loop says `(removed)`; rule
       rows name their condition
       and point to their card. An activity row opens an available finding in its project and

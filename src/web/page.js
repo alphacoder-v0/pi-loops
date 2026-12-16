@@ -4915,9 +4915,8 @@ function endBit(i) {
   return plural(num(i.findings), "finding");
 }
 
-function runBits(i) {
+function runDetails(i) {
   const bits = [];
-  bits.push(endBit(i));
   if (i.warning) bits.push("! " + plain(str(i.warning)));
   if (num(i.seconds)) bits.push(num(i.seconds) + "s");
   if (num(i.costUsd)) bits.push("$" + num(i.costUsd).toFixed(3));
@@ -4929,7 +4928,7 @@ function runBits(i) {
 function activityLine(i) {
   const name = sourceName(i);
   if (i.kind === "rule") return ruleLine(i, name);
-  const bits = runBits(i);
+  const bits = [endBit(i), ...runDetails(i)];
   return { mark: i.stopped ? "■" : i.ok === false ? "✗" : "✓", text: name + " · " + bits.join(" · ") };
 }
 
@@ -5034,13 +5033,50 @@ function stripListItem(i, a, focusedActivityId) {
   return { li, focused };
 }
 
-/** The strip's open list: one row per activity, the overflow line, scroll kept. Answers the row that held the focus, if one did. */
+// Keep a separate row for every link so a card stays reachable by keyboard after a refresh.
+function groupableFailure(item) {
+  return item.kind === "run" && item.ok === false && !item.stopped && !item.inboxIds?.length
+    && typeof item.source?.id === "string" && item.source.id && typeof item.error === "string" && item.error;
+}
+
+function activityGroups(items) {
+  const groups = [];
+  let previous;
+  for (const item of items) {
+    const failed = groupableFailure(item);
+    if (failed && previous && previous.source.id === item.source.id && previous.error === item.error) {
+      groups[groups.length - 1].push(item);
+    } else groups.push([item]);
+    previous = failed ? item : undefined;
+  }
+  return groups;
+}
+
+function failureGroup(runs) {
+  const first = runs[0];
+  const row = document.createElement("li");
+  row.className = "act bad";
+  const label = sourceName(first) + " ×" + runs.length + " · " + endBit(first);
+  const body = textEl("span", "t", label);
+  for (const run of runs) {
+    const details = [clock(run.finishedAt), ...runDetails(run)];
+    body.append(textEl("span", "run-detail", details.join(" · ")));
+  }
+  row.append(textEl("span", "mark", "✗"), body);
+  return row;
+}
+
+/** Keep scroll and keyboard focus when the activity list refreshes. */
 function drawStripList(slot, a, focusedActivityId, oldScrollTop) {
   const list = document.createElement("ul");
   list.setAttribute("role", "list");
   let focusedLi;
-  for (const i of a.items) {
-    const { li, focused } = stripListItem(i, a, focusedActivityId);
+  for (const runs of activityGroups(a.items)) {
+    if (runs.length > 1) {
+      list.append(failureGroup(runs));
+      continue;
+    }
+    const { li, focused } = stripListItem(runs[0], a, focusedActivityId);
     if (focused) focusedLi = li;
     list.append(li);
   }

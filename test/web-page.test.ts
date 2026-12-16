@@ -5826,6 +5826,38 @@ async function activityPage(answer: any, opts: { secure?: boolean; permission?: 
 	return { dom, doc, slot, texts, fired, notifications, asked: () => asked, done };
 }
 
+test("Today groups adjacent failures without hiding run details or Inbox links", async () => {
+	const answer = activityAnswer();
+	const failed = { ...answer.items[1], ok: false, error: "probe timed out" };
+	const linked = { ...failed, id: "linked", source: { id: "cron-2" }, inboxIds: ["inb-1"] };
+	answer.items = [
+		failed,
+		{ ...failed, id: "again", costUsd: 0.012, warning: "fallback model" },
+		{ ...failed, id: "third", seconds: 17 },
+		{ ...failed, id: "different", error: "connection refused" },
+		{ ...failed, id: "later" },
+		{ ...failed, id: "other", source: { ...failed.source, id: "cron-2" } },
+		linked,
+		{ ...failed, id: "stopped", stopped: true },
+		{ ...failed, id: "last" },
+	];
+	const { slot, texts, done } = await activityPage(answer);
+	try {
+		slot().children[0]._on.click();
+		const rows = slot().children[1].children;
+		assert.equal(rows.length, 7);
+		const group = texts(rows[0]).join(" ");
+		assert.match(group, /issue-triage ×3 · probe timed out/);
+		assert.equal(group.split("probe timed out").length, 2);
+		assert.match(group, /fallback model.*\$0\.012.*17s/);
+		assert.match(texts(rows[1]).join(""), /connection refused/);
+		assert.equal(rows[4].dataset.inb, "inb-1");
+		assert.match(texts(rows[5]).join(""), /stopped/);
+	} finally {
+		done();
+	}
+});
+
 test("the Loops pane's today line opens to list every run and rule result as text", { timeout: 20_000 }, async () => {
 	const answer = activityAnswer();
 	answer.items.push({ id: "odd", kind: "run", source: { id: 7, name: { evil: "<b>x</b>" }, gone: true }, finishedAt: todayMinAgo(30), ok: false, stopped: false, error: 42, findings: "lots", seconds: "x", carded: true, inboxIds: "no" });

@@ -126,6 +126,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #activitySlot li[data-inb]:focus-visible{outline:2px solid var(--brand);outline-offset:1px;border-radius:4px}
 #activitySlot li .t{min-width:0;flex:1;color:var(--fg);overflow-wrap:anywhere}
 #activitySlot li.bad .t,#activitySlot li.bad .mark{color:var(--bad)}
+#activitySlot .run-detail{display:block;color:var(--muted);font-size:var(--fs-xs)}
 #activitySlot li .when{flex:none;font-variant-numeric:tabular-nums}
 #needsSlot,#cardsSlot{padding:6px 0;font-size:var(--fs-sm);color:var(--dim);display:grid;gap:6px;min-width:0}
 /* An inbox finding as a card: the second paper on the list's, no border; amber only on the flag and
