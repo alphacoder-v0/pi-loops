@@ -390,7 +390,13 @@ test("a phone gets in with the six-digit code, and the page is installable", { t
 		// A guess that is not even the right shape is refused without a stack trace, and a wrong code
 		// does not consume the right one.
 		assert.equal((await fetch(`${url}?pair=ÿÿÿÿÿÿ`)).status, 403, "a multibyte guess is just wrong, not a 500");
-		assert.equal((await fetch(`${url}?pair=${code === "000000" ? "111111" : "000000"}`)).status, 403);
+		const guess = code === "123456" ? "654321" : "123456";
+		const refused = await fetch(`${url}?pair=${guess}`);
+		assert.equal(refused.status, 403);
+		const retry = await refused.text();
+		assert.match(retry, /That code did not work/);
+		assert.match(retry, /pi-loops pair<\/code> again for a fresh code/);
+		assert.ok(!retry.includes(guess));
 
 		const paired = await fetch(`${url}?pair=${code}`);
 		assert.equal(paired.status, 200, "the code lets that device in");

@@ -72,7 +72,7 @@ import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts
 import { type Proposal, answerProposal, answerRefusal, proposalCard, watchChoice } from "./watch-plan.ts";
 import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
-import { DOOR, ICON, PAGE, readPage, THEME_SCRIPT } from "./web.mjs";
+import { ICON, PAGE, readPage, renderDoor, THEME_SCRIPT } from "./web.mjs";
 import { producerAlive } from "./window-executor.ts";
 import { errorText } from "./error-text.ts";
 
@@ -2577,7 +2577,15 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// the address pi-loops printed, on a browser that may have lost this origin's secret: that is
 		// a first visit, and it gets a secret.
 		const first = keyed !== undefined || paired || (tokened && !(known && verdict.via === "header"));
-		if (!first && !known) return void res.writeHead(403, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-pi-loops-web": "1" }).end(DOOR);
+		if (!first && !known) {
+			res.writeHead(403, {
+				"content-type": "text/html; charset=utf-8",
+				"cache-control": "no-store",
+				"x-pi-loops-web": "1",
+			});
+			res.end(renderDoor(url.searchParams.has("pair")));
+			return;
+		}
 		// The key and the code are spent now, whatever answer follows: the waiting page reloads itself
 		// and the crash page has a link, and either arrives next with nothing but the device cookie.
 		let secret: string | undefined;
