@@ -62,13 +62,17 @@ answered. `/recipe list` shows them in those two groups.
    | `tracker-github` | the tracker description names GitHub; a local one has no pull requests to watch |
 
    `/recipe show` runs the same checks at the recipe's highest level.
-5. **The confirmation.** Every file that will be written and where, what the playbooks forbid a
+5. **The confirmation.** First what saying yes gets: the recipe's outcome line, then each job's
+   schedule in the words the Loops pane uses, with its first run — because that is the decision.
+   Then the mechanics a careful reader verifies: every file that will be written and where, what
+   the playbooks forbid a
    run to do (each playbook's `## Never` section, the same lines `/recipe show` prints), every
    `/cron add` line that will be run, the budget hint, the preflight. The setup script is printed into the transcript first, whole and
    as written — it will run with this session's environment, and a dialog clips what does not fit,
    so it is not put in one; a script too long to show is not run at all. A recipe installed from a path
    rather than by name is flagged as not shipped with pi-loops, with the playbooks to read first.
-   Nothing has happened yet.
+   Nothing has happened yet. The receipt after a yes is ordered the same way: what you now have —
+   each job in the same words — before where the files went.
 6. **The install.** The playbooks are copied to `.agents/skills/<recipe>/`, with an untouched copy of each
    under `.orig/` and a `.recipe.json` record (version, level, when). The directory (and the
    tracker description) is listed in `.git/info/exclude` — git's own place for a rule that belongs to one clone — so the repository
