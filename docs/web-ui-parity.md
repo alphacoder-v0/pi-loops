@@ -929,7 +929,8 @@ weaker, and worth converting whenever one of them breaks.
       watch is in that project (`here`). This conversation's proposals stay in its transcript only,
       so no proposal has two cards that wait. Its answer is the same `POST /watch/answer`, and its
       receipt goes to the conversation that proposed it. An answered card stays a minute as its
-      receipt. A proposed loop or rule in Loops has **Answer**, which goes to its card: in the
+      receipt, in **Handled** as a card acted on here is, visible while the rest folds away: nothing
+      answered is a need, so **Needs you** neither counts it nor keeps it. A proposed loop or rule in Loops has **Answer**, which goes to its card: in the
       transcript for this conversation's, in the inbox for another's (#465).
       `test/web-page.test.ts`: *[inbox-proposals]*; `test/page-server.test.ts`: *GET /watch lists
       each proposal*; J8 answers the terminal's proposal from the page's inbox at 1280 and 390 px.
