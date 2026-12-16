@@ -4,7 +4,7 @@ import { DEVICE_STORAGE_KEY } from "../src/page-devices.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { THINKING_LEVELS } from "../src/thinking.ts";
-import { DOOR, PAGE } from "../src/web.mjs";
+import { PAGE, renderDoor } from "../src/web.mjs";
 import { type Proposal, type WatchPlan, askTitle, planCard, proposalCard, watchOptions } from "../src/watch-plan.ts";
 import type { LoopJob } from "../src/store.ts";
 import type { DynamicTriggerRule } from "../src/triggers.ts";
@@ -1646,20 +1646,22 @@ test("undo does not claim to have put a message back when it has not", () => {
 test("the door page is readable on a phone and follows the system theme", () => {
 	// It is the first screen a new device sees, and it had neither a viewport nor a colour scheme:
 	// desktop-width text, and a white flash on a phone in dark mode.
-	const door = DOOR;
+	const door = renderDoor();
 	assert.match(door, /name="viewport"/, "it has a viewport");
 	assert.match(door, /name="color-scheme" content="light dark"/, "and follows the system theme");
 	assert.match(door, /background:Canvas;color:CanvasText/, "with surfaces that follow it too");
 });
 
 test("the door is a heading, one line per way in, and the code field: pi-loops open here, pi-loops pair for another device", () => {
-	const door = DOOR;
+	const door = renderDoor();
 	assert.match(door, /<h2[^>]*>This browser has not been here before\.<\/h2>/, "docs/troubleshooting.md quotes it");
-	// "Run pi-loops" was what the person had just done, and "add device" needs a browser already in.
-	assert.deepEqual([...door.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/g)].map((m) => m[1]), [
-		"Run <code>pi-loops open</code> in a terminal on this machine for a link that signs this browser in.",
-		"Pairing another device? <code>pi-loops pair</code> shows a code.",
-	]);
+	assert.match(door, /<h1>pi-loops<\/h1>/);
+	assert.match(door, /pi-loops open<\/code> to sign in there/);
+	assert.match(door, /pi-loops pair<\/code> on that computer/);
+	assert.match(door, /<label for="pair">Six-digit code/);
+	assert.match(door, /id="pair" name="pair" inputmode="numeric" pattern="\[0-9\]\{6\}" required/);
+	assert.match(door, /Checking code…/);
+	assert.doesNotMatch(door, /That code did not work/);
 	assert.doesNotMatch(door, /<pre\b/, "the command is in the line, not a box of its own");
 	assert.match(door, /<form method="get"[\s\S]*name="pair"/, "the form is as it was");
 });
