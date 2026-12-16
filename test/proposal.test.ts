@@ -222,10 +222,10 @@ test("[P2] Set it up writes in order: the patch while proposed is set, the audit
 	await c.call("new_trigger", { condition: "the build lands", action: "tell me" });
 	const [r] = c.stores.rules.load();
 	const ruled = await answerProposal(c.stores, { kind: "rule", id: r.id }, watchChoice("Set it up in the background, every time"), c.ctx());
-	assert.equal(ruled.line, `set up: ${r.id} · waits for the build lands · in the background, every time`);
+	assert.equal(ruled.line, `set up: ${r.id} · fires when the build lands · in the background, every time`);
 	assert.deepEqual(c.stores.rules.load().map((x) => [x.enabled, x.proposed, x.promoteToChat, x.fireOnce]), [[true, undefined, false, false]]);
 	assert.deepEqual(c.stores.rules.listAudit(1).map((x) => [x.state, x.eventLabel]), [["enable", r.id]]);
-	assert.match(c.receipts().find((x) => x.id === receiptRowId(r.id))!.payload!.text, /\ndynamic trigger dyn-\w+ is set up: it waits for the build lands, every time\. Results go to \/inbox\.$/);
+	assert.match(c.receipts().find((x) => x.id === receiptRowId(r.id))!.payload!.text, /\ndynamic trigger dyn-\w+ is set up: it fires when the build lands, every time\. Results go to \/inbox\.$/);
 });
 
 test("[P3] Cancel removes the record only while proposed is set, then the audit line remove, then the receipt; a stop after each leaves what the table says", async () => {
