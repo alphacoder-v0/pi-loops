@@ -5514,8 +5514,11 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 		send({ type: "agent_end" });
 		await settled();
 		assert.ok(dom.calls.filter((c: any) => c.url.startsWith("/watch?")).length > asked, "the list was asked again");
-		const after = doc.getElementById("needsSlot").children.filter((c: any) => c.className.startsWith("icard decision proposal"));
-		assert.equal(after.length, 1, "the receipt stays");
+		const needs2 = doc.getElementById("needsSlot").children.filter((c: any) => c.className.startsWith("icard decision proposal"));
+		assert.equal(needs2.length, 0, "nothing answered is a need: the receipt leaves Needs you");
+		assert.ok(!doc.getElementById("needsSlot").children.some((c: any) => c._text === "Needs you"), "the heading goes with it");
+		const after = doc.getElementById("cardsSlot").children.filter((c: any) => c.className.startsWith("icard decision proposal"));
+		assert.equal(after.length, 1, "the receipt stays for a while, in Handled");
 		assert.equal(cardParts(after[0]).buttons, 0, "and nothing on it waits");
 	} finally {
 		dom.dispose();

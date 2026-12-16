@@ -293,5 +293,5 @@ export async function run(ctx) {
 	ctx.addEvidence(phoneProposal);
 	ctx.browser("eval", `[...document.querySelectorAll('#needsSlot [data-proposal="${key}"] .acts:not(.others) button')].find((b) => b.textContent === "Set it up in the background").click()`);
 	await ctx.waitFor("the terminal's schedule set up from the page's inbox", () => { const j = jobs().find((x) => x.id === termJob.id); return { ok: !!j && j.enabled === true && !j.proposed, last: j }; }, 30000);
-	await ctx.waitFor("its card a receipt with nothing to press", () => { const c = inboxCard(); return { ok: !!c && c.buttons.length === 0 && /Set up in the background/.test(c.text), last: c }; }, 30000);
+	await ctx.waitFor("its card a receipt with nothing to press, in Handled and not a need", () => page(`(() => { const done = document.querySelector('#cardsSlot [data-proposal="${key}"]'); const need = document.querySelector('#needsSlot [data-proposal="${key}"]'); return { ok: !!done && !need && [...done.querySelectorAll(".acts:not(.others) button")].length === 0 && /Set up in the background/.test(done.textContent), last: done ? done.textContent.slice(0, 80) : need ? "still a need" : null }; })()`), 30000);
 }
