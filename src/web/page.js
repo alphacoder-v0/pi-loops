@@ -4008,6 +4008,11 @@ function drawInbox(nextFocus) {
   for (const id of openBodies) if (!listed.has(id)) openBodies.delete(id);
   const handledAll = (Array.isArray(a.handled) ? a.handled : []).filter((c) => c && typeof c.id === "string" && only(c));
   const { rootOf, replies } = buildThreads(cards, handledAll);
+  // The proposals once a redraw: a waiting one is a need; an answered one's minute as a receipt is
+  // no need, so it waits for the Handled section, as a card acted on here does.
+  const proposalsAll = loopFilter ? [] : inboxProposalRecs();
+  const waitingProposals = proposalsAll.filter((rec) => !rec.line);
+  const receiptProposals = proposalsAll.filter((rec) => rec.line);
   const w = newWindow(a);
   const listedIds = new Set(cards.map((c) => c.id));
   const threadInWindow = (c, window) => isNew(c, window) || (replies.get(c.id) || []).some((r) => listedIds.has(r.id) && isNew(r, window));
@@ -4060,11 +4065,10 @@ function drawInbox(nextFocus) {
   };
   // The decisions and proposals: what needs the person, newest first, approvals before the rest.
   const drawDecisionSection = () => {
-    const proposals = loopFilter ? [] : inboxProposalRecs();
-    if (decisions.length || proposals.length) group("Needs you");
+    if (decisions.length || waitingProposals.length) group("Needs you");
     const d0 = decisions.findIndex(threadNew);
     decisions.forEach((c, i) => { if (i === d0) line(); add(c); });
-    for (const rec of proposals) slot.append(rec.card);
+    for (const rec of waitingProposals) slot.append(rec.card);
   };
   // The news, newest first in one run from the first new thread, folded at the end unless opened;
   // what Mark project seen just cleared stays visible.
@@ -4101,7 +4105,9 @@ function drawInbox(nextFocus) {
     const handledIds = new Set(handled.map((c) => c.id));
     const doneHere = [...inboxDone.values()].filter((d) => d.cwd === a.cwd).map((d) => d.card).filter((c) => !shown.has(c.id) && !handledIds.has(c.id));
     const handledCards = newestFirst([...handled, ...doneHere]);
-    if (handledCards.length) {
+    // A proposal answered here keeps its minute as a receipt in front of them, visible like a card
+    // acted on here even while the rest folds away.
+    if (handledCards.length || receiptProposals.length) {
       const h = document.createElement("h3");
       h.className = "grp";
       const t = textEl("button", "grpt", "Handled");
@@ -4114,6 +4120,10 @@ function drawInbox(nextFocus) {
       h.append(t);
       slot.append(h);
       if (toggleFocused) t.focus({ preventScroll: true });
+    }
+    for (const rec of receiptProposals) {
+      rec.card.hidden = false;
+      slot.append(rec.card);
     }
     const live = (c) => !!c.cancel || fresh(c.id) || (replies.get(c.id) || []).some((r) => r.status === "new" || !!r.cancel || fresh(r.id));
     // A yes made here follows the server: the line of its answer's state (waiting, running, done). A
