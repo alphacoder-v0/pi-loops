@@ -1587,7 +1587,9 @@ weaker, and worth converting whenever one of them breaks.
       `test/browser-open.test.ts`: *opened means the opener exited with a success code or is still
       running*. `test/cli.test.ts`: *what pi-loops prints once the page has the conversation*,
       *pi-loops open is a word of its own*. `test/web-page.test.ts`: *the door is a heading, one
-      line per way in, and the code field*.
+      line per way in, and the code field*. Submitting six digits shows “Checking code…”. A refused
+      code leaves the form available and explains how to get a fresh code without repeating the guess.
+      `test/web.test.ts`: *a phone gets in with the six-digit code, and the page is installable*.
 - [x] `/pi-loops web` opens the conversation you are in from inside pi, with no `pi-loops` on your
       PATH: the same link and opener, and the link copied to the clipboard. Checked by reading
       (`src/pi-loops.ts` cannot be imported by a test).

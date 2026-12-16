@@ -11,18 +11,50 @@ export const THEME_SCRIPT = `try { var t = localStorage.getItem("theme"); if (t 
  * proved anything. Telling you where it lives costs an attacker nothing they did not already have
  * — reading the file needs your account — and saves you a search.
  */
-export const DOOR = `<!doctype html><meta charset="utf-8"><title>pi-loops</title>
+export function renderDoor(pairFailed = false) {
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>Pair this browser · pi-loops</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<body style="font:15px/1.6 system-ui,sans-serif;max-width:34rem;margin:12vh auto;padding:0 1.5rem;background:Canvas;color:CanvasText">
-<h2 style="font-weight:600">This browser has not been here before.</h2>
-<p>Run <code>pi-loops open</code> in a terminal on this machine for a link that signs this browser in.</p>
-<p>Pairing another device? <code>pi-loops pair</code> shows a code.</p>
-<form method="get" style="display:flex;gap:.5rem">
-  <input name="pair" inputmode="numeric" pattern="[0-9]*" autocomplete="one-time-code" maxlength="6"
-         placeholder="000000" style="font:inherit;letter-spacing:.3em;padding:.55rem .7rem;flex:1;min-width:0;border:1px solid #8886;border-radius:6px;background:transparent;color:inherit">
-  <button style="font:inherit;padding:.55rem 1rem;border:1px solid #8886;border-radius:6px;background:transparent;color:inherit">enter</button>
-</form>`;
+<style>
+body{font:16px/1.5 system-ui,sans-serif;margin:0;background:Canvas;color:CanvasText;
+  min-height:100vh;min-height:100svh;display:grid;grid-template-columns:minmax(0,1fr);place-items:center}
+main{box-sizing:border-box;width:min(100%,31rem);padding:1.5rem}
+h1{font-size:2rem;letter-spacing:-.04em;margin:0}
+h2{font-size:1.1rem;margin:2rem 0 .5rem}
+p{margin:.5rem 0 1rem}
+code{font-size:.95em;font-weight:600;white-space:nowrap}
+label{font-weight:600}
+form div{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.4rem}
+input,button{font:inherit;padding:.65rem;border:1px solid;border-radius:.4rem}
+input{flex:1 0 7.5rem;min-width:0;letter-spacing:.25em;background:Canvas;color:CanvasText}
+button{background:CanvasText;color:Canvas;padding-inline:1rem;cursor:pointer}
+[role=status]:not(:empty){margin-bottom:1rem}
+[role=alert]{border-inline-start:3px solid;padding-inline-start:.75rem}
+</style>
+<main>
+<h1>pi-loops</h1>
+<p>Pair this browser to open your conversations and follow your background tasks.</p>
+<h2>This browser has not been here before.</h2>
+<p>Using the computer that runs pi-loops? Run <code>pi-loops open</code> to sign in there.</p>
+<p>On another device? Run <code>pi-loops pair</code> on that computer and enter the code here.</p>
+<form method="get">
+  <div role="status">${pairFailed ? `<span role="alert">That code did not work. Codes last ten minutes and work once.
+    Run <code>pi-loops pair</code> again for a fresh code.</span>` : ""}</div>
+  <label for="pair">Six-digit code</label>
+  <div>
+    <input id="pair" name="pair" inputmode="numeric" pattern="[0-9]{6}" required
+           autocomplete="one-time-code" maxlength="6" placeholder="000000">
+    <button>Pair browser</button>
+  </div>
+</form>
+</main>
+<script>
+const statusLine = document.querySelector('[role="status"]');
+const initialStatus = [...statusLine.childNodes];
+document.querySelector("form").onsubmit = () => { statusLine.textContent = "Checking code…"; };
+window.onpageshow = () => { statusLine.replaceChildren(...initialStatus); };
+</script></html>`;
+}
 
 /** Maskable, so Android can crop it to whatever shape the launcher uses without eating the mark. */
 export const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">

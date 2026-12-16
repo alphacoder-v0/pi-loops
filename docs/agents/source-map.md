@@ -138,7 +138,7 @@ src/version.ts              the version every archive, payload and `/pi-loops` l
 src/plural.ts               `1 loop`, `2 loops`: a count a person reads
 src/error-text.ts           `errorText`: a caught error as the one line of text a record, a row or a log keeps
 
-src/web.mjs                 the browser page as strings (`DOOR`, `ICON`, `PAGE`), with src/web/ inlined at import; src/web.d.mts declares them
+src/web.mjs                 the browser page as strings (`renderDoor`, `ICON`, `PAGE`), declared in src/web.d.mts
 src/web/page.js             the page's script: plain browser JavaScript, one classic script, no imports
 src/web/page.css            the page's stylesheet, with the token block the Background view reads too
 skills/pi-loops/            when the agent should reach for cron_create, new_trigger and the inbox
