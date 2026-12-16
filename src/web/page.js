@@ -2161,6 +2161,12 @@ function onAsk(req) {
     else answer.value = input ? input.value : undefined;
     api("/ui-response", answer);
     row("notice", "", (req.title || req.method) + " → " + (ok ? "approved" : "declined"));
+    // A yes is what you look at next, wherever you had scrolled to — as what you send is. A no or an
+    // Esc leaves the page where it was: dismissing an interruption is no ask to follow it.
+    if (ok) {
+      atBottom = true;
+      scroll();
+    }
   }, { once: true });
 }
 

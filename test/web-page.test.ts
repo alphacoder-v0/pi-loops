@@ -701,6 +701,39 @@ test("an update while you are reading back does not yank the page, and the pill 
 	dom.dispose();
 });
 
+test("approving a dialog follows its outcome to the bottom; declining it leaves the page where it was", { timeout: 20_000 }, async () => {
+	// What you say yes to is what you look at next — a recipe's install confirm approved in a long
+	// transcript used to close the dialog and leave the receipt below the fold, where only the pill
+	// knew. A no or an Esc is a dismissal, and the page stays where the reading was.
+	const dom = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	const feed = doc.getElementById("feed");
+	const ask = doc.getElementById("ask");
+	feed.scrollHeight = 2000;
+	feed.clientHeight = 600;
+	feed.scrollTop = 100;
+	feed._on.scroll();
+	const send = (ev: unknown) => dom.source().onmessage({ data: JSON.stringify(ev) });
+
+	send({ type: "extension_ui_request", id: "q1", method: "confirm", title: "Install daily-digest?", message: "cron job daily-digest" });
+	await settled();
+	assert.equal(ask.open, true, "the question is on the screen");
+	ask.returnValue = "ok";
+	ask._on.close();
+	assert.equal(feed.scrollTop, 2000, "the approve follows what becomes of it");
+
+	feed.scrollTop = 100;
+	feed._on.scroll();
+	send({ type: "extension_ui_request", id: "q2", method: "confirm", title: "Install changelog-draft?", message: "cron job changelog-draft" });
+	await settled();
+	ask.returnValue = "";
+	ask._on.close();
+	assert.equal(feed.scrollTop, 100, "the decline leaves the page where it was");
+	dom.dispose();
+});
+
 test("pi-loops turns have a user row and images, while hidden turns stay hidden", { timeout: 20_000 }, async () => {
 	const dom = stubDom(STATE, {
 		messages: [
