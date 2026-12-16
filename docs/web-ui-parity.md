@@ -127,9 +127,11 @@ weaker, and worth converting whenever one of them breaks.
       once, keeps what it had and turns off what posts to it; it comes back without a reload*;
       `test/page-children.test.ts`: *a pi that pi-loops stops tells its page the stop was asked
       for*.
-- [x] A send takes the conversation to its end, wherever it was scrolled to.
-      `test/web-page.test.ts`: *a send takes the conversation to its end, wherever it was scrolled
-      to*.
+- [x] A send takes the conversation to its end, wherever it was scrolled to. A dialog's yes does
+      the same: an approve follows what becomes of it, while a no or an Esc leaves the page where
+      the reading was. `test/web-page.test.ts`: *a send takes the conversation to its end, wherever it was scrolled
+      to*, *approving a dialog follows its outcome to the bottom; declining it leaves the page where
+      it was*.
 - [x] Prompt history: ArrowUp and ArrowDown, but only while the caret is on the first or last line,
       so they still navigate a multi-line draft. `test/web-page.test.ts`: *prompt history recalls what
       was sent, and steps aside on a middle line*.
