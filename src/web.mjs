@@ -147,11 +147,12 @@ ${css}</style>
     <button type="button" id="firstRunWatch">Describe your own…</button>
   </section>
   <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
-  <div id="queued" hidden aria-label="Queued for this conversation"></div>
-  <div id="held" class="held" hidden role="status"></div>
-  <div id="goalbar" class="held" hidden role="status"></div>
-  <form id="composer">
+  <div id="composerWrap">
     <button type="button" id="newer" hidden>↓ Newer</button>
+    <div id="queued" hidden aria-label="Queued for this conversation"></div>
+    <div id="held" class="held" hidden role="status"></div>
+    <div id="goalbar" class="held" hidden role="status"></div>
+    <form id="composer">
     <div id="pop"></div>
     <div id="thumbs"></div>
     <div class="composer-row">
@@ -161,7 +162,8 @@ ${css}</style>
       <button type="button" id="stop" hidden>Stop</button>
     </div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden>
-  </form>
+    </form>
+  </div>
 </main>
 <aside id="loops" aria-label="Loops">
   <div><h2>Loops</h2><div id="activitySlot"></div><div id="auto"></div></div>
