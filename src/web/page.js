@@ -1776,9 +1776,80 @@ function renderSidebar() {
     box.removeAttribute("aria-busy");
     renderRuntime(r.runtime);
   }
-  const goal = state.goal;
-  $("goalBox").hidden = !goal;
-  $("goal").textContent = goal ? plain((goal.condition || "") + " — " + (goal.status || "") + " (" + (goal.iterations ?? 0) + ")") : "";
+  renderGoal(state.goal);
+}
+
+/**
+ * A goal's state, in the two places it is read. The rail's box keeps the detail — the condition,
+ * the status, what the evaluator last said. The bar above the composer keeps the state present in
+ * the conversation it holds: a `[goal] …` notice is a row of the feed and scrolls away with it,
+ * and on a phone the rail is another tab, so without the bar a goal waiting on you asks nothing
+ * where you would answer it. The bar is read-only: what it says is what to do, and a waiting
+ * goal's answer is the message typed right below it. `/goal resume` typed here is queued behind a
+ * busy turn like any slash command, so no button pretends it would act at once.
+ */
+function renderGoal(goal) {
+  const box = $("goalBox");
+  const el = $("goal");
+  const bar = $("goalbar");
+  box.hidden = !goal;
+  if (!goal) {
+    el.textContent = "";
+    bar.hidden = true;
+    bar.textContent = "";
+    return;
+  }
+  const condition = plain(clipChars(goal.condition || "", 200));
+  const status = typeof goal.status === "string" ? goal.status : "";
+  const iterations = Number.isInteger(goal.iterations) ? goal.iterations : 0;
+  const reason = goal.lastReason ? plain(clipChars(goal.lastReason, 400)) : "";
+  el.innerHTML = "";
+  for (const line of [condition, status + " (" + iterations + ")", ...(reason ? ["evaluator: " + reason] : [])]) {
+    const div = document.createElement("div");
+    div.textContent = line;
+    el.append(div);
+  }
+  drawGoalBar(bar, condition, goalSentence(status, iterations, reason));
+}
+
+/** The bar's sentence for one status, in the terminal's words; undefined for one that asks nothing. */
+function goalSentence(status, iterations, reason) {
+  if (status === "pursuing") return "pursuing (" + iterations + ")" + goalTail(reason);
+  if (status === "waiting") return goalWaitingSentence(reason);
+  if (status === "paused") return "paused" + goalTail(reason) + goalResumeHint(reason);
+  if (status === "budget_limited") return "budget limited" + goalTail(reason);
+  return undefined;
+}
+
+/** ` — <reason>` when there is one, nothing when there is not. */
+function goalTail(reason) {
+  return reason ? " — " + reason : "";
+}
+
+/** The terminal's line (src/goal.ts goalWaitingLine): a question keeps its own mark, no "?." */
+function goalWaitingSentence(reason) {
+  if (!reason) return "waits on you. Answer here and the goal goes on.";
+  const said = reason + (/[.?!…]$/.test(reason) ? "" : ".");
+  return "waits on you — " + said + " Answer here and the goal goes on.";
+}
+
+/** The way back, unless the reason already names it (the continuation limit's does). */
+function goalResumeHint(reason) {
+  return /\/goal resume/.test(reason) ? "" : " — /goal resume to continue";
+}
+
+/** The sentence above the composer, or none: achieved is said in the conversation it ended in. */
+function drawGoalBar(bar, condition, sentence) {
+  if (!sentence) {
+    bar.hidden = true;
+    bar.textContent = "";
+    return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = "";
+  const head = document.createElement("b");
+  head.textContent = "Goal: ";
+  bar.append(head, spanOf("", condition + " — " + sentence));
 }
 
 // What only the pi process knows: which servers connected, what they exposed, whether pi-loops runs.

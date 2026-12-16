@@ -1002,6 +1002,25 @@ Rejected: a `cwd` on `/c/<id>/state`, because a project gone would fail the conv
 and an answer for an earlier project could not be told from the current one. A page-only run route,
 because a run nobody asked for from a conversation leaves no card (`src/run-card.ts`).
 
+### 35. A goal's state above the composer
+
+A `[goal] …` line is a notification: in a terminal it is the last thing on screen until the next
+one; on the page it is a row of the feed and scrolls away with it. The rail's goal box is one click
+open and, on a phone, one tab away. So while a goal is active the page keeps its state above the
+composer of the conversation it holds: the condition, the status, what the evaluator last said, and
+what to do — in the terminal's words, so the words are documented once. A waiting goal is the case
+that matters: its answer is the next message typed, and the bar ends exactly where that message is
+typed. The bar is read-only. A `/goal pause` typed in the composer is a slash command like any
+other — queued behind a busy turn — so a Pause button would promise what it cannot keep, and a
+server route that wrote the session around pi would be a second writer of `goal_state`.
+
+The cost: the composer loses one line of feed while a goal is active, and the words are the
+terminal's statuses — `pursuing`, `budget_limited` — rather than friendlier ones, because two
+vocabularies for one state cost more than the jargon does.
+
+Rejected: a button row (above); a notification surface for extension messages, because a state that
+changes is not a row but a thing to keep present — the same reason the held line is not a feed row.
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It
