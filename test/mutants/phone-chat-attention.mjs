@@ -1,4 +1,4 @@
-// #479: on a phone, one line in Chat names the strongest thing that waits in the Inbox. Each mutant undoes one part.
+// #479 and #769: at every width, one line in Chat names the strongest thing that waits in the Inbox.
 const page = {
 	argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=\\[chat-attention\\]", "test/web-page.test.ts"],
 	files: ["test/web-page.test.ts"],
@@ -46,13 +46,13 @@ export default [
 		commands: [page],
 	},
 	{
-		id: "09", title: "the line shows on a desk too", file: "src/web/page.css",
-		find: "#chatAttention{display:none}\n", replace: "",
+		id: "09", title: "Chat repeats the full failure note", file: "src/web/page.css",
+		find: "body:not([data-pane=inbox]) #failingNote{display:none}\n", replace: "",
 		commands: [page],
 	},
 	{
-		id: "10", title: "the line is hidden on a phone too", file: "src/web/page.css",
-		find: "  #chatAttention:not([hidden]){display:block;", replace: "  #chatAttention:not([hidden]){display:none;",
+		id: "10", title: "the line is hidden at every width", file: "src/web/page.css",
+		find: "#chatAttention:not([hidden]){display:block;", replace: "#chatAttention:not([hidden]){display:none;",
 		commands: [page],
 	},
 ];
