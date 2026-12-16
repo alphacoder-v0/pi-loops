@@ -215,7 +215,7 @@ h3.grp{font-size:var(--fs-lg);line-height:1.35}
 #allClear{margin:0}
 
 /* Above the composer: who answers what you send, when it is not this page's pi. */
-.held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}
+.held{margin:0 var(--pad) 8px;background:var(--panel2);border-radius:9px;padding:8px 12px;font-size:var(--fs-sm);display:flex;gap:8px;align-items:center;overflow-wrap:anywhere}
 .held[hidden]{display:none}
 /* The goal's state is a sentence, not a row of cells: block, so it wraps as text. */
 #goalbar{display:block}
@@ -412,6 +412,7 @@ pre{margin:4px 0 0;white-space:pre-wrap;word-break:break-word;max-height:22em;ov
 
 /* Sitting just above the composer, out of the way of the text, and only while there is something
    below the fold to go to. */
+#composerWrap{position:relative}
 #newer{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(100% + 6px);z-index:6;
        border-radius:999px;padding:4px 12px;font-size:var(--fs-sm);background:var(--field);
        border-color:var(--line-strong);box-shadow:0 4px 14px var(--shadow)}
