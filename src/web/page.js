@@ -4593,6 +4593,9 @@ function drawStarters() {
     card.append(stat);
     slot.append(card);
   }
+  // The cards never said the word, so there was no way to connect them with /recipe, its list
+  // or the docs: the one line that makes the rest of the recipes findable.
+  slot.append(textEl("div", "im", "These are packaged recipes — /recipe lists them all, the advanced ones included."));
 }
 
 /**

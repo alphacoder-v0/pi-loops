@@ -5183,6 +5183,7 @@ test("an empty project shows three starters, each its name, one line and Add, an
 	await settled();
 	assert.ok(button(cards()[2], "Add") && !button(cards()[2], "Add").disabled, "closed without installing: Add is live again");
 	assert.ok(!dom.made.some((m: any) => m._text === "or describe a loop"), "+ Watch for… is the one way to describe a loop");
+	assert.ok(allText(g.document.getElementById("startersSlot")).includes("These are packaged recipes — /recipe lists them all, the advanced ones included."), "the cards say the word, so /recipe and the rest are findable");
 	dom.dispose();
 });
 
