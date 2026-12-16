@@ -132,7 +132,9 @@ If the message says the port “is used by another program”, set `port` under 
 
 ### A pairing code stopped working
 
-Press **add device** again to get a new code. A code lasts ten minutes and works once. Closing the dialog retires the code it displayed. Twenty incorrect guesses disable pairing until you request another code.
+Press **Add a device** again to get a new code. A code lasts up to ten minutes and works once.
+Closing the dialog or requesting a new code retires the previous code.
+After twenty incorrect guesses, request another code.
 
 ### Every device was signed out
 
