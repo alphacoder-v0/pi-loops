@@ -62,7 +62,8 @@ ${css}</style>
   <div class="lhead">
     <div class="lrow"><select id="project" title="Project" aria-label="Project"></select>
       <details id="projectActions" class="project-actions" hidden><summary>Project actions</summary><div id="projectActionsBody"></div></details></div>
-    <div class="lrow"><button type="button" id="watchFor">+ Watch for…</button><button type="button" id="newConv">+ New</button></div>
+    <div class="lrow"><button type="button" id="watchFor">+ Watch for…</button>
+      <button type="button" id="newConv">+ New conversation</button></div>
     <button type="button" id="loopsSummary" class="loops-summary" aria-controls="loops" aria-expanded="false" hidden></button>
   </div>
   <div class="lscroll" id="lscroll">
@@ -86,7 +87,7 @@ ${css}</style>
     <span class="grow">
       <span class="badge" id="queue" hidden></span>
       <span class="badge" id="cost" title="Conversation tokens and cost" hidden></span>
-      <button id="expand" aria-label="Steps">▸<span class="lbl"> steps</span></button>
+      <button id="expand" aria-label="Steps">▸<span class="lbl"> Steps</span></button>
       <span id="actions">
         <button id="reload">Reload</button>
         <button id="find" aria-label="Search this conversation">Find</button>
@@ -115,14 +116,14 @@ ${css}</style>
   <div id="queued" hidden aria-label="Queued for this conversation"></div>
   <div id="held" class="held" hidden role="status"></div>
   <form id="composer">
-    <button type="button" id="newer" hidden>↓ newer</button>
+    <button type="button" id="newer" hidden>↓ Newer</button>
     <div id="pop"></div>
     <div id="thumbs"></div>
     <div class="composer-row">
       <textarea id="input" placeholder="Message pi"></textarea>
-      <button type="button" id="attach">attach</button>
-      <button type="submit" id="send" class="primary">send</button>
-      <button type="button" id="stop" hidden>stop</button>
+      <button type="button" id="attach">Attach</button>
+      <button type="submit" id="send" class="primary">Send</button>
+      <button type="button" id="stop" hidden>Stop</button>
     </div>
     <input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif" multiple hidden>
   </form>
@@ -146,20 +147,20 @@ ${css}</style>
   <div id="pairQr" class="qr"></div>
   <div id="pairCode"></div>
   <div id="pairWhere" class="notice"></div>
-  <menu><button id="pairClose" value="close">close</button></menu>
+  <menu><button id="pairClose" value="close">Close</button></menu>
 </dialog>
 <dialog id="detail" aria-labelledby="detailTitle" role="dialog">
   <h3 id="detailTitle"></h3><div id="detailBody"></div>
-  <menu><button id="detailClose" value="close">close</button></menu>
+  <menu><button id="detailClose" value="close">Close</button></menu>
 </dialog>
 <dialog id="sessdlg" aria-labelledby="sessTitle" role="dialog">
   <h3 id="sessTitle">Earlier conversations</h3>
   <div id="sessBody"></div>
-  <menu><button id="sessClose" value="close">close</button></menu>
+  <menu><button id="sessClose" value="close">Close</button></menu>
 </dialog>
 <dialog id="ask" aria-labelledby="askTitle" role="dialog"><form method="dialog">
   <h3 id="askTitle"></h3><pre id="askBody"></pre><div id="askWhy" class="notice" hidden></div><div id="askField"></div>
-  <menu><button value="cancel">cancel</button><button value="ok" class="primary" id="askOk">approve</button></menu>
+  <menu><button value="cancel">Cancel</button><button value="ok" class="primary" id="askOk">Approve</button></menu>
 </form></dialog>
 <dialog id="watch" aria-labelledby="watchTitle" role="dialog">
   <h3 id="watchTitle">Watch for…</h3>
@@ -170,7 +171,8 @@ ${css}</style>
   <div id="watchStatus" class="notice" hidden></div>
   <div id="watchCards"></div>
   </div>
-  <menu><button type="button" id="watchClose">close</button><button type="button" id="watchRead" class="primary">Read it</button></menu>
+  <menu><button type="button" id="watchClose">Close</button>
+    <button type="button" id="watchRead" class="primary">Read it</button></menu>
 </dialog>
 <script>
 ${script}</script>`;

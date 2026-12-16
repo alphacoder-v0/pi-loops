@@ -960,6 +960,15 @@ test("a question pi times out closes itself, says it was refused, and a late app
 	dom.dispose();
 });
 
+test("creation and composer buttons name their actions in sentence case", () => {
+	for (const [id, label] of Object.entries({
+		newConv: "+ New conversation", watchFor: "+ Watch for…", attach: "Attach", send: "Send", stop: "Stop",
+	})) {
+		const button = PAGE.match(new RegExp(`<button[^>]*id="${id}"[^>]*>([^<]*)</button>`));
+		assert.equal(button?.[1], label, id);
+	}
+});
+
 test("Enter in a confirmation dialog hits cancel, not approve", () => {
 	/**
 	 * A `<form method="dialog">` submits on Enter with whichever button holds the focus, and that is
@@ -970,7 +979,7 @@ test("Enter in a confirmation dialog hits cancel, not approve", () => {
 	 */
 	const src = PAGE;
 	assert.match(src, /dlg\.querySelector\("menu button"\)\?\.focus\(\)/, "the dialog focuses the first menu button");
-	assert.doesNotMatch(PAGE, /id="newConv" class="primary"/, "+ New is secondary");
+	assert.doesNotMatch(PAGE, /id="newConv" class="primary"/, "+ New conversation is secondary");
 
 	const at = src.indexOf('<dialog id="ask"');
 	assert.notEqual(at, -1, "found the ask dialog in the page");
@@ -1154,7 +1163,7 @@ test("on an address only this machine can reach, it says so instead of showing a
 	mock.timers.enable({ apis: ["setTimeout"] });
 	try {
 		await copies[0].onclick({ stopPropagation() {} });
-		assert.deepEqual([wrote, copies[0]._text], [["tailscale serve --bg 4173"], "copied"], "Copy copies the command");
+		assert.deepEqual([wrote, copies[0]._text], [["tailscale serve --bg 4173"], "Copied"], "Copy copies the command");
 		mock.timers.tick(1400);
 		assert.equal(copies[0]._text, "Copy", "and then says its own label again, not another button's");
 	} finally {
@@ -3167,8 +3176,8 @@ test("the queue lists requests from every source, in order", { timeout: 20_000 }
 		"you | first thing | ✕",
 		"you | second thing [1 image] | ✕",
 		"cron nightly | check | ✕",
-		"not sent before pi stopped | from before | send | discard",
-		`not sent before pi stopped | ${"long ".repeat(100)} | send | discard`,
+		"not sent before pi stopped | from before | Send | Discard",
+		`not sent before pi stopped | ${"long ".repeat(100)} | Send | Discard`,
 		"pi | /inbox",
 	], "every source, in the order they run, each with its control; pi's own queue after them");
 	assert.equal(lines[4].children[1]._text.length, 500, "an offered row is shown whole");
@@ -3209,10 +3218,11 @@ test("a message nobody took says why and offers to send it here, unless this pag
 	const doc = g.document;
 	const lines = doc.getElementById("queued").children.filter((c: any) => String(c.className).startsWith("qrow"));
 	assert.deepEqual(lines.map((l: any) => l.children.map((c: any) => c._text).join(" | ")), [
-		"not taken by pi 4321 (shows an older copy of this conversation) | anyone? [1 image] | send it here instead | ✕",
+		"not taken by pi 4321 (shows an older copy of this conversation) | anyone? [1 image] | Send it here instead | ✕",
 		"not taken by pi 777 (this page's pi shows an older copy of this conversation; /resume to see it) | hello? | ✕",
 		"you | fresh | ✕",
-		"pi 999 holds this conversation and has not taken it yet (it may be busy) | busy? | answer here instead (a branch pi 999 will not see) | ✕",
+		"pi 999 holds this conversation and has not taken it yet (it may be busy) | busy? | " +
+			"Answer here instead (a branch pi 999 will not see) | ✕",
 	], "the server's line and its offer, as given; no offer where sending here is unsafe");
 	assert.equal(lines[0].className, "qrow stuck");
 	lines[0].children[2].onclick();
@@ -3509,7 +3519,7 @@ test("choosing another project asks for that project's list by its cwd", { timeo
 	dom.dispose();
 });
 
-test("+ New starts a conversation with its own pi in the project the list shows, the open one's too, and goes to it; other tabs stay", { timeout: 20_000 }, async () => {
+test("New conversation opens the listed project in a separate session", { timeout: 20_000 }, async () => {
 	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-api/" } };
 	const dom = await startPage(STATE, answers);
 	const g = globalThis as any;
@@ -3522,7 +3532,7 @@ test("+ New starts a conversation with its own pi in the project the list shows,
 	await settled();
 	const openProjectPost = dom.calls.find((c) => c.url === "/conversations/new");
 	assert.deepEqual(openProjectPost?.body, { cwd: "/work/api" });
-	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "+ New does not swap this page's pi");
+	assert.equal(dom.calls.filter((c) => c.url.endsWith("/session/new")).length, 0, "The current pi stays");
 	assert.deepEqual(assigned, ["/c/new-api/#chat"]);
 	// Another project picked: the server starts one there, and the page goes to it.
 	answers["/conversations?"] = listAnswer([{ sessionId: "w1", title: "web", cwd: "/work/web" }], { cwd: "/work/web" });
@@ -3586,7 +3596,7 @@ test("[watch-scope] + Watch for… and Describe your own… open the box here wh
 	dom.dispose();
 });
 
-test("[watch-scope] with another project picked, + Watch for… and Describe your own… start a conversation there, as + New does, and go to it with the box open", { timeout: 20_000 }, async () => {
+test("[watch-scope] both watch buttons open a conversation in the picked project", { timeout: 20_000 }, async () => {
 	const answers: Record<string, unknown> = { "/conversations?": listAnswer(ROWS), "/conversations/new": { url: "/c/new-web/" } };
 	const dom = await startPage(STATE, answers);
 	const g = globalThis as any;
@@ -4367,7 +4377,7 @@ test("a control has a title only when it says what its label does not", { timeou
 	for (const [id, label] of [["find", "Search this conversation"], ["adddev", "Add a device"], ["model", "Model"]]) assert.match(tag(id), new RegExp(`aria-label="${label}"`), `${id} keeps its name for a screen reader`);
 	// An aria-label replaces the text as the accessible name, and the text is what says the theme.
 	assert.doesNotMatch(tag("theme"), /aria-label=/, "theme: <x> is its own name, so the state is read out");
-	assert.equal(tag("clear"), "#clear missing", "+ New in this project is the new conversation; no second button does it");
+	assert.equal(tag("clear"), "#clear missing", "Only one button starts a conversation");
 	const dom = await startPage(STATE, {});
 	const doc = (globalThis as any).document;
 	assert.equal(doc.getElementById("theme")._text, "Theme: system", "the theme in words, not a glyph");
@@ -6841,7 +6851,10 @@ test("a loop row is its name, schedule and run on one line; the 30-day line only
 	const dom = await startPage(loopState({ ...zero, name: undefined, label: "cron-5f1c0a2b" }), {});
 	try {
 		const html = String((globalThis as any).document.getElementById("auto").innerHTML);
-		assert.match(html, /<summary><span class="t"><span class="nm"><b>cron-5f1c0a2b<\/b><span class="m">every 15m<\/span><\/span><button data-run="cron-aaaaaaaa">run<\/button><\/span>/, "the name and schedule wrap together; run stays at the end of the first line");
+		assert.ok(html.includes(
+			'<summary><span class="t"><span class="nm"><b>cron-5f1c0a2b</b><span class="m">every 15m</span>' +
+			'</span><button data-run="cron-aaaaaaaa">Run</button></span>',
+		), "the name and schedule wrap together, with Run at the end of the first line");
 		assert.doesNotMatch(html, /runs 0/, "no runs yet: no count");
 		assert.equal(allUnder(loopSlot()).filter((e: any) => /^signal/.test(e.className)).length, 0, "nothing in 30 days: no line");
 		const css = pageStyle().rest;
@@ -8069,7 +8082,7 @@ test("[loop-verbs] a loop row's verb follows its state: run when it is on, Resum
 	const dom = await startPage(state, {});
 	try {
 		const html = String(g.document.getElementById("auto").innerHTML);
-		assert.equal(summaryVerb(html, "cron-on"), "run");
+		assert.equal(summaryVerb(html, "cron-on"), "Run");
 		assert.match(bodyOf(html, "cron-on"), />Pause</);
 		assert.equal(summaryVerb(html, "cron-off"), "Resume", "a loop a person turned off offers to turn it back on");
 		assert.match(bodyOf(html, "cron-off"), /<button data-run="cron-off">Run once<\/button>/, "running it once is still there, second");
