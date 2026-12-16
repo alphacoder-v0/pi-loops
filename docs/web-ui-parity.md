@@ -35,7 +35,7 @@ weaker, and worth converting whenever one of them breaks.
       with them. `test/web-page.test.ts`: *the queue lists requests from every source, in order*;
       `test/web.test.ts`: *the page's queue names each source in the words /cron queue uses*.
 - [x] A message you sent survives pi stopping and is offered, never sent on its own, by the next
-      page: "not sent before pi stopped", with send and discard. `test/web.test.ts`: *a message typed
+      page: "not sent before pi stopped", with Send and Discard. `test/web.test.ts`: *a message typed
       before pi exits is offered, not sent, by the next page*.
 - [x] A send pi refuses (compaction in progress, no credentials) comes back to the composer with the
       error, images included. The Not sent line says pi's own reason, redacted, with its `/login`
@@ -75,13 +75,13 @@ weaker, and worth converting whenever one of them breaks.
       aside, or runs pi -p, is answered once, by the page's own pi*; `test/web.test.ts`: *a message
       nobody took says why after fifteen seconds, and can be sent here instead*.
 - [x] A message of yours nobody took in fifteen seconds while pi is idle says so on its queue row,
-      "not taken (why)", and offers "send it here instead": the row leaves the queue, under
+      "not taken (why)", and offers "Send it here instead": the row leaves the queue, under
       its lock and only while no holder has stamped it, and the text goes to the page's pi over rpc,
       as every message went before 0.24; a message pi already has is refused, never answered twice.
       When the page's own pi is the one standing aside there is no send-here, since anything written
       then branches the conversation; the row and the send both say /resume. A terminal that holds
       the session and delivers is not called unanswering: "another pi holds this conversation and has not
-      taken it yet (it may be busy)", and its offer reads "answer here instead (a branch the other pi will not
+      taken it yet (it may be busy)", and its offer reads "Answer here instead (a branch the other pi will not
       see)". `test/web.test.ts`: *a message nobody took says why after fifteen seconds, and can be
       sent here instead*, *a page whose own pi stands aside says so and does not offer to send around
       it*, *a holder that delivers but has not taken the message is not called unanswering, and the
@@ -164,7 +164,7 @@ weaker, and worth converting whenever one of them breaks.
       back to the same text, and a second tab of the same address keeps its own. A draft belongs to
       its conversation too: a row of the list loads another one in the same tab, and the box there
       starts empty; `/new` starts with an empty box, and the draft waits in the conversation it was
-      typed in (+ New goes to another conversation, where the box is that conversation's own).
+      typed in (+ New conversation goes to another conversation, where the box is that conversation's own).
       `test/web-page.test.ts`: *a reload keeps what is in the composer, in that tab only*, *a draft
       typed in another conversation of this tab stays with that conversation*, */new starts with an
       empty, focused composer; the draft stays with the conversation it was typed in*.
@@ -266,7 +266,7 @@ weaker, and worth converting whenever one of them breaks.
 - [x] The conversation has a reading width. A line the width of a 27-inch monitor is not readable.
 - [x] An empty conversation is a blank feed above a focused composer, whose placeholder says what
       to type; the first message is its first row. The composer has the focus on load (not on a
-      phone, where it would open the keyboard), after + New, and after a switch. An empty
+      phone, where it would open the keyboard), after + New conversation, and after a switch. An empty
       conversation offers no undo, compact or resume: there is nothing to act on yet.
       `test/web-page.test.ts`: *an empty conversation is a blank feed, and the first message is its
       first row*.
@@ -406,7 +406,7 @@ weaker, and worth converting whenever one of them breaks.
       loop whose findings were all dismissed is offered Pause, and applying it turns the loop off*;
       `test/job-tune.test.ts`.
 - [x] A loop that is on has **Pause** in its open card; a loop a person turned off has **Resume** on
-      its row and **Run once** in its open card; a proposal has neither, nor **run**: its row has
+      its row and **Run once** in its open card; a proposal has neither, nor **Run**: its row has
       **Answer**, which goes to its card (#443, #465). Resume and Pause post `POST /loops/state`, which does
       what `/cron disable` and `/cron enable` do and writes a `cron_control_plane` row.
       `test/web-page.test.ts`: *a loop card offers Pause or Resume except for a proposal; each posts
@@ -497,7 +497,7 @@ weaker, and worth converting whenever one of them breaks.
       paper in both themes, so a control does not read as a caption. `test/web-page.test.ts`: *a
       secondary button's label reads at 7:1 on a card and on the paper in both themes, darker than
       label text*.
-- [x] Every loop row is ▸, its name and schedule, and its verb (**run**, or **Resume** for a loop
+- [x] Every loop row is ▸, its name and schedule, and its verb (**Run**, or **Resume** for a loop
       turned off) on its first line; a long name moves the schedule under it, never ▸ or the verb
       onto a line of their own. In a pane of loops, the plain
       job is the one marked: its schedule ends `· in its conversation`.
@@ -792,7 +792,7 @@ weaker, and worth converting whenever one of them breaks.
       conversation section*.
 - [x] The rail's rows come from `GET /automation`, a file read for the project shown that opens no
       pi. Its run, Pause, Resume, tuning, wake and Stop this run act on the loop of the row, in any
-      project; **run** on another project's loop runs it, and its card comes to this conversation, as
+      project; **Run** on another project's loop runs it, and its card comes to this conversation, as
       `/cron run` does. A confirm or a row note does not follow the rail into another project.
       `test/web-page.test.ts`: *run, Pause and Stop this run on another project's row act on that
       project's loop*; *a Stop this run confirm does not follow the rail into another project*;
@@ -807,7 +807,7 @@ weaker, and worth converting whenever one of them breaks.
       Loops tab. `test/web-page.test.ts`: *between 761 and 1100 px a shut drawer takes no Tab stop and
       casts no shadow*.
 - [x] At home on a wider window the rail starts put away, so the inbox is what is read (#467). One
-      line under + Watch for… and + New counts the loops and rules and the failing loops (*3 loops ·
+      line under + Watch for… and + New conversation counts the loops and rules and the failing loops (*3 loops ·
       1 failing ▸*); a click on it, the rail's Loops button or **Open the loop** opens the rail, and
       home remembers that apart from the conversation's choice. Up to 1100 px the line and **Open the
       loop** open the drawer, **Open the loop** at its card with the focus on it, and the rail's Loops
@@ -850,7 +850,7 @@ weaker, and worth converting whenever one of them breaks.
       Undo as "Undo the last message".
       `test/web-page.test.ts`: *the header's Undo, Compact and Resume each say what they do*.
 
-- [x] **A watch from one sentence.** `+ Watch for…` beside `+ New` opens the box *Watch for…*: one
+- [x] **A watch from one sentence.** `+ Watch for…` beside `+ New conversation` opens the box *Watch for…*: one
       sentence field, named for a screen reader, and three example sentences (English and Chinese);
       an example fills the box. Once a proposal's card shows in the box, the examples hide and the
       card's first option is the one primary button. `Read it` sends the
@@ -865,7 +865,7 @@ weaker, and worth converting whenever one of them breaks.
       `aria-describedby`. It hides with the examples while a proposal's card shows in the box.
       `test/web-page.test.ts`: *the Watch for… box says the sentence goes into this conversation and
       nothing runs before a yes*.
-- [x] `+ Watch for…` and *Describe your own…* follow the project the list shows, as + New does. In
+- [x] `+ Watch for…` and *Describe your own…* follow the project the list shows, as + New conversation does. In
       the open conversation's project they open the box in place. In another project they start a
       conversation there through `POST /conversations/new`, with the same *starting a new
       conversation in …* line and the same refusal, and go to it at `#watch`. A page opened at
@@ -873,8 +873,7 @@ weaker, and worth converting whenever one of them breaks.
       set up in the project of the pi that reads the sentence, so the box never sends a sentence to
       another project's conversation (#490). `test/web-page.test.ts`: *[watch-scope] + Watch for…
       and Describe your own… open the box here when the picker shows this conversation's project,
-      and the box names it*; *[watch-scope] with another project picked, + Watch for… and Describe
-      your own… start a conversation there, as + New does, and go to it with the box open*;
+      and the box names it*; *[watch-scope] both watch buttons open a conversation in the picked project*;
       *[watch-scope] a page opened at #watch opens the box once it knows its project, and its
       address says the pane it shows*; journey J15.
 - [x] A sentence with no time word and nothing to wait for gets the card "This reads like something
@@ -1131,7 +1130,7 @@ weaker, and worth converting whenever one of them breaks.
       last changed, and who holds it: `terminal`, `open` (the page), `pi-loops` (in the background), or
       no tag; `· open here` when the page also has it. Grouped Today and Earlier when both are there,
       the open one marked. The header names a new conversation by its first message the moment it
-      is sent, and the list is asked again then, when the turn ends and when + New moves the page,
+      is sent, and the list is asked again then, when the turn ends and when + New conversation moves the page,
       not at the next poll. `test/web-page.test.ts`: *the first message names the conversation at
       once, and the list is asked again at once*.
       A row loads that conversation's own page, so Back, a new tab and a bookmark work as links do.
@@ -1157,13 +1156,15 @@ weaker, and worth converting whenever one of them breaks.
 - [x] Another project is one choice away: the switcher lists every project pi has conversations in,
       and those with only a loop or a lease, each by its folder's name with the whole path as its
       title. The page also names the project in the Loops rail's scope line when it is not the
-      conversation's, and in + New's *starting a new conversation in …*. `test/web-page.test.ts`: *choosing
+      conversation's, and in the notice *starting a new conversation in …*. `test/web-page.test.ts`: *choosing
       another project asks for that project's list by its cwd*.
-- [x] + New always starts a conversation with its own pi in the project the list shows, including
+- [x] Action labels use sentence case. The composer shows Attach, Send and Stop.
+      `test/web-page.test.ts`: *creation and composer buttons name their actions in sentence case*.
+- [x] + New conversation always starts a conversation with its own pi in the project the list shows, including
       the open conversation's project, through `POST /conversations/new`, then goes to it or says
       why not. Other tabs stay on their conversations. `/clear` and `/new` typed start a new
-      conversation in place. `+ Watch for…` follows the same project (#490). `test/web-page.test.ts`: *+ New starts a conversation with its own pi in the project
-      the list shows, the open one's too, and goes to it; other tabs stay*; `test/page-server.test.ts`:
+      conversation in place. `+ Watch for…` follows the same project (#490). `test/web-page.test.ts`:
+      *New conversation opens the listed project in a separate session*; `test/page-server.test.ts`:
       *POST /conversations/new starts one pi in a project the page lists, with that project's
       arguments, and refuses any other cwd without starting one*. A project with no arguments of its
       own still gets pi-loops when the launch loaded it with `-e`, and nothing else of another
@@ -1199,7 +1200,7 @@ weaker, and worth converting whenever one of them breaks.
       **Conversation**, under it, goes back to this conversation in one click, even one with no row
       yet, and is lit in Chat (#452). A page opened with no pane in its address starts in the
       conversation and stays there: the page never moves by itself, and the rail's Inbox dot says
-      that something new waits (#452). A row, + New and redirects open on Chat.
+      that something new waits (#452). A row, + New conversation and redirects open on Chat.
       Journey J6 follows the rail both ways. `test/web-page.test.ts`: *[home] a wider window opens
       on the conversation and stays there when the inbox has something new; the rail's Inbox goes
       home and a row comes back (#434, #452)*; *[desk-chat] the rail's Conversation goes back to
@@ -1207,7 +1208,8 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A phone shows one pane at a time, Inbox (the list), Chat and Loops, from tabs at the bottom;
       the pane is in the address, so Back returns to the one before. An address with no pane opens
       the conversation, where a first run shows the starters, and stays there when the inbox has
-      something new; the Inbox tab's dot says it, as on a wider window (#435, #452). A row, + New and redirects open on Chat. Moving conversations preserves the
+      something new; the Inbox tab's dot says it, as on a wider window (#435, #452).
+      A row, + New conversation and redirects open on Chat. Moving conversations preserves the
       pane hash. Returning to Inbox follows the first surviving visible card, including findings that
       arrived while away. Tapping the active Inbox tab goes to the top without adding another history
       entry. The Inbox tab carries the rail's dot (above), the one
@@ -1237,7 +1239,7 @@ weaker, and worth converting whenever one of them breaks.
       snapshot the session last wrote, and the Loops pane does not repeat it*, *the status bar says
       whether pi-loops runs*.
 - [x] **Starting over does not mean going back to a terminal.** The context is finished with far
-      more often than the window is: + New starts a conversation with its own pi in the listed
+      more often than the window is: + New conversation starts a conversation with its own pi in the listed
       project and goes to it. `/clear` and `/new` typed in the composer start a new conversation in
       place. `/resume` typed, or the header's Resume, opens **Earlier conversations**, the same word
       the rail uses; the one you are in says "this conversation". Neither action deletes anything:

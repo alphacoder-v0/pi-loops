@@ -632,7 +632,7 @@ function markdownToHtml(src) {
 function copyBtn(getText) {
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = "copy";
+  b.textContent = "Copy";
   b.title = "Copy this message";
   copyOnClick(b, getText);
   return b;
@@ -658,9 +658,9 @@ function copyOnClick(b, getText) {
         try { ok = document.execCommand("copy"); } finally { ta.remove(); }
         if (!ok) throw new Error("copy refused");
       }
-      b.textContent = "copied";
+      b.textContent = "Copied";
     } catch (_) {
-      b.textContent = "copy failed";
+      b.textContent = "Copy failed";
     }
     setTimeout(() => { b.textContent = label; }, 1400);
   };
@@ -721,7 +721,7 @@ function mdInto(el, text) {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "preview";
-    b.textContent = "preview";
+    b.textContent = "Preview";
     b.onclick = async () => {
       const r = await api("/preview", { html: source });
       if (!r.success) return row("err", "Error", r.error || "could not open a preview");
@@ -890,7 +890,7 @@ function setAllWork(open) {
   for (const d of feed.querySelectorAll?.("details.work") ?? []) d.open = open;
   const b = $("expand");
   b.textContent = open ? "▾" : "▸";
-  b.append(textEl("span", "lbl", " steps"));
+  b.append(textEl("span", "lbl", " Steps"));
 }
 
 /**
@@ -1305,8 +1305,18 @@ function queueRow(q, cancel, send, sendHere) {
   what.className = q.offered ? "qtext full" : "qtext";
   what.textContent = q.text + (q.images ? " [" + plural(q.images, "image") + "]" : "");
   line.append(who, what);
-  if (q.offered) line.append(queueButton("send", "Send it now, from this page", send(q.id)), queueButton("discard", "Forget it", cancel(q.id)));
-  else if (stuck && stuck.button) line.append(queueButton(stuck.button, "Take it out of the queue and send it to this page's pi, as before 0.24", sendHere(q.id)), queueButton("✕", "Cancel this before it runs", cancel(q.id)));
+  if (q.offered) line.append(
+    queueButton("Send", "Send it now, from this page", send(q.id)),
+    queueButton("Discard", "Forget it", cancel(q.id)),
+  );
+  else if (stuck && stuck.button) {
+    const action = stuck.button[0].toUpperCase() + stuck.button.slice(1);
+    const hint = "Take it out of the queue and send it to this page's pi, as before 0.24";
+    line.append(
+      queueButton(action, hint, sendHere(q.id)),
+      queueButton("✕", "Cancel this before it runs", cancel(q.id)),
+    );
+  }
   else line.append(queueButton("✕", "Cancel this before it runs", cancel(q.id)));
   return line;
 }
@@ -1659,7 +1669,7 @@ function jobCard(j) {
 
 /** The verb of a job's card follows its state (#443): run when it is on; Resume when a person turned it off; Answer for a proposal, which goes to its card (#465). */
 function jobVerb(j, proposed, off) {
-  return j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">run</button>"
+  return j.enabled ? '<button data-run="' + safeText(j.id) + '"' + off + ">Run</button>"
     : proposed ? '<button data-answer="schedule:' + safeText(j.id) + '">Answer</button>'
     : '<button data-state="' + safeText(j.id) + '" data-on="1"' + off + ">Resume</button>";
 }
@@ -1688,7 +1698,7 @@ function jobCardSummary(j, prompt, named, proposed, off) {
 function jobCardBody(j, prompt, fired, proposed, off) {
   return '<div class="body">' +
     '<pre class="full">' + prompt + "</pre>" +
-    '<button class="copy" data-copy="' + safeText(j.id) + '">copy</button>' +
+    '<button class="copy" data-copy="' + safeText(j.id) + '">Copy</button>' +
     (j.enabled ? '<button data-state="' + safeText(j.id) + '" data-on="0"' + off + ">Pause</button>" : proposed ? "" : '<button data-run="' + safeText(j.id) + '"' + off + ">Run once</button>") +
     (fired ? '<div class="m">' + fired + "</div>" : "") +
     // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
@@ -2055,7 +2065,7 @@ function onAsk(req) {
   const field = $("askField");
   field.innerHTML = "";
   const input = askInput(req, field);
-  $("askOk").textContent = req.method === "confirm" ? "approve" : "ok";
+  $("askOk").textContent = req.method === "confirm" ? "Approve" : "OK";
   // Esc closes a dialog with no returnValue, which is already "declined". What must not happen is a
   // stray Enter approving something: the cancel button holds the focus, so it is what Enter hits.
   setTimeout(() => dlg.querySelector("menu button")?.focus(), 0);
@@ -4595,7 +4605,7 @@ async function startConversationIn(project) {
   if (!m) return { error: plain(str(r.body && r.body.error) || "the server did not answer") };
   return { url: r.body.url, id: decodeURIComponent(m[1]) };
 }
-/** The project + New and + Watch for… act in: the one the picker shows, as the rest of the page does (#490). */
+/** The project + New conversation and + Watch for… act in: the picker selection (#490). */
 const creationProject = () => listSelection.cwd || listedProject() || cwd || undefined;
 /** Goes to a new conversation with its own pi in `project`, at `hash`; other tabs stay where they are. */
 function goToNewConversation(project, hash) {
@@ -4608,7 +4618,7 @@ function goToNewConversation(project, hash) {
     })
     .catch(() => {});
 }
-/** Typed /clear and /new start a new session in place; + New leaves this one as it is. */
+/** Typed /clear and /new start a new session in place; + New conversation leaves this one as it is. */
 $("newConv").onclick = () => goToNewConversation(creationProject(), "#chat");
 /**
  * A watch is set up by the pi that reads the sentence, in its own project. Another project picked:

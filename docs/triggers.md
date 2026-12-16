@@ -45,7 +45,7 @@ remove <n|id> cancels it` under it; `list_triggers` gives `[proposed]`; `/trigge
 passes over it and `set_trigger_state` refuses it. The page's **Watch for…** box sends one sentence as the chat message
 `Watch for: <sentence>`; a sentence with no time and nothing to wait for is answered by the page
 itself ("this reads like something to do now") and reaches no model. The box works in the project
-that the page's project picker shows, as **+ New** does: with another project picked, it starts a
+that the page's project picker shows, as **+ New conversation** does: with another project picked, it starts a
 new conversation there and opens in it. The line under the field names the project. A sub-agent has no
 `new_trigger`. See [approval for a proposed watch](design.md#24-approval-for-a-proposed-watch).
 
