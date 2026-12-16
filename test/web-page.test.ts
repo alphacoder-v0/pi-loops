@@ -7743,7 +7743,7 @@ test("[all-clear] an empty inbox says what watches and its next run, and goes wh
 });
 
 test(
-	"[chat-attention] a phone's Chat names what needs you, risky first, no count; a tap opens Inbox (#479)",
+	"[chat-attention] Chat names what needs you, risky first, no count; a tap opens Inbox (#479)",
 	{ timeout: 20_000 },
 	async () => {
 	const g = globalThis as any;
@@ -7798,11 +7798,11 @@ test(
 	} finally {
 		dom.dispose();
 	}
-	// A desk shows the inbox beside Chat: the line is a phone's only, at the top of Chat, not over the composer.
 	assert.match(PAGE, /<\/header>\s*<button type="button" id="chatAttention" hidden><\/button>/);
-	assert.match(PAGE, /\n#chatAttention\{display:none\}/);
-	const phoneCss = PAGE.slice(PAGE.indexOf("@media (max-width:760px){"));
-	assert.match(phoneCss.slice(0, phoneCss.indexOf("\n}")), /#chatAttention:not\(\[hidden\]\)\{display:block;/);
+	const shared = PAGE.split("@media (max-width:760px){")[0];
+	assert.ok(shared.includes("#chatAttention[hidden]{display:none}"));
+	assert.ok(shared.includes("#chatAttention:not([hidden]){display:block;"));
+	assert.ok(shared.includes("body:not([data-pane=inbox]) #failingNote{display:none}"));
 });
 
 test("[chat-attention] the line goes when nothing needs you any more, with no click (#479)", { timeout: 20_000 },
