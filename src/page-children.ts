@@ -169,6 +169,15 @@ export function claimPageChild(env: NodeJS.ProcessEnv = process.env, proc: objec
 export const COMMANDS_TTL_MS = 30_000;
 
 /**
+ * What a `goal_state` entry leaves as the live goal: a cleared one is no goal, as `latestGoal`
+ * (src/goal.ts) reads the session. The entry stays in the file — it is the history — but a page
+ * that keeps showing it says there is a goal where there is none.
+ */
+function liveGoal(data: unknown): unknown {
+	return (data as { status?: unknown } | undefined)?.status === "cleared" ? undefined : data;
+}
+
+/**
  * The model a session was last using, as pi would read it back.
  *
  * pi's own rule, walked from the leaf upwards: the newest `model_change` on this branch, or failing
@@ -485,7 +494,7 @@ export class PageChild {
 		this.entriesCache = { at: 0, value: undefined }; // the session moved; search and undo must re-read
 		const entry = ev.entry;
 		if (entry?.type !== "custom") return;
-		if (entry.customType === "goal_state") this.live.goal = entry.data;
+		if (entry.customType === "goal_state") this.live.goal = liveGoal(entry.data);
 		if (entry.customType === "trigger_result") this.live.lastPoll = { ...entry.data, at: entry.timestamp };
 		// Which MCP servers actually connected, what they exposed, whether pi-loops runs: state that
 		// lives in the pi process and is in no file this side could open.
@@ -569,7 +578,7 @@ export class PageChild {
 		if (entries?.success) {
 			for (const e of entries.data?.entries ?? []) {
 				if (e?.type === "custom" && e.customType === "pi_loops_snapshot") this.live.runtime = e.data;
-				if (e?.type === "custom" && e.customType === "goal_state") this.live.goal = e.data;
+				if (e?.type === "custom" && e.customType === "goal_state") this.live.goal = liveGoal(e.data);
 			}
 		}
 		if (this.catalog.commandList.some((c) => c.name === "cron")) await this.rpc({ type: "prompt", message: "/cron snapshot" }, 20_000);
