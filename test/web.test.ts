@@ -697,6 +697,64 @@ test("a file the session made can be looked at, and nothing else can", { timeout
 	}
 });
 
+test("a cleared goal leaves no goal in /state, live or primed", { timeout: 30_000 }, async () => {
+	// `/goal clear` appends a goal_state entry with status cleared — the file keeps the history, but
+	// the page kept showing the box as if a goal were still set. Live first: pursuing arrives, then
+	// cleared takes it away. Primed: a page opened on the finished conversation never shows one.
+	const goalEntry = (status: string) => ({ type: "custom", customType: "goal_state", data: { condition: "the tree is clean", status, iterations: 0, updatedAt: new Date().toISOString() } });
+	const emit = (status: string) => "process.stdout.write(" + JSON.stringify(JSON.stringify({ type: "entry_appended", entry: goalEntry(status) })) + ' + "\\n");';
+	const dir = tmp("pi-loops-web-");
+	// `/goal clear` itself decides when the cleared entry is written: a flag file stands in for it,
+	// so the pursuing state is really seen before the cleared one lands.
+	const flag = path.join(dir, "cleared-flag");
+	const liveScript = rpcPi({
+		head: ['const fsx = require("node:fs");'],
+		answer: 'm.type === "get_state" ? { cwd: "/tmp" } : { messages: [] }',
+		after: [
+			'if (m.type === "get_state") {',
+			"if (fsx.existsSync(" + JSON.stringify(flag) + ")) { " + emit("cleared") + " } else { " + emit("pursuing") + " }",
+			"}",
+		],
+	});
+	const web = await startWeb(dir, liveScript);
+	try {
+		const { url, token } = web;
+		const state = async () => (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+		let seen: any;
+		for (const deadline = Date.now() + 10_000; Date.now() < deadline; await new Promise((r) => setTimeout(r, 50))) {
+			seen = await state();
+			if (seen.goal?.status === "pursuing") break;
+		}
+		assert.equal(seen.goal?.status, "pursuing", "the pursuing goal arrived live");
+		fs.writeFileSync(flag, "cleared");
+		for (const deadline = Date.now() + 10_000; Date.now() < deadline; await new Promise((r) => setTimeout(r, 50))) {
+			seen = await state();
+			if (seen.goal === undefined) break;
+		}
+		assert.equal(seen.goal, undefined, "the cleared entry took it away again");
+	} finally {
+		await web.stop();
+	}
+
+	// Primed from the entries of a conversation the page opens after the fact: pursuing, then
+	// cleared — the last word is cleared, so there is nothing to show even before any event.
+	const root = tmp("pi-loops-goalclear-");
+	const current = writeSession(root, "01a0-goalclear", "the goal session", new Date());
+	const log = path.join(dir, "sent.jsonl");
+	const primed = await startWeb(tmp("pi-loops-web-"), sessionAwarePi(current, log, false, { entries: [goalEntry("pursuing"), goalEntry("cleared")] }, ["pi-loops"]), { named: "s1" });
+	try {
+		const { url, token } = primed;
+		for (const deadline = Date.now() + 10_000; Date.now() < deadline; await new Promise((r) => setTimeout(r, 50))) {
+			if (fs.existsSync(log) && fs.readFileSync(log, "utf8").includes("get_entries")) break;
+		}
+		assert.ok(fs.readFileSync(log, "utf8").includes("get_entries"), "the entries were read, so the absence below is primed, not unprimed");
+		const state = (await (await fetch(`${url}state?token=${token}`)).json()) as any;
+		assert.equal(state.goal, undefined, "a cleared goal primes as no goal");
+	} finally {
+		await primed.stop();
+	}
+});
+
 test("an @ mention is expanded from the session's directory, and one outside it is skipped", { timeout: 30_000 }, async () => {
 	// The terminal expands `@path` before the model sees it; over rpc it arrives as the literal
 	// characters, so the front end does it. Two things have to hold and neither had a test: the file
