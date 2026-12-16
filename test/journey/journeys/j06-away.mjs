@@ -150,9 +150,15 @@ export async function run(ctx) {
 	const afterNew = page(`(() => { const l = [...document.querySelectorAll(".seenline")].find((x) => x.querySelector("h4")); return l?.nextElementSibling?.nextElementSibling?.dataset.inb; })()`);
 	if (afterNew !== `inb-${hex(0xb2)}`) throw new Error(`the older card does not follow the new one: ${afterNew}`);
 	shot("new-line-after.png");
-	// A loop a person turned off offers Resume on its row, not run (#443).
-	const verbs = page(`Object.fromEntries([...document.querySelectorAll("#auto details.job")].map((d) => [d.querySelector("summary b").textContent, [...d.querySelector("summary").querySelectorAll("button")].map((b) => b.textContent).filter((t) => t === "run" || t === "Resume")]))`);
-	if (JSON.stringify(verbs["pr-watch"]) !== '["Resume"]' || JSON.stringify(verbs["stalled-watch"]) !== '["run"]') throw new Error(`a loop row's verb does not follow its state: ${JSON.stringify(verbs)}`);
+	// A loop a person turned off offers Resume on its row (#443).
+	const verbs = page(`Object.fromEntries([...document.querySelectorAll("#auto details.job")].map((d) => [
+		d.querySelector("summary b").textContent,
+		[...d.querySelector("summary").querySelectorAll("button")].map((b) => b.textContent)
+			.filter((t) => t === "Run" || t === "Resume")
+	]))`);
+	if (JSON.stringify(verbs["pr-watch"]) !== '["Resume"]' || JSON.stringify(verbs["stalled-watch"]) !== '["Run"]') {
+		throw new Error(`a loop row's verb does not follow its state: ${JSON.stringify(verbs)}`);
+	}
 	// A loop row's findings count leads home to that loop's findings (#442).
 	const link = `[...document.querySelectorAll("#auto button.signal.count")].find((b) => b.closest("details").querySelector("summary b").textContent === "pr-watch")`;
 	if (!page(`!!${link}`)) throw new Error(`no findings count on pr-watch's row: ${page(`document.getElementById("auto").textContent`)}`);
