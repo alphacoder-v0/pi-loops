@@ -28,3 +28,23 @@ test("[harness-isolation] a loaded extension's HOME, agent and loops directories
 	}
 	assert.equal(process.env.HOME, home, "and HOME is put back");
 });
+
+test("[harness] a recipe's confirmation leads with what saying yes gets — outcome and schedule in words before the files — and its receipt leads with the job", { timeout: 30_000 }, async () => {
+	const ext = await loadExtension({ confirms: [true] });
+	try {
+		await ext.command("recipe", "add changelog-draft --level report");
+		const confirm = ext.confirmations.find((c) => c.title.includes("changelog-draft"));
+		assert.ok(confirm, `an install confirmation was asked (got: ${ext.confirmations.map((c) => c.title).join(", ") || "none"})`);
+		const body = confirm.body;
+		assert.ok(body.indexOf("When the default branch is ahead") > -1, "the recipe's outcome line is in the body");
+		assert.ok(body.indexOf("When the default branch is ahead") < body.indexOf("Files →"), "the outcome comes before the file mechanics");
+		assert.match(body, /Runs:\n  changelog-draft — weekdays 18:00, first run \d{4}-\d{2}-\d{2} 18:00/, "each job's schedule in the Loops pane's words, with its first run");
+		assert.ok(body.indexOf("Runs:") < body.indexOf("/cron add"), "the words come before the exact lines");
+		const receipt = ext.text().split("installed recipe changelog-draft")[1] ?? "";
+		assert.ok(receipt, `the receipt was shown (got: ${ext.text().slice(-400)})`);
+		assert.match(receipt, /job changelog-draft: weekdays 18:00 \(next run /, "the job in the same words");
+		assert.ok(receipt.indexOf("job changelog-draft") < receipt.indexOf("file →"), "the job leads the receipt, before the file mechanics");
+	} finally {
+		await ext.stop();
+	}
+});
