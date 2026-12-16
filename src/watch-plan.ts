@@ -451,7 +451,7 @@ function receiptText(id: string, p: Proposal, choice: WatchChoice, now: number):
 	const answered = `${head}${optionText(p.kind, choice)}.`;
 	if (p.kind === "rule") {
 		const r = p.rule;
-		return `${answered}\ndynamic trigger ${r.id} is set up: it waits for ${previewRedacted(r.condition, 200)}, ${r.fireOnce ? "once" : "every time"}. ${r.promoteToChat ? "Its result appears in this conversation." : "Results go to /inbox."}`;
+		return `${answered}\ndynamic trigger ${r.id} is set up: it fires when ${previewRedacted(r.condition, 200)}, ${r.fireOnce ? "once" : "every time"}. ${r.promoteToChat ? "Its result appears in this conversation." : "Results go to /inbox."}`;
 	}
 	const j = p.job;
 	const next = computeNext({ schedule: j.schedule, createdAt: Date.parse(j.createdAt) }, now);
@@ -529,7 +529,7 @@ export async function answerProposal(stores: ProposalStores, ref: { kind: Propos
 	stores.requests.appendIfAbsent(receiptRow(after ?? before, session, choice, now, ctx.by));
 	const label = gateShown(proposalLabel(before));
 	if (!after || choice.verdict === "cancel") return { outcome: "cancelled", proposal: before, line: `cancelled: ${label} is removed and nothing ran` };
-	const when = after.kind === "schedule" ? scheduleWords(after.job.schedule) : `waits for ${previewRedacted(after.rule.condition, 60)}`;
+	const when = after.kind === "schedule" ? scheduleWords(after.job.schedule) : `fires when ${previewRedacted(after.rule.condition, 60)}`;
 	const words = wordsOf(after.kind, choice);
 	const line = `set up: ${label} · ${when} · ${words.line}`;
 	return { outcome: "set", proposal: after, line, receipt: words.receipt };
