@@ -26,10 +26,11 @@ code{font-size:.95em;font-weight:600;white-space:nowrap}
 label{font-weight:600}
 form div{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.4rem}
 input,button{font:inherit;padding:.65rem;border:1px solid;border-radius:.4rem}
-input{flex:1 0 7.5rem;min-width:0;letter-spacing:.25em;background:Canvas;color:CanvasText}
+input{flex:1 0 7rem;min-width:0;letter-spacing:.25em;background:Canvas;color:CanvasText}
 button{background:CanvasText;color:Canvas;padding-inline:1rem;cursor:pointer}
 [role=status]:not(:empty){margin-bottom:1rem}
 [role=alert]{border-inline-start:3px solid;padding-inline-start:.75rem}
+@media (max-width:360px){main{padding:1rem}h2{margin-top:1rem}button{padding-inline:.65rem}}
 </style>
 <main>
 <h1>pi-loops</h1>
@@ -38,7 +39,8 @@ button{background:CanvasText;color:Canvas;padding-inline:1rem;cursor:pointer}
 <p>Using the computer that runs pi-loops? Run <code>pi-loops open</code> to sign in there.</p>
 <p>On another device? Run <code>pi-loops pair</code> on that computer and enter the code here.</p>
 <form method="get">
-  <div role="status">${pairFailed ? `<span role="alert">That code did not work. Codes last ten minutes and work once.
+  <div role="status">${pairFailed
+    ? `<span role="alert">That code did not work. Codes last up to ten minutes and work once.
     Run <code>pi-loops pair</code> again for a fresh code.</span>` : ""}</div>
   <label for="pair">Six-digit code</label>
   <div>
