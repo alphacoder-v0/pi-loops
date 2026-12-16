@@ -4150,10 +4150,8 @@ function drawInboxAttention() {
 }
 
 /**
- * A phone shows one pane, so in Chat only the Inbox tab's dot said that a risky command or a failing
- * loop waits there (#479). One line at the top of the conversation names the strongest of them, with
- * no count (PRODUCT.md principle 6), and leads to the Inbox. News alone keeps the dot only. The page
- * stays where it opened (#452). The CSS shows the line at phone width only.
+ * Chat names the strongest item waiting in the Inbox at every width (#479, #769).
+ * News alone keeps the dot. The page stays where it opened (#452).
  */
 function chatAttentionText() {
   const waiting = (inboxAnswer?.cards || []).filter((c) => c && c.kind === "decision" && !inboxDone.has(c.id));

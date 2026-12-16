@@ -1220,15 +1220,15 @@ weaker, and worth converting whenever one of them breaks.
       #452)*;
       *on a phone, Chat shown after the page loaded on another pane fits the composer to its draft and
       follows the feed's bottom*.
-- [x] On a phone, Chat has one line at its top, above the conversation and clear of the composer,
+- [x] At every width, Chat has one line at its top, above the conversation and clear of the composer,
       while the inbox has something that needs the person (#479). The line names the strongest item and
       no count: *A risky command waits in Inbox ›* (or *A risky action*), then *A decision waits in
       Inbox ›*, then *A proposal waits in Inbox ›* for a watch of another conversation, then
       *<loop> is failing — Inbox ›*. News alone leaves the Inbox tab's dot as the only sign. A tap
       goes to the Inbox as the tab does, and the line goes when nothing needs the person. The page
-      does not move by itself (#452). A wider window shows the inbox beside Chat and draws no line.
-      Journey J13 opens the bare page at 390 px with a risky approval waiting, reads the line and
-      taps it. `test/web-page.test.ts`: *[chat-attention] a phone's Chat names what needs you, risky
+      does not move by itself (#452). The full failure note stays in the Inbox.
+      Journey J13 opens the bare page at 390 and 1280 px with a risky approval waiting, reads the line and
+      taps it. `test/web-page.test.ts`: *[chat-attention] Chat names what needs you, risky
       first, no count; a tap opens Inbox (#479)*; *[chat-attention] the line goes when nothing needs you any
       more, with no click (#479)*.
 - [x] The status bar says whether pi-loops is running in the background (or why loops and checks
