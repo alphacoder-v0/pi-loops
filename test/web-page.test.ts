@@ -4433,6 +4433,15 @@ test("an active goal says its state above the composer, where it is answered", {
 	dom.dispose();
 });
 
+test("the Newer pill anchors above the whole composer cluster, so the lines there are never under it", () => {
+	const src = PAGE;
+	const wrap = src.slice(src.indexOf('<div id="composerWrap">'), src.indexOf('<form id="composer">'));
+	assert.ok(wrap.includes('id="newer"'), "the pill is a child of the cluster it floats above");
+	assert.ok(wrap.includes('id="queued"') && wrap.includes('id="held"') && wrap.includes('id="goalbar"'), "the cluster is every line above the composer");
+	assert.match(src, /#composerWrap\{position:relative\}/, "and the wrapper is its positioning context");
+	assert.match(src, /\.held\{[^}]*overflow-wrap:anywhere/, "a long unbroken word in a status line wraps instead of widening the page");
+});
+
 test("a finding another page already handled says so; a failed post keeps the buttons", { timeout: 20_000 }, async () => {
 	const taken = await inboxPage({ "/inbox/claim": { __status: 409, __body: { error: "already claimed", status: "claimed" } } });
 	await taken.click(taken.cards()[0], "Yes, do it");
