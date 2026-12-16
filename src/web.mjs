@@ -149,6 +149,7 @@ ${css}</style>
   <div id="feed" role="log" aria-live="polite" aria-label="Conversation"></div>
   <div id="queued" hidden aria-label="Queued for this conversation"></div>
   <div id="held" class="held" hidden role="status"></div>
+  <div id="goalbar" class="held" hidden role="status"></div>
   <form id="composer">
     <button type="button" id="newer" hidden>↓ Newer</button>
     <div id="pop"></div>

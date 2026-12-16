@@ -67,7 +67,7 @@ pursued, and a continuation on its way is not judged again, so it is charged onc
 goal, and a continuation still queued for it is dropped with it; `/goal resume` judges the next turn
 afresh. The status line shows `goal: <status>`; the
 statuses are `pursuing`, `waiting`, `paused`, `achieved`, `budget_limited` and `cleared` (what
-`/goal clear` leaves behind). The browser page's goal box shows the status too. The conversation
+`/goal clear` leaves behind). The browser page's goal box shows the status too, and while the goal is active a line above the composer says it where the conversation is: a waiting goal's question, with what answers it. The conversation
 list and `pi-loops sessions` show `goal: waiting on you` for a session with a waiting goal. To
 answer, open that conversation and send a message.
 
