@@ -233,8 +233,8 @@ weaker, and worth converting whenever one of them breaks.
       pill is the way back*.
 - [x] Every block says when it happened: in a tooltip on a mouse, and written under the block on a
       touch screen, which has no hover to show a tooltip with. `test/web-page.test.ts`: *every block
-      keeps its time where a touch screen can show it, not only in a tooltip* (the data; the
-      coarse-pointer rule that draws it is checked by reading).
+      keeps its time where a touch screen can show it, not only in a tooltip* checks the time data and the CSS
+      that puts it on its own line and right-aligns it for your messages.
 - [x] Every message, tool call and result can be copied, including over plain http where the
       clipboard API is unavailable. The button waits for a hover on a mouse and is simply always
       there on a touch screen, which has no hover to wait for.

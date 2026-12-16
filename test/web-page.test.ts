@@ -2683,11 +2683,6 @@ test("a disabled job or rule says so in words, not only by being faint", { timeo
 });
 
 test("every block keeps its time where a touch screen can show it, not only in a tooltip", { timeout: 20_000 }, async () => {
-	/**
-	 * `title` is a hover tooltip, and a phone has no hover. The time is also kept in `data-when`,
-	 * which the stylesheet shows under the block on a coarse pointer; the stub cannot draw CSS, so
-	 * the rule itself is checked by reading (and was checked once in a browser).
-	 */
 	const dom = stubDom(STATE, { messages: [] });
 	await new Function(pageScript())();
 	await dom.started();
@@ -2702,8 +2697,15 @@ test("every block keeps its time where a touch screen can show it, not only in a
 		assert.match(el.dataset.when, /\d{2}:\d{2}/, `${el.className} keeps its time as data, not only as a tooltip`);
 		assert.equal(el.dataset.when, el.title, "the same time in both");
 	}
-	assert.match(PAGE, /@media \(pointer:coarse\)\{\.row\[data-when\]::after\{content:attr\(data-when\)/, "and a coarse pointer shows it");
 	dom.dispose();
+
+	// The DOM stub cannot lay out pseudo-elements. Check both rules inside the touch media query.
+	const touch = PAGE.match(/@media \(pointer:coarse\)\{\.row\[data-when\]::after\{([^}]*)\}([^{}]+)\{([^}]*)\}\}/);
+	assert.ok(touch, "touch screens show timestamps for all rows and style your own separately");
+	assert.ok(touch[1].split(";").includes("content:attr(data-when)"));
+	assert.ok(touch[1].split(";").includes("display:block"));
+	assert.equal(touch[2], ".row.user[data-when]::after");
+	assert.ok(touch[3].split(";").includes("text-align:right"));
 });
 
 test("the stop button asks the server to abort the turn", { timeout: 20_000 }, async () => {
