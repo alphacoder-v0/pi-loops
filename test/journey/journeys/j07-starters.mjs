@@ -56,15 +56,22 @@ export async function run(ctx) {
 		return { ok: text.includes("Install recipe changelog-draft") && text.includes('"report"'), last: text };
 	}, 60000);
 	shot("starter-confirm.png");
-	// Closed by clicking outside it: nothing is installed, and Add is live again.
+	// Closed by clicking outside it: nothing is installed. Add stays inert — the prompt's return was
+	// the queueing, not the install, and a second press in the minutes the wizard runs would send the
+	// whole handoff again (#782). The retry is the reload.
 	ctx.browser("mouse", "move", "3", "3");
 	ctx.browser("mouse", "down");
 	ctx.browser("mouse", "up");
-	await ctx.waitFor("Add live again after the box closed", () => {
+	await ctx.waitFor("Add inert after the box closed", () => {
 		const now = starters().find((s) => s.name === "changelog-draft");
-		return { ok: asking() === "" && !!now?.add && now.add.text === "Add" && !now.add.disabled, last: now };
+		return { ok: asking() === "" && !!now?.add && now.add.disabled, last: now };
 	}, 30000);
 	if (bytes() !== before) throw new Error(`jobs.json changed though the box was closed: ${bytes()}`);
+	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
+	await ctx.waitFor("the reload offers Add again", () => {
+		const now = starters().find((s) => s.name === "changelog-draft");
+		return { ok: !!now?.add && now.add.text === "Add" && !now.add.disabled, last: now };
+	}, 30000);
 
 	// 3. Add again and say yes: the loop exists, in this project, and the starters go.
 	ctx.browser("click", add);

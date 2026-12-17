@@ -5222,7 +5222,14 @@ test("an empty project shows three starters, each its name, one line and Add, an
 	assert.ok(button(cards()[0], "Add") && !button(cards()[0], "Add").disabled, "the others stay live");
 	release({ success: true });
 	await settled();
-	assert.ok(button(cards()[2], "Add") && !button(cards()[2], "Add").disabled, "closed without installing: Add is live again");
+	// The prompt's return is the queueing, not the install: the wizard runs for minutes, and a
+	// second press would send the whole handoff again (#782). Add stays inert for the page session.
+	assert.ok(button(cards()[2], "Adding…")?.disabled, "the wizard runs for minutes: Add stays inert once the prompt is accepted");
+	assert.ok(allText(cards()[2]).includes("Asked in the conversation — answer its questions there."), "the card says where the install is");
+	const before = dom.calls.filter((c) => c.url === `/c/${SESSION_UNDER_TEST}/prompt`).length;
+	button(cards()[2], "Adding…").onclick();
+	await settled();
+	assert.equal(dom.calls.filter((c) => c.url === `/c/${SESSION_UNDER_TEST}/prompt`).length, before, "a second press sends nothing");
 	assert.ok(!dom.made.some((m: any) => m._text === "or describe a loop"), "+ Watch for… is the one way to describe a loop");
 	assert.ok(allText(g.document.getElementById("startersSlot")).includes("These are packaged recipes — /recipe lists them all, the advanced ones included."), "the cards say the word, so /recipe and the rest are findable");
 	dom.dispose();
@@ -5240,6 +5247,7 @@ test("a starter the pi refuses says why; a terminal-held conversation shows the 
 	refused.button(refused.cards()[0], "Add").onclick();
 	await settled();
 	assert.match(allText(refused.cards()[0]), /Not added: \/recipe is not a command in this session/);
+	assert.ok(refused.button(refused.cards()[0], "Add") && !refused.button(refused.cards()[0], "Add").disabled, "nothing was queued: Add is live again at once");
 	refused.dom.dispose();
 	const held = await startersPage({}, { ...STATE, holder: { kind: "terminal", pid: 7, mine: false, delivers: true } });
 	const card = held.cards()[1];
