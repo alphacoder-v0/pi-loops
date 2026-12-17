@@ -1952,7 +1952,14 @@ export default function piLoops(pi: ExtensionAPI) {
 		const command = goalCommand(goal, args);
 		if (command.do === "help") return show(ctx, "Goal", GOAL_HELP);
 		if (command.do === "show") {
-			if (!goal) return show(ctx, "Goal: none", ["  /goal <condition>"]);
+			// No goal yet is the moment the concept is needed: what a condition is, one in words
+			// (the docs' own example), and what setting one starts — before the command is known,
+			// "/goal <condition>" alone is a syntax, not an explanation.
+			if (!goal) return show(ctx, "Goal: none", [
+				"  /goal <condition> — hold this session to a stop condition; after every turn an evaluator decides",
+				"    e.g. /goal the test suite passes and the changes are committed",
+				`  up to ${MAX_CONTINUATIONS} continuations — /goal help for more`,
+			]);
 			return show(ctx, `Goal: ${goal.status}`, [`  condition: ${previewRedacted(goal.condition, 200)}`, `  ${goal.iterations}/${MAX_CONTINUATIONS} continuations`, ...(goal.lastReason ? [`  evaluator: ${previewRedacted(goal.lastReason, 300)}`] : []), `  updated ${formatLocal(Date.parse(goal.updatedAt))}`]);
 		}
 		if (command.do === "refuse") return ctx.ui.notify(command.line, "warning");
