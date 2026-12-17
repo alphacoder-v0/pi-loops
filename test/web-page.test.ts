@@ -592,6 +592,24 @@ test("a job's whole prompt is one click away, and stays open across a redraw", {
 	dom.dispose();
 });
 
+test("a loop card's body says where deleting it lives, with its own name in the command", { timeout: 20_000 }, async () => {
+	// The web deletes nothing — deliberate — but nothing anywhere said so, and Pause read as the only
+	// stop-like verb: a person who wanted a watch gone had no discoverable path (goalcron audit). The
+	// answer is the pattern the starter cards already use when a terminal holds the conversation:
+	// the body names the one command, with this loop's own name in it, at the point of need.
+	const automation = {
+		installed: true, dir: "/loops", inboxNew: 0, rules: [],
+		jobs: [{ id: "cron-gone", name: "issue-digest", schedule: "every 5m", enabled: true, prompt: "p", runs: 1, cwd: "/work/api" }],
+	};
+	const dom = stubDom({ ...STATE, automation }, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const shown = dom.rendered();
+	assert.ok(shown.includes("/cron remove issue-digest"), "the command, with the loop's own name");
+	assert.ok(!shown.includes("/cron remove cron-gone"), "the name a person typed, not the id nobody did");
+	dom.dispose();
+});
+
 test("a job's skipped overlaps are shown when there are any, and not when there are none", { timeout: 20_000 }, async () => {
 	// The terminal side panel and `/cron` both print `skipped overlaps N`; this card is the browser's
 	// only place for a job's own numbers, and it did not. The count is the last evidence a loop is

@@ -1707,7 +1707,7 @@ function jobCardSummary(j, prompt, named, proposed, off) {
     "</summary>";
 }
 
-/** The card's body: the whole prompt, copy, the second verb, and the whole error. */
+/** The card's body: the whole prompt, copy, the second verb, the whole error, and where deleting the loop lives. */
 function jobCardBody(j, prompt, fired, proposed, off) {
   return '<div class="body">' +
     '<pre class="full">' + prompt + "</pre>" +
@@ -1716,7 +1716,12 @@ function jobCardBody(j, prompt, fired, proposed, off) {
     (fired ? '<div class="m">' + fired + "</div>" : "") +
     // A job belonging to a hostname this machine no longer has: it is listed, because it exists,
     // and it says why nothing is happening rather than leaving you to find out from the silence.
-    (j.lastError ? '<div class="m bad">' + safeText(j.lastError) + "</div>" : "");
+    (j.lastError ? '<div class="m bad">' + safeText(j.lastError) + "</div>" : "") +
+    // The web deletes nothing, and nothing said so: Pause read as the only stop-like verb, and a
+    // watch you wanted gone had no discoverable way out. The answer is the starter cards' pattern
+    // when a terminal holds the conversation — the one command, with this loop's own name in it,
+    // at the point of need: the open card is where more management would be.
+    '<div class="m">Delete it from your terminal: /cron remove ' + safeText(str(j.name || j.id)) + "</div>";
 }
 
 /** One rule's card in the sidebar: the condition is its name, cut in the title and whole in the body. */

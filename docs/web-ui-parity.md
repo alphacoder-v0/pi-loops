@@ -422,6 +422,11 @@ weaker, and worth converting whenever one of them breaks.
       nobody said yes to (#443, #465)*; `test/page-server.test.ts`: *[page-pause] POST /loops/state {jobId,
       enabled} pauses and resumes a loop as /cron disable and /cron enable do, behind the token*;
       `test/job-tune.test.ts`.
+- [x] Deleting a loop is the terminal's, and the card's body says so: *Delete it from your terminal:
+      `/cron remove <name>`*, the loop's own name in the command — the web deletes nothing, and the
+      signpost is the same pattern the starter cards use when a terminal holds the conversation.
+      `test/web-page.test.ts`: *a loop card's body says where deleting it lives, with its own name in
+      the command*.
 - [x] A rule that waits for a path says so on its row: *waits for ~/build.done · next look 09:22 · no
       model call until the file exists*. `test/web-page.test.ts`: *a rule that waits for a path says
       what it waits for and when it looks next*; `test/page-server.test.ts`: *a rule that waits for a
