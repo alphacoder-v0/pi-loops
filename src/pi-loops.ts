@@ -2812,6 +2812,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			return;
 		}
 		const lines: string[] = [];
+		// The one proactive-feed fact, said at the moment of install and before the file mechanics:
+		// where a finding goes — the outcome the jobs exist for.
+		lines.push(`  when a loop finds something or needs you, it lands in your inbox`, "");
 		// The files on disk and out of the repository's history: the tracker description names an
 		// account and a workflow; it is the project's to keep, not the repository's to publish —
 		// so it stays out of history the same way the playbooks do.
