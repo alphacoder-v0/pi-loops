@@ -4199,6 +4199,13 @@ function drawInbox(nextFocus) {
   observeInboxSize();
   measureNewsBodies();
   restoreFocus();
+  // What was just answered keeps its receipt in view while the press's own refresh moves it into
+  // Handled; after the follow the page is the reader's again, so a later poll does not scroll.
+  const follow = [...inboxDone.entries()].find(([, d]) => d.followUntil !== undefined && d.followUntil > Date.now());
+  if (follow) {
+    const el = cardParts.get(follow[0])?.card;
+    if (el && !el.hidden) el.scrollIntoView?.({ block: "nearest" });
+  }
 }
 
 function hasOtherProjectFindings() {
@@ -4336,7 +4343,12 @@ function inboxSettledLine(r, act) {
 /** A settled card leaves the open forms, draws its line, and the keyboard keeps its place on it. */
 function inboxSettledDone(c, act, r, settled, responseCwd, had) {
   const withdrawn = act === "withdraw" && r.status === 200;
-  inboxDone.set(c.id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn });
+  // The receipt is the answer to what was just pressed. It first draws in place, then the
+  // refresh the press starts moves it into Handled, below the news — outside the viewport of a
+  // long inbox, where the press reads as nothing happened. What you answer is what you look at
+  // next, so for the moments the move takes, each draw keeps the receipt in view (nearest: one
+  // already visible moves nothing). After them the page is the reader's again.
+  inboxDone.set(c.id, { line: settled, at: Date.now(), card: c, cwd: responseCwd, claim: act === "claim" && r.status === 200, open: withdrawn, withdrawn, followUntil: Date.now() + 3000 });
   openForms.delete(c.id);
   drawInbox();
   if (had) restoreForms({ id: c.id, act: "line" });
