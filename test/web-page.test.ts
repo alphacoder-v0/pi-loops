@@ -5721,6 +5721,27 @@ test("a proposal the turn wrote is drawn in the box while it reads the sentence;
 	dom.dispose();
 });
 
+test("a watch set up clears the sentence; one cancelled keeps it for rewording", { timeout: 20_000 }, async () => {
+	// A set-up watch exists now: the sentence that made it is spent, and left in the box it reads
+	// as an invitation to read it again — into the server's duplicate-name error. A cancelled one
+	// made nothing: the sentence stays, to reword or to read again.
+	const { dom, doc, read, proposedNow, cards, all } = await watchPage({ ...CONVERSATION_ONCE });
+	doc.getElementById("watchFor").onclick();
+	await read(WATCH_EXAMPLE);
+	await proposedNow("new_trigger", proposedRule(1));
+	cardParts(cards("modal")[0]).button("Set it up in this conversation, once").onclick();
+	await settled();
+	assert.equal(doc.getElementById("watchText").value, "", "set up: the sentence is spent");
+	doc.getElementById("watchFor").onclick();
+	await read("Every morning at 9, read TODO.md");
+	await proposedNow("cron_create", proposedJob(3));
+	all["/watch/answer"] = { outcome: "cancelled", line: "cancelled" };
+	cardParts(cards("modal")[0]).button("Cancel").onclick();
+	await settled();
+	assert.equal(doc.getElementById("watchText").value, "Every morning at 9, read TODO.md", "cancelled: the sentence stays, to reword");
+	dom.dispose();
+});
+
 test("a proposal still waiting when the page opens is drawn once, after the transcript", { timeout: 20_000 }, async () => {
 	const history = { messages: [{ role: "user", content: [{ type: "text", text: `Watch for: ${WATCH_EXAMPLE}` }] }] };
 	const { dom, doc, cards, send } = await watchPage({ "/watch": listed(proposedRule(1)) }, {}, history);
