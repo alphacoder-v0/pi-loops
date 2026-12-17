@@ -4,7 +4,7 @@ import { loopLane, parseLane } from "./lane.ts";
 import { runEnd } from "./settle.ts";
 import type { ClockFile, JobClock } from "./clock.ts";
 import type { ClaimedRow, RequestStore, Row, UnclaimedRow } from "./requests.ts";
-import { computeNext, formatLocal, nextRunAt } from "./schedule.ts";
+import { computeNext, formatLocal, nextRunAt, stamp } from "./schedule.ts";
 import { plural } from "./plural.ts";
 import { DISABLED_BY_PERSON, type Disabled, type JobStore, type LoopJob, type RunningMarker, type RunRecord } from "./store.ts";
 
@@ -64,10 +64,21 @@ export function costLines(label: string, spend: ReturnType<JobStore["spend"]>, b
 	};
 }
 
+/**
+ * A listed job's next run, as every list says it: the schedule's, after the quiet the loop asked
+ * for — but never before the end of the pause its failures in a row earned, because the slot's row
+ * waits out the pause instead of skipping to a later slot (`not_before`, clock.ts decideSlotRow).
+ */
+export function listedNextRun(job: ListedJob, now: number): number | undefined {
+	const next = nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now);
+	const pause = job.status.pausedUntil === undefined ? undefined : Date.parse(job.status.pausedUntil);
+	return next !== undefined && pause !== undefined && pause > next ? pause : next;
+}
+
 /** The earliest next run of `jobs`, as `/cron` says each (`nextRunAt`: the quiet a loop asked for counts); undefined when none has one. */
 export function earliestNextRun(jobs: readonly ListedJob[], now: number): number | undefined {
 	return jobs
-		.map((j) => nextRunAt({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now))
+		.map((j) => listedNextRun(j, now))
 		.filter((n): n is number => n !== undefined)
 		.sort((a, b) => a - b)[0];
 }
@@ -277,6 +288,11 @@ export interface ListedStatus {
 	/** The loop asked for no scheduled run before this (`wake_me` with quiet), and why. Shown while it is ahead. */
 	readonly quiet?: { readonly until: string; readonly why: string };
 	/**
+	 * The end of the pause the loop's failures in a row earned (backoff.ts), when it has one: the slot's
+	 * row waits out the pause instead of skipping to a later slot, so the next run is never before it.
+	 */
+	readonly pausedUntil?: string;
+	/**
 	 * A gated loop's gate (design 6.7): its command; how many looks held the loop since the reading
 	 * changed, and when the reading the last gated run saw was taken (`since`); and why the last look
 	 * failed, while it is the last one.
@@ -431,6 +447,7 @@ export function listedJob(job: LoopJob, clock: JobClock | undefined, rows: reado
 			...(claim ? { run: { runId: claim.run.id, pid: claim.run.pid, startedAt: claim.run.started_at } } : {}),
 			...wakeStatus(clock),
 			...gateStatus(job, clock),
+			...(failurePauseEnds(history) === undefined ? {} : { pausedUntil: stamp(failurePauseEnds(history)!) }),
 		},
 	};
 }
