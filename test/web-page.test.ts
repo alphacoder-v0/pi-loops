@@ -7967,6 +7967,35 @@ test("[all-clear] an empty inbox says what watches and its next run, and goes wh
 	}
 });
 
+test("[all-clear] this conversation's own waiting proposal replaces the line, though its card waits in the transcript (#484)", { timeout: 20_000 }, async () => {
+	// #484 says a proposal replaces the all-clear: one proposed here waits in the transcript, not in
+	// the inbox, and an escaped box leaves it there — the line must not call that nothing-needed.
+	const mine = proposedRule(1);
+	const automation = { installed: true, dir: "/loops", inboxNew: 0, jobs: [{ ...STATE.automation.jobs[0], name: "daily-digest" }], rules: [] };
+	const { dom, doc, send, all } = await watchPage({ "/watch": { proposals: [] }, "/inbox?": { ...INBOX, cards: [] } }, { automation });
+	const el = doc.getElementById("allClear");
+	const said = () => (el.hidden ? "" : textOf(el));
+	try {
+		assert.match(said(), /^Nothing needs you\./, "nothing waiting: the line says what watches");
+		all["/watch"] = listed(mine);
+		send({ type: "agent_end" });
+		await settled();
+		assert.equal(said(), "", "a proposal in this conversation needs you as one in the inbox does");
+		all["/watch"] = listed();
+		send({ type: "agent_end" });
+		await settled();
+		assert.match(said(), /^Nothing needs you\./, "answered, it needs no one: the line is back");
+		// Another conversation's, without one here: the needsSlot count alone replaces it.
+		const away = proposedJob(3, {}, "other-session");
+		all["/watch"] = { proposals: [{ ...proposalCard(away, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here: true }] };
+		send({ type: "agent_end" });
+		await settled();
+		assert.equal(said(), "", "another conversation's proposal needs you with none of your own");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test(
 	"[chat-attention] Chat names what needs you, risky first, no count; a tap opens Inbox (#479)",
 	{ timeout: 20_000 },
