@@ -6996,6 +6996,23 @@ test("a rule card offers Pause or Resume except for a proposal; each posts its e
 	}
 });
 
+test("a refused Pause on a rule row says why in the row itself, where a closed card still shows it", { timeout: 20_000 }, async () => {
+	const state: any = loopState({});
+	state.automation.rules = [{ id: "dyn-aaaaaaaa", condition: "build done", action: "print it", enabled: true, fireOnce: false }];
+	const dom = await startPage(state, { "/rules/state": { __status: 404, __body: { error: "no such rule" } } });
+	try {
+		const auto = () => (globalThis as any).document.getElementById("auto");
+		press(auto().querySelectorAll("[data-rulestate]")[0]);
+		await settled();
+		const html: string = auto()._html;
+		const card = html.slice(html.indexOf('data-key="rule:dyn-aaaaaaaa"'));
+		const summary = card.slice(0, card.indexOf("</summary>"));
+		assert.match(summary, /Could not do that: no such rule/);
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("[wake-me] a loop row shows its next wake and its quiet, as the loop asked; each ✕ posts only the job to /loops/wake, as /cron set --wake - does", { timeout: 20_000 }, async () => {
 	const at = new Date(Date.now() + 20 * 60_000).toISOString();
 	const quietUntil = new Date(Date.now() + 2 * 86_400_000).toISOString();
