@@ -421,6 +421,14 @@ weaker, and worth converting whenever one of them breaks.
       model call until the file exists*. `test/web-page.test.ts`: *a rule that waits for a path says
       what it waits for and when it looks next*; `test/page-server.test.ts`: *a rule that waits for a
       path says so on its row, with the next look from the process that checks rules*.
+- [x] A rule's row carries the one management a rule has: **Pause** when it is on, **Resume** when a
+      person turned it off, **Answer** for a proposal — as a loop's verb follows its state (#443),
+      since the web deletes nothing. Pause and Resume post `POST /rules/state`, which does what
+      `/triggers disable` and `/triggers enable` do.
+      `test/web-page.test.ts`: *a rule card offers Pause or Resume except for a proposal; each posts
+      its enabled state to /rules/state*; `test/page-server.test.ts`: *[rule-pause] POST /rules/state
+      {ruleId, enabled} pauses and resumes a rule as /triggers disable and /triggers enable do,
+      behind the token*.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with
       **Waiting on** and **If you don't** when the loop said them, then news under **News**, then
       **Handled**; the conversations come after the inbox, and the starters last (while they are not in
