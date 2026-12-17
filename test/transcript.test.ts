@@ -49,6 +49,19 @@ test("a message that is all protocol is never shown raw: what it filed is the li
 	for (const l of out) assert.doesNotMatch(l.text, /<inbox>|<loop-state>|<decision>/, "no protocol markup");
 });
 
+test("a message that files several things shows each of them, in order, a question included", () => {
+	const file = path.join(tmp("pi-loops-tr-"), "s.jsonl");
+	const text = "<inbox>CI is red on main</inbox>\n<inbox>disk is 95% full</inbox>\n"
+		+ "<decision>Should I revert abc?</decision>\n<loop-state>x</loop-state>";
+	const msg = { role: "assistant", content: [{ type: "text", text }] };
+	fs.writeFileSync(file, `${JSON.stringify({ type: "message", id: "a", message: msg })}\n`);
+	const out = summarizeSessionFile(file);
+	assert.deepEqual(
+		out.map((l) => [l.kind, l.text]),
+		[["assistant", "CI is red on main"], ["assistant", "disk is 95% full"], ["assistant", "Should I revert abc?"]],
+	);
+});
+
 test("a held turn's [Trigger <id>] prefix is bookkeeping: the line is what the run was asked", () => {
 	const file = path.join(tmp("pi-loops-tr-"), "s.jsonl");
 	fs.writeFileSync(file, `${JSON.stringify({ type: "message", id: "a", message: { role: "user", content: "[Trigger ans-0504de5bf805d058a2be323bbc455c68] A person read a finding your earlier run reported and said yes to looking into it." } })}\n`);
