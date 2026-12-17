@@ -781,11 +781,12 @@ weaker, and worth converting whenever one of them breaks.
       age and version, while the project has a loop or a rule and is the conversation's own. A
       project with neither has no Loops
       rail, no rail button for it and no phone Loops tab (#434): the list's **+ Watch for…** and the
-      starters are the ways to add one, and an address that names the Loops pane opens Inbox. Whether
+      starters are the ways to add one, and an address that names the Loops pane opens Inbox — unless
+      a goal is on, whose box lives in that rail, so a goal keeps the rail loop or no loop. Whether
       pi-loops is running is the status bar's. On a phone such a project is one column at the
       window's width (#438); journey J7 measures it at 390 px. `test/web-page.test.ts`: *[no-loops] a project with no
       loop has no Loops rail, rail button or phone tab, and the list's + Watch for… is the one way to
-      add one (#434)*.
+      add one (#434)*; *[no-loops] an active goal keeps the Loops rail in a project with no loop*.
 - [x] A count leads to the list behind it — "24 tools" answers the wrong question on its own.
       A loop row's line that counts its findings (*2 findings in 30 days*) goes home to that loop's
       findings in the inbox, under *pr-watch's findings in this inbox* and **Show all**; leaving
