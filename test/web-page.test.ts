@@ -7612,6 +7612,20 @@ test("[no-loops] a project with no loop has no Loops rail, rail button or phone 
 	for (const sel of desk) assert.ok(phoneSel.includes(sel), `the phone's one column also names ${sel}`);
 });
 
+test("[no-loops] an active goal keeps the Loops rail in a project with no loop, for the goal box lives in it", { timeout: 20_000 }, async () => {
+	const g = globalThis as any;
+	const goal = { condition: "tests pass", status: "pursuing", iterations: 2, lastReason: "" };
+	const dom = stubDom({ ...STATE, goal, automation: { ...STATE.automation, jobs: [], rules: [] } }, { messages: [] }, new Map(), { "/conversations": listAnswer(ROWS) });
+	g.location.hash = "#loops";
+	await new Function(pageScript())();
+	await dom.started();
+	await settled();
+	assert.equal(g.document.body.dataset.loops, "some", "a goal is something the rail is for, loop or no loop");
+	assert.equal(g.document.body.dataset.pane, "loops", "an address that named the Loops pane stays there");
+	assert.equal(g.document.getElementById("goalBox").hidden, false, "the goal's detail is where it can be read");
+	dom.dispose();
+});
+
 test("the page's text comes in four sizes, each named once on the root", () => {
 	// This reads the style sheet as text, against the usual rule here: the stub DOM computes no
 	// styles, so the sheet is the only place a size can be read. It checks values, not formatting.

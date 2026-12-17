@@ -59,6 +59,8 @@ const STREAM_PARK_MS = 15000;
 /** How long a send may take before the page says that it is taking long. */
 const SEND_WATCHDOG_MS = 6000;
 let state = {}, cwd = "", busy = false, atBottom = true, takesImages = true;
+// Whether the first state answer is in: before it, what a project holds is only half read.
+let stateSeen = false;
 /** Every proposal GET /watch listed last, as `kind:id`: the Loops panel says `proposed` of these, not `disabled`. */
 let proposedKeys = new Set();
 /** pi-loops did not answer the last poll: the page keeps what it had, says so once, and sends nothing. */
@@ -1620,11 +1622,15 @@ function afterSidebarDraw(box, r, a) {
   drawFailingNote(a.jobs);
   drawStrip();
   // With none, the Loops rail, its rail button and the phone's Loops tab take no room (#434): the
-  // list's + Watch for… and the starters are where a loop is made.
-  document.body.dataset.loops = none ? "none" : "some";
+  // list's + Watch for… and the starters are where a loop is made. A goal is something the rail
+  // is for, loop or no loop: its box lives in the rail, so a goal keeps it. The goal rides the
+  // state answer, the loops this one, and either can land first — so the empty decision waits
+  // for the state answer the way it already waited for this one.
+  const empty = none && !state.goal;
+  if (!empty || stateSeen) document.body.dataset.loops = empty ? "none" : "some";
   loopCounts = { loops: a.jobs.length, rules: a.rules.length };
   drawLoopsSummary();
-  if (none && document.body.dataset.pane === "loops") showPane("inbox");
+  if (empty && stateSeen && document.body.dataset.pane === "loops") showPane("inbox");
   fillSidebarSlots(box, a);
   box.querySelectorAll("details[data-key]").forEach((d) => {
     if (openCards.has(d.dataset.key)) d.open = true;
@@ -2037,6 +2043,7 @@ async function refresh() {
   // No answer is not a state: what is on the screen stays, and the page asks again on its poll.
   if (s.unreachable) return setDown(true);
   state = s;
+  stateSeen = true;
   setDown(false);
   checkStream?.(state);
   checkAge(state);
