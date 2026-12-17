@@ -59,6 +59,8 @@ test("[harness] a recipe's confirmation leads with what saying yes gets — outc
 		assert.ok(receipt, `the receipt was shown (got: ${ext.text().slice(-400)})`);
 		assert.match(receipt, /job changelog-draft: weekdays 18:00 \(next run /, "the job in the same words");
 		assert.ok(receipt.indexOf("job changelog-draft") < receipt.indexOf("file →"), "the job leads the receipt, before the file mechanics");
+		assert.match(receipt, /when a loop finds something or needs you, it lands in your inbox/, "the one proactive-feed fact: where a finding goes");
+		assert.ok(receipt.indexOf("lands in your inbox") < receipt.indexOf("file →"), "said with the outcome, before the file mechanics");
 	} finally {
 		await ext.stop();
 	}
