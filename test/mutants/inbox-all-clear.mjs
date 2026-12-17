@@ -39,4 +39,7 @@ export default [
 	at("10", "one loop is counted, not named",
 		"if (jobs.length === 1 && !rules.length)",
 		"if (false)"),
+	at("11", "a proposal in this conversation's transcript does not replace the line",
+		"if (proposalsHere.some((p) => !proposalCards.get(proposalKey(p))?.line)) return \"\";",
+		""),
 ];
