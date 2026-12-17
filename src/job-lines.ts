@@ -17,9 +17,9 @@ import { plural } from "./plural.ts";
 import { plainLine, previewRedacted } from "./redact.ts";
 import type { ClaimedRow, Row } from "./requests.ts";
 import { type JobClock, dayTime } from "./clock.ts";
-import { type ListedJob, listedJob, runHistory, earliestNextRun } from "./job-status.ts";
+import { type ListedJob, listedJob, runHistory, earliestNextRun, listedNextRun } from "./job-status.ts";
 import { loopLane } from "./lane.ts";
-import { computeNext, formatLocal, formatSchedule, nextRunAt, stamp } from "./schedule.ts";
+import { computeNext, formatLocal, formatSchedule, stamp } from "./schedule.ts";
 import { failurePause } from "./backoff.ts";
 import type { CapWords } from "./guard.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
@@ -350,7 +350,7 @@ function catchUpMark(job: Pick<LoopJob, "stateful" | "catchUp">): string | undef
 /** A next run is shown when it will happen somewhere: a plain job of a session nobody holds has none. */
 function nextShown(job: ListedJob, view: OwnerView, now: number): number | undefined {
 	return job.enabled && runsSomewhere(job, view)
-		? nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now)
+		? listedNextRun(job, now)
 		: undefined;
 }
 

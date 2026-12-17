@@ -173,6 +173,30 @@ test("[next-due] the background's next due is the earliest next run of an enable
 	assert.equal(nextDue([off], now), undefined);
 });
 
+test("[next-due] a backing-off loop's next run is the pause's end, not the slot it cannot make", () => {
+	// Four failures in a row pause an every-minute loop five minutes past the last one (backoff.ts):
+	// its slot's row waits for the pause, so the next run is the pause's end — not the minute slot
+	// in between, which every list said while it rolled forward minute by minute.
+	const now = Date.parse("2026-03-04T12:37:30.000Z");
+	const loop = (id: string, over: Partial<LoopJob> = {}): LoopJob => ({ id, schedule: { kind: "every", ms: 60_000 }, stateful: true, prompt: "p", cwd: "/p", enabled: true, catchUp: true, createdAt: "2026-03-04T12:00:00.000Z", ...over });
+	const failing = (finishedAt: string) => [
+		record({ runId: "1", jobId: "cron-loop", error: "500", finishedAt: "2026-03-04T12:34:08.000Z" }),
+		record({ runId: "2", jobId: "cron-loop", error: "500", finishedAt: "2026-03-04T12:35:08.000Z" }),
+		record({ runId: "3", jobId: "cron-loop", error: "500", finishedAt: "2026-03-04T12:36:08.000Z" }),
+		record({ runId: "4", jobId: "cron-loop", error: "500", finishedAt }),
+	];
+	const history = runHistory(failing("2026-03-04T12:37:08.000Z")).get("cron-loop");
+	const listed = listedJob(loop("cron-loop"), undefined, [], history);
+	assert.equal(history?.streak, 4);
+	// The pause ends 12:42:08; without it the minute schedule says 12:38.
+	assert.equal(nextDue([listed], now), Date.parse("2026-03-04T12:42:08.000Z"), "the pause's end, not the slot in between");
+	const over = listedJob(loop("cron-loop"), undefined, [], runHistory(failing("2026-03-04T12:00:08.000Z")).get("cron-loop"));
+	assert.equal(nextDue([over], now), Date.parse("2026-03-04T12:38:00.000Z"), "a pause that has ended holds nothing back");
+	const streak2 = runHistory(failing("2026-03-04T12:37:08.000Z").slice(2)).get("cron-loop");
+	assert.equal(streak2?.streak, 2);
+	assert.equal(nextDue([listedJob(loop("cron-loop"), undefined, [], streak2)], now), Date.parse("2026-03-04T12:38:00.000Z"), "under three in a row there is no pause");
+});
+
 test("[next-due] the background's snapshot asks nextDue (host.ts has no harness: its source is what is pinned)", () => {
 	const source = fs.readFileSync(path.join(process.cwd(), "src", "host.ts"), "utf8");
 	assert.match(source, /nextDue: \(\(\) => \{\n\t\t\tconst next = nextDue\(jobs, Date\.now\(\)\);/);
