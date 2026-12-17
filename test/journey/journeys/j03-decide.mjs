@@ -9,7 +9,7 @@ const NEWS = `inb-${hex(0xa2)}`;
 const DISMISSED = `inb-${hex(0xa3)}`;
 const FIRST_PROMPT = "triage the issues";
 const FIRST_ANSWER = "issue #14 has a reproduction and a brief";
-const YES_LINE = "Running in the background, in the run that reported it.";
+const YES_LINE = "issue-triage picks this up in the run that reported it, in the background.";
 const CANCELLED = "Cancelled. The question is open again";
 
 export const id = "J3", title = "Act on a decision from the page: a yes runs in the background, in the run that reported it", expect = "head", active = true, milestone = "M5a", page = "new", tui = false, needs = ["agent-browser"];
@@ -95,7 +95,7 @@ export async function run(ctx) {
 	watchLines();
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
 	if (card(CLAIMED).acts.includes("undo")) throw new Error("the yes offered Undo after the press");
-	const said = await ctx.waitFor("the card says the yes runs in the background, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED), value: linesOf(CLAIMED) }), 15000);
+	const said = await ctx.waitFor("the card says who picks the yes up, in the run that reported it", () => ({ ok: linesOf(CLAIMED).includes(YES_LINE), last: linesOf(CLAIMED), value: linesOf(CLAIMED) }), 15000);
 	if (said[0] !== YES_LINE || said.some((l) => /in a\s+moment/.test(l))) throw new Error(`the yes was not sent at the press: ${JSON.stringify(said)}`);
 	const queued = await ctx.waitFor("the queued yes says it waits, with Cancel", () => {
 		const now = card(CLAIMED);
@@ -149,7 +149,7 @@ export async function run(ctx) {
 	// The yes again, on the card the cancel opened: it runs in the background, in the loop's own run.
 	if (!reopened.acts.includes("claim")) throw new Error("the reopened card has no Yes");
 	press(`[data-inb="${CLAIMED}"] [data-act="claim"]`);
-	await ctx.waitFor("the card says the yes runs in the background again", () => ({ ok: linesOf(CLAIMED).filter((l) => l === YES_LINE).length === 2, last: linesOf(CLAIMED) }), 15000);
+	await ctx.waitFor("the card says the pickup again", () => ({ ok: linesOf(CLAIMED).filter((l) => l === YES_LINE).length === 2, last: linesOf(CLAIMED) }), 15000);
 	const resumed = await ctx.waitFor("the loop's run resumes with the yes, carrying its first turn", () => {
 		const asked = requests().filter((r) => lastUser(r).includes("A person read a finding your earlier run reported and said yes"));
 		const carried = asked.filter((r) => { const all = JSON.stringify(r.messages ?? []); return all.includes(FIRST_PROMPT) && all.includes(FIRST_ANSWER); });
