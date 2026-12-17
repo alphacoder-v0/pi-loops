@@ -623,6 +623,12 @@ weaker, and worth converting whenever one of them breaks.
       your own…, in the conversation's place*; *[first run] the first message, a conversation with
       messages or no starter hides the first run, and the starters go back to the end of the list;
       an error row does not*.
+- [x] In the list, where the starters are a new project's whole inbox, they carry the feed's mental
+      model in one line — *When your loops find something or need you, it lands here.* — since nothing
+      else says what the inbox is for while there are no loops to show it. The first run's own
+      paragraph says it in the conversation, so the line is the list's only.
+      `test/web-page.test.ts`: *[first run] at home the starters are in the list, where home shows
+      them, and they go back to the conversation's place in Chat*.
 - [x] An open form keeps its chosen reason, its comment, the comment's selection and the focus when
        the list is drawn again (the poll, or an action on another card), and closing it with **Cancel**,
        Esc or **No…** keeps them for when it is opened again. `test/web-page.test.ts`: *an open form keeps its reason, comment and selection across redraws; focus follows the card's answer*.

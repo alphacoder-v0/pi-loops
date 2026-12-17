@@ -5351,10 +5351,12 @@ test("[first run] at home the starters are in the list, where home shows them, a
 		assert.notEqual(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "the starters stay in the list");
 		assert.deepEqual(heads(), ["Start with a loop"], "under their list heading");
 		assert.equal(cards().length, 3);
+		assert.ok(allText(doc.getElementById("startersSlot")).includes("When your loops find something or need you, it lands here."), "the empty inbox says what the inbox is for");
 		doc.getElementById("tabChat").onclick({ preventDefault() {} });
 		assert.equal(doc.getElementById("firstRun").hidden, false, "Chat shows the first run");
 		assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "with the starters in it");
 		assert.deepEqual(heads(), [], "its own heading says it");
+		assert.ok(!allText(doc.getElementById("startersSlot")).includes("it lands here"), "in the conversation the first run's own words say it; the line is the inbox's");
 		doc.getElementById("tabInbox").onclick({ preventDefault() {} });
 		assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("lscroll"), "home again: the list");
 	} finally {
