@@ -3767,7 +3767,7 @@ function appendCardVerbs(card, c, decision, yes, newsBody, stat, parts) {
   stat.hidden = !!(kept?.open && inboxDone.get(c.id)?.withdrawn);
   no.setAttribute("aria-expanded", String(!!(kept && kept.open)));
   const actions = [inboxButton(yes, "claim", decision), no];
-  const reading = c.hasTranscript ? [inboxButton("Open the run", "run")] : [];
+  const reading = openRun(c);
   if (decision) {
     appendCardActions(card, undefined, [...actions, ...reading]);
   } else {
@@ -3835,6 +3835,26 @@ function appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, part
   card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
 }
 
+/** The run a card's transcript offers for reading, or nothing when the server sent no transcript. */
+function openRun(c) {
+  return c.hasTranscript ? [inboxButton("Open the run", "run")] : [];
+}
+
+/** The verbs of a card that cannot be answered: a yes that waits can still be taken back, and a
+ * transcript keeps its Open the run in every state — reading what the run said is not an answer,
+ * and the handled card is exactly where the person looks for what became of it. */
+function appendHandledVerbs(card, c, done, newsBody, parts) {
+  const waiting = c.cancel && (!done || done === c.line);
+  const reading = openRun(c);
+  if (!waiting && !reading.length) {
+    if (newsBody) card.append(newsBody.button);
+    return;
+  }
+  parts.buttons = [...(waiting ? [inboxButton("Cancel", "withdraw")] : []), ...reading];
+  appendCardActions(card, newsBody?.button, parts.buttons);
+  card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
+}
+
 /** One card. "done" is the line an action here was answered with. */
 function inboxCardEl(c, done, reopened) {
   const card = document.createElement("article");
@@ -3858,14 +3878,8 @@ function inboxCardEl(c, done, reopened) {
   const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };
   if (answerable) {
     appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, parts);
-  } else if (c.cancel && (!done || done === c.line)) {
-    // A yes that waits to run can be taken back, while the card says the server's line and not what
-    // an action here answered; one that started is stopped with Stop.
-    parts.buttons = [inboxButton("Cancel", "withdraw")];
-    appendCardActions(card, newsBody?.button, parts.buttons);
-    card.addEventListener("click", (e) => onCardClick(c, e && e.target, parts));
-  } else if (newsBody) {
-    card.append(newsBody.button);
+  } else {
+    appendHandledVerbs(card, c, done, newsBody, parts);
   }
   finishInboxCard(card, c, stat, parts);
   return card;

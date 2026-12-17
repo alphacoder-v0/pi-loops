@@ -4560,6 +4560,28 @@ test("a yes's card follows the server: the line of its answer's state, as it mov
 	assert.ok(texts(card()).includes("Done · Closed #412."));
 	dom.dispose();
 });
+test("a handled card keeps its Open the run: reading the transcript is not an answer", { timeout: 20_000 }, async () => {
+	// The card is exactly where the person looks for what became of it; its run is still there.
+	const done = { ...DECISION_CARD, status: "claimed", line: "Done · Closed #412." };
+	const { dom, cards, texts, button, click } = await inboxPage({
+		"/inbox?": { ...INBOX, cards: [NEWS_CARD], handled: [done] },
+		"/inbox/run": { id: DECISION_CARD.id, runId: "run-1", lines: [{ kind: "assistant", text: "the diff closes it" }] },
+	});
+	const card = () => cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
+	assert.ok(texts(card()).includes("Done · Closed #412."));
+	for (const label of ["Yes, do it", "No…"]) assert.equal(button(card(), label), undefined, `a handled card has no ${label}`);
+	assert.ok(button(card(), "Open the run"), "but its transcript still opens");
+	await click(card(), "Open the run");
+	assert.ok(dom.calls.some((c) => c.url === `/inbox/run?id=${DECISION_CARD.id}`));
+	const body = (globalThis as any).document.getElementById("detailBody");
+	assert.deepEqual(body.children.map((c: any) => c._text), ["assistant: the diff closes it"]);
+	const noTranscript = { ...NEWS_CARD, id: "inb-" + "e".repeat(32), status: "dismissed", line: "Dismissed" };
+	const other = await inboxPage({ "/inbox?": { ...INBOX, cards: [], handled: [noTranscript] } });
+	assert.equal(other.button(other.cards().filter((c: any) => c.dataset.inb === noTranscript.id).at(-1), "Open the run"), undefined, "no transcript, no Open the run");
+	other.dom.dispose();
+	dom.dispose();
+});
+
 test("a disabled card button looks disabled, and a disabled button does not change on hover", () => {
 	const src = PAGE;
 	assert.match(src, /\.icard button:disabled\{[^}]*opacity:\.45[^}]*cursor:default/);

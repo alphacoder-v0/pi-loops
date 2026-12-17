@@ -137,7 +137,8 @@ export async function run(ctx) {
 		const now = card(asked.id);
 		return { ok: !!now && now.line.startsWith("Done"), last: now, value: now };
 	}, 120000);
-	if (done.acts.length) throw new Error(`a done answer still has buttons: ${JSON.stringify(done)}`);
+	const answering = done.acts.filter((a) => a !== "run");
+	if (answering.length) throw new Error(`a done answer still offers an answer: ${JSON.stringify(done)}`);
 	shot("done.png");
 
 	// 4. The same call a second time in that run is not let through: it is asked about again, and the command ran once.
