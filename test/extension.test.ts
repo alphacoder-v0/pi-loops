@@ -14,6 +14,21 @@ test("[harness] the extension loads into a session of its own, registers its com
 	}
 });
 
+test("[goal-none] /goal with no goal explains the concept: what a condition is, one in words, and what setting one starts", { timeout: 30_000 }, async () => {
+	const ext = await loadExtension();
+	try {
+		await ext.command("goal");
+		const text = ext.text();
+		assert.match(text, /Goal: none/);
+		assert.match(text, /hold this session to a stop condition/, "what a goal is, not only the syntax");
+		assert.match(text, /after every turn an evaluator decides/, "what setting one starts");
+		assert.match(text, /e\.g\. \/goal the test suite passes and the changes are committed/, "one condition in words");
+		assert.match(text, /up to 8 continuations/, "the bound");
+	} finally {
+		await ext.stop();
+	}
+});
+
 test("[harness-isolation] a loaded extension's HOME, agent and loops directories are the harness's own: a launcher kept on an interactive start is never a person's", { timeout: 30_000 }, async () => {
 	const path = await import("node:path");
 	const home = process.env.HOME;
