@@ -674,14 +674,17 @@ http://127.0.0.1:4173/?token=3f9c…
 ```
 
 The view lists every loop of every project first: its name, its project, its schedule, `on`,
-`paused` or `proposed` (it waits for your yes), its next run and how its last run ended. Then it lists every conversation that is open somewhere or has a plain job, a rule or something
+`paused` or `proposed` (it waits for your yes), its next run and how its last run ended. Every rule
+of every project follows when one exists, as the rail words it: what it watches for, its action,
+its project, `on`, `disabled` or `proposed`, `once` or `repeat`, and when a fire-once rule fired.
+Then it lists every conversation that is open somewhere or has a plain job, a rule or something
 waiting, with where it is (`a terminal`, `this page`, `the background`, `closed`). Then a Since you
 last looked section: one line per project that ran a loop or filed a finding since the latest look
 (`/inbox` or the page's **Mark project seen**), for example `pi-loops: 3 runs (1 failed) · new findings`,
 its new findings marked, not counted. Then what is running, what waits in the words `pi-loops status` uses, the budget, failing
 loops (three failures in a row, as `/cron` marks them), recent runs and MCP servers, every time in the browser's own format and no pid. It refreshes
 every 15 seconds and keeps the place you had scrolled to. On a phone, each table row is a block of lines, each line with its column's
-name. `/background.json` is the same as JSON: the loops in `loops`, and each project's activity
+name. `/background.json` is the same as JSON: the loops in `loops`, the rules in `rules`, and each project's activity
 since the latest look in `sinceYouLooked`, one `{ cwd, runs, failed, findings }` row per project
 (`findings` is a count there).
 It is behind the page's token, like every other address of the page. A browser that paired before

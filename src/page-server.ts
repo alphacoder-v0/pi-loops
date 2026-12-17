@@ -873,11 +873,27 @@ export interface LoopRow {
 	last?: RecentRun;
 }
 
+/** A rule as the Background view lists it: every project's, redacted where the row is built. */
+export interface RuleRow {
+	id: string;
+	/** What it watches for and what it runs, already redacted (src/redact.ts). */
+	condition: string;
+	action: string;
+	cwd: string;
+	enabled: boolean;
+	/** A rule that waits for the person's yes. */
+	proposed: boolean;
+	fireOnce: boolean;
+	/** When a fire-once rule fired and spent itself. */
+	firedAt?: string;
+}
+
 export interface HostStatus {
 	snapshot: HostSnapshot;
 	managed: HostServiceRecord["managed"];
 	sessions: SessionRow[];
 	loops: LoopRow[];
+	rules: RuleRow[];
 	sinceYouLooked: ProjectSince[];
 }
 
@@ -975,6 +991,18 @@ function openIn(holder: SessionHolderView): string {
 	}
 }
 
+// A rule is not a loop, and a project that watches only by rules has no loops: without this table
+// the view answered "what is pi-loops watching for?" with "No loops yet" and an unexplained count
+// in the Conversations table. The words are the rail's: once/repeat, proposed/on/disabled. The rows
+// are redacted where they are built (host.ts) and again here, as every preview is: redact is
+// written idempotent, and a secret is the one thing a second pass cannot make worse.
+function rulesSection(rules: readonly RuleRow[], grid: (heads: readonly string[], rows: readonly (readonly string[])[]) => string, project: (cwd: string | undefined) => string, time: (iso: unknown) => string, e: (v: unknown) => string): string {
+	// No section at all when no rule exists: an empty table is noise, and most projects have no rules.
+	if (!rules.length) return "";
+	const rows = rules.map((rule) => [`<td title="${e(plainText(rule.id))}">${e(plainText(fitChars(redact(rule.condition), 80)))}</td>`, `<td>${e(plainText(fitChars(redact(rule.action), 80)))}</td>`, project(rule.cwd), `<td>${rule.proposed ? "proposed" : rule.enabled ? "on" : "disabled"}</td>`, `<td>${rule.fireOnce ? "once" : "repeat"}</td>`, `<td>${rule.firedAt ? time(rule.firedAt) : "—"}</td>`]);
+	return `<section><h2>Rules</h2>${grid(["when", "action", "project", "state", "fires", "fired"], rows)}</section>`;
+}
+
 /** Renders a static page; escaping each displayed status value keeps conversation and model text inert. */
 export function renderHostPage(s: HostStatus): string {
 	const e = escapeHtml;
@@ -1007,6 +1035,7 @@ export function renderHostPage(s: HostStatus): string {
 	const loops = s.loops.length
 		? grid(["loop", "project", "schedule", "state", "next run", "last run"], s.loops.map((loop) => [`<td title="${e(plainText(loop.id))}">${e(plainText(loop.label))}</td>`, project(loop.cwd), `<td>${e(loop.schedule)}</td>`, `<td>${loop.proposed ? "proposed" : loop.enabled ? "on" : "paused"}</td>`, `<td>${loop.enabled && loop.next ? time(loop.next) : "—"}</td>`, `<td>${loop.last ? `${ended(loop.last)}${endedWhy(loop.last)}` : "—"}</td>`]))
 		: `<p>No loops yet.</p>`;
+	const rules = rulesSection(s.rules, grid, project, time, e);
 	const running = [...snap.runs.map((run) => `${e(run.label)} since ${time(run.startedAt)}: ${e(run.promptPreview)}`), ...snap.checks.map((check) => `check ${e(check.sourceLabel)}/${e(check.eventLabel)} since ${time(check.startedAt)}: ${e(check.cwd)}`)];
 	const due = snap.nextDue ? `next run ${time(snap.nextDue)}` : "";
 	// Nothing running is one line with the next run, as `pi-loops status` writes it.
@@ -1028,7 +1057,7 @@ body{font:var(--fs-md)/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding
 </style></head><body>
 <header><p><a href="/">← back to the page</a></p><h1>pi-loops in the background</h1><p>pi-loops ${e(snap.version ?? "—")} · started ${time(snap.startedAt)}${snap.model ? ` · model ${e(snap.model)}` : ""}</p>${handover}</header>
 <section><h2>Loops</h2>${loops}</section>
-<section><h2>Conversations</h2>${table}</section>
+${rules}<section><h2>Conversations</h2>${table}</section>
 ${since}
 <section><h2>Running</h2>${runningHtml}</section>
 ${waiting}${budget}${failing}${recent}${mcp}
