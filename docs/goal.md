@@ -53,6 +53,7 @@ than dropping the goal.
 ```
 /goal <condition>     hold this session to a condition (then send a prompt to begin)
 /goal                 show the condition, the status, and what the evaluator last said
+                      (with none set: what a goal is, one condition in words, and what setting one starts)
 /goal pause           stop evaluating, keep the condition
 /goal resume          start evaluating again
 /goal clear           drop the goal
