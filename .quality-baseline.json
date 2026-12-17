@@ -1555,20 +1555,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "fab3a45adbecb017": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "src/web/page.js",
-      "count": 2,
-      "metric": 5,
-      "metrics": [
-        5,
-        5
-      ],
-      "sample": "5 duplicated lines in clone-gehfhadkdhdbdigfdjdgdbgd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "0b103983118aa554": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -5757,6 +5743,12 @@
       "at": "2026-12-14T03:47:28+00:00",
       "event": "prune",
       "removed": 4,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-17T21:26:25+00:00",
+      "event": "prune",
+      "removed": 1,
       "tightened": 0
     }
   ]

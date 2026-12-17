@@ -1223,9 +1223,13 @@ weaker, and worth converting whenever one of them breaks.
       the row*.
 - [x] A recipe's hand-over in the conversation (`/recipe add` asking for a tracker description,
       `/recipe update` asking about a merge) is folded to its first sentence; a click opens the
-      whole brief, and copy takes all of it (#434). Other pi-loops turns show whole.
+      whole brief, and copy takes all of it (#434). A goal's continuation is the same shape — a
+      machine-written brief for the agent — and folds the same way; the one line of it a person
+      reads, what is missing, is already held in the goalbar while the goal runs. Other pi-loops
+      turns show whole.
       `test/web-page.test.ts`: *[recipe-brief] a recipe's hand-over is folded to its first sentence
-      and opens on a click; another pi-loops turn is shown whole (#434)*.
+      and opens on a click; another pi-loops turn is shown whole (#434)*; *[goal-brief] a goal's
+      continuation is folded to its first sentence, as a recipe's hand-over is*.
 - [x] When loops and checks cannot run, the inbox says so at its top, in a sentence and in the
       ink of the text, and lights the Inbox dot, so Chat shows it too (#437). The upgrade's pause
       says its line with **Resume pi-loops**. pi-loops not running while a loop or rule in this

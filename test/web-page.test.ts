@@ -8323,6 +8323,29 @@ test("[recipe-brief] a recipe's hand-over is folded to its first sentence and op
 	dom.dispose();
 });
 
+test("[goal-brief] a goal's continuation is folded to its first sentence, as a recipe's hand-over is; the evaluator's reason stays in the goalbar", { timeout: 20_000 }, async () => {
+	// The continuation is machine-written instructions for the agent (goalcron audit: transparency
+	// yes, dignity no), and the part a person reads — what is missing — is already held in the
+	// goalbar while the goal is pursued. The fold is the recipe hand-over's own answer (#434).
+	const continuation = "[Trigger goal-6c0f119442df1949baf055a4776066cb] The current /goal is not satisfied yet.\n\nGoal condition:\nthe release checklist is initialled\n\nGoal evaluator says what is missing or blocking completion:\nthe checklist still misses initials\n\nContinue working toward the goal. Do not claim completion until the transcript contains explicit evidence.";
+	const dom = stubDom(STATE, {
+		messages: [
+			{ role: "custom", customType: "pi-loops:turn", display: true, content: continuation, details: { piLoopsRow: { lane: "s", id: "goal-6c0f119442df1949baf055a4776066cb", at: "2026-12-09T00:00:00Z" } } },
+		],
+	});
+	await new Function(pageScript())();
+	await dom.started();
+	const folded = dom.made.filter((el: any) => el.tag === "details" && el.className === "brief");
+	assert.equal(folded.length, 1, "the continuation is folded");
+	const [summary, whole] = folded[0].children;
+	assert.equal(summary._text, "The current /goal is not satisfied yet.", "the first sentence, without the trigger id");
+	assert.match(whole._text, /the checklist still misses initials/, "the evaluator's reason is inside, a click away");
+	assert.match(whole._text, /Do not claim completion/, "the whole instruction is inside");
+	assert.equal(folded[0].open, undefined, "it starts folded");
+	assert.equal(folded[0]._parent.raw, continuation, "copy takes the whole prompt");
+	dom.dispose();
+});
+
 test("[paused-note] loops that cannot run are said at the top of the inbox and light its dot, on a phone too; nothing is said with no loop on or with pi-loops running (#437)", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
 	const phoneMedia = (q: string) => ({ matches: /max-width:(760|900|1100)px/.test(q), addEventListener() {} });

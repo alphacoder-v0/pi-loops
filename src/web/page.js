@@ -1170,13 +1170,14 @@ function renderToolResultMessage(message, fromStream) {
 /** pi-loops's own turn: a recipe's hand-over is folded to its first sentence, a click opening the rest. */
 function renderTurnMessage(message) {
   if (message.display === false) return;
-  const text = typeof message.content === "string" ? message.content : (message.content || []).filter((c) => c.type === "text").map((c) => c.text).join("");
-  // A recipe's hand-over (`/recipe add`, `/recipe update`) is a long brief for the model: it is
-  // folded to its first sentence, and a click opens the rest. Its row id, in its details and at
-  // the head of its text, says it is one.
-  const recipe = /^recipe-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger recipe-/.test(text);
-  const body = row("user", "pi-loops", recipe ? "" : text);
-  if (recipe) {
+  const text = userMessageContent(message).text;
+  // A recipe's hand-over (`/recipe add`, `/recipe update`) and a goal's continuation are long briefs
+  // for the model: folded to the first sentence, and a click opens the rest. The continuation's one
+  // line a person reads — what is missing — is already held in the goalbar while the goal runs, so
+  // the fold keeps nothing back. The row id, in the details and at the head of the text, says it is one.
+  const brief = /^(recipe|goal)-/.test(str(message.details?.piLoopsRow?.id)) || /^\[Trigger (recipe|goal)-/.test(text);
+  const body = row("user", "pi-loops", brief ? "" : text);
+  if (brief) {
     body.append(foldedBrief(text));
     body.raw = text; // the copy button copies the whole brief, folded or not
   }
