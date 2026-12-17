@@ -4469,9 +4469,9 @@ test("the Loops pane shows Goal only while a goal is set, and has no This conver
 	assert.equal(doc().getElementById("goalBox").hidden, true, "no goal: no section that says none");
 	assert.equal(doc().getElementById("goalbar").hidden, true, "and no bar above the composer");
 	dom.dispose();
-	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, lastReason: "3 tests still fail" } }, {});
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, maxContinuations: 8, lastReason: "3 tests still fail" } }, {});
 	assert.equal(doc().getElementById("goalBox").hidden, false);
-	assert.deepEqual(doc().getElementById("goal").children.map((c: any) => c._text), ["tests pass", "pursuing (2)", "evaluator: 3 tests still fail"]);
+	assert.deepEqual(doc().getElementById("goal").children.map((c: any) => c._text), ["tests pass", "pursuing (2/8)", "evaluator: 3 tests still fail"]);
 	dom.dispose();
 });
 
@@ -4481,9 +4481,9 @@ test("an active goal says its state above the composer, where it is answered", {
 		const bar = doc().getElementById("goalbar");
 		return bar.children.map((c: any) => c._text).join("");
 	};
-	let dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, lastReason: "3 tests still fail" } }, {});
+	let dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "pursuing", iterations: 2, maxContinuations: 8, lastReason: "3 tests still fail" } }, {});
 	assert.equal(doc().getElementById("goalbar").hidden, false);
-	assert.equal(barText(), "Goal: tests pass — pursuing (2) — 3 tests still fail");
+	assert.equal(barText(), "Goal: tests pass — pursuing (2/8) — 3 tests still fail");
 	dom.dispose();
 	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "waiting", iterations: 2, lastReason: "which branch should I use?" } }, {});
 	assert.equal(barText(), "Goal: tests pass — waits on you — which branch should I use? Answer here and the goal goes on.", "a question keeps its own mark");

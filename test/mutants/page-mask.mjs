@@ -28,7 +28,7 @@ export default [
 		id: "03",
 		title: "a goal's condition and reason reach the page unmasked",
 		file: "src/page-children.ts",
-		find: "goal: this.live.goal && { ...this.live.goal, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },",
+		find: "goal: this.live.goal && { ...this.live.goal, maxContinuations: MAX_CONTINUATIONS, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },",
 		replace: "goal: this.live.goal,",
 		commands: [named("^a key in a job's prompt does not reach the page")],
 	},

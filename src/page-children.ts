@@ -13,6 +13,7 @@ import type * as http from "node:http";
 import * as path from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { PERSON_SEND_GRACE_MS } from "./engine.ts";
+import { MAX_CONTINUATIONS } from "./goal.ts";
 import { entriesReadable as fileEntriesReadable } from "./held-read.ts";
 import { OWN_GROUP } from "./platform.ts";
 import { DELIVERY_JOB_ID, holderAlive, type ProcessProbe, procStart, type SessionLease, sessionFileName, systemProbe } from "./lease.ts";
@@ -637,7 +638,7 @@ export class PageChild {
 			requests: extra.requests(s.sessionId, !s.isStreaming && !s.isCompacting),
 			queue: this.live.queue,
 			// The condition and the evaluator's reason are text a person typed or a model wrote, as a prompt is.
-			goal: this.live.goal && { ...this.live.goal, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },
+			goal: this.live.goal && { ...this.live.goal, maxContinuations: MAX_CONTINUATIONS, condition: maskSecrets(this.live.goal.condition), lastReason: maskSecrets(this.live.goal.lastReason) },
 			lastPoll: this.live.lastPoll,
 			runtime: this.live.runtime,
 			pendingAsks: [...this.live.pendingAsks.values()].map(({ expiresAt, ...ask }) => (expiresAt === undefined ? ask : { ...ask, timeout: Math.max(1, expiresAt - Date.now()) })),
