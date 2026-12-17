@@ -5857,9 +5857,14 @@ function watchSettle(rec, line, created) {
   rec.card.classList.add("done");
   // The panel changes now, not at the next timer, which a hidden tab never reaches: a watch set
   // up joins it, a cancelled one must not wait there as a ghost whose Answer errors. A reload
-  // reads them all anyway. The starters and the inbox count change only when one was set up.
+  // reads them all anyway. The starters and the inbox count change only when one was set up, and
+  // its sentence is spent: left in the box it reads as an invitation to read it again, into the
+  // duplicate's error. A cancel or a failure keeps it, to reword.
   refresh().catch(() => {});
-  if (created) refreshInbox().catch(() => {});
+  if (created) {
+    $("watchText").value = "";
+    refreshInbox().catch(() => {});
+  }
   if (rec.modal && watchDialog().open) {
     $("watchClose").onclick();
     $("input").focus();
