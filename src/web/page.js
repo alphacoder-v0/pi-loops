@@ -1466,6 +1466,13 @@ async function sendState(j, enabled) {
   refresh().catch(() => {});
 }
 
+/** A rule row's Pause or Resume: the same note and redraw a loop's state change gets. */
+async function sendRuleState(ruleId, enabled) {
+  const r = await inboxPost("/rules/state", { ruleId, enabled });
+  stateNote.set("rule:" + ruleId, r.status === 200 ? (r.body.line === "already on" || r.body.line === "already paused" ? str(r.body.line) : enabled ? "Resumed." : "Paused.") : "Could not do that: " + str(r.body && r.body.error || "no answer"));
+  refresh().catch(() => {});
+}
+
 /**
  * A loop's gate line (design 6.7): the command whole, as the server sent it (`gateShown`: what runs),
  * and when its output last changed, in this browser's time. Not cut: a cut would hide what follows it.
@@ -1716,14 +1723,23 @@ function jobCardBody(j, prompt, fired, proposed, off) {
 function ruleCard(r) {
   const when = str(r.condition);
   const cut = clipChars(when, 80);
+  const id = safeText(r.id);
+  const off = down ? " disabled" : "";
   const ruleProposed = !r.enabled && !!(r.proposed || proposedKeys.has("rule:" + str(r.id)));
-  return '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + safeText(r.id) + '">' +
-    // A proposal's Answer sits beside the name as a loop's verb does, so it does not squeeze the name.
-    '<summary><span class="t">' + (ruleProposed ? '<span class="nm">' : "") + '<b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span>" +
-    (ruleProposed ? '</span><button data-answer="rule:' + safeText(r.id) + '">Answer</button>' : "") + "</span>" +
-    (r.look ? '<span class="m looks" data-rulelook="' + safeText(r.id) + '"></span>' : "") +
+  // The verb follows the state exactly as a loop's does (#443): Answer for a proposal; otherwise
+  // the one management a rule has — Pause or Resume, as /triggers disable|enable — since the web
+  // deletes nothing. Without it a rule made here could not even be turned off here.
+  const verb = ruleProposed ? '<button data-answer="rule:' + id + '">Answer</button>'
+    : r.enabled ? '<button data-rulestate="' + id + '" data-on="0"' + off + ">Pause</button>"
+    : '<button data-rulestate="' + id + '" data-on="1"' + off + ">Resume</button>";
+  const note = stateNote.get("rule:" + str(r.id));
+  return '<details class="card rule' + (r.enabled ? "" : " off") + '" data-key="rule:' + id + '">' +
+    '<summary><span class="t"><span class="nm"><b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span></span>" +
+    verb + "</span>" +
+    (r.look ? '<span class="m looks" data-rulelook="' + id + '"></span>' : "") +
     "</summary>" +
     '<div class="body">' +
+    (note ? '<div class="m note">' + safeText(note) + "</div>" : "") +
     (cut !== when ? '<pre class="full">when ' + safeText(when) + "</pre>" : "") +
     '<pre class="full">→ ' + safeText(r.action) + "</pre>" +
     "</div></details>";
@@ -1744,6 +1760,10 @@ function wireSidebarCards(box) {
   box.querySelectorAll("[data-state]").forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation();
     sendState({ id: b.dataset.state }, b.dataset.on === "1").catch(() => {});
+  }));
+  box.querySelectorAll("[data-rulestate]").forEach((b) => (b.onclick = (e) => {
+    e.preventDefault(); e.stopPropagation();
+    sendRuleState(b.dataset.rulestate, b.dataset.on === "1").catch(() => {});
   }));
   box.querySelectorAll("[data-copy]").forEach((b) => {
     const card = b.closest?.("details[data-key]");
