@@ -4654,8 +4654,11 @@ function drawStarters() {
 
 /**
  * Add: the recipe wizard, run by this conversation's pi with the command a person may type here,
- * at report. Its questions are this page's dialogs; closing one installs
- * nothing, and Add is live again. Once the loop exists, the next answer offers no starters.
+ * at report. Its questions are this page's dialogs. The prompt's return is the queueing, not the
+ * install: the wizard then runs for minutes, so Add stays inert for the page session once the
+ * prompt is accepted — a second press would send the whole handoff again (#782). Closing a dialog
+ * installs nothing, and the retry is the reload, which offers the starter again. Once the loop
+ * exists, the next answer offers no starters.
  */
 async function addStarter(name) {
   if (starterBusy.has(name) || terminalHolds() || !offeredStarters().some((s) => s.name === name)) return;
@@ -4663,8 +4666,12 @@ async function addStarter(name) {
   starterLine.delete(name);
   drawStarters();
   const r = await api("/prompt", { text: "/recipe add " + name + " --level report" });
-  starterBusy.delete(name);
-  if (!r.success) starterLine.set(name, "Not added: " + plain(str(r.error)));
+  if (!r.success) {
+    starterBusy.delete(name);
+    starterLine.set(name, "Not added: " + plain(str(r.error)));
+  } else {
+    starterLine.set(name, "Asked in the conversation — answer its questions there.");
+  }
   drawStarters();
   refreshList().catch(() => {});
 }

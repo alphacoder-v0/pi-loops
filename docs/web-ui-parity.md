@@ -597,8 +597,12 @@ weaker, and worth converting whenever one of them breaks.
       carries its summary*. `test/page-server.test.ts`: *GET /inbox offers three starters, in the design's
       order, only for the open conversation's project and only while it has no loop and no rule*.
 - [x] **Add** sends `/recipe add <name> --level report` to this conversation's pi, exactly what a
-      person may type in the composer, and the wizard's questions are this page's dialogs; closing
-      one installs nothing and Add is live again. A refusal says why. In a conversation a terminal
+      person may type in the composer, and the wizard's questions are this page's dialogs. The
+      prompt's return is the queueing, not the install: the wizard then runs for minutes, so Add
+      stays inert for the page session once the prompt is accepted, with the line that the install's
+      questions are in the conversation — a second press would send the whole handoff again (#782).
+      Closing a dialog installs nothing, and the retry is the reload. A refusal says why and frees
+      Add at once, since nothing was queued. In a conversation a terminal
       holds, Add is replaced by the terminal command, with **Copy**. `test/web-page.test.ts`: *an
       empty project shows three starters, each its name, one line and Add, and Add runs the wizard
       with the constant command*; *a starter the pi refuses says why; a terminal-held conversation shows
