@@ -449,7 +449,9 @@ weaker, and worth converting whenever one of them breaks.
       latest listed card, so a new reply brings its thread up, and a thread's replies stay under its
       root, the oldest first. Handled also shows the newest cards first by the time they were filed. The terminal and `pi-loops inbox list` keep the oldest first, the newest
       next to the prompt. A card has a line of where it came from (its loop or rule) only when the list holds more than one loop's findings; no card says who acts on a yes. **Open the run** is there only when the finding has a run this page can read
-      (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*).
+      (`test/page-server.test.ts`: *See the run is offered only for a transcript the server would read*), and a card keeps it after it is
+      answered: reading the run is not an answer, and the handled card is where the person looks for what became of it
+      (`test/web-page.test.ts`: *a handled card keeps its Open the run: reading the transcript is not an answer*).
       Every card carries its finding's whole id; no button names a position. Past fifty, the oldest
       cards are left out and **+ N older** says how many, at the end of News (`test/inbox-card.test.ts`: *newestCards
       keeps decisions first and leaves out the oldest of each group*). `test/web-page.test.ts`:
