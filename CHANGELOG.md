@@ -5,6 +5,60 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-17
+
+### Added
+
+- While a goal is active, the page shows its condition, its status and what to do next above the composer
+  of the conversation that holds it, in the terminal's words. Before, a goal that waited on you said so
+  only in a feed row that scrolled away, or in the Loops rail, which on a phone is another tab away. The
+  line is read only. The rail's goal box shows its detail as separate lines (#779).
+- A rule's row on the page has **Pause** when the rule is on and **Resume** when a person turned it off,
+  as a loop's row does. They do what `/triggers disable` and `/triggers enable` do. **Remove** stays in
+  the terminal, because the page deletes nothing. When a press is refused, the row says why (#790, #795).
+
+### Changed
+
+- Chat shows the one line that names what waits in the Inbox, such as a risky command or a failing loop,
+  at every window width. Before, only a phone showed it (#776).
+- Consecutive failures of one loop with the same error share one row in the page's activity list, with a
+  count and the time and details of each run. A run that has an Inbox card keeps its own row (#778).
+- The install confirmation of a recipe starts with what the recipe gets you and with each job's schedule
+  and first run. The file paths, the exact `/cron add` lines, the forbidden list, the budget and the
+  preflight follow. The receipt after a yes has the same order (#785).
+- A line under the starter cards says that they are recipes and points to the full list (#786).
+- `/goal` with no goal says what a goal is, gives an example condition and names the limit on
+  continuations. Before, it showed only the syntax (#789).
+- The receipt of a rule, and its line when it is set up, say when the rule fires ("fires when the build
+  lands") (#781).
+- The page names its buttons in sentence case: **+ New conversation**, **Run**, **Send**, **Discard**
+  (#777).
+- The pairing page says "Checking code…" while it checks a code. When a code is refused, it explains how
+  to get a new code and keeps the form ready. It says that a code lasts up to ten minutes, and it fits a
+  narrow screen (#775).
+
+### Fixed
+
+- A yes from the page says which run picks the answer up in the background, in the terminal's words.
+  Before, it said "Running in the background", but up to thirty seconds could pass before anything ran
+  (#793).
+- An Inbox card that moves to Handled after you answer it keeps **Open the run**. Before, the button went
+  away when the answer was accepted (#792).
+- After you answer an Inbox card in a long inbox, the page keeps the card's receipt in view while the card
+  moves to Handled. Later refreshes do not scroll the page (#791).
+- An answered proposal's receipt shows under Handled, not under Needs you. Needs you holds only what still
+  waits (#783).
+- A yes in a dialog in a long conversation scrolls to the outcome at the bottom, as a send does. A no or
+  Esc leaves the page where it was (#784).
+- **Open the run** shows what the run told you. Before, for a loop whose whole answer was its Inbox
+  filing, the window showed the raw `<inbox>` and `<loop-state>` tags. `/cron trace` changes the same way
+  (#787, #794).
+- In a project with no loop and no rule, an active goal keeps the Loops rail and the phone's Loops tab,
+  where its goal box is (#788).
+- After `/goal clear`, the page no longer shows a goal box for the cleared goal (#780).
+- The **Newer** button above the composer no longer covers the goal line or another status line above
+  the composer. A long word in a status line wraps instead of widening the page (#779).
+
 ## [0.27.3] - 2026-12-14
 
 ### Changed
