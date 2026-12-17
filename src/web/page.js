@@ -4615,8 +4615,13 @@ function drawStarters() {
   startersDrawn = print;
   slot.innerHTML = "";
   if (!list.length) return;
-  // In the first-run section, its own heading says this.
-  if (!home) slot.append(textEl("h3", "grp", "Start with a loop"));
+  // In the first-run section, its own heading says this. In the list the cards are the whole of a
+  // new project's inbox, and nothing said what the inbox is for: the one line of the feed's mental
+  // model, while there are no loops yet to show it (starters are offered only then).
+  if (!home) {
+    slot.append(textEl("h3", "grp", "Start with a loop"));
+    slot.append(textEl("div", "im", "When your loops find something or need you, it lands here."));
+  }
   for (const s of list) {
     const card = document.createElement("section");
     card.className = "icard starter";
