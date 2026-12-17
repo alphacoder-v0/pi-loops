@@ -4254,6 +4254,8 @@ function whoWatchesWords(jobs, rules) {
 /**
  * An inbox with nothing for the person says so in one line (#484): silence alone reads the same as
  * nothing set up or the wrong project. A card, a proposal, a failing or a paused note replaces it.
+ * The proposals of other conversations wait in the inbox itself, so the needsSlot count covers
+ * them; this conversation's own wait in its transcript and are counted from the listed proposals.
  */
 function allClearWords() {
   const a = inboxAnswer;
@@ -4261,6 +4263,7 @@ function allClearWords() {
   if (!a || !r || r.cwd !== a.cwd || loopFilter || !r.automation?.installed) return "";
   if ($("needsSlot").children.length || a.cards.length || num(a.more)) return "";
   if (!$("pausedNote").hidden || !$("failingNote").hidden) return "";
+  if (proposalsHere.some((p) => !proposalCards.get(proposalKey(p))?.line)) return "";
   const listOf = (v) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object") : []);
   const [allJobs, allRules] = [listOf(r.automation.jobs), listOf(r.automation.rules)];
   const jobs = allJobs.filter((j) => j.enabled);
