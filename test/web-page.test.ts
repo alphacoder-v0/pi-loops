@@ -5554,6 +5554,18 @@ test("a click posts the option to /watch/answer once, and the receipt or the alr
 	dom.dispose();
 });
 
+test("a cancelled watch re-reads the state now: the proposed row leaves the rail with the cancel, not at the next poll", { timeout: 20_000 }, async () => {
+	// Cancel removes the job server-side, and a rail that still says proposed offers Answer on a ghost.
+	const { dom, cards } = await watchPage({ "/watch/answer": { outcome: "cancelled", line: "cancelled: cron-22222222 is removed and nothing ran" }, "/watch": listed(proposedJob(2)) });
+	const states = () => dom.calls.filter((c: any) => c.url.endsWith("/state")).length;
+	const before = states();
+	cardParts(cards("feed")[0]).button("Cancel").onclick();
+	await settled();
+	assert.equal(cardParts(cards("feed")[0]).status, "Cancelled. Nothing runs.");
+	assert.ok(states() > before, "the state is asked again now, as it is when one is set up");
+	dom.dispose();
+});
+
 test("[inbox-proposals] another conversation's proposal in this project waits under Needs you with its buttons, once; this conversation's stays in its transcript; a proposed row leads to its card (#465)", { timeout: 20_000 }, async () => {
 	// GET /watch scoped to the inbox's project says which watches are there (`here`).
 	const scoped = (...ps: Array<[Proposal, boolean]>) => ({ proposals: ps.map(([p, here]) => ({ ...proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here })) });
