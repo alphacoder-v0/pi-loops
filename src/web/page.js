@@ -2180,7 +2180,11 @@ function onAsk(req) {
    * about to run goes in a box of its own, the reasoning goes under it.
    */
   const { subject, why } = askParts(String(req.message || ""));
-  $("askBody").textContent = plain(subject);
+  // No message, no box: the wizard's level question is all in the title, and the body pre still
+  // rendered — a bordered empty frame above the choices. Nothing empty earns a frame.
+  const body = $("askBody");
+  body.textContent = plain(subject);
+  body.hidden = !subject.trim();
   const reason = $("askWhy");
   reason.textContent = plain(why);
   reason.hidden = !why;

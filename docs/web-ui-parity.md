@@ -1080,7 +1080,9 @@ weaker, and worth converting whenever one of them breaks.
       a native select sized to the longest one overflowed the dialog, the rest invisible until the
       dropdown opened — the first row the standing answer, as the select's first option was.
       `test/web-page.test.ts`: *a select's choices are rows the whole text fits in, the first
-      checked; the answer is the checked row*.
+      checked; the answer is the checked row*. An ask with no message draws no empty body box:
+      the wizard's level question is all in the title, and the frame still rendered, empty.
+      `test/web-page.test.ts`: *an ask with no message draws no empty body box*.
 - [x] A confirmation shows what is about to happen apart from the reasoning about it, so it cannot
       be read as prose and waved through. `test/web-page.test.ts`: *a confirmation shows what is
       about to run*.
