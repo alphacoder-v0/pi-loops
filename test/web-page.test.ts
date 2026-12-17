@@ -60,6 +60,7 @@ function mockJsonBody(url: string, answered: string | undefined, answers: Record
 function selectAllIn(e: any, sel: string): any[] {
 	const exact: Record<string, any[]> = {
 		"[data-state]": e._stateButtons ?? [],
+		"[data-rulestate]": e._rulestateButtons ?? [],
 		"[data-run]": e._runButtons ?? [],
 		"[data-answer]": e._answerButtons ?? [],
 		"img[data-file]": e._files ?? [],
@@ -168,6 +169,13 @@ function stubDom(state: unknown, history: unknown, session = new Map<string, str
 					const button = el("button");
 					button.dataset.state = m[1]; button.dataset.on = m[2]; button._text = m[3];
 					e._stateButtons.push(button);
+				}
+				e._rulestateButtons = [];
+				const rulestates = /<button\b[^>]*data-rulestate="([^"]*)"[^>]*data-on="([^"]*)"[^>]*>([^<]*)<\/button>/g;
+				while ((m = rulestates.exec(e._html))) {
+					const button = el("button");
+					button.dataset.rulestate = m[1]; button.dataset.on = m[2]; button._text = m[3];
+					e._rulestateButtons.push(button);
 				}
 				e._runButtons = [];
 				const runs = /<button\b[^>]*data-run="([^"]*)"[^>]*>([^<]*)<\/button>/g;
@@ -6926,6 +6934,29 @@ test("a loop card offers Pause or Resume except for a proposal; each posts its e
 		await settled();
 		assert.deepEqual(dom.calls.filter((c) => c.url === "/loops/state").map((c) => c.body), [
 			{ jobId: "cron-aaaaaaaa", enabled: false }, { jobId: "cron-bbbbbbbb", enabled: true },
+		]);
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("a rule card offers Pause or Resume except for a proposal; each posts its enabled state to /rules/state", { timeout: 20_000 }, async () => {
+	const state: any = loopState({});
+	state.automation.rules = [
+		{ id: "dyn-aaaaaaaa", condition: "build done", action: "print it", enabled: true, fireOnce: false },
+		{ id: "dyn-bbbbbbbb", condition: "deploy finished", action: "tell me", enabled: false, fireOnce: true },
+		{ id: "dyn-cccccccc", condition: "tests pass", action: "say so", enabled: false, fireOnce: false, proposed: { id: "proposal" } },
+	];
+	const dom = await startPage(state, { "/rules/state": { ok: true, enabled: false, line: "paused" } });
+	try {
+		const buttons = () => (globalThis as any).document.getElementById("auto").querySelectorAll("[data-rulestate]") as any[];
+		assert.deepEqual(buttons().map((b) => [b.dataset.rulestate, b._text]), [["dyn-aaaaaaaa", "Pause"], ["dyn-bbbbbbbb", "Resume"]], "a proposed rule keeps its Answer instead");
+		press(buttons()[0]);
+		await settled();
+		press(buttons()[1]);
+		await settled();
+		assert.deepEqual(dom.calls.filter((c) => c.url === "/rules/state").map((c) => c.body), [
+			{ ruleId: "dyn-aaaaaaaa", enabled: false }, { ruleId: "dyn-bbbbbbbb", enabled: true },
 		]);
 	} finally {
 		dom.dispose();

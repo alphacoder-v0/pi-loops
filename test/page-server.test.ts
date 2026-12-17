@@ -3152,6 +3152,38 @@ test("[page-pause] POST /loops/state {jobId, enabled} pauses and resumes a loop 
 	}
 });
 
+test("[rule-pause] POST /rules/state {ruleId, enabled} pauses and resumes a rule as /triggers disable and /triggers enable do, behind the token", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-rulestate-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		fs.mkdirSync(page.loops, { recursive: true });
+		// A project the page lists is one its jobs, leases or findings name; the loop is what makes
+		// this one known, as in the loop state test.
+		fs.writeFileSync(path.join(page.loops, "jobs.json"), JSON.stringify({ version: 2, jobs: [loopJob(dir)] }));
+		fs.writeFileSync(path.join(page.loops, "triggers.json"), JSON.stringify({ version: 1, rules: [{ id: "dyn-aaaaaaaa", condition: "~/build.done appears", action: "print it", cwd: dir, enabled: true }] }));
+		const send = (headers: Record<string, string>, b: unknown) => fetch(`${page.url}rules/state`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(b) });
+		assert.equal((await send({}, { ruleId: "dyn-aaaaaaaa", enabled: false })).status, 401, "no token");
+		assert.deepEqual(await page.post("rules/state", { ruleId: "../triggers", enabled: false }), { status: 400, body: { error: "bad rule id" } });
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa" }), { status: 400, body: { error: "enabled is true or false" } });
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa", enabled: false, extra: true }), { status: 400, body: { error: 'unknown field "extra"' } });
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-bbbbbbbb", enabled: false }), { status: 404, body: { error: "no such rule" } });
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa", enabled: false }), { status: 200, body: { ok: true, enabled: false, line: "paused" } });
+		let rules = JSON.parse(fs.readFileSync(path.join(page.loops, "triggers.json"), "utf8")).rules;
+		assert.equal(rules[0].enabled, false, "the store the tick reads is paused");
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa", enabled: false }), { status: 200, body: { ok: true, enabled: false, line: "already paused" } });
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa", enabled: true }), { status: 200, body: { ok: true, enabled: true, line: "resumed" } });
+		rules = JSON.parse(fs.readFileSync(path.join(page.loops, "triggers.json"), "utf8")).rules;
+		assert.equal(rules[0].enabled, true);
+		rules[0].proposed = { id: "proposal" };
+		fs.writeFileSync(path.join(page.loops, "triggers.json"), JSON.stringify({ version: 1, rules }));
+		const proposedBefore = fs.readFileSync(path.join(page.loops, "triggers.json"), "utf8");
+		assert.deepEqual(await page.post("rules/state", { ruleId: "dyn-aaaaaaaa", enabled: false }), { status: 409, body: { error: "the rule is proposed: answer the proposal" } });
+		assert.equal(fs.readFileSync(path.join(page.loops, "triggers.json"), "utf8"), proposedBefore, "a proposal is left for its answer, as the slash command leaves it");
+	} finally {
+		await page.stop();
+	}
+});
+
 test("[next-run] a quiet loop's next run is the first slot the tick runs after the quiet, and the page's row and /cron say that one time", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-next-");
 	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));

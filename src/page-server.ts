@@ -2203,6 +2203,34 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	/**
+	 * `POST /rules/state {ruleId, enabled}`: turn a listed rule on or off as `/triggers enable|disable`
+	 * does — the one management a rule's row offers, since the web deliberately deletes nothing. The
+	 * store's own patch under lock is the same one the slash command uses; a proposal is left for its
+	 * answer, as there.
+	 */
+	async function setRuleState(b: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }> {
+		const enabled = b.enabled;
+		if (typeof enabled !== "boolean") return { status: 400, body: { error: "enabled is true or false" } };
+		const refused = exactly(b, ["ruleId", "enabled"], ["enabled"]);
+		if (refused) return refused;
+		const ruleId = b.ruleId as string;
+		if (!PAGE_ID.test(ruleId)) return { status: 400, body: { error: "bad rule id" } };
+		try {
+			const rule = audit.load().find((r) => r.id === ruleId);
+			if (!rule || typeof rule.cwd !== "string" || !rule.cwd || !knownProject(rule.cwd)) return { status: 404, body: { error: "no such rule" } };
+			if (rule.proposed) return { status: 409, body: { error: "the rule is proposed: answer the proposal" } };
+			if (rule.enabled === enabled) return { status: 200, body: { ok: true, enabled, line: enabled ? "already on" : "already paused" } };
+			const after = await audit.setEnabled(rule.id, enabled);
+			if (!after) return { status: 404, body: { error: "no such rule" } };
+			if (after.enabled !== enabled) return { status: 409, body: { error: "the rule is proposed: answer the proposal" } };
+			return { status: 200, body: { ok: true, enabled: after.enabled, line: after.enabled ? "resumed" : "paused" } };
+		} catch (err: any) {
+			opts.log(`pi-loops web: rule state ${ruleId}: ${err?.stack ?? errorText(err)}`);
+			return { status: 500, body: { error: "could not change the rule" } };
+		}
+	}
+
+	/**
 	 * `POST /loops/tune {jobId, key, choice}`: a loop row's suggestion, applied or kept. The body names
 	 * the suggestion only by its key; the server computes it again from the store and refuses a key
 	 * it would not suggest now (409), so a page cannot ask for any other change. Both writes are one
@@ -2955,7 +2983,7 @@ const serveStatics = async (): Promise<boolean> => {
 				const routeLoopsStop = async (): Promise<boolean> => {
 							const b = await inboxBody(req, LOOPS_BODY_MAX);
 							if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
-							const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : url.pathname === "/loops/state" ? await setLoopState(b.ok) : await tuneLoop(b.ok);
+							const done = url.pathname === "/loops/stop" ? stopLoopRun(b.ok) : url.pathname === "/loops/wake" ? clearLoopWake(b.ok) : url.pathname === "/loops/state" ? await setLoopState(b.ok) : url.pathname === "/rules/state" ? await setRuleState(b.ok) : await tuneLoop(b.ok);
 							return (void json(res, done.body, done.status), true);
 					
 						return false;
@@ -3011,7 +3039,7 @@ const serveStatics = async (): Promise<boolean> => {
 					if (!prefixed && url.pathname === "/watch" && req.method === "GET") return routeWatch();
 					if (!prefixed && url.pathname === "/watch/answer" && req.method === "POST") return routeWatchAnswer();
 					if (!prefixed && url.pathname === "/inbox/run" && req.method === "GET") return routeInboxRun();
-					if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake" || url.pathname === "/loops/state") && req.method === "POST") return routeLoopsStop();
+					if (!prefixed && (url.pathname === "/loops/stop" || url.pathname === "/loops/tune" || url.pathname === "/loops/wake" || url.pathname === "/loops/state" || url.pathname === "/rules/state") && req.method === "POST") return routeLoopsStop();
 					return false;
 				};
 				const answerGlobalPart4 = async (): Promise<boolean> => {
