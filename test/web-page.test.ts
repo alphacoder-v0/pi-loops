@@ -5970,6 +5970,30 @@ test("[watch-words] an inbox card of another conversation says where its result 
 	dom.dispose();
 });
 
+test("an ask with no message draws no empty body box", { timeout: 20_000 }, async () => {
+	// The wizard's level question is all in the title; the body pre still rendered, a bordered empty
+	// box above the choices (verify-ask-choices). Nothing empty earns a frame.
+	const dom = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	doc.getElementById("ask").returnValue = "";
+	dom.source().onmessage({ data: JSON.stringify({ type: "extension_ui_request", id: "q-empty", method: "select", title: "Autonomy level for pr-watch", options: ["alpha", "beta"] }) });
+	await settled();
+	const body = doc.getElementById("askBody");
+	assert.equal(body.hidden, true, "no message, no box");
+	doc.getElementById("ask")._on.close();
+	await settled();
+	// A message still draws it.
+	dom.source().onmessage({ data: JSON.stringify({ type: "extension_ui_request", id: "q-full", method: "confirm", title: "t", message: "run this" }) });
+	await settled();
+	assert.equal(body.hidden, false, "a message keeps its box");
+	assert.equal(body.textContent, "run this");
+	doc.getElementById("ask")._on.close();
+	await settled();
+	dom.dispose();
+});
+
 test("a select's choices are rows the whole text fits in, the first checked; the answer is the checked row", { timeout: 20_000 }, async () => {
 	// The wizard's level question was a bare native select sized to its longest option: 700px in a
 	// 672px dialog at desktop, 831px in 362px on a phone, the option text clipped unreadable and the
