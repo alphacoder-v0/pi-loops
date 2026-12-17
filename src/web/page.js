@@ -5855,12 +5855,11 @@ function watchSettle(rec, line, created) {
   for (const el of rec.acts) el.remove();
   rec.stat.textContent = line;
   rec.card.classList.add("done");
-  // Something was set up: the starters, the panel and the inbox count change now, not at the next
-  // timer, which a hidden tab never reaches. A reload reads them all anyway.
-  if (created) {
-    refresh().catch(() => {});
-    refreshInbox().catch(() => {});
-  }
+  // The panel changes now, not at the next timer, which a hidden tab never reaches: a watch set
+  // up joins it, a cancelled one must not wait there as a ghost whose Answer errors. A reload
+  // reads them all anyway. The starters and the inbox count change only when one was set up.
+  refresh().catch(() => {});
+  if (created) refreshInbox().catch(() => {});
   if (rec.modal && watchDialog().open) {
     $("watchClose").onclick();
     $("input").focus();
