@@ -726,6 +726,7 @@ test("a cleared goal leaves no goal in /state, live or primed", { timeout: 30_00
 			if (seen.goal?.status === "pursuing") break;
 		}
 		assert.equal(seen.goal?.status, "pursuing", "the pursuing goal arrived live");
+		assert.equal(seen.goal?.maxContinuations, 8, "with the continuation budget, so the page can say 2/8 as the terminal does");
 		fs.writeFileSync(flag, "cleared");
 		for (const deadline = Date.now() + 10_000; Date.now() < deadline; await new Promise((r) => setTimeout(r, 50))) {
 			seen = await state();
