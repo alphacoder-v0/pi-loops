@@ -1076,7 +1076,11 @@ weaker, and worth converting whenever one of them breaks.
       asked while no browser was attached is held for a browser that turns up, and the list of those
       is bounded the way the event backlog is: an abandoned dialog was otherwise re-offered every
       eight seconds for as long as the process lived. `test/web.test.ts`: *dialogs held for a browser
-      that turns up are bounded, oldest first*.
+      that turns up are bounded, oldest first*. A select's choices are rows, each its whole text —
+      a native select sized to the longest one overflowed the dialog, the rest invisible until the
+      dropdown opened — the first row the standing answer, as the select's first option was.
+      `test/web-page.test.ts`: *a select's choices are rows the whole text fits in, the first
+      checked; the answer is the checked row*.
 - [x] A confirmation shows what is about to happen apart from the reasoning about it, so it cannot
       be read as prose and waved through. `test/web-page.test.ts`: *a confirmation shows what is
       about to run*.

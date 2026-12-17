@@ -2132,9 +2132,26 @@ function askParts(text) {
 /** The input a select, input or editor ask draws in its field, or null for a confirm. */
 function askInput(req, field) {
   if (req.method === "select") {
-    const input = document.createElement("select");
-    for (const o of req.options || []) input.append(new Option(o, o));
-    field.append(input);
+    // Rows, not a native select: one sized to its longest option overflowed its own dialog (700px
+    // in 672px at desktop, 831px in 362px on a phone), the text clipped unreadable and the other
+    // choices invisible until the dropdown opened. A row wraps the whole text; the first is the
+    // standing answer, as the select's first option was.
+    const input = { value: str((req.options || [])[0] ?? "") };
+    const box = document.createElement("div");
+    box.className = "choices";
+    for (const [i, o] of (req.options || []).entries()) {
+      const label = document.createElement("label");
+      label.className = "choice";
+      const radio = document.createElement("input");
+      radio.type = "radio";
+      radio.name = "askChoice";
+      radio.value = str(o);
+      radio.checked = i === 0;
+      radio.onchange = () => { if (radio.checked) input.value = str(o); };
+      label.append(radio, textEl("span", "", str(o)));
+      box.append(label);
+    }
+    field.append(box);
     return input;
   }
   if (req.method === "input" || req.method === "editor") {
