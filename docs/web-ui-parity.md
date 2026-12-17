@@ -429,9 +429,11 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A rule's row carries the one management a rule has: **Pause** when it is on, **Resume** when a
       person turned it off, **Answer** for a proposal — as a loop's verb follows its state (#443),
       since the web deletes nothing. Pause and Resume post `POST /rules/state`, which does what
-      `/triggers disable` and `/triggers enable` do.
+      `/triggers disable` and `/triggers enable` do. The result, or why the press was refused, shows
+      on the row, where a closed card still shows it.
       `test/web-page.test.ts`: *a rule card offers Pause or Resume except for a proposal; each posts
-      its enabled state to /rules/state*; `test/page-server.test.ts`: *[rule-pause] POST /rules/state
+      its enabled state to /rules/state*; *a refused Pause on a rule row says why in the row itself,
+      where a closed card still shows it*; `test/page-server.test.ts`: *[rule-pause] POST /rules/state
       {ruleId, enabled} pauses and resumes a rule as /triggers disable and /triggers enable do,
       behind the token*.
 - [x] The inbox as cards above the conversations, read as one block: decisions under **Needs you**, each with

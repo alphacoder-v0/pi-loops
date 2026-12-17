@@ -1737,9 +1737,10 @@ function ruleCard(r) {
     '<summary><span class="t"><span class="nm"><b>' + safeText(cut) + '</b><span class="m">' + (r.enabled ? "" : ruleProposed ? "proposed · " : "disabled · ") + (r.fireOnce ? "once" : "repeat") + "</span></span>" +
     verb + "</span>" +
     (r.look ? '<span class="m looks" data-rulelook="' + id + '"></span>' : "") +
+    // In the summary, as a loop's note is in its row: the press keeps the card closed.
+    (note ? '<span class="m note">' + safeText(note) + "</span>" : "") +
     "</summary>" +
     '<div class="body">' +
-    (note ? '<div class="m note">' + safeText(note) + "</div>" : "") +
     (cut !== when ? '<pre class="full">when ' + safeText(when) + "</pre>" : "") +
     '<pre class="full">→ ' + safeText(r.action) + "</pre>" +
     "</div></details>";
