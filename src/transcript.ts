@@ -4,7 +4,7 @@
  * what it was asked, which tools it called, what came back, what it said.
  */
 import * as fs from "node:fs";
-import { extractTagBlock, jobTextOf, stripProtocolTags } from "./protocol.ts";
+import { jobTextOf, parseRunOutput, stripProtocolTags } from "./protocol.ts";
 import { previewRedacted } from "./redact.ts";
 import { errorText } from "./error-text.ts";
 
@@ -51,9 +51,11 @@ function assistantTranscriptLines(msg: any, width: number): TranscriptLine[] {
 			// A message that is all protocol is never shown raw — the tags are how the run files, not
 			// what it said. What it filed is what it told the person, so that is the line; a
 			// state-only message is bookkeeping, and the transcript is better without it than with it.
-			const filed = extractTagBlock(part.text, "inbox") ?? extractTagBlock(part.text, "decision");
-			const shown = stripProtocolTags(part.text) || filed || "";
-			if (shown) lines.push({ kind: "assistant", text: previewRedacted(shown, width * 2) });
+			// Each block is its own line, read as the run's filing reads it, so a decision card's run shows
+			// its question even when the run filed news too.
+			const said = stripProtocolTags(part.text);
+			const shown = said ? [said] : parseRunOutput(part.text).findings.map((f) => f.text);
+			for (const text of shown) lines.push({ kind: "assistant", text: previewRedacted(text, width * 2) });
 		} else if (part?.type === "toolCall") {
 			lines.push({ kind: "tool", text: previewRedacted(describeToolCall(part.name, part.arguments ?? {}), width) });
 		}
