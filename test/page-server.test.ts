@@ -168,7 +168,29 @@ test("a session id that would leave the directory is refused", { timeout: 20_000
 
 
 const snap = () => ({ pid: 7, host: "machine", startedAt: "now", version: "5", runs: [], checks: [], jobs: { enabled: 1, total: 1 }, rules: { enabled: 2, total: 2 }, inboxNew: 0, mcp: [] });
-const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [], sinceYouLooked: [] });
+const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [], rules: [], sinceYouLooked: [] });
+
+test("the Background view lists every rule of every project, as the rail words it", () => {
+	const page = renderHostPage({
+		...status(),
+		rules: [
+			{ id: "r1", condition: "~/build.done appears", action: "run cargo test and show me the result", cwd: "/work/api", enabled: true, proposed: false, fireOnce: true },
+			{ id: "r2", condition: "the deploy fails", action: "page me", cwd: "/work/api", enabled: false, proposed: false, fireOnce: false, firedAt: "2026-03-04T12:00:00.000Z" },
+			{ id: "r3", condition: "a secret token=sk-abc123xyz appears", action: "do a secret token=sk-abc123xyz thing", cwd: "/work/web", enabled: false, proposed: true, fireOnce: true },
+		],
+	});
+	assert.ok(page.includes("<h2>Rules</h2>"), "a rules section when rules exist");
+	assert.ok(page.includes('<td data-label="when" title="r1">~/build.done appears</td>'), page.slice(page.indexOf("Rules"), page.indexOf("Rules") + 2000));
+	assert.ok(page.includes('<td data-label="state">on</td>'), "an enabled rule is on");
+	assert.ok(page.includes('<td data-label="state">disabled</td>'), "a disabled rule says it");
+	assert.ok(page.includes('<td data-label="state">proposed</td>'), "a proposal waits for a yes");
+	assert.ok(page.includes('<td data-label="fires">once</td>') && page.includes('<td data-label="fires">repeat</td>'), "the rail's once/repeat words");
+	assert.ok(!page.includes("sk-abc123xyz"), "no secret reaches the page");
+});
+
+test("the Background view has no rules section when no rule exists", () => {
+	assert.ok(!renderHostPage(status()).includes("<h2>Rules</h2>"), "an empty section is noise");
+});
 const lease = (sessionId: string, holder: SessionLease["holder"], extra: Partial<SessionLease> = {}): SessionLease => ({ v: 1, sessionId, holder, epoch: 1, updatedAt: "now", cwd: "/work", sessionFile: "/work/session.jsonl", ...extra });
 
 test("sessionRows unions ids, counts sources and orders holder groups", () => {

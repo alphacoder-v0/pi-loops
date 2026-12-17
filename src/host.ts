@@ -22,7 +22,7 @@ import { healHostChannel, hostSocketPath, recentRun, requestQueues, serveHostCha
 import { HOST_LOG, claimHostService, explainAuthFailure, crashPaused, crashPauseText, hostServiceNames, leavesWithWindows, makeWay, openWindows, stopWaitsForPage, waitForPageTurns, readSpawnLog, recordCrash, recordSpawn, recordUpgrader, removeHostService, spawnHost, updateHostService, type HostServiceRecord } from "./host-control.ts";
 import { ChildPool } from "./page-children.ts";
 import { piCommand } from "./platform.ts";
-import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
+import { type HostStatus, lanAddresses, openForLaunch, type PageServer, ring as ringChild, type RuleRow, sessionRows, startPageServer, unsentPersonRows, webToken } from "./page-server.ts";
 import { piPackage } from "./pi-resolver.mjs";
 import { RequestStore } from "./requests.ts";
 import { pruneSeen, readSeen, projectsSince } from "./seen.ts";
@@ -837,10 +837,15 @@ function hostStatus(): HostStatus {
 		const last = lastRun.get(j.id);
 		return { id: j.id, label: loopLabel(j), cwd: j.cwd, schedule: scheduleWords(j.schedule), enabled: j.enabled, proposed: !!j.proposed, ...(next ? { next } : {}), ...(last ? { last: recentRun(last) } : {}) };
 	}).sort((a, b) => a.cwd.localeCompare(b.cwd) || a.label.localeCompare(b.label));
+	// Every rule of every project, as the loops are every loop: the view answers "what is pi-loops
+	// watching for?", and a project that watches only by rules has no loops to say it. Condition and
+	// action are redacted here, as /state's are, because the rows outlive the rule in a saved page.
+	const ruleRows: RuleRow[] = allRules.map((r) => ({ id: r.id, condition: redact(r.condition), action: redact(r.action), cwd: r.cwd, enabled: r.enabled, proposed: !!r.proposed, fireOnce: r.fireOnce, ...(r.firedAt ? { firedAt: r.firedAt } : {}) })).sort((a, b) => a.cwd.localeCompare(b.cwd) || a.id.localeCompare(b.id));
 	return {
 		snapshot: snapshot(),
 		managed,
 		loops,
+		rules: ruleRows,
 		sinceYouLooked: since,
 		sessions: sessionRows({
 			leases: leaseList,
