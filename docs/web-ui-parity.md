@@ -132,6 +132,11 @@ weaker, and worth converting whenever one of them breaks.
       the reading was. `test/web-page.test.ts`: *a send takes the conversation to its end, wherever it was scrolled
       to*, *approving a dialog follows its outcome to the bottom; declining it leaves the page where
       it was*.
+- [x] An inbox card answered here keeps its receipt in view: the answer's own refresh moves the
+      card into Handled, below the news, and in a long inbox the press would read as nothing
+      happened. While the move settles each draw follows the receipt; after that the page is the
+      reader's again. `test/web-page.test.ts`: *an answered decision's receipt is scrolled into
+      view, so the press cannot read as nothing happened*.
 - [x] Prompt history: ArrowUp and ArrowDown, but only while the caret is on the first or last line,
       so they still navigate a multi-line draft. `test/web-page.test.ts`: *prompt history recalls what
       was sent, and steps aside on a middle line*.
