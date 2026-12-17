@@ -515,6 +515,10 @@ dialog::backdrop{background:rgba(0,0,0,.4)}
 dialog h3{margin:0 0 10px;font-size:var(--fs-md);font-weight:650}
 dialog pre{background:var(--side);border:1px solid var(--line);padding:9px 10px;border-radius:8px}
 dialog menu{display:flex;gap:8px;justify-content:flex-end;padding:0;margin:14px 0 0}
+.choices{display:grid;gap:6px;margin-top:8px}
+.choice{display:flex;gap:8px;align-items:baseline;padding:6px 8px;border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.choice input{flex:none}
+.choice span{overflow-wrap:anywhere}
 /* Watch for…: the sentence box, its now and needs-more cards, and a proposal's card (docs/design.md
    decision 24). Inspire tokens only: --panel2 for a card, --brand for the first option, colour only
    for danger. */

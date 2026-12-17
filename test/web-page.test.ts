@@ -5970,6 +5970,48 @@ test("[watch-words] an inbox card of another conversation says where its result 
 	dom.dispose();
 });
 
+test("a select's choices are rows the whole text fits in, the first checked; the answer is the checked row", { timeout: 20_000 }, async () => {
+	// The wizard's level question was a bare native select sized to its longest option: 700px in a
+	// 672px dialog at desktop, 831px in 362px on a phone, the option text clipped unreadable and the
+	// other levels invisible until the dropdown opened (recipe audit). Rows wrap instead.
+	const dom = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	const long = "report — read, and file findings; nothing is written, nothing is sent, nothing is shared";
+	doc.getElementById("ask").returnValue = "";
+	dom.source().onmessage({ data: JSON.stringify({ type: "extension_ui_request", id: "q-level", method: "select", title: "Autonomy level for pr-watch", options: [long, "propose — read, and draft changes for you to approve", "full — read, write, and run within its never-rules"] }) });
+	await settled();
+	assert.equal(doc.getElementById("ask").open, true);
+	const field = doc.getElementById("askField");
+	assert.ok(!dom.made.some((m: any) => m.tag === "select" && field.children.includes(m)), "no native select to overflow its dialog");
+	const radios = dom.made.filter((m: any) => m.tag === "input" && m.type === "radio");
+	assert.equal(radios.length, 3, "one row a choice");
+	assert.equal(radios[0].checked, true, "the first is the standing answer, as the select's first option was");
+	assert.ok(dom.rendered().includes(long), "the whole text of a choice is on the screen, not clipped in a closed dropdown");
+	// Nothing touched: the standing answer is the first, as the select's was.
+	const answers = () => dom.calls.filter((c) => c.url.includes("/ui-response")).map((c) => c.body);
+	radios[1].checked = true;
+	if (radios[1].onchange) radios[1].onchange();
+	doc.getElementById("ask").returnValue = "ok";
+	doc.getElementById("ask")._on.close();
+	await settled();
+	assert.deepEqual(answers()[0]?.value, "propose — read, and draft changes for you to approve", "the checked row is the answer");
+	dom.dispose();
+	// Untouched: the first row answers.
+	const dom2 = stubDom(STATE, { messages: [] });
+	await new Function(pageScript())();
+	await dom2.started();
+	dom2.source().onmessage({ data: JSON.stringify({ type: "extension_ui_request", id: "q-two", method: "select", title: "t", options: ["alpha", "beta"] }) });
+	await settled();
+	(globalThis as any).document.getElementById("ask").returnValue = "ok";
+	(globalThis as any).document.getElementById("ask")._on.close();
+	await settled();
+	const posted = dom2.calls.filter((c) => c.url.includes("/ui-response")).map((c) => c.body);
+	assert.equal(posted[0]?.value, "alpha", "untouched, the first row answers");
+	dom2.dispose();
+});
+
 test("a select titled as the terminal's watch question is a dialog like any other: the page draws a watch only from GET /watch", { timeout: 20_000 }, async () => {
 	const { dom, doc, send, cards } = await watchPage();
 	send(watchAsk("ask-1", RULE));
