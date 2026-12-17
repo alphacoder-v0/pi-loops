@@ -1694,7 +1694,7 @@ function holdInboxLock(loops: string, ms: number): Promise<void> {
 	return new Promise((r) => setTimeout(() => { fs.rmSync(lock, { recursive: true, force: true }); r(); }, ms));
 }
 
-test("a yes from the page queues one answer row in the loop's lane and says it runs in the background, in the run that reported it; a second yes from any surface is refused with the state it found", { timeout: 20_000 }, async () => {
+test("a yes from the page queues one answer row in the loop's lane and says who picks it up, in the run that reported it; a second yes from any surface is refused with the state it found", { timeout: 20_000 }, async () => {
 	const dir = tmp("pi-loops-page-inbox-");
 	const project = path.join(dir, "proj");
 	fs.mkdirSync(project);
@@ -1713,7 +1713,7 @@ test("a yes from the page queues one answer row in the loop's lane and says it r
 		writeInbox(page.loops, [finding({ ...of, kind: "checkpoint", text: "ship it · waits: you · if not: it waits", transcript }), finding({ ...of, id: `inb-${hex(2)}`, transcript: path.join(runs, "gone.jsonl") }), finding({ ...of, id: `inb-${hex(3)}` }), finding({ ...of, id: `inb-${hex(4)}` })]);
 		const claimed = await page.post("inbox/claim", { id: `inb-${hex(1)}`, from: "s1", extra: "ignored" });
 		assert.equal(claimed.status, 200);
-		assert.deepEqual([claimed.body.said, claimed.body.lane, claimed.body.line], ["Y1", "@cron-1", "Running in the background, in the run that reported it."]);
+		assert.deepEqual([claimed.body.said, claimed.body.lane, claimed.body.line], ["Y1", "@cron-1", "issue-triage picks this up in the run that reported it, in the background."]);
 		const rows = answerRows(page.loops, "@cron-1");
 		assert.deepEqual(rows.map((r) => [r.id, r.mode, r.payload.finding]), [[answerRowId(`inb-${hex(1)}`), "unattended", `inb-${hex(1)}`]], "one row of the yes, run by pi-loops in the background");
 		const stored = inboxNow(page.loops).find((e) => e.id === `inb-${hex(1)}`);
@@ -1722,7 +1722,7 @@ test("a yes from the page queues one answer row in the loop's lane and says it r
 		assert.deepEqual(audit.map((a) => [a.type, a.traceId, a.eventLabel, a.details.from, a.details.said]), [["request", `inb-${hex(1)}`, "@cron-1", "page", "Y1"]]);
 
 		const gone = await page.post("inbox/claim", { id: `inb-${hex(2)}`, from: "s1" });
-		assert.equal(gone.body.line, "Running in the background. The run's transcript is gone, so issue-triage starts from the finding's text.");
+		assert.equal(gone.body.line, "issue-triage picks this up in the background. The run's transcript is gone, so it starts from the finding's text.");
 
 		const again = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
 		assert.deepEqual([again.status, again.body], [409, { error: "already claimed", status: "claimed" }]);

@@ -572,7 +572,9 @@ export function clearLeftTail(questions: number): string {
 
 /**
  * What a card says after a yes from the page (design 6.1, 6.2). A question shows its state at once;
- * any other finding says that it runs in the background, and from what when its transcript is gone.
+ * any other finding says who picks it up — the lane drains answers on its tick, so a yes is not
+ * running yet when the line arrives, and saying it runs would send the person watching a card that
+ * does not move — and from what when its transcript is gone.
  * `queued` is false when the yes was written and its row was not: nothing runs until the next tick
  * puts the row back (H1), and the card says that. `conversationOpen` is `answerLine`'s.
  */
@@ -580,7 +582,7 @@ export function yesPageLine(said: { said: "Y1"; finding: InboxEntry; queued?: bo
 	if (said.said === "Y2") return `Not run (${said.why})`;
 	if (said.finding.ask) return answerLine(said.finding, undefined, undefined, conversationOpen) ?? "Waiting to run";
 	if (said.queued === false) return "Your yes is saved, but its run could not be queued. pi-loops queues it again on its next tick.";
-	return transcriptKept ? "Running in the background, in the run that reported it." : `Running in the background. The run's transcript is gone, so ${who} starts from the finding's text.`;
+	return transcriptKept ? `${who} picks this up in the run that reported it, in the background.` : `${who} picks this up in the background. The run's transcript is gone, so it starts from the finding's text.`;
 }
 
 /** What a no to a question says (design 6.1): the run that asked is told, and the call is refused for 14 days. */

@@ -215,7 +215,7 @@ test("a yes from the page whose row was not queued does not say it runs", () => 
 		assert.doesNotMatch(line, /running/i, `transcript kept: ${kept}`);
 		assert.equal(line, "Your yes is saved, but its run could not be queued. pi-loops queues it again on its next tick.");
 	}
-	assert.equal(yesPageLine({ said: "Y1", finding: news, queued: true }, "nightly", true), "Running in the background, in the run that reported it.");
+	assert.equal(yesPageLine({ said: "Y1", finding: news, queued: true }, "nightly", true), "nightly picks this up in the run that reported it, in the background.");
 });
 
 test("a cancel that comes too late is refused in design 6.2's words", () => {
@@ -233,8 +233,8 @@ test("a yes and a no say what design 6.1 and 6.2 say, on each surface", () => {
 	assert.equal(yesTerminalLine({ said: "Y1", finding: asked }, "nightly", true), "approved: nightly resumes the run that asked, with this one command allowed. A card comes here when it ends.");
 	assert.equal(yesTerminalLine({ said: "Y2", finding: news, why: "the loop was removed" }, "nightly", true), "the loop was removed; nothing runs");
 	assert.equal(yesTerminalLine({ said: "Y2", finding: news, why: "the conversation was deleted" }, "nightly", false), "the conversation was deleted; nothing runs", "a yes that runs nothing waits for nothing");
-	assert.equal(yesPageLine({ said: "Y1", finding: news }, "nightly", true), "Running in the background, in the run that reported it.");
-	assert.equal(yesPageLine({ said: "Y1", finding: news }, "nightly", false), "Running in the background. The run's transcript is gone, so nightly starts from the finding's text.");
+	assert.equal(yesPageLine({ said: "Y1", finding: news }, "nightly", true), "nightly picks this up in the run that reported it, in the background.");
+	assert.equal(yesPageLine({ said: "Y1", finding: news }, "nightly", false), "nightly picks this up in the background. The run's transcript is gone, so it starts from the finding's text.");
 	assert.equal(yesPageLine({ said: "Y1", finding: { ...asked, answered_by: "page", answer: { state: "pending", at: AT } } }, "nightly", true), "Waiting to run", "a question shows its state at once");
 	assert.equal(yesPageLine({ said: "Y2", finding: news, why: "the loop was removed" }, "nightly", true), "Not run (the loop was removed)");
 	assert.equal(noQuestionLine("terminal", "nightly"), "said no: nightly is told why on its next run; the same command is refused for 14 days");
