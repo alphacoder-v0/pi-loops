@@ -489,7 +489,7 @@ details.card>summary>.loopx:empty{display:none}
 .loopx .signal{display:block;overflow-wrap:anywhere;font-size:var(--fs-sm)}
 .loopx button.signal{text-align:left}
 .loopx .note{border-top:1px solid var(--line);padding-top:4px}
-details.card>summary>.looks{display:block;overflow-wrap:anywhere}
+details.card>summary>.looks,details.card>summary>.note{display:block;overflow-wrap:anywhere}
 @media (max-width:420px){.loopx .acts button,.loopx .runline button,.loopx .confirm>button{flex:1 1 100%;min-height:36px}}
 /* A paused loop or rule: its words in the dim colour, which still reads (4.5:1 or more on the card in
    both themes). Opacity faded them below that. */
