@@ -479,14 +479,15 @@ weaker, and worth converting whenever one of them breaks.
       its state and focus*.
 - [x] **Yes, do it** on a decision and **More actions** → **Ask pi to investigate** on news are a person's yes (design 6.2),
       sent at the press (see Confirmations):
-      the run that reported the finding picks it up in the background, and the card says "Running in
-      the background, in the run that reported it." (or that the run's transcript is gone, so the
-      loop starts from the finding's text). A yes on a finding with no lane says why nothing runs:
+      the run that reported the finding picks it up in the background, and the card says so in the
+      terminal's words — "issue-triage picks this up in the run that reported it, in the background." —
+      because the lane drains answers on its tick and a yes is not running yet when the line arrives
+      (or that the run's transcript is gone, so the loop starts from the finding's text). A yes on a finding with no lane says why nothing runs:
       "Not run (the loop was removed)". A second yes, from this page, another page, a terminal or a
       shell, is refused with what it found. `test/web-page.test.ts`: *Yes posts the finding's id and
       this conversation, nothing else, and says it runs in the background*. `test/page-server.test.ts`:
-      *a yes from the page queues one answer row in the loop's lane and says it runs in the
-      background, in the run that reported it; a second yes from any surface is refused with the
+      *a yes from the page queues one answer row in the loop's lane and says who picks it up,
+      in the run that reported it; a second yes from any surface is refused with the
       state it found*; *a yes on a finding with no lane is not run: its answer says why and a news
       finding says so, in the same rewrite, and no row is queued*.
 - [x] A loop row's 30-day line and the loop's one-time notes under it are sentences, 13 px. Times,
