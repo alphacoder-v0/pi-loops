@@ -4209,6 +4209,17 @@ test("Yes posts the finding's id and this conversation, nothing else, and says i
 	assert.ok(!dom.calls.some((c) => c.url === "/conversations/new"), "a yes starts no conversation");
 	dom.dispose();
 });
+
+test("an answered decision's receipt is scrolled into view, so the press cannot read as nothing happened", { timeout: 20_000 }, async () => {
+	// The receipt settles into Handled, below the news: in a long inbox that is outside the
+	// viewport, and the answered card simply vanished. What you answer is what you look at next.
+	const { dom, cards, click } = await inboxPage({ "/inbox/claim": { ok: true, id: DECISION_CARD.id, said: "Y1", lane: "@cron-1", line: "Running in the background, in the run that reported it." } });
+	await click(cards()[0], "Yes, do it");
+	const receipt = cards().filter((c: any) => c.dataset.inb === DECISION_CARD.id).at(-1);
+	assert.ok(receipt, "the receipt is drawn");
+	assert.deepEqual(receipt._scrolledTo, { block: "nearest" }, "and it is the thing in view after the press");
+	dom.dispose();
+});
 /** The reason box's field, wherever in the box it is drawn. */
 const fieldOf = (why: any): any => why.children.flatMap((c: any) => (c && typeof c === "object" ? [c, ...c.children] : [])).find((c: any) => c && c.tag === "input");
 const walk = (el: any): any[] => [el, ...(el.children ?? []).flatMap((c: any) => (c && typeof c === "object" ? walk(c) : []))];
