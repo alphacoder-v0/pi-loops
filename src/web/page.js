@@ -1836,17 +1836,17 @@ function renderGoal(goal) {
   const iterations = Number.isInteger(goal.iterations) ? goal.iterations : 0;
   const reason = goal.lastReason ? plain(clipChars(goal.lastReason, 400)) : "";
   el.innerHTML = "";
-  for (const line of [condition, status + " (" + iterations + ")", ...(reason ? ["evaluator: " + reason] : [])]) {
+  for (const line of [condition, status + " (" + iterations + "/" + goal.maxContinuations + ")", ...(reason ? ["evaluator: " + reason] : [])]) {
     const div = document.createElement("div");
     div.textContent = line;
     el.append(div);
   }
-  drawGoalBar(bar, condition, goalSentence(status, iterations, reason));
+  drawGoalBar(bar, condition, goalSentence(status, iterations, reason, goal.maxContinuations));
 }
 
 /** The bar's sentence for one status, in the terminal's words; undefined for one that asks nothing. */
-function goalSentence(status, iterations, reason) {
-  if (status === "pursuing") return "pursuing (" + iterations + ")" + goalTail(reason);
+function goalSentence(status, iterations, reason, budget) {
+  if (status === "pursuing") return "pursuing (" + iterations + "/" + budget + ")" + goalTail(reason);
   if (status === "waiting") return goalWaitingSentence(reason);
   if (status === "paused") return "paused" + goalTail(reason) + goalResumeHint(reason);
   if (status === "budget_limited") return "budget limited" + goalTail(reason);
