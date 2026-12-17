@@ -8,7 +8,7 @@
 import type { AddArgs } from "./args.ts";
 import { QUIET_MARK_AFTER, SIGNAL_WINDOW_MS, loopSignal } from "./job-signal.ts";
 import { formatWait, queuedPrompt, type QueuedPrompt, runningRun } from "./engine.ts";
-import { type ListedJob, listedJob, listedJobs } from "./job-status.ts";
+import { type ListedJob, listedJob, listedJobs, listedNextRun } from "./job-status.ts";
 import { gateFields, statusField, statusWord, toolsWords, wakeFields } from "./job-lines.ts";
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -16,7 +16,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { Type, type TSchema } from "typebox";
 import { plainLine, previewRedacted } from "./redact.ts";
-import { computeNext, formatSchedule, nextRunAt, parseSchedule, stamp } from "./schedule.ts";
+import { computeNext, formatSchedule, parseSchedule, stamp } from "./schedule.ts";
 import type { SessionSnapshot } from "./job-owner.ts";
 import { removeJob, switchJob } from "./stores.ts";
 import type { Stores } from "./stores.ts";
@@ -486,7 +486,7 @@ function renderTriggerRulesForTool(rules: ReturnType<TriggerStore["load"]>, host
 function nextRunForTool(job: ListedJob, now: number, view: OwnerView): number | undefined {
 	if (!job.enabled || !runsSomewhere(job, view)) return undefined;
 	// The one next-run function /cron, the page and wake_me read, so cron_list agrees with them.
-	return nextRunAt({ schedule: job.schedule, createdAt: job.createdAt, fired: job.status.fired, quietUntil: job.status.quiet?.until }, now);
+	return listedNextRun(job, now);
 }
 
 /** A plain job's prompt waiting in its conversation's queue (src/engine.ts `queuedPrompt`); a loop has no queue. */

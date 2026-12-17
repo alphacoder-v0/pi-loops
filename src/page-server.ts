@@ -22,10 +22,10 @@ import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, 
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { DELIVERY_JOB_ID, holderAlive, holderDelivers, holderKind, type LeaseHolder, LeaseStore, procStart, type SessionLease, sessionFileName, shouldReadAgain, hostMayHold } from "./lease.ts";
 import { ACTIVITY_WINDOW_MS, activityFrom, attentionFrom, machineWide } from "./activity.ts";
-import { formatSchedule, nextRunStamp, scheduleWords, stamp } from "./schedule.ts";
+import { formatSchedule, scheduleWords, stamp } from "./schedule.ts";
 import { type PathState, gateOf, gateShown, lookLine } from "./gate.ts";
 import { failingJobs } from "./job-health.ts";
-import { type JobHistory, type ListedJob, listedJob } from "./job-status.ts";
+import { type JobHistory, type ListedJob, listedJob, listedNextRun } from "./job-status.ts";
 import { type ClockFile, clockStore } from "./clock.ts";
 import { historyOf, switchJob } from "./stores.ts";
 import { loopLane, parseLane } from "./lane.ts";
@@ -1284,10 +1284,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		/** Only for a job that is actually going to run, which is the rule `/cron` follows. The time is
 		 * computed from the job when the page asks for its state. Where it runs when that is not here,
 		 * in the terminal's words (src/job-owner.ts); a disabled one runs nowhere, and the card says it. */
-		const nextRowOf = (j: any, now: number): { next?: unknown; asleep?: unknown } => ({
-			next: j.enabled && runsSomewhere(owned(j), view) ? nextRunStamp({ schedule: j.schedule, createdAt: j.createdAt, fired: j.status.fired, quietUntil: j.status.quiet?.until }, now) : undefined,
-			asleep: j.enabled ? asleepNote(owned(j), view) : undefined,
-		});
+		const nextRowOf = (j: any, now: number): { next?: unknown; asleep?: unknown } => {
+			const at = j.enabled && runsSomewhere(owned(j), view) ? listedNextRun(j, now) : undefined;
+			return { next: at === undefined ? undefined : stamp(at), asleep: j.enabled ? asleepNote(owned(j), view) : undefined };
+		};
 		const jobs = allJobs.filter(inThisProject).map((j: any) => cleanRow({
 			id: j.id,
 			name: j.name,
