@@ -4587,12 +4587,14 @@ function conversationEmpty() {
 /**
  * The starters' one element has two homes, moved between them as the ⋯ sheet moves its buttons:
  * the first-run section in the conversation's place while nothing is said in it, else the list's end.
+ * In the section they go last: a phone's fold hides the section's end, and Describe your own… is
+ * the one action its copy names — the cards are browsing and may scroll out, the doing may not.
  */
 function placeStarters() {
   const first = $("firstRun"), slot = $("startersSlot");
   // Home hides the conversation, so there the starters are in the list, where home can show them.
   first.hidden = !(offeredStarters().length && conversationEmpty() && !atHome());
-  if (!first.hidden && slot.parentElement !== first) first.insertBefore(slot, $("firstRunWatch"));
+  if (!first.hidden && slot.parentElement !== first) first.append(slot);
   else if (first.hidden && slot.parentElement === first) $("lscroll").append(slot);
 }
 

@@ -5268,6 +5268,17 @@ test("[first run] an empty conversation in a project with no loop shows what a l
 	const doc = g.document;
 	assert.equal(doc.getElementById("firstRun").hidden, false, "nothing said yet and starters offered: the first run shows");
 	assert.equal(doc.getElementById("startersSlot")._parent, doc.getElementById("firstRun"), "the starters are in it");
+	// On a phone the section is taller than the fold, and what is last in it is what is hidden. The
+	// one action the copy names — describe your own — must not be the hidden one: the cards are
+	// browsing, the button is doing. It sits before them (mobile audit, 390×844: the button's hit
+	// test landed on the composer).
+	// A phone's fold hides the section's end (390×844: the button's hit test landed on the composer),
+	// and Describe your own… is the one action the copy names. The cards are browsing and may scroll
+	// out; the doing may not. The stub does not nest the static markup, so the order is pinned where
+	// it is decided: statically the button follows the copy (the markup pin above), and the cards go
+	// in after it, never before it.
+	const place = /function placeStarters\(\) \{[\s\S]*?\n\}/.exec(fs.readFileSync(path.join(process.cwd(), "src", "web", "page.js"), "utf8"))?.[0] ?? "";
+	assert.ok(place.includes("first.append(slot)"), "the cards go after Describe your own…, never before it");
 	assert.equal(cards().length, 3);
 	assert.ok(!allOf(doc.getElementById("startersSlot")).some((e: any) => e.className === "grp"), "its own heading says what Start with a loop said");
 	for (const c of cards()) assert.notEqual(button(c, "Add").className, "primary", "a starter's Add is secondary: one primary at a time");
