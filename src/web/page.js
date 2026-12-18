@@ -1854,7 +1854,10 @@ function goalSentence(status, iterations, reason, budget) {
   if (status === "pursuing") return "pursuing (" + iterations + "/" + budget + ")" + goalTail(reason);
   if (status === "waiting") return goalWaitingSentence(reason);
   if (status === "paused") return "paused" + goalTail(reason) + goalResumeHint(reason);
-  if (status === "budget_limited") return "budget limited" + goalTail(reason);
+  // The limit's own reason never reaches the bar — it is the pause action's, said in the
+  // conversation — so the way back is the bar's to say, as it is for a pause. The one state that
+  // ends the goal's work without a yes is the one state that cannot strand a person.
+  if (status === "budget_limited") return "budget limited" + goalTail(reason) + goalResumeHint(reason);
   return undefined;
 }
 
