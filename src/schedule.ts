@@ -139,6 +139,19 @@ export function formatSchedule(schedule: Schedule): string {
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 /**
+ * The words for a clock-aligned minute step, "every 15 min" for a fifteen — the glanceable fact —
+ * but only when the step divides the hour: one that does not fires at uneven gaps across the hour
+ * boundary, and no short words are honest for it. Not `every 15m`, the relative-every line.
+ */
+function minuteStepWords(m: string): string | undefined {
+	const step = /^\*\/(\d+)$/.exec(m);
+	if (!step) return undefined;
+	const n = Number(step[1]);
+	if (60 % n !== 0) return undefined;
+	return n === 1 ? "every minute" : `every ${n} min`;
+}
+
+/**
  * A schedule as the page's Loops pane says it: the common cron shapes in words (`every hour`,
  * `daily 09:00`, `weekdays 09:00`, `weekly Mon 09:00`), anything else as `formatSchedule` says it.
  * A person who typed "daily" reads that back, not `0 9 * * *`.
@@ -148,6 +161,10 @@ export function scheduleWords(schedule: Schedule): string {
 	const [m, h, dom, mon, dow, ...rest] = schedule.expr.trim().split(/\s+/);
 	if (rest.length || dom !== "*" || mon !== "*") return schedule.expr;
 	if (m === "0" && h === "*" && dow === "*") return "every hour";
+	if (h === "*" && dow === "*") {
+		const step = minuteStepWords(m);
+		if (step) return step;
+	}
 	if (!/^\d{1,2}$/.test(m) || !/^\d{1,2}$/.test(h)) return schedule.expr;
 	const at = `${h.padStart(2, "0")}:${m.padStart(2, "0")}`;
 	if (dow === "*") return `daily ${at}`;

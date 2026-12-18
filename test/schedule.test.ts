@@ -262,6 +262,11 @@ test("scheduleWords says the common cron shapes in words and leaves anything els
 	assert.equal(words("30 18 * * 1-5"), "weekdays 18:30");
 	assert.equal(words("0 0 * * 0"), "weekly Sun 00:00");
 	assert.equal(words("0 0 * * 7"), "weekly Sun 00:00");
-	for (const raw of ["*/15 * * * *", "0 9 1 * *", "0 9 * * 1,3", "0 9-17 * * *"]) assert.equal(words(raw), raw, raw);
+	assert.equal(words("*/15 * * * *"), "every 15 min");
+	assert.equal(words("*/1 * * * *"), "every minute");
+	assert.equal(words("*/30 * * * *"), "every 30 min");
+	// A step that does not divide the hour is irregular across hour boundaries: no honest words, the
+	// expression stays. `0 9-17` and lists are not one interval either.
+	for (const raw of ["*/7 * * * *", "*/45 * * * *", "0 9 1 * *", "0 9 * * 1,3", "0 9-17 * * *"]) assert.equal(words(raw), raw, raw);
 	assert.equal(words("every 30m"), "every 30m");
 });
