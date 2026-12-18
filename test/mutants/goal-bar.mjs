@@ -17,7 +17,7 @@ export default [
 	},
 	{
 		id: "03", title: "a paused goal's bar loses the way back", file: "src/web/page.js",
-		find: " + goalResumeHint(reason)", replace: "",
+		find: "return \"paused\" + goalTail(reason) + goalResumeHint(reason)", replace: "return \"paused\" + goalTail(reason)",
 		commands: [page],
 	},
 	{
