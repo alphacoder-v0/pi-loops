@@ -1330,8 +1330,20 @@ test("[notes-read] routine shell reads leave the loop's inbox free for a decisio
 	fs.mkdirSync(notes, { recursive: true });
 	fs.writeFileSync(path.join(notes, "file.md"), "details");
 	assert.equal(reason("tool-call"), undefined);
-	for (const command of [both, `cat "${notes}/file.md"`, `ls '${notes}'`]) {
+	const file = `${notes}/file.md`;
+	for (const command of [
+		both, `cat "${file}"`, `ls '${notes}'`, `ls -lt ${notes}`, `wc -l < "${file}"`,
+		`head -n 5 ${file}`, `tail -20 ${file}`, `wc -l ${file} ${file}`,
+		`head ${file} | wc -l`, `sed -n '1,5p' ${file}`, `sort ${notes}/*.md`,
+		`ls ${notes}\ncat ${file}`, `note-summary --file=${file}`, `echo x > ${notes}/x`,
+		`printf '%s' note >> "${notes}/long note.md"`, `tool setup && ${list}`, `ls ${notes} > /tmp/log`,
+	]) {
 		assert.equal(await guardCall(bash(command), seat, deps), undefined, command);
+	}
+	for (const base of ["$HOME", "${HOME}", "$PI_LOOPS_DIR"]) {
+		const name = file.replace(base === "$PI_LOOPS_DIR" ? loops : home, base);
+		const cmd = `tail -n 1 "${name}"`;
+		assert.equal(dangerousCommandReason(cmd, home, [], loops, "darwin", "tool-call", LANE.slice(1)), undefined);
 	}
 	assert.deepEqual([seat.asked, w.inbox.list()], [[], []]);
 	await guardCall(bash(`${list}; ${PUSH}`), seat, deps);
@@ -1350,11 +1362,14 @@ test("[notes-read] a lookup cannot authorize a different target, command or run"
 	for (const cmd of [
 		`${list}; cat ${secret}`, `${list}; ls ${loops}/state/cron-b2`, `cat ${notes}.md`,
 		`cat ${notes}/alias`, `cat ${notes}/*`, `cat ${notes}/../../web-token`, `ls ${notes}x`,
-		`ls ${notes} > ${secret}`, `ls ${notes} && rm -rf /tmp/work`, `echo x > ${notes}/x`,
+		`ls ${notes} > ${secret}`, `ls ${notes} && rm -rf /tmp/work`, `echo x > ${notes}/alias`,
 		`cat ${notes}/x ${secret}`, `ls ${notes}/$(date)`, `sh -c 'ls ${notes}'`,
 		`cd ${notes}; cat ../../web-token`, `ls ${notes}; pi-loops inbox claim 1`,
 		`cat ${notes}/cycle`, `cat ${notes}/*.md`, `cat ${notes}/*/x`, `cat ${notes}/ali?s`,
-		`${list}; cat $_/../../web-token`, `tool setup && ${list}`, `${list} > /tmp/log`,
+		`${list}; cat $_/../../web-token`, `ln -s ../../web-token ${notes}/leak && cat ${notes}/leak`,
+		`rm "-r" "-f" ${notes}`, `rm -r -f ${notes}`, `rm -fr ${notes}/x`, `rm --recursive --force "${notes}"`,
+		`tail ${notes}/alias`, `wc -l < ${notes}/../../inbox.jsonl`, `head ${notes}/x >${secret}`,
+		`head ${notes}/x && rm -rf ${notes}`, `wc -l ${notes}/x ${notes}.md`,
 		`${list} && cat ${notes}/alias`, `${list}; grep -r text ${path.dirname(loops)}`,
 	]) assert.notEqual(judgeCall(bash(cmd), turn(), policy).kind, "allow", cmd);
 	for (const lane of [undefined, "conversation", "@check-project", "@cron-b2"]) {
@@ -1367,9 +1382,10 @@ test("[notes-read] a lookup cannot authorize a different target, command or run"
 	fs.renameSync(notes, notes + "-moved");
 	fs.symlinkSync(loops, notes);
 	assert.equal(judgeCall(bash(list), turn(), policy).kind, "question");
+	assert.equal(judgeCall(bash(`head ${notes}/web-token`), turn(), policy).kind, "question");
 });
 
-test("[own-notes-dir] file tools may use a loop's own notes. Shell writes still need approval", async () => {
+test("[own-notes-dir] file tools may use a loop's own notes. shell writes use the same directory", async () => {
 	const { loops, proj, policy } = ownFiles();
 	const notes = path.join(loops, "state", LANE.slice(1));
 	fs.mkdirSync(notes, { recursive: true });
@@ -1383,7 +1399,9 @@ test("[own-notes-dir] file tools may use a loop's own notes. Shell writes still 
 	assert.deepEqual(judgeCall(inNotes, turn({ lane: "s-conversation" }), policy), refused, "a conversation's run");
 	assert.deepEqual(judgeCall(inNotes, turn({ lane: "@check-proj" }), policy), refused, "a check's run");
 	assert.deepEqual(judgeCall(inNotes, turn({ resumable: false, lane: undefined }), policy), { kind: "refuse", reason: OWN, whyNot: { why: "no-transcript" } }, "a run with no seat (a checker)");
-	assert.equal(judgeCall({ ...bash(`echo x > ${path.join(notes, "prs.md")}`), cwd: proj }, turn(), policy).kind, "question", "a shell command into it is asked about, as before");
+	const shell = (p: string) => judgeCall({ ...bash(`echo x > ${p}`), cwd: proj }, turn(), policy).kind;
+	assert.equal(shell(path.join(notes, "prs.md")), "allow");
+	assert.equal(shell(`${notes}.md`), "question");
 
 	const w = world();
 	const deps: GuardDeps = { ...w.deps, loopsDir: loops };

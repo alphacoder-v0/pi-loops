@@ -1223,7 +1223,7 @@ const PATH_RUN = /[^\s;&|<>()`]+/g;
  *     (`~/.pi/agent/loo*`, `~/.pi/agent/{loops,x}`, `~/.pi/agent/../agent/loops`);
  *   - or a program reads a directory above it recursively (`readsHolderRecursively`).
  * On `darwin` and `win32` letter case is ignored, as their file systems do. The caller checks
- * simple reads of a loop's own notes separately. Known gaps include a path the shell builds at run time (`D=~/.pi; cat
+ * the paths of a loop's own notes separately. Known gaps include a path the shell builds at run time (`D=~/.pi; cat
  * $D/agent/loops/x`, `cd ~/.pi/agent && cat loops/x`), a glob above the directory that holds it
  * (`~/.pi/*\/loops`, and a recursive read of `~/.pi/*` or `~/*`), a recursive read of the cwd after a
  * `cd` (`cd ~ && grep -r x .`), `grep -d recurse`, a copy tool the list does not name (`scp -r`, `cpio`),
@@ -1284,42 +1284,51 @@ function insideOwnNotes(real: string, loopsDir: string, ownJob: string): boolean
 	return notes === path.join(realpathish(loopsDir), "state", ownJob) && within(real, notes);
 }
 
-/** A glob can read through a link. Check every entry even if the shell normally hides dot files. */
+/** A wildcard in the last component can reach a link. Check hidden files too. */
 function plainNotes(file: string, dir: string): boolean {
 	try {
-		if (file === dir + "/*") return fs.readdirSync(dir, { withFileTypes: true }).every((entry) => entry.isFile());
-		return !/[*?\[]/.test(file) && fs.lstatSync(file).isFile();
+		if (/[*?\[]/.test(file)) {
+			if (path.dirname(file) !== dir) return false;
+			return fs.readdirSync(dir, { withFileTypes: true }).every((entry) => entry.isFile());
+		}
+		const entry = fs.lstatSync(file);
+		return entry.isFile() || entry.isDirectory();
 	} catch (error) {
 		return (error as NodeJS.ErrnoException).code === "ENOENT";
 	}
 }
 
-/** One literal operand. Check the written path as well as the destination of any links. */
-function readsNotes(part: string, root: string, job: string, home: string): boolean {
-	const read = /^(ls(?:[ \t]+-[aAlh1]+)?|cat)[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t'"]+))$/.exec(part);
-	if (!read) return false;
-	const operand = read[2] ?? read[3] ?? read[4];
-	const file = operand.startsWith("~/") && read[4] ? home + operand.slice(1) : operand;
+function notePath(word: string, root: string, home: string): string {
+	const raw = word.replace(/^--[\w-]+=/, "");
+	const quoted = /^(['"])(.*)\1$/.exec(raw);
+	if (quoted?.[1] === "'") return quoted[2];
+	if (!quoted && raw.startsWith("~/")) return home + raw.slice(1);
+	return (quoted?.[2] ?? raw).replace(/^\$(?:HOME|\{HOME\})\//, () => home + "/")
+		.replace(/^\$(?:PI_LOOPS_DIR|\{PI_LOOPS_DIR\})\//, () => root + "/");
+}
+
+/** Check both the spelling and the destination. Never exempt a whole command. */
+function noteOperand(word: string, root: string, job: string, home: string): boolean {
+	const file = notePath(word, root, home);
 	const dir = notesDirOf(root, job);
 	if (!within(file, dir) || /[*?\[]/.test(dir) || file.length > PATH_MAX || file.split("/").includes("..")) return false;
-	if (!insideOwnNotes(realpathish(file), root, job)) return false;
-	if (file === dir || file === dir + "/") return read[1] !== "cat";
+	if (/[$"'\\]/.test(file) || !insideOwnNotes(realpathish(file), root, job)) return false;
 	return plainNotes(file, dir);
 }
 
-/** Only the private path check sets aside a read. All other rules still see the entire command.
- * Stop at the first program that could change what a later lookup reads. */
+/** These operations can change the meaning of a later path or evaluate a word as code. */
+const INDIRECT_NOTES = /(?:^|[\s;&|/])(?:ln|eval|source|pushd|popd)(?=\s)|\b(?:HOME|PI_LOOPS_DIR)=|\$_|[\\`]|\$\(/;
+const NOTE_WORD = /(?:[^\s;&|<>"']+|"[^"]*"|'[^']*')+/g;
+
+/** Only the private path check skips note operands. The danger rules still see the original command. */
 function otherPaths(command: string, root: string, job: string, home: string): string {
-	if (/[^\S \t]/.test(command)) return command;
-	const parts = command.split(/(&&|\|\||[;|])/);
-	let readsOnly = true;
-	for (let i = 0; i < parts.length; i += 2) {
-		const part = parts[i].trim().replace(/[ \t]2>(?:&1|\/dev\/null)$/, "").trimEnd();
-		if (NOT_A_SEARCH.test(part) || part.includes("&") || quoteLeftOpen(part)) return command;
-		if (!/^(?:ls|cat|head|tail|cd|echo|date)(?:[ \t]|$)/.test(part)) readsOnly = false;
-		if (readsOnly && readsNotes(part, root, job, home)) parts[i] = " : ";
-	}
-	return parts.join("");
+	if (INDIRECT_NOTES.test(command) || quoteLeftOpen(command)) return command;
+	if (rmRecursiveForceOnDangerousTarget(dequote(command).replace(/["']/g, ""), home)) return command;
+	return command.split(/([;&|\n])/).map((part) => {
+		// A relative lookup after a change into the notes directory could reach another loop.
+		if (/(?:^|\s)cd\s/.test(part)) return part;
+		return part.replace(NOTE_WORD, (word) => noteOperand(word, root, job, home) ? "NOTE" : word);
+	}).join("");
 }
 
 /**
