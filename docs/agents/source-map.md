@@ -39,6 +39,7 @@ src/backoff.ts              the one table of waits after a failure: a row, a loo
 src/job-status.ts           what a list shows for one job, folded from its clock, rows and run history; `listedJob`, a loop's run, failures and last error as every list reads them; what `/cron cost` says
 src/clock.ts                the schedule cursor in clock.json, pure tick decisions and their compare-and-set writes
 src/settle.ts               how a plain job's turn ends, as one table: what becomes of its row and of its job, for each way a run ends
+src/loop-result.ts           keep a checked result until both the inbox and the notes have it
 src/loop-run.ts              one loop run, its stop record, and its ordered closing writes
 src/notes.ts                a loop's notes: the one cap at the write, the `[reported]` lines, the `[notes-files]` lines
 src/ticker.ts               one process timer and its typed, ordered riders

@@ -202,7 +202,7 @@ export class Inbox {
 
 	/**
 	 * Append `entry`. With `unlessRepeat` (a loop's finding), a finding whose text equals a `new`
-	 * finding of the same loop (`job_id`) is not filed again, and the append gives undefined. The look
+	 * finding of the same loop or a delivered finding of this run returns undefined. The look
 	 * and the append are one step under the inbox lock, so two runs of one loop file one finding.
 	 */
 	append(entry: NewFinding): Promise<InboxEntry>;
@@ -217,7 +217,9 @@ export class Inbox {
 		// otherwise block this process's event loop for the whole stale window.
 		return withFileLock(this.lockPath, () => {
 			// Compared by the stored words, as `appendOnce` compares them.
-			if (opts.unlessRepeat && full.job_id !== undefined && this.lines().filter(isFindingLine).some(({ stored: e }) => e.status === "new" && e.job_id === full.job_id && e.kind === full.kind && e.text === full.text)) return undefined;
+			if (opts.unlessRepeat && full.job_id !== undefined && this.lines().filter(isFindingLine).some(({ stored: e }) =>
+				(e.status === "new" || e.run_id === full.run_id) && e.job_id === full.job_id &&
+				e.kind === full.kind && e.text === full.text)) return undefined;
 			this.write(full);
 			return screenFinding(full);
 		});
