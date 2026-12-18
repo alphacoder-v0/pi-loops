@@ -17,6 +17,7 @@ import { logText } from "./log.ts";
 import { hostEnv } from "./config.ts";
 import { procStart, writerAlive } from "./lease.ts";
 import { compareVersions } from "./pi-floor.ts";
+import { copyVersion } from "./handover.ts";
 import { DEFAULT_TICK_MS } from "./ticker.ts";
 import { NOT_LEAVING, askHost, hostSocketPath, ownedSocket, type StopReason } from "./host-control-channel.ts";
 import { formatLocal, stamp } from "./schedule.ts";
@@ -610,6 +611,7 @@ export interface EnsureInput {
 	/** `followsMine`: the host hands over by itself to the copy this caller was loaded from. */
 	host?: { version: string; piVersion?: string; followsMine?: boolean };
 	myVersion: string;
+	/** The window's runtime version, only if the window can pass that installation to the background. */
 	myPiVersion?: string;
 	/** A person asked for the host by name (`/cron host start`, `pi-loops host start`): start it even with nothing to run, `[host] auto = false` or a backoff pending. */
 	asked?: boolean;
@@ -965,6 +967,18 @@ function upgraderOf(spawns: HostSpawnLog): (NonNullable<HostSpawnLog["upgradedBy
 	return { ...up, alive: up.pid === process.pid || (pidAlive(up.pid) && (up.procStart === undefined || procStart(up.pid) === up.procStart)) };
 }
 
+/** An embedded runtime can be newer than the package that every replacement would load. */
+function upgradeRuntime(opts: EnsureHostOptions, running?: string): string | undefined {
+	const { myPiVersion, piPackage } = opts;
+	if (!running || !myPiVersion || !piPackage || compareVersions(myPiVersion, running) <= 0) return undefined;
+	if (copyVersion(piPackage) !== myPiVersion) return undefined;
+	try {
+		return fs.statSync(path.join(piPackage, "dist", "index.js")).isFile() ? myPiVersion : undefined;
+	} catch {
+		return undefined; // An installer can remove the entry file between checks.
+	}
+}
+
 /**
  * Make sure the host is running when there is automation for it: start it, ask an older one to make
  * way for this version, or leave it alone (src/host-control.ts decideEnsure decides which). Never
@@ -989,7 +1003,7 @@ export async function ensureHost(opts: EnsureHostOptions): Promise<{ action: Ens
 		spawns,
 		host: rec ? { version: rec.version, piVersion: rec.piVersion, followsMine: rec.follows !== undefined && rec.follows === realpathish(opts.packageDir) } : undefined,
 		myVersion: opts.myVersion,
-		myPiVersion: opts.myPiVersion,
+		myPiVersion: upgradeRuntime(opts, rec?.piVersion),
 		asked: opts.asked,
 		page: opts.page,
 		upgrader: upgraderOf(spawns),

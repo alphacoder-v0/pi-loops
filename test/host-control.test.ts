@@ -421,6 +421,44 @@ test("[handover] a newer window does not ask a background that follows its copy 
 	}
 });
 
+test("[runtime-upgrade] only a window with a matching install can replace the runtime", async (t) => {
+	const dir = tmp("pi-loops-host-");
+	const pkg = fs.realpathSync(tmp("pi-loops-pkg-"));
+	const old = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)", "src/host.ts"], { stdio: "ignore" });
+	t.after(() => old.kill());
+	await standInStarted(old.pid!);
+	const rec: HostServiceRecord = {
+		v: 1, pid: old.pid!, startedAt: new Date().toISOString(), version: "1.0.0", piVersion: "1.8.0",
+		entry: "src/host.ts", node: "node", dir, socket: "", token: "t", managed: "spawned", follows: pkg,
+	};
+	fs.writeFileSync(path.join(dir, HOST_SERVICE_FILE), JSON.stringify(rec));
+	const off = process.env.PI_LOOPS_HOST;
+	t.after(() => {
+		if (off === undefined) delete process.env.PI_LOOPS_HOST;
+		else process.env.PI_LOOPS_HOST = off;
+	});
+	delete process.env.PI_LOOPS_HOST;
+	const tick = async (piPackage?: string) => (await ensureHost({
+		dir, packageDir: pkg, piPackage, myVersion: rec.version, myPiVersion: "1.9.0", wait: false,
+		automation: { loops: 1, rules: 0, pushServers: 0 }, auto: true, stopped: false,
+	})).action.kind;
+
+	for (let i = 0; i < 3; i++) assert.equal(await tick(), "none", "the newer runtime exists only in the window");
+	const runtime = path.join(pkg, "runtime");
+	const manifest = path.join(runtime, "package.json");
+	fs.mkdirSync(path.join(runtime, "dist"), { recursive: true });
+	fs.writeFileSync(manifest, JSON.stringify({ version: "1.9.0" }));
+	assert.equal(await tick(runtime), "none", "the installation is incomplete");
+	fs.writeFileSync(path.join(runtime, "dist", "index.js"), "");
+	fs.writeFileSync(manifest, JSON.stringify({ version: "1.8.0" }));
+	assert.equal(await tick(runtime), "none", "a window can outlive its installation");
+	assert.equal(readHostService(dir)?.pid, old.pid);
+	assert.equal(readSpawnLog(dir).upgradedBy, undefined, "no request to leave");
+	fs.writeFileSync(manifest, JSON.stringify({ version: "1.9.0" }));
+	assert.equal(await tick(runtime), "upgrade");
+	assert.equal(readSpawnLog(dir).upgradedBy?.pid, process.pid);
+});
+
 test("an upgrade the removed socket cannot deliver stops the old process, starts the new one, and counts no crash", async () => {
 	const dir = tmp("pi-loops-host-");
 	// The older process has ticked (its record has a heartbeat) and its control socket is not there.
