@@ -25,6 +25,7 @@ import { fakeRunner } from "./fake-runner.ts";
 import { EventLog } from "../src/events.ts";
 import { commandDigest } from "../src/gate.ts";
 import { findingId } from "../src/protocol.ts";
+import { burstLine, cronRunsLines, placeRunCards, runCardFor, runLine } from "../src/run-card.ts";
 
 const now = Date.now();
 const makeJob = (over: Partial<LoopJob> = {}): LoopJob => ({
@@ -435,6 +436,169 @@ test("[notes-write] [overflow] [notes-cut-visible] a run's notes over the cap: t
 	assert.equal(warnings.length, 1);
 });
 
+test("[loop-result] an unreadable index cannot turn a run into a first run", async () => {
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob()) as LoopJob;
+	const id = "run-00000000000000000000000000000001";
+	f.stores.jobs.writeState(job.id, "old");
+	const file = path.join(f.stores.jobs.stateDir, job.id + ".md");
+	fs.chmodSync(file, 0);
+	try {
+		const { record, prompt } = await oneRun(f, job, id, "<loop-state>lost</loop-state>");
+		assert.equal(prompt, "");
+		assert.equal(record.ok, false);
+		assert.match(record.error!, /notes/);
+	} finally { fs.chmodSync(file, 0o600); }
+	assert.equal(f.stores.jobs.readState(job.id), "old");
+	fs.unlinkSync(file);
+	const fresh = await oneRun(f, job, id.replace(/1$/, "2"), "<loop-state>first</loop-state>");
+	assert.ok(fresh.prompt);
+	assert.equal(fresh.record.ok, true);
+	assert.equal(f.stores.jobs.readState(job.id), "first");
+});
+
+test("[loop-result] an unwritable result file is a visible failure", async () => {
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob()) as LoopJob;
+	const id = "run-00000000000000000000000000000001";
+	const dir = f.stores.jobs.sessionDirFor(job.id);
+	fs.chmodSync(dir, 0o500);
+	try {
+		const { record } = await oneRun(f, job, id, "<inbox>report</inbox><loop-state>lost</loop-state>");
+		assert.equal(record.ok, false);
+		assert.match(record.error!, /Could not save/);
+		assert.equal(f.stores.jobs.readState(job.id), undefined);
+		assert.deepEqual(f.stores.inbox.list(), []);
+	} finally { fs.chmodSync(dir, 0o700); }
+});
+
+test("[loop-result] stop in either stage keeps the old notes and sends no finding", async () => {
+	for (const stage of ["loop", "checker"]) {
+		const f = setup();
+		const job = await f.stores.jobs.add(makeJob({ verify: true })) as LoopJob;
+		const id = "run-00000000000000000000000000000001";
+		f.stores.jobs.writeState(job.id, "old");
+		const { record } = await oneRun(f, job, id, (request) => {
+			if (request.kind === stage) f.runs.stop(id, "page");
+			return { ok: true, text: "<inbox>new report</inbox><loop-state>new</loop-state>" };
+		});
+		assert.equal(record.ok, false, stage);
+		assert.equal(record.stoppedBy, "person");
+		assert.equal(record.stoppedFrom, "page");
+		assert.equal(record.stateUpdated, false);
+		assert.equal(f.stores.jobs.readState(job.id), "old");
+		assert.deepEqual(f.stores.inbox.list(), []);
+		assert.deepEqual(f.stores.requests.list(`@${job.id}`), []);
+	}
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob({ verify: true })) as LoopJob;
+	const { record } = await oneRun(f, job, "run-00000000000000000000000000000001", (request) =>
+		({ ok: request.kind !== "checker", text: "<inbox>news</inbox><loop-state>saved</loop-state>" }));
+	assert.equal(record.ok, true, "a failed check still delivers an unverified report");
+	assert.equal(f.stores.inbox.list()[0].verified, null);
+});
+
+for (const fault of ["inbox", "notes", "partial"]) {
+	test(`[loop-result] ${fault} failure retries delivery across restarts without a second model call`, async (t) => {
+		const f = setup();
+		const { jobs, inbox, requests, rules } = f.stores;
+		const verify = fault === "partial";
+		const job = await jobs.add(makeJob({ verify, gate: { kind: "command", command: "date" } })) as LoopJob;
+		jobs.writeState(job.id, "old");
+		const events = new EventLog(f.dir, "background");
+		const event = events.append(`gate:${job.id}`, JSON.stringify({ command: "date", exit: 0, stdout: "day" }));
+		const id = "run-00000000000000000000000000000001";
+		const lane = `@${job.id}` as const;
+		const row: UnclaimedRow = {
+			v: 3, id, lane, kind: "input", source: `cron:${job.id}`, mode: "unattended", wake: "turn",
+			payload: { text: `[Trigger ${id}] check`, cwd: job.cwd, events: [event.id] }, collapse_key: `cron:${job.id}`,
+			created_at: stamp(now),
+			created_by: f.createdBy, attempts: 0,
+		};
+		requests.append(row);
+		// A delivery failure is not another process stop.
+		for (const age of [120_000, 60_000]) {
+			const at = stamp(now - age);
+			jobs.appendRun({
+				runId: id, jobId: job.id, cwd: job.cwd, stateful: true, startedAt: at, finishedAt: at,
+				ok: false, aborted: true, pid: process.pid, findings: 0, droppedFindings: 0, stateUpdated: false,
+			});
+		}
+		fs.writeFileSync(inbox.file, "");
+		if (fault === "partial") {
+			const append = inbox.append.bind(inbox);
+			t.mock.method(inbox, "append", async (...args: Parameters<typeof append>) => {
+				const first = await append(...args);
+				fs.chmodSync(inbox.file, 0o400);
+				return first;
+			});
+		}
+		if (fault === "inbox") fs.chmodSync(inbox.file, 0o400);
+		if (fault === "notes") fs.chmodSync(jobs.stateDir, 0o500);
+		let calls = 0;
+		const launch = async (at: number) => {
+			const lanes = createLoopLanes({
+				...f.deps, stores: at === now ? f.stores : openStores(f.dir), events, slots: new SubagentSlots(1),
+				now: () => at, cwdExists: () => true, budgetCap: () => undefined,
+				runner: async () => {
+					calls++;
+					return {
+						ok: true, exitCode: 0, timedOut: false, usage: { input: 1, output: 1, cost: 0.5, turns: 1 },
+						text: "<inbox>first</inbox><inbox>second</inbox><loop-state>new</loop-state>",
+					};
+				},
+			});
+			await lanes.drainAll(at);
+			await lanes.settle(2_000);
+			return lanes;
+		};
+		try {
+			const lanes = await launch(now);
+			const [pending] = f.finished;
+			assert.ok(pending, f.logs.join("\n"));
+			assert.equal(pending.ok, false);
+			assert.equal(pending.stateUpdated, false);
+			assert.equal(runCardFor(pending), "card");
+			assert.match(runLine(pending), /delivery pending/);
+			assert.equal(burstLine(placeRunCards([pending], 0)), "+1 more run (1 pending delivery) — /cron runs");
+			assert.match(cronRunsLines([pending]).lines.join(" "), /retry automatically/);
+			assert.equal(requests.list(lane)[0].not_before, stamp(now + 60_000));
+			assert.match(String(await lanes.runNow(job.id)), /still delivering/);
+			assert.equal(jobs.readState(job.id), "old");
+			assert.equal(f.stores.clock.read().jobs[job.id]?.gate?.seen, undefined);
+			assert.equal(inbox.list().length, fault === "notes" ? 2 : fault === "partial" ? 1 : 0);
+			const dir = jobs.sessionDirFor(job.id);
+			const [file] = fs.readdirSync(dir);
+			assert.equal(fs.statSync(path.join(dir, file)).mode & 0o777, 0o600);
+			for (let i = 0; i < 21; i++) {
+				jobs.appendRun({ ...pending, runId: `other-${i}`, jobId: "another", usage: undefined, checker: undefined });
+			}
+			await launch(now + 60_000);
+			assert.equal(f.finished.length, 1, "a persistent failure does not send another card");
+		} finally {
+			fs.chmodSync(inbox.file, 0o600);
+			fs.chmodSync(jobs.stateDir, 0o700);
+		}
+		if (fault !== "inbox") {
+			const answers = personAnswers({
+				inbox, requests, jobs, audit: rules, sessionFile: () => undefined, self: () => f.createdBy,
+				now: Date.now, log: () => undefined,
+			});
+			await answers.say(inbox.list()[0].id, "no", { by: "cli" });
+		}
+		await launch(now + 120_000);
+		assert.equal(calls, verify ? 2 : 1);
+		assert.equal(f.finished.at(-1)?.ok, true);
+		assert.equal(f.finished.at(-1)?.findings, 2);
+		assert.equal(jobs.readState(job.id), "new");
+		assert.deepEqual(inbox.list().map((e) => e.text), ["first", "second"]);
+		assert.equal(jobs.spend(now - 1).total, verify ? 1 : 0.5);
+		assert.equal(f.stores.clock.read().jobs[job.id]?.gate?.seen?.digest, commandDigest(0, "day"));
+		assert.deepEqual(requests.list(lane), []);
+		assert.deepEqual(fs.readdirSync(jobs.sessionDirFor(job.id)), []);
+	});
+}
+
 test("[failed-run-keeps-index] a failed or timed-out run does not change the index, and the files it wrote in its notes directory stay", async () => {
 	const f = setup();
 	const job = await f.stores.jobs.add(makeJob({ name: "watch" })) as LoopJob;
@@ -656,7 +820,7 @@ test("[wake-collapse] a run whose row carries a follow-up records its id, and it
 });
 
 test("[gate-seen-on-success] a gated run that ends without a failure writes the reading its row named as the gate's seen; a failed run leaves it, and so does a run of a gate the person changed since; the run reads it in [gate]", async () => {
-	for (const how of ["failed", "succeeded", "changed"] as const) {
+	for (const how of ["failed", "succeeded", "changed", "stopped"] as const) {
 		const f = setup();
 		const job = await f.stores.jobs.add(makeJob({ gate: { kind: "command", command: how === "changed" ? "gh pr list --state all" : "gh pr list" } }));
 		const events = new EventLog(f.dir, "background");
@@ -674,12 +838,14 @@ test("[gate-seen-on-success] a gated run that ends without a failure writes the 
 			events,
 			runner: async (request) => {
 				prompt = request.prompt;
+				if (how === "stopped") f.runs.stop(id, "cli");
 				return how === "failed"
 					? { ok: false, exitCode: 1, timedOut: false, text: "", errorMessage: "provider error", usage: { input: 1, output: 1, cost: 0, turns: 1 } }
 					: { ok: true, exitCode: 0, timedOut: false, text: "<loop-state>n</loop-state>", usage: { input: 1, output: 1, cost: 0, turns: 1 } };
 			},
 		};
 		await runLoop(claimed, job as LoopJob, deps);
+		if (how === "stopped") assert.equal(f.finished[0].stoppedBy, "person");
 		assert.match(prompt, /\n\[gate\] \(what this loop's gate reads now, which your last run that ended well did not see\)\ncommand: gh pr list\nexit code: 0\noutput:\n#12 fix login\n\[\/gate\]\n\ncheck changes/, how);
 		assert.deepEqual(f.stores.requests.list(row.lane), [], `${how}: the row is closed`);
 		const seen = f.stores.clock.read().jobs[job.id]?.gate?.seen;

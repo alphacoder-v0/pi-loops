@@ -1091,6 +1091,17 @@ A run uses a deadline only when its job or trigger configuration declares one. A
 approval keeps the tighter of its saved and current limits. Old records can contain the former
 default as a saved limit. Without a deadline a stalled run can occupy a slot until it is stopped.
 
+## Delivery of a checked result
+
+Keep the reply in memory through the check so a stop can still cancel it. Before the first
+inbox write, save the reviewed findings, the next notes and the run record in a private file
+beside the loop's transcripts. This adds a local write and a removal to a run with output.
+An inbox or notes write failure leaves the row in its lane. The first return records the model cost. Later
+attempts use the saved result, including the part of the batch still owed. Compare the run id
+as well as the open findings under the inbox lock in case a process stopped after an append.
+A finding that rotation has removed cannot be recognized this way. A pending result needs
+a version that understands it. Finish delivery before a downgrade.
+
 ## What this is not
 
 An agent. Writing code, reading the web, managing skills — those are pi's, and this does not

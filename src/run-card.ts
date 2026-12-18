@@ -6,6 +6,7 @@
  */
 import { fitChars, screenText } from "./redact.ts";
 import { loopLabel, wokeWords } from "./job-lines.ts";
+import { SAVE_PENDING } from "./loop-result.ts";
 import { OVERFLOW_FILE } from "./notes.ts";
 import { plural } from "./plural.ts";
 import { plainLine, previewRedacted } from "./redact.ts";
@@ -21,8 +22,10 @@ export const FRESH_RUNS_READ = 500;
 /** A run line's error, and a card's reply line, clipped so each stays one line. */
 const ERROR_CHARS = 120;
 
-export function runCardFor(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy" | "forSession">): "card" | "quiet" {
-	if (r.aborted) return "quiet";
+type CardRun = Pick<RunRecord, "ok" | "ordinal" | "aborted" | "warning" | "requestedBy" | "forSession">;
+
+export function runCardFor(r: CardRun): "card" | "quiet" {
+	if (r.aborted) return r.warning === SAVE_PENDING ? "card" : "quiet";
 	if (!r.ok || r.requestedBy) return "card";
 	// A loop nobody's conversation made (imported, made from a shell) has no conversation to answer.
 	return r.forSession && r.ordinal !== undefined && r.ordinal <= CARDED_FIRST_RUNS ? "card" : "quiet";
@@ -53,6 +56,7 @@ export function runCardLines(r: Pick<RunRecord, "ok" | "requestedBy" | "summary"
 export function runLine(r: RunRecord, name?: string): string {
 	const label = loopLabel({ id: r.jobId, name: name ?? r.jobName });
 	const secs = Math.max(0, Math.round((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000)) || 0;
+	if (r.aborted && r.warning === SAVE_PENDING) return `${label} delivery pending · ${secs}s`;
 	if (r.aborted) return `${label} stopped · ${secs}s`;
 	if (!r.ok) return `${label} FAILED · ${secs}s · ${previewRedacted(r.error ?? "unknown error", ERROR_CHARS)}`;
 	const cost = r.usage?.cost ? ` · $${r.usage.cost.toFixed(3)}` : "";
@@ -70,15 +74,21 @@ export function warningWords(r: Pick<RunRecord, "warning">): string {
 }
 
 /** The one line a burst's carded rest is folded into. */
-export function burstLine(placed: { more: number; failed: number }): string {
+export function burstLine(placed: { more: number; failed: number; pending?: number }): string {
+	if (placed.pending) {
+		const extra = placed.failed ? `, ${placed.failed} failed` : "";
+		return `+${plural(placed.more, "more run")} (${placed.pending} pending delivery${extra}) — /cron runs`;
+	}
 	return `+${plural(placed.more, "more run")} finished${placed.failed ? ` (${placed.failed} failed)` : ""} — /cron runs`;
 }
 
 /** The carded runs of `fresh`, oldest first, at most `max`; `more` counts the carded rest and `failed` the failures among them. */
-export function placeRunCards(fresh: readonly RunRecord[], max = CARDS_PER_TICK): { cards: RunRecord[]; more: number; failed: number } {
+export function placeRunCards(fresh: readonly RunRecord[], max = CARDS_PER_TICK) {
 	const carded = fresh.filter((r) => runCardFor(r) === "card").sort((a, b) => a.finishedAt.localeCompare(b.finishedAt));
 	const rest = carded.slice(max);
-	return { cards: carded.slice(0, max), more: rest.length, failed: rest.filter((r) => !r.ok).length };
+	const pending = rest.filter((r) => r.aborted && r.warning === SAVE_PENDING).length;
+	const failed = rest.filter((r) => !r.ok && !r.aborted).length;
+	return { cards: carded.slice(0, max), more: rest.length, failed, ...(pending ? { pending } : {}) };
 }
 
 /**
@@ -88,7 +98,8 @@ export function placeRunCards(fresh: readonly RunRecord[], max = CARDS_PER_TICK)
  * by. The page draws a notice as a line of the conversation, so there a notice would be the card
  * twice. A window that does not hold the conversation, or has nowhere to save it, only says it.
  */
-export function runCardDelivery(r: Pick<RunRecord, "ok" | "ordinal" | "aborted" | "requestedBy" | "forSession">, where: { mode: string; mayAppend: boolean }): { save: boolean; notify?: "info" | "warning" } {
+export function runCardDelivery(r: CardRun, where: { mode: string; mayAppend: boolean }):
+	{ save: boolean; notify?: "info" | "warning" } {
 	if (runCardFor(r) !== "card") return { save: false };
 	if (where.mayAppend && where.mode === "tui") return r.ok ? { save: true } : { save: true, notify: "warning" };
 	if (where.mayAppend && where.mode === "rpc") return { save: true };
@@ -126,7 +137,7 @@ export function freshRuns<R extends Pick<RunRecord, "stateful" | "finishedAt">>(
 function tailOf(r: RunRecord, chk: string): string {
 	if (r.ok) return `${plural(r.findings, "finding")}${chk}${r.stateUpdated ? ", state updated" : ""}${notesCutWords(r)}${wokeWords(r)}`;
 	if (r.stoppedBy === "person") return `stopped by you ${r.stoppedFrom === "page" ? "from the page" : "from a terminal"}`;
-	if (r.aborted) return "stopped";
+	if (r.aborted) return r.warning === SAVE_PENDING ? "delivery pending" : "stopped";
 	return `FAILED: ${previewRedacted(r.error ?? "?", 80)}`;
 }
 
