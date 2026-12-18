@@ -5414,7 +5414,9 @@ function drawNotifyToggle() {
     return;
   }
   if (Notification.permission === "denied") {
-    b.textContent = "Notifications are blocked for this site";
+    // The browser hides the way back in site settings few people can find; the dead end says it,
+    // as the insecure-context state says what it needs in the same breath.
+    b.textContent = "Notifications are blocked for this site — allow them in the browser's site settings";
     b.disabled = true;
     return;
   }
