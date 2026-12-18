@@ -8,7 +8,7 @@ import { TriggerStore } from "../src/triggers.ts";
 import { RequestStore } from "../src/requests.ts";
 import { type EngineSinks, drain, enqueue, goalRow } from "../src/engine.ts";
 import { WindowExecutor } from "../src/window-executor.ts";
-import { GOAL_ENTRY, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPending, continuationPrompt, evaluationApplies, evaluatorPrompt, goalActive, goalPursued, heldOutcome, judgeCaughtUp, settledTurn, latestGoal, newGoal, parseDecision, pauseFor, pauseGoal, resumeGoal, transcriptFromMessages, goalWaitingLine } from "../src/goal.ts";
+import { GOAL_ENTRY, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, clearGoal, continuationPending, continuationPrompt, evaluationApplies, evaluatorPrompt, goalActive, goalPursued, heldOutcome, judgeCaughtUp, settledTurn, latestGoal, newGoal, parseDecision, pauseFor, goalPauseLine, pauseGoal, resumeGoal, transcriptFromMessages, goalWaitingLine } from "../src/goal.ts";
 import { personRow, plainJobRow } from "../src/engine.ts";
 import type { Row } from "../src/requests.ts";
 
@@ -451,6 +451,9 @@ test("the extension wires the waiting goal in: a person's input resumes it, the 
 	assert.match(source, /if \(executor\.messageStarted\(e\.message, Date\.now\(\)\)\) answerGoal\(ctx\);/, "so does a person row's turn message in a terminal, which makes no input");
 	assert.equal(goalWaitingLine("waiting on you: which branch should I push to?"), "[goal] waiting on you: which branch should I push to? Answer here and the goal goes on.", "a question keeps its own mark");
 	assert.equal(goalWaitingLine("waiting on you: the deploy key"), "[goal] waiting on you: the deploy key. Answer here and the goal goes on.");
+	assert.equal(goalPauseLine("goal continuation limit reached (8); resume with /goal resume"), "[goal] paused: goal continuation limit reached (8); resume with /goal resume", "the limit's reason names the way back: said once, not doubled in two phrasings");
+	assert.equal(goalPauseLine("you stopped the turn (Esc); /goal resume to continue"), "[goal] paused: you stopped the turn (Esc); /goal resume to continue", "an Esc pause's reason carries it already");
+	assert.equal(goalPauseLine("goal evaluator failed: timeout"), "[goal] paused: goal evaluator failed: timeout — /goal resume to continue", "a reason silent on the way back gets it appended");
 	assert.match(source, /heldOutcome\(pursued, outcome, branchMovedSince\(/, "a wait the session moved on from is held");
 });
 
