@@ -5999,6 +5999,7 @@ test("save's row says where the file went and the words open it", { timeout: 20_
 	// (header audit). The row now links the artifact itself: what was saved, one click away.
 	const dom = stubDom(STATE, { messages: [] }, new Map(), {
 		"/export": { success: true, data: { path: "pi-session-x.html", display: "/work/api/pi-session-x.html" } },
+		"/key": { key: "k-save" },
 	});
 	await new Function(pageScript())();
 	await dom.started();
@@ -6014,6 +6015,7 @@ test("save's row says where the file went and the words open it", { timeout: 20_
 	assert.ok(inFeed(doc.getElementById("feed")), "and the link is in the feed, not just made");
 	assert.equal(link.textContent, "/work/api/pi-session-x.html", "where it went, in words");
 	assert.equal(link.target, "_blank", "opened beside the conversation, not instead of it");
+	assert.match(link.href, /^\/c\/[\w-]+\/file\?path=.+&key=k-save$/, "a navigation carries no header: the address takes the minted key, as every file link here does");
 	assert.ok(dom.rendered().includes("saved "), "still the save row");
 	dom.dispose();
 });
