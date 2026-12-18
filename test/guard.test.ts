@@ -1304,7 +1304,72 @@ test("[R2-2] the skill and docs/loops.md carry capWords' sentences as they are",
 	}
 });
 
-test("[own-notes-dir] judgeCall and guardCall: a run in a loop's lane may use a path tool in that loop's notes directory; a conversation's run, a window's turn, a run with no seat and a shell command get no exception", async () => {
+test("[notes-read] routine shell reads leave the loop's inbox free for a decision", async () => {
+	const { loops, proj } = ownFiles();
+	const notes = path.join(loops, "state", LANE.slice(1));
+	const w = world();
+	const deps = { ...w.deps, loopsDir: loops };
+	const { seat } = new GuardSeats().enter(sm("s1"), "/runs/s1.jsonl", {
+		lane: LANE, origin: { ...ORIGIN, cwd: proj }, cap: capOf({ cwd: proj }),
+	});
+	const list = `ls -la ${notes}/ 2>/dev/null`;
+	const both = `${list}; cat ${notes}/* 2>/dev/null | head -60`;
+	const home = path.dirname(loops);
+	const tilde = both.replaceAll(home, "~");
+	const reason = (mode: "tool-call" | "gate") =>
+		dangerousCommandReason(tilde, home, [], loops, "darwin", mode, LANE.slice(1));
+	assert.equal(reason("tool-call"), undefined, "a new loop needs no directory yet");
+	assert.equal(reason("gate"), OWN);
+	const commands = [
+		`ls ${notes}/`, `ls src/ 2>&1; ls ${notes}/ 2>&1; date "+%Y-%m-%d"`,
+		`cd src && ls -la && echo "--- notes ---" && ${list}`,
+		`${list}; echo ---; ls *.html | tail -20; tool status 2>&1 | head -30`,
+		both,
+	];
+	for (const command of commands) assert.equal(await guardCall(bash(command), seat, deps), undefined, command);
+	fs.mkdirSync(notes, { recursive: true });
+	fs.writeFileSync(path.join(notes, "file.md"), "details");
+	assert.equal(reason("tool-call"), undefined);
+	for (const command of [both, `cat "${notes}/file.md"`, `ls '${notes}'`]) {
+		assert.equal(await guardCall(bash(command), seat, deps), undefined, command);
+	}
+	assert.deepEqual([seat.asked, w.inbox.list()], [[], []]);
+	await guardCall(bash(`${list}; ${PUSH}`), seat, deps);
+	assert.deepEqual(w.inbox.list().map((f) => f.ask?.call.reason), [PUSH_REASON]);
+});
+
+test("[notes-read] a lookup cannot authorize a different target, command or run", () => {
+	const { loops, policy } = ownFiles();
+	const notes = path.join(loops, "state", LANE.slice(1));
+	fs.mkdirSync(notes, { recursive: true });
+	const list = `ls ${notes}`;
+	const secret = path.join(loops, "web-token");
+	fs.writeFileSync(secret, "private");
+	fs.symlinkSync(secret, path.join(notes, "alias"));
+	fs.symlinkSync("cycle", path.join(notes, "cycle"));
+	for (const cmd of [
+		`${list}; cat ${secret}`, `${list}; ls ${loops}/state/cron-b2`, `cat ${notes}.md`,
+		`cat ${notes}/alias`, `cat ${notes}/*`, `cat ${notes}/../../web-token`, `ls ${notes}x`,
+		`ls ${notes} > ${secret}`, `ls ${notes} && rm -rf /tmp/work`, `echo x > ${notes}/x`,
+		`cat ${notes}/x ${secret}`, `ls ${notes}/$(date)`, `sh -c 'ls ${notes}'`,
+		`cd ${notes}; cat ../../web-token`, `ls ${notes}; pi-loops inbox claim 1`,
+		`cat ${notes}/cycle`, `cat ${notes}/*.md`, `cat ${notes}/*/x`, `cat ${notes}/ali?s`,
+		`${list}; cat $_/../../web-token`, `tool setup && ${list}`, `${list} > /tmp/log`,
+		`${list} && cat ${notes}/alias`, `${list}; grep -r text ${path.dirname(loops)}`,
+	]) assert.notEqual(judgeCall(bash(cmd), turn(), policy).kind, "allow", cmd);
+	for (const lane of [undefined, "conversation", "@check-project", "@cron-b2"]) {
+		assert.notEqual(judgeCall(bash(list), turn({ lane }), policy).kind, "allow");
+	}
+	const limited = turn({ declared: { tools: ["read"] } });
+	assert.equal(judgeCall(bash(list), limited, policy).kind, "refuse");
+	assert.equal(judgeCall({ ...bash(list), toolName: "powershell" }, turn(), policy).kind, "question");
+	assert.equal(dangerousCommandReason(list, undefined, [], loops), OWN, "a gate has no loop");
+	fs.renameSync(notes, notes + "-moved");
+	fs.symlinkSync(loops, notes);
+	assert.equal(judgeCall(bash(list), turn(), policy).kind, "question");
+});
+
+test("[own-notes-dir] file tools may use a loop's own notes. Shell writes still need approval", async () => {
 	const { loops, proj, policy } = ownFiles();
 	const notes = path.join(loops, "state", LANE.slice(1));
 	fs.mkdirSync(notes, { recursive: true });

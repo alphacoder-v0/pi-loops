@@ -441,7 +441,27 @@ test("[reported] [notes-files] the next run is told what its loop reported and w
 	assert.ok(prompt.includes(`[reported] (what this loop already told a person, and what they did with it; do not report these again unless what they describe has changed)\n- ${pr.created_at.slice(5, 10)} new: PR #12 has failing CI\n- ${dismissedOn} dismissed ("Not a bug"): flaky test in foo.test.ts\n[/reported]`) || prompt.includes(`- ${dismissedOn} dismissed ("Not a bug"): flaky test in foo.test.ts\n- ${pr.created_at.slice(5, 10)} new: PR #12 has failing CI\n[/reported]`), prompt);
 	const dir = f.stores.jobs.notesDir(job.id);
 	assert.match(prompt, new RegExp(`\\[notes-files\\] \\(longer notes you keep as files in ${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/; read one when you need it\\)\\n- prs\\.md · 3\\.1 KB · changed \\d{4}-\\d\\d-\\d\\d\\n\\[/notes-files\\]`));
-	assert.ok(prompt.includes(`Put anything longer in a file under ${dir}/ and name the file in your notes.`));
+	assert.ok(prompt.includes(`Use the write tool to create a file under ${dir}/ only for longer notes.`));
+});
+
+test("[notes-read] a run reads a longer note and saves its next state with no question", async (t) => {
+	const { dir, stores, deps, createdBy, finished } = setup();
+	const cwd = tmp("pi-loops-loop-run-proj-");
+	const job = makeJob({ cwd, prompt: "PROMPT-READ check details" });
+	await stores.jobs.add(job);
+	const notes = stores.jobs.notesDir(job.id);
+	fs.mkdirSync(notes, { recursive: true });
+	fs.writeFileSync(path.join(notes, "report.md"), "last checked 2026-11-12\n");
+	const command = `ls -la "${notes}/" 2>/dev/null; cat "${notes}/report.md" | head -60`;
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>checked report.md</loop-state>", stores.inbox, {
+		loopsDir: dir, script: [{ match: "PROMPT-READ", tool: "bash", args: { command } }],
+	});
+	t.after(() => fake.kill());
+	await runLoop(rowFor(dir, createdBy), job, { ...deps, runner: real, session: () => ({ sessionId: "s1", cwd }) });
+	assert.equal(finished[0]?.ok, true, finished[0]?.error);
+	assert.match(fs.readFileSync(modelLog, "utf8"), /last checked 2026-11-12/);
+	assert.equal(stores.jobs.readState(job.id), "checked report.md");
+	assert.deepEqual(stores.inbox.list(), []);
 });
 
 test("[own-notes-dir] through the seated guard, a loop run writes a file in its own notes directory; its index and another loop's notes stay refused", { timeout: 90_000 }, async () => {

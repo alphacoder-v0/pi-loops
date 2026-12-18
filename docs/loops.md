@@ -208,7 +208,12 @@ you asked to be woken: check CI on #12
 <your prompt>
 
 Output protocol (mandatory):
-- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; keep it under 2000 characters and make it what your next run needs and cannot look up again (baselines, watermarks, decisions). What you reported is listed for you under [reported]: do not keep ids of reported things here. Put anything longer in a file under <loops dir>/state/<id>/ and name the file in your notes.
+- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes;
+  keep it under 2000 characters and make it what your next run needs and cannot look up again
+  (baselines, watermarks, decisions). What you reported is listed for you under [reported]:
+  do not keep ids of reported things here.
+- Use the read tool for a file in [notes-files] if you need it. Use the write tool to create a file under
+  <loops dir>/state/<id>/ only for longer notes. Name the file in your notes. Use file tools for changes.
 - For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most 16 per run and 500 characters each. No findings → no inbox tags; do not invent work.
 - Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.
 - To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me.
@@ -253,8 +258,18 @@ it needs it. Files that a run writes stay when the run fails. A run of a loop ca
 edit files in its own notes directory with pi's file tools (`read`, `write`, `edit`, `grep`, `find`,
 `ls`). The path is judged by its real path: `state/<id>.md` is not in the directory, and another
 loop's notes, the rest of the loops directory, a `../` out of the directory and a symbolic link in it
-that leads back into the loops directory are refused, as for every other run. A shell command that
-reaches the directory is a question, as before (see "When something looks wrong").
+that leads back into the loops directory are refused, as for every other run.
+
+When there is no file list, the prompt says to use `[loop-state]` without a directory search.
+The loop still gets the path so it can create its first long note with `write`. It never needs
+approval to save its next short note through `<loop-state>`.
+
+In a loop's Bash call, a simple `ls` of its own notes directory or `cat` of one file there uses
+no approval slot. Use an absolute path or an unquoted `~/`. One group of `ls` flags can contain `aAlh1`.
+The form `cat <directory>/*` also works if all entries are regular files. A missing directory
+can still give a shell error. The loop can check the date or pipe the result to `head` in the
+same call. Each other action still gets its usual checks. Shell writes, paths to other loops
+and commands the guard cannot separate safely can prompt for approval or be refused. Tool limits still apply.
 
 The `[reported]` block lists what the loop already told a person and what that person did: its `new`
 findings (the newest 12) and its findings that a person claimed or dismissed in the last 14 days (the
@@ -1004,10 +1019,11 @@ A run cannot answer for a person, because a yes in the inbox lets a dangerous ca
 unattended run, a built-in file tool (`read`, `write`, `edit`, `grep`, `find`, `ls`) whose path is
 in the loops directory is refused, and nobody is asked: the question could not show what the tool
 would read or write. The one exception is a loop's run in its own notes directory,
-`state/<id>/` (see "A loop's notes"). A shell command that reaches the loops directory is a question, "reads or
-writes pi-loops' own files". The directory that holds the control socket when the path of the
-loops directory is too long for a socket, `pi-loops-<uid>` in the temporary directory, counts as
-pi-loops' own files too. The run cannot hand a person an approval for the following commands. A person must run them directly:
+`state/<id>/`. Except for the simple reads in "A loop's notes", a shell command that reaches
+the loops directory can raise the question "reads or writes pi-loops' own files". The guard
+also covers the control socket directory, `pi-loops-<uid>` in the temporary directory, when
+the path of the loops directory is too long for a socket. The run cannot hand a person an
+approval for the following commands. A person must run them directly:
 
 - `pi-loops` with a verb that answers or changes state: `inbox claim`, `dismiss`, `cancel` or
   `clear`, `recipe add`, `import` and `start`.
