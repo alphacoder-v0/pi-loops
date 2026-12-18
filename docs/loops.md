@@ -278,7 +278,8 @@ findings (the newest 12) and its findings that a person claimed or dismissed in 
 newest 12), newest first. Each line has the date, the status, the reason of a dismiss, and the text
 cut at 200 characters. The date of a claimed or dismissed finding is the day of the claim or the
 dismiss, from the page, a terminal or `pi-loops inbox`. pi-loops builds the block from the inbox, so the loop does not keep ids of
-what it reported in its notes. Its questions about a call are in the `[asked]` block instead.
+what it reported in its notes. Its open questions go in `[asked]`. A command you refused and
+your reason appear with its other recent decisions in `[reported]`.
 
 `/cron gc --purge` and `/cron remove --purge` remove the notes directory with the notes.
 
@@ -990,7 +991,16 @@ not run, and the inbox gets one question about it, with the command, the reason 
 finishes what does not need the call. The loop's next runs see the open questions of their lane in
 an `[asked]` block of their prompt. A yes resumes the run that asked, from its transcript, and
 lets that one call through once, when its input is the same as the input that was asked about.
-A no is told to the loop or the rule on its next run, and the same command is refused for 14 days.
+While a command still needs approval, a no blocks it for 14 days.
+In one lane, the same shell and command share a
+question and a refusal even if the time limit changes. A yes still permits only the exact tool
+input you approved.
+
+On startup and before the loop uses its inbox, pi-loops retires pending questions about its
+own notes when the entire command no longer needs approval. They show as dismissed with
+`Approval no longer needed.` No command runs and no yes or no is recorded. A question you
+already approved keeps its answer.
+
 While a yes to a question waits to run or runs, the question stays in the `[asked]` block, and a
 later run of its lane that makes the same call is told that a person was asked: no second question
 is filed. A question is answered in pi or on the page. `/inbox clear` leaves every question for its

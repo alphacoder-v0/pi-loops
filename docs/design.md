@@ -849,6 +849,11 @@ to ship the queue, the guard and the inbox together in 0.24.3.
   a per-program exception. Keep the danger checks on the entire command. A wildcard costs a
   directory listing. Reject ambiguous paths and links from the exception. The guard cannot
   observe a later file change or interpret arbitrary programs. Match the prompt to the job's tools.
+- Match an open question and a refusal by lane, shell and displayed command. Check again under
+  the inbox lock when filing a question. A hidden timeout can no longer multiply the questions,
+  but a change to it still cannot spend an exact grant. An obsolete note question uses the
+  dismissed status with no person or decision date. This costs a check of candidate commands on
+  startup. Only a person's dated refusal enters the next prompt and the refusal window.
 - `pi-loops inbox list --json` does not mark a question, so a script that claims every new
   finding stops at a question with exit 1.
 - On the page, a project with no loop and no rule has no Loops rail and no runtime box, so its MCP servers and an `mcp.toml` error are not shown there. Loops and rules are

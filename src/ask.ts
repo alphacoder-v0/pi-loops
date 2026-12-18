@@ -179,8 +179,11 @@ export function inputHash(input: unknown): string {
 	return createHash("sha256").update(canonicalJson(input)).digest("hex");
 }
 
-/** What `judgeCall` keys `open` and `refused` by: one tool and one input. */
-export const callKey = (tool: string, inputSha256: string): string => `${tool} ${inputSha256}`;
+/** A question and a no concern the displayed command. A grant still checks the full input hash. */
+export function callKey(tool: string, inputSha256: string, command?: string): string {
+	const shell = tool === "bash" || tool === "powershell";
+	return `${tool} ${shell && command !== undefined ? inputHash({ command }) : inputSha256}`;
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const isString = (value: unknown): value is string => typeof value === "string";
@@ -374,7 +377,7 @@ export interface StepInput {
 	Y1: { to: "pending"; by: PersonSurface; claimed_by: string; lane: LaneId };
 	Y2: { to: "not_run"; by: PersonSurface; claimed_by: string; why: string };
 	YC: { to: "none" };
-	N1: { to: "none"; by: AnsweredBy; reason?: string };
+	N1: { to: "none"; by: AnsweredBy; reason?: string } | { to: "none"; obsolete: true };
 	E2: { to: "not_run" };
 	E3: { to: "not_run"; why: string };
 	GONE: { to: "not_run" };
@@ -475,6 +478,8 @@ export function answerStep<K extends AnswerStepId>(step: K, finding: Finding | u
 		case "YC":
 			return write({ status: "claimed", answered_by: "cli", claimed_at: ctx.at });
 		case "N1": {
+			// No person answered an obsolete question. Only a dated no can hold a later call.
+			if ("obsolete" in s.input) return write({ status: "dismissed", dismiss_reason: "Approval no longer needed." });
 			const reason = s.input.reason?.replace(/\s+/g, " ").trim();
 			return write({ status: "dismissed", answered_by: s.input.by, dismissed_at: ctx.at, dismiss_reason: reason ? capChars(reason, INBOX_TEXT_MAX_CHARS) : undefined });
 		}

@@ -731,3 +731,25 @@ for (const [scene, maxTokens, tool] of [["below its output limit, which pi takes
 			fake.kill();
 		}
 	});
+
+test("[approval-refusal] a loop learns why its command was refused", async () => {
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob()) as LoopJob;
+	const lane = `@${job.id}`;
+	const { seat } = new GuardSeats().enter({ getSessionId: () => "s1" }, "/runs/test", {
+		lane, cap: resolveCap(job),
+		origin: { source: "cron:watch", run_id: "previous", job_id: job.id, cwd: job.cwd, who: "watch" },
+	});
+	const { guardCall } = await import("../src/guard.ts");
+	const call = { toolName: "bash", toolCallId: "c", input: { command: "sudo id" } };
+	await guardCall(call, seat, { inbox: f.stores.inbox, allowCommands: () => [], now: () => now });
+	const answers = personAnswers({
+		inbox: f.stores.inbox, requests: f.stores.requests, jobs: f.stores.jobs, audit: f.stores.rules,
+		sessionFile: () => undefined, self: () => f.createdBy, now: () => now, log: () => undefined,
+	});
+	await answers.say(f.stores.inbox.listNew()[0].id, "no", { by: "cli" }, { reason: "read tests only" });
+	const id = "run-00000000000000000000000000000001";
+	const { prompt } = await oneRun(f, job, id, "<loop-state>done</loop-state>");
+	assert.match(prompt, /read tests only.*sudo id/);
+	assert.doesNotMatch(prompt, /\[asked\] \(/);
+});

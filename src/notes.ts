@@ -92,11 +92,11 @@ function decidedAt(f: InboxEntry): string {
  * days (the newest `REPORTED_PER_KIND`), newest first, one line each:
  * `- <MM-DD> <status>[ ("<reason>")]: <text>`, the date of the filing for a new finding and of the
  * decision for a decided one. The text and the reason are cut at `REPORTED_TEXT_CHARS` and are
- * `cardText`. A question about a call (`ask`) is in `[asked]`, and a finding pi-loops filed about
- * one (`re`) is not the loop's own report: neither is here.
+ * `cardText`. A pending call is in `[asked]`. A dated refusal belongs with the other decisions.
  */
 export function reportedFor(findings: readonly InboxEntry[], jobId: string, now: number): string[] {
-	const mine = findings.filter((f) => f.job_id === jobId && !f.ask && f.re === undefined);
+	const mine = findings.filter((f) => f.job_id === jobId && f.re === undefined &&
+		(!f.ask || (f.ask.lane === `@${jobId}` && f.status === "dismissed" && f.dismissed_at !== undefined)));
 	const newest = (list: InboxEntry[], at: (f: InboxEntry) => string) =>
 		list.map((f) => ({ f, at: at(f) })).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, REPORTED_PER_KIND);
 	const open = newest(mine.filter((f) => f.status === "new"), (f) => f.created_at);
