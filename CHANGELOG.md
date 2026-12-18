@@ -5,6 +5,48 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.28.1] - 2026-12-18
+
+### Fixed
+
+- A loop can use its own long notes without an approval for each file operation. This includes
+  `head`, `tail`, `wc -l`, pipelines and redirects in Bash. The loop gets instructions for the
+  tools it can use. The whole command still goes through the danger checks. Forced recursive
+  removal, other loops' notes and private records remain protected (#819, #831).
+- On upgrade, pi-loops retires pending questions about a loop's own notes when the full command
+  no longer needs approval. This frees the slots without running the command or recording an answer.
+  Changing only the time limit cannot duplicate a question or bypass a refusal. A yes still applies
+  to the exact input. The loop can see the reason for a recent refusal (#832).
+- If the previous short notes cannot be read, the run fails before calling the model. If you stop
+  a run during its check, it keeps the previous notes and sends no findings from that reply (#833).
+- A loop saves its result locally before it sends findings to the inbox and replaces the short notes.
+  If delivery fails, `/cron runs` shows `delivery pending`. The loop can retry after a minute,
+  even after a restart, without another model call. Wait for delivery before a downgrade (#833).
+- At the same pi-loops version, a window requests a background runtime upgrade only when it can
+  point to a matching installation. If the same run keeps returning to the queue during restarts,
+  retries slow down after the first return. The third return prompts one notice. The loop stays
+  enabled (#818, #830).
+- The next run shown for a loop accounts for a pause after repeated failures. Clock schedules such
+  as `*/15 * * * *` read as “every 15 min” (#801, #811).
+
+### Changed
+
+- In the browser, **Describe your own…** appears before the starter cards. Once a starter request
+  is accepted, **Add** stays disabled for that page session. Setting up a watch clears the input.
+  Cancelling a watch refreshes the list (#797, #799, #800, #803).
+- The empty inbox and the recipe installation receipt explain where findings go. A proposal that
+  still needs your answer in the conversation keeps the inbox from showing an all-clear
+  (#798, #806, #810).
+- **Background** lists rules across projects. A loop card shows the command to remove the loop
+  in the terminal. **Run** shows whether the request was accepted. Run feedback uses the loop name
+  or a short ID (#802, #804, #814, #817).
+- The goal bar shows how many continuations the goal has used out of its limit while it runs.
+  Long continuation messages fold in the conversation. A pause at the limit tells you how to
+  resume, once (#805, #807, #820).
+- Dialogs show the full text of each choice and omit empty message boxes. **Save** shows the
+  location of the exported conversation and links to it when the page can open the file.
+  Blocked notifications point to the browser's site settings (#808, #809, #812, #813).
+
 ## [0.28.0] - 2026-12-17
 
 ### Added

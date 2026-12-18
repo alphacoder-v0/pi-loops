@@ -31,6 +31,11 @@ pi install npm:@alphacoder-v0/pi-loops
 
 在 pi 里运行 `/pi-loops web` 打开浏览器，然后到项目收件箱的 **News** 中阅读报告。需要 pi 跟进时，打开 **More actions**，选择 **Ask pi to investigate**。明确需要决定的问题和工具审批列在 **Needs you**。在 pi 会话中也可以[跟进、拒绝或撤回答复](docs/loops.zh-CN.md#在-pi-中处理收件箱)。连续失败显示在任务状态中。循环和触发器检查默认没有运行时限。要暂停示例，在 pi 里输入 `/cron disable todo-watch`。
 
+循环任务用 `head`、`tail`、`wc -l` 读取[自己的长笔记](docs/loops.md#a-loops-notes)时无需审批。
+危险命令和其他任务的笔记仍受保护。如果 `/cron runs` 显示 `delivery pending`，
+pi-loops 会用已保存的结果[自动重试](docs/loops.md#if-a-run-stops-or-cannot-save-its-result)，
+不会再次调用模型。如需降级，请先等结果送达。
+
 ## 打开会话
 
 | 想做什么 | 在哪里操作 |
