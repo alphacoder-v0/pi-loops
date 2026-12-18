@@ -786,6 +786,14 @@ due slot collapses onto the row.
 A project is matched by realpath and containment, so a pi opened in a subdirectory, a worktree or
 through a symlink sees and runs that project's automation.
 
+### If the background stops during a loop
+
+The first time a run returns to the queue, it can retry on the next tick. If the same run
+keeps stopping, pi-loops waits 1 minute, 5 minutes, 30 minutes, 2 hours and then 6 hours
+between attempts. At the third stop it posts one notice. You need not answer it. The loop
+stays enabled. The delay applies only to that run. Stopping an individual run, a
+daily budget stop and a process crash have their own rules.
+
 ## What it costs, and capping it
 
 `/cron cost [today|7d|all]` adds up the run log by job, and shows today's spend against the budget

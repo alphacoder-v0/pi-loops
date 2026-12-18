@@ -835,6 +835,10 @@ to ship the queue, the guard and the inbox together in 0.24.3.
   failure in a row they wait 1, 5 and 30 minutes, then 2 and 6 hours. A `/triggers run` that
   fails counts too. 0.24.2 counted per rule, so one failing rule now delays every rule of its
   project.
+- Count repeated returns of one loop run in the run log. Reuse the queued retry time and
+  the usual delay table. Keep the first recovery immediate and leave the crash count alone.
+  This costs a log read on a return. Rotation may forget earlier attempts. One notice has an
+  id derived from the row so that another restart does not post it again.
 - An unattended run's shell command that reads or writes pi-loops' own files (`runs.jsonl`,
   `host.log`, `jobs.json`, `web-token`) is asked about, and pi's file tools are refused there,
   except in a loop's own notes directory. A loop that watched other loops by reading the run log

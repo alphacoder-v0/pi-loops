@@ -1,8 +1,12 @@
 import * as path from "node:path";
+import { backoffFor } from "./backoff.ts";
 import { askedLines, resolveCap } from "./ask.ts";
 import { type EngineSinks, applyFate, plainJobRow, plainRunId, jobOf } from "./engine.ts";
 import { OVERFLOW_FILE, notesFileLines, notesFiles as listNotesFiles, notesWrite, reportedFor } from "./notes.ts";
-import { type RunFinding, composeCheckerPrompt, composeLoopPrompt, parseCheckerOutput, parseRunOutput, stripProtocolTags } from "./protocol.ts";
+import {
+	type RunFinding, composeCheckerPrompt, composeLoopPrompt, findingId, parseCheckerOutput, parseRunOutput,
+	stripProtocolTags,
+} from "./protocol.ts";
 import type { EventLog } from "./events.ts";
 import { screenedJobId } from "./inbox.ts";
 import { commandReadingOf, readingDigest, readingLines, type CommandReading } from "./gate.ts";
@@ -421,6 +425,25 @@ export function closeSteps(input: CloseInput): ClosePlan {
 	return [...steps, { write: "row", fate: settled.row }] as ClosePlan;
 }
 
+/** A single handover stays immediate. Count returns of this run, separately from process crashes. */
+async function delayRestart(row: ClaimedRow, record: RunRecord, deps: Pick<LoopRunDeps, "stores" | "sinks">) {
+	const returned = (r: RunRecord) => r.runId === record.runId && r.jobId === record.jobId &&
+		runEnd(r).how === "handed-back" && !r.error?.startsWith("stopped by today's");
+	if (!returned(record)) return;
+	const count = deps.stores.jobs.allRuns().filter(returned).length;
+	if (count < 2) return;
+	const until = stamp(Date.parse(record.finishedAt) + backoffFor(count - 1));
+	deps.stores.requests.update(row.lane, row.id, { not_before: until });
+	if (count < 3) return;
+	const label = record.jobName ?? record.jobId;
+	const id = findingId(`loop restart | ${row.lane} | ${row.id}`);
+	await deps.stores.inbox.fileOnce({
+		source: row.source, run_id: record.runId, cwd: record.cwd, lane: row.lane,
+		text: `${label} stopped repeatedly before it finished. It will retry automatically at longer intervals.`,
+	}, id);
+	if (count === 3) deps.sinks.filed?.();
+}
+
 export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "stores" | "engine" | "sinks" | "holder" | "events">, now: number, ended?: RunRecord): Promise<ClosedLoopRun> {
 	const fail = (what: string, error: unknown): void => deps.sinks.log(`loop run ${row.id}: ${what} failed: ${errorText(error)}`, "warning");
 	// A run that ended here closes on what it holds, as main's end of a run does: a store that cannot be
@@ -437,6 +460,7 @@ export async function closeLoopRun(row: ClaimedRow, deps: Pick<LoopRunDeps, "sto
 		record = ended;
 		recorded = false;
 	}
+	await delayRestart(row, record, deps).catch((error) => fail("restart delay or notice", error));
 	const jobId = record.jobId;
 	let job: LoopJob | undefined;
 	try { job = deps.stores.book().jobs.find((candidate) => candidate.id === jobId); }

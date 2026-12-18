@@ -5,6 +5,8 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { resolveCap } from "../src/ask.ts";
+import { createLoopLanes } from "../src/background-executor.ts";
+import { SubagentSlots } from "../src/slots.ts";
 import { GuardSeats } from "../src/guard.ts";
 import { personAnswers } from "../src/answers.ts";
 import { notesWrite } from "../src/notes.ts";
@@ -13,7 +15,7 @@ import { LENGTH_STOP_MESSAGE, createInProcessRunner } from "../src/sdk-runner.ts
 import { openStores } from "../src/stores.ts";
 import { EMPTY_REPLY_WARNING, NO_LOOP_STATE_WARNING, closeLoopRun, closeSteps, ensureRecord, runLoop, stoppedTogether, aloneIn } from "../src/loop-run.ts";
 import type { LoopRunDeps, ProcessStop } from "../src/loop-run.ts";
-import { type EngineSinks } from "../src/engine.ts";
+import { type EngineSinks, plainJobRow } from "../src/engine.ts";
 import { RequestStore, type ClaimedRow, type UnclaimedRow } from "../src/requests.ts";
 import { RunList } from "../src/run-list.ts";
 import { stamp } from "../src/schedule.ts";
@@ -125,6 +127,58 @@ test("[loop-R4] a person's stop spends the slot; a hand-back leaves it owed", ()
 	assert.deepEqual(closeSteps({ row, job: job as LoopJob, record: stopped, history, self: f.createdBy, now }).at(-1), { write: "row", fate: { do: "leave", exit: "stopped" } });
 	const handedBack = { ...stopped, stoppedBy: undefined, stop: undefined, aborted: true as const };
 	assert.deepEqual(closeSteps({ row, job: job as LoopJob, record: handedBack, history, self: f.createdBy, now }).at(-1), { write: "row", fate: { do: "owed" } });
+});
+
+test("[loop-restart] repeated handovers slow one run down and recover without a decision", async () => {
+	const f = setup();
+	const job = await f.stores.jobs.add(makeJob());
+	const id = "run-00000000000000000000000000000001";
+	const input = plainJobRow(job, id, `cron:${job.id}`, "", f.createdBy, now);
+	const row = { ...input, lane: `@${job.id}` as const, mode: "unattended" as const };
+	f.stores.requests.append(row);
+	const pending = () => f.stores.requests.list(row.lane)[0];
+	let calls = 0;
+	async function launch(at: number, complete = false) {
+		const lanes = createLoopLanes({
+			...f.deps, stores: openStores(f.dir), slots: new SubagentSlots(1), now: () => at,
+			cwdExists: () => true, budgetCap: () => undefined,
+			runner: async (request) => {
+				calls++;
+				if (!complete) await new Promise<void>((done) => request.signal!.addEventListener("abort", () => done()));
+				return {
+					ok: complete, exitCode: complete ? 0 : 1, timedOut: false,
+					text: complete ? "<loop-state>done</loop-state>" : "",
+					usage: { input: 1, output: 1, turns: 1, cost: 0 },
+					...(complete ? {} : { stopReason: "aborted", errorMessage: "aborted" }),
+				};
+			},
+		});
+		await lanes.drainAll(at);
+		if (complete) await lanes.settle(2_000);
+		await lanes.stop(2_000);
+	}
+	await launch(now);
+	assert.equal(pending().not_before, undefined);
+	assert.equal(f.stores.inbox.list().length, 0);
+	let at = now + 1_000;
+	for (const [i, minutes] of [1, 5, 30, 120, 360, 360].entries()) {
+		await launch(at);
+		const due = at + minutes * 60_000;
+		assert.equal(pending().not_before, stamp(due));
+		assert.equal(pending().attempts, 0, "a handover does not count as a crash");
+		assert.equal(f.stores.inbox.list().length, i === 0 ? 0 : 1);
+		await launch(due - 1);
+		assert.equal(calls, i + 2, "a restart cannot skip the wait");
+		at = due;
+	}
+	await launch(at, true);
+	assert.equal(calls, 8);
+	assert.equal(pending(), undefined);
+	assert.equal(f.stores.jobs.readState(job.id), "done");
+	assert.equal(f.stores.jobs.load()[0].enabled, true);
+	assert.equal(f.stores.history().get(job.id)?.streak, 0);
+	assert.equal(f.stores.inbox.list().length, 1);
+	assert.match(f.stores.inbox.list()[0].text, /retry automatically/);
 });
 
 test("[loop-R5] interrupted claims share a stop record; the live process has no stop", async () => {
