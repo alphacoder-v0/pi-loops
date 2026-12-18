@@ -86,13 +86,19 @@ From a shell: `pi-loops inbox list --json`, `pi-loops inbox claim <id> --json`,
 
 ## When a call is asked about
 
-In a loop's or a rule check's run in the background, a dangerous call (or one that reads or writes
-pi-loops' own files, or runs `pi-loops inbox claim` and the like) does not run. The result starts
-with `asked a person:` and the question goes to the user's inbox. Do not wait for the answer, and do
-not try another way to do the same thing. Finish what does not need the call, and say in the report
-what is waiting on the user. If the user says yes, pi-loops resumes this run later and lets that one
-call through once. A result that starts with `refused by pi-loops:` asked nobody: report what you
-would need a person for.
+A loop receives its short notes in `[loop-state]`. Save the next notes with `<loop-state>`.
+Use the file tools for longer notes. If no files are listed, there is no need to search.
+A simple `ls` of the loop's own notes directory or `cat` of one note there needs no approval.
+
+When a background call cannot run, check the start of the result.
+
+- `asked a person:` means the question is in the user's inbox. A risky shell command can cause
+  this. If the user says yes, pi-loops resumes the run later and lets that one call through once.
+- `refused by pi-loops:` means nobody was asked. This includes a file tool that tries to read
+  another loop's notes and a call that tries to answer for a person, such as `pi-loops inbox claim`.
+
+Do not wait or try another way to make the same call. Finish what you can and report what needs
+a person.
 
 ## Confirmations
 

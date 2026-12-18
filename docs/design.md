@@ -840,6 +840,13 @@ to ship the queue, the guard and the inbox together in 0.24.3.
   except in a loop's own notes directory. A loop that watched other loops by reading the run log
   now asks each run; `pi-loops status` and `pi-loops inbox list --json` are the reads to use.
   The rule also keeps `web-token` away from a run.
+- A loop receives its short notes and a list of longer files. When the list is empty, the
+  prompt says so and keeps the directory for the first write. Ordinary listings and reads of
+  the loop's own files should leave approval slots free. Only simple `ls` and `cat` calls get
+  this exception, only for the private path check, and only for the loop that owns the notes.
+  Check the destination on disk and each entry for a wildcard read. This costs a directory
+  listing for `*`. A more complex command can still ask. The guard cannot rule out a file
+  change between the check and execution. File tools remain the way to update long notes.
 - `pi-loops inbox list --json` does not mark a question, so a script that claims every new
   finding stops at a question with exit 1.
 - On the page, a project with no loop and no rule has no Loops rail and no runtime box, so its MCP servers and an `mcp.toml` error are not shown there. Loops and rules are

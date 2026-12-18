@@ -141,10 +141,20 @@ test("[reported] [notes-files] the prompt carries the notes directory's files an
 		'- 11-11 dismissed ("Not a bug"): flaky test in foo.test.ts',
 		REPORTED_CLOSE,
 	].join("\n")));
-	assert.ok(p.includes(`- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again (baselines, watermarks, decisions). What you reported is listed for you under [reported]: do not keep ids of reported things here. Put anything longer in a file under ${dir}/ and name the file in your notes.`));
+	assert.ok(p.includes(
+		"- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; " +
+		`keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again ` +
+		"(baselines, watermarks, decisions). What you reported is listed for you under [reported]: " +
+		"do not keep ids of reported things here."
+	));
+	assert.ok(p.includes("Use the read tool for a file in [notes-files] if you need it."));
+	assert.ok(p.includes(`Use the write tool to create a file under ${dir}/ only for longer notes. Name the file`));
 	assert.ok(!p.includes("ids already seen"), "the notes are no longer asked to keep what was reported");
 	assert.equal(jobTextOf(p).trim(), "check the issues");
 	const bare = composeLoopPrompt("check the issues", undefined, { notesDir: dir, notesFiles: [], reported: [] });
+	assert.ok(bare.includes("No extra note files are listed. Use the notes in [loop-state] without a directory search."));
+	assert.ok(bare.includes(`Use the write tool to create a file under ${dir}/`));
+	assert.ok(!p.includes("No extra note files are listed"));
 	assert.ok(!bare.includes(`${NOTES_FILES_OPEN} (`) && !bare.includes(`${REPORTED_OPEN} (`) && !bare.includes(REPORTED_CLOSE), "no file and nothing reported: no block");
 	assert.equal(jobTextOf(bare).trim(), "check the issues");
 	const old = "You are running a recurring loop.\n\n[loop-state] (x)\nbaseline\n[/loop-state]\n\n[dismissed] (y)\n- \"a\" — b\n[/dismissed]\n\ncheck the issues\n\nOutput protocol (mandatory):\n- x";
