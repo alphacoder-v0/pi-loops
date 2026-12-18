@@ -4494,6 +4494,9 @@ test("an active goal says its state above the composer, where it is answered", {
 	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "paused", iterations: 3, lastReason: "evaluator failed" } }, {});
 	assert.equal(barText(), "Goal: tests pass — paused — evaluator failed — /goal resume to continue");
 	dom.dispose();
+	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "budget_limited", iterations: 8, lastReason: "the auth suite still fails on the redirect case" } }, {});
+	assert.equal(barText(), "Goal: tests pass — budget limited — the auth suite still fails on the redirect case — /goal resume to continue", "the state's own reason is the evaluator's work-reason: the way back is the bar's to say");
+	dom.dispose();
 	dom = await startPage({ ...STATE, goal: { condition: "tests pass", status: "budget_limited", iterations: 8, lastReason: "goal continuation limit reached (8); resume with /goal resume" } }, {});
 	assert.equal(barText(), "Goal: tests pass — budget limited — goal continuation limit reached (8); resume with /goal resume", "the reason already says how to resume");
 	dom.dispose();
