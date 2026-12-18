@@ -850,6 +850,12 @@ to ship the queue, the guard and the inbox together in 0.24.3.
 
 ### 30. Background process upgrades
 
+At the same pi-loops version, a window may request an upgrade for pi alone. To do so it must
+have a package to pass to the child with the window's version on disk and a regular entry file.
+Otherwise each check could interrupt a run and start the same runtime again. The cost is that a
+window with only an embedded runtime leaves the installed runtime in use until a separate upgrade
+or restart. The file check does not guarantee that the package will load.
+
 The background replaces itself when its own copy on disk is newer (owner decision of
 2026-11-29). `pi update --extensions` and `pi-loops upgrade` replace the package in place and
 run no pi-loops code, so the process in memory would run the old version until someone restarted
