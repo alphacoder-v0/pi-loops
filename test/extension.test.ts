@@ -65,3 +65,26 @@ test("[harness] a recipe's confirmation leads with what saying yes gets — outc
 		await ext.stop();
 	}
 });
+
+test("[run-label] /cron run's word for an unnamed loop is the short label every surface uses, not the machine id", { timeout: 30_000 }, async () => {
+	const ext = await loadExtension();
+	try {
+		await ext.command("cron", 'add "every 30m" check the thing');
+		const fs = await import("node:fs");
+		const path = await import("node:path");
+		const book = () => JSON.parse(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8"));
+		assert.ok(book().jobs[0], `the job was added (got: ${ext.text().slice(-300)})`);
+		// `/cron set --name -` clears it: how an unnamed job happens in practice.
+		await ext.command("cron", "set 1 --name -");
+		const job = book().jobs[0];
+		assert.ok(!job.name, `unnamed now (got: ${JSON.stringify(job).slice(0, 200)})`);
+		const before = ext.said.length;
+		await ext.command("cron", "run 1");
+		const line = ext.said.slice(before).map((s) => s.text).find((t) => /running|did not start|already/.test(t)) ?? "";
+		assert.ok(line, `the run's feedback was said (got: ${ext.text().slice(-400)})`);
+		assert.ok(!line.includes(job.id), `the 69-character machine id is nobody's word for it: ${line}`);
+		assert.ok(line.includes(job.id.slice(0, 13)), `the short label every other surface uses: ${line}`);
+	} finally {
+		await ext.stop();
+	}
+});

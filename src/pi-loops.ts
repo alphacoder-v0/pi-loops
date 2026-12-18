@@ -1389,8 +1389,12 @@ export default function piLoops(pi: ExtensionAPI) {
 			const cronRun = async () => {
 				const job = pick(rest);
 				if (!job) return;
+				// The word for it is the one every surface uses: its name, else the id's first characters.
+				// The whole id is nobody's word for anything — a run's feedback in the browser page read
+				// as a wall of hex for an unnamed loop.
+				const label = loopLabel(job);
 				if (job.proposed) {
-					ctx.ui.notify(`${job.name ?? job.id} ${proposedWaits(job.name ?? job.id)}`, "warning");
+					ctx.ui.notify(`${label} ${proposedWaits(label)}`, "warning");
 					return;
 				}
 				// A loop runs in the host; a plain job in the window holding its conversation, or, when it is
@@ -1400,7 +1404,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				// this line has always had ("nightly is already running").
 				const hold = ran === true ? holdSaid(dir) : undefined;
 				if (hold) holdWatch.shown();
-				ctx.ui.notify(ran === true ? (hold ? `${job.name ?? job.id} runs after the pause ends: ${hold}` : `running ${job.name ?? job.id} in the background…`) : `${job.name ?? job.id} ${ran}`, ran === true ? "info" : "warning");
+				ctx.ui.notify(ran === true ? (hold ? `${label} runs after the pause ends: ${hold}` : `running ${label} in the background…`) : `${label} ${ran}`, ran === true ? "info" : "warning");
 				return;
 			};
 
