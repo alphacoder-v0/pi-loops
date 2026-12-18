@@ -183,7 +183,9 @@ function loopRunReads(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () 
 	let asked: string[] = [];
 	try {
 		// Only what the two blocks read: this loop's own findings and the questions of its lane.
-		const findings = deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
+		const list = () => deps.stores.inbox.list((f) => screenedJobId(f) === job.id || f.ask?.lane === row.lane);
+		let findings = list();
+		if (deps.stores.inbox.retireNoteQuestions(findings)) findings = list();
 		reported = reportedFor(findings, job.id, now());
 		asked = askedLines(findings, row.lane);
 	} catch (error) { deps.sinks.log(`loop ${job.id}: inbox read failed: ${errorText(error)}`, undefined, job); }

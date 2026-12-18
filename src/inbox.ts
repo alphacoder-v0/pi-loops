@@ -8,8 +8,12 @@
  */
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { type AnswerWrite, type AskFields, keptByRotation, readAskFields, screenAskFields, screenWords, answerOpen } from "./ask.ts";
-import type { LaneId } from "./lane.ts";
+import {
+	type AnswerWrite, type AskFields, answerOpen, answerStep, keptByRotation, NO_HOLDS_MS, questionOpen,
+	readAskFields, screenAskFields, screenWords,
+} from "./ask.ts";
+import { type LaneId, parseLane } from "./lane.ts";
+import { dangerousCommandReason, OWN_FILES } from "./danger.ts";
 import { type LockOptions, withFileLock, withFileLockSync, writeFileAtomic, appendLines } from "./lock.ts";
 import { INBOX_TEXT_MAX_CHARS, type FindingKind, capChars } from "./protocol.ts";
 import { redact, screenText } from "./redact.ts";
@@ -150,6 +154,29 @@ export function isListed(e: Pick<InboxEntry, "status" | "id" | "text">): boolean
 	return e.status === "new" && e.id !== "" && e.text !== "";
 }
 
+function obsoleteNoteRequest(f: InboxEntry, dir: string): boolean {
+	if (!f.ask || f.status !== "new" || f.answer || f.ask.call.reason !== OWN_FILES) return false;
+	const { tool, command } = f.ask.call;
+	const lane = parseLane(f.ask.lane);
+	if (lane?.kind !== "loop" || tool !== "bash" || !command || f.job_id !== lane.id.slice(1)) return false;
+	const check = (job?: string) =>
+		dangerousCommandReason(command, undefined, [], dir, process.platform, "tool-call", job);
+	return check() === OWN_FILES && check(f.job_id) === undefined;
+}
+
+type QuestionCheck = { now: number; answering?: string };
+
+function sameQuestion(entry: NewFinding, items: readonly InboxEntry[], check: QuestionCheck): InboxEntry | undefined {
+	const ask = entry.ask;
+	if (!ask?.call.command) return undefined;
+	return items.find((f) => {
+		if (!f.ask || f.id === check.answering || f.ask.lane !== ask.lane) return false;
+		if (f.ask.call.tool !== ask.call.tool || f.ask.call.command !== ask.call.command) return false;
+		const no = f.status === "dismissed" && f.dismissed_at && check.now - Date.parse(f.dismissed_at) < NO_HOLDS_MS;
+		return no || questionOpen(f);
+	});
+}
+
 export class Inbox {
 	readonly file: string;
 	private readonly lockPath: string;
@@ -157,6 +184,20 @@ export class Inbox {
 	constructor(dir: string) {
 		this.file = path.join(dir, "inbox.jsonl");
 		this.lockPath = path.join(dir, "inbox.lock");
+	}
+
+	/** Check candidates again under the lock in case an answer arrived during the upgrade. */
+	retireNoteQuestions(items = this.list((f) => f.status === "new" && f.ask?.call.reason === OWN_FILES)): boolean {
+		const dir = path.dirname(this.file);
+		if (!items.some((f) => obsoleteNoteRequest(f, dir))) return false;
+		return this.sectionSync((tx) => {
+			const changes = tx.list().filter((f) => obsoleteNoteRequest(f, dir)).flatMap((f) => {
+				const step = answerStep("N1", f, { to: "none", obsolete: true }, { at: stamp(), lane: f.lane });
+				return "refused" in step ? [] : [step];
+			});
+			if (changes.length) tx.write(changes[0], ...changes.slice(1));
+			return changes.length > 0;
+		});
 	}
 
 	/**
@@ -214,10 +255,15 @@ export class Inbox {
 	 * letter): the caller derives the id with `findingId`, and an id that is not `inb-` and 32 hex
 	 * throws, because a hand-made id is a second way to file twice. A finding that rotation took out
 	 * of the file is not there to find: a repeat that late files again.
+	 * With a guard check, return a matching open question or recent refusal even under a different id.
 	 */
-	async fileOnce(entry: NewFinding, id: string): Promise<InboxEntry> {
+	async fileOnce(entry: NewFinding, id: string, check?: QuestionCheck): Promise<InboxEntry> {
 		if (!isId("inb", id)) throw new Error(`not a finding id: ${JSON.stringify(id)}`);
-		return this.section((tx) => tx.fileOnce(entry, id));
+		// Two parallel calls can both pass the guard before either files its question.
+		return this.section((tx) => {
+			const open = check && (tx.find(id) ?? sameQuestion(entry, tx.list(), check));
+			return open ? screenFinding(open) : tx.fileOnce(entry, id);
+		});
 	}
 
 	/**
