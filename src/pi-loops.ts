@@ -21,7 +21,7 @@ import { ARCHIVE_EXT, GATES_HEAD, applyImport, automationOf, defaultExportPath, 
 import { Box, Text } from "@earendil-works/pi-tui";
 import { parseAddArgs, parseInboxTarget, parseSetArgs, parseTraceArgs, splitCommand, tokenize } from "./args.ts";
 import { defaultLoopsDir, hostEnv, loadConfig } from "./config.ts";
-import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, parseDecision, pauseFor, goalWaitingLine, settledTurn, transcriptFromMessages, goalCommand } from "./goal.ts";
+import { GOAL_ENTRY, type GoalAction, type GoalState, MAX_CONTINUATIONS, abortedTurn, answeredGoal, applyDecision, branchMovedSince, continuationPrompt, evaluationApplies, evaluatorPrompt, goalPursued, heldOutcome, judgeCaughtUp, latestGoal, parseDecision, pauseFor, goalPauseLine, goalWaitingLine, settledTurn, transcriptFromMessages, goalCommand } from "./goal.ts";
 import { sameProject } from "./paths.ts";
 import { runShellScript } from "./platform.ts";
 import { isExactlyTrusted, sessionTrustCovers, windowTrusted, projectTrustState, trustClause } from "./trust.ts";
@@ -1829,7 +1829,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (outcome.action.kind === "stop") {
 			show(ctx, "Goal achieved", [`  condition: ${previewRedacted(outcome.state.condition, 200)}`, `  evidence: ${previewRedacted(outcome.state.lastReason ?? "", 300)}`, `  ${plural(outcome.state.iterations, "continuation")}`]);
 		} else if (outcome.action.kind === "pause") {
-			notifyOrLog(ctx, `[goal] paused: ${previewRedacted(outcome.action.reason, 200)} — /goal resume to continue`, "warning");
+			notifyOrLog(ctx, goalPauseLine(outcome.action.reason), "warning");
 		} else if (held) {
 			log.info(`goal: ${outcome.action.kind === "wait" ? "wait" : "continuation"} held, the session moved on while the evaluator ran (${previewRedacted(outcome.state.lastReason ?? "", 160)})`);
 			if (outcome.action.kind === "continue") notifyOrLog(ctx, "[goal] not satisfied, but you sent something meanwhile — the continuation is held and re-evaluated when this turn settles", "info");

@@ -159,6 +159,16 @@ export function goalWaitingLine(reason: string): string {
 	return `[goal] ${said}${/[.?!…]$/.test(said) ? "" : "."} Answer here and the goal goes on.`;
 }
 
+/**
+ * What a terminal says when the goal pauses. The way back is appended only when the reason does not
+ * already name it: the continuation limit's does (`resume with /goal resume`), and an Esc pause's does —
+ * appending it there doubled the instruction in two phrasings. An evaluator failure's does not.
+ */
+export function goalPauseLine(reason: string): string {
+	const said = previewRedacted(reason, 200);
+	return `[goal] paused: ${said}${/\/goal resume/.test(said) ? "" : " — /goal resume to continue"}`;
+}
+
 export type GoalAction = { kind: "stop" } | { kind: "continue"; prompt: string } | { kind: "pause"; reason: string } | { kind: "wait"; reason: string };
 
 /**
