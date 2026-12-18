@@ -84,6 +84,7 @@ export interface LoopPromptMeta {
 	timeoutMs?: number;
 	/** `<loops dir>/state/<id>/`, the loop's notes directory. */
 	notesDir?: string;
+	tools?: readonly string[];
 	/** `notesFileLines` of that directory. */
 	notesFiles?: readonly string[];
 	/** `reportedFor` of the loop. */
@@ -96,15 +97,25 @@ export interface LoopPromptMeta {
 	gate?: readonly string[];
 }
 
-function noteFileInstructions(dir: string | undefined, listed: boolean): string[] {
+function noteFileList(dir: string | undefined, meta?: LoopPromptMeta): string[] {
+	const canRead = !meta?.tools || meta.tools.includes("read") || meta.tools.includes("bash");
+	const where = dir ?? "your notes directory";
+	return dataBlock(NOTES_FILES_OPEN, NOTES_FILES_CLOSE,
+		`longer notes you keep as files in ${where}; read one when you need it`, canRead ? meta?.notesFiles : undefined);
+}
+
+function noteFileInstructions(dir: string | undefined, listed: boolean, tools?: readonly string[]): string[] {
 	if (!dir) return [];
-	const access = listed
-		? "Use the read tool for a file in [notes-files] if you need it."
+	const can = (name: string) => !tools || tools.includes(name);
+	const read = can("read") ? "the read tool" : can("bash") ? "bash" : undefined;
+	const write = can("write") ? "the write tool" : can("bash") ? "bash" : undefined;
+	const access = listed && read
+		? `Use ${read} for a file in [notes-files] if you need it.`
 		: "No extra note files are listed. Use the notes in [loop-state] without a directory search.";
-	return [
-		`- ${access} Use the write tool to create a file under ${dir} only for longer notes. ` +
-			"Name the file in your notes. Use file tools for changes.",
-	];
+	const save = write
+		? `Use ${write} to create a file under ${dir} only for longer notes. Name the file in your notes.`
+		: "Keep your next notes in <loop-state>.";
+	return [`- ${access} ${save}`];
 }
 
 export function composeLoopPrompt(action: string, previousState: string | undefined, meta?: LoopPromptMeta): string {
@@ -116,7 +127,7 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 	 * are listed, not loaded.
 	 */
 	const dir = meta?.notesDir ? `${meta.notesDir.replace(/[\\/]+$/, "")}${path.sep}` : undefined;
-	const files = dataBlock(NOTES_FILES_OPEN, NOTES_FILES_CLOSE, `longer notes you keep as files in ${dir ?? "your notes directory"}; read one when you need it`, meta?.notesFiles);
+	const files = noteFileList(dir, meta);
 	const reported = dataBlock(REPORTED_OPEN, REPORTED_CLOSE, "what this loop already told a person, and what they did with it; do not report these again unless what they describe has changed", meta?.reported);
 	const asked = dataBlock(ASKED_OPEN, ASKED_CLOSE, "questions of yours that wait for a person; do not ask them again", meta?.asked);
 	const woken = dataBlock(WOKEN_OPEN, WOKEN_CLOSE, "why this run started", meta?.woken?.map((note) => `you asked to be woken: ${note}`));
@@ -154,7 +165,7 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 			`keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again ` +
 			"(baselines, watermarks, decisions). What you reported is listed for you under [reported]: " +
 			"do not keep ids of reported things here.",
-		...noteFileInstructions(dir, files.length > 0),
+		...noteFileInstructions(dir, files.length > 0, meta?.tools),
 		`- For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most ${INBOX_TAGS_PER_RUN} per run and ${INBOX_TEXT_MAX_CHARS} characters each. No findings → no inbox tags; do not invent work.`,
 		"- Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.",
 		WAKE_ME_LINE,

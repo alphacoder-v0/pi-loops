@@ -80,6 +80,7 @@ export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps):
 			name: job.name,
 			notesDir,
 			notesFiles: reads.notesFiles,
+			tools: job.tools ?? job.builtinTools,
 			reported: reads.reported,
 			asked: reads.asked,
 			woken: payload?.woken,

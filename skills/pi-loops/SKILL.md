@@ -87,8 +87,9 @@ From a shell: `pi-loops inbox list --json`, `pi-loops inbox claim <id> --json`,
 ## When a call is asked about
 
 A loop receives its short notes in `[loop-state]`. Save the next notes with `<loop-state>`.
-Use the file tools for longer notes. If no files are listed, there is no need to search.
-A simple `ls` of the loop's own notes directory or `cat` of one note there needs no approval.
+Use available file tools or Bash for longer notes. If no files are listed, there is no need to search.
+Ordinary commands such as `head`, `tail` and `wc -l` on the loop's own notes need no approval.
+The danger rules still apply to the whole command.
 
 When a background call cannot run, check the start of the result.
 
