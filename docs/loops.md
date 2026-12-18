@@ -213,7 +213,7 @@ Output protocol (mandatory):
   (baselines, watermarks, decisions). What you reported is listed for you under [reported]:
   do not keep ids of reported things here.
 - Use the read tool for a file in [notes-files] if you need it. Use the write tool to create a file under
-  <loops dir>/state/<id>/ only for longer notes. Name the file in your notes. Use file tools for changes.
+  <loops dir>/state/<id>/ only for longer notes. Name the file in your notes.
 - For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most 16 per run and 500 characters each. No findings → no inbox tags; do not invent work.
 - Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.
 - To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me.
@@ -260,16 +260,18 @@ edit files in its own notes directory with pi's file tools (`read`, `write`, `ed
 loop's notes, the rest of the loops directory, a `../` out of the directory and a symbolic link in it
 that leads back into the loops directory are refused, as for every other run.
 
-When there is no file list, the prompt says to use `[loop-state]` without a directory search.
-The loop still gets the path so it can create its first long note with `write`. It never needs
-approval to save its next short note through `<loop-state>`.
+With no file list, the prompt tells the loop to use `[loop-state]` without a search. It suggests
+`read` and `write` when available, or `bash` for either missing tool when available. Without
+`read` or `bash`, it omits the file list. Without `write` or `bash`, it asks for short notes only.
 
-In a loop's Bash call, a simple `ls` of its own notes directory or `cat` of one file there uses
-no approval slot. Use an absolute path or an unquoted `~/`. One group of `ls` flags can contain `aAlh1`.
-The form `cat <directory>/*` also works if all entries are regular files. A missing directory
-can still give a shell error. The loop can check the date or pipe the result to `head` in the
-same call. Each other action still gets its usual checks. Shell writes, paths to other loops
-and commands the guard cannot separate safely can prompt for approval or be refused. Tool limits still apply.
+A loop can use its own notes directory in Bash by default. For example, `head`, `tail`, `wc -l`,
+a pipeline, a new utility and a redirect into a note need no approval for that path. Use an absolute
+path, `~/`, `$HOME/` or `$PI_LOOPS_DIR/`. A wildcard works directly in the notes directory if it
+contains only regular files. The short notes file `state/<id>.md` stays separate.
+
+The usual danger rules still check the whole command, including `rm -r -f` on the notes.
+Other private paths, links, directory changes into the notes and paths built at run time can
+still need approval. Tool limits still apply. A missing file can still cause a shell error.
 
 The `[reported]` block lists what the loop already told a person and what that person did: its `new`
 findings (the newest 12) and its findings that a person claimed or dismissed in the last 14 days (the
@@ -1019,7 +1021,7 @@ A run cannot answer for a person, because a yes in the inbox lets a dangerous ca
 unattended run, a built-in file tool (`read`, `write`, `edit`, `grep`, `find`, `ls`) whose path is
 in the loops directory is refused, and nobody is asked: the question could not show what the tool
 would read or write. The one exception is a loop's run in its own notes directory,
-`state/<id>/`. Except for the simple reads in "A loop's notes", a shell command that reaches
+`state/<id>/`. Except for the paths in "A loop's notes", a shell command that reaches
 the loops directory can raise the question "reads or writes pi-loops' own files". The guard
 also covers the control socket directory, `pi-loops-<uid>` in the temporary directory, when
 the path of the loops directory is too long for a socket. The run cannot hand a person an

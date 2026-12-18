@@ -444,6 +444,24 @@ test("[reported] [notes-files] the next run is told what its loop reported and w
 	assert.ok(prompt.includes(`Use the write tool to create a file under ${dir}/ only for longer notes.`));
 });
 
+test("[notes-tools] the prompt uses only the tools available to this loop", async () => {
+	for (const limits of [{ tools: ["bash"] }, { builtinTools: ["read"] }, { tools: [] }]) {
+		const f = setup();
+		const job = await f.stores.jobs.add(makeJob(limits)) as LoopJob;
+		const dir = f.stores.jobs.notesDir(job.id);
+		fs.mkdirSync(dir, { recursive: true });
+		fs.writeFileSync(path.join(dir, "report.md"), "data");
+		const id = "run-00000000000000000000000000000001";
+		const { prompt } = await oneRun(f, job, id, "<loop-state>saved</loop-state>");
+		assert.equal(prompt.includes("Use the read tool"), !!limits.builtinTools);
+		assert.equal(prompt.includes("report.md"), !!(limits.tools ?? limits.builtinTools)?.length);
+		assert.doesNotMatch(prompt, /Use the write tool|Use file tools for changes/);
+		assert.equal(prompt.includes("Use bash for a file"), limits.tools?.includes("bash") ?? false);
+		assert.equal(prompt.includes("Keep your next notes in <loop-state>."), !limits.tools?.includes("bash"));
+		assert.equal(f.stores.jobs.readState(job.id), "saved");
+	}
+});
+
 test("[notes-read] a run reads a longer note and saves its next state with no question", async (t) => {
 	const { dir, stores, deps, createdBy, finished } = setup();
 	const cwd = tmp("pi-loops-loop-run-proj-");
