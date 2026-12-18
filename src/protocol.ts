@@ -96,6 +96,17 @@ export interface LoopPromptMeta {
 	gate?: readonly string[];
 }
 
+function noteFileInstructions(dir: string | undefined, listed: boolean): string[] {
+	if (!dir) return [];
+	const access = listed
+		? "Use the read tool for a file in [notes-files] if you need it."
+		: "No extra note files are listed. Use the notes in [loop-state] without a directory search.";
+	return [
+		`- ${access} Use the write tool to create a file under ${dir} only for longer notes. ` +
+			"Name the file in your notes. Use file tools for changes.",
+	];
+}
+
 export function composeLoopPrompt(action: string, previousState: string | undefined, meta?: LoopPromptMeta): string {
 	// Capped once, at the write (src/notes.ts `notesWrite`): what is on disk is what the run reads.
 	const state = previousState && previousState.trim() ? previousState.trim() : FIRST_RUN_MARKER;
@@ -139,7 +150,11 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 		action.trim(),
 		"",
 		OUTPUT_PROTOCOL_HEADING,
-		`- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again (baselines, watermarks, decisions). What you reported is listed for you under [reported]: do not keep ids of reported things here.${dir ? ` Put anything longer in a file under ${dir} and name the file in your notes.` : ""}`,
+		"- End your reply with <loop-state>notes for the next run</loop-state>: it REPLACES the saved notes; " +
+			`keep it under ${LOOP_STATE_MAX_CHARS} characters and make it what your next run needs and cannot look up again ` +
+			"(baselines, watermarks, decisions). What you reported is listed for you under [reported]: " +
+			"do not keep ids of reported things here.",
+		...noteFileInstructions(dir, files.length > 0),
 		`- For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most ${INBOX_TAGS_PER_RUN} per run and ${INBOX_TEXT_MAX_CHARS} characters each. No findings → no inbox tags; do not invent work.`,
 		"- Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.",
 		WAKE_ME_LINE,

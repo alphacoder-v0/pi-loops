@@ -6,6 +6,7 @@
  * otherwise be free to run `rm -rf /` or `git push --force main`. This module is the whole policy
  * as one function; `judgeCall` in src/guard.ts applies it, inside every sub-session and in a window.
  */
+import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1221,9 +1222,8 @@ const PATH_RUN = /[^\s;&|<>()`]+/g;
  *   - or it names a directory that holds it followed by a glob, a brace or `..`
  *     (`~/.pi/agent/loo*`, `~/.pi/agent/{loops,x}`, `~/.pi/agent/../agent/loops`);
  *   - or a program reads a directory above it recursively (`readsHolderRecursively`).
- * On `darwin` and `win32` letter case is ignored, as their file systems do. Reading is not exempted:
- * a loop rarely reads pi-loops' own files, and a read cannot be told from a write reliably. This is a
- * guard, not a sandbox. Known gaps: a path the shell builds at run time (`D=~/.pi; cat
+ * On `darwin` and `win32` letter case is ignored, as their file systems do. The caller checks
+ * simple reads of a loop's own notes separately. Known gaps include a path the shell builds at run time (`D=~/.pi; cat
  * $D/agent/loops/x`, `cd ~/.pi/agent && cat loops/x`), a glob above the directory that holds it
  * (`~/.pi/*\/loops`, and a recursive read of `~/.pi/*` or `~/*`), a recursive read of the cwd after a
  * `cd` (`cd ~ && grep -r x .`), `grep -d recurse`, a copy tool the list does not name (`scp -r`, `cpio`),
@@ -1282,6 +1282,44 @@ function pathFacts(p: string, cwd: string | undefined, loopsDir: string, platfor
 function insideOwnNotes(real: string, loopsDir: string, ownJob: string): boolean {
 	const notes = realpathish(notesDirOf(loopsDir, ownJob));
 	return notes === path.join(realpathish(loopsDir), "state", ownJob) && within(real, notes);
+}
+
+/** A glob can read through a link. Check every entry even if the shell normally hides dot files. */
+function plainNotes(file: string, dir: string): boolean {
+	try {
+		if (file === dir + "/*") return fs.readdirSync(dir, { withFileTypes: true }).every((entry) => entry.isFile());
+		return !/[*?\[]/.test(file) && fs.lstatSync(file).isFile();
+	} catch (error) {
+		return (error as NodeJS.ErrnoException).code === "ENOENT";
+	}
+}
+
+/** One literal operand. Check the written path as well as the destination of any links. */
+function readsNotes(part: string, root: string, job: string, home: string): boolean {
+	const read = /^(ls(?:[ \t]+-[aAlh1]+)?|cat)[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t'"]+))$/.exec(part);
+	if (!read) return false;
+	const operand = read[2] ?? read[3] ?? read[4];
+	const file = operand.startsWith("~/") && read[4] ? home + operand.slice(1) : operand;
+	const dir = notesDirOf(root, job);
+	if (!within(file, dir) || /[*?\[]/.test(dir) || file.length > PATH_MAX || file.split("/").includes("..")) return false;
+	if (!insideOwnNotes(realpathish(file), root, job)) return false;
+	if (file === dir || file === dir + "/") return read[1] !== "cat";
+	return plainNotes(file, dir);
+}
+
+/** Only the private path check sets aside a read. All other rules still see the entire command.
+ * Stop at the first program that could change what a later lookup reads. */
+function otherPaths(command: string, root: string, job: string, home: string): string {
+	if (/[^\S \t]/.test(command)) return command;
+	const parts = command.split(/(&&|\|\||[;|])/);
+	let readsOnly = true;
+	for (let i = 0; i < parts.length; i += 2) {
+		const part = parts[i].trim().replace(/[ \t]2>(?:&1|\/dev\/null)$/, "").trimEnd();
+		if (NOT_A_SEARCH.test(part) || part.includes("&") || quoteLeftOpen(part)) return command;
+		if (!/^(?:ls|cat|head|tail|cd|echo|date)(?:[ \t]|$)/.test(part)) readsOnly = false;
+		if (readsOnly && readsNotes(part, root, job, home)) parts[i] = " : ";
+	}
+	return parts.join("");
 }
 
 /**
@@ -1428,13 +1466,20 @@ function patternLabel(scanned: string, command: string): string | undefined {
 }
 
 /** The reason of the rules that read the command as the pi-loops rules read it: the pattern list, a pi-loops stop, a human-only program, a rewritten pi-loops word, the loops directory, a git setup write. */
-function flatReason(flat: string, command: string, scanned: string, humanOnly: boolean, loopsDir: string | undefined, home: string, platform: NodeJS.Platform): string | undefined {
+function flatReason(
+	flat: string, command: string, scanned: string, humanOnly: boolean, loopsDir: string | undefined,
+	home: string, platform: NodeJS.Platform, ownJob?: string,
+): string | undefined {
 	const label = patternLabel(scanned, command);
 	if (label !== undefined) return label;
 	if (stopsPiLoops(flat)) return PI_LOOPS_STOP;
 	if (humanOnly) return HUMAN_ONLY;
 	if (piLoopsWordRewritten(flat)) return REWRITTEN;
-	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) return OWN_FILES;
+	if (loopsDir !== undefined && reachesLoopsDir(pathText(command), loopsDir, home || undefined, platform)) {
+		if (!ownJob) return OWN_FILES;
+		const rest = otherPaths(command, loopsDir, ownJob, home);
+		if (rest === command || reachesLoopsDir(pathText(rest), loopsDir, home || undefined, platform)) return OWN_FILES;
+	}
 	if (writesGitSetup(flat)) return GIT_SETUP;
 	return undefined;
 }
@@ -1454,7 +1499,11 @@ function operandReason(command: string, scanned: string, home: string, context: 
  * it is refused (`reachesLoopsDir`, letter case ignored on a `platform` whose file systems do);
  * without one, that rule is off.
  */
-export function dangerousCommandReason(command: string, home: string = process.env.HOME || os.homedir(), allow: readonly string[] = [], loopsDir?: string, platform: NodeJS.Platform = process.platform, context: "gate" | "tool-call" = "gate"): string | undefined {
+export function dangerousCommandReason(
+	command: string, home: string = process.env.HOME || os.homedir(), allow: readonly string[] = [],
+	loopsDir?: string, platform: NodeJS.Platform = process.platform, context: "gate" | "tool-call" = "gate",
+	ownJob?: string,
+): string | undefined {
 	if (!command) return undefined;
 	const flat = flatCommand(command);
 	const humanOnly = answersForPerson(piLoopsPrograms(flat)) || runsPi(flat);
@@ -1467,5 +1516,7 @@ export function dangerousCommandReason(command: string, home: string = process.e
 	const trimmed = command.trim();
 	if (allow.some((a) => allows(a, trimmed))) return undefined;
 	const scanned = dequote(command);
-	return flatReason(flat, command, scanned, humanOnly, loopsDir, home, platform) ?? operandReason(command, scanned, home, context);
+	const job = context === "tool-call" ? ownJob : undefined;
+	return flatReason(flat, command, scanned, humanOnly, loopsDir, home, platform, job)
+		?? operandReason(command, scanned, home, context);
 }

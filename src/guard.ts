@@ -162,16 +162,20 @@ function outsideTools(tool: string, declared: GuardTurn["declared"]): string | u
  * `dangerousCommandReason` refuses.
  */
 function policyNeed(call: Pick<ToolCallFacts, "toolName" | "input" | "target">, cwd: string | undefined, cfg: GuardPolicy, conversationTurn?: true, lane?: LaneId): string | undefined {
-	// A loop's run may use path tools in its own notes directory (src/notes.ts); every other run gets no exception.
 	const loop = lane === undefined ? undefined : parseLane(lane);
-	const own = cfg.loopsDir === undefined ? undefined : pathToolReason(call, cwd, cfg.loopsDir, undefined, loop?.kind === "loop" ? loop.id.slice(1) : undefined);
+	const job = loop?.kind === "loop" ? loop.id.slice(1) : undefined;
+	const own = cfg.loopsDir === undefined ? undefined : pathToolReason(call, cwd, cfg.loopsDir, undefined, job);
 	if (own !== undefined) return own;
 	const git = gitSetupPathReason(call, cwd);
 	if (git !== undefined) return git;
 	const shown = conversationTurn ? controlPlaneShown(call) : undefined;
 	if (shown !== undefined) return `changes what pi-loops runs: ${shown}`;
 	const command = commandOf(call);
-	return command === undefined ? undefined : dangerousCommandReason(command, undefined, cfg.allowCommands, cfg.loopsDir, process.platform, "tool-call");
+	if (command === undefined) return undefined;
+	return dangerousCommandReason(
+		command, undefined, cfg.allowCommands, cfg.loopsDir, process.platform, "tool-call",
+		call.toolName === "bash" ? job : undefined,
+	);
 }
 
 /**
