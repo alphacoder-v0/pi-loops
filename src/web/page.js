@@ -2404,7 +2404,16 @@ $("undo").onclick = async () => {
 };
 $("save").onclick = async () => {
   const r = await api("/export", {});
-  row("notice", "", r.success ? "saved " + r.data.path : "export failed: " + (r.error || ""));
+  if (!r.success) { row("notice", "", "export failed: " + (r.error || "")); return; }
+  // The artifact itself is the feedback: where it went, in words, and the words open it — the bare
+  // machine filename with no directory was save-as-export-into-an-invisible-location.
+  const b = row("notice", "", "saved ");
+  const a = document.createElement("a");
+  const display = str(r.data?.display || r.data?.path || "");
+  a.textContent = display;
+  a.href = "/file?path=" + encodeURIComponent(display);
+  a.target = "_blank";
+  b.append(a);
 };
 // pi-loops' /share renders and redacts, then asks — the dialog arrives here like any other.
 $("share").onclick = () => api("/share", {});

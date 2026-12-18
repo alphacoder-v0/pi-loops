@@ -871,6 +871,8 @@ function sessionAwarePi(sessionFile: string, log: string, streaming = false, ses
 		': m.type === "get_commands" ? { commands: commandList().map((name) => ({ name, description: name + " does something", source: "extension" })) }',
 		': m.type === "switch_session" ? { cancelled: false }',
 		': m.type === "get_entries" ? { entries: session.entries ?? [], leafId: session.leafId }',
+		// pi writes the HTML into the session's cwd and answers with the bare filename it wrote.
+		': m.type === "export_html" ? { path: "pi-session-test-export.html" }',
 		": { messages: [] }",
 	].join(" ");
 	return rpcPi({ head, answer: `(${answer})`, each });
@@ -1123,6 +1125,24 @@ test("the compact button can steer what the summary keeps", { timeout: 30_000 },
 			.filter((m) => m.type === "compact");
 		assert.equal(compactions[0].customInstructions, "keep the API shapes", "what to keep reaches pi");
 		assert.equal("customInstructions" in compactions[1], false, "and plain compaction stays plain");
+	} finally {
+		await web.stop();
+	}
+});
+
+test("save's answer carries where the file went, in words a person reads", { timeout: 30_000 }, async () => {
+	// The row was the bare machine filename with no directory — save behaved as export-into-an-
+	// invisible-location (header audit). The server resolves pi's answer against the session's cwd,
+	// so the row can say where, and the page can open the artifact.
+	const dir = tmp("pi-loops-web-");
+	const web = await startWeb(dir, sessionAwarePi(path.join(dir, "s.jsonl"), path.join(dir, "log.jsonl")), { named: "s1" });
+	try {
+		const { url, token } = web;
+		const r = await fetch(`${url}export`, { method: "POST", headers: { "x-pi-web-token": token, "content-type": "application/json" }, body: "{}" });
+		const body = await r.json() as { success?: boolean; data?: { path?: string; display?: string } };
+		assert.equal(body.success, true);
+		assert.equal(body.data?.path, "pi-session-test-export.html", "pi's own answer passes through");
+		assert.equal(body.data?.display, path.join(dir, "pi-session-test-export.html"), "resolved against the session's cwd, so it says where");
 	} finally {
 		await web.stop();
 	}

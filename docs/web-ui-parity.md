@@ -1166,7 +1166,11 @@ weaker, and worth converting whenever one of them breaks.
       only, so an image of that message is not put back. `test/web-page.test.ts`: *undoing the only
       message empties the conversation and puts the message back in the composer*; *undo puts the
       withdrawn message in the composer of the conversation pi forked into, and leaves no draft in
-      the one it left*.
+      the one it left*. Save's row says where the file went, in words, and the words open the
+      artifact — pi's answer is the bare filename it wrote, resolved against the session's cwd on
+      the server, so the feedback is not a machine name for an invisible place.
+      `test/web.test.ts`: *save's answer carries where the file went, in words a person reads*;
+      `test/web-page.test.ts`: *save's row says where the file went and the words open it*.
 - [x] Find shows the results of one search at a time in the feed: a new search replaces the last
       one's, and closing the bar, with the Find button or Escape, takes them away. The count says
       when it shows fewer hits than it found: `50+ hits, first 20 shown` (the server stops at 50).
