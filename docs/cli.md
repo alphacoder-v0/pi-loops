@@ -610,8 +610,13 @@ A pi window or a `pi-loops` command that loads the newer copy first leaves the h
 old process when that process follows the same copy: it does not ask it to leave, and runs in
 flight end first, 30 minutes at most, as above. A background that follows no copy or another one, or one from before this
 release, is asked to make way as before: the old one waits only for a turn in the browser page,
-and a run in flight is cut: a loop's run or a plain job's turn that is cut runs again in the new process, and a rule check that is cut is not run again. `/pi-loops start` in a newer pi, and
-`pi-loops restart`, which stops the old process first, run the new version at once.
+which can interrupt a run. A loop or plain job runs again in the new process. A rule check does
+not run again. Use `/pi-loops start` in a window with the newer pi-loops or `pi-loops restart`
+to run the new version at once.
+
+When both copies of pi-loops have the same version, a window with a newer pi asks the background
+to restart only if it can pass along that installation of pi. A newer pi embedded in the window
+alone leaves the background running. Scheduled work can finish while that window stays open.
 
 It follows only a copy that an installer put there: the directory is under a `node_modules`
 directory and has no `.git` entry. That is where `pi install npm:…` and `pi update --extensions`
