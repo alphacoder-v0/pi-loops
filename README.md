@@ -33,6 +33,12 @@ In pi, run `/pi-loops web` to open the browser. Select a report under **News** i
 
 Repeated failures appear in job status. Loops and trigger checks have no default run deadline. To pause this example, enter `/cron disable todo-watch`. For more ways to use notes, compare the [commit, dependency, and CI examples](docs/loop-examples.md).
 
+A loop can use `head`, `tail` and `wc -l` on files in [its own notes directory](docs/loops.md#a-loops-notes)
+without asking for approval. Dangerous commands and other loops' notes remain protected.
+If `/cron runs` shows `delivery pending`, pi-loops will
+[retry delivery](docs/loops.md#if-a-run-stops-or-cannot-save-its-result) from the saved result without
+calling the model again. Wait for delivery before a downgrade.
+
 ## Before you leave it running overnight
 
 Run `/cron cost` in pi to see today's automation spending. To set a daily cap, add this to `~/.pi/agent/loops/config.toml`:
