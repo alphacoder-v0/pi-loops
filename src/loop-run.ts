@@ -1,8 +1,10 @@
-import * as path from "node:path";
 import { backoffFor } from "./backoff.ts";
+import {
+	type LoopResult, type ReviewedFinding, SAVE_PENDING, clearResult, deliverResult, loadResult, saveResult,
+} from "./loop-result.ts";
 import { askedLines, resolveCap } from "./ask.ts";
 import { type EngineSinks, applyFate, plainJobRow, plainRunId, jobOf } from "./engine.ts";
-import { OVERFLOW_FILE, notesFileLines, notesFiles as listNotesFiles, notesWrite, reportedFor } from "./notes.ts";
+import { notesFileLines, notesFiles as listNotesFiles, reportedFor } from "./notes.ts";
 import {
 	type RunFinding, composeCheckerPrompt, composeLoopPrompt, findingId, parseCheckerOutput, parseRunOutput,
 	stripProtocolTags,
@@ -26,8 +28,6 @@ import type { RunClose } from "./clock.ts";
 /** The warning of an ok run whose reply had no closed `<loop-state>` block, and of one whose reply was empty. */
 export const NO_LOOP_STATE_WARNING = "the reply had no complete <loop-state> block; the notes are unchanged";
 export const EMPTY_REPLY_WARNING = "the reply was empty; the notes are unchanged";
-
-type ReviewedFinding = RunFinding & { verified?: boolean; reason?: string };
 
 export interface LoopSinks {
 	started(job: LoopJob, row: ClaimedRow): void;
@@ -68,58 +68,118 @@ export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, 
 
 export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<void> {
 	const now = deps.now ?? Date.now;
-	const started = new Date(row.run.started_at).getTime();
-	const payload = row.payload;
 	const runId = row.run.id;
-	const session = deps.session();
-	const running = deps.runs.get(runId);
 	try { deps.sinks.started(job, row); }
 	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${errorText(error)}`, undefined, job); }
 	try {
-		const reads = loopRunReads(row, job, deps, now);
-		const { previousState, notesDir } = reads;
-		// From jobs.json only, as tools and cwd are: a row in the lane file can be written by hand.
-		const timeoutMs = job.timeoutMs;
-		const prompt = composeLoopPrompt(job.prompt, previousState, {
-			name: job.name,
-			notesDir,
-			notesFiles: reads.notesFiles,
-			tools: job.tools ?? job.builtinTools,
-			reported: reads.reported,
-			asked: reads.asked,
-			woken: payload?.woken,
-			gate: reads.gate,
-			timeoutMs,
-			runAt: runAtLine(started, payload),
-		});
-		const model = job.model ?? session.model;
-		const thinking = job.thinking ?? session.thinking;
-		const abort = running?.ctrl.signal;
-		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
-		const result = await invokeLoopRunner(row, job, prompt, runId, source, timeoutMs, abort, running, session, deps);
-
-		const stillThere = loopStillThere(job, deps);
-		const parsed = parseRunOutput(result.text);
-		// A failed or stopped run leaves the index as it was; files it wrote in its notes directory stay.
-		const { stateUpdated, notesCut } = writeLoopState(job, notesDir, parsed, stillThere && result.ok, deps);
-		const noNotes = noNotesWarning(stillThere, result, parsed);
-		const { checker, reviewed } = await reviewFindings(job, runId, parsed, previousState, stillThere && result.ok, abort, model, thinking, deps, now);
-		const { findings, repeats } = await fileLoopFindings(reviewed, result, stillThere, row, job, runId, source, deps);
-
-		const finishedAt = stamp(now());
-		const aborted = !result.ok && (result.stopReason === "aborted" || abort?.aborted === true);
-		const byPerson = aborted && abort?.reason === STOPPED_BY_PERSON;
-		const record = loopRunRecord(row, job, payload, result, parsed, findings, repeats, notesCut, stateUpdated, checker, noNotes, model, aborted, byPerson, running, finishedAt, deps);
-		// As main, before the record: the newest transcripts are kept, and those a finding points at.
-		pruneLoopSessions(job, deps);
-		await closeLoopRun(row, deps, now(), record);
-		if (findings.length) deps.sinks.filed?.();
+		await finishResult(row, job, deps, now);
 	} catch (error) {
 		deps.sinks.log(`loop ${job.id}: run failed: ${errorText(error)}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
 		spendOrphanedSlot(row, runId, job, deps);
 	}
+}
+
+async function finishResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number) {
+	const { jobs } = deps.stores;
+	let saved: LoopResult | undefined;
+	try { saved = loadResult(jobs, job, row); }
+	catch (error) {
+		return waitForDelivery(row, job, deps, now(), error);
+	}
+	const result = saved ?? await prepareResult(row, job, deps, now);
+	const { record } = result;
+	const deliver = record.ok && (result.state !== undefined || result.reviewed.length > 0);
+	if (deliver && loopStillThere(job, deps) && await deliverOrWait(row, job, deps, result, !saved, now)) return;
+	record.finishedAt = stamp(now());
+	pruneLoopSessions(job, deps);
+	await closeLoopRun(row, deps, now(), record);
+	if (saved || (deliver && record.ok)) clearResult(jobs, job.id, row);
+	if (record.findings) deps.sinks.filed?.();
+}
+
+/** True when delivery is still owed. Save the remaining findings if only part of the batch reached the inbox. */
+async function deliverOrWait(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, result: LoopResult,
+	first: boolean, now: () => number): Promise<boolean> {
+	const { jobs } = deps.stores;
+	try { if (first) saveResult(jobs, row, result); }
+	catch (error) {
+		result.record.ok = false;
+		result.record.exitCode = 1;
+		result.record.error = redact(`Could not save the loop result: ${errorText(error)}`);
+		return false;
+	}
+	const count = result.reviewed.length;
+	try { await deliverResult(row, job, result, deps); }
+	catch (error) {
+		if (count !== result.reviewed.length) {
+			try { saveResult(jobs, row, result); }
+			catch (err) {
+				deps.sinks.log(`loop ${job.id}: could not update the saved result: ${errorText(err)}`, "warning", job);
+			}
+		}
+		await waitForDelivery(row, job, deps, now(), error, first ? result.record : undefined);
+		return true;
+	}
+	return false;
+}
+
+/** Report the first failure once. Later attempts retry only the local writes. */
+async function waitForDelivery(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: number,
+	error: unknown, first?: RunRecord) {
+	const cause = redact(errorText(error));
+	deps.sinks.log(`loop ${job.id}: result delivery failed: ${cause}`, "warning", job);
+	deps.stores.requests.update(row.lane, row.id, {
+		last_error: SAVE_PENDING, not_before: stamp(now + 60_000), ...(first ? {} : { run: undefined }),
+	});
+	if (!first) return;
+	await closeLoopRun(row, deps, now, {
+		...first, ok: false, aborted: true, exitCode: 1, error: cause, warning: SAVE_PENDING, finishedAt: stamp(now),
+	});
+}
+
+async function prepareResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number): Promise<LoopResult> {
+	const payload = row.payload;
+	const runId = row.run.id;
+	const running = deps.runs.get(runId);
+	const session = deps.session();
+	const model = job.model ?? session.model;
+	const thinking = job.thinking ?? session.thinking;
+	const abort = running?.ctrl.signal;
+	let previousState: string | undefined;
+	let result: RunnerResult;
+	try {
+		previousState = deps.stores.jobs.readState(job.id);
+		const reads = loopRunReads(row, job, deps, now);
+		const prompt = composeLoopPrompt(job.prompt, previousState, {
+			name: job.name, notesDir: reads.notesDir, notesFiles: reads.notesFiles,
+			tools: job.tools ?? job.builtinTools,
+			reported: reads.reported, asked: reads.asked, woken: payload?.woken, gate: reads.gate,
+			timeoutMs: job.timeoutMs, runAt: runAtLine(Date.parse(row.run.started_at), payload),
+		});
+		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
+		result = await invokeLoopRunner(row, job, prompt, runId, source, job.timeoutMs, abort, running, session, deps);
+	} catch (error) {
+		result = failedRun(`Could not prepare the loop from its notes: ${errorText(error)}`);
+	}
+	const stillThere = loopStillThere(job, deps);
+	const parsed = parseRunOutput(result.text);
+	const { checker, reviewed } = await reviewFindings(job, runId, parsed, previousState,
+		stillThere && result.ok, abort, model, thinking, deps, now);
+	if (abort?.aborted && result.ok) {
+		result = { ...result, ok: false, exitCode: 1, stopReason: "aborted", errorMessage: "aborted" };
+	}
+	const aborted = !result.ok && (result.stopReason === "aborted" || abort?.aborted === true);
+	const byPerson = aborted && abort?.reason === STOPPED_BY_PERSON;
+	const noNotes = noNotesWarning(stillThere, result, parsed);
+	const record: RunRecord = {
+		...loopRunRecordHead(row, job, result, parsed, byPerson, stamp(now())),
+		...loopRunRecordRun(result, checker, noNotes, model),
+		forSession: job.createdBy?.sessionId, ordinal: nextOrdinal(job.id, deps),
+		...loopRunRecordFlags(payload, aborted, byPerson, running),
+	};
+	return stillThere && result.ok ? { record, reviewed, state: parsed.state } : { record, reviewed: [] };
 }
 
 /** The runner invocation itself: the job's cap and tools as jobs.json has them, its failure a failed run. */
@@ -170,11 +230,8 @@ function noNotesWarning(stillThere: boolean, result: RunnerResult, parsed: Retur
 	return stillThere && result.ok && parsed.state === undefined ? (result.text.trim() ? NO_LOOP_STATE_WARNING : EMPTY_REPLY_WARNING) : undefined;
 }
 
-/** What the run reads before the runner starts: state, notes files, inbox lines and the gate reading, each read's failure only logged. */
-function loopRunReads(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number): { previousState: string | undefined; notesDir: string; notesFiles: string[]; reported: string[]; asked: string[]; gate: string[] | undefined } {
-	let previousState: string | undefined;
-	try { previousState = deps.stores.jobs.readState(job.id); }
-	catch (error) { deps.sinks.log(`loop ${job.id}: state read failed: ${errorText(error)}`, undefined, job); }
+/** Optional context for the prompt. The state itself is required when it exists. */
+function loopRunReads(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number) {
 	const notesDir = deps.stores.jobs.notesDir(job.id);
 	let notesFiles: string[] = [];
 	try { notesFiles = notesFileLines(listNotesFiles(notesDir)); }
@@ -192,49 +249,7 @@ function loopRunReads(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () 
 	let gate: string[] | undefined;
 	try { const read = gateReadingOf(row, deps.events); gate = read && readingLines(read.reading); }
 	catch (error) { deps.sinks.log(`loop ${job.id}: gate reading read failed: ${errorText(error)}`, undefined, job); }
-	return { previousState, notesDir, notesFiles, reported, asked, gate };
-}
-
-/** The notes the run's reply carries, written when the loop is still there and the run did not fail. */
-function writeLoopState(job: LoopJob, notesDir: string, parsed: ReturnType<typeof parseRunOutput>, write: boolean, deps: LoopRunDeps): { stateUpdated: boolean; notesCut: RunRecord["notesCut"] } {
-	let stateUpdated = false;
-	let notesCut: RunRecord["notesCut"];
-	if (write && parsed.state !== undefined) {
-		const notes = notesWrite(parsed.state);
-		try {
-			// The whole text first: an index that says "the whole text is in overflow.md" is never on disk without it.
-			if (notes.overflow !== undefined) deps.stores.jobs.writeOverflow(job.id, notes.overflow);
-			deps.stores.jobs.writeState(job.id, notes.index);
-			stateUpdated = true;
-			if (notes.cut) {
-				notesCut = notes.cut;
-				deps.sinks.log(`loop ${job.name ?? job.id}: notes cut ${notes.cut.from}→${notes.cut.to} characters; the whole text is in ${path.join(notesDir, OVERFLOW_FILE)}`, "warning", job);
-			}
-		} catch (error) { deps.sinks.log(`loop ${job.id}: state write failed: ${errorText(error)}`, undefined, job); }
-	}
-	return { stateUpdated, notesCut };
-}
-
-/** The findings the run files in the inbox, each append's failure only logged. */
-async function fileLoopFindings(reviewed: ReviewedFinding[], result: RunnerResult, stillThere: boolean, row: ClaimedRow, job: LoopJob, runId: string, source: string, deps: LoopRunDeps): Promise<{ findings: string[]; repeats: number }> {
-	const findings: string[] = [];
-	let repeats = 0;
-	if (stillThere && result.ok) {
-		for (const finding of reviewed) {
-			try {
-				const filed = await deps.stores.inbox.append({
-					source,
-					text: finding.text, run_id: runId, job_id: job.id, cwd: job.cwd,
-					kind: finding.kind, verified: finding.verified,
-					verified_reason: finding.reason, session_id: job.createdBy?.sessionId,
-					transcript: result.sessionFile, transcript_id: result.sessionId, lane: row.lane,
-				}, { unlessRepeat: true });
-				if (filed) findings.push(finding.text);
-				else repeats++;
-			} catch (error) { deps.sinks.log(`loop ${job.id}: inbox append failed: ${errorText(error)}`, undefined, job); }
-		}
-	}
-	return { findings, repeats };
+	return { notesDir, notesFiles, reported, asked, gate };
 }
 
 /** The maker/checker pass of a verifying loop: run only for an ok run of a loop that is still there, with findings, not aborted. */
@@ -256,25 +271,25 @@ function pruneLoopSessions(job: LoopJob, deps: LoopRunDeps): void {
 }
 
 /** The record's identity, outcome and notes fields, before the model's. */
-function loopRunRecordHead(row: ClaimedRow, job: LoopJob, result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], repeats: number, notesCut: RunRecord["notesCut"], stateUpdated: boolean, byPerson: boolean, finishedAt: string) {
+function loopRunRecordHead(row: ClaimedRow, job: LoopJob, result: RunnerResult,
+	parsed: ReturnType<typeof parseRunOutput>, byPerson: boolean, finishedAt: string) {
 	const runId = row.run.id;
 	return {
 		runId, row: row.id, jobId: job.id, jobName: job.name, stateful: true, cwd: job.cwd,
 		pid: row.run.pid, startedAt: row.run.started_at, finishedAt, ok: result.ok,
 		exitCode: result.exitCode,
 		error: result.ok ? undefined : byPerson ? STOPPED_BY_PERSON : redact(result.errorMessage ?? "unknown error"),
-		findings: findings.length, droppedFindings: parsed.droppedFindings, stateUpdated,
-		...(repeats ? { repeats } : {}),
-		...(notesCut ? { notesCut } : {}),
+		findings: 0, droppedFindings: parsed.droppedFindings, stateUpdated: false,
 	};
 }
 
 /** The record's model, usage and transcript fields. */
-function loopRunRecordRun(result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], checker: RunRecord["checker"], noNotes: string | undefined, model: string | undefined) {
+function loopRunRecordRun(result: RunnerResult, checker: RunRecord["checker"],
+	noNotes: string | undefined, model: string | undefined) {
 	return {
 		model: result.model ?? model, usage: result.usage, warning: [result.warning, noNotes].filter(Boolean).join("; ") || undefined,
 		retries: result.retries, compactions: result.compactions,
-		summary: previewRedacted(findings[0] ?? stripProtocolTags(result.text), 400) || undefined,
+		summary: previewRedacted(stripProtocolTags(result.text), 400) || undefined,
 		sessionId: result.sessionId, sessionFile: result.sessionFile, checker,
 	};
 }
@@ -287,16 +302,6 @@ function loopRunRecordFlags(payload: Row["payload"], aborted: boolean, byPerson:
 		...(payload?.woken_ids?.length ? { woken_ids: payload.woken_ids } : {}),
 		...(aborted ? { aborted: true as const } : {}),
 		...(byPerson ? { stoppedBy: "person" as const, stoppedFrom: running?.stoppedFrom ?? "cli" } : {}),
-	};
-}
-
-/** The run's record as the closing writes it. */
-function loopRunRecord(row: ClaimedRow, job: LoopJob, payload: Row["payload"], result: RunnerResult, parsed: ReturnType<typeof parseRunOutput>, findings: string[], repeats: number, notesCut: RunRecord["notesCut"], stateUpdated: boolean, checker: RunRecord["checker"], noNotes: string | undefined, model: string | undefined, aborted: boolean, byPerson: boolean, running: { stoppedFrom?: "page" | "cli" } | undefined, finishedAt: string, deps: LoopRunDeps): RunRecord {
-	return {
-		...loopRunRecordHead(row, job, result, parsed, findings, repeats, notesCut, stateUpdated, byPerson, finishedAt),
-		...loopRunRecordRun(result, parsed, findings, checker, noNotes, model),
-		forSession: job.createdBy?.sessionId, ordinal: nextOrdinal(job.id, deps),
-		...loopRunRecordFlags(payload, aborted, byPerson, running),
 	};
 }
 
@@ -334,7 +339,10 @@ function runChecker(job: LoopJob, runId: string, makerState: string | undefined,
 			else dropped.push({ text: previewRedacted(text, 500), reason: previewRedacted(verdict.reason || "no reason given", 300) });
 		});
 		const record = { ok: result.ok, error: result.ok ? undefined : redact(result.errorMessage ?? "unknown error"), kept: reviewed.filter((item) => item.verified).length, dropped, unreviewed, durationMs: now() - started, cost: result.usage.cost, model: result.model ?? model, sessionFile: result.sessionFile };
-		if (!result.ok) deps.sinks.log(`loop ${job.name ?? job.id}: checker failed (${record.error}); findings enter the inbox unverified`, undefined, job);
+		if (!result.ok && !signal?.aborted) {
+			const message = `checker failed (${record.error}); findings enter the inbox unverified`;
+			deps.sinks.log(`loop ${job.name ?? job.id}: ${message}`, undefined, job);
+		}
 		return { record, reviewed };
 	})();
 }
@@ -431,7 +439,7 @@ export function closeSteps(input: CloseInput): ClosePlan {
 /** A single handover stays immediate. Count returns of this run, separately from process crashes. */
 async function delayRestart(row: ClaimedRow, record: RunRecord, deps: Pick<LoopRunDeps, "stores" | "sinks">) {
 	const returned = (r: RunRecord) => r.runId === record.runId && r.jobId === record.jobId &&
-		runEnd(r).how === "handed-back" && !r.error?.startsWith("stopped by today's");
+		runEnd(r).how === "handed-back" && r.warning !== SAVE_PENDING && !r.error?.startsWith("stopped by today's");
 	if (!returned(record)) return;
 	const count = deps.stores.jobs.allRuns().filter(returned).length;
 	if (count < 2) return;

@@ -32,6 +32,7 @@ import type { EventLog } from "./events.ts";
 import { withinProject } from "./paths.ts";
 import { pushTrigger } from "./push.ts";
 import { type DynamicTriggerRule, type Trigger, type TriggerStore, buildPeriodicCheckTrigger } from "./triggers.ts";
+import { savingResult } from "./loop-result.ts";
 import { runLoop, closeLoopRun, type LoopRunDeps } from "./loop-run.ts";
 import { budgetState, loopWait } from "./job-status.ts";
 import { errorText } from "./error-text.ts";
@@ -632,7 +633,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		// Main's rule: the grace counts from the first look that found the checkout missing (a mount
 		// that comes up after pi-loops is the common case), not from when the row was queued.
 		const row = stores.requests.list(lane.id).find((item) => item.kind === "input" && !item.run && (item.source.startsWith("cron:") || item.source.startsWith("wake:")));
-		if (row && current.enabled && !deps.cwdExists(current.cwd)) {
+		if (row && current.enabled && !savingResult(stores.jobs, current.id, row) && !deps.cwdExists(current.cwd)) {
 			const marked = missingSince(current.id);
 			const since = Date.parse(marked ?? "") || now;
 			if (now - since >= CWD_GRACE_MS) {
@@ -652,7 +653,8 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			const rows = stores.requests.list(lane.id);
 			// An answer's run is never one this drain started, so one the answer lane started in this tick counts too.
 			const going = rows.find((row): row is ClaimedRow => row.run !== undefined && live(row as ClaimedRow) && (isAnswerRow(row) || Date.parse(row.run.started_at) < now));
-			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" && slotJobOf(row) === jobId) : [];
+			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" &&
+				slotJobOf(row) === jobId && !savingResult(stores.jobs, jobId, row)) : [];
 			for (const row of overlapped) {
 				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
 				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
@@ -690,6 +692,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		const gateOf = (row: UnclaimedRow): string | undefined => {
 			const job = jobs.find((item) => item.id === jobId);
 			if (!job || !job.enabled || row.source.startsWith("cron-run:")) return undefined;
+			if (savingResult(stores.jobs, jobId, row)) return undefined;
 			// Main's order: the directory, the budget, a failure's backoff, then the slots. A row in its
 			// backoff is not "deferred": the backoff writes no reason of its own.
 			const backingOff = row.not_before !== undefined && Date.parse(row.not_before) > now;
@@ -753,6 +756,9 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		if (runs.all().some((run) => run.jobId === jobId) || (lane !== undefined && stores.requests.list(lane).some((row) => !!row.run))) return "is already running";
 		if (stopped) return "cannot run: pi-loops is stopping";
 		if (!lane) return "cannot run: its id is not a loop id";
+		if (stores.requests.list(lane).some((row) => savingResult(stores.jobs, jobId, row))) {
+			return "is still delivering its previous result. Delivery will retry automatically.";
+		}
 		return undefined;
 	};
 

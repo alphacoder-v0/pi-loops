@@ -235,6 +235,21 @@ own wake started (see "A loop wakes itself" below). Then:
   <loop-state> block; the notes are unchanged`, or `the reply was empty; the notes are unchanged`;
 - a run that is still going when the next tick arrives is skipped and counted (`skipped overlaps`).
 
+### If a run stops or cannot save its result
+
+If pi-loops cannot read the previous short notes, the run fails before it calls the model. A missing
+notes file is normal on the first run. If you stop the run while it works or checks its findings,
+it keeps the previous notes and gate reading and sends no findings from that reply. Files that
+the run wrote directly stay in place. A checker failure still lets the original findings through
+as unverified.
+
+After the check, pi-loops saves a local copy of the result. It sends the findings to the inbox
+before it replaces the notes. If either step fails, `/cron runs` shows `delivery pending`.
+The same run can retry after a minute, including after a restart. You need not approve anything
+or start a new run. The retry uses the saved result and makes no model call. It skips findings
+already delivered and updates the gate reading only on success. You cannot start a manual run until
+delivery finishes. If pi-loops cannot save even the local copy, the run fails.
+
 ### A loop's notes
 
 A loop writes one text each run, its notes, and the text replaces the notes of the run before. A
