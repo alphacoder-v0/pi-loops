@@ -9092,6 +9092,30 @@ test("run, Pause and Stop this run on another project's row act on that project'
 	}
 });
 
+test("a Run click is acknowledged in its row, as a pause is — the words the terminal has for the same ask", { timeout: 20_000 }, async () => {
+	const answers: Record<string, unknown> = { [`/c/${SESSION_UNDER_TEST}/trigger/immediate`]: { success: true }, "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom = await startPage(loopState({}), answers);
+	try {
+		press((globalThis as any).document.getElementById("auto").querySelectorAll("[data-run]")[0]);
+		await settled();
+		const note = allUnder(loopSlot()).find((e: any) => e.className === "signal note");
+		assert.equal(note?._text, "Running…", `the click is answered where it landed (row: ${(globalThis as any).document.getElementById("auto").innerHTML.slice(0, 300)})`);
+	} finally {
+		dom.dispose();
+	}
+
+	const failing: Record<string, unknown> = { [`/c/${SESSION_UNDER_TEST}/trigger/immediate`]: { success: false, error: "pi is busy" }, "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
+	const dom2 = await startPage(loopState({}), failing);
+	try {
+		press((globalThis as any).document.getElementById("auto").querySelectorAll("[data-run]")[0]);
+		await settled();
+		const note = allUnder(loopSlot()).find((e: any) => e.className === "signal note");
+		assert.equal(note?._text, "Could not do that: pi is busy", "a refusal is said the way a pause's is");
+	} finally {
+		dom2.dispose();
+	}
+});
+
 test("a Stop this run confirm does not follow the rail into another project [one-scope]", { timeout: 20_000 }, async () => {
 	const run = { runId: LOOP_RUN, since: new Date(Date.now() - 60_000).toISOString() };
 	const answers: Record<string, unknown> = { ["/automation" + WEB_Q]: webRail([{ ...WEB_JOB, failing: undefined, running: true, run }]), "/conversations": listAnswer(ROWS), "/inbox?": INBOX };
