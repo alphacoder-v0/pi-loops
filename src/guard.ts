@@ -206,7 +206,7 @@ export function judgeCall(call: ToolCallFacts, turn: GuardTurn, cfg: GuardPolicy
 	if (reason === undefined) return granted ? { kind: "allow", grantUsed: true } : { kind: "allow" };
 	if (nested) return { kind: "refuse", reason, whyNot: { why: "no-transcript" } };
 	if (granted) return { kind: "granted", ask: turn.granted!.ask };
-	const key = callKey(call.toolName, hash);
+	const key = callKey(call.toolName, hash, command);
 	const date = turn.refused.get(key);
 	if (date !== undefined) return { kind: "refuse", reason, whyNot: { why: "no", date } };
 	const open = turn.open.get(key);
@@ -372,7 +372,7 @@ export function guardTurn(seat: GuardSeat | undefined, findings: readonly Findin
 	const refused = new Map<string, string>();
 	for (const f of seat ? findings : []) {
 		if (!f.ask || f.ask.lane !== seat!.lane) continue;
-		const key = callKey(f.ask.call.tool, f.ask.call.input_sha256);
+		const key = callKey(f.ask.call.tool, f.ask.call.input_sha256, f.ask.call.command);
 		// The run a yes started answers that question: once its grant is used, the same call again is a
 		// new question for the person, not one they are already asked.
 		if (f.id === seat!.seed.grant?.finding) continue;
@@ -436,8 +436,12 @@ async function questionBlock(ask: Extract<CallVerdict, { kind: "question" }>["as
 	const reason = ask.call.reason;
 	try {
 		const { id, entry } = questionFinding(ask.call, seat, seat.seed.origin, stamp(deps.now()));
-		await deps.inbox.fileOnce(entry, id);
-		seat.asked.push(entry.ask!.id);
+		const filed = await deps.inbox.fileOnce(entry, id, { now: deps.now(), answering: seat.seed.grant?.finding });
+		if (filed.status === "dismissed" && filed.dismissed_at) {
+			const why = whyNotWords({ why: "no", date: filed.dismissed_at.slice(0, 10) });
+			return block(reason, refusedMessage(reason, why));
+		}
+		if (filed.id === id) seat.asked.push(entry.ask!.id);
 	} catch (err: any) {
 		return block(reason, refusedMessage(reason, `the question could not be filed (${errorText(err)})`));
 	}

@@ -1,4 +1,5 @@
 import * as fs from "node:fs";
+import { errorText } from "./error-text.ts";
 import { type ClockFile, type ClockStore, clockStore } from "./clock.ts";
 import { convertStores } from "./convert-v2.ts";
 import { Inbox } from "./inbox.ts";
@@ -52,6 +53,8 @@ export function openStores(dir: string, log: (line: string) => void = () => {}):
 	}
 	const jobs = new JobStore(dir);
 	const inbox = new Inbox(dir);
+	try { inbox.retireNoteQuestions(); }
+	catch (error) { log(`could not retire old note questions: ${errorText(error)}`); }
 	const requests = new RequestStore(dir);
 	const rules = new TriggerStore(dir);
 	const clock = clockStore(dir);

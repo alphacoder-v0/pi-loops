@@ -1448,3 +1448,74 @@ test("[git-file-write] [git-setting-write] judgeCall: a write or an edit of a gi
 test("[policy-bash-only] a tool call with syntax only bash runs is a question to a person, not a refusal (#429)", () => {
 	for (const command of ["diff <(sort a) <(sort b)", "mkdir -p src/{a,b}"]) assert.equal(judgeCall(bash(command), turn(), cfg).kind, "question", command);
 });
+
+test("[approval-identity] one command gets one question across timeouts and concurrent calls", async () => {
+	const w = world();
+	const seats = new GuardSeats();
+	const run = (id: string) => seats.enter(sm(id), "/runs/" + id + ".jsonl", {
+		lane: LANE, origin: ORIGIN, cap: capOf({ cwd: "/proj" }),
+	}).seat;
+	const deps = { ...w.deps, inbox: w.inbox };
+	const timed = (timeout: number) => ({ ...bash(PUSH), input: { command: PUSH, timeout } });
+	await Promise.all([10, 15].map((n) => guardCall(timed(n), run(String(n)), deps)));
+	await guardCall(bash(PUSH), run("again"), deps);
+	assert.equal(w.inbox.listNew().length, 1);
+	const first = w.inbox.listNew()[0];
+	const no = { ...first, status: "dismissed" as const, dismissed_at: stamp(NOW) };
+	const seat = run("next");
+	const refused = guardTurn(seat, [no], NOW);
+	for (const call of [timed(30), bash(PUSH)]) {
+		const v = judgeCall(call, refused, cfg);
+		assert.equal(v.kind === "refuse" && v.whyNot.why, "no");
+	}
+	assert.equal(judgeCall(timed(30), guardTurn(seat, [no], NOW + 14 * 86_400_000), cfg).kind, "question");
+	assert.equal(judgeCall(bash("sudo id"), refused, cfg).kind, "question");
+	const granted = turn({ granted: grantOf(PUSH) });
+	assert.equal(judgeCall(timed(10), granted, cfg).kind, "question", "a yes still binds every argument");
+	assert.equal(judgeCall(bash(PUSH), granted, cfg).kind, "granted");
+});
+
+test("[approval-upgrade] reclaim old note questions without granting a call or deciding for a person", async () => {
+	const { loops } = ownFiles();
+	const inbox = new Inbox(loops);
+	const dir = path.join(loops, "state", LANE.slice(1));
+	const pending = [`ls ${dir}`, `head -n 5 ${dir}/a.md`, `tail ${dir}/b.md`, `wc -l < "${dir}/c.md"`];
+	const held = [`ls ${dir}; ${PUSH}`, `cat ${dir}.md`, `ls ${loops}/state/cron-b2`];
+	for (const [i, command] of [...pending, ...held].entries()) {
+		const call = { ...callOf(command, OWN), tool_call_id: String(i) };
+		const meta = { lane: LANE, sessionId: "s", sessionFile: "/runs/s", cap: capOf({ cwd: ORIGIN.cwd }) };
+		const { id, entry } = questionFinding(call, meta, ORIGIN, stamp(NOW));
+		await inbox.fileOnce(entry, id);
+	}
+	const upgraded = openStores(loops);
+	assert.deepEqual(upgraded.inbox.listNew().map((f) => f.ask!.call.command), held);
+	assert.deepEqual(upgraded.requests.list(LANE), []);
+	const seed = { lane: LANE, origin: ORIGIN, cap: capOf({ cwd: ORIGIN.cwd }) };
+	const { seat } = new GuardSeats().enter(sm("next"), "/runs/next", seed);
+	const t = guardTurn(seat, inbox.list(), NOW);
+	assert.deepEqual([t.open.size, t.refused.size], [3, 0]);
+	assert.equal(judgeCall(bash(PUSH), t, cfg).kind, "question");
+	for (const f of inbox.list().slice(0, 4)) {
+		assert.equal(f.status, "dismissed");
+		assert.equal(f.answered_by ?? f.answer ?? f.dismissed_at, undefined);
+	}
+});
+
+test("[approval-race] a decision between the first check and the lock prevents a second card", async () => {
+	for (const status of ["claimed", "dismissed"]) {
+		const w = world();
+		const { seat } = new GuardSeats().enter(sm("race"), "/runs/race", {
+			lane: LANE, origin: ORIGIN, cap: capOf({ cwd: "/proj" }),
+		});
+		await guardCall(bash(PUSH), seat, w.deps);
+		const [q] = w.inbox.list();
+		const decision = status === "claimed"
+			? { answer: { state: "pending", at: stamp(NOW) }, answered_by: "page" }
+			: { dismissed_at: stamp(NOW), answered_by: "page" };
+		fs.writeFileSync(w.inbox.file, JSON.stringify({ ...q, status, ...decision }) + "\n");
+		const deps = { ...w.deps, inbox: { list: () => [], fileOnce: w.inbox.fileOnce.bind(w.inbox) } };
+		const v = await guardCall(bash(PUSH, { toolCallId: "late" }), seat, deps);
+		assert.match(v!.reason, status === "claimed" ? /asked a person/ : /said no/);
+		assert.equal(w.inbox.list().length, 1);
+	}
+});
