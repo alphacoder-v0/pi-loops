@@ -2408,10 +2408,14 @@ $("save").onclick = async () => {
   // The artifact itself is the feedback: where it went, in words, and the words open it — the bare
   // machine filename with no directory was save-as-export-into-an-invisible-location.
   const b = row("notice", "", "saved ");
-  const a = document.createElement("a");
   const display = str(r.data?.display || r.data?.path || "");
+  // A file route is key-authenticated: a browser navigation carries no header, so the address takes
+  // a key minted for this path — the same one every other file link here uses.
+  const href = await fileUrl(display);
+  if (!href) { b.textContent = "saved " + display; return; }
+  const a = document.createElement("a");
   a.textContent = display;
-  a.href = "/file?path=" + encodeURIComponent(display);
+  a.href = href;
   a.target = "_blank";
   b.append(a);
 };
