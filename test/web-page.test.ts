@@ -6560,6 +6560,21 @@ test("a decision notification arriving late does not take focus after the person
 	}
 });
 
+test("a blocked notification switch says the way back, as the insecure one says what it needs", { timeout: 20_000 }, async () => {
+	// Denied is the dead end of the permission journey: browsers hide the way back in site settings
+	// few people can find, and the switch said only the fact (notify audit). Its sibling — the
+	// insecure-context state — carries what it needs in the same breath; this one now does too.
+	const { doc, done } = await activityPage(activityAnswer(), { permission: "denied" });
+	try {
+		const toggle = doc.getElementById("notifyMe");
+		assert.match(toggle._text, /blocked for this site/, "the fact first");
+		assert.match(toggle._text, /site settings/, "and the way back, since the browser hides it");
+		assert.equal(toggle.disabled, true, "and a disabled button is the doing-nothing");
+	} finally {
+		done();
+	}
+});
+
 test("on plain http the notification switch says it needs https or localhost and does nothing", { timeout: 20_000 }, async () => {
 	const { doc, asked, done } = await activityPage(activityAnswer(), { secure: false });
 	try {
