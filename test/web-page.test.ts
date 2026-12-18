@@ -5994,6 +5994,30 @@ test("an ask with no message draws no empty body box", { timeout: 20_000 }, asyn
 	dom.dispose();
 });
 
+test("save's row says where the file went and the words open it", { timeout: 20_000 }, async () => {
+	// The feedback was a 70-character machine filename with no directory — unparseable, unclickable
+	// (header audit). The row now links the artifact itself: what was saved, one click away.
+	const dom = stubDom(STATE, { messages: [] }, new Map(), {
+		"/export": { success: true, data: { path: "pi-session-x.html", display: "/work/api/pi-session-x.html" } },
+	});
+	await new Function(pageScript())();
+	await dom.started();
+	const doc = (globalThis as any).document;
+	doc.getElementById("save").onclick();
+	await settled();
+	const feed = doc.getElementById("feed");
+	const link = dom.made.find((m: any) => m.tag === "a" && typeof m.href === "string" && m.href.includes("/file?path="));
+	assert.ok(link, "the row links the artifact");
+	let up = link;
+	while (up?._parent) up = up._parent;
+	const inFeed = (n: any): boolean => n === link || (n?.children ?? []).some((c: any) => inFeed(c));
+	assert.ok(inFeed(doc.getElementById("feed")), "and the link is in the feed, not just made");
+	assert.equal(link.textContent, "/work/api/pi-session-x.html", "where it went, in words");
+	assert.equal(link.target, "_blank", "opened beside the conversation, not instead of it");
+	assert.ok(dom.rendered().includes("saved "), "still the save row");
+	dom.dispose();
+});
+
 test("a select's choices are rows the whole text fits in, the first checked; the answer is the checked row", { timeout: 20_000 }, async () => {
 	// The wizard's level question was a bare native select sized to its longest option: 700px in a
 	// 672px dialog at desktop, 831px in 362px on a phone, the option text clipped unreadable and the
