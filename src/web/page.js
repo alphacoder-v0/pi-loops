@@ -1754,11 +1754,15 @@ function ruleCard(r) {
 
 /** The cards' buttons: run, answer, pause/resume and copy, wired after each redraw. */
 function wireSidebarCards(box) {
-  box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = (e) => {
+  box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = async (e) => {
     // A click anywhere in a summary toggles the card; the run button is a summary's own button,
     // not a way to open the prompt.
     e.preventDefault(); e.stopPropagation();
-    api("/trigger/immediate", { id: b.dataset.run });
+    // Answered where it landed, as a pause is: nothing for the seconds until the next poll was a
+    // dead window and a double-click bait. The word is the one the terminal has for the same ask.
+    const r = await api("/trigger/immediate", { id: b.dataset.run });
+    stateNote.set(b.dataset.run, r.success ? "Running…" : "Could not do that: " + str(r.error || "no answer"));
+    refresh().catch(() => {});
   }));
   box.querySelectorAll("[data-answer]").forEach((b) => (b.onclick = (e) => {
     e.preventDefault(); e.stopPropagation();
