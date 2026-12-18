@@ -3510,8 +3510,17 @@ const mintConvKey = async (): Promise<boolean> => {
 						return false;
 				};
 				const routeExport = async (): Promise<boolean> => {
-							// Save. pi writes the HTML itself; this only reports where it landed.
-							return (void json(res, await child.rpc({ type: "export_html" }, 60_000)), true);
+							// Save. pi writes the HTML itself; this only reports where it landed. Where it landed is
+							// the point of the feedback, and pi's answer is the bare filename it wrote — resolved
+							// against the session's cwd here, so the row can say the directory and link the artifact.
+							const r = await child.rpc({ type: "export_html" }, 60_000);
+							if (r?.success && r.data && typeof (r.data as { path?: unknown }).path === "string") {
+								const wrote = (r.data as { path: string }).path;
+								const abs = path.isAbsolute(wrote) ? wrote : path.resolve(child.sessionCwd, wrote);
+								const home = os.homedir();
+								(r.data as { display?: string }).display = abs.startsWith(home + path.sep) ? `~${abs.slice(home.length)}` : abs;
+							}
+							return (void json(res, r), true);
 					
 						return false;
 				};
