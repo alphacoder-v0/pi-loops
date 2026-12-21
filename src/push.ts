@@ -154,6 +154,7 @@ function keyed(events: readonly RawEvent[]): PushInput["earlier"] {
 }
 
 export interface DeriveDeps {
+	readonly dropped?: (id: string) => void;
 	readonly requests: RequestStore;
 	readonly events: Pick<EventLog, "since">;
 	readonly rules: Pick<TriggerStore, "load" | "appendAudit">;
@@ -193,7 +194,10 @@ export function derivePush(deps: DeriveDeps, event: RawEvent, trigger: Trigger, 
 			case "there":
 				break;
 			case "queued": {
-				if (decision.drop) auditDrop(deps.rules, project, decision.drop);
+				if (decision.drop) {
+					deps.dropped?.(decision.drop.id);
+					auditDrop(deps.rules, project, decision.drop);
+				}
 				audit(project, decision.row.id, "accepted", { ...accepted, row: decision.row.id });
 				lanes.push(decision.row.lane);
 				break;

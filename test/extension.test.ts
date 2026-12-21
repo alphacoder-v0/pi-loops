@@ -80,7 +80,7 @@ test("[run-label] /cron run's word for an unnamed loop is the short label every 
 		assert.ok(!job.name, `unnamed now (got: ${JSON.stringify(job).slice(0, 200)})`);
 		const before = ext.said.length;
 		await ext.command("cron", "run 1");
-		const line = ext.said.slice(before).map((s) => s.text).find((t) => /running|did not start|already/.test(t)) ?? "";
+		const line = ext.said.slice(before).map((s) => s.text).find((t) => t.endsWith("queued · position 1 · /cron queue")) ?? "";
 		assert.ok(line, `the run's feedback was said (got: ${ext.text().slice(-400)})`);
 		assert.ok(!line.includes(job.id), `the 69-character machine id is nobody's word for it: ${line}`);
 		assert.ok(line.includes(job.id.slice(0, 13)), `the short label every other surface uses: ${line}`);

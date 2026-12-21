@@ -176,6 +176,11 @@ after a restart. An interrupted claim first goes through the existing run close.
 yet to write a prompt, cancellation marks just that due time as spent without counting a run.
 This costs a second queue write and avoids replay after old outcomes expire.
 
+Publish waiting checks before trying the first row in a project. A blocked row can stop that drain
+while later rows are already on disk. A drain also registers missing rows after a crash. The extra
+queue read avoids one rewrite per known row. Classify a chat row by its source and wake mode so
+clearing messages is safe between saving a request and registering it for execution.
+
 Normal interactive messages do not enter RunQueue. Automated turn rows in a conversation, including
 cron runs, trigger actions, goal continuations and answer turns, use the same admission seam when
 they start. A maker owns its lease and an inline checker is a child phase of that maker, so a checker
