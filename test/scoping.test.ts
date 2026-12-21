@@ -675,6 +675,10 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		// the CLIs it names are the ones the danger policy already allows read-only.
 		assert.match(skill, /pi-loops recipe list/);
 		assert.match(skill, /pi-loops recipe show <name>/);
+		// The authoring row: a recipe the person writes starts from a packaged template — the model
+		// that cannot point at one sends them to write the manifest from nothing.
+		assert.match(skill, /write a custom recipe/);
+		assert.match(skill, /\/recipe add \.\/<dir>/);
 		// SKILL.md is the model's first routing table, ahead of the description: every schedule word
 		// it names is what the parser does with it, as the description's words are.
 		assert.match(skill, /pass the person's own words/i);

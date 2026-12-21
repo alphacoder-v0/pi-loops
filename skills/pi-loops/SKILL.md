@@ -22,6 +22,7 @@ The user's pi has pi-loops installed. Prefer its tools over ad-hoc `sleep` loops
 | "when <condition> happens, do <action>" (a file appears, a PR merges, a build finishes) | `new_trigger` — condition + action, fires once unless the user asks for repeating |
 | a reminder in N minutes | `cron_create` with schedule `in 10m` |
 | Keep working until the tests pass (直到测试通过) | Ask the user to set `/goal <condition>` and send a prompt to begin. |
+| write a custom recipe — package a workflow as a reusable set of loops with playbooks a person can edit (把这个流程做成 recipe, 写一个 recipe) | read a packaged recipe as the template: `pi-loops recipe show <name>` prints its directory, and its `recipe.toml` and playbooks there are the shape to copy — a manifest of jobs and a playbook each job reads on every run; write the user's variant in a new directory with the schedule and the rules they mean, then tell the user the one command `/recipe add ./<dir>` — the wizard shows what it creates and the person confirms |
 | run the project's issue tracker as a standing process (triage, build, review), an experiment loop against a research contract, a CI or dependency sweeper, a PR watch, a daily digest | read what is packaged with `pi-loops recipe list` (and `pi-loops recipe show <name>` for its jobs) in Bash, then name the matching one and tell the user the one command `/recipe add <name>` — a packaged set of loops installed with one confirmation; do not recreate it with `cron_create` |
 
 Never use `new_trigger` for time-based schedules; never use `cron_create` for conditions.
