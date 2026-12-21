@@ -17,6 +17,7 @@
  * with one answer; what to do with a "no" belongs to the pipeline that asked.
  */
 
+import type { Closed } from "./engine.ts";
 import type { EnqueueRunInput, QueueOwner, RunQueueStore } from "./run-queue.ts";
 
 export interface SubagentSlot {
@@ -77,7 +78,15 @@ export class SubagentSlots {
 	}
 
 	/** Settle a queue item after another process closed its request row. */
-	settleExternal(id: string, state: "completed" | "failed" = "completed", error?: string): boolean {
+	settleClosed(id: string, { end, outcome }: Pick<Closed, "end" | "outcome">): boolean {
+		if (outcome === "waiting" || outcome === "failed") return this.settleExternal(id, "queued");
+		if (end.how === "succeeded") return this.settleExternal(id);
+		if (end.how === "stopped") return this.settleExternal(id, "cancelled");
+		return this.settleExternal(id, "failed", end.how === "failed" ? end.error : "run interrupted");
+	}
+
+	settleExternal(id: string, state: "completed" | "failed" | "queued" | "cancelled" = "completed",
+		error?: string): boolean {
 		if (!this.persistent) return false;
 		try {
 			const settled = this.persistent.queue.settleExternal(id, state, error);
