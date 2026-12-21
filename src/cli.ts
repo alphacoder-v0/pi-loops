@@ -41,7 +41,7 @@ import { type UiPrefs, clearUiPref, readUiPrefs } from "./ui-prefs.ts";
 import { JobStore, type LoopJob } from "./store.ts";
 import { automationBadge, previewText, readSessionHead, shortSessionId } from "./session-head.ts";
 import { readWaitingGoal } from "./session-goal.ts";
-import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
+import { AUTONOMY_LEVELS, type AutonomyLevel, INSTALL_ROOT, TRACKER_FILE, addLineFor, ensureExcluded, installDirFor, installFiles, installedRecipes, isRecipeName, listRecipes, loadRecipe, planInstall, playbookFiles, readRecord, resolveRecipeRef } from "./recipe.ts";
 import { type DynamicTriggerRule, TriggerStore } from "./triggers.ts";
 import { holdSaid, olderRunningLine, resumeUpgrade } from "./upgrade-hold.ts";
 import { openStores } from "./stores.ts";
@@ -678,6 +678,14 @@ function recipeLevel(m: ReturnType<typeof loadRecipe>["manifest"], asked: string
 	return asked as AutonomyLevel;
 }
 
+/** The directory as a /recipe add argument: ./-prefixed inside the project, absolute outside it. */
+function projectRel(cwd: string, dir: string): string {
+	const rel = path.relative(cwd, dir);
+	if (!rel) return ".";
+	if (!rel.startsWith("..") && !path.isAbsolute(rel)) return `./${rel}`;
+	return dir;
+}
+
 /** Copy a recipe's files into the project and say how its jobs get created — pi's `/recipe add` does the creating. */
 function recipeAdd(recipe: ReturnType<typeof loadRecipe>, resolved: ReturnType<typeof resolveRecipeRef>, opts: { level?: string; overwrite: boolean }, cwd: string, out: (line: string) => void): number {
 	const m = recipe.manifest;
@@ -690,8 +698,12 @@ function recipeAdd(recipe: ReturnType<typeof loadRecipe>, resolved: ReturnType<t
 	out(`copied ${plural(record.files.length, "file")} → ${plan.targetDir}/ (level ${level}${opts.level ? "" : ", the lowest; --level to choose"})`);
 	for (const f of plan.changed) out(`  ${f}: ${opts.overwrite ? "overwritten" : "kept as edited (--overwrite replaces it)"}`);
 	out(excluded === "no-git" ? "not a git repository: nothing to exclude" : `.git/info/exclude: ${excluded === "added" ? "added" : "already listed"}`);
-	if (m.needsTracker && !fs.existsSync(path.join(cwd, TRACKER_FILE))) out(`${m.name} reads docs/agents/issue-tracker.md and this project has none: /recipe add ${m.name} in pi writes it with you first`);
-	out(`no jobs created: open pi in ${cwd} and run /recipe add ${m.name} — it shows ${m.setup ? `${m.setup} and ` : ""}these lines, then creates them:`);
+	// What /recipe add takes to find this recipe again: its packaged name, or its directory —
+	// relative to the project when it sits in it, because pi resolves a relative directory
+	// against the project it opens in, and this line tells the person to open pi there.
+	const refShown = isRecipeName(resolved.source) ? resolved.source : projectRel(cwd, resolved.dir);
+	if (m.needsTracker && !fs.existsSync(path.join(cwd, TRACKER_FILE))) out(`${m.name} reads docs/agents/issue-tracker.md and this project has none: /recipe add ${refShown} in pi writes it with you first`);
+	out(`no jobs created: open pi in ${cwd} and run /recipe add ${refShown} — it shows ${m.setup ? `${m.setup} and ` : ""}these lines, then creates them:`);
 	for (const line of plan.addLines) out(`  /cron add ${line}`);
 	return 0;
 }
