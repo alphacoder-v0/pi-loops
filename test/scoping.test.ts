@@ -662,6 +662,9 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		// the CLIs it names are the ones the danger policy already allows read-only.
 		assert.match(skill, /pi-loops recipe list/);
 		assert.match(skill, /pi-loops recipe show <name>/);
+		// The goal row: "keep working until" maps to the stop-condition primitive, which only the
+		// person can set — the model that does not know /goal exists cannot route the ask.
+		assert.match(skill, /\/goal <condition>/);
 		// SKILL.md is the model's first routing table, ahead of the description: every schedule word
 		// it names is what the parser does with it, as the description's words are.
 		assert.match(skill, /pass the person's own words/i);
