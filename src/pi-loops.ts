@@ -154,7 +154,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		});
 	};
 	/** One queue-backed counter for loop, check and goal child sessions in this process. */
-	const subagentSlots = new SubagentSlots(() => config.maxActiveRuns, {
+	const subagentSlots = new SubagentSlots(() => loadConfig(dir).maxActiveRuns, {
 		queue: runQueue, owner: queueOwner(`window-${process.pid}-${instance}`), wake: wakeWindowAutomation,
 	});
 	/** The answers' turns this window runs (src/window-executor.ts createWindowAnswers): a claim of this window is live while its run is here. */
@@ -1254,7 +1254,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	]);
 	const automationQueueLines = (jobId?: string): string[] => {
 		try {
-			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			const queue = runQueueSnapshot(runQueue, subagentSlots.limit);
 			const summary = `Automation queue ${queue.active}/${queue.limit} running · ${queue.queued} waiting`;
 			const items = queue.items.filter((item) => !jobId || item.jobId === jobId);
 			return [summary + (queue.paused ? " · dispatch paused" : ""), ...items.map((item) => {
@@ -1286,7 +1286,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	};
 	const cancelAutomationQueue = (ref: string, ctx: ExtensionCommandContext): boolean => {
 		try {
-			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			const queue = runQueueSnapshot(runQueue, subagentSlots.limit);
 			if (!ref || /^\d+$/.test(ref)) return false;
 			const matches = queue.items.filter((item) => item.state === "queued" && item.runId.startsWith(ref));
 			if (matches.length !== 1) return false;
@@ -1304,7 +1304,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	};
 	function runFeedback(jobId: string, label: string): string {
 		try {
-			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			const queue = runQueueSnapshot(runQueue, subagentSlots.limit);
 			const item = queue.items.find((entry) => entry.jobId === jobId && entry.kind === "manual");
 			if (item?.state === "queued") return `${label} queued · position ${item.position} · /cron queue`;
 			return `running ${label} in the background…`;
@@ -1317,7 +1317,7 @@ export default function piLoops(pi: ExtensionAPI) {
 
 	async function stopQueuedRun(ref: string, ctx: ExtensionCommandContext): Promise<void> {
 		if (!ref || ref === "--all") return ctx.ui.notify("usage: /cron stop <run_id>", "warning");
-		const matches = runQueueSnapshot(runQueue, config.maxActiveRuns).items.filter((item) =>
+		const matches = runQueueSnapshot(runQueue, subagentSlots.limit).items.filter((item) =>
 			item.state === "running" && item.runId.startsWith(ref));
 		if (matches.length !== 1) return ctx.ui.notify("Use one running id from /cron queue.", "warning");
 		if (!matches[0].stoppable) return ctx.ui.notify("Stop this turn in its conversation with Esc.", "info");

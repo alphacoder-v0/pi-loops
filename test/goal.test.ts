@@ -541,7 +541,7 @@ test("[goal-judge-run] a settled turn is judged against a pursued goal by the se
 	assert.equal(waiting.line, "goal: waiting");
 });
 
-test("a busy queue defers a goal once and resumes it when capacity returns", { timeout: 30_000 }, async () => {
+async function goalAtCapacity(limit: 1 | 3): Promise<void> {
 	const { loadExtension } = await import("./extension-harness.ts");
 	const { RunQueueStore, queueOwner } = await import("../src/run-queue.ts");
 	const ext = await loadExtension({
@@ -551,19 +551,28 @@ test("a busy queue defers a goal once and resumes it when capacity returns", { t
 	try {
 		const queue = new RunQueueStore(ext.dir);
 		const owner = queueOwner("host-test");
-		for (const id of ["a", "b", "c"]) {
+		for (const id of ["a", "b", "c"].slice(0, limit)) {
 			queue.enqueue({ id, label: id, kind: "cron" });
 			assert.ok(queue.claimNext(owner, 3));
 		}
+		if (limit === 1) {
+			fs.writeFileSync(path.join(ext.dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+		}
 		ext.ctx.sessionManager.appendMessage({ role: "user", content: "fix the tests", timestamp: Date.now() });
 		await ext.fire("agent_settled", { aborted: false });
-		assert.equal(queue.summary(3).queued, 1);
+		assert.equal(queue.summary(limit).queued, 1);
+		assert.equal(queue.summary(limit).active, limit);
 		queue.complete("a", owner);
 		const until = Date.now() + 10_000;
 		while (Date.now() < until && !ext.said.some((s) => s.text.startsWith("Goal achieved"))) {
 			await new Promise((resolve) => setTimeout(resolve, 20));
 		}
 		assert.equal(ext.said.filter((s) => s.text.startsWith("Goal achieved")).length, 1);
-		assert.equal(queue.summary(3).queued, 0);
+		assert.equal(queue.summary(limit).queued, 0);
 	} finally { await ext.stop(); }
-});
+}
+
+test("a busy queue defers a goal once and resumes it when capacity returns",
+	{ timeout: 30_000 }, () => goalAtCapacity(3));
+test("a window opened before a lower queue limit waits for the active host run",
+	{ timeout: 30_000 }, () => goalAtCapacity(1));
