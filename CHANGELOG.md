@@ -3,14 +3,39 @@
 All notable changes to pi-loops are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
-## [Unreleased]
+## [0.29.0] - 2026-12-21
+
+### Added
+
+- Open **Loops → Automation queue**, **Background** or `/cron queue` to see which tasks are
+  running, each waiting task's position and how long it has waited. Cancel a waiting run with
+  `/cron queue cancel <run_id>`. For a pending answer, use the Inbox. Cancellation leaves
+  the job and its next scheduled run in place. Stop an active background run with
+  `/cron stop <run_id>`, a turn in an open chat with Esc, or a goal evaluation with `/goal pause`.
+- If a loop is waiting, click **Run** or use `/cron run <job>` to keep its place. Repeated
+  clicks still run the check once. Each chat that asked receives one result card. Cancelling
+  the wait cancels that check for all of them.
+- Use schedules such as `weekdays 09:00`, `every Monday at 5pm`, `每天下午3点` and
+  `周末晚上8点半`. You can also use intervals such as `every half hour` and `每2天`.
 
 ### Changed
 
-- Automation now runs one task at a time by default, down from three. Other tasks wait in
-  **Automation queue**. To allow more than one, set `max_active_runs` under `[queue]` in
-  `config.toml`. Adding this section also lets a running loop keep one follow-up for any
-  ticks that arrive while it runs.
+- All windows and background processes that use the same `PI_LOOPS_DIR` share one persistent
+  automation queue. The default limit changes from three per process to one across those
+  processes. Set `max_active_runs` under `[queue]` in `config.toml` to allow more.
+  Ordinary chat messages use their own queue. Clearing chat messages leaves automation in place.
+- With a valid `[queue]` section, a stateful loop can queue one more run when it comes due
+  while active. Later ticks join that wait. Without the section, the loop skips and counts
+  overlapping ticks.
+- After a crash, another process can recover a run once its lease expires and the original
+  process has exited. Check for prior results before repeating an external action such as
+  sending a message.
+
+### Fixed
+
+- A Chinese schedule that specifies a time now uses that time. An invalid time such as
+  `每天25点` gives an error. A watch card no longer describes uneven gaps between runs as
+  a fixed interval.
 
 ### Removed
 
