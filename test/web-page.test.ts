@@ -9355,6 +9355,16 @@ test("a starter's cost chip reads at 4.5:1 or more in the light and both dark th
 	}
 });
 
+test("the note under the first-run starters spans the cards' row, not one column of it [starter-note]", () => {
+	// The first-run slot is a grid of card columns; a direct child that is not a card would be
+	// placed in one of them, and the find-the-rest line read as a ragged narrow strip.
+	const css = fs.readFileSync(path.join(process.cwd(), "src", "web", "page.css"), "utf8");
+	const at = css.indexOf("#firstRun #startersSlot>.im{");
+	assert.ok(at >= 0, "page.css has the note's span rule");
+	const body = css.slice(at, css.indexOf("}", at));
+	assert.ok(body.includes("grid-column:1/-1"), `the note spans every column: ${body}`);
+});
+
 test("automation controls leave chat alone, cancel waiting work and use the existing stop route", async () => {
 	const items = [
 		{ label: "running loop", runId: "run-active", state: "running", kind: "maker", stoppable: true },
