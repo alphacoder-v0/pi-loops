@@ -55,6 +55,7 @@ export async function run(ctx) {
 	ctx.browser("press", "Enter");
 	await ctx.waitFor("expanded queue", () => page('!!document.querySelector("#automationQueue details[open]")'), 5000);
 	if (!rowText(WAITING).includes("queued · position 1")) throw new Error("missing position on the waiting loop");
+	await joinWaitingRun(ctx, loops, rowText);
 	shot("automation-queue.png");
 	ctx.browser("set", "viewport", "390", "844");
 	ctx.browser("click", "#tabLoops");
@@ -115,4 +116,18 @@ export async function run(ctx) {
 	if (sizes.buttons.length < 2 || sizes.buttons.some((b) => b.h < 32 || b.right > 390)) throw new Error(`a button is under 32px or off the screen: ${JSON.stringify(sizes)}`);
 	shot("phone-stop.png");
 	ctx.browser("click", `${row(SPARE)} button[data-act=stop-cancel]`);
+}
+
+async function joinWaitingRun(ctx, loops, rowText) {
+	const waitingRows = () => jsonl(path.join(loops, "requests", `@${WAITING}.jsonl`));
+	const original = waitingRows()[0];
+	for (let i = 0; i < 2; i++) {
+		ctx.browser("click", `#auto [data-run="${WAITING}"]`);
+		await ctx.waitFor("joined waiting run", () => rowText(WAITING).includes("position 1. One result in Chat."), 10000);
+	}
+	const after = waitingRows();
+	if (after.length !== 1 || after[0].id !== original.id || after[0].source !== original.source ||
+		after[0].created_at !== original.created_at || !after[0].payload.requested_by) {
+		throw new Error("the clicks must keep the original waiting run and its card recipient");
+	}
 }

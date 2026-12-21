@@ -74,7 +74,12 @@ export class RunList {
 		const claim = { id: row.id, pid: by.pid, started_at: startedAt, ...(by.procStart === undefined ? {} : { procStart: by.procStart }) } as Listed;
 		let claimed = false;
 		try {
-			claimed = requests.claim(row.lane, row.id, claim, lock);
+			// A click can join the request after the drain read it. Only refresh the card recipients.
+			claimed = requests.claim(row.lane, row.id, claim, lock, ({ payload }) => {
+				if (!row.payload || !payload?.requested_by) return;
+				const { requested_by, also_requested_by } = payload;
+				row = { ...row, payload: { ...row.payload, requested_by, also_requested_by } };
+			});
 		} finally {
 			if (!claimed) this.#runs.delete(row.id);
 		}
