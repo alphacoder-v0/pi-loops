@@ -164,6 +164,44 @@ test("parseSchedule reads natural durations: english unit words, spaces, chinese
 	assert.throws(() => parseSchedule("every 30 seconds"), /the minimum every interval is 1m/);
 });
 
+test("parseSchedule reads the chinese clocked shapes honestly", () => {
+	// The time the words carry is the time the job keeps: the loose aliases once answered 09:00
+	// for any of these, and 每周三 was the Monday the bare alias means — a silent wrong time.
+	assert.deepEqual(parseSchedule("每天下午3点"), { kind: "cron", expr: "0 15 * * *" });
+	assert.deepEqual(parseSchedule("每天下午三点"), { kind: "cron", expr: "0 15 * * *" });
+	assert.deepEqual(parseSchedule("每天上午9点"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("每天早上8点"), { kind: "cron", expr: "0 8 * * *" });
+	assert.deepEqual(parseSchedule("每天晚上8点"), { kind: "cron", expr: "0 20 * * *" });
+	assert.deepEqual(parseSchedule("每天中午12点"), { kind: "cron", expr: "0 12 * * *" });
+	assert.deepEqual(parseSchedule("每天18:30"), { kind: "cron", expr: "30 18 * * *" });
+	assert.deepEqual(parseSchedule("每天18点"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("每天下午3点15分"), { kind: "cron", expr: "15 15 * * *" });
+	assert.deepEqual(parseSchedule("每天下午3点半"), { kind: "cron", expr: "30 15 * * *" });
+	// 晚上12点 is the midnight the words mean; 中午12点 is noon.
+	assert.deepEqual(parseSchedule("每天晚上12点"), { kind: "cron", expr: "0 0 * * *" });
+	assert.deepEqual(parseSchedule("每天凌晨2点"), { kind: "cron", expr: "0 2 * * *" });
+	// The day words: 工作日 the weekdays, 周末 the weekend, 每周X the named day.
+	assert.deepEqual(parseSchedule("工作日 18:00"), { kind: "cron", expr: "0 18 * * 1-5" });
+	assert.deepEqual(parseSchedule("工作日18点"), { kind: "cron", expr: "0 18 * * 1-5" });
+	assert.deepEqual(parseSchedule("工作日"), { kind: "cron", expr: "0 9 * * 1-5" });
+	assert.deepEqual(parseSchedule("周末晚上8点半"), { kind: "cron", expr: "30 20 * * 0,6" });
+	assert.deepEqual(parseSchedule("周末"), { kind: "cron", expr: "0 9 * * 0,6" });
+	assert.deepEqual(parseSchedule("每周一上午9点"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("每周三下午2点"), { kind: "cron", expr: "0 14 * * 3" });
+	assert.deepEqual(parseSchedule("每周五"), { kind: "cron", expr: "0 9 * * 5" });
+	assert.deepEqual(parseSchedule("每周日10点"), { kind: "cron", expr: "0 10 * * 0" });
+	// The bare words keep the aliases' answers, and the loose aliases still fire with no time carried.
+	assert.deepEqual(parseSchedule("每天"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("每周"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("每小时"), { kind: "cron", expr: "0 * * * *" });
+	assert.deepEqual(parseSchedule("每小时一次"), { kind: "cron", expr: "0 * * * *" });
+	// A time no clock has is refused with what was read; nothing falls back to 09:00.
+	assert.throws(() => parseSchedule("每天25点"), /no such time 25点/);
+	assert.throws(() => parseSchedule("每天下午13点"), /no such time 下午13点/);
+	assert.throws(() => parseSchedule("每天下午3点99分"), /no such time 下午3点99分/);
+	assert.throws(() => parseSchedule("每天下午3点点"), /no such time/);
+});
+
 test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
 	const f = parseCron("*/15 9-17 1,15 jan-mar mon-fri");
 	assert.deepEqual([...f.minutes], [0, 15, 30, 45]);

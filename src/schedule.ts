@@ -70,13 +70,15 @@ export function formatDuration(ms: number): string {
 	return `${ms}ms`;
 }
 
-/** Schedule aliases (daily/weekly land on 09:00 local, Monday for weekly). */
+/** Schedule aliases (daily/weekly land on 09:00 local, Monday for weekly). The Chinese aliases fire only when the spec carries no time or day of its own: a spec that names one (`每天下午3点`, `每周三`) is the clocked shape `zhClockedWords` reads, and must never fall back to the alias's 09:00. */
 export function normalizeScheduleAlias(input: string): string | undefined {
 	const trimmed = input.trim();
 	const lower = trimmed.toLowerCase();
 	if (["hourly", "every hour", "once an hour"].includes(lower)) return "0 * * * *";
 	if (["daily", "every day", "once a day"].includes(lower)) return "0 9 * * *";
 	if (["weekly", "every week", "once a week"].includes(lower)) return "0 9 * * 1";
+	const carriesTime = /[0-9０-９点分半:：]/.test(trimmed) || /每[周週][一二三四五六日天]/.test(trimmed) || trimmed.includes("工作日") || trimmed.includes("周末") || trimmed.includes("週末");
+	if (carriesTime) return undefined;
 	if (trimmed.includes("每小时") || trimmed.includes("每個小時")) return "0 * * * *";
 	if (trimmed.includes("每天") || trimmed.includes("每日")) return "0 9 * * *";
 	if (trimmed.includes("每周") || trimmed.includes("每週")) return "0 9 * * 1";
@@ -176,6 +178,81 @@ function clockedWords(lower: string, text: string): Schedule | undefined {
 	return { kind: "cron", expr: `${time.m} ${time.h} * * ${dow}` };
 }
 
+const ZH_HOUR_WORD: Record<string, number> = {
+	一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10, 十一: 11, 十二: 12,
+};
+
+const ZH_DOW: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+
+/** The day-of-week field of a Chinese clocked shape: 每天 every day, 工作日 the weekdays, 周末 the weekend, 每周X the named day, bare 每周 the Monday the weekly alias means. */
+function zhDow(word: string): string | undefined {
+	if (word === "每天" || word === "每日") return "*";
+	if (word === "工作日") return "1-5";
+	if (word === "周末" || word === "週末") return "0,6";
+	const rest = word.replace(/^每[周週]/, "");
+	if (!rest) return "1";
+	const day = ZH_DOW[rest];
+	return day === undefined ? undefined : String(day);
+}
+
+/** The minute a Chinese clock time carries after 点: nothing is the hour, 半 the half, and a number the minute itself. */
+function zhMinute(word: string): number | undefined {
+	if (!word) return 0;
+	if (word === "半") return 30;
+	const minutes = /^(\d{1,2})\s*分?$/.exec(word);
+	if (!minutes) return undefined;
+	const m = Number(minutes[1]);
+	return m <= 59 ? m : undefined;
+}
+
+/**
+ * The hour of a Chinese clock time in the clock's own counting. The afternoon and evening words add
+ * twelve to a smaller hour, as the pm letters do; 晚上12点 is the midnight the words mean, not noon.
+ * A period word with an hour past twelve is no time, as `13pm` is none.
+ */
+function zhClockHour(hour: number, period: string | undefined): number | undefined {
+	if (!period) return hour <= 23 ? hour : undefined;
+	if (hour > 12) return undefined;
+	if (period === "下午" || period === "中午") return hour < 12 ? hour + 12 : 12;
+	if (period === "晚上") return hour === 12 ? 0 : hour + 12;
+	return hour;
+}
+
+/**
+ * The clock time a Chinese clocked shape carries: `18:30`, `下午3点`, `上午9点15分`, `晚上8点半`.
+ * An hour or minute no clock has is undefined, and the caller refuses: a spec that named a time
+ * must never keep the alias's 09:00 instead.
+ */
+function zhClockTime(rest: string): { h: number; m: number } | undefined {
+	const plain = /^(\d{1,2}):(\d{2})$/.exec(rest);
+	if (plain) return clockFields(plain[1], plain[2], undefined);
+	const clocked = /^(上午|早上|早晨|凌晨|中午|下午|晚上)?\s*(\d{1,2}|十[一二]?|[一二两三四五六七八九])\s*点\s*(.*)$/.exec(rest);
+	if (!clocked) return undefined;
+	const hour = /^\d+$/.test(clocked[2]) ? Number(clocked[2]) : ZH_HOUR_WORD[clocked[2]];
+	if (hour === undefined) return undefined;
+	const minute = zhMinute(clocked[3]);
+	if (minute === undefined) return undefined;
+	const h = zhClockHour(hour, clocked[1]);
+	return h === undefined ? undefined : { h, m: minute };
+}
+
+/**
+ * The clocked shapes a Chinese speaker writes: `每天下午3点`, `工作日18:30`, `每周一上午9点`, `周末晚上8点半`.
+ * The day word alone keeps the alias's 09:00; a time the words carry must parse, and a malformed one
+ * throws with what was read — the loose aliases once answered 09:00 for any of these, a silent wrong time.
+ */
+function zhClockedWords(lower: string, text: string): Schedule | undefined {
+	const day = /^(每天|每日|工作日|周末|週末|每周(?:[一二三四五六日天])?|每週(?:[一二三四五六日天])?)\s*(.+)?$/.exec(lower);
+	if (!day) return undefined;
+	const dow = zhDow(day[1]);
+	if (dow === undefined) return undefined;
+	const rest = (day[2] ?? "").trim();
+	if (!rest) return { kind: "cron", expr: `0 9 * * ${dow}` };
+	const time = zhClockTime(rest);
+	if (!time) throw new Error(`invalid schedule "${text}": no such time ${rest}`);
+	return { kind: "cron", expr: `${time.m} ${time.h} * * ${dow}` };
+}
+
 /** 每N分钟 / 每N(个)小时: the clock-aligned step when the step divides its cycle, as the 每小时 alias is; the relative every when it does not, since an uneven gap across the boundary is no clock pattern. */
 function zhStepWords(lower: string, text: string): Schedule | undefined {
 	const minutes = /^每\s*(\d+(?:\.\d+)?)\s*分钟$/.exec(lower);
@@ -200,7 +277,7 @@ function zhStep(n: number, cycle: number, unitMs: number, text: string, cron: (n
  */
 function parseScheduleWords(text: string): Schedule | undefined {
 	const lower = text.trim().toLowerCase();
-	return stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
+	return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
 }
 
 /** The token forms: `every <dur>`, `in <dur>`, `at <ISO time>` and the bare 5-field cron expression. Throws with a human-readable message. */

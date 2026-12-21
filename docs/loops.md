@@ -170,7 +170,11 @@ card's sentence register of the same parses too: `every day at 09:00`, `weekdays
 or not: `every 2 hours`, `in 90 minutes`, `every 1h30m` — the hour-and-longer units are the relative
 every, as `every 30m` reads. The Chinese steps parse as the aliases do: `每30分钟` (clock-aligned when
 the step divides its cycle, as `每小时` is), `每2小时`, and the relative every for a step that does
-not (`每45分钟`, `每5小时`). A clock time is the printer's `HH:MM` or the twelve-hour words a person
+not (`每45分钟`, `每5小时`). The Chinese clocked shapes read as themselves: `每天下午3点` (3 pm, not
+the bare alias's 09:00), `工作日18:30` (the weekdays), `周末晚上8点半` (the weekend, half past), and
+`每周一上午9点` to `每周日` (the named day; a Chinese numeral hour reads as itself). A time no clock
+has (`每天25点`, `下午13点`) is refused with what was read — a spec that names a time never keeps the
+alias's 09:00. A clock time is the printer's `HH:MM` or the twelve-hour words a person
 writes: `daily 6pm`, `every day at 9am`, `weekdays at 9:30am` — a bare hour with letters reads as the
 hour (`6pm` is 18:00), and `12am` is midnight while `12pm` is noon. A leading article is a one and a
 leading `half` the half of its unit: `in an hour`, `in a minute`, `every half hour`, `in half an hour`.

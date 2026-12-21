@@ -155,5 +155,44 @@ export default [
 		find: "	const m = mm === undefined ? 0 : Number(mm);", replace: "	if (mm === undefined) return undefined;\n	const m = Number(mm);",
 		commands: [schedule],
 	},
+	{
+		id: "31", title: "the afternoon words do not add twelve", file: "src/schedule.ts",
+		find: "if (period === \"\u4e0b\u5348\" || period === \"\u4e2d\u5348\") return hour < 12 ? hour + 12 : 12;", replace: "if (period === \"\u4e0b\u5348\" || period === \"\u4e2d\u5348\") return hour < 12 ? hour : 12;",
+		commands: [schedule],
+	},
+	{
+		id: "32", title: "the late evening twelve is not the midnight the words mean", file: "src/schedule.ts",
+		find: "if (period === \"\u665a\u4e0a\") return hour === 12 ? 0 : hour + 12;", replace: "if (period === \"\u665a\u4e0a\") return hour + 12;",
+		commands: [schedule],
+	},
+	{
+		id: "33", title: "the half after the hour word is no half", file: "src/schedule.ts",
+		find: "if (word === \"\u534a\") return 30;", replace: "if (word === \"\u534a\") return 0;",
+		commands: [schedule],
+	},
+	{
+		id: "34", title: "a minute past the clock is not refused", file: "src/schedule.ts",
+		find: "return m <= 59 ? m : undefined;", replace: "return m;",
+		commands: [schedule],
+	},
+	{
+		id: "35", title: "the working days are not the weekdays", file: "src/schedule.ts",
+		find: "if (word === \"\u5de5\u4f5c\u65e5\") return \"1-5\";", replace: "if (word === \"\u5de5\u4f5c\u65e5\") return \"*\";",
+		commands: [schedule],
+	},
+	{
+		id: "36", title: "a spec that carries a time still answers the alias nine", file: "src/schedule.ts",
+		find: "if (carriesTime) return undefined;", replace: "",
+		commands: [schedule],
+	},
+	{
+		id: "37", title: "a malformed chinese time is not refused", file: "src/schedule.ts",
+		find: "if (!time) throw new Error(`invalid schedule \"${text}\": no such time ${rest}`);", replace: "if (!time) return undefined;",
+		commands: [schedule],
+	},
+	{
+		id: "38", title: "an hour past twelve with a period word is not refused", file: "src/schedule.ts",
+		find: "if (hour > 12) return undefined;", replace: "if (false) return undefined;",
+		commands: [schedule],
+	},
 ];
-
