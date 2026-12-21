@@ -208,7 +208,7 @@ midnight — and the words with no time name none. A leading article is a one an
 leading `half` the half of its unit: `in an hour`, `in a minute`, `every half hour`, `in half an hour`.
 Also
 `every 30m`, `in 10m` and
-`at 2026-09-08T18:00` (one-shot jobs are removed after they fire). The minimum `every <dur>` is
+`at 2026-09-08T18:00` — or the panel's own once words, `once 2026-09-08 18:00`, the same local wall-clock time (one-shot jobs are removed after they fire). The minimum `every <dur>` is
 `1m`: the tick is 30 s, and a sub-minute interval would run on every tick, so it is refused with
 the reason at creation rather than created and then disabled by the first tick.
 

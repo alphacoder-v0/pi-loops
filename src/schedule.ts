@@ -295,6 +295,35 @@ function parseScheduleWords(text: string): Schedule | undefined {
 	return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? dayPartWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
 }
 
+/**
+ * The panel's own once words, "once 2026-09-08 18:00" — a person copying them back, or writing
+ * "at 2026-09-08 18:00" by hand, reads the same local wall-clock time. Fields are ranged by hand
+ * because new Date() normalizes an overflow instead of refusing it; undefined when the tokens
+ * are not the shape at all, so the caller's error can list what the schedule accepts.
+ */
+function spacedLocalTime(date: string, clock: string, spec: string): number | undefined {
+	const local = /^([12]\d{3})-(\d{2})-(\d{2})$/.exec(date);
+	const time = /^(\d{1,2}):(\d{2})$/.exec(clock);
+	if (!local || !time) return undefined;
+	const [, y, mo, d] = local.map(Number);
+	const hh = Number(time[1]);
+	const mm = Number(time[2]);
+	const daysIn = new Date(y, mo, 0).getDate();
+	if (mo >= 1 && mo <= 12 && d >= 1 && d <= daysIn && hh <= 23 && mm <= 59) return new Date(y, mo - 1, d, hh, mm).getTime();
+	throw new Error(`invalid schedule "${spec}": no such local time ${date} ${clock}`);
+}
+
+/** The one-shot token shapes: "at <ISO>" exactly, or "once"/"at" with a spaced local date-time. */
+function onceTokens(head: string, tokens: string[], spec: string): number | undefined {
+	if (head === "at" && tokens.length === 2) {
+		const at = Date.parse(tokens[1]);
+		if (Number.isNaN(at)) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
+		return at;
+	}
+	if (tokens.length === 3) return spacedLocalTime(tokens[1], tokens[2], spec);
+	return undefined;
+}
+
 /** The token forms: `every <dur>`, `in <dur>`, `at <ISO time>` and the bare 5-field cron expression. Throws with a human-readable message. */
 function parseScheduleTokens(spec: string, now: number): Schedule {
 	const text = spec.trim();
@@ -306,12 +335,9 @@ function parseScheduleTokens(spec: string, now: number): Schedule {
 		if (ms < EVERY_MIN_MS) throw new Error(`invalid schedule "${spec}": the minimum every interval is 1m`);
 		return { kind: "every", ms };
 	}
-	if (tokens.length === 2) {
-		if (head === "at") {
-			const at = Date.parse(tokens[1]);
-			if (Number.isNaN(at)) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
-			return { kind: "once", at };
-		}
+	if ((head === "at" || head === "once") && tokens.length <= 3) {
+		const once = onceTokens(head, tokens, spec);
+		if (once !== undefined) return { kind: "once", at: once };
 	}
 	if (tokens.length === 5) {
 		parseCron(text); // validate

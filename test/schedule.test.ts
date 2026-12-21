@@ -59,6 +59,22 @@ test("parseSchedule reads back every shape scheduleWords prints", () => {
 	}
 	assert.equal(scheduleWords(parseSchedule("0 9 * * 7")), "weekly Sun 09:00");
 	assert.deepEqual(parseSchedule("weekly Sun 09:00"), { kind: "cron", expr: "0 9 * * 0" });
+	// The once words are the panel's too, to the minute it prints them in: the same local
+	// wall-clock moment read back, in every timezone the test runs in.
+	const onceAt = new Date(2026, 11, 21, 14, 23, 37).getTime();
+	assert.equal(scheduleWords({ kind: "once", at: onceAt }), "once 2026-12-21 14:23");
+	assert.deepEqual(parseSchedule("once 2026-12-21 14:23"), { kind: "once", at: new Date(2026, 11, 21, 14, 23).getTime() });
+});
+
+test("parseSchedule reads a spaced local date-time after once or at", () => {
+	assert.deepEqual(parseSchedule("at 2026-09-08 18:00"), { kind: "once", at: new Date(2026, 8, 8, 18, 0).getTime() });
+	assert.deepEqual(parseSchedule("once 2026-02-28 09:30"), { kind: "once", at: new Date(2026, 1, 28, 9, 30).getTime() });
+	// No silent normalization: a day the month does not have, or a time that is no time, refuses.
+	assert.throws(() => parseSchedule("once 2026-02-30 10:00"), /no such local time/);
+	assert.throws(() => parseSchedule("once 2026-02-29 10:00"), /no such local time/, "2026 is no leap year");
+	assert.throws(() => parseSchedule("at 2026-09-08 25:00"), /no such local time/);
+	assert.throws(() => parseSchedule("at 2026-09-08 18:60"), /no such local time/);
+	assert.throws(() => parseSchedule("once 2026-13-01 10:00"), /no such local time/);
 });
 
 test("parseScheduleWords forms: clocked words, bare weekdays, relative step", () => {
