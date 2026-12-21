@@ -326,6 +326,10 @@ function spacedLocalTime(date: string, clock: string, spec: string): number | un
 /** The one-shot token shapes: "at <ISO>" exactly, or "once"/"at" with a spaced local date-time. */
 function onceTokens(head: string, tokens: string[], spec: string): number | undefined {
 	if (head === "at" && tokens.length === 2) {
+		// A bare date is a valid timestamp to JavaScript — midnight UTC, per the standard — and a trap
+		// to anyone writing a reminder: noon in one zone, eight in the morning in another, never what
+		// "at 2026-09-08" reads as. Refusing it costs nothing: the instant is still writable in full.
+		if (/^\d{4}-\d{2}-\d{2}$/.test(tokens[1])) throw new Error(`invalid timestamp "${tokens[1]}": a date with no time reads as midnight UTC, not local — write the time you mean, e.g. ${tokens[1]}T18:00`);
 		const at = Date.parse(tokens[1]);
 		if (Number.isNaN(at)) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
 		return at;

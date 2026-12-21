@@ -255,4 +255,9 @@ export default [
 		find: "		.replace(/^daily at\\s+/, \"daily \")\n", replace: "",
 		commands: [schedule],
 	},
+	{
+		id: "99", title: "a bare date is not refused as the midnight-UTC trap", file: "src/schedule.ts",
+		find: "		if (/^\\d{4}-\\d{2}-\\d{2}$/.test(tokens[1])) throw new Error(`invalid timestamp \"${tokens[1]}\": a date with no time reads as midnight UTC, not local — write the time you mean, e.g. ${tokens[1]}T18:00`);", replace: "",
+		commands: [schedule],
+	},
 ];
