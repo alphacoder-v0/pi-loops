@@ -26,20 +26,29 @@ const ALIASES: Record<string, string> = {
 const MONTH_NAMES = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const DOW_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 
-const DURATION_RE = /^(\d+(?:\.\d+)?)(ms|s|m|h|d|w)$/;
-const UNIT_MS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+const DURATION_RE = /^(\d+(?:\.\d+)?)(milliseconds|ms|seconds|second|minutes|minute|mins|min|hours|hour|weeks|week|days|day|m|s|h|d|w)$/;
+/** The units a duration reads, the single letters and the words for them; a compound is several number-unit pairs. */
+const UNIT_MS: Record<string, number> = {
+	ms: 1, milliseconds: 1,
+	s: 1000, second: 1000, seconds: 1000,
+	m: 60_000, min: 60_000, mins: 60_000, minute: 60_000, minutes: 60_000,
+	h: 3_600_000, hour: 3_600_000, hours: 3_600_000,
+	d: 86_400_000, day: 86_400_000, days: 86_400_000,
+	w: 604_800_000, week: 604_800_000, weeks: 604_800_000,
+};
 /**
  * The minimum `every` interval: the tick is 30 s, so a sub-minute interval is due on every tick and
  * the stated interval stops matching the cadence the job actually runs at.
  */
 const EVERY_MIN_MS = 60_000;
 
-/** "1h30m" → ms. Throws on malformed input. */
+/** "1h30m" → ms, in the single letters or the words for them (`2 hours`, `90 minutes`); spaces inside the duration read as nothing. Throws on malformed input. */
 export function parseDuration(input: string): number {
 	const text = input.trim().toLowerCase();
 	if (!text) throw new Error("empty duration");
-	const parts = text.match(/\d+(?:\.\d+)?(?:ms|s|m|h|d|w)/g);
-	if (!parts || parts.join("") !== text) {
+	const compact = text.replace(/\s+/g, "");
+	const parts = compact.match(/\d+(?:\.\d+)?(?:milliseconds|ms|seconds|second|minutes|minute|mins|min|hours|hour|weeks|week|days|day|m|s|h|d|w)/g);
+	if (!parts || parts.join("") !== compact) {
 		throw new Error(`invalid duration "${input}" (use e.g. 30s, 10m, 1h30m, 2d)`);
 	}
 	let total = 0;
@@ -158,6 +167,22 @@ function clockedWords(lower: string, text: string): Schedule | undefined {
 	return { kind: "cron", expr: `${time.m} ${time.h} * * ${dow}` };
 }
 
+/** 每N分钟 / 每N(个)小时: the clock-aligned step when the step divides its cycle, as the 每小时 alias is; the relative every when it does not, since an uneven gap across the boundary is no clock pattern. */
+function zhStepWords(lower: string, text: string): Schedule | undefined {
+	const minutes = /^每\s*(\d+(?:\.\d+)?)\s*分钟$/.exec(lower);
+	if (minutes) return zhStep(Number(minutes[1]), 60, 60_000, text, (n) => `*/${n} * * * *`);
+	const hours = /^每\s*(\d+(?:\.\d+)?)\s*(?:个)?小时$/.exec(lower);
+	if (hours) return zhStep(Number(hours[1]), 24, 3_600_000, text, (n) => `0 */${n} * * *`);
+	return undefined;
+}
+
+function zhStep(n: number, cycle: number, unitMs: number, text: string, cron: (n: number) => string): Schedule {
+	const ms = Math.round(n * unitMs);
+	if (!(ms >= EVERY_MIN_MS)) throw new Error(`invalid schedule "${text}": the minimum every interval is 1m`);
+	if (Number.isInteger(n) && cycle % n === 0) return { kind: "cron", expr: cron(n) };
+	return { kind: "every", ms };
+}
+
 /**
  * The words `scheduleWords` prints, parsed back — a person who copies the Loops panel's
  * `weekdays 09:00` or answers in the panel's own words types a schedule that parses. A time the
@@ -166,24 +191,24 @@ function clockedWords(lower: string, text: string): Schedule | undefined {
  */
 function parseScheduleWords(text: string): Schedule | undefined {
 	const lower = text.trim().toLowerCase();
-	return stepWords(lower, text) ?? clockedWords(lower, text);
+	return stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
 }
 
 /** The token forms: `every <dur>`, `in <dur>`, `at <ISO time>` and the bare 5-field cron expression. Throws with a human-readable message. */
 function parseScheduleTokens(spec: string, now: number): Schedule {
 	const text = spec.trim();
 	const tokens = text.split(/\s+/);
+	const head = tokens[0]?.toLowerCase();
+	if ((head === "every" || head === "in") && tokens.length >= 2) {
+		const ms = parseDuration(tokens.slice(1).join(" "));
+		if (head === "in") return { kind: "once", at: now + ms };
+		if (ms < EVERY_MIN_MS) throw new Error(`invalid schedule "${spec}": the minimum every interval is 1m`);
+		return { kind: "every", ms };
+	}
 	if (tokens.length === 2) {
-		const [head, rest] = [tokens[0].toLowerCase(), tokens[1]];
-		if (head === "every") {
-			const ms = parseDuration(rest);
-			if (ms < EVERY_MIN_MS) throw new Error(`invalid schedule "${spec}": the minimum every interval is 1m`);
-			return { kind: "every", ms };
-		}
-		if (head === "in") return { kind: "once", at: now + parseDuration(rest) };
 		if (head === "at") {
-			const at = Date.parse(rest);
-			if (Number.isNaN(at)) throw new Error(`invalid timestamp "${rest}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
+			const at = Date.parse(tokens[1]);
+			if (Number.isNaN(at)) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
 			return { kind: "once", at };
 		}
 	}

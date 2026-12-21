@@ -16,8 +16,8 @@ export default [
 		commands: [schedule],
 	},
 	{
-		id: "03", title: "a step that does not divide the hour is not the relative every", file: "src/schedule.ts",
-		find: "	return { kind: \"every\", ms: n * 60_000 };", replace: "	if (n * 60_000 > 0) return undefined;\n	return { kind: \"every\", ms: n * 60_000 };",
+		id: "03", title: "the relative step is not the minutes it says", file: "src/schedule.ts",
+		find: "	return { kind: \"every\", ms: n * 60_000 };", replace: "	return { kind: \"every\", ms: n * 30_000 };",
 		commands: [schedule],
 	},
 	{
@@ -90,4 +90,40 @@ export default [
 		find: "		.replace(/^every ([a-z]+) at\\s+/, \"weekly $1 \");", replace: "",
 		commands: [schedule],
 	},
+	{
+		id: "18", title: "the long unit words do not parse", file: "src/schedule.ts",
+		find: "compact.match(/\\d+(?:\\.\\d+)?(?:milliseconds|ms|seconds|second|minutes|minute|mins|min|hours|hour|weeks|week|days|day|m|s|h|d|w)/g)", replace: "compact.match(/\\d+(?:\\.\\d+)?(?:ms|s|m|h|d|w)/g)",
+		commands: [schedule],
+	},
+	{
+		id: "19", title: "spaces inside a duration are not stripped", file: "src/schedule.ts",
+		find: "	const compact = text.replace(/\\s+/g, \"\");", replace: "	const compact = text;",
+		commands: [schedule],
+	},
+	{
+		id: "20", title: "every and in do not read past the second token", file: "src/schedule.ts",
+		find: "	if ((head === \"every\" || head === \"in\") && tokens.length >= 2) {", replace: "	if ((head === \"every\" || head === \"in\") && tokens.length === 2) {",
+		commands: [schedule],
+	},
+	{
+		id: "21", title: "the chinese minute step does not parse", file: "src/schedule.ts",
+		find: "	const minutes = /^每\\s*(\\d+(?:\\.\\d+)?)\\s*分钟$/.exec(lower);", replace: "	const minutes = null;",
+		commands: [schedule],
+	},
+	{
+		id: "22", title: "the chinese hour step does not parse", file: "src/schedule.ts",
+		find: "	const hours = /^每\\s*(\\d+(?:\\.\\d+)?)\\s*(?:个)?小时$/.exec(lower);", replace: "	const hours = null;",
+		commands: [schedule],
+	},
+	{
+		id: "23", title: "a chinese step that divides its cycle is not clock-aligned", file: "src/schedule.ts",
+		find: "	if (Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };", replace: "	if (false) return { kind: \"cron\", expr: cron(n) };",
+		commands: [schedule],
+	},
+	{
+		id: "24", title: "a chinese step below the minimum is not refused", file: "src/schedule.ts",
+		find: "	if (!(ms >= EVERY_MIN_MS)) throw new Error(`invalid schedule \"${text}\": the minimum every interval is 1m`);", replace: "",
+		commands: [schedule],
+	},
 ];
+
