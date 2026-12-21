@@ -18,6 +18,14 @@ function builtinCommandNames(): string[] {
 	return [...source.matchAll(/name:\s*"([a-z][a-z0-9:-]*)"/g)].map((m) => m[1]);
 }
 
+test("the page server's list of our commands is the list the extension registers", { timeout: 30_000 }, async () => {
+	const ext = await loadExtension();
+	const ours = [...ext.commands.keys()].sort();
+	await ext.stop();
+	const { PI_LOOPS_COMMANDS } = await import("../src/page-server.ts");
+	assert.deepEqual([...PI_LOOPS_COMMANDS].sort(), ours, "commandRefusal names a command of ours only when it is one");
+});
+
 test("no command of ours has the name of one of pi's own", { timeout: 30_000 }, async () => {
 	const builtins = new Set(builtinCommandNames());
 	assert.ok(builtins.size > 10, `read ${builtins.size} built-in names — the parser has probably gone stale`);
