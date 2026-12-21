@@ -109,10 +109,10 @@ function clockFields(hh: string, mm: string): { h: number; m: number } | undefin
 	return { h, m };
 }
 
-/** `every minute` and `every N min`: the clock-aligned step the printer means when N divides the hour, the relative every otherwise (`every 45 min` is a gap, not a clock pattern). */
+/** `every minute` and `every N min(s)/minutes`: the clock-aligned step the printer means when N divides the hour, the relative every otherwise (`every 45 min` is a gap, not a clock pattern). */
 function stepWords(lower: string, text: string): Schedule | undefined {
 	if (lower === "every minute") return { kind: "cron", expr: "*/1 * * * *" };
-	const step = /^every (\d+) mins?$/.exec(lower);
+	const step = /^every (\d+) (?:min|mins|minutes)$/.exec(lower);
 	if (!step) return undefined;
 	const n = Number(step[1]);
 	if (n < 1) throw new Error(`invalid schedule "${text}": the minimum every interval is 1m`);
@@ -133,10 +133,22 @@ function clockedDow(head: string, dayWord: string | undefined): string | undefin
 	return CLOCKED_DOW[head];
 }
 
-/** `daily HH:MM`, `weekdays HH:MM` (bare `weekdays` lands on 09:00 like `daily`) and `weekly <Day> HH:MM`, in either the abbreviated or the full day name. */
+/**
+ * The watch card's sentence register (src/watch-plan.ts) said in the panel's words: `every day at
+ * HH:MM` is `daily HH:MM`, `weekdays at` drops its `at`, and `every <day> at` is `weekly <day>`.
+ * The order keeps `every day at` ahead of the day-name rule, which would read `day` as a day.
+ */
+function cardRegister(lower: string): string {
+	return lower
+		.replace(/^every day at\s+/, "daily ")
+		.replace(/^weekdays at\s+/, "weekdays ")
+		.replace(/^every ([a-z]+) at\s+/, "weekly $1 ");
+}
+
+/** `daily HH:MM`, `weekdays HH:MM` (bare `weekdays` lands on 09:00 like `daily`) and `weekly <Day> HH:MM`, in either the abbreviated or the full day name, and the card's sentence register of the same. */
 function clockedWords(lower: string, text: string): Schedule | undefined {
 	if (lower === "weekdays") return { kind: "cron", expr: "0 9 * * 1-5" };
-	const clocked = /^(daily|weekdays|weekly)(?:\s+([a-z]+))?\s+(\d{1,2}):(\d{2})$/.exec(lower);
+	const clocked = /^(daily|weekdays|weekly)(?:\s+([a-z]+))?\s+(\d{1,2}):(\d{2})$/.exec(cardRegister(lower));
 	if (!clocked) return undefined;
 	const [, head, dayWord, hh, mm] = clocked;
 	const time = clockFields(hh, mm);
