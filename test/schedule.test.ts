@@ -162,6 +162,15 @@ test("parseSchedule reads natural durations: english unit words, spaces, chinese
 	assert.throws(() => parseSchedule("每0分钟"), /the minimum every interval is 1m/);
 	assert.throws(() => parseSchedule("每0.5分钟"), /the minimum every interval is 1m/);
 	assert.throws(() => parseSchedule("every 30 seconds"), /the minimum every interval is 1m/);
+	// 每N天 / 每N周: no cycle a number of days divides, so the relative every, as `every 2 days` reads.
+	assert.deepEqual(parseSchedule("每2天"), { kind: "every", ms: 2 * 86_400_000 });
+	assert.deepEqual(parseSchedule("每 3 天"), { kind: "every", ms: 3 * 86_400_000 });
+	assert.deepEqual(parseSchedule("每1天"), { kind: "every", ms: 86_400_000 });
+	assert.deepEqual(parseSchedule("每2周"), { kind: "every", ms: 2 * 604_800_000 });
+	// bare 每周 is the alias (Monday 09:00), not a step; 每周一 the clocked shape, as before.
+	assert.deepEqual(parseSchedule("每周"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("每周一"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.throws(() => parseSchedule("每0天"), /the minimum every interval is 1m/);
 });
 
 test("parseSchedule reads the chinese clocked shapes honestly", () => {
