@@ -142,6 +142,43 @@ and the project. A pi-loops process that is alive but frozen blocks nothing: a w
 failed probes and a heartbeat it stopped writing. After a reboot, nothing runs until a pi window opens, unless the person installed
 [a user-managed service](cli.md#running-pi-loops-under-your-own-service-manager).
 
+### 2.1 Automation RunQueue
+
+The request files and the run history remain separate from the automation admission queue.
+`requests/<lane>.jsonl` still delivers messages to a conversation, and `runs.jsonl` still records
+what ran. `run-queue.json` contains only queued or active automation admission items plus a bounded
+recent set of terminal queue outcomes. An item points at an existing request row or a run intent. It
+does not copy a prompt, model, tool list or transcript data.
+
+The queue is scoped to one `PI_LOOPS_DIR`. Its active limit is global to that directory and is read
+from `[queue] max_active_runs` when present, then `[cron] max_concurrent_runs`, and otherwise the
+existing default of 3. Existing scheduler collapse and catch-up decide which request rows exist.
+RunQueue coalescing only combines duplicate waiting intents after a producer has created one.
+
+Claiming is a short two-step hand-off. A producer claims a RunQueue item under `run-queue.lock`, then
+claims the existing request row through `RunList` or starts the existing runner. If the downstream
+claim fails, the queue item is returned to `queued`. Completion and failure are written after the
+existing run close. This keeps the current invariant that a request row is never claimed without a
+local `RunList` entry.
+
+An active item carries `pid`, `instance`, optional process start time, heartbeat and lease timestamps.
+An expired lease is recovered only after the owner process is demonstrably dead. A live process with
+a late heartbeat is kept to avoid duplicating external side effects. Recovery is therefore
+at-least-once and users should provide idempotency keys for external writes.
+
+Normal interactive messages do not enter RunQueue. Automated turn rows in a conversation, including
+cron runs, trigger actions, goal continuations and answer turns, use the same admission seam when
+they start. A maker owns its lease and an inline checker is a child phase of that maker, so a checker
+does not consume a second top-level active slot.
+
+The existing scheduler and conversation drain remain the producers of executable request rows. They
+retry a queued admission item on their next drain, so RunQueue does not copy prompts or become a
+second transcript scheduler.
+
+The queue has no `cancelling` state. A queued item becomes `cancelled` immediately. A running item
+gets `cancelRequested` and the existing stop protocol ends the underlying run, after which the queue
+item receives its terminal result. This avoids a second stop protocol.
+
 ### 3. Model and thinking level
 
 Model and thinking level are recorded when a job is created and editable afterwards

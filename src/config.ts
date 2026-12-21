@@ -7,7 +7,7 @@
  *   run_timeout_secs = 900        # optional cap on a check/action sub-agent
  *   [cron]
  *   catch_up = true               # fire the tick a loop missed while the host was not running (false wins over --catchup)
- *   max_concurrent_runs = 3       # sub-agents in flight at once — loop runs and trigger checks share it
+ *   max_concurrent_runs = 3       # legacy fallback for the shared automation queue
  *   [hooks]
  *   mode = "sync"                 # sync = awaited inline; async = queued off the turn
  *   [host]
@@ -33,6 +33,8 @@ export interface LoopsConfig {
 	triggerRunTimeoutMs?: number;
 	cronCatchUp: boolean;
 	maxConcurrentRuns: number;
+	/** Global automation admission limit. Falls back to `[cron] max_concurrent_runs`. */
+	maxActiveRuns: number;
 	hooksMode: "sync" | "async";
 	/** Let a pi window start the always-on host when there is a loop, a rule or a push server to run. */
 	hostAuto: boolean;
@@ -155,7 +157,15 @@ function cronSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 		if (typeof c.catch_up === "boolean") cfg.cronCatchUp = c.catch_up;
 		else cfg.errors.push(`cron: ignoring invalid catch_up in ${file}: must be true or false`);
 	}
-	positiveIntSetting(cfg, file, "cron", "max_concurrent_runs", c?.max_concurrent_runs, (n) => (cfg.maxConcurrentRuns = n));
+	positiveIntSetting(cfg, file, "cron", "max_concurrent_runs", c?.max_concurrent_runs, (n) => {
+		cfg.maxConcurrentRuns = n;
+		cfg.maxActiveRuns = n;
+	});
+}
+
+function queueSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	const q = doc.queue as any;
+	positiveIntSetting(cfg, file, "queue", "max_active_runs", q?.max_active_runs, (n) => (cfg.maxActiveRuns = n));
 }
 
 function dangerSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
@@ -223,13 +233,14 @@ function hookSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 }
 
 export function loadConfig(dir: string): LoopsConfig {
-	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
+	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, maxActiveRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
 	const file = path.join(dir, "config.toml");
 	try {
 		const doc = parseToml(fs.readFileSync(file, "utf8"));
 		if (doc.allow_project_hooks === true) cfg.allowProjectHooks = true;
 		triggerSettings(doc, cfg, file);
 		cronSettings(doc, cfg, file);
+		queueSettings(doc, cfg, file);
 		dangerSettings(doc, cfg, file);
 		limitSettings(doc, cfg, file);
 		hostSettings(doc, cfg, file);

@@ -20,7 +20,10 @@ rows wait for this conversation, and `/cron queue` lists them numbered with thei
 text; `/cron queue cancel <n|id>` takes one out and `/cron queue clear` all of them, each cancel
 audited. While the prompt waits, `/cron` marks the job `[queued <how long>]`,
 with the reason when the queue knows one (`backing off until <when>` after a hand-over that failed),
-and `cron_list` reports `queued` with `since`. A hand-over pi does not take (no model, no
+and `cron_list` reports `queued` with `since`. These numbered rows are the conversation request
+queue. `/cron queue automation` shows the separate machine-wide automation queue, whose waiting items
+can be cancelled without clearing conversation messages.
+A hand-over pi does not take (no model, no
 credentials, another extension's input handler swallowing it: pi starts no turn and tells the
 extension nothing) is judged ten seconds after pi's last input event, with pi idle, and offered
 again after a minute, then five; the third refusal makes the prompt a finding in the inbox and frees
@@ -694,7 +697,8 @@ missed while pi-loops was not running is fired once when it starts (collapsed, n
 not running (catch-up disabled)`. Plain inject jobs do not catch up unless created with `--catchup`
 (`--no-catchup` turns it off for loops), and a missed one records `missed <time> while no pi was
 running (catch-up disabled)` in a window, or `while pi-loops was not running` in the background. A run that died with its process is retried on the next tick; at most
-`[cron] max_concurrent_runs` (3) run at once. Trigger checks share `[cron] max_concurrent_runs`, so
+`[queue] max_active_runs` run at once, falling back to `[cron] max_concurrent_runs` (3). Trigger checks share
+that limit, so
 a server pushing many distinct events cannot open one sub-agent per event.
 Jobs run with the model and thinking level recorded
 on them (`/cron set <id> --model … --thinking … --timeout …`; `-` clears one: a loop then uses pi's
