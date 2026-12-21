@@ -5654,6 +5654,28 @@ test("[inbox-proposals] another conversation's proposal in this project waits un
 	}
 });
 
+test("a loop row's Answer clicked before the proposal list knows the card still lands on it [answer-nav]", { timeout: 20_000 }, async () => {
+	// The rail learns the row from /automation and the card's key from /watch: a click in between
+	// used to do nothing at all, and the person never knew why.
+	const scoped = (...ps: Array<[Proposal, boolean]>) => ({ proposals: ps.map(([p, here]) => ({ ...proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here })) });
+	const away = proposedJob(3, {}, "other-session");
+	const automation = { installed: true, dir: "/loops", inboxNew: 0, jobs: [{ ...away.job, schedule: "every day at 09:00", proposed: true }], rules: [] };
+	const { dom, doc, all } = await watchPage({ "/watch": { proposals: [] }, "/inbox?": { ...INBOX, cards: [] } }, { automation });
+	const g = globalThis as any;
+	try {
+		g.document.body.dataset.pane = "chat";
+		const answer = [...doc.getElementById("auto").querySelectorAll("[data-answer]")].find((b: any) => b.dataset.answer === "schedule:cron-33333333");
+		assert.equal(answer?._text, "Answer", "the row offers Answer before the card is known");
+		all["/watch"] = scoped([away, true]);
+		answer.onclick({ preventDefault() {}, stopPropagation() {} });
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "inbox", "the click asks again and lands in the inbox");
+		assert.ok(doc.getElementById("needsSlot").children.some((c: any) => c.dataset.proposal === "schedule:cron-33333333"), "its card is there");
+	} finally {
+		dom.dispose();
+	}
+});
+
 test("a proposal answered on another surface leaves the transcript; a receipt answered here stays", { timeout: 20_000 }, async () => {
 	const { dom, cards, send, all } = await watchPage({ ...CONVERSATION_ONCE, "/watch": listed(proposedRule(1), proposedJob(2)) });
 	cardParts(cards("feed")[0]).button("Set it up in this conversation, once").onclick();

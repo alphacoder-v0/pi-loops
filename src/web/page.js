@@ -5721,11 +5721,17 @@ function inboxProposalRecs() {
   return [...inboxProposals.values()].sort((x, y) => Date.parse(str(y.p.at)) - Date.parse(str(x.p.at)));
 }
 /** A Loops row's Answer: the proposal's card, in the conversation or in the inbox, in view. */
-function showProposal(key) {
+function showProposal(key, retried) {
+  // The rail learns the row from /automation and the card from /watch, on their own clocks: a
+  // click can land before the list knows the proposal. Doing nothing would say the button is
+  // broken, so the click asks once and looks again.
   const here = proposalCards.get(key);
   const there = inboxProposals.get(key);
   const pane = here ? "chat" : there ? "inbox" : undefined;
-  if (!pane) return;
+  if (!pane) {
+    if (!retried) refreshWatch().then(() => showProposal(key, true)).catch(() => {});
+    return;
+  }
   if (document.body.dataset.pane !== pane) {
     if (history.pushState) history.pushState(null, "", "#" + pane);
     showPane(pane);
