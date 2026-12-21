@@ -189,11 +189,15 @@ test("a loop's run has its job's time limit, not one that a row in its lane name
 	} finally { await host.stop(); }
 });
 
-test("[waiting-written] The background writes why a loop's row waits on the row, for the lists: the slots, then the start clears it", async () => {
+test("[waiting-written] By default one loop runs and the other shows why it waits until it starts", async () => {
 	const dir = tmp();
-	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 1\n");
+	const calls: string[] = [];
 	let release: (() => void) | undefined;
-	const host = start(dir, async () => { await new Promise<void>((resolve) => { release = resolve; }); return OK; });
+	const host = start(dir, async (req) => {
+		calls.push(req.jobId);
+		if (calls.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+		return OK;
+	});
 	const t0 = Date.now();
 	const other = "cron-fedcba9876543210fedcba9876543210";
 	await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
@@ -202,11 +206,15 @@ test("[waiting-written] The background writes why a loop's row waits on the row,
 		await runRiders(host, t0);
 		const rows = [loopLane(ID)!, loopLane(other)!].flatMap((lane) => host.stores.requests.list(lane));
 		const waiting = rows.filter((row) => !row.run);
+		assert.equal(host.runQueue().limit, 1);
+		assert.equal(host.runQueue().queued, 1);
+		assert.equal(calls.length, 1);
 		assert.equal(rows.filter((row) => row.run).length, 1, "one runs");
 		assert.deepEqual(waiting.map((row) => row.waiting), ["deferred: 1 sub-agent(s) already in flight (max 1)"]);
 		release?.();
 		await host.drain(2000);
-		await runRiders(host, t0 + 1000);
+		await tick(host, t0 + 1000);
+		assert.deepEqual(calls.sort(), [ID, other].sort());
 		const after = [loopLane(ID)!, loopLane(other)!].flatMap((lane) => host.stores.requests.list(lane));
 		assert.deepEqual(after.filter((row) => !row.run).map((row) => row.waiting), [], "the second started, and no row waits");
 	} finally { release?.(); await host.stop(); }

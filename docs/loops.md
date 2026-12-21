@@ -722,10 +722,10 @@ missed while pi-loops was not running is fired once when it starts (collapsed, n
 `[cron] catch_up = false`; a loop that does not catch up records `missed <time> while pi-loops was
 not running (catch-up disabled)`. Plain inject jobs do not catch up unless created with `--catchup`
 (`--no-catchup` turns it off for loops), and a missed one records `missed <time> while no pi was
-running (catch-up disabled)` in a window, or `while pi-loops was not running` in the background. A run that died with its process is retried on the next tick; at most
-`[queue] max_active_runs` run at once, falling back to `[cron] max_concurrent_runs` (3). Trigger checks share
-that limit, so
-a server pushing many distinct events cannot open one sub-agent per event.
+running (catch-up disabled)` in a window, or `while pi-loops was not running` in the background.
+A run that died with its process is retried on the next tick. Trigger checks and catch-up runs
+share the same limit. pi-loops uses `[queue] max_active_runs`, then `[cron] max_concurrent_runs`.
+If neither is set, one task runs at a time.
 Jobs run with the model and thinking level recorded
 on them (`/cron set <id> --model … --thinking … --timeout …`; `-` clears one: a loop then uses pi's
 default, a plain job its conversation's). When a loop's model is not available (no auth, or the

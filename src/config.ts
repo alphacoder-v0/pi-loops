@@ -7,7 +7,7 @@
  *   run_timeout_secs = 900        # optional cap on a check/action sub-agent
  *   [cron]
  *   catch_up = true               # fire the tick a loop missed while the host was not running (false wins over --catchup)
- *   max_concurrent_runs = 3       # legacy fallback for the shared automation queue
+ *   max_concurrent_runs = 1       # legacy fallback for the shared automation queue
  *   [hooks]
  *   mode = "sync"                 # sync = awaited inline; async = queued off the turn
  *   [host]
@@ -83,7 +83,7 @@ export function expandHome(p: string): string {
 }
 
 export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
-export const DEFAULT_MAX_CONCURRENT_RUNS = 3;
+export const DEFAULT_MAX_CONCURRENT_RUNS = 1;
 export const DEFAULT_PAGE_PORT = 4173;
 
 /** Whether the page bound to `host` is reached from this machine alone. */

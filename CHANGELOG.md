@@ -5,6 +5,13 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Automation now runs one task at a time by default, down from three. Tasks that become due
+  together wait in **Automation queue**. Existing limits still apply. To keep the previous
+  default and skip ticks while a loop runs, set `max_concurrent_runs = 3` under `[cron]` without
+  adding a `[queue]` section.
+
 ## [0.28.2] - 2026-12-21
 
 ### Fixed
