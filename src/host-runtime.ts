@@ -230,11 +230,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		return runner;
 	}
 
-	/**
-	 * One counter for every sub-agent this process starts — loop runs and trigger checks alike — so
-	 * `[cron] max_concurrent_runs` bounds what the host actually runs (src/slots.ts). No /goal here:
-	 * the host has no conversation to hold to a condition.
-	 */
+	// The host and open windows share the automation limit for this loops directory.
 	const owner = queueOwner(`host-${process.pid}-${newId("instance")}`);
 	const runQueue = new RunQueueStore(dir, { owner });
 	let wakeAutomation: (() => void) | undefined;

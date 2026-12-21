@@ -1,16 +1,9 @@
 /**
  * The one place that answers "may another sub-agent start now".
  *
- * A loop run, a trigger check and the /goal evaluator are the same thing to this process: an
- * in-process pi session with its own model calls and its own bill. `[queue] max_active_runs` (or
- * the legacy `[cron] max_concurrent_runs` fallback)
- * reads as "at most this many sub-agents at once" — that is how anyone sizes it, for memory, for
- * rate limits, for their own money — but the scheduler and the trigger runtime each counted only
- * their own kind against it, so 3 permitted three runs *plus* three checks *plus* an evaluator.
- * One counter, taken from and released by both pipelines, is what makes the number true.
- *
- * The default remains in-process for callers that do not provide a queue. Host runtimes provide a
- * RunQueue backend, which makes the same admission decision global to one loops directory.
+ * Loop runs, trigger checks and goal evaluations share `[queue] max_active_runs`.
+ * The host and open windows use the same RunQueue for one loops directory.
+ * Callers without a queue count only their own runs.
  *
  * What a refusal *means* is deliberately not decided here. The scheduler leaves the tick owed and
  * retries; a check lane leaves its row for its next drain. Admission is one question

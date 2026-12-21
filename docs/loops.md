@@ -724,8 +724,7 @@ not running (catch-up disabled)`. Plain inject jobs do not catch up unless creat
 (`--no-catchup` turns it off for loops), and a missed one records `missed <time> while no pi was
 running (catch-up disabled)` in a window, or `while pi-loops was not running` in the background.
 A run that died with its process is retried on the next tick. Trigger checks and catch-up runs
-share the same limit. pi-loops uses `[queue] max_active_runs`, then `[cron] max_concurrent_runs`.
-If neither is set, one task runs at a time.
+share the [automation limit](configuration.md#queue-max_active_runs). By default, one task runs at a time.
 Jobs run with the model and thinking level recorded
 on them (`/cron set <id> --model … --thinking … --timeout …`; `-` clears one: a loop then uses pi's
 default, a plain job its conversation's). When a loop's model is not available (no auth, or the

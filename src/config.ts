@@ -7,7 +7,8 @@
  *   run_timeout_secs = 900        # optional cap on a check/action sub-agent
  *   [cron]
  *   catch_up = true               # fire the tick a loop missed while the host was not running (false wins over --catchup)
- *   max_concurrent_runs = 1       # legacy fallback for the shared automation queue
+ *   [queue]
+ *   max_active_runs = 1           # shared by all automation in this loops directory
  *   [hooks]
  *   mode = "sync"                 # sync = awaited inline; async = queued off the turn
  *   [host]
@@ -32,8 +33,7 @@ export interface LoopsConfig {
 	triggerPollIntervalSecs: number;
 	triggerRunTimeoutMs?: number;
 	cronCatchUp: boolean;
-	maxConcurrentRuns: number;
-	/** Global automation admission limit. Falls back to `[cron] max_concurrent_runs`. */
+	/** Maximum simultaneous automation runs in this loops directory. */
 	maxActiveRuns: number;
 	/** An explicit queue section keeps one scheduled run behind an active loop. */
 	queueOverlaps?: boolean;
@@ -83,7 +83,6 @@ export function expandHome(p: string): string {
 }
 
 export const DEFAULT_TRIGGER_POLL_INTERVAL_SECS = 10 * 60;
-export const DEFAULT_MAX_CONCURRENT_RUNS = 1;
 export const DEFAULT_PAGE_PORT = 4173;
 
 /** Whether the page bound to `host` is reached from this machine alone. */
@@ -159,10 +158,6 @@ function cronSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 		if (typeof c.catch_up === "boolean") cfg.cronCatchUp = c.catch_up;
 		else cfg.errors.push(`cron: ignoring invalid catch_up in ${file}: must be true or false`);
 	}
-	positiveIntSetting(cfg, file, "cron", "max_concurrent_runs", c?.max_concurrent_runs, (n) => {
-		cfg.maxConcurrentRuns = n;
-		cfg.maxActiveRuns = n;
-	});
 }
 
 function queueSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
@@ -201,7 +196,11 @@ function hostSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 	else cfg.errors.push(`[host] auto: ignoring an invalid value in ${file}: must be true or false`);
 }
 
-function retiredEngineSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+function retiredSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
+	if (Object.hasOwn(doc.cron ?? {}, "max_concurrent_runs")) {
+		cfg.errors.push(`[cron] max_concurrent_runs was removed. Use [queue] max_active_runs ` +
+			`(current limit ${cfg.maxActiveRuns}). Remove the old line from ${file}.`);
+	}
 	// [engine] held one key, retired in 0.24.3: the table is read and each key in it ignored, with a line.
 	const en = doc.engine as any;
 	if (!en || typeof en !== "object") return;
@@ -244,7 +243,12 @@ function hookSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 }
 
 export function loadConfig(dir: string): LoopsConfig {
-	const cfg: LoopsConfig = { allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS, cronCatchUp: true, maxConcurrentRuns: DEFAULT_MAX_CONCURRENT_RUNS, maxActiveRuns: DEFAULT_MAX_CONCURRENT_RUNS, hooksMode: "sync", hostAuto: true, dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false, pageHost: "127.0.0.1", pageAllowHosts: [], errors: [] };
+	const cfg: LoopsConfig = {
+		allowProjectHooks: false, triggerPollIntervalSecs: DEFAULT_TRIGGER_POLL_INTERVAL_SECS,
+		cronCatchUp: true, maxActiveRuns: 1, hooksMode: "sync", hostAuto: true,
+		dailyBudgetUsd: 0, allowCommands: [], pagePort: DEFAULT_PAGE_PORT, pagePortSet: false,
+		pageHost: "127.0.0.1", pageAllowHosts: [], errors: [],
+	};
 	const file = path.join(dir, "config.toml");
 	try {
 		const doc = parseToml(fs.readFileSync(file, "utf8"));
@@ -255,7 +259,7 @@ export function loadConfig(dir: string): LoopsConfig {
 		dangerSettings(doc, cfg, file);
 		limitSettings(doc, cfg, file);
 		hostSettings(doc, cfg, file);
-		retiredEngineSettings(doc, cfg, file);
+		retiredSettings(doc, cfg, file);
 		pageSettings(doc, cfg, file);
 		hookSettings(doc, cfg, file);
 	} catch (err: any) {
