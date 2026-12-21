@@ -29,6 +29,23 @@ test("looksLikeFixedScheduleRequest", () => {
 	assert.ok(!looksLikeFixedScheduleRequest("when the daily build fails"));
 	assert.ok(!looksLikeFixedScheduleRequest("when the weekly release ships"));
 	assert.ok(!looksLikeFixedScheduleRequest("when the cron file changes"));
+	// The schedule parser's words, as a mistyped cron_create: each is a fixed time, not an event.
+	for (const scheduled of [
+		"check the build every morning at 9",
+		"every monday at 5pm summarize the week",
+		"weekdays at 9:30am standup notes",
+		"every 15 minutes poll the queue",
+		"in 10 minutes remind me",
+		"工作日18点汇总",
+		"周末晚上8点半",
+		"每30分钟同步一次",
+		"每2小时检查",
+		"每2天备份",
+	]) assert.ok(looksLikeFixedScheduleRequest(scheduled), scheduled);
+	// The routine-name guard holds in Chinese too: the failure is the event, not a time.
+	assert.ok(!looksLikeFixedScheduleRequest("当每日构建失败时告诉我"));
+	assert.ok(!looksLikeFixedScheduleRequest("如果每小时同步报错就提醒我"));
+	assert.ok(!looksLikeFixedScheduleRequest("if the every monday deploy fails"));
 });
 
 test("prompt rendering and id extraction", () => {
