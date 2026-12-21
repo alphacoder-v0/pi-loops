@@ -117,7 +117,7 @@ export default [
 	},
 	{
 		id: "23", title: "a chinese step that divides its cycle is not clock-aligned", file: "src/schedule.ts",
-		find: "	if (Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };", replace: "	if (false) return { kind: \"cron\", expr: cron(n) };",
+		find: "if (cycle > 0 && Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };", replace: "if (cycle > 0 && Number.isInteger(n) && cycle % n !== 0) return { kind: \"cron\", expr: cron(n) };",
 		commands: [schedule],
 	},
 	{
@@ -213,6 +213,21 @@ export default [
 	{
 		id: "42", title: "the parts of day do not parse", file: "src/schedule.ts",
 		find: "return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? dayPartWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);", replace: "return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);",
+		commands: [schedule],
+	},
+	{
+		id: "43", title: "the chinese day step does not parse", file: "src/schedule.ts",
+		find: "const days = /^\u6bcf\\s*(\\d+(?:\\.\\d+)?)\\s*\u5929$/.exec(lower);", replace: "const days = null;",
+		commands: [schedule],
+	},
+	{
+		id: "44", title: "the chinese week step does not parse", file: "src/schedule.ts",
+		find: "const weeks = /^\u6bcf\\s*(\\d+(?:\\.\\d+)?)\\s*(?:\u4e2a)?\u5468$/.exec(lower);", replace: "const weeks = null;",
+		commands: [schedule],
+	},
+	{
+		id: "45", title: "a step of days is no clock pattern", file: "src/schedule.ts",
+		find: "if (cycle > 0 && Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };", replace: "if (Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };",
 		commands: [schedule],
 	},
 ];
