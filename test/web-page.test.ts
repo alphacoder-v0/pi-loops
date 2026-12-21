@@ -9354,3 +9354,58 @@ test("a starter's cost chip reads at 4.5:1 or more in the light and both dark th
 		assert.ok(ratio >= 4.5, `${name}: the chip's ${chip.get("color")} measures ${ratio.toFixed(2)}:1`);
 	}
 });
+
+test("automation controls leave chat alone, cancel waiting work and use the existing stop route", async () => {
+	const items = [
+		{ label: "running loop", runId: "run-active", state: "running", kind: "maker", stoppable: true },
+		{ label: "queued loop", runId: "run-next", state: "queued", kind: "cron", jobId: "cron-a",
+			position: 1, cancellable: true, collapsedCount: 2 },
+	];
+	const runQueue = { active: 1, queued: 1, limit: 1, items };
+	const rail = { automation: STATE.automation, own: true, runQueue };
+	const dom = stubDom({ ...STATE, queue: { steering: [], followUp: ["one", "two"] } }, { messages: [] },
+		new Map(), { "/automation?": rail, "/run-queue/cancel": { ok: true }, "/loops/stop": { ok: true } });
+	try {
+		await new Function(pageScript())();
+		await dom.started();
+		const doc = (globalThis as any).document;
+		const box = doc.getElementById("automationQueue");
+		const text = allOf(box).map((e) => e._text).join(" ");
+		assert.match(text, /Running 1 · Waiting 1/);
+		assert.match(text, /Waiting #1 · cron.*2 ticks collapsed/);
+		assert.match(text, /Waiting for another run/);
+		assert.equal(doc.getElementById("queue").textContent, "queued 2 ✕");
+		const click = async (act: string) => {
+			const b = allOf(box).find((e) => e.dataset?.act === act);
+			assert.ok(b, act);
+			assert.ok(b._attrs["aria-label"]);
+			b.onclick({ preventDefault() {}, stopPropagation() {} });
+			await settled();
+		};
+		await click("aq-cancel");
+		await click("aq-stop");
+		await click("aq-confirm");
+		const posts = dom.calls.filter((c) => c.url === "/run-queue/cancel" || c.url === "/loops/stop");
+		assert.deepEqual(posts.map((c) => c.body), [{ runId: "run-next" }, { runId: "run-active" }]);
+		assert.ok(!dom.calls.some((c) => c.url.endsWith("/queue/clear")));
+	} finally { dom.dispose(); }
+});
+
+test("the rail hides the queue for old hosts and explains an unavailable queue with no local jobs", async () => {
+	for (const unavailable of [false, true]) {
+		const automation = { ...STATE.automation, jobs: [], rules: [] };
+		const rail = { automation, own: true, runQueueUnavailable: unavailable };
+		const dom = stubDom({ ...STATE, automation }, { messages: [] }, new Map(), { "/automation?": rail });
+		try {
+			await new Function(pageScript())();
+			await dom.started();
+			const doc = (globalThis as any).document;
+			const box = doc.getElementById("automationQueue");
+			assert.equal(box.hidden, !unavailable);
+			if (unavailable) {
+				assert.equal(doc.body.dataset.loops, "some");
+				assert.match(allOf(box).map((el) => el._text).join(" "), /automation dispatch is paused/);
+			}
+		} finally { dom.dispose(); }
+	}
+});

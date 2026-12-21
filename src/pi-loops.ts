@@ -69,7 +69,7 @@ import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { enqueueAutomationRun, SubagentSlots } from "./slots.ts";
-import { RunQueueStore, queueOwner, runQueueSnapshot } from "./run-queue.ts";
+import { RunQueueStore, queueOwner, cancelAutomation, conversationRows, runQueueSnapshot } from "./run-queue.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
 import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE, hasHostWork, hostWorkOf, type HostWork } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -143,8 +143,20 @@ export default function piLoops(pi: ExtensionAPI) {
 	/** This process, as the rows it produces name it: the one that runs them while it is on the conversation. */
 	const self: Producer = { pid: process.pid, procStart: ownStart };
 	const runQueue = new RunQueueStore(dir);
+	let queueWakePending = false;
+	const wakeWindowAutomation = (): void => {
+		if (queueWakePending) return;
+		queueWakePending = true;
+		setImmediate(() => {
+			queueWakePending = false;
+			if (leaving || !startHandled) return;
+			void resumeAutomation().catch((err: any) => log.info(`automation queue wake: ${errorText(err)}`));
+		});
+	};
 	/** One queue-backed counter for loop, check and goal child sessions in this process. */
-	const subagentSlots = new SubagentSlots(() => config.maxActiveRuns, { queue: runQueue, owner: queueOwner(`window-${process.pid}-${instance}`) });
+	const subagentSlots = new SubagentSlots(() => config.maxActiveRuns, {
+		queue: runQueue, owner: queueOwner(`window-${process.pid}-${instance}`), wake: wakeWindowAutomation,
+	});
 	/** The answers' turns this window runs (src/window-executor.ts createWindowAnswers): a claim of this window is live while its run is here. */
 	const windowRuns = new RunList(() => (upgradeHeld(dir) ? PAUSED_WHY : undefined));
 	/** The engine's executor here: the pi this extension runs in (src/window-executor.ts). */
@@ -779,6 +791,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			const outcome = binding.refresh();
 			if (outcome) noteBinding(outcome);
 			binding.setPushServers(mcpSources.filter((src) => (src.config.injectSummary || src.config.injectAndRun) && src.status.state === "connected").map((src) => src.config.name));
+			if (pendingEvaluation) wakeWindowAutomation();
 			drainRequests({ tick: true }).catch((err: any) => log.info(`requests: ${errorText(err)}`));
 		} catch (err: any) {
 			log.info(`lease: ${errorText(err)}`);
@@ -1115,7 +1128,8 @@ export default function piLoops(pi: ExtensionAPI) {
 			// and a loop failing in another checkout is still this machine's automation going quiet.
 			failing: failingSummary(listedNow()),
 			running: machineRuns().map((r) => r.label),
-			queued: here ? requests.list(here).filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0,
+			queued: here ? conversationRows(runQueue, requests.list(here))
+				.filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0,
 			mcpDown: mcpSources.filter((s) => s.status.state === "disconnected" || s.status.state === "auth_failed").length,
 			paused: paused && hostHasWork() ? paused : undefined,
 			unanswering: hostState?.kind === "channel-broken" ? HOST_STATE_BADGE["channel-broken"] : undefined,
@@ -1212,7 +1226,8 @@ export default function piLoops(pi: ExtensionAPI) {
 		"/cron enable|disable|remove <n|id|name>      /cron run <n|id|name>   fire now",
 		"/cron set <n|id|name> [--model <p/id>|-] [--thinking <lvl>|-] [--timeout <dur>|-] [--name <n>|-] [--tools a,b|-]   change what a job runs with (- = clear it: a loop then uses pi's default, a plain job its conversation's; --tools - uncaps a plain job's turns)",
 		'    also [--prompt "<text>"] [--schedule "<expr>"]: reword a loop or move it to another hour in place — the job keeps its id, and a stateful loop keeps its notes',
-		"/cron queue [automation|cancel <n|id>|clear]   conversation messages and the separate automation queue; cancel a waiting item by number or id",
+		"/cron queue [automation|cancel <n|id>|clear]   numbers and clear apply to this conversation",
+		"/cron queue cancel <run_id>   cancel waiting automation     /cron stop <run_id>   stop a running task",
 		"/cron state <n|id|name>        the loop's notes (state spine)",
 		"/cron runs [n|id|name]         recent runs          /cron trace [n|id|name] [k] [checker]   k-th latest run's transcript (maker, or its checker)",
 		"/cron scheduler                this window, its conversation, pi-loops     /cron panel on|off   side panel above the editor",
@@ -1233,19 +1248,37 @@ export default function piLoops(pi: ExtensionAPI) {
 		const items = subs.filter((s) => s.startsWith(prefix)).map((s) => ({ value: s, label: s }));
 		return items.length ? items : null;
 	};
-	const cronCompletions = subCompletions(["add", "list", "all", "enable", "disable", "remove", "set", "queue", "cost", "gc", "run", "state", "runs", "trace", schedulerCommand, "panel", "snapshot", "help"]);
-	const automationQueueLines = (): string[] => {
+	const cronCompletions = subCompletions([
+		"add", "list", "all", "enable", "disable", "remove", "set", "queue", "stop", "cost", "gc", "run",
+		"state", "runs", "trace", schedulerCommand, "panel", "snapshot", "help",
+	]);
+	const automationQueueLines = (jobId?: string): string[] => {
 		try {
 			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
-			return [`Automation queue ${queue.active}/${queue.limit} running · ${queue.queued} waiting${queue.paused ? " · dispatch paused" : ""}`, ...queue.items.map((item) => {
+			const summary = `Automation queue ${queue.active}/${queue.limit} running · ${queue.queued} waiting`;
+			const items = queue.items.filter((item) => !jobId || item.jobId === jobId);
+			return [summary + (queue.paused ? " · dispatch paused" : ""), ...items.map((item) => {
 				const at = Date.parse(item.state === "running" ? item.startedAt ?? item.createdAt : item.createdAt);
 				const age = Number.isFinite(at) ? ` · ${item.state === "running" ? "running" : "waiting"} ${formatWait(Math.max(0, Date.now() - at))}` : "";
-				return `  ${item.state === "queued" ? `#${item.position} waiting` : "running"} ${item.label} · ${item.kind}${age} (${item.runId.slice(0, 12)})`;
+				const collapsed = item.collapsedCount ? ` · ${item.collapsedCount} ticks collapsed` : "";
+				const state = item.state === "queued" ? `#${item.position} waiting` : "running";
+				return `  ${state} ${item.label} · ${item.kind}${age}${collapsed} (${item.runId.slice(0, 12)})`;
 			})];
 		} catch {
 			return ["Automation queue unavailable · automation dispatch is paused"];
 		}
 	};
+	function recentAutomation(jobId?: string): string[] {
+		try {
+			const recent = runQueue.list({ state: ["completed", "failed", "cancelled"], jobId });
+			return recent.slice(-15).reverse().map((item) => {
+				const end = item.startedAt ?? item.finishedAt ?? item.enqueuedAt;
+				const wait = formatWait(Math.max(0, Date.parse(end) - Date.parse(item.enqueuedAt)));
+				const collapsed = item.collapsedCount ? ` · ${item.collapsedCount} ticks collapsed` : "";
+				return `  ${item.state} ${item.label} · waited ${wait}${collapsed} (${(item.runId ?? item.id).slice(0, 12)})`;
+			});
+		} catch { return []; }
+	}
 	const showAutomationQueue = (ctx: ExtensionCommandContext): void => {
 		const lines = automationQueueLines();
 		if (lines[0].startsWith("Automation queue unavailable")) ctx.ui.notify(lines[0], "warning");
@@ -1254,9 +1287,14 @@ export default function piLoops(pi: ExtensionAPI) {
 	const cancelAutomationQueue = (ref: string, ctx: ExtensionCommandContext): boolean => {
 		try {
 			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
-			const matches = queue.items.filter((item) => item.state === "queued" && (item.runId === ref || item.runId.startsWith(ref) || String(item.position) === ref));
+			if (!ref || /^\d+$/.test(ref)) return false;
+			const matches = queue.items.filter((item) => item.state === "queued" && item.runId.startsWith(ref));
 			if (matches.length !== 1) return false;
-			if (runQueue.cancel(matches[0].runId)?.state !== "cancelled") return false;
+			if (!matches[0].cancellable) {
+				ctx.ui.notify("Use the Inbox to cancel this pending answer.", "warning");
+				return true;
+			}
+			if (!cancelAutomation(runQueue, requests, matches[0].runId)) return false;
 			ctx.ui.notify(`cancelled queued automation ${matches[0].runId.slice(0, 12)}`, "info");
 			return true;
 		} catch (error) {
@@ -1264,6 +1302,30 @@ export default function piLoops(pi: ExtensionAPI) {
 			return true;
 		}
 	};
+	function runFeedback(jobId: string, label: string): string {
+		try {
+			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			const item = queue.items.find((entry) => entry.jobId === jobId && entry.kind === "manual");
+			if (item?.state === "queued") return `${label} queued · position ${item.position} · /cron queue`;
+			return `running ${label} in the background…`;
+		} catch { return "Automation queue unavailable · automation dispatch is paused"; }
+	}
+
+	function queueWithoutSession(action: string, ref: string, ctx: ExtensionCommandContext) {
+		if (action !== "cancel" || !cancelAutomationQueue(ref, ctx)) showAutomationQueue(ctx);
+	}
+
+	async function stopQueuedRun(ref: string, ctx: ExtensionCommandContext): Promise<void> {
+		if (!ref || ref === "--all") return ctx.ui.notify("usage: /cron stop <run_id>", "warning");
+		const matches = runQueueSnapshot(runQueue, config.maxActiveRuns).items.filter((item) =>
+			item.state === "running" && item.runId.startsWith(ref));
+		if (matches.length !== 1) return ctx.ui.notify("Use one running id from /cron queue.", "warning");
+		if (!matches[0].stoppable) return ctx.ui.notify("Stop this turn in its conversation with Esc.", "info");
+		const answer = await askHost(dir, { op: "abort", runId: matches[0].runId });
+		if (answer?.ok && answer.aborted) ctx.ui.notify(`requested stop for ${ref}`, "info");
+		else ctx.ui.notify("Could not stop this run. Check /cron queue.", "warning");
+	}
+
 	const cronHandler = async (args: string, ctx: ExtensionCommandContext) => {
 			lastCtx = ctx;
 			const { sub, rest } = splitCommand(args);
@@ -1277,7 +1339,8 @@ export default function piLoops(pi: ExtensionAPI) {
 			// Every subcommand, by name only: with five more of them the argument spellings no longer fit
 			// on a line a notification can show, and `/cron help` has them all. A name left out of here
 			// is a subcommand nobody finds, which is the worse of the two.
-			const CRON_USAGE = "[list|all|add|set|run|queue|enable|disable|remove|state|runs|trace|cost|gc|sched" + "uler|panel|snapshot|help] — /cron help for the arguments";
+			const CRON_USAGE = "[list|all|add|set|run|queue|stop|enable|disable|remove|state|runs|trace|cost|gc|sched" +
+				"uler|panel|snapshot|help] — /cron help for the arguments";
 			const cronList = async () => {
 				const all = jobs();
 				if (!all.length) {
@@ -1301,21 +1364,17 @@ export default function piLoops(pi: ExtensionAPI) {
 				return;
 			};
 
+			const cronStop = () => stopQueuedRun(rest.trim(), ctx);
+
 			const cronQueue = async () => {
 				const { sub: action, rest: ref } = splitCommand(rest);
-				if (action === "automation") {
-					showAutomationQueue(ctx);
-					return;
-				}
+				if (action === "automation") return showAutomationQueue(ctx);
 				// What waits for this conversation, and the way to take it out: the file a plain job's
 				// prompt, a claim or a rule's result sits in while pi is busy, and runs from once pi is
 				// idle (Esc stops the turn, not the queue). The listing and the pick are src/job-lines.ts.
 				const sessionId = binding.here().sessionId;
-				if (!sessionId) {
-					ctx.ui.notify("no conversation here (--no-session): nothing can be queued for it", "warning");
-					return;
-				}
-				const rows = requests.list(sessionId);
+				if (!sessionId) return queueWithoutSession(action, ref, ctx);
+				const rows = conversationRows(runQueue, requests.list(sessionId));
 				const names = new Map(jobs().map((j) => [j.id, j.name ?? j.id] as const));
 				if (action === "" || action === "list") {
 					const automationLines = ["", ...automationQueueLines()];
@@ -1334,7 +1393,9 @@ export default function piLoops(pi: ExtensionAPI) {
 				}
 				// A cancel is a row too (src/engine.ts cancelRow): the holder removes the queued row and
 				// audits it, whoever holds the conversation; one pi already has is left to pi, where Esc stops it.
-				for (const row of targets) requests.append(cancelRow(sessionId, { id: row.id }, "window", createdBy()));
+				for (const row of targets) {
+					requests.append(cancelRow(sessionId, { id: row.id }, "window", createdBy()));
+				}
 				const result = await drainRequests();
 				const gone = targets.filter((row) => result?.removed.includes(row.id)).length;
 				ctx.ui.notify(gone === targets.length ? `cancelled ${plural(gone, "queued item")}` : `cancelled ${gone} of ${targets.length}; the rest are handed to pi already (Esc stops the turn) or are for the window that has this conversation to cancel`, "info");
@@ -1437,7 +1498,8 @@ export default function piLoops(pi: ExtensionAPI) {
 				// this line has always had ("nightly is already running").
 				const hold = ran === true ? holdSaid(dir) : undefined;
 				if (hold) holdWatch.shown();
-				ctx.ui.notify(ran === true ? (hold ? `${label} runs after the pause ends: ${hold}` : `running ${label} in the background…`) : `${label} ${ran}`, ran === true ? "info" : "warning");
+				const started = hold ? `${label} runs after the pause ends: ${hold}` : runFeedback(job.id, label);
+				ctx.ui.notify(ran === true ? started : `${label} ${ran}`, ran === true ? "info" : "warning");
 				return;
 			};
 
@@ -1594,7 +1656,8 @@ export default function piLoops(pi: ExtensionAPI) {
 				const job = rest ? pick(rest) : undefined;
 				if (rest && !job) return;
 				const listed = cronRunsLines(jobRuns(stores.jobs.allRuns(), job?.id, 15), job);
-				show(ctx, listed.title, listed.lines);
+				const recent = recentAutomation(job?.id);
+				show(ctx, listed.title, [...listed.lines, "", ...automationQueueLines(job?.id), ...recent]);
 				return;
 			};
 
@@ -1660,7 +1723,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				// are quoted so test/command-names.test.ts can read which words the dispatcher accepts.
 				const table: Record<string, () => Promise<void>> = {
 					"": cronList, "list": cronList, "status": cronList, "all": cronList,
-					"help": cronHelp, "queue": cronQueue, "panel": cronPanel, "snapshot": cronSnapshot,
+					"help": cronHelp, "queue": cronQueue, "stop": cronStop, "panel": cronPanel, "snapshot": cronSnapshot,
 					"add": cronAdd, "run": cronRun, "enable": cronSwitch, "disable": cronSwitch,
 					"remove": cronRemove, "host": cronHost, "cost": cronCost, "gc": cronGc,
 					"set": cronSet, "state": cronState, "runs": cronRuns, "trace": cronTrace,
@@ -1798,6 +1861,35 @@ export default function piLoops(pi: ExtensionAPI) {
 	 */
 	let goal: GoalState | undefined;
 	let goalMessages: unknown[] = [];
+	let pendingEvaluation: { id: string; ctx: ExtensionContext; leaf: string | null; goal: GoalState } | undefined;
+	function dropEvaluation(): void {
+		if (pendingEvaluation) subagentSlots.cancelQueued(pendingEvaluation.id);
+		pendingEvaluation = undefined;
+	}
+
+	function restoreEvaluation(ctx: ExtensionContext): void {
+		const id = session.sessionId;
+		if (!id || !goal || goal.status !== "pursuing" || !binding.here().holds) return;
+		try {
+			const leaf = ctx.sessionManager.getLeafId();
+			const pending = runQueue.list({ sessionId: id, state: ["queued", "running"] })
+				.find((item) => item.coalesceKey === `goal-check:${id}:${leaf ?? "root"}`);
+			if (pending) pendingEvaluation = { id: pending.id, ctx, leaf, goal };
+		} catch (error) {
+			log.info(`automation queue unavailable: ${errorText(error)}`);
+		}
+	}
+
+	async function resumeAutomation(): Promise<void> {
+		const pending = pendingEvaluation;
+		if (pending && !goalEvaluating && pending.ctx.isIdle()) {
+			if (pending.goal !== goal || pending.leaf !== pending.ctx.sessionManager.getLeafId()) dropEvaluation();
+			else if (runQueue.isCancelled(pending.id)) pendingEvaluation = undefined;
+			else if (await evaluateGoal(pending.ctx)) return;
+		}
+		await drainRequests();
+	}
+
 	let goalEvaluating = false;
 	/** A turn settled while the evaluator ran and was not judged; the running evaluation's settle judges it next (judgeCaughtUp). */
 	let goalSkippedTurn = false;
@@ -1820,7 +1912,8 @@ export default function piLoops(pi: ExtensionAPI) {
 	function dropQueuedContinuations(): void {
 		const sessionId = binding.here().sessionId;
 		if (!sessionId) return;
-		dropContinuations(requests, sessionId, self, executor.view(sessionId).producerAlive);
+		const dropped = dropContinuations(requests, sessionId, self, executor.view(sessionId).producerAlive);
+		for (const id of dropped) subagentSlots.cancelQueued(id);
 	}
 
 	/** The evaluator's answer as a goal outcome: a failure or an unreadable decision pauses instead of looping. */
@@ -1883,6 +1976,26 @@ export default function piLoops(pi: ExtensionAPI) {
 		return false;
 	}
 
+	function reserveEvaluation(ctx: ExtensionContext, pursued: GoalState, evaluatedAt: string | null) {
+		if (pendingEvaluation && pendingEvaluation.leaf !== evaluatedAt) dropEvaluation();
+		const id = pendingEvaluation?.id ?? newId("run");
+		const slot = enqueueAutomationRun(subagentSlots, {
+			id,
+			sessionId: session.sessionId,
+			kind: "checker",
+			label: "goal evaluator",
+			cwd: session.cwd,
+			coalesceKey: `goal-check:${session.sessionId ?? "unknown"}:${evaluatedAt ?? "root"}`,
+		});
+		if (!slot) {
+			// Only a turn that actually settled during an evaluation asks judgeCaughtUp to run again.
+			pendingEvaluation = { id, ctx, leaf: evaluatedAt, goal: pursued };
+			return undefined;
+		}
+		pendingEvaluation = undefined;
+		return slot;
+	}
+
 	/** Evaluates the goal at the end of a turn. True when it sent a continuation, which is the next turn. */
 	async function evaluateGoal(ctx: ExtensionContext): Promise<boolean> {
 		const pursued = goal;
@@ -1901,23 +2014,13 @@ export default function piLoops(pi: ExtensionAPI) {
 		// *this* point; if the user has taken the turn by the time it comes back, it must not be
 		// delivered as a follow-up on theirs (see branchMovedSince).
 		const evaluatedAt = ctx.sessionManager.getLeafId();
-		const ctrl = new AbortController();
-		goalAbort = ctrl;
-		// The evaluator is a checker child. It shares the automation queue, but a full queue defers this
-		// evaluation to the next settle instead of creating an orphaned waiting item without a request row.
-		const slot = enqueueAutomationRun(subagentSlots, {
-			id: `goal-check:${session.sessionId ?? "unknown"}:${evaluatedAt ?? "root"}`,
-			sessionId: session.sessionId,
-			kind: "checker",
-			label: "goal evaluator",
-			cwd: session.cwd,
-			coalesceKey: `goal-check:${session.sessionId ?? "unknown"}:${evaluatedAt ?? "root"}`,
-		}, { queueWhenFull: false });
+		const slot = reserveEvaluation(ctx, pursued, evaluatedAt);
 		if (!slot) {
 			goalEvaluating = false;
-			goalSkippedTurn = true;
 			return false;
 		}
+		const ctrl = new AbortController();
+		goalAbort = ctrl;
 		try {
 			// The whole conversation on the active branch, compaction-aware — not just the messages of
 			// the run that happened to end. `agent_end.messages` is only that run's, so evidence from
@@ -1943,6 +2046,9 @@ export default function piLoops(pi: ExtensionAPI) {
 			// The user can pause, clear or replace the goal while the evaluator runs; a decision about
 			// the goal they had must not be written over the one they have now.
 			// An aborted evaluation is discarded: whoever aborted it has already written the goal.
+			if (ctrl.signal.aborted) slot.cancel();
+			else if (!result.ok) slot.fail(result.errorMessage ?? "goal evaluation failed");
+			else slot.finish();
 			if (!evaluationApplies(goal, pursued, ctrl.signal.aborted)) return false;
 			const outcome = decideOutcome(pursued, result);
 			// A continuation or a wait belongs to the point the evaluation started from. If the session has
@@ -1957,8 +2063,10 @@ export default function piLoops(pi: ExtensionAPI) {
 			// Awaited so the finally keeps the evaluator busy until the continuation is handed over:
 			// a settle in that gap must defer re-evaluation, not start a second one.
 			return await actOnOutcome(ctx, outcome, held);
+		} catch (error) {
+			slot.fail(errorText(error));
+			throw error;
 		} finally {
-			slot.finish();
 			goalEvaluating = false;
 			goalAbort = undefined;
 		}
@@ -2013,6 +2121,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// judge a turn it skipped against the goal as it is now.
 		goalAbort?.abort();
 		goalSkippedTurn = false;
+		dropEvaluation();
 		if (command.drop) dropQueuedContinuations();
 		persistGoal(ctx, command.next);
 		ctx.ui.notify(command.line, "info");
@@ -2399,7 +2508,8 @@ export default function piLoops(pi: ExtensionAPI) {
 		}
 		// A row of the project's check lane, with this rule only and no gate: pi-loops in the
 		// background runs it as it runs every check (src/check-tick.ts), and hears the write.
-		const row = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
+		const check = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
+		const row = { ...check, source: "check:manual" as const, collapse_key: undefined };
 		requests.appendIfAbsent(row);
 		const running = !!liveHostRecord();
 		const hold = holdSaid(dir);
@@ -3491,6 +3601,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		startShown = [];
 		try {
 			bindSession(ctx);
+			subagentSlots.startWatching();
 			// Config, hooks and MCP: what this start loads, and what it warns about. Without a UI, hook
 			// failures go to stderr instead of vanishing. A project's own hooks.toml and mcp.toml both run
 			// commands as the person: one trust answer for both.
@@ -3498,6 +3609,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				config = loadConfig(dir);
 				// The goal lives in the session, so `--resume` picks up where it left off.
 				goal = latestGoal(ctx.sessionManager.getEntries() as any);
+				restoreEvaluation(ctx);
 				if (goal && ctx.hasUI) ctx.ui.setStatus(GOAL_STATUS_KEY, `goal: ${goal.status}`);
 				// Rules are checked by the host, which reads config.toml and no window's flags: the flag is kept
 				// so a command line that passes it still starts, and says where the interval is set now.
@@ -3707,6 +3819,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		if (lastTurnStopReason === "aborted") {
 			goalAbort?.abort();
 			goalSkippedTurn = false;
+			dropEvaluation();
 			// Esc pauses the goal, not only this turn's judgement: the person said stop, and a goal
 			// that went on pursuing would send them back to work on their next message.
 			const stopped = goal && abortedTurn(goal);
@@ -3841,6 +3954,9 @@ export default function piLoops(pi: ExtensionAPI) {
 		// The conversation is free for the next window (or, after /new, the next session here) at once.
 		requestWatch?.close();
 		requestWatch = undefined;
+		subagentSlots.stopWatching();
+		dropEvaluation();
+		executor.leaveAutomation();
 		storeWatch?.close();
 		storeWatch = undefined;
 		clearTimeout(storeWatchTimer);

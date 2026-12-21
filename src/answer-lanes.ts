@@ -110,7 +110,10 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 			const jobs = stores.book().jobs;
 			const job = loopOf(jobs, lane) ?? plainOf(jobs, lane, finding.job_id);
 			const label = job ? (job.name ?? job.id) : lane.kind === "conversation" ? `an answer in conversation ${shortSessionId(lane.id)}` : `the check of ${path.basename(finding.cwd) || finding.cwd}`;
-			const permit = enqueueAutomationRun(slots, { id: row.id, sourceId: row.id, kind: "trigger", label, jobId: job?.id ?? lane.id, cwd: finding.cwd, coalesceKey: `answer:${row.id}` });
+			const permit = enqueueAutomationRun(slots, {
+				id: row.id, sourceId: row.id, lane: row.lane, kind: "trigger", label,
+				jobId: job?.id ?? lane.id, cwd: finding.cwd, coalesceKey: `answer:${row.id}`,
+			});
 			if (!permit) return undefined;
 			let claimed: ClaimedRow | undefined;
 			try {
@@ -143,7 +146,9 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 				if (job && !job.enabled) return "its job is disabled";
 				if (lane.kind === "conversation" && !held && !deps.conversations.closed(lane.id)) return "a window holds the conversation";
 				const cwd = job?.cwd ?? finding?.cwd ?? "";
-				const gate = loopWait({ cwd }, undefined, { cwdExists: deps.cwdExists, budget: () => budgetState(stores.jobs, deps.budgetCap(), now()), slots: () => ({ inUse: slots.inUseCount, free: slots.free, limit: slots.limit }) }, now());
+				const gate = loopWait({ cwd }, undefined, {
+					cwdExists: deps.cwdExists, budget: () => budgetState(stores.jobs, deps.budgetCap(), now()),
+				}, now());
 				if (gate !== undefined) return gate;
 				const busyWhy = busy(job);
 				if (busyWhy !== undefined) return busyWhy;
@@ -243,6 +248,7 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 				continue;
 			}
 			out.push(met);
+			if (met.met === "F1-dead" || met.met === "F2" || met.met === "F3") deps.slots.settleExternal(row.id);
 			if (met.met !== "E4") {
 				if (held) deps.conversations.release(held, false);
 				continue;

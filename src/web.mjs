@@ -166,7 +166,10 @@ ${css}</style>
   </div>
 </main>
 <aside id="loops" aria-label="Loops">
-  <div><h2>Loops</h2><div id="activitySlot"></div><div id="automationQueue" aria-label="Automation queue" hidden></div><div id="auto"></div></div>
+  <div><h2>Loops</h2><div id="activitySlot"></div>
+    <div id="automationQueue" role="region" aria-label="Automation queue" hidden></div>
+    <div id="auto"></div>
+  </div>
   <details id="goalBox" hidden><summary>Goal</summary><div id="goal" class="notice"></div></details>
   <details id="runtimeBox"><summary>pi-loops</summary><div id="runtime" class="notice">—</div></details>
 </aside>

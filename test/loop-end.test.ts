@@ -36,6 +36,14 @@ const loop = (dir: string, t0: number, ms: number, extra: Record<string, unknown
 function orphan(host: Host): void {
 	const lane = loopLane(ID)!;
 	const dead = spawnSync("true").pid!;
+	const queueFile = path.join(host.stores.dir, "run-queue.json");
+	const queue = JSON.parse(fs.readFileSync(queueFile, "utf8"));
+	for (const item of queue.items) {
+		if (item.state !== "running" || item.jobId !== ID) continue;
+		item.claimedBy.pid = dead;
+		item.leaseUntil = new Date(0).toISOString();
+	}
+	fs.writeFileSync(queueFile, JSON.stringify(queue));
 	for (const row of host.stores.requests.list(lane)) if (row.run) host.stores.requests.update(lane, row.id, { run: { ...row.run, pid: dead } } as any);
 }
 
@@ -212,6 +220,7 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 		await tick(host, t0 + 3000);
 		assert.equal(calls.length, 2, "the holder once, this loop once by /cron run");
 		assert.deepEqual(host.stores.requests.list(loopLane(ID)!), [], "no row of this loop waits");
+		assert.equal(host.runQueue().queued, 0, "spending the scheduled row also cancels its queue item");
 		assert.equal(listedJobs(host.stores).find((job) => job.id === ID)?.status.error, undefined);
 	} finally { release?.(); await host.stop(); }
 });
@@ -260,9 +269,14 @@ test("[overlap-not-disabled] A disabled loop's waiting row is no overlap: main p
 
 test("[loop-checker] a loop with verify has its findings checked: what the checker drops does not reach the inbox, and the record says what it did", async () => {
 	const dir = tmp();
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
 	const kinds: string[] = [];
+	const admissions: string[] = [];
 	const host = start(dir, async (req: any) => {
 		kinds.push(req.kind);
+		const queue = host.runQueue();
+		assert.deepEqual([queue.active, queue.queued, queue.limit, queue.items[0].kind], [1, 0, 1, "maker"]);
+		admissions.push(queue.items[0].runId);
 		if (req.kind === "checker") return { ...OK, text: '<verdict n="1">keep — real</verdict><verdict n="2">drop — stale</verdict>' };
 		return { ...OK, text: "<loop-state>seen</loop-state><inbox>the build is red</inbox><inbox>an old warning</inbox>" };
 	});
@@ -271,6 +285,7 @@ test("[loop-checker] a loop with verify has its findings checked: what the check
 	try {
 		await tick(host, t0);
 		assert.deepEqual(kinds, ["loop", "checker"]);
+		assert.equal(admissions[0], admissions[1]);
 		assert.deepEqual(host.stores.inbox.list().map((entry) => entry.text), ["the build is red"]);
 		const record = host.stores.jobs.listRuns(ID)[0];
 		assert.ok(record.checker, "the record carries the checker's part");
@@ -318,5 +333,27 @@ test("[dead-session-sweep] a plain job whose conversation is gone is disabled wi
 		assert.equal(job.enabled, false);
 		assert.equal(job.disabled?.code, "session-gone");
 		assert.match(job.disabled?.why ?? "", /^disabled: session .* no longer exists \(\/cron gc removes it\)$/);
+	} finally { await host.stop(); }
+});
+
+test("a loop interrupted without a person asking to stop remains owed on the next tick", async () => {
+	const dir = tmp();
+	const calls: string[] = [];
+	const host = start(dir, async (req: any) => {
+		calls.push(req.runId);
+		return calls.length === 1
+			? { ...OK, ok: false, exitCode: 1, text: "", stopReason: "aborted", errorMessage: "aborted" }
+			: OK;
+	});
+	try {
+		const now = Date.now();
+		await host.stores.jobs.add(loop(dir, now, 600_000) as any);
+		await tick(host, now);
+		assert.equal(host.stores.requests.list(loopLane(ID)!).length, 1);
+		await tick(host, now + 30_000);
+		assert.equal(calls.length, 2);
+		assert.equal(calls[1], calls[0]);
+		assert.equal(host.stores.requests.list(loopLane(ID)!).length, 0);
+		assert.equal(host.runQueue().items.length, 0);
 	} finally { await host.stop(); }
 });

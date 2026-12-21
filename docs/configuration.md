@@ -42,28 +42,9 @@ and ignored.
 
 ## `[cron] max_concurrent_runs`
 
-The legacy name for the shared automation limit when `[queue] max_active_runs` is absent. It is not a
-limit on how many loop definitions exist.
-Loop runs, dynamic-trigger checks and trigger actions all draw on the same counter, because they are
-the same thing to the machine: an in-process pi session, on your model, on your bill. With
-A value of `max_concurrent_runs = 3` gives the shared queue at most three of them together, in any mix.
-
-When `[queue] max_active_runs` is set, it is the global active limit for every pi-loops process that
-uses this `PI_LOOPS_DIR`. Without it, the value of `[cron] max_concurrent_runs` is used as that
-global limit. The default remains 3.
-
-What a refusal means differs by pipeline, on purpose:
-
-- a **loop run** is deferred, not skipped: the tick stays owed, `/cron list` shows
-  `deferred: N sub-agent(s) already in flight`, and the next tick tries again;
-- an **MCP push** is held (up to 32) and retried on the next tick, because no server sends the same
-  event twice;
-- a **periodic trigger check** is dropped, because the next poll asks the same question of a world
-  that has moved on.
-
-Automation that cannot claim the shared limit stays queued and is retried by its existing producer.
-Ordinary conversation messages continue to use Pi's own queue. The queue status shown by pi-loops is
-therefore separate from the conversation queue badge.
+This setting still controls the number of simultaneous automation runs when `[queue] max_active_runs`
+is absent. The default is 3. Scheduled loops, conversation jobs, checks, pushes, goal evaluations and
+manual runs share that limit. A maker and its inline checker use one place together.
 
 ## `[queue] max_active_runs`
 
@@ -75,9 +56,18 @@ Set the global active automation limit for one loops directory. It takes precede
 max_active_runs = 1
 ```
 
-The queue is persistent and shared by processes that use the same `PI_LOOPS_DIR`. A queue item holds
-an owner lease and is recovered after the owner process is gone. A late heartbeat from a live process
-does not start a duplicate run.
+Processes that use the same `PI_LOOPS_DIR` share a persistent queue. The example runs one task at a time.
+An ordinary chat can still use the model at the same time. To limit all sessions, set a limit at the
+provider or endpoint too.
+
+The next eligible task starts when a place opens. The normal tick also checks for waiting work.
+Repeated scheduled ticks can share one pending request. A manual request has its own ID.
+See [automation controls](loops.md#automation-queue) for waiting positions and cancellation.
+
+If a process exits during a run, another process can recover its work after the lease expires.
+A late heartbeat from a live process keeps the run active. This gives at-least-once execution.
+Use an idempotency key or reconcile prior results before repeating an external write, such as
+sending a message, deploying a build or placing an order.
 
 ## `[host] auto`
 

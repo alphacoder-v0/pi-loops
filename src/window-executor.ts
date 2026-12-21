@@ -44,6 +44,7 @@ import { stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { type PersonSlot, type Slot, type TurnSlot, answerTurnEnd, claimOf, personInput, settleSlots } from "./window-claim.ts";
 import { errorText } from "./error-text.ts";
+import { requestSchedule } from "./run-queue.ts";
 import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 
 /**
@@ -534,6 +535,26 @@ export class WindowExecutor implements Executor {
 		return this.customTurn(row, prompt, now, cap, true);
 	}
 
+	/** Take admission before the approval changes from pending to started. */
+	reserveAnswer(row: Row): boolean {
+		return !this.automationSlots || !!this.automationPermit(row);
+	}
+
+	closeAnswer(id: string, outcome?: TurnOutcome): void {
+		const permit = this.automationPermits.get(id);
+		if (!permit) return;
+		this.automationPermits.delete(id);
+		if (!outcome) permit.release();
+		else if (outcome.ok) permit.finish();
+		else if (outcome.aborted) permit.cancel();
+		else permit.fail(outcome.error);
+	}
+
+	leaveAutomation(): void {
+		for (const permit of this.automationPermits.values()) permit.release();
+		this.automationPermits.clear();
+	}
+
 	private automationPermit(row: Row): SubagentSlot | undefined {
 		if (!this.automationSlots || !isAutomationTurn(row)) return undefined;
 		const existing = this.automationPermits.get(row.id);
@@ -542,13 +563,15 @@ export class WindowExecutor implements Executor {
 		const permit = enqueueAutomationRun(this.automationSlots, {
 			id: row.id,
 			sourceId: row.id,
+			lane: row.lane,
 			sessionId: row.lane,
 			...(suffix ? { jobId: suffix } : {}),
 			kind: automationKind(row.source),
 			label: suffix ?? `${row.source} ${row.id.slice(0, 12)}`,
 			cwd: row.payload?.cwd,
-			coalesceKey: suffix ? `${row.source.startsWith("cron-run:") ? "manual" : "cron"}:${suffix}` : `${row.source}:${row.id}`,
-			scheduledAt: row.created_at,
+			coalesceKey: row.source.startsWith("cron-run:") ? `manual:${row.id}` :
+				suffix ? `cron:${suffix}` : row.source === "goal" ? `goal:${row.lane}` : `${row.source}:${row.id}`,
+			scheduledAt: requestSchedule(row),
 		});
 		if (permit) this.automationPermits.set(row.id, permit);
 		return permit;
@@ -558,6 +581,7 @@ export class WindowExecutor implements Executor {
 		const rows = this.rows();
 		for (const [id, permit] of this.automationPermits) {
 			const row = rows.find((candidate) => candidate.id === id);
+			if (row?.source === "answer" || this.handedOver.has(id)) continue;
 			if (row && started.has(generation(row))) {
 				if (aborted) permit.cancel();
 				else permit.finish();
@@ -588,8 +612,7 @@ export class WindowExecutor implements Executor {
 		try {
 			this.pi.sendMessage({ customType: TURN_TYPE, content, display: true, details }, { triggerTurn: true, deliverAs: "followUp" });
 		} catch (err) {
-			permit?.release();
-			this.automationPermits.delete(row.id);
+			if (!answer) this.closeAnswer(row.id);
 			this.slots = this.slots.filter((s) => s !== slot);
 			this.letGoWhenFree();
 			throw err;
@@ -838,7 +861,9 @@ export interface WindowAnswerDeps {
 	readonly requests: Pick<RequestStore, "list" | "claim">;
 	/** This window's runs: an answer's turn is in it from its claim (E4a) to the end of its closing. */
 	readonly runs: RunList;
-	readonly executor: Pick<WindowExecutor, "holds" | "answerFree" | "answerTurn" | "startedInSettledRun" | "foreignSinceStart" | "handedOver">;
+	readonly executor: Pick<WindowExecutor,
+		"holds" | "answerFree" | "answerTurn" | "startedInSettledRun" | "foreignSinceStart" |
+		"handedOver" | "reserveAnswer" | "closeAnswer">;
 	/** The conversation this window is on: its id, its directory, and its session file as pi writes it. */
 	here(): { readonly sessionId?: string; readonly cwd: string; readonly sessionFile?: string };
 	/** The jobs of `jobs.json` now. */
@@ -960,9 +985,22 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 				if (why(finding) !== undefined) return undefined;
 				const job = plainOf(deps.jobs(), lane, finding.job_id);
 				const label = job ? (job.name ?? job.id) : `an answer in conversation ${shortSessionId(lane.id)}`;
-				return deps.runs.claim(deps.requests, row, self, { jobId: job?.id ?? lane.id, label, promptPreview: previewRedacted(finding.text, 120), ctrl: new AbortController(), answer: { lane: lane.id, finding: finding.id } }, at, lock);
+				if (!deps.executor.reserveAnswer(row)) return undefined;
+				let claimed: ClaimedRow | undefined;
+				try {
+					claimed = deps.runs.claim(deps.requests, row, self, {
+						jobId: job?.id ?? lane.id, label, promptPreview: previewRedacted(finding.text, 120),
+						ctrl: new AbortController(), answer: { lane: lane.id, finding: finding.id },
+					}, at, lock);
+					return claimed;
+				} finally {
+					if (!claimed) deps.executor.closeAnswer(row.id);
+				}
 			},
-			release: (runId) => void deps.runs.remove(runId),
+			release: (runId) => {
+				deps.executor.closeAnswer(runId);
+				deps.runs.remove(runId);
+			},
 		};
 	}
 
@@ -978,6 +1016,7 @@ export function createWindowAnswers(deps: WindowAnswerDeps): WindowAnswers {
 			// The claim stays on the row and the run leaves the list: the next drain finds it not live (F2, F3).
 			deps.log(`answer ${row.id.slice(0, 12)} in ${row.lane}: could not close (${errorText(error)})`);
 		} finally {
+			deps.executor.closeAnswer(row.id, outcome);
 			deps.runs.remove(row.run.id);
 			turns.delete(row.run.id);
 		}

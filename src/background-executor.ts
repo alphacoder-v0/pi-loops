@@ -24,6 +24,7 @@ import { type RunnerResult, type SubagentRunner, failedRun } from "./runner.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
+import { requestSchedule } from "./run-queue.ts";
 import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { loopLane, type LaneId } from "./lane.ts";
@@ -59,6 +60,8 @@ export interface BackgroundDeps {
 	runsOf: (jobId: string) => number;
 	/** The process's list of the runs that are going. A held turn is in it from its claim to its closing. */
 	runs: RunList;
+	/** Shared automation admission, used to settle a claim closed after its owner disappeared. */
+	slots?: SubagentSlots;
 	runner: SubagentRunner;
 	sinks: () => EngineSinks;
 	/** This process as a lease holder. Its `pid` and `procStart` are a claim's too. */
@@ -140,7 +143,7 @@ const slotJobOf = (row: Row): string | undefined => (row.source.startsWith("cron
 const turnJobOf = (row: Row): string | undefined => slotJobOf(row) ?? (row.source.startsWith("cron-run:") ? row.source.slice("cron-run:".length) : undefined);
 
 /** The job's row that `fire` would start now: unclaimed, not dead, its backoff over. */
-function turnOwed(rows: readonly Row[], jobId: string, now: number): UnclaimedRow | undefined {
+export function turnOwed(rows: readonly Row[], jobId: string, now: number): UnclaimedRow | undefined {
 	return rows.find((r): r is UnclaimedRow => r.kind === "input" && r.wake === "turn" && turnJobOf(r) === jobId && !r.run && r.attempts < DEAD_AFTER_ATTEMPTS && !(r.not_before !== undefined && Date.parse(r.not_before) > now));
 }
 
@@ -405,7 +408,8 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		const record = turnRunRecord(row, held, job, runId, result, outcome);
 		await closeHeldTurn(row, held, job, runId, name, record, outcome);
 		if (permit) {
-			if (outcome.stopped || outcome.handedBack) permit.cancel();
+			if (outcome.stopped) permit.cancel();
+			else if (outcome.handedBack) permit.fail(record.error ?? "turn interrupted");
 			else if (record.ok) permit.finish();
 			else permit.fail(record.error ?? "turn failed");
 		}
@@ -482,7 +486,11 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		const self = deps.holder();
 		if (!lease?.sessionFile) return;
 		for (const row of rows) {
-			if (row.run && !isAnswerRow(row) && row.run.pid === self.pid && row.run.procStart === self.procStart && runs.get(row.run.id) === undefined) await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
+			if (row.run && !isAnswerRow(row) && row.run.pid === self.pid && row.run.procStart === self.procStart &&
+				runs.get(row.run.id) === undefined) {
+				await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
+				deps.slots?.settleExternal(row.id);
+			}
 		}
 	}
 
@@ -647,6 +655,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			const since = Date.parse(marked ?? "") || now;
 			if (now - since >= CWD_GRACE_MS) {
 				await stores.jobs.disable(current.id, { code: "cwd-missing", at: stamp(now), why: `disabled: cwd ${current.cwd} has been missing since ${formatLocal(since)} (/cron set ${current.name ?? current.id} --cwd <dir> moves it, then /cron enable ${current.name ?? current.id}; or restore the directory)` });
+				slots.cancelQueued(row.id);
 				stores.requests.remove(lane.id, [row.id]); // the slot is spent; a re-enabled job does not run the stale row
 				deps.sinks.log(`cron ${current.name ?? current.id}: disabled, cwd ${current.cwd} missing since ${formatLocal(since)}`, undefined, current);
 			} else if (!marked) stores.clock.cwdMissing(current.id, stamp(since));
@@ -667,6 +676,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			for (const row of overlapped) {
 				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
 				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
+				slots.cancelQueued(row.id);
 				stores.requests.remove(lane.id, [row.id]);
 				deps.sinks.log(`cron ${current?.name ?? jobId}: skipped: previous run still active (its ${slot} slot)`, "info", current);
 			}
@@ -698,7 +708,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		const self = deps.holder();
 		const live = (row: ClaimedRow): boolean => laneClaimLive(row, self, (runId) => runs.get(runId) !== undefined);
 		/** Why a scheduled row of this loop waits for its gates: a missing directory, the budget, the slots. */
-		const gateOf = (row: UnclaimedRow): string | undefined => {
+		const gateOf = (row: UnclaimedRow, includeSlots = true): string | undefined => {
 			const job = jobs.find((item) => item.id === jobId);
 			if (!job || !job.enabled || row.source.startsWith("cron-run:")) return undefined;
 			if (savingResult(stores.jobs, jobId, row)) return undefined;
@@ -708,29 +718,45 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			return loopWait({ cwd: job.cwd }, missingSince(jobId), {
 				cwdExists: deps.cwdExists,
 				budget: () => budgetState(stores.jobs, deps.budgetCap(), now),
-				...(backingOff ? {} : { slots: () => ({ inUse: slots.inUseCount, free: slots.free, limit: slots.limit }) }),
+				...(!backingOff && includeSlots ? {
+					slots: () => ({ inUse: slots.inUseCount, free: slots.free, limit: slots.limit }),
+				} : {}),
 			}, now);
 		};
 		/** What one scheduled row becomes: a started loop run under its permit, or a slot that waits. */
 		const turnRow = (row: UnclaimedRow): "sent" | "no-slot" => {
 			if (stopped) return "no-slot";
 			const manual = row.source.startsWith("cron-run:");
+			const job = laneJobs().get(lane.id);
 			const permit = enqueueAutomationRun(slots, {
 				id: row.id,
 				sourceId: row.id,
-				kind: manual ? "manual" : "cron",
+				lane: row.lane,
+				scheduledAt: requestSchedule(row),
+				kind: manual ? "manual" : job?.verify ? "maker" : "cron",
 				jobId,
-				label: laneJobs().get(lane.id)?.name ?? jobId,
-				coalesceKey: `${manual ? "manual" : "cron"}:${jobId}`,
+				label: job?.name ?? jobId,
+				coalesceKey: manual ? `manual:${row.id}` : `cron:${jobId}`,
 			});
 			if (!permit) return "no-slot";
-			const job = laneJobs().get(lane.id);
 			if (!job) { permit.release(); return "sent"; }
-			const claimed = runs.claim(stores.requests, row, deps.holder(), { jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController() }, now);
-			if (!claimed) { permit.release(); return "sent"; }
+			let claimed: ClaimedRow | undefined;
+			try {
+				claimed = runs.claim(stores.requests, row, deps.holder(), {
+					jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120),
+					ctrl: new AbortController(),
+				}, now);
+			} finally {
+				if (!claimed) permit.release();
+			}
+			if (!claimed) return "sent";
 			permit.attachRun(claimed.run.id);
 			const task = runLoop(claimed, job, deps)
-				.then((outcome) => outcome.aborted ? permit.cancel() : outcome.ok ? permit.finish() : permit.fail(outcome.error ?? "loop run failed"))
+				.then((outcome) => {
+					if (outcome.stopped) permit.cancel();
+					else if (outcome.ok) permit.finish();
+					else permit.fail(outcome.error ?? "loop run failed");
+				})
 				.finally(() => inFlight.delete(task))
 				.catch((error) => { permit.fail(errorText(error)); deps.sinks.log(`loop ${jobId}: ${errorText(error)}`); });
 			inFlight.add(task);
@@ -749,13 +775,17 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 					const job = jobs.find((item) => item.id === jobId);
 					if (!job) return undefined;
 					if (!job.enabled) return "its job is disabled";
-					return gateOf(row);
+					return gateOf(row, false);
 				},
 			}),
 			turn: (row) => turnRow(row),
 			append: () => "sent", abort: () => { const run = runs.all().find((item) => item.jobId === jobId); if (run) runs.stop(run.runId); },
 			abortWhenStarted: () => undefined, refused: () => undefined,
-			close: (row, at) => closeLoopRun(row, deps, at),
+			close: async (row, at) => {
+				const closed = await closeLoopRun(row, deps, at);
+				slots.settleExternal(row.id);
+				return closed;
+			},
 		};
 		spendCrashedClaims(lane, jobId, current, self);
 		await applyCwdGrace(lane, jobId, current, now);
@@ -790,6 +820,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 	const spendWaitingSlots = (job: LoopJob, lane: LaneId): void => {
 		const owed = stores.requests.list(lane).filter((item) => !item.run && item.kind === "input" && slotJobOf(item) === job.id);
 		if (!owed.length) return;
+		for (const row of owed) slots.cancelQueued(row.id);
 		stores.requests.remove(lane, owed.map((item) => item.id));
 		deps.sinks.log(`cron ${job.name ?? job.id}: /cron run spends its waiting slot${owed.length === 1 ? "" : "s"} (${owed.map((item) => item.payload?.slot ?? item.created_at).join(", ")})`, "info", job);
 	};
@@ -880,6 +911,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 		const live = (row: ClaimedRow): boolean => laneClaimLive(row, self, (runId) => runs.get(runId) !== undefined);
 		const proof = proofOf(lane, () => [], deps.allRuns);
 		const leave = (row: UnclaimedRow, state: string, why: string, details: Record<string, unknown> = {}): "sent" => {
+			slots.cancelQueued(row.id);
 			requests.remove(lane, [row.id]);
 			deps.rules.appendAudit({ cwd: row.payload?.cwd ?? "", type: "trigger", traceId: row.id, state, sourceLabel: row.source.slice(row.source.indexOf(":") + 1), summary: row.payload?.text, details: { row: row.id, reason: why, ...details } });
 			deps.log(`trigger ${row.id.slice(0, 12)} ${state}: ${why}`);
@@ -907,6 +939,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 
 		/** Nothing left to evaluate (the rules were disabled, removed or proposed since): the row leaves, with the audit row a check writes for this, and no run. */
 		const dropWithoutRules = (row: UnclaimedRow, cwd: string, trigger: Trigger): "sent" => {
+			slots.cancelQueued(row.id);
 			requests.remove(lane, [row.id]);
 			deps.rules.appendAudit({ cwd, type: "trigger_result", traceId: row.id, state: "no_rules", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", row: row.id, ...envelopeOf(trigger) } });
 			return "sent";
@@ -914,8 +947,17 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 
 		/** Claim the row and start its check under a sub-agent permit; the permit goes back either way. */
 		const startCheck = (row: UnclaimedRow, cwd: string, periodic: boolean, trigger: Trigger, rules: DynamicTriggerRule[], gates: GateLet | undefined, permit: SubagentSlot): "sent" => {
-			const claimed = runs.claim(requests, row, self, { jobId: lane, label: `the check of ${path.basename(cwd) || cwd}`, promptPreview: previewRedacted(row.payload?.text ?? "", 120), ctrl: new AbortController(), check: { cwd, sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel } }, now);
-			if (!claimed) { permit.release(); return "sent"; }
+			let claimed: ClaimedRow | undefined;
+			try {
+				claimed = runs.claim(requests, row, self, {
+					jobId: lane, label: `the check of ${path.basename(cwd) || cwd}`,
+					promptPreview: previewRedacted(row.payload?.text ?? "", 120), ctrl: new AbortController(),
+					check: { cwd, sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel },
+				}, now);
+			} finally {
+				if (!claimed) permit.release();
+			}
+			if (!claimed) return "sent";
 			permit.attachRun(claimed.run.id);
 			// A push's row was audited `accepted` when it was derived (src/push.ts); a periodic check is accepted as it starts.
 			if (periodic) deps.rules.appendAudit({ cwd, type: "trigger", traceId: row.id, state: "accepted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", evaluator_decision: { outcome: "accept", permission: "allow" }, row: row.id, ...envelopeOf(trigger) } });
@@ -943,13 +985,15 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			const resolved = resolveTrigger(row, cwd, periodic);
 			if ("dead" in resolved) return leave(row, "dead", resolved.dead);
 			if (!resolved.rules.length) return dropWithoutRules(row, cwd, resolved.trigger);
+			const kind = row.source.startsWith("push:") ? "push" : row.source === "check:manual" ? "manual" : "trigger";
 			const permit = enqueueAutomationRun(slots, {
 				id: row.id,
 				sourceId: row.id,
-				kind: "trigger",
+				lane: row.lane,
+				kind,
 				label: `the check of ${path.basename(cwd) || cwd}`,
 				cwd,
-				coalesceKey: `check:${lane}`,
+				coalesceKey: `${kind}:${row.id}`,
 			});
 			if (!permit) return "no-slot";
 			return startCheck(row, cwd, periodic, resolved.trigger, resolved.rules, resolved.gates, permit);
@@ -962,13 +1006,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 				kind: "held", idle: true,
 				running: undefined, inFlight: new Set(), producerAlive: () => true,
 				mine: () => false, claimLive: live,
-				blocked: (row) => {
-					if (stopped) return "pi-loops is stopping";
-					// Another run of the lane holds the row already: the engine starts nothing beside a live claim.
-					if (deps.budget().over) return undefined; // the turn takes it out, with its audit row
-					if (slots.free <= 0) return `${slots.inUseCount} sub-agent(s) already in flight (max ${slots.limit})`;
-					return undefined;
-				},
+				blocked: () => stopped ? "pi-loops is stopping" : undefined,
 			}),
 			turn: (row) => turnRow(row),
 			append: () => "sent",
@@ -976,6 +1014,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			abortWhenStarted: () => undefined, refused: () => undefined,
 			close: async (row, at) => {
 				const closed = await closeRun(requests, sinks, row, proof, at);
+				slots.settleExternal(row.id);
 				return { end: closed.end, outcome: closed.outcome };
 			},
 		};
