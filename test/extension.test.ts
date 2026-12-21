@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { RunQueueStore } from "../src/run-queue.ts";
 import { loadExtension } from "./extension-harness.ts";
 
 test("[harness] the extension loads into a session of its own, registers its commands and tools, and answers /cron", { timeout: 30_000 }, async () => {
@@ -88,3 +89,33 @@ test("[run-label] /cron run's word for an unnamed loop is the short label every 
 		await ext.stop();
 	}
 });
+
+for (const [stopReason, state] of [["error", "failed"], ["aborted", "cancelled"], ["stop", "completed"]]) {
+	test(`a delivered window run that ends with ${stopReason} is ${state}`, async () => {
+		const ext = await loadExtension();
+		try {
+			const queue = new RunQueueStore(ext.dir);
+			const sm = ext.ctx.sessionManager;
+			sm.appendMessage({ role: "user", content: "hello", timestamp: Date.now() });
+			await ext.command("cron", 'add "every 30m" check the thing');
+			await ext.command("cron", "run 1");
+			const sent = () => ext.sent.find((s) => (s.content as any)?.customType === "pi-loops:turn");
+			const deadline = Date.now() + 3000;
+			while (!sent() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 10));
+			const turn = sent();
+			assert.ok(turn, ext.text());
+			const message = { role: "custom", ...turn.content as any };
+			await ext.fire("agent_start");
+			await ext.fire("message_start", { message });
+			await ext.fire("message_end", { message });
+			sm.appendCustomMessageEntry(message.customType, message.content, true, message.details);
+			const last = { role: "assistant", stopReason, content: [], timestamp: Date.now() };
+			sm.appendMessage(last);
+			await ext.fire("agent_end", { messages: [message, last] });
+			await ext.fire("agent_settled", { aborted: stopReason === "aborted" });
+			assert.deepEqual(queue.list().map((item) => item.state), [state]);
+			await ext.command("cron", "runs 1");
+			assert.ok(ext.text().split("\n").some((line) => line.includes(state) && line.includes("waited")));
+		} finally { await ext.stop(); }
+	});
+}

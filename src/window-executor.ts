@@ -237,7 +237,7 @@ export class WindowExecutor implements Executor {
 	private readonly resizer: ImageResizer;
 	/** Shared admission for automation turns. Person rows intentionally bypass it. */
 	private readonly automationSlots?: SubagentSlots;
-	private readonly automationPermits = new Map<string, SubagentSlot>();
+	private readonly automationPermits = new Map<string, { permit: SubagentSlot; row: Row }>();
 	/** Whether a run is in this window's list of answer runs (its `RunList`); absent, an `ans-` claim is judged by its pid alone. */
 	private readonly listed: ((runId: string) => boolean) | undefined;
 
@@ -528,7 +528,7 @@ export class WindowExecutor implements Executor {
 	}
 
 	closeAnswer(id: string, outcome?: TurnOutcome): void {
-		const permit = this.automationPermits.get(id);
+		const permit = this.automationPermits.get(id)?.permit;
 		if (!permit) return;
 		this.automationPermits.delete(id);
 		if (!outcome) permit.release();
@@ -538,7 +538,7 @@ export class WindowExecutor implements Executor {
 	}
 
 	leaveAutomation(): void {
-		for (const permit of this.automationPermits.values()) permit.release();
+		for (const { permit } of this.automationPermits.values()) permit.release();
 		this.automationPermits.clear();
 	}
 
@@ -553,22 +553,24 @@ export class WindowExecutor implements Executor {
 	private automationPermit(row: Row): SubagentSlot | undefined {
 		if (!this.automationSlots || !isAutomationTurn(row)) return undefined;
 		const existing = this.automationPermits.get(row.id);
-		if (existing) return existing;
+		if (existing) return existing.permit;
 		const permit = enqueueAutomationRun(this.automationSlots, conversationIntent(row));
-		if (permit) this.automationPermits.set(row.id, permit);
+		if (permit) this.automationPermits.set(row.id, { permit, row });
 		return permit;
 	}
 
-	private settleAutomation(started: ReadonlyMap<string, number>, aborted: boolean): void {
-		const rows = this.rows();
-		for (const [id, permit] of this.automationPermits) {
-			const row = rows.find((candidate) => candidate.id === id);
-			if (row?.source === "answer" || this.handedOver.has(id)) continue;
-			if (row && started.has(generation(row))) {
-				if (aborted) permit.cancel();
-				else permit.finish();
-			} else if (!row) permit.finish();
-			else permit.release();
+	private settleAutomation(aborted: boolean, stopReason?: string): void {
+		// A delivered row can leave the request file before its model turn ends.
+		const held = this.handedOver;
+		for (const [id, { permit, row }] of this.automationPermits) {
+			if (row.source === "answer") continue;
+			const end = answerTurnEnd(this.startedInSettledRun(row), held.has(id));
+			if (end === "waits") continue;
+			if (end === "unwritten") permit.release();
+			else if (aborted || stopReason === "aborted") permit.cancel();
+			else if (stopReason === "error") permit.fail("The model returned an error.");
+			else if (!stopReason) permit.fail("The turn ended without a model result.");
+			else permit.finish();
 			this.automationPermits.delete(id);
 		}
 	}
@@ -655,9 +657,8 @@ export class WindowExecutor implements Executor {
 	 * follow-ups, so the cap in force ends here. What is left of the list is `settleSlots`'s. Returns
 	 * the ids that are gone.
 	 */
-	settled(aborted = false): string[] {
+	settled(aborted = false, stopReason?: string): string[] {
 		this.current = undefined;
-		const started = this.startedThisRun;
 		this.startedInLastRun = this.startedThisRun;
 		this.startedThisRun = new Map();
 		this.messagesThisRun = 0;
@@ -670,7 +671,7 @@ export class WindowExecutor implements Executor {
 		const out = settleSlots(slots, { aborted, terminal: this.ctx()?.mode === "tui" }, (mark) => this.delivered(rowOf(mark)));
 		this.slots = out.slots;
 		for (const [id, why] of out.gone) this.gone.set(id, why);
-		this.settleAutomation(started, aborted);
+		this.settleAutomation(aborted, stopReason);
 		this.letGoWhenFree();
 		return [...out.gone.keys()];
 	}

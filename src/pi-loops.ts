@@ -3756,6 +3756,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	pi.on("agent_start", async (_e, ctx) => {
 		bindSession(ctx);
 		markTurn("agent_start");
+		lastTurnStopReason = undefined;
 		executor.agentStarted(Date.now());
 		await fireHook({ event: "agent_start" }, ctx);
 	});
@@ -3846,7 +3847,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	pi.on("agent_settled", async (event, ctx) => {
 		markTurn("agent_settled");
 		// pi is idle now: what it no longer has is offered again by the drain below, unless a stop named it.
-		executor.settled(event.aborted);
+		executor.settled(event.aborted, lastTurnStopReason);
 		// An answer's turn that ran closes now; a stop closes it unfinished.
 		await windowAnswers.settled(event.aborted, Date.now()).catch((err: any) => log.info(`answers: ${errorText(err)}`));
 		// The tracker description `/recipe add` was waiting for: written during this turn, so the
