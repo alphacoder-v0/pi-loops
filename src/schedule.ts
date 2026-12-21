@@ -42,6 +42,13 @@ const UNIT_MS: Record<string, number> = {
  */
 const EVERY_MIN_MS = 60_000;
 
+// Keep all complete number-unit pairs, even if the prompt starts with another number.
+const unitWord = `(?:${Object.keys(UNIT_MS).join("|")})`;
+const amount = "\\d+(?:\\.\\d+)? ?";
+const durationStart = new RegExp(
+	`^(?:every|in) (?:half (?:an? )?|an? |${amount})${unitWord}(?: ?${amount}${unitWord})*(?= |$)`,
+);
+
 /** "1h30m" → ms, in the single letters or the words for them (`2 hours`, `90 minutes`); spaces inside the duration read as nothing. A leading article is a one (`an hour`), and a leading `half` is the half of the unit that follows it (`half hour`, `half an hour`). Throws on malformed input. */
 export function parseDuration(input: string): number {
 	const text = input.trim().toLowerCase();
@@ -71,7 +78,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** Schedule aliases (daily/weekly land on 09:00 local, Monday for weekly). The Chinese aliases fire only when the spec carries no time or day of its own: a spec that names one (`每天下午3点`, `每周三`) is the clocked shape `zhClockedWords` reads, and must never fall back to the alias's 09:00. */
-export function normalizeScheduleAlias(input: string): string | undefined {
+function normalizeScheduleAlias(input: string): string | undefined {
 	const trimmed = input.trim();
 	const lower = trimmed.toLowerCase();
 	if (["hourly", "every hour", "once an hour"].includes(lower)) return "0 * * * *";
@@ -194,6 +201,7 @@ const ZH_HOUR_WORD: Record<string, number> = {
 };
 
 const ZH_DOW: Record<string, number> = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 0, 天: 0 };
+const ZH_DAY = /^(?:每[天日]|工作日|[周週]末|每[周週][一二三四五六日天]?)/;
 
 /** The day-of-week field of a Chinese clocked shape: 每天 every day, 工作日 the weekdays, 周末 the weekend, 每周X the named day, bare 每周 the Monday the weekly alias means. */
 function zhDow(word: string): string | undefined {
@@ -253,11 +261,11 @@ function zhClockTime(rest: string): { h: number; m: number } | undefined {
  * throws with what was read — the loose aliases once answered 09:00 for any of these, a silent wrong time.
  */
 function zhClockedWords(lower: string, text: string): Schedule | undefined {
-	const day = /^(每天|每日|工作日|周末|週末|每周(?:[一二三四五六日天])?|每週(?:[一二三四五六日天])?)\s*(.+)?$/.exec(lower);
+	const day = ZH_DAY.exec(lower)?.[0];
 	if (!day) return undefined;
-	const dow = zhDow(day[1]);
+	const dow = zhDow(day);
 	if (dow === undefined) return undefined;
-	const rest = (day[2] ?? "").trim();
+	const rest = lower.slice(day.length).trim();
 	if (!rest) return { kind: "cron", expr: `0 9 * * ${dow}` };
 	const time = zhClockTime(rest);
 	if (!time) throw new Error(`invalid schedule "${text}": no such time ${rest}`);
@@ -346,6 +354,33 @@ function parseScheduleTokens(spec: string, now: number): Schedule {
 	throw new Error(
 		`invalid schedule "${spec}": provide a 5-field cron expression, an alias (hourly / daily / 每小时), clocked words ("daily 18:30", "every day at 9am", "每天下午3点"), "every 30m", "in 10m" or "at <ISO time>"`,
 	);
+}
+
+// These forms mark where an unquoted schedule ends in a command. Leave range checks to parseSchedule.
+// An invalid time must reach the parser whole. A shorter alias can select a different hour.
+const clockStart = /^(?:daily|weekdays|weekly(?: [a-z]+)?|every day|(?:at|once) \d{4}-\d{2}-\d{2}) /;
+const clockTime = /[\d０-９]+(?:[:：]\S*(?: [ap]m)?| ?[ap]m)(?= |$)/;
+const zhPeriod = /(?:上午|早上|早晨|凌晨|中午|下午|晚上)? ?/;
+const zhTime = /[\d０-９一二两三四五六七八九十]+ ?点(?: ?半| ?[\d０-９]+ ?分|[\d０-９]+)?(?= |$)/;
+const scheduleStarts = [
+	durationStart,
+	/^once (?:an hour|a day|a week)(?= |$)/,
+	/^(?:every [a-z]+|weekdays|daily) at [\d０-９]+\S*(?: [ap]m(?= |$))?/,
+	new RegExp(clockStart.source + clockTime.source),
+	/^每 ?\d+(?:\.\d+)? ?(?:分钟|个?小时|天|个?周)(?= |$)/,
+	new RegExp(`${ZH_DAY.source} ?${zhPeriod.source}(?:${clockTime.source}|${zhTime.source})`),
+];
+
+export function scheduleWordCount(words: string): number {
+	const lower = words.toLowerCase();
+	for (const start of scheduleStarts) {
+		const match = start.exec(lower);
+		if (match) return match[0].split(" ").length;
+	}
+	const head = lower.split(" ", 1)[0];
+	if (["every", "in", "at"].includes(head)) return 2;
+	if (normalizeScheduleAlias(head) || head === "weekdays" || head.startsWith("每") || ZH_DAY.test(head)) return 1;
+	return 5;
 }
 
 /** Parse a schedule spec. Throws with a human-readable message. */

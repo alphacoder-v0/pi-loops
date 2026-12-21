@@ -195,9 +195,10 @@ export function addLineFor(job: RecipeJob, installDir: string): string {
 	if (job.timeout) parts.push("--timeout", q(job.timeout));
 	if (job.thinking) parts.push("--thinking", q(job.thinking));
 	if (job.tools?.length) parts.push("--tools", q(job.tools.join(",")));
-	// Always quoted, with its backslashes kept: a command is read back as one token, as a person would type it.
-	if (job.gate !== undefined) parts.push("--gate", `"${job.gate.replace(/[\\"]/g, (c) => `\\${c}`)}"`);
-	parts.push(q(job.schedule), promptFor(job, installDir));
+	// Keep each field whole even when the prompt starts with a time.
+	const quote = (s: string) => `"${s.replace(/[\\"]/g, (c) => `\\${c}`)}"`;
+	if (job.gate !== undefined) parts.push("--gate", quote(job.gate));
+	parts.push(quote(job.schedule), promptFor(job, installDir));
 	return parts.join(" ");
 }
 

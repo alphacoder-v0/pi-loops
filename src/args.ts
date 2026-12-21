@@ -9,10 +9,10 @@
  * said out loud, which is what a person reaches for when they are undoing a `--stateful` they typed.
  *
  * <schedule> is one quoted token ("0 9 * * *"), five bare cron tokens, an @alias,
- * or `every <dur>` / `in <dur>` / `at <ISO>`. Everything after it is the prompt,
+ * or schedule words such as `daily 18:30`. Everything after it is the prompt,
  * taken verbatim from the original string (so quotes inside the prompt survive).
  */
-import { normalizeScheduleAlias, parseDuration, parseSchedule, type Schedule } from "./schedule.ts";
+import { parseDuration, parseSchedule, scheduleWordCount, type Schedule } from "./schedule.ts";
 import { requireThinkingLevel } from "./thinking.ts";
 
 export interface Token {
@@ -148,16 +148,16 @@ function readAddFlags(tokens: Token[]): { index: number; out: AddArgsDraft } {
 	return { index, out };
 }
 
-function scheduleTokenCount(head: Token): number {
-	const lower = head.value.toLowerCase();
-	const singleAlias = normalizeScheduleAlias(head.value) !== undefined && !["every"].includes(lower);
-	if (head.quoted || lower.startsWith("@") || singleAlias) return 1;
-	if (lower === "every" || lower === "in" || lower === "at") return 2;
-	return 5;
+function scheduleTokenCount(tokens: Token[], index: number): number {
+	const head = tokens[index];
+	if (head.quoted || head.value.startsWith("@")) return 1;
+	let end = index + 1;
+	while (end < tokens.length && !tokens[end].quoted) end++;
+	return scheduleWordCount(tokens.slice(index, end).map((t) => t.value).join(" "));
 }
 
 function readScheduleTokens(tokens: Token[], index: number): Token[] {
-	const count = scheduleTokenCount(tokens[index]);
+	const count = scheduleTokenCount(tokens, index);
 	const scheduleTokens = tokens.slice(index, index + count);
 	if (scheduleTokens.length < count) {
 		throw new Error(`incomplete schedule (quote cron expressions: "0 9 * * *"); ${CRON_ADD_USAGE}`);

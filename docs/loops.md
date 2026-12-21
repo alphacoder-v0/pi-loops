@@ -212,6 +212,11 @@ Also
 `1m`: the tick is 30 s, and a sub-minute interval would run on every tick, so it is refused with
 the reason at creation rather than created and then disabled by the first tick.
 
+In `/cron add daily 18:30 check the build`, the job runs at 18:30 and the prompt is `check the build`.
+An invalid time such as `weekdays 09:60` stops creation. If the prompt starts with a time or a duration,
+quote the schedule. For example, `/cron add "daily" 18:30 is the cutoff` runs at 09:00 and keeps
+`18:30 is the cutoff` as the prompt. Quotes in the prompt itself stay in the prompt.
+
 ## Stateful loops
 
 ```text

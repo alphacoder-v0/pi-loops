@@ -350,6 +350,11 @@ issue-loop, daily-digest, changelog-draft, pr-watch, ci-sweeper, autoresearch, d
 and ecosystem — `ecosystem` capped at `propose`, because every outward word it drafts is a
 finding a person claims before it is said.
 
+The `/cron add` line quotes the schedule from each manifest. In a command, a clock or another
+duration can extend an unquoted schedule. The parser checks that whole schedule once. Retrying a
+shorter form after an invalid time can silently select the default hour. When the prompt itself
+starts with a time, the person can quote the schedule to keep the two fields separate.
+
 The cost: a project cannot add a recipe by writing TypeScript, only by writing a directory,
 and the wizard can only ask what a manifest can declare.
 
