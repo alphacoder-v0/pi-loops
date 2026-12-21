@@ -70,6 +70,7 @@ test("[harness] a recipe's confirmation leads with what saying yes gets — outc
 test("[run-label] /cron run's word for an unnamed loop is the short label every surface uses, not the machine id", { timeout: 30_000 }, async () => {
 	const ext = await loadExtension();
 	try {
+		ext.ctx.sessionManager.appendMessage({ role: "user", content: "hello", timestamp: Date.now() });
 		await ext.command("cron", 'add "every 30m" check the thing');
 		const fs = await import("node:fs");
 		const path = await import("node:path");
@@ -81,10 +82,21 @@ test("[run-label] /cron run's word for an unnamed loop is the short label every 
 		assert.ok(!job.name, `unnamed now (got: ${JSON.stringify(job).slice(0, 200)})`);
 		const before = ext.said.length;
 		await ext.command("cron", "run 1");
-		const line = ext.said.slice(before).map((s) => s.text).find((t) => t.endsWith("queued · position 1 · /cron queue")) ?? "";
+		const line = ext.said.slice(before).map((s) => s.text)
+			.find((t) => t.endsWith("queued · position 1 · /cron queue")) ?? "";
 		assert.ok(line, `the run's feedback was said (got: ${ext.text().slice(-400)})`);
 		assert.ok(!line.includes(job.id), `the 69-character machine id is nobody's word for it: ${line}`);
-		assert.ok(line.includes(job.id.slice(0, 13)), `the short label every other surface uses: ${line}`);
+		const label = job.id.slice(0, 13);
+		assert.ok(line.includes(label), `the short label every other surface uses: ${line}`);
+		const queue = new RunQueueStore(ext.dir);
+		const deadline = Date.now() + 3000;
+		while (!queue.summary(1).active && Date.now() < deadline) await new Promise((done) => setTimeout(done, 10));
+		assert.equal(queue.summary(1).active, 1, ext.text());
+		const started = ext.said.length;
+		await ext.command("cron", "run 1");
+		const active = ext.said.slice(started).map((s) => s.text);
+		assert.ok(active.includes(`running ${label} in the background…`), JSON.stringify(active));
+		assert.equal(ext.sent.filter((s) => (s.content as any)?.customType === "pi-loops:turn").length, 1);
 	} finally {
 		await ext.stop();
 	}
