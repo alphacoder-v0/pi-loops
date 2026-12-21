@@ -33,23 +33,55 @@ export interface SubagentSlot {
 }
 
 /** The single production admission seam for cron, trigger, goal and other automation runs. */
-export function enqueueAutomationRun(slots: SubagentSlots, input: EnqueueRunInput, options?: { queueWhenFull?: boolean }): SubagentSlot | undefined {
-	return slots.acquire(input, options);
+export function enqueueAutomationRun(slots: SubagentSlots, input: EnqueueRunInput): SubagentSlot | undefined {
+	return slots.acquire(input);
 }
 
 interface PersistentSlotBackend {
 	queue: RunQueueStore;
 	owner: QueueOwner;
+	wake?: () => void;
 }
 
 export class SubagentSlots {
 	private inUse = 0;
+	private wakeScheduled = false;
 	private readonly getLimit: () => number;
 	private readonly persistent?: PersistentSlotBackend;
+	private deferredWake?: NodeJS.Timeout;
+	private stopQueueWatch?: () => void;
 
 	constructor(limit: number | (() => number), persistent?: PersistentSlotBackend) {
 		this.getLimit = typeof limit === "function" ? limit : () => limit;
 		this.persistent = persistent;
+	}
+
+	startWatching(): void {
+		if (this.stopQueueWatch || !this.persistent) return;
+		this.stopQueueWatch = this.persistent.queue.watch(() => this.scheduleWake());
+	}
+
+	stopWatching(): void {
+		clearTimeout(this.deferredWake);
+		this.stopQueueWatch?.();
+		this.stopQueueWatch = undefined;
+	}
+
+	/** Make a queued request's cancellation sticky before its request row is removed. */
+	cancelQueued(id: string): boolean {
+		if (!this.persistent) return false;
+		try { return this.persistent.queue.cancelQueued(id)?.state === "cancelled"; }
+		catch { return false; }
+	}
+
+	/** Settle a queue item after another process closed its request row. */
+	settleExternal(id: string, state: "completed" | "failed" = "completed", error?: string): boolean {
+		if (!this.persistent) return false;
+		try {
+			const settled = this.persistent.queue.settleExternal(id, state, error);
+			if (settled) this.scheduleWake();
+			return settled;
+		} catch { return false; }
 	}
 
 	/** Read live, so a config reload takes effect at the next admission and not at the next restart. */
@@ -75,66 +107,72 @@ export class SubagentSlots {
 	}
 
 	/** A slot for work that may be refused; `undefined` when the limit is already reached. */
-	acquire(input?: EnqueueRunInput, options: { queueWhenFull?: boolean } = {}): SubagentSlot | undefined {
-		if (this.persistent) return this.takePersistent(input, options.queueWhenFull !== false);
+	acquire(input?: EnqueueRunInput): SubagentSlot | undefined {
+		if (this.persistent) return this.takePersistent(input);
 		if (this.inUse >= this.limit) return undefined;
 		return this.take();
 	}
 
-	/**
-	 * A slot for work that is never refused: `/cron run` and the /goal evaluator, which the user
-	 * asked for directly and which would break silently — a goal that stops being evaluated looks
-	 * like a goal that was never set — if a busy machine could say no. It still counts, so the
-	 * number stays honest; this is how `/triggers running` comes to say "4 of 3 sub-agent slot(s) in use".
-	 */
+	/** Only for callers with a local counter. Persistent admission must never exceed its limit. */
 	occupy(): SubagentSlot {
-		if (this.persistent) {
-			const slot = this.takePersistent({ kind: "manual", label: "automation" }, true);
-			if (slot) return slot;
-		}
+		if (this.persistent) throw new Error("automation requires a queue claim");
 		return this.take();
 	}
 
-	private takePersistent(input: EnqueueRunInput | undefined, queueWhenFull: boolean): SubagentSlot | undefined {
+	private takePersistent(input: EnqueueRunInput | undefined): SubagentSlot | undefined {
+		const { queue, owner } = this.persistent!;
 		try {
-			const item = this.persistent!.queue.enqueue(input ?? { kind: "manual", label: "automation" });
-			const claimed = this.persistent!.queue.claim(item.id, this.persistent!.owner, this.limit);
+			const item = queue.enqueue(input ?? { kind: "manual", label: "automation" });
+			if (item.state === "cancelled") return undefined;
+			const claimed = queue.claim(item.id, owner, this.limit);
 			if (!claimed) {
-				if (!queueWhenFull) this.persistent!.queue.cancel(item.id);
+				if (this.free > 0 && !this.deferredWake && this.stopQueueWatch) {
+					this.deferredWake = setTimeout(() => {
+						this.deferredWake = undefined;
+						this.scheduleWake();
+					}, 1050);
+					this.deferredWake.unref();
+				}
 				return undefined;
 			}
-			let released = false;
-			return {
-				attachRun: (runId) => {
-					if (released) return;
-					try { this.persistent!.queue.attachRun(item.id, this.persistent!.owner, runId); } catch { /* queue failure is surfaced by the host snapshot */ }
-				},
-				release: () => {
-					if (released) return;
-					released = true;
-					try { this.persistent!.queue.requeue(item.id, this.persistent!.owner, "downstream claim did not start"); } catch { /* queue failure is surfaced by the host snapshot */ }
-				},
-				finish: () => {
-					if (released) return;
-					released = true;
-					try {
-						if (!this.persistent!.queue.complete(item.id, this.persistent!.owner)) this.persistent!.queue.fail(item.id, this.persistent!.owner, "queue completion rejected");
-					} catch { /* queue failure is surfaced by the host snapshot */ }
-				},
-				fail: (error) => {
-					if (released) return;
-					released = true;
-					try { this.persistent!.queue.fail(item.id, this.persistent!.owner, error); } catch { /* queue failure is surfaced by the host snapshot */ }
-				},
-				cancel: () => {
-					if (released) return;
-					released = true;
-					try { this.persistent!.queue.cancelRunning(item.id, this.persistent!.owner); } catch { /* queue failure is surfaced by the host snapshot */ }
-				},
-			};
+			return this.hold(item.id, queue, owner);
 		} catch {
 			return undefined;
 		}
+	}
+
+	private hold(id: string, queue: RunQueueStore, owner: QueueOwner): SubagentSlot {
+		let released = false;
+		const pulse = setInterval(() => {
+			try {
+				if (!queue.heartbeat(id, owner)) clearInterval(pulse);
+			} catch { /* The queue remains closed until the file is readable again. */ }
+		}, Math.floor(queue.leaseMs / 3));
+		pulse.unref();
+		const settle = (write: () => boolean) => {
+			if (released) return;
+			released = true;
+			clearInterval(pulse);
+			const commit = () => {
+				try {
+					if (write()) this.scheduleWake();
+				} catch {
+					// A failed terminal write must not leave a live process holding capacity forever.
+					setTimeout(commit, 5000).unref();
+				}
+			};
+			commit();
+		};
+		return {
+			attachRun: (runId) => {
+				if (released) return;
+				try { queue.attachRun(id, owner, runId); } catch { /* The host reports queue failures. */ }
+			},
+			release: () => settle(() => queue.requeue(id, owner, "downstream claim did not start")),
+			finish: () => settle(() => queue.complete(id, owner)),
+			fail: (error) => settle(() => queue.fail(id, owner, error)),
+			cancel: () => settle(() => queue.cancelRunning(id, owner)),
+		};
 	}
 
 	private take(): SubagentSlot {
@@ -163,5 +201,24 @@ export class SubagentSlots {
 				this.inUse--;
 			},
 		};
+	}
+
+	private scheduleWake(): void {
+		const backend = this.persistent;
+		if (!backend?.wake || this.wakeScheduled) return;
+		try {
+			backend.queue.recoverExpired();
+			const summary = backend.queue.summary(this.limit);
+			if (!summary.queued || summary.active >= summary.limit) return;
+			if (!summary.items.some((item) => item.state === "queued" &&
+				(!item.deferUntil || Date.parse(item.deferUntil) <= Date.now()))) return;
+		} catch {
+			return;
+		}
+		this.wakeScheduled = true;
+		queueMicrotask(() => {
+			this.wakeScheduled = false;
+			try { backend.wake?.(); } catch { /* a wake is best-effort; the regular ticker remains the fallback */ }
+		});
 	}
 }

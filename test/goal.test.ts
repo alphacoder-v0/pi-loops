@@ -540,3 +540,30 @@ test("[goal-judge-run] a settled turn is judged against a pursued goal by the se
 	assert.ok(waiting.said.some(([level, text]) => level === "warning" && text === goalWaitingLine("waiting on you: which branch should I push to?")), JSON.stringify(waiting.said));
 	assert.equal(waiting.line, "goal: waiting");
 });
+
+test("a busy queue defers a goal once and resumes it when capacity returns", { timeout: 30_000 }, async () => {
+	const { loadExtension } = await import("./extension-harness.ts");
+	const { RunQueueStore, queueOwner } = await import("../src/run-queue.ts");
+	const ext = await loadExtension({
+		model: { reply: JSON.stringify({ ok: true, reason: "the tests pass now" }) },
+		beforeStart: (sm) => void sm.appendCustomEntry(GOAL_ENTRY, newGoal("the tests pass")),
+	});
+	try {
+		const queue = new RunQueueStore(ext.dir);
+		const owner = queueOwner("host-test");
+		for (const id of ["a", "b", "c"]) {
+			queue.enqueue({ id, label: id, kind: "cron" });
+			assert.ok(queue.claimNext(owner, 3));
+		}
+		ext.ctx.sessionManager.appendMessage({ role: "user", content: "fix the tests", timestamp: Date.now() });
+		await ext.fire("agent_settled", { aborted: false });
+		assert.equal(queue.summary(3).queued, 1);
+		queue.complete("a", owner);
+		const until = Date.now() + 10_000;
+		while (Date.now() < until && !ext.said.some((s) => s.text.startsWith("Goal achieved"))) {
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+		assert.equal(ext.said.filter((s) => s.text.startsWith("Goal achieved")).length, 1);
+		assert.equal(queue.summary(3).queued, 0);
+	} finally { await ext.stop(); }
+});

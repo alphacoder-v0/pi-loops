@@ -171,13 +171,22 @@ cron runs, trigger actions, goal continuations and answer turns, use the same ad
 they start. A maker owns its lease and an inline checker is a child phase of that maker, so a checker
 does not consume a second top-level active slot.
 
-The existing scheduler and conversation drain remain the producers of executable request rows. They
-retry a queued admission item on their next drain, so RunQueue does not copy prompts or become a
-second transcript scheduler.
+The scheduler and conversation drains remain responsible for executable request rows. Queue file
+replacements wake them when capacity opens. The normal tick covers missed notifications. The claim
+lock gives an older waiter the first opportunity. After one second, other producers may pass an
+unresponsive waiter so a closed window cannot block the machine. An unsuccessful downstream claim
+defers the item for one second to avoid repeatedly waking the same blocked producer.
 
-The queue has no `cancelling` state. A queued item becomes `cancelled` immediately. A running item
-gets `cancelRequested` and the existing stop protocol ends the underlying run, after which the queue
-item receives its terminal result. This avoids a second stop protocol.
+A callback renews a running claim every third of its 60-second lease. A second window in the same
+process cannot take a live claim. The queue keeps the last 200 terminal outcomes. On cancellation
+the queue first marks the waiting item, then removes its unclaimed source row in the original lane.
+For a closed conversation that has no row yet, the clock consumes the cancelled slot without
+incrementing the number of runs. Pending answers keep the existing Inbox cancellation protocol.
+
+A running item keeps its place until the existing stop protocol closes its run. The page shows
+**Stopping…** while it waits for that result. Clearing a conversation skips requests already waiting
+for automation admission. Ordinary chat and other clients of the same endpoint remain outside this
+limit. Use provider controls to limit all sessions together.
 
 ### 3. Model and thinking level
 

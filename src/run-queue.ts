@@ -10,6 +10,8 @@ import * as path from "node:path";
 import { newId } from "./id.ts";
 import { type ProcessProbe, procStart, systemProbe, writerAlive } from "./lease.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
+import type { LaneId } from "./lane.ts";
+import type { RequestStore, Row } from "./requests.ts";
 import { stamp } from "./schedule.ts";
 
 const RUN_QUEUE_FILE = "run-queue.json";
@@ -33,6 +35,7 @@ interface RunRequest {
 	v: typeof RUN_QUEUE_VERSION;
 	id: string;
 	sourceId?: string;
+	lane?: LaneId;
 	jobId?: string;
 	sessionId?: string;
 	parentRunId?: string;
@@ -55,11 +58,15 @@ interface RunRequest {
 	error?: string;
 	recoveryReason?: string;
 	runId?: string;
+	lastSourceId?: string;
+	offeredAt?: string;
+	deferUntil?: string;
 }
 
 export interface EnqueueRunInput {
 	id?: string;
 	sourceId?: string;
+	lane?: LaneId;
 	jobId?: string;
 	sessionId?: string;
 	parentRunId?: string;
@@ -98,6 +105,8 @@ interface RunQueueItemView {
 	startedAt?: string;
 	collapsedCount?: number;
 	cancellable: boolean;
+	stoppable?: boolean;
+	recovered?: boolean;
 }
 
 export interface RunQueueSnapshot {
@@ -129,7 +138,7 @@ function validOwner(value: unknown): value is QueueOwner {
 
 function validItem(value: unknown): value is RunRequest {
 	return objectOf(value) && value.v === RUN_QUEUE_VERSION && validItemIdentity(value) && validItemCounters(value) &&
-		validItemTimes(value) && (value.claimedBy === undefined || validOwner(value.claimedBy)) &&
+		validItemTimes(value) && validClaim(value) && (value.claimedBy === undefined || validOwner(value.claimedBy)) &&
 		(value.cancelRequested === undefined || typeof value.cancelRequested === "boolean");
 }
 
@@ -144,8 +153,19 @@ function validItemCounters(value: Record<string, unknown>): boolean {
 		typeof value.collapsedCount === "number" && Number.isInteger(value.collapsedCount) && value.collapsedCount >= 0;
 }
 
+function validClaim(value: Record<string, unknown>): boolean {
+	if (value.state !== "running") return true;
+	return validOwner(value.claimedBy) && typeof value.leaseUntil === "string" &&
+		Number.isFinite(Date.parse(value.leaseUntil));
+}
+
 function validItemTimes(value: Record<string, unknown>): boolean {
-	return typeof value.enqueuedAt === "string" && optionalStringFields(value, ["sourceId", "jobId", "sessionId", "parentRunId", "cwd", "coalesceKey", "scheduledAt", "startedAt", "finishedAt", "leaseUntil", "heartbeatAt", "error", "recoveryReason", "runId"]);
+	return typeof value.enqueuedAt === "string" && Number.isFinite(Date.parse(value.enqueuedAt)) &&
+		optionalStringFields(value, [
+			"sourceId", "lane", "jobId", "sessionId", "parentRunId", "cwd", "coalesceKey", "scheduledAt",
+			"startedAt", "finishedAt", "leaseUntil", "heartbeatAt", "error", "recoveryReason", "runId",
+			"lastSourceId", "offeredAt", "deferUntil",
+		]);
 }
 
 function optionalStringFields(value: Record<string, unknown>, fields: readonly string[]): boolean {
@@ -163,7 +183,7 @@ function stateError(file: string, reason: string): Error {
 function order(a: RunRequest, b: RunRequest): number {
 	if (a.priority !== b.priority) return b.priority - a.priority;
 	const at = Date.parse(a.enqueuedAt) - Date.parse(b.enqueuedAt);
-	return Number.isFinite(at) && at !== 0 ? at : a.id.localeCompare(b.id);
+	return at; // Stable sort preserves insertion order for equal timestamps.
 }
 
 function terminal(item: RunRequest): boolean {
@@ -174,9 +194,24 @@ function ownerSame(a: QueueOwner | undefined, b: QueueOwner): boolean {
 	return !!a && a.pid === b.pid && a.instance === b.instance && a.procStart === b.procStart;
 }
 
-function runtimeReplaced(previous: QueueOwner | undefined, current: QueueOwner | undefined): boolean {
-	return previous !== undefined && current !== undefined && previous.pid === current.pid && previous.procStart === current.procStart &&
-		previous.instance !== current.instance;
+function recordTick(item: RunRequest, scheduledAt?: string): void {
+	if (scheduledAt && item.scheduledAt && Date.parse(scheduledAt) <= Date.parse(item.scheduledAt)) return;
+	item.collapsedCount += 1;
+	if (scheduledAt) item.scheduledAt = scheduledAt;
+}
+
+function updateWaiting(item: RunRequest, input: EnqueueRunInput): RunRequest {
+	if (item.state === "queued" && input.scheduledAt && item.scheduledAt) recordTick(item, input.scheduledAt);
+	return copy(item);
+}
+
+function collapse(items: RunRequest[], input: EnqueueRunInput): RunRequest | undefined {
+	if (!input.coalesceKey) return undefined;
+	const waiting = items.find((item) => item.state === "queued" && item.coalesceKey === input.coalesceKey);
+	if (!waiting) return undefined;
+	waiting.lastSourceId = input.id;
+	recordTick(waiting, input.scheduledAt);
+	return copy(waiting);
 }
 
 function cloneFile(file: RunQueueFile): RunQueueFile {
@@ -188,15 +223,13 @@ export class RunQueueStore {
 	readonly dir: string;
 	readonly file: string;
 	readonly lock: string;
-	private readonly currentOwner?: QueueOwner;
 	private readonly probe: ProcessProbe;
-	private readonly leaseMs: number;
+	readonly leaseMs: number;
 
 	constructor(dir: string, opts: { owner?: QueueOwner; probe?: ProcessProbe; leaseMs?: number } = {}) {
 		this.dir = dir;
 		this.file = path.join(dir, RUN_QUEUE_FILE);
 		this.lock = path.join(dir, RUN_QUEUE_LOCK);
-		this.currentOwner = opts.owner;
 		this.probe = opts.probe ?? systemProbe;
 		this.leaseMs = opts.leaseMs ?? RUN_QUEUE_LEASE_MS;
 		if (!Number.isInteger(this.leaseMs) || this.leaseMs < 1_000) throw new Error("run queue lease must be at least one second");
@@ -205,24 +238,23 @@ export class RunQueueStore {
 	/** Add one intent, or return the existing item when the same id was already recorded. */
 	enqueue(input: EnqueueRunInput, now = Date.now()): RunRequest {
 		return this.mutate((file) => {
-			const exact = input.id === undefined ? undefined : file.items.find((item) => item.id === input.id);
-			if (exact && !terminal(exact)) return copy(exact);
+			const exact = input.id === undefined ? undefined : [...file.items].reverse().find((item) =>
+				item.id === input.id || item.sourceId === input.id || item.lastSourceId === input.id);
+			if (exact && !terminal(exact)) return updateWaiting(exact, input);
+			// Cancellation is a decision about this request id. A later producer drain must not turn
+			// the same request back into work. Explicit retries use a new request id.
+			if (exact?.state === "cancelled") return copy(exact);
 			// A retried request keeps its source id but gets a fresh queue item. Reusing a completed item
 			// would make an interrupted request permanently unclaimable while reusing an active item would
 			// break idempotency.
 			const id = exact ? newId("run") : input.id ?? newId("run");
-			if (input.coalesceKey) {
-				const waiting = file.items.find((item) => item.state === "queued" && item.coalesceKey === input.coalesceKey);
-				if (waiting) {
-					waiting.collapsedCount += 1;
-					if (input.scheduledAt) waiting.scheduledAt = input.scheduledAt;
-					return copy(waiting);
-				}
-			}
+			const waiting = collapse(file.items, input);
+			if (waiting) return waiting;
 			const item: RunRequest = {
 				v: RUN_QUEUE_VERSION,
 				id,
-				sourceId: input.sourceId,
+				sourceId: input.sourceId ?? input.id,
+				lane: input.lane,
 				jobId: input.jobId,
 				sessionId: input.sessionId,
 				parentRunId: input.parentRunId,
@@ -249,21 +281,7 @@ export class RunQueueStore {
 
 	/** Claim one known item, used by a producer that already owns its request row. */
 	claim(id: string, owner: QueueOwner, limit: number, now = Date.now()): RunRequest | undefined {
-		return this.mutate((file) => {
-			this.recoverInFile(file, now);
-			const existing = file.items.find((candidate) => candidate.id === id);
-			if (existing?.state === "running" && runtimeReplaced(existing.claimedBy, owner)) {
-				existing.state = "queued";
-				resetClaim(existing);
-				existing.runId = undefined;
-				existing.recoveryReason = "replaced runtime";
-				existing.enqueuedAt = stamp(now);
-			}
-			const active = file.items.filter((item) => item.state === "running").length;
-			const item = file.items.find((candidate) => candidate.id === id && candidate.state === "queued");
-			if (!item || active >= checkedLimit(limit)) return undefined;
-			return this.startInFile(item, owner, now);
-		});
+		return this.mutate((file) => this.claimInFile(file, owner, limit, now, id));
 	}
 
 	/** Associate the actual run id after the existing RunList/RequestStore claim succeeds. */
@@ -285,7 +303,8 @@ export class RunQueueStore {
 			item.state = "queued";
 			resetClaim(item);
 			if (reason) item.recoveryReason = reason;
-			item.enqueuedAt = stamp(now);
+			item.runId = undefined;
+			item.deferUntil = stamp(now + 1000);
 		});
 	}
 
@@ -306,6 +325,33 @@ export class RunQueueStore {
 			item.cancelRequested = true;
 			clearLease(item);
 			return true;
+		});
+	}
+
+	/** Settle a request whose downstream row was closed after its claiming process disappeared. */
+	settleExternal(id: string, state: "completed" | "failed" = "completed", error?: string, now = Date.now()): boolean {
+		return this.mutate((file) => {
+			const item = file.items.find((candidate) =>
+				!terminal(candidate) && (candidate.id === id || candidate.runId === id || candidate.sourceId === id));
+			if (!item) return false;
+			if (item.state === "running" && this.ownerAlive(item)) return false;
+			item.state = state;
+			item.finishedAt = stamp(now);
+			clearLease(item);
+			item.cancelRequested = undefined;
+			item.error = error;
+			return true;
+		});
+	}
+
+	/** A person who saw a waiting row must never stop a run that won the claim race. */
+	cancelQueued(id: string, now = Date.now()): RunRequest | undefined {
+		return this.mutate((file) => {
+			const item = file.items.find((row) => row.state === "queued" && (row.id === id || row.sourceId === id));
+			if (!item) return undefined;
+			item.state = "cancelled";
+			item.finishedAt = stamp(now);
+			return copy(item);
 		});
 	}
 
@@ -335,6 +381,26 @@ export class RunQueueStore {
 		return this.readLocked((file) => file.items.filter((item) => matches(item, filter)).map(copy));
 	}
 
+	isCancelled(id: string): boolean {
+		return this.readLocked((file) => file.items.some((item) =>
+			(item.id === id || item.lastSourceId === id || item.sourceId === id) && item.state === "cancelled"));
+	}
+
+	/** Watch queue-file replacements so a process with waiting work can wake when another process frees a slot. */
+	watch(onChange: () => void): () => void {
+		try {
+			const watcher = fs.watch(this.dir, (_event, name) => {
+				if (String(name ?? "") === path.basename(this.file)) onChange();
+			});
+			watcher.on("error", () => undefined);
+			watcher.unref?.();
+			return () => watcher.close();
+		} catch {
+			// The regular ticker remains the recovery path when a filesystem watcher is unavailable.
+			return () => undefined;
+		}
+	}
+
 	summary(limit: number): RunQueueSummary {
 		return this.readLocked((file) => {
 			const active = file.items.filter((item) => item.state === "running");
@@ -349,22 +415,36 @@ export class RunQueueStore {
 		});
 	}
 
-	private claimInFile(file: RunQueueFile, owner: QueueOwner, limit: number, now: number): RunRequest | undefined {
+	private claimInFile(file: RunQueueFile, owner: QueueOwner, limit: number, now: number, id?: string) {
 		this.recoverInFile(file, now);
 		if (file.items.filter((item) => item.state === "running").length >= checkedLimit(limit)) return undefined;
-		const item = file.items.filter((candidate) => candidate.state === "queued").sort(order)[0];
-		return item ? this.startInFile(item, owner, now) : undefined;
+		const ready = file.items.filter((item) => item.state === "queued" &&
+			(!item.deferUntil || Date.parse(item.deferUntil) <= now)).sort(order);
+		const item = id === undefined ? ready[0] : ready.find((candidate) => candidate.id === id);
+		if (!item) return undefined;
+		// Give older producers the first opportunity on a vacancy. A closed window or a paused
+		// job must not block unrelated work indefinitely. The watcher wakes the other producers.
+		let wait = false;
+		for (const earlier of ready) {
+			if (earlier === item) break;
+			earlier.offeredAt ??= stamp(now);
+			if (now - Date.parse(earlier.offeredAt) < 1000) wait = true;
+		}
+		if (wait) return undefined;
+		for (const candidate of ready) candidate.offeredAt = undefined;
+		return this.startInFile(item, owner, now);
 	}
 
 	private startInFile(item: RunRequest, owner: QueueOwner, now: number): RunRequest {
 		item.state = "running";
+		item.deferUntil = undefined;
+		item.offeredAt = undefined;
 		item.attempt += 1;
 		item.startedAt = stamp(now);
 		item.heartbeatAt = item.startedAt;
 		item.leaseUntil = stamp(now + this.leaseMs);
 		item.claimedBy = { ...owner };
 		item.cancelRequested = undefined;
-		item.recoveryReason = undefined;
 		return copy(item);
 	}
 
@@ -387,20 +467,22 @@ export class RunQueueStore {
 		});
 	}
 
+	private ownerAlive(item: RunRequest): boolean {
+		const owner = item.claimedBy;
+		const since = item.heartbeatAt ?? item.startedAt ?? item.enqueuedAt;
+		return !!owner && writerAlive(owner.pid, owner.procStart, since, this.probe);
+	}
+
 	private recoverInFile(file: RunQueueFile, now: number): RunRequest[] {
 		const recovered: RunRequest[] = [];
 		for (const item of file.items) {
 			if (item.state !== "running" || !item.leaseUntil || Date.parse(item.leaseUntil) > now) continue;
-			const owner = item.claimedBy;
-			const since = item.heartbeatAt ?? item.startedAt ?? item.enqueuedAt;
-			const replacedRuntime = runtimeReplaced(owner, this.currentOwner);
-			if (!replacedRuntime && owner && writerAlive(owner.pid, owner.procStart, since, this.probe)) continue;
+			if (this.ownerAlive(item)) continue;
 			item.state = "queued";
 			item.attempt = Math.max(item.attempt, 1);
 			resetClaim(item);
 			item.runId = undefined;
 			item.recoveryReason = "expired lease";
-			item.enqueuedAt = stamp(now);
 			recovered.push(copy(item));
 		}
 		return recovered;
@@ -437,6 +519,9 @@ export class RunQueueStore {
 		}
 		if (!objectOf(value) || value.v !== RUN_QUEUE_VERSION) throw stateError(this.file, "unsupported version");
 		if (!Array.isArray(value.items) || !value.items.every(validItem)) throw stateError(this.file, "invalid item");
+		if (new Set(value.items.map((item) => item.id)).size !== value.items.length) {
+			throw stateError(this.file, "duplicate id");
+		}
 		return { v: RUN_QUEUE_VERSION, items: value.items.map((item) => copy(item)) };
 	}
 
@@ -498,9 +583,41 @@ export function runQueueSnapshot(store: RunQueueStore, limit: number, paused = f
 			createdAt: item.enqueuedAt,
 			...(item.startedAt ? { startedAt: item.startedAt } : {}),
 			...(item.collapsedCount ? { collapsedCount: item.collapsedCount } : {}),
-			cancellable: item.state === "queued",
+			cancellable: item.state === "queued" && !item.coalesceKey?.startsWith("answer:"),
+			...(item.runId && item.claimedBy?.instance.startsWith("host-") ? { stoppable: true } : {}),
+			...(item.recoveryReason === "expired lease" ? { recovered: true } : {}),
 		})),
 	};
+}
+
+/** A later tick can collapse on an existing row without changing the row id. */
+export function requestSchedule(row?: Row, fallback?: string): string | undefined {
+	return row?.collapsed_slot ?? row?.payload?.slot ?? fallback ?? row?.created_at;
+}
+
+/** Keep the chat list and its clear action separate from rows awaiting automation admission. */
+export function conversationRows(queue: RunQueueStore, rows: Row[]): Row[] {
+	if (!rows.some((row) => row.kind === "input" && row.source !== "person")) return rows;
+	try {
+		const active = queue.list({ state: ["queued", "running"] });
+		return rows.filter((row) => row.source === "person" || !active.some((item) =>
+			(item.lane ?? item.sessionId) === row.lane && (item.sourceId ?? item.id) === row.id));
+	} catch {
+		return rows.filter((row) => row.source === "person");
+	}
+}
+
+/** Cancel before removing the exact backing row. An approval has its own cancellation protocol. */
+export function cancelAutomation(queue: RunQueueStore, requests: Pick<RequestStore, "removeIf">, id: string): boolean {
+	const item = queue.list({ state: "queued" }).find((entry) => entry.id === id);
+	if (!item || item.coalesceKey?.startsWith("answer:")) return false;
+	const cancelled = queue.cancelQueued(item.id);
+	if (!cancelled) return false;
+	if (cancelled.lane) {
+		requests.removeIf(cancelled.lane, cancelled.sourceId ?? id, (row) =>
+			!row.run && row.kind === "input" && row.source !== "person" && row.source !== "answer");
+	}
+	return true;
 }
 
 /** The identity used by a process when it owns queue leases. */

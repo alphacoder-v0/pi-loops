@@ -63,6 +63,7 @@ test("a loop run and a trigger check share one limit: together they exhaust max_
 		await tick();
 		const waiting = host.stores.requests.list(`@${starved.id}`).filter((row) => !row.run);
 		assert.deepEqual(waiting.map((row) => row.waiting), ["deferred: 2 sub-agent(s) already in flight (max 2)"]);
+		assert.equal(host.runQueue().queued, 1, "the deferred loop is visible in Automation queue");
 		assert.equal(calls.length, 2, "and no third sub-agent started");
 
 		// A check lane's refusal: another project's check row waits in its lane, unclaimed, until a slot is free.
@@ -75,6 +76,8 @@ test("a loop run and a trigger check share one limit: together they exhaust max_
 		assert.equal(calls.length, 2, "and it started no sub-agent");
 
 		// Both sides hand their slot back when their sub-agent returns.
+		for (const release of held.splice(0)) release();
+		await until(() => calls.length === 4, "waiting automation starts as soon as the slots are free");
 		for (const release of held.splice(0)) release();
 		await until(() => host.slotCount().inUse === 0, "the run and the check released their slots");
 	} finally {
@@ -101,4 +104,34 @@ test("work the user asked for directly is never refused a slot, so the count can
 	assert.equal(slots.inUseCount, 1, "releasing twice frees one slot, not two");
 	run.release();
 	assert.equal(slots.inUseCount, 0);
+});
+
+test("manual work waits behind a scheduled run at limit one and starts without a second tick", async () => {
+	const dir = tmp("pi-loops-slots-manual-");
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+	const calls: string[] = [];
+	let release!: () => void;
+	const runner = async (req: SubagentRequest): Promise<RunnerResult> => {
+		calls.push(req.jobId!);
+		if (calls.length === 1) await new Promise<void>((resolve) => { release = resolve; });
+		return { ok: true, exitCode: 0, timedOut: false, text: "<loop-state>seen</loop-state>",
+			usage: { input: 1, output: 1, cost: 0, turns: 1 } };
+	};
+	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: dir }),
+		runner, mcpTools: () => [], log: () => undefined });
+	try {
+		const first = await host.stores.jobs.add(makeJob(dir, { id: "cron-busy", name: "busy" }));
+		const manual = await host.stores.jobs.add(makeJob(dir, { id: "cron-manual", name: "manual",
+			createdAt: new Date().toISOString() }));
+		for (const name of RUNTIME_RIDERS) await host.riders[name](Date.now(), { startedAt: 0, tickMs: 30_000 });
+		assert.equal(await host.loops.runNow(manual.id), true);
+		assert.deepEqual(host.runQueue().items.map((item) => [item.kind, item.state, item.jobId]),
+			[["cron", "running", first.id], ["manual", "queued", manual.id]]);
+		release();
+		await until(() => calls.length === 2 && !host.runQueue().active, "waiting manual run started");
+		assert.deepEqual(calls, [first.id, manual.id]);
+	} finally {
+		release?.();
+		await host.stop();
+	}
 });
