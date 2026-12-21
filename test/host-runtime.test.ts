@@ -1262,6 +1262,8 @@ test("[M5b.9] a yes run in the background for a job that declares its tools is o
 
 test("[handover] while a newer copy takes over, the old process starts no run: a loop's row, a check row and a rule's result wait with no attempt and no failure, and a run in flight goes on; when the copy did not take over, each runs once", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
+	// Leave room for both waiting runs so only the hand-over can block their start.
+	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 3\n");
 	const fake = fakeRunner();
 	const started: string[] = [];
 	let finish!: () => void;

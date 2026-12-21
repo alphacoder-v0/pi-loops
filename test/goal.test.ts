@@ -545,6 +545,7 @@ async function goalAtCapacity(limit: 1 | 3): Promise<void> {
 	const { loadExtension } = await import("./extension-harness.ts");
 	const { RunQueueStore, queueOwner } = await import("../src/run-queue.ts");
 	const ext = await loadExtension({
+		files: { "loops/config.toml": "[queue]\nmax_active_runs = 3\n" },
 		model: { reply: JSON.stringify({ ok: true, reason: "the tests pass now" }) },
 		beforeStart: (sm) => void sm.appendCustomEntry(GOAL_ENTRY, newGoal("the tests pass")),
 	});
