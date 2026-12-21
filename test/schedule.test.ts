@@ -128,6 +128,14 @@ test("parseSchedule reads twelve-hour clock words and the natural duration artic
 	// The twelve-hour words a person writes, in either register; a bare hour reads as the hour.
 	assert.deepEqual(parseSchedule("every day at 9am"), { kind: "cron", expr: "0 9 * * *" });
 	assert.deepEqual(parseSchedule("every day at 6pm"), { kind: "cron", expr: "0 18 * * *" });
+	// `daily at` is the blend of the printer's and the card's registers a person actually writes.
+	assert.deepEqual(parseSchedule("daily at 9am"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("daily at 6pm"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("daily at 9:30pm"), { kind: "cron", expr: "30 21 * * *" });
+	assert.deepEqual(parseSchedule("daily at 12am"), { kind: "cron", expr: "0 0 * * *" });
+	assert.deepEqual(parseSchedule("daily at 12:30pm"), { kind: "cron", expr: "30 12 * * *" });
+	assert.deepEqual(parseSchedule("daily at 18:30"), { kind: "cron", expr: "30 18 * * *" });
+	assert.throws(() => parseSchedule("daily at 25:00"), /no such time 25:00/);
 	assert.deepEqual(parseSchedule("daily 6pm"), { kind: "cron", expr: "0 18 * * *" });
 	assert.deepEqual(parseSchedule("daily 6 pm"), { kind: "cron", expr: "0 18 * * *" });
 	assert.deepEqual(parseSchedule("weekdays at 9:30am"), { kind: "cron", expr: "30 9 * * 1-5" });

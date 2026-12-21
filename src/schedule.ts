@@ -162,11 +162,13 @@ function clockedDow(head: string, dayWord: string | undefined): string | undefin
 /**
  * The watch card's sentence register (src/watch-plan.ts) said in the panel's words: `every day at
  * HH:MM` is `daily HH:MM`, `weekdays at` drops its `at`, and `every <day> at` is `weekly <day>`.
- * The order keeps `every day at` ahead of the day-name rule, which would read `day` as a day.
+ * `daily at` is the blend of the two registers a person actually writes, and drops its `at` the
+ * same way. The order keeps `every day at` ahead of the day-name rule, which would read `day` as a day.
  */
 function cardRegister(lower: string): string {
 	return lower
 		.replace(/^every day at\s+/, "daily ")
+		.replace(/^daily at\s+/, "daily ")
 		.replace(/^weekdays at\s+/, "weekdays ")
 		.replace(/^every ([a-z]+) at\s+/, "weekly $1 ");
 }
