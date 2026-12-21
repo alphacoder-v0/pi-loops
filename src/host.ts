@@ -742,6 +742,12 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 	// one version of the file and `total` against another — a status line contradicting itself.
 	const jobs = listedJobs(host.stores);
 	const rules = rulesOrNone();
+	let runQueue: HostSnapshot["runQueue"];
+	try {
+		runQueue = host.runQueue();
+	} catch (err: any) {
+		log(`run queue unavailable: ${errorText(err)}`);
+	}
 	return {
 		pid: process.pid,
 		host: os.hostname(),
@@ -761,6 +767,7 @@ function snapshot(): HostSnapshot & { slots: { inUse: number; limit: number } } 
 		// A check lane's runs (src/background-executor.ts `createCheckLanes`): a check's run id is its row id.
 		checks: host.runs.all().flatMap((r) => (r.check ? [{ traceId: r.runId, sourceLabel: r.check.sourceLabel, eventLabel: r.check.eventLabel, startedAt: r.startedAt, cwd: r.check.cwd }] : [])),
 		slots: host.slotCount(),
+		...(runQueue ? { runQueue } : { runQueueUnavailable: true as const }),
 		jobs: { enabled: jobs.filter((j) => j.enabled).length, total: jobs.length },
 		rules: { enabled: rules.filter((r) => r.enabled).length, total: rules.length },
 		inboxNew: host.stores.inbox.newCount(),

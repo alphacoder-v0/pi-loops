@@ -189,7 +189,7 @@ test("[waiting-backoff] A row in its failure's backoff is not 'deferred' by the 
 	} finally { release?.(); await host.stop(); }
 });
 
-test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a free slot spends that slot, as main moved the last fire: it runs once, and the lists name no wait", async () => {
+test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a free slot spends that slot, as main moved the last fire: it queues, then runs once", async () => {
 	const dir = tmp();
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 1\n");
 	const calls: string[] = [];
@@ -204,7 +204,8 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 		await runRiders(host, t0 + 1000);
 		assert.equal(host.stores.requests.list(loopLane(ID)!).filter((row) => !row.run)[0]?.waiting, "deferred: 1 sub-agent(s) already in flight (max 1)");
 		assert.equal(await host.loops.runNow(ID), true);
-		assert.equal(calls.length, 2, "the manual run started while the holder still runs");
+		assert.equal(calls.length, 1, "the manual run waits for the shared automation queue");
+		assert.equal(host.runQueue().queued, 1, "the manual run is visible as queued automation");
 		release?.();
 		await host.drain(2000);
 		await tick(host, t0 + 2000);

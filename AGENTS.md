@@ -70,6 +70,8 @@ Write under `~/.pi/agent/loops/` or its `PI_LOOPS_DIR` override. The following e
 - Use `$TMPDIR/pi-loops-<uid>/` for the control socket when the loops path is too long.
 - Install the `pi-loops` launcher on the first interactive session with a writable PATH directory unless the user previously removed it. Rewrite only our existing launcher. An explicit `install-launcher` can reinstall it, and `--dir <dir>` can create the named directory. `uninstall-launcher` removes it.
 - Use one `$TMPDIR/pi-hooks-*/` directory per hook run and `$TMPDIR/pi-loops-merge-*/` for the three recipe merge inputs.
+- `run-queue.json` and its short-lived `run-queue.lock` live in the loops directory and hold only
+  automation admission state. Prompts and terminal run records stay in their existing stores.
 - Recipe install and update can write to the project's `.agents/skills/<recipe>/` and `.git/info/exclude`.
 - Import creates a new file in pi's session directory. Export writes to the requested path or `pi-session-<first 16 id characters>.pisession` in the CLI's working directory or the slash command's conversation project.
 - pi owns writes made by its session API. `/inbox open` forks through `SessionManager.forkFrom`. To write into a closed conversation, hold its lease.

@@ -66,37 +66,43 @@ export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, 
 	return reading && { reading, at: event.received_at };
 }
 
-export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<void> {
+export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<{ ok: boolean; aborted: boolean; error?: string }> {
 	const now = deps.now ?? Date.now;
 	const runId = row.run.id;
+	let outcome: { ok: boolean; aborted: boolean; error?: string } = { ok: false, aborted: false, error: "loop run failed" };
 	try { deps.sinks.started(job, row); }
 	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${errorText(error)}`, undefined, job); }
 	try {
-		await finishResult(row, job, deps, now);
+		const record = await finishResult(row, job, deps, now);
+		if (record) outcome = { ok: record.ok, aborted: record.aborted === true, ...(record.error ? { error: record.error } : {}) };
 	} catch (error) {
-		deps.sinks.log(`loop ${job.id}: run failed: ${errorText(error)}`, undefined, job);
+		outcome = { ok: false, aborted: false, error: errorText(error) };
+		deps.sinks.log(`loop ${job.id}: run failed: ${outcome.error}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
 		spendOrphanedSlot(row, runId, job, deps);
 	}
+	return outcome;
 }
 
-async function finishResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number) {
+async function finishResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number): Promise<RunRecord | undefined> {
 	const { jobs } = deps.stores;
 	let saved: LoopResult | undefined;
 	try { saved = loadResult(jobs, job, row); }
 	catch (error) {
-		return waitForDelivery(row, job, deps, now(), error);
+		await waitForDelivery(row, job, deps, now(), error);
+		return undefined;
 	}
 	const result = saved ?? await prepareResult(row, job, deps, now);
 	const { record } = result;
 	const deliver = record.ok && (result.state !== undefined || result.reviewed.length > 0);
-	if (deliver && loopStillThere(job, deps) && await deliverOrWait(row, job, deps, result, !saved, now)) return;
+	if (deliver && loopStillThere(job, deps) && await deliverOrWait(row, job, deps, result, !saved, now)) return record;
 	record.finishedAt = stamp(now());
 	pruneLoopSessions(job, deps);
 	await closeLoopRun(row, deps, now(), record);
 	if (saved || (deliver && record.ok)) clearResult(jobs, job.id, row);
 	if (record.findings) deps.sinks.filed?.();
+	return record;
 }
 
 /** True when delivery is still owed. Save the remaining findings if only part of the batch reached the inbox. */

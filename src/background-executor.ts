@@ -24,7 +24,7 @@ import { type RunnerResult, type SubagentRunner, failedRun } from "./runner.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
-import type { SubagentSlot, SubagentSlots } from "./slots.ts";
+import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { loopLane, type LaneId } from "./lane.ts";
 import { type CheckDeps, type GateLet, envelopeOf, runCheck } from "./check-run.ts";
@@ -90,9 +90,9 @@ export interface BackgroundExecutor {
 	 * is due, which writes the slot's row and counts the slot under that lease's epoch; one drain,
 	 * which may start one turn of this job; the turn and its closing; the lease given back. A lease
 	 * that is refused, or a clock that answers `lost`, starts nothing, and the slot stays owed. It
-	 * resolves when the lease is given back, and never rejects.
+	 * resolves with whether a turn was actually started after the lease is given back, and never rejects.
 	 */
-	fire(job: LoopJob, due: string | undefined, permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<void>;
+	fire(job: LoopJob, due: string | undefined, permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<boolean>;
 	/** Whether a row of `job` is queued that `fire` would start now. The tick asks it for a job with nothing due. */
 	owes(job: Pick<LoopJob, "id" | "sessionId" | "stateful">, now: number): boolean;
 	/** Whether the owed row is a manual `/cron run`, which bypasses the scheduled failure pause. */
@@ -242,7 +242,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 	 * The engine's executor for one drain, under one lease. An `append` row is written into the file
 	 * at once. Only an owed `/cron run` row is admitted through the window ceiling. `turn` claims a row and starts its run.
 	 */
-	function executorFor(held: Held, job: LoopJob | undefined, manualRun?: UnclaimedRow): Executor & { started(): Promise<void> | undefined; wrote(): boolean } {
+	function executorFor(held: Held, job: LoopJob | undefined, manualRun?: UnclaimedRow, permit?: SubagentSlot): Executor & { started(): Promise<void> | undefined; wrote(): boolean } {
 		let sm: SessionManager | undefined;
 		let started: Promise<void> | undefined;
 		let wrote = false;
@@ -268,10 +268,11 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 				// The claim, and the run in the list, in one step. A throw here wrote no claim.
 				const claimed = runs.claim(requests, row, { pid, procStart }, { jobId: job.id, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController(), turn: { ...held, label } }, now);
 				if (!claimed) return "sent"; // the row left meanwhile: nothing to send, and the lease is as it was
+				permit?.attachRun?.(claimed.run.id);
 				// From here nothing throws: a failure to start goes through the closing. The lease names
 				// this run already: `fire` took it for the row it owed, or for the slot's own row.
 				wrote = true;
-				started = runTurn(claimed, held, job);
+				started = runTurn(claimed, held, job, permit);
 				return "sent";
 			},
 			// As `/triggers abort` does: the run's AbortController.
@@ -391,7 +392,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 	}
 
 	/** One held turn, from its claim to its closing. It never rejects. */
-	async function runTurn(row: ClaimedRow, held: Held, job: LoopJob): Promise<void> {
+	async function runTurn(row: ClaimedRow, held: Held, job: LoopJob, permit?: SubagentSlot): Promise<void> {
 		const runId = row.run.id;
 		const name = job.name ?? job.id;
 		const run = runs.get(runId);
@@ -403,32 +404,40 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		logTurnOutcome(name, result, outcome);
 		const record = turnRunRecord(row, held, job, runId, result, outcome);
 		await closeHeldTurn(row, held, job, runId, name, record, outcome);
+		if (permit) {
+			if (outcome.stopped || outcome.handedBack) permit.cancel();
+			else if (record.ok) permit.finish();
+			else permit.fail(record.error ?? "turn failed");
+		}
 	}
 
-	async function fire(job: LoopJob, due: string | undefined, _permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<void> {
+	async function fire(job: LoopJob, due: string | undefined, _permit: SubagentSlot, clock: () => Promise<"fired" | "collapsed" | "lost">, now: number): Promise<boolean> {
 		const lane = parseLane(job.sessionId ?? "");
-		if (lane?.kind !== "conversation") return;
+		if (lane?.kind !== "conversation") return false;
 		try {
 			const rows = requests.list(lane.id);
 			const owed = turnOwed(rows, job.id, now);
 			// A row of this job that cannot start yet (it backs off, or it is at its last attempt and
 			// waits for its dead letter): the slot waits behind it, as it waits behind a turn that is going.
-			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && turnJobOf(r) === job.id && !r.run))) return;
+			if (!owed && (due === undefined || rows.some((r) => r.kind === "input" && r.wake === "turn" && turnJobOf(r) === job.id && !r.run))) return false;
 			const manualRun = owed?.source === `cron-run:${job.id}` ? owed : undefined;
 			const held = take(lane.id, { runId: owed?.id ?? plainRunId(job.id, due ?? ""), jobId: job.id, since: stamp(now) });
-			if (!held) return; // busy, open, or written a moment ago: the slot stays owed
+			if (!held) return false; // busy, open, or written a moment ago: the slot stays owed
 			let executor: ReturnType<typeof executorFor> | undefined;
 			try {
-				if (due !== undefined && (await clock()) === "lost") return;
-				executor = executorFor(held, job, manualRun);
+				if (due !== undefined && (await clock()) === "lost") return false;
+				executor = executorFor(held, job, manualRun, _permit);
 				await drain(lane.id, requests, executor, now, deps.sinks());
 				// The run and its closing: the lease is this function's until then.
-				await executor.started();
+				const started = executor.started();
+				await started;
+				return started !== undefined;
 			} finally {
 				release(held, executor?.wrote() ?? false);
 			}
 		} catch (err: any) {
 			log(`cron ${job.name ?? job.id}: ${errorText(err)}`);
+			return false;
 		}
 	}
 
@@ -705,13 +714,25 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		/** What one scheduled row becomes: a started loop run under its permit, or a slot that waits. */
 		const turnRow = (row: UnclaimedRow): "sent" | "no-slot" => {
 			if (stopped) return "no-slot";
-			const permit = row.source.startsWith("cron-run:") ? slots.occupy() : slots.acquire();
+			const manual = row.source.startsWith("cron-run:");
+			const permit = enqueueAutomationRun(slots, {
+				id: row.id,
+				sourceId: row.id,
+				kind: manual ? "manual" : "cron",
+				jobId,
+				label: laneJobs().get(lane.id)?.name ?? jobId,
+				coalesceKey: `${manual ? "manual" : "cron"}:${jobId}`,
+			});
 			if (!permit) return "no-slot";
 			const job = laneJobs().get(lane.id);
 			if (!job) { permit.release(); return "sent"; }
 			const claimed = runs.claim(stores.requests, row, deps.holder(), { jobId, label: job.name ?? job.id, promptPreview: previewRedacted(job.prompt, 120), ctrl: new AbortController() }, now);
 			if (!claimed) { permit.release(); return "sent"; }
-			const task = runLoop(claimed, job, deps).finally(() => { permit.release(); inFlight.delete(task); }).catch((error) => deps.sinks.log(`loop ${jobId}: ${errorText(error)}`));
+			permit.attachRun(claimed.run.id);
+			const task = runLoop(claimed, job, deps)
+				.then((outcome) => outcome.aborted ? permit.cancel() : outcome.ok ? permit.finish() : permit.fail(outcome.error ?? "loop run failed"))
+				.finally(() => inFlight.delete(task))
+				.catch((error) => { permit.fail(errorText(error)); deps.sinks.log(`loop ${jobId}: ${errorText(error)}`); });
 			inFlight.add(task);
 			return "sent";
 		};
@@ -895,13 +916,19 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 		const startCheck = (row: UnclaimedRow, cwd: string, periodic: boolean, trigger: Trigger, rules: DynamicTriggerRule[], gates: GateLet | undefined, permit: SubagentSlot): "sent" => {
 			const claimed = runs.claim(requests, row, self, { jobId: lane, label: `the check of ${path.basename(cwd) || cwd}`, promptPreview: previewRedacted(row.payload?.text ?? "", 120), ctrl: new AbortController(), check: { cwd, sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel } }, now);
 			if (!claimed) { permit.release(); return "sent"; }
+			permit.attachRun(claimed.run.id);
 			// A push's row was audited `accepted` when it was derived (src/push.ts); a periodic check is accepted as it starts.
 			if (periodic) deps.rules.appendAudit({ cwd, type: "trigger", traceId: row.id, state: "accepted", sourceLabel: trigger.sourceLabel, eventLabel: trigger.eventLabel, summary: trigger.payloadSummary, details: { delivery: "sub_agent", evaluator_decision: { outcome: "accept", permission: "allow" }, row: row.id, ...envelopeOf(trigger) } });
 			const signal = runs.get(claimed.run.id)?.ctrl.signal ?? new AbortController().signal;
 			const task = runCheck(deps.check(), { trigger, rules, ...(gates ? { gates } : {}), signal, run: { id: claimed.run.id, row: row.id, cause: periodic ? "check" : "push", since: claimed.run.started_at } })
-				.then(async () => { await closeRun(requests, deps.engine(), claimed, proofOf(lane, () => [], deps.allRuns), Date.now()); })
-				.finally(() => { runs.remove(claimed.run.id); permit.release(); inFlight.delete(task); })
-				.catch((error) => deps.log(`check lane ${lane}: ${errorText(error)}`));
+				.then(async (outcome) => {
+					await closeRun(requests, deps.engine(), claimed, proofOf(lane, () => [], deps.allRuns), Date.now());
+					if (outcome.state === "aborted") permit.cancel();
+					else if (!outcome.ok) permit.fail(outcome.error ?? "check failed");
+					else permit.finish();
+				})
+				.finally(() => { runs.remove(claimed.run.id); inFlight.delete(task); })
+				.catch((error) => { permit.fail(errorText(error)); deps.log(`check lane ${lane}: ${errorText(error)}`); });
 			inFlight.add(task);
 			return "sent";
 		};
@@ -916,7 +943,14 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			const resolved = resolveTrigger(row, cwd, periodic);
 			if ("dead" in resolved) return leave(row, "dead", resolved.dead);
 			if (!resolved.rules.length) return dropWithoutRules(row, cwd, resolved.trigger);
-			const permit = slots.acquire();
+			const permit = enqueueAutomationRun(slots, {
+				id: row.id,
+				sourceId: row.id,
+				kind: "trigger",
+				label: `the check of ${path.basename(cwd) || cwd}`,
+				cwd,
+				coalesceKey: `check:${lane}`,
+			});
 			if (!permit) return "no-slot";
 			return startCheck(row, cwd, periodic, resolved.trigger, resolved.rules, resolved.gates, permit);
 		};

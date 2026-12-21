@@ -25,6 +25,7 @@ import type { RequestStore, Row, UnclaimedRow } from "./requests.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import type { RunRecord, RunRequester } from "./store.ts";
 import type { RunList } from "./run-list.ts";
+import type { RunQueueSnapshot } from "./run-queue.ts";
 import { errorText } from "./error-text.ts";
 
 /** A new name on purpose: a 0.22 pi-loops talks to `host.sock`, and only to its own kind of host. */
@@ -174,6 +175,8 @@ export interface HostSnapshot {
 	checks: Array<{ traceId: string; sourceLabel: string; eventLabel: string; startedAt: string; cwd: string }>;
 	jobs: { enabled: number; total: number };
 	slots?: { inUse: number; limit: number };
+	runQueue?: RunQueueSnapshot;
+	runQueueUnavailable?: true;
 	rules: { enabled: number; total: number };
 	inboxNew: number;
 	mcp: Array<{ name: string; state: string; lastError?: string }>;
@@ -763,8 +766,14 @@ function snapshotActivityLines(s: HostSnapshot): string[] {
 	];
 }
 
+function snapshotQueueLines(s: HostSnapshot): string[] {
+	if (s.runQueueUnavailable) return ["  Automation queue unavailable · automation dispatch is paused"];
+	if (!s.runQueue) return [];
+	return [`  Automation queue ${line(s.runQueue.active)}/${line(s.runQueue.limit)} running · ${line(s.runQueue.queued)} waiting${s.runQueue.paused ? " · dispatch paused" : ""}`];
+}
+
 function snapshotIdleLines(s: HostSnapshot): string[] {
-	if (s.runs?.length || s.checks?.length) return [];
+	if (s.runs?.length || s.checks?.length || (s.runQueue?.active ?? 0) > 0) return [];
 	return [`  nothing running right now${s.nextDue ? ` · next due ${localTime(s.nextDue)}` : ""}`];
 }
 
@@ -799,6 +808,7 @@ export function renderHostSnapshot(s: HostSnapshot, now = Date.now()): string[] 
 		...snapshotHeaderLines(s),
 		...snapshotSessionLines(s),
 		...snapshotActivityLines(s),
+		...snapshotQueueLines(s),
 		...snapshotStateLines(s),
 		...snapshotRecentLines(s),
 		...requestLines(s.requests ?? [], now),
