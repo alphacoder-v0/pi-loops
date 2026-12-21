@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { RunQueueStore } from "../src/run-queue.ts";
+import { openStores } from "../src/stores.ts";
 import { loadExtension } from "./extension-harness.ts";
 
 test("[harness] the extension loads into a session of its own, registers its commands and tools, and answers /cron", { timeout: 30_000 }, async () => {
@@ -10,6 +11,22 @@ test("[harness] the extension loads into a session of its own, registers its com
 		assert.ok(ext.tools.size > 3, `tools: ${[...ext.tools.keys()].join(", ")}`);
 		await ext.command("cron", "list");
 		assert.match(ext.text(), /Loops: none/, ext.text());
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("/cron add saves the stated time and refuses an invalid one", async () => {
+	const ext = await loadExtension({ mode: "tui" });
+	try {
+		const jobs = openStores(ext.dir).jobs;
+		await ext.command("cron", "add daily 18:30 提醒我喝水");
+		const [job] = jobs.load();
+		assert.deepEqual(job.schedule, { kind: "cron", expr: "30 18 * * *" });
+		assert.equal(job.prompt, "提醒我喝水");
+		await ext.command("cron", "add 工作日 25:00 汇报");
+		assert.match(ext.text(), /no such time 25:00/);
+		assert.deepEqual(jobs.load(), [job]);
 	} finally {
 		await ext.stop();
 	}
