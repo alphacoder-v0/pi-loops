@@ -940,9 +940,11 @@ test("the runtime gives a held turn what pi trusts for its conversation's direct
 	}
 });
 
-test("[cron-run-loop-now] a loop run starts immediately despite the budget and slot cap", async () => {
+test("[cron-run-loop-now] a manual loop run immediately takes the free place in the queue", async () => {
 	let finish!: (value: any) => void;
-	const s = scene(() => new Promise((resolve) => { finish = resolve; }), { config: () => ({ ...loadConfig("/does-not-exist"), dailyBudgetUsd: 1, maxConcurrentRuns: 0 }) as any });
+	const s = scene(() => new Promise((resolve) => { finish = resolve; }), {
+		config: () => ({ ...loadConfig("/does-not-exist"), dailyBudgetUsd: 1 }),
+	});
 	try {
 		const id = "cron-loop-now";
 		await s.host.stores.jobs.add({ ...job(s, { id, stateful: true, enabled: true }), sessionId: undefined } as any);
@@ -950,6 +952,7 @@ test("[cron-run-loop-now] a loop run starts immediately despite the budget and s
 		const limit = Date.now() + 2_000;
 		while (!s.calls.length && Date.now() < limit) await new Promise((resolve) => setTimeout(resolve, 5));
 		assert.equal(s.calls.length, 1);
+		assert.deepEqual(s.host.slotCount(), { inUse: 1, limit: 1 });
 	} finally {
 		finish?.({ ok: true, exitCode: 0, timedOut: false, text: "done", usage: USAGE });
 		await s.host.stop();

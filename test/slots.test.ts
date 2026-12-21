@@ -33,10 +33,10 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 	assert.ok(cond(), what);
 }
 
-test("a loop run and a trigger check share one limit: together they exhaust max_concurrent_runs = 2", async () => {
+test("a loop run and a trigger check together exhaust max_active_runs = 2", async () => {
 	const dir = fs.realpathSync(tmp("pi-loops-slots-"));
 	// What the user configured: two sub-agents at once, of whatever kind.
-	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 2\n");
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 2\n");
 	// Every sub-agent, a loop's run or a rule's check, is held until the end of the test.
 	const calls: SubagentRequest[] = [];
 	const held: Array<() => void> = [];
@@ -86,14 +86,12 @@ test("a loop run and a trigger check share one limit: together they exhaust max_
 	}
 });
 
-test("work the user asked for directly is never refused a slot, so the count can exceed the limit", async () => {
+test("the local counter clamps free places to zero when occupancy exceeds its limit", () => {
 	const slots = new SubagentSlots(() => 1);
 	const run = slots.acquire();
 	assert.ok(run, "the first sub-agent gets the only slot");
 	assert.equal(slots.acquire(), undefined, "the second is refused");
 
-	// `/cron run` and the /goal evaluator: counted, never refused. This is where `4 of 3 slots in
-	// use` comes from.
 	const evaluator = slots.occupy();
 	assert.equal(slots.inUseCount, 2);
 	assert.equal(slots.free, 0, "an overrun leaves no free slots, it does not go negative");
@@ -108,7 +106,7 @@ test("work the user asked for directly is never refused a slot, so the count can
 
 test("manual work waits behind a scheduled run at limit one and starts without a second tick", async () => {
 	const dir = tmp("pi-loops-slots-manual-");
-	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 3\n");
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 3\n");
 	const cached = loadConfig(dir);
 	const calls: string[] = [];
 	let release!: () => void;

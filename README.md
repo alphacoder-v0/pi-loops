@@ -65,7 +65,7 @@ Repeated clicks on that wait still run the check once.
 Cancel a waiting run with `/cron queue cancel <run_id>`. A running background task has **Stop this run**.
 The chat queue at the top holds messages for one conversation. Clearing it leaves the automation queue intact.
 Processes that use the same `PI_LOOPS_DIR` share [one automation limit](docs/configuration.md#queue-max_active_runs).
-By default, one task runs at a time. Upgrades keep any limit you set.
+By default, one task runs at a time. To allow more, set `max_active_runs` under `[queue]` in `config.toml`.
 With `[queue]` configured, a stateful loop keeps one pending run for all ticks that arrive while it runs.
 Without it, pi-loops skips and counts those ticks.
 

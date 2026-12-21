@@ -50,7 +50,7 @@ pi-loops 会用已保存的结果[自动重试](docs/loops.md#if-a-run-stops-or-
 用 `/cron queue cancel <run_id>` 取消一次等待，或者点 **Stop this run** 停止本次后台运行。
 顶部的消息队列只属于当前会话，清空它不会取消自动化任务。
 使用同一个 `PI_LOOPS_DIR` 的进程[共享并发上限](docs/configuration.md#queue-max_active_runs)。
-默认一次只运行一个自动化任务。升级后会保留你设置的并发上限。
+默认一次只运行一个自动化任务。需要并行执行时，在 `config.toml` 的 `[queue]` 下设置 `max_active_runs`。
 配置 `[queue]` 后，有状态循环在运行期间多次到期，也只会再排队一次。
 未配置时仍会跳过并计数。
 
