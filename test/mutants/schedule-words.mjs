@@ -230,4 +230,24 @@ export default [
 		find: "if (cycle > 0 && Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };", replace: "if (Number.isInteger(n) && cycle % n === 0) return { kind: \"cron\", expr: cron(n) };",
 		commands: [schedule],
 	},
+	{
+		id: "46", title: "the once words do not parse back", file: "src/schedule.ts",
+		find: "	if ((head === \"at\" || head === \"once\") && tokens.length <= 3) {", replace: "	if (false) {",
+		commands: [schedule],
+	},
+	{
+		id: "47", title: "a day the month does not have is not refused", file: "src/schedule.ts",
+		find: "if (mo >= 1 && mo <= 12 && d >= 1 && d <= daysIn && hh <= 23 && mm <= 59) return", replace: "if (true) return",
+		commands: [schedule],
+	},
+	{
+		id: "48", title: "the once words read a month early", file: "src/schedule.ts",
+		find: "new Date(y, mo - 1, d, hh, mm).getTime()", replace: "new Date(y, mo, d, hh, mm).getTime()",
+		commands: [schedule],
+	},
+	{
+		id: "49", title: "the hour is not ranged", file: "src/schedule.ts",
+		find: "hh <= 23 && mm <= 59", replace: "hh <= 24 && mm <= 60",
+		commands: [schedule],
+	},
 ];
