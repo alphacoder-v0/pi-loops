@@ -66,17 +66,24 @@ export function gateReadingOf(row: Pick<Row, "payload">, events: Pick<EventLog, 
 	return reading && { reading, at: event.received_at };
 }
 
-export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<{ ok: boolean; aborted: boolean; error?: string }> {
+interface LoopOutcome {
+	ok: boolean;
+	stopped: boolean;
+	error?: string;
+}
+
+export async function runLoop(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps): Promise<LoopOutcome> {
 	const now = deps.now ?? Date.now;
 	const runId = row.run.id;
-	let outcome: { ok: boolean; aborted: boolean; error?: string } = { ok: false, aborted: false, error: "loop run failed" };
+	let outcome: LoopOutcome = { ok: false, stopped: false, error: "loop run failed" };
 	try { deps.sinks.started(job, row); }
 	catch (error) { deps.sinks.log(`loop ${job.id}: start notification failed: ${errorText(error)}`, undefined, job); }
 	try {
 		const record = await finishResult(row, job, deps, now);
-		if (record) outcome = { ok: record.ok, aborted: record.aborted === true, ...(record.error ? { error: record.error } : {}) };
+		// A shutdown leaves the row owed. Only an explicit stop should prevent its next admission.
+		if (record) outcome = { ok: record.ok, stopped: record.stoppedBy === "person", error: record.error };
 	} catch (error) {
-		outcome = { ok: false, aborted: false, error: errorText(error) };
+		outcome = { ok: false, stopped: false, error: errorText(error) };
 		deps.sinks.log(`loop ${job.id}: run failed: ${outcome.error}`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);

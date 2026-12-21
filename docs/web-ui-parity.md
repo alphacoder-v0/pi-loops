@@ -500,13 +500,16 @@ weaker, and worth converting whenever one of them breaks.
 - [x] A loop row's 30-day line and the loop's one-time notes under it are sentences, 13 px. Times,
       tags and labels stay 11 px. `test/web-page.test.ts`: *sentences on a card and a loop row are
       13 px, and marks stay 11 px*.
-- [x] The Loops pane lists loops and rules and nothing else; the list's cards say what is in the
+- [x] The Loops pane lists loops, rules and the shared automation queue. the list's cards say what is in the
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
 - [x] The Loops rail shows **Automation queue** beside the conversation queue, with separate running
       and waiting counts, source, age, position, shortened run id and cancel controls for waiting
-      automation. The Background view and `/background.json` expose the same machine-wide state.
+      automation. **Stop this run** uses the same confirmation and route as the loop card. The queue
+      stays visible even when a project has no loops. Clearing the conversation skips automation.
+      The Background view and `/background.json` expose the same machine-wide state.
+      `test/journey/journeys/j09-stop.mjs` checks reload, keyboard use, phone width and cancellation.
       `test/page-server.test.ts`: *the Background view names the automation queue separately from
       conversation activity*; `test/page-server.test.ts`: *automation listing exposes the shared
       RunQueue and its cancel route only removes waiting work*.

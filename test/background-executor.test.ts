@@ -1100,3 +1100,27 @@ test("[release-mtime] a hold that wrote nothing does not leave a write made by s
 	assert.ok(!("refused" in holdTwice((file) => fs.appendFileSync(file, line("ours")), true)), "this hold wrote the file: taken again at once");
 	assert.deepEqual(holdTwice((file) => fs.appendFileSync(file, line("theirs")), false), { refused: "session file changed in the last two minutes" }, "someone else's write during a hold that wrote nothing keeps the quiet guard");
 });
+
+test("cancelling a closed conversation's due turn spends only that slot and records no run", async () => {
+	const { RunQueueStore, queueOwner, cancelAutomation } = await import("../src/run-queue.ts");
+	const s = scene(ok, { config: () => ({ ...loadConfig(s.dir), maxActiveRuns: 1 }) });
+	try {
+		const queue = new RunQueueStore(s.dir);
+		const owner = queueOwner("window");
+		queue.enqueue({ id: "active", label: "busy", kind: "goal" });
+		assert.ok(queue.claimNext(owner, 1));
+		await addJob(s.host.stores, job(s));
+		await s.tick();
+		const waiting = queue.list({ state: "queued" });
+		assert.equal(waiting.length, 1);
+		assert.ok(cancelAutomation(queue, s.requests, waiting[0].id));
+		queue.complete("active", owner);
+		await s.tick();
+		await s.tick();
+		const clock = s.host.stores.clock.read().jobs["cron-held"];
+		assert.deepEqual([clock.slot, clock.runs, clock.fired], [waiting[0].scheduledAt, 0, undefined]);
+		assert.equal(s.calls.length, 0);
+		assert.equal(s.runs().length, 0);
+		assert.equal(queue.summary(1).queued, 0);
+	} finally { await s.host.stop(); }
+});

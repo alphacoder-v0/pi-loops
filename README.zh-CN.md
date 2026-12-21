@@ -45,6 +45,11 @@ pi-loops 会用已保存的结果[自动重试](docs/loops.md#if-a-run-stops-or-
 | 让手机访问 | 从已登录的浏览器[配对新设备](docs/cli.md#from-a-phone)。 |
 | 关闭窗口后检查任务 | 在终端运行 `pi-loops status` 查看后台状态。在 pi 里用 `/cron cost` 查看今日开销。[设置每日预算](docs/loops.md#what-it-costs-and-capping-it) |
 
+在 **Loops → Automation queue** 或 `/cron queue` 里查看正在运行和等待的自动化任务。
+用 `/cron queue cancel <run_id>` 取消一次等待，或者点 **Stop this run** 停止本次后台运行。
+顶部的消息队列只属于当前会话，清空它不会取消自动化任务。
+使用同一个 `PI_LOOPS_DIR` 的进程[共享并发上限](docs/configuration.md#queue-max_active_runs)。
+
 ## 升级
 
 用 `pi-loops upgrade --check` 检查新版本，`pi-loops upgrade` 安装。后台如何切换版本、正在运行的任务何时结束，见[升级指南](docs/cli.md#upgrading)。

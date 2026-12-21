@@ -73,7 +73,7 @@ import { type Proposal, answerProposal, answerRefusal, proposalCard, watchChoice
 import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { ICON, PAGE, readPage, renderDoor, THEME_SCRIPT } from "./web.mjs";
-import { RunQueueStore, runQueueSnapshot } from "./run-queue.ts";
+import { RunQueueStore, cancelAutomation, conversationRows, runQueueSnapshot } from "./run-queue.ts";
 import { producerAlive } from "./window-executor.ts";
 import { errorText } from "./error-text.ts";
 
@@ -1010,7 +1010,10 @@ function automationQueueSection(snap: HostSnapshot, e: (value: unknown) => strin
 	const items = snap.runQueue.items.map((item) => {
 		const at = Date.parse(item.state === "running" ? item.startedAt ?? item.createdAt : item.createdAt);
 		const age = Number.isFinite(at) ? ` · ${item.state === "running" ? "running" : "waiting"} ${e(formatWait(Math.max(0, Date.now() - at)))}` : "";
-		return `<li>${e(item.state)}${item.position ? ` #${e(item.position)}` : ""} ${e(item.label)} · ${e(item.kind)}${age}${item.collapsedCount ? ` · ${e(item.collapsedCount)} collapsed` : ""}</li>`;
+		const position = item.position ? ` #${e(item.position)}` : "";
+		const count = item.collapsedCount ? ` · ${e(item.collapsedCount)} collapsed` : "";
+		const label = `${e(item.label)} · ${e(item.kind)}`;
+		return `<li>${e(item.state)}${position} ${label}${age} · ${e(item.runId.slice(0, 12))}${count}</li>`;
 	}).join("");
 	const paused = snap.runQueue.paused ? " · dispatch paused" : "";
 	return `<section><h2>Automation queue</h2><p>${e(snap.runQueue.active)} running · ${e(snap.runQueue.queued)} waiting · limit ${e(snap.runQueue.limit)}${paused}</p>${items ? `<ul>${items}</ul>` : ""}</section>`;
@@ -1556,7 +1559,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const now = Date.now();
 		let rows: any[];
 		try {
-			rows = queueOrder(requests.list(sessionId));
+			rows = queueOrder(conversationRows(runQueue, requests.list(sessionId)));
 		} catch (err: any) {
 			opts.log(`pi-loops web: requests: ${errorText(err)}`);
 			return [];
@@ -2041,6 +2044,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			const hostedStatus = opts.background?.();
 			if (hostedStatus?.snapshot.runQueueUnavailable) return { runQueueUnavailable: true };
 			const hosted = hostedStatus?.snapshot.runQueue;
+			if (hostedStatus && !hosted) return {};
 			const snapshot = hosted ?? runQueueSnapshot(runQueue, loadConfig(LOOPS_DIR).maxActiveRuns);
 			return { runQueue: snapshot };
 		} catch (err: any) {
@@ -2209,7 +2213,12 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const refused = exactly(b, ["runId"]);
 		if (refused) return refused;
 		const runId = b.runId as string;
-		if (!isId("run", runId)) return { status: 400, body: { error: "bad run id" } };
+		if (!isId("run", runId) && !isId("chk", runId) && !isId("ans", runId)) {
+			const active = opts.background?.()?.snapshot.runQueue?.items;
+			if (!active?.some((item) => item.stoppable && item.runId === runId)) {
+				return { status: 400, body: { error: "bad run id" } };
+			}
+		}
 		const answer = opts.stopRun(runId);
 		return { status: 200, body: "stopping" in answer ? { ok: true, stopping: answer.stopping } : { ok: false, finished: true } };
 	}
@@ -2229,8 +2238,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				const running = runQueue.list({ state: "running" }).some((candidate) => candidate.id === requested || candidate.runId === requested);
 				return running ? { status: 409, body: { error: "running automation uses the existing stop action" } } : { status: 404, body: { error: "no queued automation run" } };
 			}
-			const cancelled = runQueue.cancel(item.id);
-			return cancelled?.state === "cancelled" ? { status: 200, body: { ok: true, runId: item.id } } : { status: 409, body: { error: "run changed before it could be cancelled" } };
+			if (!cancelAutomation(runQueue, requests, item.id)) {
+				return { status: 409, body: { error: "This run can no longer be cancelled here." } };
+			}
+			return { status: 200, body: { ok: true, runId: item.id } };
 		} catch (err: any) {
 			opts.log(`pi-loops web: run queue cancel: ${errorText(err)}`);
 			return { status: 503, body: { error: "RunQueue unavailable; automation dispatch is paused" } };
@@ -3444,7 +3455,9 @@ const mintConvKey = async (): Promise<boolean> => {
 							// own ✕ would cancel it, and what pi itself still holds (a steer, a command).
 							const sid = child.sessionId;
 							if (sid && child.catalog.piLoopsLoaded !== false) {
-								for (const row of requests.list(sid)) if (row.kind === "input") requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
+								for (const row of conversationRows(runQueue, requests.list(sid))) if (row.kind === "input") {
+									requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
+								}
 								ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 							}
 							return (void json(res, await child.rpc({ type: "clear_queue" })), true);
@@ -3486,7 +3499,10 @@ const mintConvKey = async (): Promise<boolean> => {
 							const queued = await queuedRowId();
 							if (queued === undefined) return true;
 							const { id, sid } = queued;
-							if (!requests.list(sid).some((row) => row.id === id && row.kind === "input")) return (void json(res, { success: false, error: "not queued" }, 404), true);
+							const chat = conversationRows(runQueue, requests.list(sid));
+							if (!chat.some((row) => row.id === id && row.kind === "input")) {
+								return (void json(res, { success: false, error: "not queued" }, 404), true);
+							}
 							requests.append(cancelRow(sid, { id }, "person", signed(child)));
 							ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
 							return (void json(res, { success: true }), true);

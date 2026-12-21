@@ -1,3 +1,4 @@
+import { RunQueueStore } from "../src/run-queue.ts";
 import { test } from "node:test";
 import { convertedAndOn } from "./v2-jobs.ts";
 import assert from "node:assert/strict";
@@ -1674,9 +1675,14 @@ test("clear cancels every row the badge counts, pi-loops' included, and empties 
 		const by = { pid: process.pid, instance: "w", procStart: undefined, version: "test" } as Row["created_by"];
 		store.append(plainJobRow({ id: "cron-a", sessionId: "s1", prompt: "check", cwd: dir }, "run-a", "cron:cron-a", "", by));
 		store.append(ruleResultRow("s1", "CI failed", { traceId: "trace-r", sourceLabel: "ci" }, by));
+		const queue = new RunQueueStore(loops);
+		store.append(plainJobRow({ id: "cron-b", sessionId: "s1", prompt: "wait", cwd: dir },
+			"run-b", "cron:cron-b", "", by));
+		queue.enqueue({ id: "run-b", lane: "s1", kind: "cron", label: "other" });
 		const mineRow = await web.post("prompt", { text: "mine" });
 		assert.equal((await web.state()).requests.length, 3, "three rows counted");
 		assert.equal((await web.post("queue/clear", {})).success, true);
+		assert.equal(queue.summary(1).queued, 1);
 		const cancelled = rowsOf(dir).filter((r) => r.kind === "cancel").map((r) => r.target?.id).sort();
 		assert.deepEqual(cancelled, [mineRow.queued, "run-a", "trace-r"].sort(), "a cancel for every row the badge counted");
 		assert.equal(sentTo(log).some((m) => m.type === "clear_queue"), true, "and pi's own queue is cleared");
