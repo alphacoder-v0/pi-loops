@@ -639,10 +639,21 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 	try {
 		const tool = f.tools.find((t) => t.name === "cron_create")! as any;
 		const d: string = tool.parameters.properties.schedule.description;
-		// Each word and the time the description gives it is what the parser does with it.
-		for (const [word, said, expr] of [["hourly", "", "0 * * * *"], ["daily", "(09:00)", "0 9 * * *"], ["weekly", "(Monday 09:00)", "0 9 * * 1"], ["@daily", "(midnight)", "0 0 * * *"]] as const) {
-			assert.ok(d.includes(`"${word}"${said ? ` ${said}` : ""}`), `${word} ${said}: ${d}`);
+		// The description is the model's routing table: it tells the model to pass the person's own
+		// words through, and each word it names is what the parser does with it — a description that
+		// names a word the parser cannot read teaches the model a failing call.
+		assert.match(d, /pass the person's own words/i);
+		for (const [word, expr] of [["hourly", "0 * * * *"], ["daily", "0 9 * * *"], ["weekly", "0 9 * * 1"], ["@daily", "0 0 * * *"], ["daily 18:30", "30 18 * * *"], ["every day at 9am", "0 9 * * *"], ["weekdays at 9:30am", "30 9 * * 1-5"], ["every Monday at 5pm", "0 17 * * 1"], ["每天下午3点", "0 15 * * *"], ["工作日18点", "0 18 * * 1-5"], ["every 15 minutes", "*/15 * * * *"], ["每30分钟", "*/30 * * * *"]] as const) {
+			assert.ok(d.includes(`"${word}"`), `the description names ${word}: ${d}`);
 			assert.deepEqual(parseSchedule(word), { kind: "cron", expr }, word);
+		}
+		for (const word of ["every 2 hours", "every half hour"]) {
+			assert.ok(d.includes(`"${word}"`), `the description names ${word}: ${d}`);
+			assert.deepEqual(parseSchedule(word, 0).kind, "every", word);
+		}
+		for (const word of ["in 10m", "in an hour"]) {
+			assert.ok(d.includes(`"${word}"`), `the description names ${word}: ${d}`);
+			assert.equal(parseSchedule(word, 0).kind, "once", word);
 		}
 		const skill = fs.readFileSync(path.join(process.cwd(), "skills", "pi-loops", "SKILL.md"), "utf8");
 		assert.match(skill, /pi-loops inbox list --json/);
