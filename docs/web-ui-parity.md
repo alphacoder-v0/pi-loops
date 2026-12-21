@@ -506,7 +506,8 @@ weaker, and worth converting whenever one of them breaks.
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
 - [x] **Run** on a waiting loop keeps its place and run ID. Its position line confirms one result
-      in Chat for the conversation that asked. `/cron run` shares this behavior.
+      in Chat for the conversation that asked. Further clicks refresh the position without another
+      chat notice. `/cron run` also joins the wait and prints the position.
       `test/web-page.test.ts` checks *the waiting line only promises a card for this chat and this request*.
       `test/journey/journeys/j09-stop.mjs` checks repeated clicks and cancellation.
 - [x] The Loops rail shows **Automation queue** beside the conversation queue, with separate running
