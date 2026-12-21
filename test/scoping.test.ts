@@ -658,6 +658,10 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		const skill = fs.readFileSync(path.join(process.cwd(), "skills", "pi-loops", "SKILL.md"), "utf8");
 		assert.match(skill, /pi-loops inbox list --json/);
 		assert.match(skill, /pi-loops inbox dismiss <id> --reason <text> --json/);
+		// The recipe row sends the model itself to discover what is packaged before naming one:
+		// the CLIs it names are the ones the danger policy already allows read-only.
+		assert.match(skill, /pi-loops recipe list/);
+		assert.match(skill, /pi-loops recipe show <name>/);
 		// SKILL.md is the model's first routing table, ahead of the description: every schedule word
 		// it names is what the parser does with it, as the description's words are.
 		assert.match(skill, /pass the person's own words/i);
