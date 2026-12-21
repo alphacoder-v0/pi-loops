@@ -1,19 +1,44 @@
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { tmp } from "../tmp.ts";
 import { boot, copyHeadProduct } from "../journey/boot.mjs";
 
 const get = async (url: string) => fetch(url, { redirect: "manual" });
 
-test("journey boot isolates its page and reaps a marked stray", { timeout: 120_000 }, async () => {
+function firstState(out: string) {
+	try {
+		const log = fs.readFileSync(path.join(out, "loops", "host.log"), "utf8");
+		return log.match(/first get_state (?:ok|failed) setup=\d+ms wait=\d+ms/)?.[0];
+	} catch {
+		return undefined; // The launcher can fail before the host starts.
+	}
+}
+
+async function timedBoot(t: TestContext, out: string, against?: string) {
+	const load = () => os.loadavg()[0].toFixed(1);
+	const before = load();
+	let run;
+	let state;
+	try {
+		run = await boot({ out, against, page: "new" });
+	} finally {
+		state = firstState(out) ?? "first get_state timing unavailable";
+		t.diagnostic(`${state}, load ${before} to ${load()}, cores=${os.availableParallelism()}`);
+	}
+	return { run, state };
+}
+
+test("journey boot isolates its page and reaps a marked stray", { timeout: 120_000 }, async (t) => {
 	const out = path.join(tmp("pi-loops-journey-"), "boot");
 	fs.mkdirSync(out);
 	const canonicalOut = fs.realpathSync(out);
-	const run = await boot({ out, page: "new" });
+	const { run, state } = await timedBoot(t, out);
 	try {
+		assert.match(state, /^first get_state ok /);
 		assert.equal((await get(run.url)).status, 403);
 		assert.equal((await get(`${run.url}?token=${run.token}`)).status, 200);
 		assert.equal(run.root, canonicalOut);
@@ -36,10 +61,10 @@ test("journey boot isolates its page and reaps a marked stray", { timeout: 120_0
 	}
 });
 
-test("journey boot runs an archived product tree", { timeout: 120_000 }, async () => {
+test("journey boot runs an archived product tree", { timeout: 120_000 }, async (t) => {
 	const out = path.join(tmp("pi-loops-journey-"), "archive");
 	fs.mkdirSync(out);
-	const run = await boot({ out, against: "HEAD", page: "new" });
+	const { run } = await timedBoot(t, out, "HEAD");
 	try {
 		assert.equal((await get(`${run.url}?token=${run.token}`)).status, 200);
 		assert.ok(fs.existsSync(path.join(run.product, "src", "cli-entry.mjs")));

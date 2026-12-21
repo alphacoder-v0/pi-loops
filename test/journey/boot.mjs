@@ -246,7 +246,8 @@ export async function boot({ out, against, page = "new", tui = false, reply = DE
 		throwIfAborted(signal);
 		const pageLog = path.join(dirs.logs, "page.log");
 		const resident = residentPage(dirs.product);
-		pageProcess = startPage(dirs, { env, page, resident }, sessionIdFor(dirs));
+		const pageEnv = { ...env, NODE_DEBUG: "pi-loops-page" };
+		pageProcess = startPage(dirs, { env: pageEnv, page, resident }, sessionIdFor(dirs));
 		const output = await collect(pageProcess, 45000, "page did not become ready", signal, pageLog, resident ? READY_RESIDENT : READY_LEGACY);
 		const address = output.match(resident ? READY_RESIDENT : READY_LEGACY);
 		if (!address) throw new Error(`page failed to start: ${output}`);
