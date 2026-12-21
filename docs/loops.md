@@ -807,10 +807,12 @@ JavaScript does with the text you give `at`, which is the standard's rule rather
 ```text
 at 2026-09-08T18:00    → 18:00 local
 at 2026-09-08T18:00Z   → 18:00 UTC
-at 2026-09-08          → midnight UTC   ← a date with no time is UTC, not local
+at 2026-09-08          → refused          ← a date with no time would be midnight UTC, a trap
 ```
 
-Write the time if you mean a time.
+A date with no time reads as midnight UTC to JavaScript — eight in the morning where that is eight
+hours ahead — and nobody writing a reminder means it. The refusal says so and names the timed form;
+the instant stays writable in full.
 
 ## Changing a job in place
 

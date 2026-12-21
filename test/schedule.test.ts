@@ -46,6 +46,11 @@ test("parseSchedule forms", () => {
 	assert.throws(() => parseCron("1 2 3 4"), /cron schedule must have 5 fields: minute hour day-of-month month day-of-week/);
 	assert.throws(() => parseSchedule("*/0 * * * *"), /invalid cron field `\*\/0`: step must be at least 1/);
 	assert.throws(() => parseSchedule("at yesterday"), /invalid timestamp/);
+	// A bare date is midnight UTC to JavaScript — a trap as a reminder, so it refuses and says why.
+	assert.throws(() => parseSchedule("at 2026-09-08"), /midnight UTC, not local/, "the date-only trap refuses");
+	assert.throws(() => parseSchedule("at 2026-09-08"), /2026-09-08T18:00/, "and names how to write it");
+	assert.equal(parseSchedule("at 2026-09-08T18:00").kind, "once", "the timed form is untouched");
+	assert.equal(parseSchedule("at 2026-09-08T18:00Z").kind, "once", "and the explicit-UTC one");
 });
 
 test("parseSchedule reads back every shape scheduleWords prints", () => {
