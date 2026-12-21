@@ -228,7 +228,9 @@ it is more than one line.
 
 Each `[[job]]` is checked by building the `/cron add` line it stands for and parsing it with the
 same parser: a bad schedule, a `--timeout` that is not a duration, an expression that never
-matches, is refused when the manifest is read, not on the first run. A playbook is Markdown with
+matches, is refused when the manifest is read, not on the first run. So is a key the manifest does
+not know — a misspelled optional key is not a smaller recipe, it is a different one the author
+never hears about — and the refusal names the keys there are. A playbook is Markdown with
 pi's skill frontmatter (`name`, `description`) and an `Autonomy:` line the wizard will set; the
 rest is what a run should do, written for a sub-agent that has only its notes, the files, and the
 tools. End it with a `## Never` section: the lines under it are what `/recipe show` and the

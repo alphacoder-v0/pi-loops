@@ -86,6 +86,11 @@ test("parseManifest: every [[job]] is checked the way /cron add checks it", () =
 	assert.throws(() => parseManifest(GOOD.replace('name = "demo-nightly"', 'name = "demo-watch"')), /used twice/);
 	assert.throws(() => parseManifest(GOOD.replace('name = "demo"', 'name = "Demo Recipe"')), /lowercase/);
 	assert.throws(() => parseManifest("name = 'x'\nsummary = 'y'\nlevels = ['report']\n"), /\[\[job\]\] is required/);
+	// A misspelled key is refused with the vocabulary, not silently dropped: the recipe the
+	// author meant is not the recipe that would run. The typo of a required key already reads
+	// as the missing key; the silent case is the optional one.
+	assert.throws(() => parseManifest(GOOD.replace('timeout = "20m"', 'timeut = "20m"')), /unknown key "timeut" \(keys are .*\btimeout\b/);
+	assert.throws(() => parseManifest(GOOD.replace("needs_tracker = false", 'needs_tracker = false\nuseful_wen = ["x"]')), /unknown key "useful_wen" \(keys are .*\buseful_when\b/);
 });
 
 test("addLineFor keeps a clock at the start of the prompt in the prompt", () => {
