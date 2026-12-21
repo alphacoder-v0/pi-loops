@@ -92,15 +92,74 @@ function isValidCronExpr(expr: string): boolean {
 	}
 }
 
-/** Parse a schedule spec. Throws with a human-readable message. */
-export function parseSchedule(spec: string, now: number = Date.now()): Schedule {
-	const text = spec.trim();
-	if (!text) throw new Error("empty schedule");
-	const lower = text.toLowerCase();
-	if (ALIASES[lower]) return { kind: "cron", expr: ALIASES[lower] };
-	const alias = normalizeScheduleAlias(text);
-	if (alias) return { kind: "cron", expr: alias };
+const WORD_DAY: Record<string, number> = {
+	sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tuesday: 2, wed: 3, wednesday: 3,
+	thu: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
+};
 
+/**
+ * A clock time as `HH:MM` in the shape `scheduleWords` prints it, or undefined when the hour or
+ * minute is not one a clock has: the shape already matched, so a bad time is a typo to refuse,
+ * not a different schedule.
+ */
+function clockFields(hh: string, mm: string): { h: number; m: number } | undefined {
+	const h = Number(hh);
+	const m = Number(mm);
+	if (!Number.isInteger(h) || h > 23 || !Number.isInteger(m) || m > 59) return undefined;
+	return { h, m };
+}
+
+/** `every minute` and `every N min`: the clock-aligned step the printer means when N divides the hour, the relative every otherwise (`every 45 min` is a gap, not a clock pattern). */
+function stepWords(lower: string, text: string): Schedule | undefined {
+	if (lower === "every minute") return { kind: "cron", expr: "*/1 * * * *" };
+	const step = /^every (\d+) mins?$/.exec(lower);
+	if (!step) return undefined;
+	const n = Number(step[1]);
+	if (n < 1) throw new Error(`invalid schedule "${text}": the minimum every interval is 1m`);
+	if (60 % n === 0) return { kind: "cron", expr: `*/${n} * * * *` };
+	return { kind: "every", ms: n * 60_000 };
+}
+
+const CLOCKED_DOW: Record<string, string> = { daily: "*", weekdays: "1-5" };
+
+/** The day-of-week field of a clocked shape: the word's own for daily and weekdays, the named day's for weekly; undefined when the words are not the printer's. */
+function clockedDow(head: string, dayWord: string | undefined): string | undefined {
+	if (head === "weekly") {
+		if (!dayWord) return undefined;
+		const day = WORD_DAY[dayWord];
+		return day === undefined ? undefined : String(day);
+	}
+	if (dayWord) return undefined;
+	return CLOCKED_DOW[head];
+}
+
+/** `daily HH:MM`, `weekdays HH:MM` (bare `weekdays` lands on 09:00 like `daily`) and `weekly <Day> HH:MM`, in either the abbreviated or the full day name. */
+function clockedWords(lower: string, text: string): Schedule | undefined {
+	if (lower === "weekdays") return { kind: "cron", expr: "0 9 * * 1-5" };
+	const clocked = /^(daily|weekdays|weekly)(?:\s+([a-z]+))?\s+(\d{1,2}):(\d{2})$/.exec(lower);
+	if (!clocked) return undefined;
+	const [, head, dayWord, hh, mm] = clocked;
+	const time = clockFields(hh, mm);
+	if (!time) throw new Error(`invalid schedule "${text}": no such time ${hh}:${mm}`);
+	const dow = clockedDow(head, dayWord);
+	if (dow === undefined) return undefined;
+	return { kind: "cron", expr: `${time.m} ${time.h} * * ${dow}` };
+}
+
+/**
+ * The words `scheduleWords` prints, parsed back — a person who copies the Loops panel's
+ * `weekdays 09:00` or answers in the panel's own words types a schedule that parses. A time the
+ * clock does not have throws, because the words matched: anything else returns undefined and the
+ * caller's other forms decide.
+ */
+function parseScheduleWords(text: string): Schedule | undefined {
+	const lower = text.trim().toLowerCase();
+	return stepWords(lower, text) ?? clockedWords(lower, text);
+}
+
+/** The token forms: `every <dur>`, `in <dur>`, `at <ISO time>` and the bare 5-field cron expression. Throws with a human-readable message. */
+function parseScheduleTokens(spec: string, now: number): Schedule {
+	const text = spec.trim();
 	const tokens = text.split(/\s+/);
 	if (tokens.length === 2) {
 		const [head, rest] = [tokens[0].toLowerCase(), tokens[1]];
@@ -123,6 +182,19 @@ export function parseSchedule(spec: string, now: number = Date.now()): Schedule 
 	throw new Error(
 		`invalid schedule "${spec}": provide a 5-field cron expression, a supported alias such as hourly / every hour / daily / 每小时, "every 30m", "in 10m" or "at <ISO time>"`,
 	);
+}
+
+/** Parse a schedule spec. Throws with a human-readable message. */
+export function parseSchedule(spec: string, now: number = Date.now()): Schedule {
+	const text = spec.trim();
+	if (!text) throw new Error("empty schedule");
+	const lower = text.toLowerCase();
+	if (ALIASES[lower]) return { kind: "cron", expr: ALIASES[lower] };
+	const alias = normalizeScheduleAlias(text);
+	if (alias) return { kind: "cron", expr: alias };
+	const words = parseScheduleWords(text);
+	if (words) return words;
+	return parseScheduleTokens(text, now);
 }
 
 export function formatSchedule(schedule: Schedule): string {
