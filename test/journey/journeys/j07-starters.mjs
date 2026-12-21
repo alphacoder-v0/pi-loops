@@ -4,6 +4,14 @@ import * as path from "node:path";
 
 export const id = "J7", title = "An empty project shows three starters", expect = "head", active = true, milestone = "M5", page = "new", tui = false, needs = ["agent-browser"];
 
+/** The line under the cards spans their row: the slot is a grid of card columns, and a child
+that is not a card would be placed in one of them — the find-the-rest line read as a ragged
+narrow strip until it spanned. */
+function spanningLine(page) {
+	const span = page(`(() => { const slot = document.getElementById("startersSlot"); const note = [...slot.children].find((c) => c.classList.contains("im")); const card = slot.querySelector("[data-starter]"); if (!note || !card) return { missing: true }; return { note: note.getBoundingClientRect().width, card: card.getBoundingClientRect().width, slot: slot.getBoundingClientRect().width }; })()`);
+	if (span.missing || span.note < span.slot - 20 || span.note < span.card * 1.5) throw new Error(`the line under the starters does not span their row: ${JSON.stringify(span)}`);
+}
+
 export async function run(ctx) {
 	const jobsFile = path.join(ctx.boot.loopsDir, "jobs.json");
 	const jobs = () => (fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, "utf8")).jobs ?? [] : []);
@@ -28,6 +36,8 @@ export async function run(ctx) {
 	if (order !== "daily-digest,pr-watch,changelog-draft") throw new Error(`the starters are not in the design's order: ${order}`);
 	for (const s of offered) if (!s.text.startsWith(s.name) || s.text.includes("reads only") || !s.add || s.add.text !== "Add") throw new Error(`a starter that is not its name, one line and Add: ${JSON.stringify(s)}`);
 	if (page(`document.querySelectorAll(".seenline").length`) !== 0) throw new Error("a New since you last looked line in a project where nothing ran");
+	// The line under the cards spans their row (spanningLine below).
+	spanningLine(page);
 	shot("starters.png");
 
 	// On a phone, the same empty project is one column at the window's width (#438): the conversation,
