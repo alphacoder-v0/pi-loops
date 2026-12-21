@@ -32,17 +32,17 @@ export default [
 	},
 	{
 		id: "06", title: "a time no clock has is not refused", file: "src/schedule.ts",
-		find: "	if (!time) throw new Error(`invalid schedule \"${text}\": no such time ${hh}:${mm}`);", replace: "	if (!time) return undefined;",
+		find: "	if (!time) throw new Error(`invalid schedule \"${text}\": no such time ${hh}${mm === undefined ? \"\" : `:${mm}`}${ampm ?? \"\"}`);", replace: "	if (!time) return undefined;",
 		commands: [schedule],
 	},
 	{
 		id: "07", title: "the hour is not range-checked", file: "src/schedule.ts",
-		find: "	if (!Number.isInteger(h) || h > 23 || !Number.isInteger(m) || m > 59) return undefined;", replace: "	if (!Number.isInteger(h) || !Number.isInteger(m) || m > 59) return undefined;",
+		find: "	if (mm === undefined || h > 23) return undefined;", replace: "	if (mm === undefined) return undefined;",
 		commands: [schedule],
 	},
 	{
 		id: "08", title: "the minute is not range-checked", file: "src/schedule.ts",
-		find: "	if (!Number.isInteger(h) || h > 23 || !Number.isInteger(m) || m > 59) return undefined;", replace: "	if (!Number.isInteger(h) || h > 23 || !Number.isInteger(m)) return undefined;",
+		find: "	if (!Number.isInteger(m) || m > 59) return undefined;", replace: "	if (!Number.isInteger(m)) return undefined;",
 		commands: [schedule],
 	},
 	{
@@ -97,7 +97,7 @@ export default [
 	},
 	{
 		id: "19", title: "spaces inside a duration are not stripped", file: "src/schedule.ts",
-		find: "	const compact = text.replace(/\\s+/g, \"\");", replace: "	const compact = text;",
+		find: "	const compact = counted.replace(/\\s+/g, \"\");", replace: "	const compact = counted;",
 		commands: [schedule],
 	},
 	{
@@ -123,6 +123,36 @@ export default [
 	{
 		id: "24", title: "a chinese step below the minimum is not refused", file: "src/schedule.ts",
 		find: "	if (!(ms >= EVERY_MIN_MS)) throw new Error(`invalid schedule \"${text}\": the minimum every interval is 1m`);", replace: "",
+		commands: [schedule],
+	},
+	{
+		id: "25", title: "pm does not add twelve", file: "src/schedule.ts",
+		find: "		return { h: (h % 12) + (ampm === \"pm\" ? 12 : 0), m };", replace: "		return { h: h % 12, m };",
+		commands: [schedule],
+	},
+	{
+		id: "26", title: "a twelve-hour hour past twelve is not refused", file: "src/schedule.ts",
+		find: "		if (h < 1 || h > 12) return undefined;", replace: "		if (false) return undefined;",
+		commands: [schedule],
+	},
+	{
+		id: "27", title: "the twelve-hour edge hours do not wrap", file: "src/schedule.ts",
+		find: "(h % 12) + (ampm === \"pm\" ? 12 : 0)", replace: "h + (ampm === \"pm\" ? 12 : 0)",
+		commands: [schedule],
+	},
+	{
+		id: "28", title: "a leading article is no one", file: "src/schedule.ts",
+		find: ".replace(/^(?:a|an)\\s+/, \"1 \").", replace: ".",
+		commands: [schedule],
+	},
+	{
+		id: "29", title: "a leading half is no half", file: "src/schedule.ts",
+		find: ".replace(/^half\\s+(?:an?\\s+)?/, \"0.5 \");", replace: ";",
+		commands: [schedule],
+	},
+	{
+		id: "30", title: "a bare twelve-hour hour reads as no hour", file: "src/schedule.ts",
+		find: "	const m = mm === undefined ? 0 : Number(mm);", replace: "	if (mm === undefined) return undefined;\n	const m = Number(mm);",
 		commands: [schedule],
 	},
 ];

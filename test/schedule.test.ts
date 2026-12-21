@@ -107,6 +107,36 @@ test("parseScheduleWords reads the watch card's sentence register too", () => {
 	assert.throws(() => parseSchedule("every day at 9:60"), /no such time 9:60/);
 });
 
+test("parseSchedule reads twelve-hour clock words and the natural duration articles", () => {
+	const now = local(2026, 9, 8, 10, 0);
+	// The twelve-hour words a person writes, in either register; a bare hour reads as the hour.
+	assert.deepEqual(parseSchedule("every day at 9am"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("every day at 6pm"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("daily 6pm"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("daily 6 pm"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("weekdays at 9:30am"), { kind: "cron", expr: "30 9 * * 1-5" });
+	assert.deepEqual(parseSchedule("every Monday at 5pm"), { kind: "cron", expr: "0 17 * * 1" });
+	assert.deepEqual(parseSchedule("weekly Mon 9:30pm"), { kind: "cron", expr: "30 21 * * 1" });
+	// The twelve-hour edge hours: 12am is midnight, 12pm is noon.
+	assert.deepEqual(parseSchedule("daily 12am"), { kind: "cron", expr: "0 0 * * *" });
+	assert.deepEqual(parseSchedule("daily 12pm"), { kind: "cron", expr: "0 12 * * *" });
+	assert.deepEqual(parseSchedule("daily 12:30am"), { kind: "cron", expr: "30 0 * * *" });
+	// No hour of the twelve-hour clock is 0 or 13; the typo is refused with the time it read.
+	assert.throws(() => parseSchedule("daily 13pm"), /no such time 13pm/);
+	assert.throws(() => parseSchedule("daily 0am"), /no such time 0am/);
+	assert.throws(() => parseSchedule("daily 6:75pm"), /no such time 6:75pm/);
+	// A bare hour with no letters is ambiguous and is no schedule.
+	assert.throws(() => parseSchedule("daily 9"), /invalid schedule/);
+	// The articles and the half: `in an hour`, `in a minute`, `every half hour`.
+	assert.deepEqual(parseSchedule("in an hour", now), { kind: "once", at: now + 3_600_000 });
+	assert.deepEqual(parseSchedule("in a minute", now), { kind: "once", at: now + 60_000 });
+	assert.deepEqual(parseSchedule("in a day", now), { kind: "once", at: now + 86_400_000 });
+	assert.throws(() => parseSchedule("in an hour and a half", now), /invalid duration/, "no compound conjunction sneaks in");
+	assert.deepEqual(parseSchedule("every half hour", now), { kind: "every", ms: 30 * 60_000 });
+	assert.deepEqual(parseSchedule("in half an hour", now), { kind: "once", at: now + 30 * 60_000 });
+	assert.throws(() => parseSchedule("every half minute", now), /the minimum every interval is 1m/);
+});
+
 test("parseSchedule reads natural durations: english unit words, spaces, chinese steps", () => {
 	const now = local(2026, 9, 8, 10, 0);
 	// The hour-and-longer units are no clock shape the printer prints: the relative every, as `every 30m` reads.
