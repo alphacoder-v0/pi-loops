@@ -663,6 +663,7 @@ function recipeShow(recipe: ReturnType<typeof loadRecipe>, cwd: string, out: (li
 	out(`${m.name} (${recipe.dir})`);
 	out(`  ${m.summary}`);
 	out(`  levels: ${m.levels.join(", ")}   tracker: ${m.needsTracker ? "needs docs/agents/issue-tracker.md" : "not needed"}${m.setup ? `   setup: ${m.setup}` : ""}`);
+	for (const u of m.usefulWhen) out(`  useful when: ${u}`);
 	out(`  files → ${rel}/: ${playbookFiles(m).join(", ")}`);
 	for (const j of m.jobs) out(`  /cron add ${addLineFor(j, rel)}`);
 	const record = readRecord(installDirFor(cwd, m.name));
