@@ -8,7 +8,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { clockStore } from "./clock.ts";
-import { plainRunId } from "./engine.ts";
+import { jobOf, plainRunId } from "./engine.ts";
 import { newId } from "./id.ts";
 import { type ProcessProbe, procStart, systemProbe, writerAlive } from "./lease.ts";
 import { withFileLockSync, writeFileAtomic } from "./lock.ts";
@@ -226,6 +226,7 @@ export class RunQueueStore {
 	readonly file: string;
 	readonly lock: string;
 	private readonly probe: ProcessProbe;
+	private writeFailed = false;
 	readonly leaseMs: number;
 
 	constructor(dir: string, opts: { owner?: QueueOwner; probe?: ProcessProbe; leaseMs?: number } = {}) {
@@ -422,6 +423,7 @@ export class RunQueueStore {
 	}
 
 	summary(limit: number): RunQueueSummary {
+		if (this.writeFailed) throw new Error("could not save the automation queue");
 		return this.readLocked((file) => {
 			const active = file.items.filter((item) => item.state === "running");
 			const queued = file.items.filter((item) => item.state === "queued").sort(order);
@@ -545,7 +547,9 @@ export class RunQueueStore {
 	}
 
 	private writeFile(file: RunQueueFile): void {
+		this.writeFailed = true;
 		writeFileAtomic(this.file, `${JSON.stringify(cloneFile(file), null, 2)}\n`, 0o600);
+		this.writeFailed = false;
 	}
 }
 
@@ -626,16 +630,37 @@ export function requestSchedule(row?: Row, fallback?: string): string | undefine
 	return row?.collapsed_slot ?? row?.payload?.slot ?? fallback ?? row?.created_at;
 }
 
-/** Keep the chat list and its clear action separate from rows awaiting automation admission. */
-export function conversationRows(queue: RunQueueStore, rows: Row[]): Row[] {
-	if (!rows.some((row) => row.kind === "input" && row.source !== "person")) return rows;
-	try {
-		const active = queue.list({ state: ["queued", "running"] });
-		return rows.filter((row) => row.source === "person" || !active.some((item) =>
-			(item.lane ?? item.sessionId) === row.lane && (item.sourceId ?? item.id) === row.id));
-	} catch {
-		return rows.filter((row) => row.source === "person");
-	}
+/** The source determines which clear action applies, even before the first admission attempt. */
+export function isAutomationTurn(row: Pick<Row, "kind" | "source" | "wake">): boolean {
+	if (row.kind !== "input" || row.wake !== "turn") return false;
+	return !!jobOf(row.source) || row.source.startsWith("push:") || row.source.startsWith("check:") ||
+		row.source === "goal" || row.source === "answer";
+}
+
+export function conversationRows(rows: Row[]): Row[] {
+	return rows.filter((row) => !isAutomationTurn(row));
+}
+
+export function checkIntent(row: Row): EnqueueRunInput {
+	const cwd = row.payload?.cwd ?? "";
+	const kind = row.source.startsWith("push:") ? "push" : row.source === "check:manual" ? "manual" : "trigger";
+	return {
+		id: row.id, sourceId: row.id, lane: row.lane, kind, cwd, enqueuedAt: row.created_at,
+		label: `the check of ${path.basename(cwd) || cwd}`, coalesceKey: `${kind}:${row.id}`,
+	};
+}
+
+export function conversationIntent(row: Row, name?: string): EnqueueRunInput {
+	const jobId = jobOf(row.source);
+	const kind = jobId ? (row.source.startsWith("cron-run:") ? "manual" : "cron") :
+		row.source === "goal" ? "goal" : row.source.startsWith("push:") ? "push" : "trigger";
+	const key = kind === "manual" ? `manual:${row.id}` : jobId ? `cron:${jobId}` :
+		kind === "goal" ? `goal:${row.lane}` : `${row.source}:${row.id}`;
+	return {
+		id: row.id, sourceId: row.id, lane: row.lane, sessionId: row.lane, jobId, kind,
+		label: name ?? jobId ?? `${row.source} ${row.id.slice(0, 12)}`, cwd: row.payload?.cwd,
+		coalesceKey: key, scheduledAt: requestSchedule(row), enqueuedAt: row.created_at,
+	};
 }
 
 /** Cancel before removing the exact backing row. An approval has its own cancellation protocol. */

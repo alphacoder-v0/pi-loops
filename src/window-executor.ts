@@ -44,7 +44,7 @@ import { stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { type PersonSlot, type Slot, type TurnSlot, answerTurnEnd, claimOf, personInput, settleSlots } from "./window-claim.ts";
 import { errorText } from "./error-text.ts";
-import { requestSchedule } from "./run-queue.ts";
+import { conversationIntent, isAutomationTurn } from "./run-queue.ts";
 import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 
 /**
@@ -94,19 +94,6 @@ export function producerAlive(row: Pick<Row, "created_by" | "created_at">, probe
  */
 export function showsTriggeredTurnLine(source: Row["source"]): boolean {
 	return source.startsWith("cron:") || source.startsWith("cron-run:") || source.startsWith("push:");
-}
-
-function isAutomationTurn(row: Pick<Row, "kind" | "source" | "wake">): boolean {
-	if (row.kind !== "input" || row.wake !== "turn") return false;
-	return row.source.startsWith("cron:") || row.source.startsWith("cron-run:") || row.source.startsWith("push:") || row.source === "goal" || row.source === "answer";
-}
-
-function automationKind(source: Row["source"]): "cron" | "trigger" | "goal" | "manual" | "push" {
-	if (source === "goal") return "goal";
-	if (source === "answer") return "trigger";
-	if (source.startsWith("push:")) return "push";
-	if (source.startsWith("cron-run:")) return "manual";
-	return "cron";
 }
 
 type WindowCtx = Pick<ExtensionContext, "isIdle" | "mode" | "sessionManager" | "hasUI" | "ui" | "abort" | "hasPendingMessages">;
@@ -555,24 +542,19 @@ export class WindowExecutor implements Executor {
 		this.automationPermits.clear();
 	}
 
+	/** Also covers a busy window that has not yet offered these rows to pi. */
+	publishWaiting(rows: Row[]): void {
+		if (!this.automationSlots) return;
+		const waiting = rows.filter((row) => !row.run && isAutomationTurn(row) && row.source !== "answer" &&
+			!this.automationPermits.has(row.id) && !this.delivered(row));
+		this.automationSlots.publishWaiting(waiting.map((row) => conversationIntent(row)));
+	}
+
 	private automationPermit(row: Row): SubagentSlot | undefined {
 		if (!this.automationSlots || !isAutomationTurn(row)) return undefined;
 		const existing = this.automationPermits.get(row.id);
 		if (existing) return existing;
-		const suffix = row.source.startsWith("cron:") ? row.source.slice("cron:".length) : row.source.startsWith("cron-run:") ? row.source.slice("cron-run:".length) : undefined;
-		const permit = enqueueAutomationRun(this.automationSlots, {
-			id: row.id,
-			sourceId: row.id,
-			lane: row.lane,
-			sessionId: row.lane,
-			...(suffix ? { jobId: suffix } : {}),
-			kind: automationKind(row.source),
-			label: suffix ?? `${row.source} ${row.id.slice(0, 12)}`,
-			cwd: row.payload?.cwd,
-			coalesceKey: row.source.startsWith("cron-run:") ? `manual:${row.id}` :
-				suffix ? `cron:${suffix}` : row.source === "goal" ? `goal:${row.lane}` : `${row.source}:${row.id}`,
-			scheduledAt: requestSchedule(row),
-		});
+		const permit = enqueueAutomationRun(this.automationSlots, conversationIntent(row));
 		if (permit) this.automationPermits.set(row.id, permit);
 		return permit;
 	}

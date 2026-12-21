@@ -151,6 +151,8 @@ again.
   free one. A **periodic check** that comes due while an earlier periodic check or `/triggers run`
   of the same project waits or runs writes no second row: the next poll looks at the world again
   and reaches the same conclusion.
+- **Automation queue** shows each distinct waiting check. Use `/cron queue cancel <run_id>` or
+  **Cancel** for just that check. A push dropped at the limit also leaves this list.
 - A **push** waits as a row too, because a push is an event that happened once and no server
   re-sends it. A second push with the same idempotency key inside five minutes joins the waiting
   row (audited `deduped`), or takes its place when the envelope's policy is `latest_replaces`

@@ -1663,9 +1663,7 @@ test("without pi-loops in the page's pi, chat goes over rpc as before, and no ro
 });
 
 test("clear cancels every row the badge counts, pi-loops' included, and empties pi's own queue", { timeout: 30_000 }, async () => {
-	// docs/web-ui-parity.md: "queued N ✕" counts the person's rows and pi-loops'. The clear cancelled
-	// only the person's, so with two scheduled prompts queued the badge still said 2 after the click;
-	// 0.22.8's clear emptied pi's whole queue.
+	// The scheduled prompt has not reached admission yet. The other one is already in RunQueue.
 	const dir = tmp("pi-loops-web-");
 	const loops = path.join(dir, "loops");
 	const log = path.join(dir, "sent.jsonl");
@@ -1680,11 +1678,12 @@ test("clear cancels every row the badge counts, pi-loops' included, and empties 
 			"run-b", "cron:cron-b", "", by));
 		queue.enqueue({ id: "run-b", lane: "s1", kind: "cron", label: "other" });
 		const mineRow = await web.post("prompt", { text: "mine" });
-		assert.equal((await web.state()).requests.length, 3, "three rows counted");
+		assert.deepEqual((await web.state()).requests.map((row: any) => row.id).sort(),
+			[mineRow.queued, "trace-r"].sort(), "the person's message and a result, before and after admission");
 		assert.equal((await web.post("queue/clear", {})).success, true);
 		assert.equal(queue.summary(1).queued, 1);
 		const cancelled = rowsOf(dir).filter((r) => r.kind === "cancel").map((r) => r.target?.id).sort();
-		assert.deepEqual(cancelled, [mineRow.queued, "run-a", "trace-r"].sort(), "a cancel for every row the badge counted");
+		assert.deepEqual(cancelled, [mineRow.queued, "trace-r"].sort(), "neither automation gets a cancel");
 		assert.equal(sentTo(log).some((m) => m.type === "clear_queue"), true, "and pi's own queue is cleared");
 	} finally {
 		await web.stop();
@@ -1877,7 +1876,7 @@ test("after Stop, the queue is untouched and runs on its own: Stop is pi's abort
 	}
 });
 
-test("the page's queue names each source in the words /cron queue uses", { timeout: 30_000 }, async () => {
+test("the chat queue keeps message labels and leaves scheduled and manual turns in automation", { timeout: 30_000 }, async () => {
 	// The page had its own copy of the labels, and a row of /cron run read "cron nightly" there.
 	const dir = tmp("pi-loops-web-");
 	const web = await startWeb(dir, sessionAwarePi(path.join(dir, "s.jsonl"), path.join(dir, "sent.jsonl"), false, {}, ["pi-loops"]), { named: "s1" });
@@ -1890,7 +1889,8 @@ test("the page's queue names each source in the words /cron queue uses", { timeo
 		store.append(row("r2", "cron-run:cron-a"));
 		store.append(row("r3", "inbox:0123456789abcdef"));
 		const labels = (await web.state()).requests.map((r: any) => [r.id, r.label]).sort();
-		assert.deepEqual(labels, [["r1", "cron nightly"], ["r2", "/cron run nightly"], ["r3", "claim 01234567"]]);
+		assert.deepEqual(labels, [["r3", "claim 01234567"]]);
+		assert.deepEqual(store.list("s1").map((item) => item.id), ["r1", "r2", "r3"]);
 	} finally {
 		await web.stop();
 	}

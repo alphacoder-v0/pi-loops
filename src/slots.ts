@@ -117,6 +117,17 @@ export class SubagentSlots {
 		return Math.max(0, this.limit - this.inUseCount);
 	}
 
+	/** Backfill a lane after a restart without rewriting the queue for each known request. */
+	publishWaiting(inputs: EnqueueRunInput[]): void {
+		if (!this.persistent || !inputs.length) return;
+		let known: Set<string>;
+		try { known = new Set(this.persistent.queue.list().map((item) => item.sourceId ?? item.id)); }
+		catch { return; } // The snapshot reports the outage. Chat must still drain.
+		for (const input of inputs) {
+			if (!input.id || !known.has(input.id)) enqueueAutomationRun(this, input, "wait");
+		}
+	}
+
 	/** A slot for work that may be refused; `undefined` when the limit is already reached. */
 	acquire(input?: EnqueueRunInput, mode: "start" | "wait" = "start"): SubagentSlot | undefined {
 		if (this.persistent) return this.takePersistent(input, mode);

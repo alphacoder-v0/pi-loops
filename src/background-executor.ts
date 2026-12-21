@@ -25,7 +25,7 @@ import { type RunnerResult, type SubagentRunner, failedRun } from "./runner.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
-import { type EnqueueRunInput, requestSchedule } from "./run-queue.ts";
+import { type EnqueueRunInput, checkIntent, requestSchedule } from "./run-queue.ts";
 import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { loopLane, type LaneId } from "./lane.ts";
@@ -621,7 +621,7 @@ export function spentOwnClaim(row: Row, self: { readonly pid: number; readonly p
 function loopIntent(row: Row, jobId: string, job: LoopJob | undefined): EnqueueRunInput {
 	const manual = row.source.startsWith("cron-run:");
 	return {
-		id: row.id, sourceId: row.id, lane: row.lane, scheduledAt: requestSchedule(row),
+		id: row.id, sourceId: row.id, lane: row.lane, scheduledAt: requestSchedule(row), enqueuedAt: row.created_at,
 		kind: manual ? "manual" : job?.verify ? "maker" : "cron",
 		jobId, label: job?.name ?? jobId,
 		coalesceKey: manual ? `manual:${row.id}` : `cron:${jobId}`,
@@ -799,6 +799,12 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		await applyCwdGrace(lane, jobId, current, now);
 		const result = await drain(lane.id, stores.requests, executor, now, sinks);
 		countOverlaps(lane, jobId, current, now, live);
+		// A pause or budget can hold the row before it reaches the admission check.
+		if (current) {
+			const waiting = stores.requests.list(lane.id).filter((row) => !row.run && jobOf(row.source) === jobId &&
+				!savingResult(stores.jobs, jobId, row));
+			slots.publishWaiting(waiting.map((row) => loopIntent(row, jobId, current)));
+		}
 		// The lists cannot ask the gates (a window does not know the slots or the budget): the reason
 		// this drain saw is written on each row that still waits, when it changed, as main wrote lastError.
 		// An `ans-` row's reason has one writer, the answer lane (`Answers.meet`'s hold).
@@ -918,6 +924,8 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 		const self = deps.holder();
 		const live = (row: ClaimedRow): boolean => laneClaimLive(row, self, (runId) => runs.get(runId) !== undefined);
 		const proof = proofOf(lane, () => [], deps.allRuns);
+		// A drain stops at the first blocked row. Publish the others before attempting to start it.
+		slots.publishWaiting(requests.list(lane).filter((row) => !row.run && checkRow(row)).map(checkIntent));
 		const leave = (row: UnclaimedRow, state: string, why: string, details: Record<string, unknown> = {}): "sent" => {
 			slots.cancelQueued(row.id);
 			requests.remove(lane, [row.id]);
@@ -993,16 +1001,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			const resolved = resolveTrigger(row, cwd, periodic);
 			if ("dead" in resolved) return leave(row, "dead", resolved.dead);
 			if (!resolved.rules.length) return dropWithoutRules(row, cwd, resolved.trigger);
-			const kind = row.source.startsWith("push:") ? "push" : row.source === "check:manual" ? "manual" : "trigger";
-			const permit = enqueueAutomationRun(slots, {
-				id: row.id,
-				sourceId: row.id,
-				lane: row.lane,
-				kind,
-				label: `the check of ${path.basename(cwd) || cwd}`,
-				cwd,
-				coalesceKey: `${kind}:${row.id}`,
-			});
+			const permit = enqueueAutomationRun(slots, checkIntent(row));
 			if (!permit) return "no-slot";
 			return startCheck(row, cwd, periodic, resolved.trigger, resolved.rules, resolved.gates, permit);
 		};
