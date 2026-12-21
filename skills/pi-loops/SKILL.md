@@ -1,9 +1,13 @@
 ---
 name: pi-loops
-description: Schedule recurring or one-off work (cron jobs, stateful loops with an inbox, maker/checker verification) and condition-based triggers with the pi-loops tools. Use when the user asks to check, watch, monitor, remind, or run something later or periodically.
+description: >-
+  Schedule recurring or one-off work (cron jobs, stateful loops with an inbox, maker/checker verification)
+  and condition-based triggers with the pi-loops tools. Use when the user asks to check, watch, monitor,
+  remind, or run something later or periodically. Also use for a goal in this session, such as
+  "keep working until the tests pass" (直到测试通过).
 ---
 
-# pi-loops: cron, loops, triggers, inbox
+# pi-loops: cron, loops, triggers, inbox, goals
 
 The user's pi has pi-loops installed. Prefer its tools over ad-hoc `sleep` loops or shell cron.
 
@@ -17,10 +21,13 @@ The user's pi has pi-loops installed. Prefer its tools over ad-hoc `sleep` loops
 | the findings must be double-checked before the user sees them | `cron_create` with `stateful: true, verify: true` (a second adversarial sub-agent reviews each finding) |
 | "when <condition> happens, do <action>" (a file appears, a PR merges, a build finishes) | `new_trigger` — condition + action, fires once unless the user asks for repeating |
 | a reminder in N minutes | `cron_create` with schedule `in 10m` |
-| keep working in this session until a condition holds ("until the tests pass", "until the deploy is green", 直到…为止) | tell the user to set it with `/goal <condition>` — a stop condition the session is held to, evaluated by a judge after every turn with the missing evidence sent back as work; only the person sets it, in their own words, because it is their session that is being held |
+| Keep working until the tests pass (直到测试通过) | Ask the user to set `/goal <condition>` and send a prompt to begin. |
 | run the project's issue tracker as a standing process (triage, build, review), an experiment loop against a research contract, a CI or dependency sweeper, a PR watch, a daily digest | read what is packaged with `pi-loops recipe list` (and `pi-loops recipe show <name>` for its jobs) in Bash, then name the matching one and tell the user the one command `/recipe add <name>` — a packaged set of loops installed with one confirmation; do not recreate it with `cron_create` |
 
 Never use `new_trigger` for time-based schedules; never use `cron_create` for conditions.
+
+For a session goal, show the command with the user's own condition. Only the user sets the goal.
+After each settled turn, the evaluator checks the conversation for evidence and can ask the agent to continue.
 
 ## Schedules
 
