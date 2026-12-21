@@ -15,7 +15,10 @@ import { redact } from "./redact.ts";
 import { keepNotice, parseRingNote, type Notice } from "./host-control-channel.ts";
 import type { SubagentRequest, SubagentRunner } from "./runner.ts";
 import { type LeaseHolder, LeaseStore, liveHolderPid, procStart, sameHolder, hostMayHold } from "./lease.ts";
-import { type EngineSinks, laneClaimLive, promotionTarget, promotionView, ruleResultRow, proofOf, sessionFileEntries, landed } from "./engine.ts";
+import {
+	type EngineSinks, coalesced, laneClaimLive, plainRunId, promotionTarget, promotionView, ruleResultRow,
+	proofOf, sessionFileEntries, landed,
+} from "./engine.ts";
 import type { ClaimedRow, Row } from "./requests.ts";
 import { type AnswerLanes, createAnswerLanes } from "./answer-lanes.ts";
 import { type Answers, conversationFile, createAnswers } from "./answers.ts";
@@ -23,7 +26,7 @@ import { ConversationIndex } from "./conversation-rows.ts";
 import { type LaneId, checkLane, parseLane } from "./lane.ts";
 import { PI_LOOPS_VERSION } from "./version.ts";
 import { upgradeHeld } from "./upgrade-hold.ts";
-import { type BackgroundExecutor, createBackgroundExecutor } from "./background-executor.ts";
+import { type BackgroundExecutor, createBackgroundExecutor, turnOwed } from "./background-executor.ts";
 import { PAUSED_WHY, RunList } from "./run-list.ts";
 import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { stamp } from "./schedule.ts";
@@ -39,7 +42,7 @@ import { gateSources, runClockTick, type TickScope, slotDue } from "./clock.ts";
 import { type GatePolicy, lookCommand } from "./gate.ts";
 import { FAILING_AFTER, failurePauseEnds } from "./backoff.ts";
 import { type ToolHost, automationTools, controlTarget, createLoopJob } from "./tools.ts";
-import { RunQueueStore, queueOwner, runQueueSnapshot, type RunQueueSnapshot } from "./run-queue.ts";
+import { RunQueueStore, queueOwner, requestSchedule, runQueueSnapshot, type RunQueueSnapshot } from "./run-queue.ts";
 import type { GuardSeats } from "./guard.ts";
 import { checkCap, checkSessionDir, promotionToInbox } from "./check-run.ts";
 import { withinProject } from "./paths.ts";
@@ -232,7 +235,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	 */
 	const owner = queueOwner(`host-${process.pid}-${newId("instance")}`);
 	const runQueue = new RunQueueStore(dir, { owner });
-	const slots = new SubagentSlots(() => deps.config().maxActiveRuns, { queue: runQueue, owner });
+	let wakeAutomation: (() => void) | undefined;
+	const slots = new SubagentSlots(() => deps.config().maxActiveRuns, {
+		queue: runQueue, owner, wake: () => wakeAutomation?.(),
+	});
 
 	const toInbox = async (content: string, trigger: { sourceLabel: string; traceId: string; cwd?: string }, forSession?: string) => {
 		// The check decided this result's finding already (`runCheck`'s inbox); a push with no rule did not.
@@ -247,6 +253,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		jobs: stores.jobs,
 		runsOf: (id) => runCount(false, stores.clock.read().jobs[id], undefined),
 		runs,
+		slots,
 		runner: deps.runner,
 		sinks,
 		holder: me,
@@ -443,6 +450,20 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		started: loopStarted,
 		log: loopLog,
 	});
+	let stopping = false;
+	const drainRunQueue = coalesced(async () => {
+		if (stopping || heldWhy()) return;
+		try {
+			const now = Date.now();
+			firePlain(now);
+			await answerLanes.tick(now);
+			await checks.drainAll(now);
+			await loops.drainAll(now);
+		} catch (error) {
+			log(`automation queue wake: ${errorText(error)}`);
+		}
+	});
+	wakeAutomation = () => { if (!stopping) setImmediate(drainRunQueue); };
 	/**
 	 * A rule's result is a request addressed to a conversation (src/engine.ts promotionTarget): the one
 	 * that created the rule while a window holds it, else one a window holds in the rule's project,
@@ -664,15 +685,30 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const manual = background.manualOwed(job, now);
 		const due = plainSlotDue(job, book, now);
 		if (due === null || skipsFire(job, due, manual, budgetOver, now)) return;
+		const owed = turnOwed(requests.list(job.sessionId!), job.id, now);
+		const scheduledAt = due === undefined ? undefined : stamp(due);
+		const id = owed?.id ?? (scheduledAt && plainRunId(job.id, scheduledAt));
+		if (!id) return;
+		if (!owed && scheduledAt && runQueue.isCancelled(id)) {
+			stores.clock.advance({
+				job: job.id,
+				read: book.clock.jobs[job.id] ?? {},
+				slot: scheduledAt,
+				fires: false,
+				note: null,
+			});
+			return;
+		}
 		const permit = enqueueAutomationRun(slots, {
+			id, sourceId: id, lane: job.sessionId, sessionId: job.sessionId,
 			kind: manual ? "manual" : "cron",
 			jobId: job.id,
 			label: job.name ?? job.id,
-			coalesceKey: `${manual ? "manual" : "cron"}:${job.id}`,
-			scheduledAt: due === undefined ? undefined : stamp(due),
+			coalesceKey: manual ? `manual:${id}` : `cron:${job.id}`,
+			scheduledAt: requestSchedule(owed, scheduledAt),
 		});
 		if (!permit) return;
-		const dueAt = due === undefined ? undefined : stamp(due);
+		const dueAt = scheduledAt;
 		const task = background.fire(job as LoopJob, dueAt, permit, async () => {
 			if (dueAt === undefined) return "fired";
 			const heldEpoch = leases.read(job.sessionId!)?.epoch;
@@ -694,6 +730,25 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
 		for (const job of book.jobs) firePlainJob(job, book, budget.over, now);
 	}
+	/** A removed job, a withdrawn approval or a replaced push can lose its row between drains. */
+	function reconcileWaiting(): void {
+		runQueue.recoverExpired();
+		const waiting = runQueue.list({ state: "queued" });
+		if (!waiting.length) return;
+		const book = stores.book();
+		for (const item of waiting) {
+			if (!item.lane) continue;
+			const source = item.sourceId ?? item.id;
+			if (requests.list(item.lane).some((row) => row.id === source || row.id === item.lastSourceId)) continue;
+			// A closed conversation takes admission before its clock can write a prompt.
+			if (item.kind === "cron" && item.sessionId && item.jobId && item.scheduledAt) {
+				const job = book.jobs.find((job) => job.id === item.jobId);
+				const spent = book.clock.jobs[item.jobId]?.slot;
+				if (job && (!spent || Date.parse(spent) < Date.parse(item.scheduledAt))) continue;
+			}
+			runQueue.cancelQueued(item.id);
+		}
+	}
 	let lastDeadSessionScan = 0;
 	let tickerFacts: TickFacts = { startedAt: Date.now(), tickMs: DEFAULT_TICK_MS };
 	// While the upgrade's pause holds (src/upgrade-hold.ts), the engine holds every row but a person's
@@ -706,7 +761,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		"stray-leases": (now) => releaseStrayLeases(now),
 		"closed-conversations": () => deliverToClosed(),
 		"rule-checks": unlessPaused((now) => checkTick.tick(now)),
-		"removed-jobs": () => { abortRemovedJobs(runs, (id) => stores.jobs.load().some((job) => job.id === id), log); },
+		"removed-jobs": () => {
+			abortRemovedJobs(runs, (id) => stores.jobs.load().some((job) => job.id === id), log);
+			reconcileWaiting();
+		},
 		"dead-sessions": async (now) => {
 			if (!deps.sessionExists || now - lastDeadSessionScan < 10 * 60_000) return;
 			lastDeadSessionScan = now;
@@ -858,8 +916,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			const project = req.cwd ? ((await deps.projectMcpTools?.(req.cwd, taken, req.trusted)) ?? []) : [];
 			return [...shared, ...project, ...automation];
 		},
-		start: () => { watch(); },
+		start: () => { slots.startWatching(); watch(); },
 		stop: async () => {
+			stopping = true;
+			slots.stopWatching();
 			for (const w of watchers.splice(0)) w.close();
 			await answerLanes.stop(5_000);
 			await loops.stop(5_000);

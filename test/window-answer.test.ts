@@ -13,6 +13,8 @@ import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { type Answerer, type Answers, conversationFile, createAnswers } from "../src/answers.ts";
 import { WHY, answerRow, answerRowId, answerStep, besideId } from "../src/ask.ts";
+import { RunQueueStore, queueOwner } from "../src/run-queue.ts";
+import { SubagentSlots } from "../src/slots.ts";
 import { loadConfig } from "../src/config.ts";
 import { DEAD_AFTER_ATTEMPTS, type EngineSinks, drain, plainJobRow, plainRunId, sessionFileEntries } from "../src/engine.ts";
 import { createHostRuntime } from "../src/host-runtime.ts";
@@ -57,7 +59,9 @@ const plainJob = (sessionId: string, cwd: string): LoopJob => ({ id: JOB, name: 
  * One window on the conversation `sm`, in a loops directory: what pi-loops wires in a window
  * (src/pi-loops.ts), over a pi that is stood in for. `holder` is the process its claims name.
  */
-function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { pid: number; procStart: string | undefined }; instance: string }) {
+function window(dir: string, cwd: string, sm: SessionManager, opts: {
+	slots?: SubagentSlots; holder: { pid: number; procStart: string | undefined }; instance: string;
+}) {
 	const stores = openStores(dir);
 	const sessionId = sm.getSessionId();
 	const file = sm.getSessionFile()!;
@@ -69,7 +73,12 @@ function window(dir: string, cwd: string, sm: SessionManager, opts: { holder: { 
 	const logs: string[] = [];
 	const ctx = { mode: "tui", hasUI: false, cwd, isIdle: () => state.idle, hasPendingMessages: () => false, sessionManager: sm, ui: { notify: () => undefined }, abort: () => void state.aborts++ } as any;
 	const runs = new RunList();
-	const executor = new WindowExecutor({ sendMessage: (message: any) => void sent.push(message), sendUserMessage: () => undefined }, binding, () => ctx, { pid: opts.holder.pid, procStart: opts.holder.procStart }, () => true, () => stores.requests.list(sessionId), () => [], () => stores.jobs.allRuns(), undefined, (runId) => runs.get(runId) !== undefined);
+	const executor = new WindowExecutor(
+		{ sendMessage: (message: any) => void sent.push(message), sendUserMessage: () => undefined }, binding,
+		() => ctx, { pid: opts.holder.pid, procStart: opts.holder.procStart }, () => true,
+		() => stores.requests.list(sessionId), () => [], () => stores.jobs.allRuns(), undefined,
+		(runId) => runs.get(runId) !== undefined, opts.slots,
+	);
 	const answers: Answers = createAnswers({
 		inbox: stores.inbox, requests: stores.requests, jobs: stores.jobs, audit: stores.rules,
 		sessionFile: conversationFile(leases, undefined), entries: (f) => (fs.existsSync(f) ? sessionFileEntries(f) : undefined),
@@ -570,4 +579,28 @@ test("[M5b.3b] [R2-E] the grant lives only until the first message in the answer
 	assert.deepEqual(w.ran, ["echo harmless"], "the granted call is not let through after the foreign message");
 	const answered = w.find(question.id)!;
 	assert.deepEqual([answered.answer?.state, w.answerRecords()[0]?.grant_used], ["unfinished", false]);
+});
+
+test("a window keeps an approved answer pending while the automation queue is full", async () => {
+	const { dir, cwd, sm, sessionId } = setup();
+	const queue = new RunQueueStore(dir);
+	const slots = new SubagentSlots(1, { queue, owner: queueOwner("window-test") });
+	const w = window(dir, cwd, sm, { slots,
+		holder: { pid: process.pid, procStart: procStart(process.pid) }, instance: "w" });
+	await w.stores.jobs.add(plainJob(sessionId, cwd));
+	const question = await w.scheduledTurnAsks();
+	const busy = slots.acquire({ id: "busy", kind: "cron", label: "busy" });
+	assert.ok(busy);
+	assert.equal((await w.answers.say(question.id, "yes", person(sessionId))).said, "Y1");
+	await w.windowAnswers.tick(Date.now());
+	assert.equal(w.find(question.id)?.answer?.state, "pending");
+	assert.equal(w.answerMessages().length, 0);
+	assert.equal(queue.summary(1).queued, 1);
+	busy.finish();
+	await w.windowAnswers.tick(Date.now());
+	assert.equal(w.answerMessages().length, 1);
+	await w.piRuns(w.answerMessages()[0], [CMD]);
+	await w.piSettles();
+	assert.equal(w.find(question.id)?.answer?.state, "done");
+	assert.equal(queue.summary(1).active, 0);
 });

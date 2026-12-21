@@ -131,12 +131,14 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 #automationQueue{border:1px solid var(--line);border-radius:8px;padding:8px;margin:0 0 10px;font-size:var(--fs-sm);min-width:0}
 #automationQueue[hidden]{display:none}
 #automationQueue h3{margin:0 0 5px;font-size:var(--fs-sm);font-weight:650}
-#automationQueue .aq-summary{color:var(--muted);margin-bottom:5px}
-#automationQueue .aq-row{display:flex;gap:6px;align-items:baseline;min-width:0;padding:3px 0}
-#automationQueue .aq-row .aq-state{flex:none;color:var(--muted);width:4.5em}
-#automationQueue .aq-row .aq-label{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#automationQueue .aq-row .aq-meta{flex:none;color:var(--dim);font-size:var(--fs-xs);white-space:nowrap}
-#automationQueue .aq-row button{font-size:var(--fs-xs);padding:2px 6px}
+#automationQueue summary{cursor:pointer;font-weight:650}
+#automationQueue .aq-summary{display:block;color:var(--muted);font-weight:400;margin-top:3px}
+#automationQueue .aq-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;padding:8px 0 2px}
+#automationQueue .aq-row+.aq-row{border-top:1px solid var(--line);margin-top:6px}
+#automationQueue .aq-label,#automationQueue .aq-meta{display:block;flex-basis:100%;min-width:0;overflow-wrap:anywhere}
+#automationQueue .aq-meta{color:var(--muted);font-size:var(--fs-xs);line-height:1.45}
+#automationQueue button{font-size:var(--fs-sm);min-height:32px;padding:4px 9px}
+#automationQueue :focus-visible{outline:2px solid currentColor;outline-offset:2px}
 #needsSlot,#cardsSlot{padding:6px 0;font-size:var(--fs-sm);color:var(--dim);display:grid;gap:6px;min-width:0}
 /* An inbox finding as a card: the second paper on the list's, no border; amber only on the flag and
    on the one button to press. Text wraps whole, whatever is in it: nothing in a card scrolls sideways. */
@@ -661,7 +663,6 @@ header>#model,header>#thinking{display:none}
 /* A phone: one pane at a time, Inbox (the list), Chat and Loops, picked by the tabs at the bottom and
    kept in the address (#inbox, #chat, #loops), so Back goes to the pane before and a reload keeps it. */
 @media (max-width:760px){
-  #automationQueue .aq-row .aq-meta{max-width:9em;overflow:hidden;text-overflow:ellipsis}
   header{min-height:0;flex-wrap:nowrap}
   header>b{flex:1 1 auto;max-width:none}
   header .grow{flex:none;gap:6px}

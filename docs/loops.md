@@ -2,6 +2,25 @@
 
 Use `/cron` to schedule work and `/inbox` to handle findings. `/crontab` and `/loop` are aliases for `/cron`. To try a job that produces a finding, follow [Your first loop](../README.md#your-first-loop).
 
+## Automation queue
+
+Use `/cron queue` for both lists or `/cron queue automation` for automation alone. In the browser,
+expand **Automation queue** in **Loops**. **Background** shows the same running and waiting counts.
+The first waiting task has position 1. A run can wait for another run to finish or for its
+conversation to become available. A number of collapsed ticks means one run covers several due times.
+
+- Use **Cancel** or `/cron queue cancel <run_id>` for a waiting task. Its job and next schedule remain.
+  Pending answers use the Inbox cancellation action to keep the approval record consistent.
+- Use **Stop this run** or `/cron stop <run_id>` for an active background run. Stop a turn in an open
+  conversation there with Esc. Use `/goal pause` to stop a goal evaluation.
+- Use `/cron runs [job]` for recent results. A cancelled wait creates no run transcript.
+- Numbers in `/cron queue cancel <n>` refer to the current conversation. Clearing that queue leaves
+  automation work alone. Once a prompt waits for automation capacity, it appears in the automation list.
+
+If the queue is unavailable, dispatch pauses. Check access to `run-queue.json` and the loops
+directory before resuming. [Configure the limit](configuration.md#queue-max_active_runs) to control
+how many automations can run together.
+
 ## Plain cron jobs
 
 ```text

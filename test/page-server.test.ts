@@ -25,6 +25,7 @@ import { RequestStore } from "../src/requests.ts";
 import { convertStores } from "../src/convert-v2.ts";
 import { fromV2 } from "../src/store.ts";
 import { DELIVERY_JOB_ID, LeaseStore } from "../src/lease.ts";
+import { plainJobRow } from "../src/engine.ts";
 import { RunQueueStore } from "../src/run-queue.ts";
 import type { SessionLease } from "../src/lease.ts";
 import { fakePi, firstVisit, mintKey, secretIn, startTestPage, TEST_TOKEN, until } from "./page-harness.ts";
@@ -177,13 +178,21 @@ test("automation listing exposes the shared RunQueue and its cancel route only r
 	try {
 		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
 		const queue = new RunQueueStore(page.loops);
-		const item = queue.enqueue({ id: "run-queue-test", kind: "cron", label: "nightly" });
+		const requests = new RequestStore(page.loops);
+		const lane = "@cron-nightly";
+		const row = plainJobRow({ id: "cron-nightly", sessionId: "s1", prompt: "secret", cwd: dir },
+			"run-queue-test", "cron:cron-nightly", "", { pid: process.pid, instance: "w", version: "test" });
+		requests.append(row);
+		requests.append({ ...row, lane });
+		const item = queue.enqueue({ id: row.id, lane, kind: "cron", label: "nightly" });
 		const listed = await page.get("automation?session=s1");
 		assert.equal(listed.status, 200);
 		assert.deepEqual([listed.body.runQueue.active, listed.body.runQueue.queued, listed.body.runQueue.items[0].label], [0, 1, "nightly"]);
 		const cancelled = await page.post("run-queue/cancel", { runId: item.id });
 		assert.deepEqual([cancelled.status, cancelled.body], [200, { ok: true, runId: item.id }]);
 		assert.equal(queue.list({ state: "cancelled" }).length, 1);
+		assert.equal(requests.list(lane).length, 0);
+		assert.equal(requests.list("s1").length, 1, "the same id on another lane is untouched");
 	} finally {
 		await page.stop();
 	}

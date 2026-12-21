@@ -17,6 +17,8 @@ export const JOURNEY_PATHS = [
 	"src/settle-offer.ts",
 	"src/engine.ts",
 	"src/requests.ts",
+	"src/run-queue.ts",
+	"src/slots.ts",
 	"test/journey/",
 	"docs/web-ui-parity.md",
 ];
