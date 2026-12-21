@@ -12,6 +12,20 @@ test("parseDuration", () => {
 	assert.throws(() => parseDuration("abc"));
 	assert.throws(() => parseDuration("10"));
 	assert.throws(() => parseDuration("0m"));
+	// The words for the units, and spaces inside, read as the same duration.
+	assert.equal(parseDuration("2 hours"), 2 * 3_600_000);
+	assert.equal(parseDuration("1 hour"), 3_600_000);
+	assert.equal(parseDuration("90 minutes"), 90 * 60_000);
+	assert.equal(parseDuration("1 minute"), 60_000);
+	assert.equal(parseDuration("30 seconds"), 30_000);
+	assert.equal(parseDuration("2 days"), 2 * 86_400_000);
+	assert.equal(parseDuration("1 week"), 604_800_000);
+	assert.equal(parseDuration("1h 30m"), 90 * 60_000, "spaces inside a compound read as nothing");
+	assert.equal(parseDuration("2hours"), 2 * 3_600_000);
+	assert.equal(parseDuration("10mins"), 10 * 60_000);
+	assert.throws(() => parseDuration("2 hoursxyz"));
+	assert.throws(() => parseDuration("fortnight"));
+	assert.throws(() => parseDuration("2 hours please"), /invalid duration/, "no trailing word slips through");
 });
 
 test("parseSchedule forms", () => {
@@ -91,6 +105,33 @@ test("parseScheduleWords reads the watch card's sentence register too", () => {
 	assert.deepEqual(parseSchedule("every 45 minutes"), { kind: "every", ms: 45 * 60_000 });
 	assert.throws(() => parseSchedule("every day at 25:00"), /no such time 25:00/);
 	assert.throws(() => parseSchedule("every day at 9:60"), /no such time 9:60/);
+});
+
+test("parseSchedule reads natural durations: english unit words, spaces, chinese steps", () => {
+	const now = local(2026, 9, 8, 10, 0);
+	// The hour-and-longer units are no clock shape the printer prints: the relative every, as `every 30m` reads.
+	assert.deepEqual(parseSchedule("every 2 hours", now), { kind: "every", ms: 2 * 3_600_000 });
+	assert.deepEqual(parseSchedule("every 90 minutes", now), { kind: "every", ms: 90 * 60_000 });
+	assert.deepEqual(parseSchedule("every 3 days", now), { kind: "every", ms: 3 * 86_400_000 });
+	assert.deepEqual(parseSchedule("in 2 hours", now), { kind: "once", at: now + 2 * 3_600_000 });
+	assert.deepEqual(parseSchedule("in 1 hour", now), { kind: "once", at: now + 3_600_000 });
+	assert.deepEqual(parseSchedule("in 90 minutes", now), { kind: "once", at: now + 90 * 60_000 });
+	assert.deepEqual(parseSchedule("in 30 seconds", now), { kind: "once", at: now + 30_000 });
+	assert.deepEqual(parseSchedule("every 1h30m", now), { kind: "every", ms: 90 * 60_000 });
+	// 每N分钟 / 每N小时: the clock-aligned step when it divides its cycle, as 每小时 is; the relative every otherwise.
+	assert.deepEqual(parseSchedule("每30分钟"), { kind: "cron", expr: "*/30 * * * *" });
+	assert.deepEqual(parseSchedule("每 30 分钟"), { kind: "cron", expr: "*/30 * * * *" });
+	assert.deepEqual(parseSchedule("每15分钟"), { kind: "cron", expr: "*/15 * * * *" });
+	assert.deepEqual(parseSchedule("每1分钟"), { kind: "cron", expr: "*/1 * * * *" });
+	assert.deepEqual(parseSchedule("每45分钟"), { kind: "every", ms: 45 * 60_000 });
+	assert.deepEqual(parseSchedule("每2小时"), { kind: "cron", expr: "0 */2 * * *" });
+	assert.deepEqual(parseSchedule("每 2 小时"), { kind: "cron", expr: "0 */2 * * *" });
+	assert.deepEqual(parseSchedule("每6小时"), { kind: "cron", expr: "0 */6 * * *" });
+	assert.deepEqual(parseSchedule("每5小时"), { kind: "every", ms: 5 * 3_600_000 });
+	assert.deepEqual(parseSchedule("每1.5小时"), { kind: "every", ms: 90 * 60_000 });
+	assert.throws(() => parseSchedule("每0分钟"), /the minimum every interval is 1m/);
+	assert.throws(() => parseSchedule("每0.5分钟"), /the minimum every interval is 1m/);
+	assert.throws(() => parseSchedule("every 30 seconds"), /the minimum every interval is 1m/);
 });
 
 test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
