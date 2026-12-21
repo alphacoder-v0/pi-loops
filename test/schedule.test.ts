@@ -34,6 +34,48 @@ test("parseSchedule forms", () => {
 	assert.throws(() => parseSchedule("at yesterday"), /invalid timestamp/);
 });
 
+test("parseSchedule reads back every shape scheduleWords prints", () => {
+	// The round trip: the Loops panel's words are a schedule when typed back, so copying what the
+	// page shows — or answering in its words — parses. `0 9 * * 7` prints the same as `0 9 * * 0`
+	// and parses to the canonical 0; the irregular shapes the printer leaves as expressions are
+	// cron expressions, which parse as themselves already.
+	for (const spec of ["*/15 * * * *", "*/30 * * * *", "*/5 * * * *", "*/1 * * * *", "0 * * * *", "0 9 * * *", "30 18 * * *", "0 9 * * 1-5", "30 18 * * 1-5", "0 9 * * 0", "0 9 * * 1", "0 9 * * 6"]) {
+		const printed = scheduleWords(parseSchedule(spec));
+		assert.deepEqual(parseSchedule(printed), parseSchedule(spec), `${spec} prints as ${printed}`);
+	}
+	assert.equal(scheduleWords(parseSchedule("0 9 * * 7")), "weekly Sun 09:00");
+	assert.deepEqual(parseSchedule("weekly Sun 09:00"), { kind: "cron", expr: "0 9 * * 0" });
+});
+
+test("parseScheduleWords forms: clocked words, bare weekdays, relative step", () => {
+	assert.deepEqual(parseSchedule("daily 09:00"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("daily 18:30"), { kind: "cron", expr: "30 18 * * *" });
+	assert.deepEqual(parseSchedule("Daily 09:00"), { kind: "cron", expr: "0 9 * * *" }, "case-insensitive");
+	assert.deepEqual(parseSchedule("daily 9:00"), { kind: "cron", expr: "0 9 * * *" }, "a one-digit hour pads");
+	assert.deepEqual(parseSchedule("weekdays 09:00"), { kind: "cron", expr: "0 9 * * 1-5" });
+	assert.deepEqual(parseSchedule("weekdays"), { kind: "cron", expr: "0 9 * * 1-5" }, "bare weekdays land on 09:00 like daily does");
+	assert.deepEqual(parseSchedule("weekly Mon 09:00"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("weekly monday 09:00"), { kind: "cron", expr: "0 9 * * 1" }, "a full day name");
+	assert.deepEqual(parseSchedule("weekly Friday 17:30"), { kind: "cron", expr: "30 17 * * 5" });
+	assert.deepEqual(parseSchedule("weekly Sat 10:15"), { kind: "cron", expr: "15 10 * * 6" });
+	assert.deepEqual(parseSchedule("every minute"), { kind: "cron", expr: "*/1 * * * *" });
+	assert.deepEqual(parseSchedule("every 15 min"), { kind: "cron", expr: "*/15 * * * *" });
+	assert.deepEqual(parseSchedule("every 20 mins"), { kind: "cron", expr: "*/20 * * * *" });
+	// A step that does not divide the hour is no clock pattern: the honest read is the relative every.
+	assert.deepEqual(parseSchedule("every 45 min"), { kind: "every", ms: 45 * 60_000 });
+	assert.deepEqual(parseSchedule("every 7 min"), { kind: "every", ms: 7 * 60_000 });
+	assert.throws(() => parseSchedule("every 0 min"), /the minimum every interval is 1m/);
+	// A time no clock has, in words that otherwise match, is a typo: refused with its reason, not
+	// the generic list. Shapes that are not the printer's stay the generic error.
+	assert.throws(() => parseSchedule("daily 25:00"), /no such time 25:00/);
+	assert.throws(() => parseSchedule("weekdays 9:60"), /no such time 9:60/);
+	assert.throws(() => parseSchedule("weekly Mon 24:00"), /no such time 24:00/);
+	assert.throws(() => parseSchedule("weekly 09:00"), /invalid schedule/);
+	assert.throws(() => parseSchedule("weekly foo 09:00"), /invalid schedule/);
+	assert.throws(() => parseSchedule("daily mon 09:00"), /invalid schedule/);
+	assert.throws(() => parseSchedule("weekend 10:00"), /invalid schedule/);
+});
+
 test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
 	const f = parseCron("*/15 9-17 1,15 jan-mar mon-fri");
 	assert.deepEqual([...f.minutes], [0, 15, 30, 45]);
