@@ -178,6 +178,15 @@ function strList(t: TomlTable, key: string, where: string): string[] | undefined
 	return v as string[];
 }
 
+/** The keys a table carries beyond the ones the manifest knows, refused as the typo they almost always are: a misspelled optional key is not a smaller recipe, it is a different one the author never hears about. */
+function unknownKeys(t: TomlTable, known: string[], where: string): void {
+	const extra = Object.keys(t).filter((k) => !known.includes(k));
+	if (extra.length) throw new Error(`${where}: unknown key ${extra.map((k) => `"${k}"`).join(", ")} (keys are ${known.join(", ")})`);
+}
+
+const MANIFEST_KEYS = ["name", "summary", "line", "tier", "useful_when", "needs_tracker", "levels", "needs", "needs_propose", "budget_hint_usd", "setup", "files", "job"];
+const JOB_KEYS = ["name", "schedule", "playbook", "verify", "timeout", "thinking", "tools", "prompt", "gate"];
+
 /** The sentence a recipe job's prompt is, unless the manifest says otherwise. */
 export function promptFor(job: RecipeJob, installDir: string): string {
 	return job.prompt ?? `Read ${path.join(installDir, job.playbook)} and do what it says for this repository.`;
@@ -254,6 +263,7 @@ function manifestJobShape(raw: TomlValue, i: number, where: string, seen: Set<st
 	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`${where}: [[job]] #${i + 1} is not a table`);
 	const t = raw as TomlTable;
 	const jw = `${where} [[job]] #${i + 1}`;
+	unknownKeys(t, JOB_KEYS, jw);
 	const job: RecipeJob = {
 		name: requireStr(t, "name", jw),
 		schedule: requireStr(t, "schedule", jw),
@@ -302,6 +312,7 @@ function manifestJobs(doc: TomlTable, where: string, recipeName: string, opts: {
 export function parseManifest(text: string, opts: { now?: number } = {}): RecipeManifest {
 	const doc = parseToml(text);
 	const where = MANIFEST_FILE;
+	unknownKeys(doc, MANIFEST_KEYS, where);
 	const name = requireStr(doc, "name", where);
 	if (!NAME_RE.test(name)) throw new Error(`${where}: name must be lowercase letters, digits and dashes (got "${name}")`);
 	const summary = requireStr(doc, "summary", where);
