@@ -161,7 +161,11 @@ proposal. The panel above the editor counts a proposal as proposed: `Loops  2 ·
 Schedules are local time: 5-field cron (`*/n`, ranges, lists, `mon-fri`, `jan`), the aliases
 (`hourly` / `every hour` / `once an hour` → `0 * * * *`; `daily` / `every day` → `0 9 * * *`;
 `weekly` → `0 9 * * 1`; `每小时`, `每天`, `每周`), and crontab's `@hourly` / `@daily` / `@weekly` /
-`@monthly`. `daily` means 09:00 local; `@daily` means midnight. Also `every 30m`, `in 10m` and
+`@monthly`. `daily` means 09:00 local; `@daily` means midnight. The words the Loops panel prints
+parse as themselves: `daily 18:30`, `weekdays 09:00` (bare `weekdays` lands on 09:00 like `daily`),
+`weekly Mon 09:00` or a full day name, `every minute` and `every 15 min` — a step that does not
+divide the hour (`every 45 min`) is the relative every, since it is no clock pattern. Also
+`every 30m`, `in 10m` and
 `at 2026-09-08T18:00` (one-shot jobs are removed after they fire). The minimum `every <dur>` is
 `1m`: the tick is 30 s, and a sub-minute interval would run on every tick, so it is refused with
 the reason at creation rather than created and then disabled by the first tick.
