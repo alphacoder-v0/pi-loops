@@ -150,15 +150,17 @@ what ran. `run-queue.json` contains only queued or active automation admission i
 recent set of terminal queue outcomes. An item points at an existing request row or a run intent. It
 does not copy a prompt, model, tool list or transcript data.
 
-The queue is scoped to one `PI_LOOPS_DIR`. Its active limit is global to that directory and is read
-from `[queue] max_active_runs` when present, then `[cron] max_concurrent_runs`. With neither set,
-one task runs at a time. This avoids competing model calls from simultaneous schedules, at the
-cost of a longer wait behind slow tasks. A valid `[queue]` section gives a stateful loop one waiting run behind
+One `[queue] max_active_runs` limit applies across all processes that share a `PI_LOOPS_DIR`.
+The default of one avoids competing model calls from simultaneous schedules at the cost of
+a longer wait behind slow tasks. The old cron limit only triggers a warning. Automatically
+moving it to `[queue]` would also change how often a slow loop runs.
+
+A valid `[queue]` section gives a stateful loop one waiting run behind
 the active one. The clock collapses later ticks onto the waiting row. The lane publishes it without
 starting another run. The claim lock excludes jobs that already run, so unrelated work can use
 any spare capacity. The lane checks for a new failure pause before starting the waiting run.
-This can keep a slow loop busy on consecutive runs. Existing configurations keep the old skip
-count and frequency. Catch-up still creates at most one run for missed ticks.
+This can keep a slow loop busy on consecutive runs. Without the section a running loop skips
+and counts overlapping ticks. Catch-up still creates at most one run for missed ticks.
 
 A **Run** click joins the waiting check under the same request file lock as a claim. Only the
 card recipients change. The original source, permissions, clock and admission position stay intact.

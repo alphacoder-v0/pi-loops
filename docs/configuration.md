@@ -4,7 +4,7 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 
 | File | Purpose |
 |---|---|
-| `config.toml` | `[queue] max_active_runs` (default 1), `[cron] catch_up = true` / `max_concurrent_runs` (fallback) |
+| `config.toml` | `[queue] max_active_runs` (default 1), `[cron] catch_up = true` |
 | | `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[limits] daily_budget_usd = 0` |
 | | `allow_project_hooks`, `[hooks] mode = "sync"`, `[host] auto = true`, `[danger] allow = []` |
 | | `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
@@ -43,20 +43,14 @@ Project-level: `<project>/.pi/mcp.toml` (trusted projects only) and `<project>/.
 An invalid `[triggers] poll_interval_secs` is reported at startup
 and ignored.
 
-## `[cron] max_concurrent_runs`
-
-This setting still applies when `[queue] max_active_runs` is absent. To keep the previous limit of
-three and continue to skip ticks while a loop runs, set `max_concurrent_runs = 3` under `[cron]`
-without adding a `[queue]` section.
-
 ## `[queue] max_active_runs`
 
 By default, one automation task runs at a time per `PI_LOOPS_DIR`, including after an upgrade.
 Scheduled loops, conversation jobs, checks, pushes, goal evaluations and manual runs share that
 limit. A maker and its inline checker use one place together.
 
-Set `max_active_runs` to a positive integer to override `[cron] max_concurrent_runs`.
-This example lets two tasks run at a time.
+Only `max_active_runs` sets the shared limit. Use a positive integer. This example lets two
+tasks run at a time.
 
 ```toml
 [queue]
@@ -74,9 +68,14 @@ Adding a `[queue]` section also changes what happens when a stateful loop is due
 The first new tick queues one more run. Later ticks join that waiting run. The two runs never
 run together, even if the limit exceeds 1. Failure pauses still apply. **Run** joins a waiting check.
 
-An empty `[queue]` section keeps the existing limit and enables that behavior. Without the section,
-or if `max_active_runs` is invalid, an overlapping tick is skipped and counted as before.
+An empty `[queue]` section enables that behavior with the default limit of one. Without the section,
+or if `max_active_runs` is invalid, one task runs at a time and a running loop skips and counts
+overlapping ticks.
 See [automation controls](loops.md#automation-queue) for waiting positions and cancellation.
+
+On upgrade, remove `max_concurrent_runs` from `[cron]`. If the line is still present, pi-loops
+ignores it and shows the current limit in a startup warning. It leaves your file unchanged.
+The `[cron] catch_up` setting still controls [missed ticks](loops.md#restart-behavior).
 
 If a process exits during a run, another process can recover its work after the lease expires.
 A late heartbeat from a live process keeps the run active. This gives at-least-once execution.

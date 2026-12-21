@@ -146,9 +146,9 @@ Every check is a row of its project's check lane, `requests/<lane>.jsonl`: a per
 push and `/triggers run`. The row waits there on disk, so it survives pi-loops stopping and starting
 again.
 
-- While every shared automation slot is taken (`[queue] max_active_runs`, falling back to
-  `[cron] max_concurrent_runs`, default 1), the row waits for a
-  free one. A **periodic check** that comes due while an earlier periodic check or `/triggers run`
+- When automation reaches the [shared limit](configuration.md#queue-max_active_runs) (default 1),
+  the check waits for a run to finish.
+  A **periodic check** that comes due while an earlier periodic check or `/triggers run`
   of the same project waits or runs writes no second row: the next poll looks at the world again
   and reaches the same conclusion.
 - **Automation queue** shows each distinct waiting check. Use `/cron queue cancel <run_id>` or
