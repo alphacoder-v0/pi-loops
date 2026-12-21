@@ -438,8 +438,9 @@ How a look works:
   substitution such as `<(…)`, or a here-string (`<<<`). Text in quotes does not count, unless the command holds a `$(…)` or backticks: then its quoted text counts too. When the look ends, its whole process group is killed, so
   a command that the shell left running in the background does not outlive the look. It looks at
   most once a minute for each loop, also when the time of the last look could not be written to
-  `clock.json`. A slot that comes due while a run of the loop is queued or going is counted onto
-  that run, and nothing is looked at.
+  `clock.json`. A tick that joins an existing waiting run does not check the gate again.
+  While a loop runs, the first tick that could queue another run with `[queue]` checks the gate as
+  usual. Without `[queue]`, the tick is skipped without checking the gate.
 - The reading is the exit code and the output. When it is the reading the last gated run saw (its
   `seen` in `clock.json`), the slot is held. The slot is decided, the look is counted in
   `clock.json`, and nothing else is written.

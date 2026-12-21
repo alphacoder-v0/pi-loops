@@ -108,7 +108,7 @@ test("work the user asked for directly is never refused a slot, so the count can
 
 test("manual work waits behind a scheduled run at limit one and starts without a second tick", async () => {
 	const dir = tmp("pi-loops-slots-manual-");
-	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+	const cached = loadConfig(dir);
 	const calls: string[] = [];
 	let release!: () => void;
 	const runner = async (req: SubagentRequest): Promise<RunnerResult> => {
@@ -117,9 +117,13 @@ test("manual work waits behind a scheduled run at limit one and starts without a
 		return { ok: true, exitCode: 0, timedOut: false, text: "<loop-state>seen</loop-state>",
 			usage: { input: 1, output: 1, cost: 0, turns: 1 } };
 	};
-	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: dir }),
+	const host = createHostRuntime({ dir, config: () => cached, queueConfig: () => loadConfig(dir),
+		session: () => ({ cwd: dir }),
 		runner, mcpTools: () => [], log: () => undefined });
 	try {
+		assert.equal(host.runQueue().limit, 3);
+		fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+		assert.equal(host.runQueue().limit, 1);
 		const first = await host.stores.jobs.add(makeJob(dir, { id: "cron-busy", name: "busy" }));
 		const manual = await host.stores.jobs.add(makeJob(dir, { id: "cron-manual", name: "manual",
 			createdAt: new Date().toISOString() }));

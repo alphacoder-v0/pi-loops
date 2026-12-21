@@ -85,6 +85,17 @@ test("a waiting repeat cannot run alongside its job or block another job", () =>
 	assert.equal(other.claimNext(owner(11, "b"), 2, 5_000)?.id, "repeat");
 });
 
+test("a producer reads the current limit while holding the claim lock", () => {
+	const queue = new RunQueueStore(tmp("pi-loops-queue-limit-"));
+	queue.enqueue(input("busy"));
+	queue.claimNext(owner(10, "a"), 3);
+	const slots = new SubagentSlots(() => fs.existsSync(queue.lock) ? 1 : 3, {
+		queue, owner: owner(11, "b"),
+	});
+	assert.equal(slots.acquire(input("later")), undefined);
+	assert.equal(queue.summary(1).queued, 1);
+});
+
 test("owner mismatch cannot mutate a live claim", () => {
 	const queue = new RunQueueStore(tmp("pi-loops-run-queue-owner-"));
 	queue.enqueue(input("run-a"), 1_000);

@@ -280,8 +280,12 @@ export class RunQueueStore {
 	}
 
 	/** Claim one known item, used by a producer that already owns its request row. */
-	claim(id: string, owner: QueueOwner, limit: number, now = Date.now()): RunRequest | undefined {
-		return this.mutate((file) => this.claimInFile(file, owner, limit, now, id));
+	claim(id: string, owner: QueueOwner, limit: number | (() => number), now = Date.now()): RunRequest | undefined {
+		// A process can wait for this lock while the limit changes. Read it after taking the lock.
+		return this.mutate((file) => {
+			const capacity = typeof limit === "number" ? limit : limit();
+			return this.claimInFile(file, owner, capacity, now, id);
+		});
 	}
 
 	/** Associate the actual run id after the existing RunList/RequestStore claim succeeds. */
