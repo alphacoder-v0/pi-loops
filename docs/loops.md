@@ -9,6 +9,9 @@ expand **Automation queue** in **Loops**. **Background** shows the same running 
 The first waiting task has position 1. A run can wait for another run to finish or for its
 conversation to become available. A number of collapsed ticks means one run covers several due times.
 
+- Click **Run** or enter `/cron run <job>` while the same check waits. You keep its position
+  and original start conditions. A loop sends one result card to each chat that asked, even if
+  you click twice. A plain job answers in its own chat as usual.
 - Use **Cancel** or `/cron queue cancel <run_id>` for a waiting task. Its job and next schedule remain.
   Pending answers use the Inbox cancellation action to keep the approval record consistent.
 - Use **Stop this run** or `/cron stop <run_id>` for an active background run. Stop a turn in an open
@@ -479,7 +482,8 @@ A run writes into the conversation that created its loop only when there is some
 - a run a person asked for (`/cron run <loop>`, or the run button in the page) gets a card in the
   conversation that asked, whatever its place among the loop's runs and whichever conversation created
   the loop. Its card also shows the first line of the run's reply, cut at 120 characters, with escape
-  codes and bidi controls taken out;
+  codes and bidi controls taken out. If several chats ask for the same waiting check, each gets
+  one card. Cancelling the wait cancels that check for all of them and sends no result card.
 - a run that fell back from its pinned model says so on its card, under the title:
   `! pinned model <model> is unavailable (<reason>); using <model>`, redacted and cut at 120
   characters;
@@ -836,7 +840,11 @@ instead of promising a later time. One-shots (`in 10m`, `at <ISO>`) are refused 
 deletes a `once` job after it fires, notes included, and records the removal in the control-plane
 audit like any other.
 
-`/cron run <ref>` fires a job now instead of at its next due time, and that run counts as a run: a
+`/cron run <ref>` keeps an existing wait for this job. It reports the position and keeps the same
+run ID, scheduled time, limits and tool permissions. A tick that arrives while a manual check waits
+joins that check too. An event replay remains separate.
+
+With no check waiting, `/cron run <ref>` requests one now. This counts as a run. A
 `once` job is fired and then removed (an enabled job with nothing left to fire is worse than none),
 an `every <dur>` job's interval restarts from now, and a `cron` job's next run is unchanged — the
 expression says when it runs, not the last run. A disabled plain job is refused rather than run: its

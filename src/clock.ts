@@ -745,7 +745,8 @@ function slotRows(context: SlotContext): SlotRows {
 	const collapseTarget = queued.find((row) => {
 		if (row === refused) return false;
 		const manual = row.source.startsWith("cron-run:");
-		if (view.queueOverlaps && context.mineKind === "loop" && (row.run || manual)) return false;
+		if (!row.run && manual && row.payload?.events?.length) return false;
+		if (view.queueOverlaps && context.mineKind === "loop" && row.run) return false;
 		return view.kind !== "background" || row.mode !== "attended" || manual;
 	});
 	const missed = slot < view.startedAt - view.tickMs ? stamp(slot) : undefined;
@@ -837,7 +838,11 @@ export function writeSlot(decision: SpendDecision, stores: Pick<TickStores, "req
 	let t2: T2 = "nothing";
 	if (decision.do === "row") {
 		if (decision.replaces) stores.requests.remove(decision.lane, [decision.replaces]);
-		t2 = stores.requests.appendIfAbsent(decision.row) ? "wrote" : "there";
+		// A manual wait can land between the clock read and this write. Check it again under the lane lock.
+		t2 = stores.requests.appendIfAbsent(decision.row, {
+			collapse: true,
+			done: (row) => !!row.run || !row.source.startsWith("cron-run:") || !!row.payload?.events?.length,
+		}) ? "wrote" : "there";
 	}
 	else if (decision.do === "collapse") t2 = stores.requests.collapse(decision.lane, decision.onto, decision.slot, decision.overlap);
 	return { decision, t2, [written]: true };
@@ -1083,7 +1088,15 @@ export function proposedWaits(name: string): string {
 	return `is proposed and waits for your yes: /cron enable ${name} asks again`;
 }
 
-export type RunNow = { readonly refused: string } | { readonly row: UnclaimedRow; readonly move: CursorMove; readonly session: string; readonly epoch: number | undefined };
+export type RunNow =
+	| { readonly refused: string }
+	| { readonly queued: true }
+	| {
+		readonly row: UnclaimedRow;
+		readonly move: CursorMove;
+		readonly session: string;
+		readonly epoch: number | undefined;
+	};
 
 /** Why the job's placement refuses an immediate run here, or undefined when it can run in `where`. */
 function placementRefusal(job: LoopJob, where: ReturnType<typeof whereRuns>): string | undefined {
@@ -1119,7 +1132,7 @@ export function decideRunNow(job: LoopJob | undefined, clock: JobClock | undefin
 	if (placed !== undefined) return { refused: placed };
 	const session = where.kind === "host" ? job.sessionId : scope.view.sessionId;
 	if (!session || (where.kind === "here" && scope.epoch === undefined)) return { refused: "has no chat to run in (pi-loops in the background has no session)" };
-	if (plainPromptRow(rows, job.id, false)) return { refused: "already has its prompt queued in this conversation" };
+	if (plainPromptRow(rows, job.id, false)) return { queued: true };
 	const { row, move } = runNowWrite(job, clock, scope.self, now);
 	return { row, session, epoch: where.kind === "host" ? undefined : scope.epoch, move };
 }

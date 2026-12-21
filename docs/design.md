@@ -159,6 +159,13 @@ any spare capacity. The lane checks for a new failure pause before starting the 
 This can keep a slow loop busy on consecutive runs. Existing configurations keep the old skip
 count and frequency. Catch-up still creates at most one run for missed ticks.
 
+A **Run** click joins the waiting check under the same request file lock as a claim. Only the
+card recipients change. The original source, permissions, clock and admission position stay intact.
+The claim reads the recipients under that lock, including a request that arrived after the first
+read. The cost is a rewrite of the loop's request file and a small list of asking conversations
+in its run record. The page shows a card confirmation only for the matching run in the asking
+conversation. A second click cannot schedule a second check. Event replays stay separate.
+
 Claiming is a short two-step hand-off. A producer claims a RunQueue item under `run-queue.lock`, then
 claims the existing request row through `RunList` or starts the existing runner. If the downstream
 claim fails, the queue item is returned to `queued`. Completion and failure are written after the
@@ -550,7 +557,8 @@ answered after it. Nothing turns the cap off in a window: `[engine] window_guard
 background process runs no attended row but one: a plain job's `/cron run` row in a closed
 conversation, which it runs as the job's turn, under the job's cap and the guard above (a due slot
 collapses onto it). Every other attended row waits for a window.
-`/cron run` is typed: its row goes before the clock's rows.
+A new `/cron run` row goes before the clock's rows. Joining a scheduled prompt keeps its original
+place and permissions.
 
 ### 23. Chat requests from the browser
 

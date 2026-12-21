@@ -65,7 +65,7 @@ import {
 import { removeOpenFile, sweepOpenFiles, writeOpenFile } from "./open-file.ts";
 import { DEVICE_COOKIE, DEVICE_STORAGE_KEY, DeviceStore, KEY_KINDS, type KeyKind, UrlKeys, sameSecret } from "./page-devices.ts";
 import { isInsideDir, realpathish, sameProject } from "./paths.ts";
-import { RequestStore, type Row } from "./requests.ts";
+import { RequestStore, type Row, requestedHere } from "./requests.ts";
 import { awayIn, markProjectSeen, type ProjectSince } from "./seen.ts";
 import { listRecipes, type Starter, starters } from "./recipe.ts";
 import { type DynamicTriggerRule, newTraceId, TriggerStore } from "./triggers.ts";
@@ -1280,7 +1280,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		 * list that silently drops things is worse than a longer list.
 		 */
 		const inThisProject = (j: any) => sameProject(j.cwd, cwd);
-		const allJobs = listed(loopsHere());
+		const allJobs = listed(loopsHere(), currentSession);
 		const now = Date.now();
 		const hostPid = liveHostService(LOOPS_DIR, { self: true })?.pid; // the page runs inside the background
 		const hostUp = hostPid !== undefined;
@@ -1351,6 +1351,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			failing: failingJobs([j])[0]?.status.streak,
 			running: !!j.status.run || heldClaim(j) !== undefined,
 			run: runStopOf(j),
+			requestedRunId: j.requestedRunId,
 			// How the loop's latest run ended, which is what the row says once a stop is through.
 			lastEnd: lastEndOf(j.id),
 			// A loop's worth, and at most one suggestion that never applies itself (src/job-tune.ts).
@@ -1428,7 +1429,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	const loopsHere = (): LoopJob[] => readFor("jobs", () => jobStore.load());
 	const rulesHere = (): DynamicTriggerRule[] => readFor("rules", () => audit.load());
 	/** The jobs as the lists show them: a loop's run, failures and last error come from its rows and run log (src/job-status.ts `listedJob`). */
-	const listed = (jobs: readonly LoopJob[]): ListedJob[] => {
+	const listed = (jobs: readonly LoopJob[], session?: string): (ListedJob & { requestedRunId?: string })[] => {
 		let byJob: ReadonlyMap<string, JobHistory> = new Map();
 		if (jobs.length) {
 			try { byJob = history(); }
@@ -1442,7 +1443,10 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 				let rows: Row[] = [];
 				try { const lane = j?.stateful && typeof j.id === "string" ? loopLane(j.id) : undefined; if (lane) rows = requests.list(lane); }
 				catch { /* an unreadable lane lists as one with no rows */ }
-				return listedJob(j, typeof j?.id === "string" ? cursors[j.id] : undefined, rows, typeof j?.id === "string" ? byJob.get(j.id) : undefined);
+				const job = listedJob(j, cursors[j.id], rows, byJob.get(j.id));
+				// The page may confirm a card only for this conversation and this waiting run.
+				const request = session && rows.find((row) => !row.run && requestedHere(row, session));
+				return request ? { ...job, requestedRunId: request.id } : job;
 			} catch (err: any) {
 				// A hand-written entry the reader cannot fold lists with its definition and no status.
 				opts.log(`pi-loops web: loop state: ${errorText(err)}`);

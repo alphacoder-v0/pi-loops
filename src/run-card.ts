@@ -38,7 +38,12 @@ export function runCardFor(r: CardRun): "card" | "quiet" {
  * project.
  */
 export function runCardsHere<R extends Pick<RunRecord, "cwd" | "forSession" | "requestedBy">>(fresh: readonly R[], here: { sessionId: string | undefined; inProject: (cwd: string) => boolean }): R[] {
-	return fresh.filter((r) => (r.requestedBy ? r.requestedBy.sessionId === here.sessionId : here.inProject(r.cwd) && (!r.forSession || r.forSession === here.sessionId)));
+	return fresh.filter((r) => {
+		const by = r.requestedBy;
+		if (!by) return here.inProject(r.cwd) && (!r.forSession || r.forSession === here.sessionId);
+		return !!here.sessionId && (by.sessionId === here.sessionId ||
+			(Array.isArray(by.also) && by.also.includes(here.sessionId)));
+	});
 }
 
 /**

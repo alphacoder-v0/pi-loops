@@ -55,6 +55,31 @@ test("[R1] RunList.claim writes the matching claim and omits an undefined procSt
 	assert.equal(noStart.run.started_at, stamp(now));
 });
 
+test("a click between reading and claiming a loop reaches its card without replacing the scheduled prompt", () => {
+	const store = new RequestStore(tmp());
+	const list = new RunList();
+	const original = { ...row("due"), lane: "@cron-abc" };
+	store.append(original);
+	const manual = {
+		...original, id: "clicked", source: "cron-run:job" as const,
+		payload: { ...original.payload!, text: "new", requested_by: "here" },
+	};
+	assert.ok(store.requestLoopRun(manual, false));
+	const claimed = list.claim(store, original, by, run(), now)!;
+	assert.equal(claimed.payload?.requested_by, "here");
+	assert.equal(claimed.payload?.text, original.payload?.text);
+	assert.equal(store.requestLoopRun(manual, false), false);
+});
+
+test("an event replay and a manual loop check keep separate requests", () => {
+	const store = new RequestStore(tmp());
+	const manual = { ...row("click"), source: "cron-run:job" as const };
+	const replay = { ...manual, id: "replay", payload: { ...manual.payload!, events: ["event"] } };
+	store.append(replay);
+	assert.ok(store.requestLoopRun(manual, false));
+	assert.deepEqual(store.list(manual.lane).map((r) => r.id), ["replay", "click"]);
+});
+
 test("[R2] RunList.claim lists the run before it writes the claim.", () => {
 	const list = new RunList();
 	const request = row("R2");

@@ -1316,7 +1316,10 @@ export default function piLoops(pi: ExtensionAPI) {
 			const queue = runQueueSnapshot(runQueue, subagentSlots.limit);
 			const item = queue.items.find((entry) => entry.jobId === jobId && entry.state === "queued");
 			if (item?.state === "queued") return `${label} queued · position ${item.position} · /cron queue`;
-			return `running ${label} in the background…`;
+			if (queue.items.some((entry) => entry.jobId === jobId && entry.state === "running")) {
+				return `running ${label} in the background…`;
+			}
+			return `${label} run requested · /cron runs`;
 		} catch { return "Automation queue unavailable · automation dispatch is paused"; }
 	}
 
@@ -1472,6 +1475,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				const now = Date.now();
 				const book = stores.book();
 				const decision = decideRunNow(book.jobs.find((item) => item.id === job.id), book.clock.jobs[job.id], stores.requests.list(sessionId), { kind: "window", self: createdBy(), view: ownerView(), epoch: binding.heldEpoch(sessionId) }, now);
+				if ("queued" in decision) return true;
 				// A closed conversation's run is the background's (epoch undefined): asked of a background that is not
 				// running, it would only wait, so it is refused as a loop's run is.
 				let backgroundDown = false;
@@ -1481,7 +1485,9 @@ export default function piLoops(pi: ExtensionAPI) {
 				}
 				if ("refused" in decision) return decision.refused;
 				if (backgroundDown) return `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; its conversation is closed, so it runs in the background`;
-				if (!stores.requests.appendIfAbsent(decision.row)) return "is already running";
+				// A closed chat can be waiting for capacity before its prompt exists.
+				if (decision.epoch === undefined && runQueue.list({ jobId: job.id, state: "queued" }).length) return true;
+				if (!stores.requests.appendIfAbsent(decision.row, { collapse: true })) return true;
 				enqueueAutomationRun(subagentSlots, conversationIntent(decision.row, loopLabel(job)), "wait");
 				executor.produced(decision.row);
 				const line = waitingLine(decision.row.source, decision.row.id, loopLabel(job));
