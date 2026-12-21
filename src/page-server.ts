@@ -344,11 +344,19 @@ const UI_COMMANDS: Record<string, string> = {
 };
 
 /**
+ * The commands pi-loops itself registers, in the spelling src/pi-loops.ts gives pi.registerCommand
+ * (test/command-names.test.ts holds this list to that one). When the extension is not loaded in
+ * the session these are missing for its own reason, and the built-in answer below names the wrong
+ * cause: `/recipe` was never one of pi's terminal commands.
+ */
+export const PI_LOOPS_COMMANDS = ["cron", "crontab", "loop", "goal", "inbox", "triggers", "pi-loops", "recipe", "session-share", "session-export", "session-import", "new-trigger"];
+
+/**
  * pi's *built-in* slash commands do not exist in rpc mode — `get_commands` returns only extension
  * commands and skills, and anything else is delivered to the model as literal text. Sending
  * `/help` and getting a paragraph of prose back is worse than being told it is not here.
  */
-function commandRefusal(text: string, child: PageChild) {
+export function commandRefusal(text: string, child: PageChild) {
 	const trimmed = text.trim();
 	if (!trimmed.startsWith("/")) return undefined;
 	// Lowercased, as the page lowercases it before deciding which commands it runs itself. Without
@@ -361,6 +369,9 @@ function commandRefusal(text: string, child: PageChild) {
 	// than "not a command" about something this server does implement.
 	if (PAGE_COMMANDS.some((c) => c.name === name)) {
 		return { success: false, error: `/${name} is run by the page — reload this tab to get the version that does it` };
+	}
+	if (child.catalog.piLoopsLoaded === false && PI_LOOPS_COMMANDS.includes(name)) {
+		return { success: false, error: `/${name} — ${NO_PI_LOOPS}` };
 	}
 	const hint = UI_COMMANDS[name];
 	return {
