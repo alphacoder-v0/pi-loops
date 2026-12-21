@@ -115,8 +115,41 @@ test("a loop's run that its process took down runs again at the next tick, with 
 		await tick(second, t0 + 600_000);
 		await tick(second, t0 + 630_000);
 		assert.equal(calls.length, 2, "the interrupted slot runs again at once");
+		const attempts = new RunQueueStore(dir).list({ jobId: ID });
+		assert.deepEqual(attempts.map((item) => [item.state, item.attempt]), [["completed", 2]]);
 		assert.equal(second.stores.jobs.load().find((j) => j.id === ID)?.skippedOverlap ?? 0, 0);
 	} finally { hold?.(); await second.stop(); }
+});
+
+test("cancelling a recovered loop survives recent history pruning and leaves the next tick alone", async () => {
+	const dir = tmp();
+	const now = Date.now();
+	let release: (() => void) | undefined;
+	const first = start(dir, () => new Promise((resolve) => { release = () => resolve(OK); }));
+	const calls: string[] = [];
+	const second = start(dir, async (req) => { calls.push(req.runId); return OK; });
+	try {
+		await first.stores.jobs.add(loop(dir, now, 600_000) as any);
+		await runRiders(first, now);
+		orphan(first);
+		const queue = new RunQueueStore(dir);
+		const [old] = queue.recoverExpired();
+		assert.equal(cancelAutomation(queue, second.stores.requests, old.id), true);
+		// An interrupted claim still has to be closed. Forgetting this cancellation now would revive it.
+		for (let i = 0; i < 201; i++) {
+			const id = "other-" + i;
+			queue.enqueue({ id, kind: "manual", label: "other" });
+			queue.cancelQueued(id, Date.now() + i + 1);
+		}
+		assert.ok(queue.isCancelled(old.id));
+		await tick(second, now + 1000);
+		await tick(second, now + 2000);
+		assert.deepEqual(second.stores.requests.list(loopLane(ID)!), []);
+		assert.deepEqual(calls, []);
+		await tick(second, now + 600_000);
+		assert.equal(calls.length, 1);
+		assert.notEqual(calls[0], old.id);
+	} finally { release?.(); await first.stop(); await second.stop(); }
 });
 
 test("a loop parked after its third interrupted run files nothing in the inbox, and says so in the log, as main", async () => {

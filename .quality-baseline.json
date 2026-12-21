@@ -3639,17 +3639,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "c197e6ddad9e2b46": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/engine.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: Closed",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "2757fcf87e2d8057": {
       "check": "dead-code",
       "rule": "unused-type",
@@ -5740,6 +5729,12 @@
     },
     {
       "at": "2026-12-21T02:34:14+00:00",
+      "event": "prune",
+      "removed": 1,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-21T09:19:36+00:00",
       "event": "prune",
       "removed": 1,
       "tightened": 0
