@@ -82,6 +82,73 @@ test("parseAddArgs: single-token aliases and 'every hour'", () => {
 	assert.deepEqual(parseAddArgs("每天 看一下 issues").schedule, { kind: "cron", expr: "0 9 * * *" });
 });
 
+test("parseAddArgs reads the time on the card and keeps the full prompt", () => {
+	for (const [words, expr] of [
+		["daily 18:30", "30 18 * * *"],
+		["weekdays 09:00", "0 9 * * 1-5"],
+		["weekdays at 6 pm", "0 18 * * 1-5"],
+		["weekly Mon 09:00", "0 9 * * 1"],
+		["every morning at 9", "0 9 * * *"],
+		["every day at 9am", "0 9 * * *"],
+		["every Monday at 5:30 PM", "30 17 * * 1"],
+		["every 15 minutes", "*/15 * * * *"],
+		["once an hour", "0 * * * *"],
+		["每天下午3点", "0 15 * * *"],
+		["每天 下午3点", "0 15 * * *"],
+		["每周三下午2点", "0 14 * * 3"],
+		["工作日18点", "0 18 * * 1-5"],
+		["周末 晚上 8 点 半", "30 20 * * 0,6"],
+		["每周一 09:30", "30 9 * * 1"],
+		["每天 上午 9 点 30 分", "30 9 * * *"],
+		["每 15 分钟", "*/15 * * * *"],
+	]) {
+		const args = parseAddArgs(`--stateful ${words} 提醒我  "喝水"`);
+		assert.deepEqual(args.schedule, { kind: "cron", expr }, words);
+		assert.equal(args.scheduleText, words);
+		assert.equal(args.prompt, '提醒我  "喝水"');
+	}
+});
+
+test("parseAddArgs keeps local dates and compound durations whole", () => {
+	for (const head of ["at", "once"]) {
+		const args = parseAddArgs(`${head} 2027-01-07 18:00 remind me`);
+		assert.deepEqual(args.schedule, { kind: "once", at: new Date(2027, 0, 7, 18).getTime() });
+		assert.equal(args.prompt, "remind me");
+	}
+	assert.deepEqual(parseAddArgs("in half an hour check", 42).schedule, { kind: "once", at: 1_800_042 });
+	assert.deepEqual(parseAddArgs("in an hour check", 42).schedule, { kind: "once", at: 3_600_042 });
+	assert.deepEqual(parseAddArgs("in 1h30m check", 42).schedule, { kind: "once", at: 5_400_042 });
+	const args = parseAddArgs("every 1 hour 30 minutes 15 seconds check 2 items");
+	assert.deepEqual(args.schedule, { kind: "every", ms: 5_415_000 });
+	assert.equal(args.prompt, "check 2 items");
+});
+
+test("parseAddArgs respects quotes and leaves ordinary words in the prompt", () => {
+	for (const [words, prompt] of [
+		['"every day"', "at 9am check"],
+		['"daily"', "18:30 is the cutoff"],
+		["daily", '"18:30" is the cutoff'],
+		["every 1h", '"30m" is the cutoff'],
+		['every "1 hour"', "30m is the cutoff"],
+		["每天", "分析一下 每周 的报告"],
+		["每天 9点", "3 件事"],
+		["工作日", "汇总 18:30 的结果"],
+		["daily", "9 issues need review"],
+		["every 1h", "2 items need review"],
+		["@daily", "18:30 is the cutoff"],
+	]) assert.equal(parseAddArgs(`${words} ${prompt}`).prompt, prompt, words);
+});
+
+test("parseAddArgs rejects bad clocks before it can save a shorter schedule", () => {
+	for (const words of [
+		"daily 26:00", "weekdays 9:60", "weekly Mon 25:61", "every day at 9:60",
+		"每天 26:00", "工作日 25:00", "每周一 下午16点", "at 2027-01-07 25:00",
+		"工作日 ２５：００", "每天 下午3:30",
+	]) assert.throws(() => parseAddArgs(`${words} report`), /no such (local )?time/, words);
+	assert.throws(() => parseAddArgs("every 30s report"), /minimum every interval/);
+	assert.throws(() => parseAddArgs("daily 18:3 report"), /invalid schedule/);
+	assert.throws(() => parseAddArgs("daily 18:30"), /missing prompt/);
+});
 
 test("a thinking level is a level pi knows, wherever it is typed", () => {
 	// `--thinking hgih` was stored as typed and cast into `createAgentSession` at run time, so the
