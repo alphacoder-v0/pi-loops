@@ -108,6 +108,7 @@ test("work the user asked for directly is never refused a slot, so the count can
 
 test("manual work waits behind a scheduled run at limit one and starts without a second tick", async () => {
 	const dir = tmp("pi-loops-slots-manual-");
+	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 3\n");
 	const cached = loadConfig(dir);
 	const calls: string[] = [];
 	let release!: () => void;
