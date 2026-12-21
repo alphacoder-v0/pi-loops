@@ -164,7 +164,9 @@ Schedules are local time: 5-field cron (`*/n`, ranges, lists, `mon-fri`, `jan`),
 `@monthly`. `daily` means 09:00 local; `@daily` means midnight. The words the Loops panel prints
 parse as themselves: `daily 18:30`, `weekdays 09:00` (bare `weekdays` lands on 09:00 like `daily`),
 `weekly Mon 09:00` or a full day name, `every minute` and `every 15 min` — a step that does not
-divide the hour (`every 45 min`) is the relative every, since it is no clock pattern. Also
+divide the hour (`every 45 min`) is the relative every, since it is no clock pattern. The watch
+card's sentence register of the same parses too: `every day at 09:00`, `weekdays at 09:00`,
+`every Monday at 09:00`, `every 15 minutes`. Also
 `every 30m`, `in 10m` and
 `at 2026-09-08T18:00` (one-shot jobs are removed after they fire). The minimum `every <dur>` is
 `1m`: the tick is 30 s, and a sub-minute interval would run on every tick, so it is refused with
