@@ -68,8 +68,13 @@ test("scheduleWords reads the common expressions and leaves the rest as they are
 	assert.equal(scheduleWords({ kind: "cron", expr: "0 9 * * *" }), "every day at 09:00");
 	assert.equal(scheduleWords({ kind: "cron", expr: "0 19 * * 1-5" }), "weekdays at 19:00");
 	assert.equal(scheduleWords({ kind: "cron", expr: "*/30 * * * *" }), "every 30 minutes");
+	assert.equal(scheduleWords({ kind: "cron", expr: "*/1 * * * *" }), "every minute");
 	assert.equal(scheduleWords({ kind: "cron", expr: "0 * * * *" }), "every hour");
 	assert.equal(scheduleWords({ kind: "cron", expr: "5 4 1 * *" }), "5 4 1 * *");
+	// A step that does not divide the hour fires at uneven gaps across the hour boundary: the words
+	// would lie, as in the Loops panel (src/schedule.ts minuteStepWords), so the expression stays.
+	assert.equal(scheduleWords({ kind: "cron", expr: "*/7 * * * *" }), "*/7 * * * *");
+	assert.equal(scheduleWords({ kind: "cron", expr: "*/45 * * * *" }), "*/45 * * * *");
 	assert.equal(scheduleWords({ kind: "every", ms: 60_000 }), "every 1m");
 });
 
