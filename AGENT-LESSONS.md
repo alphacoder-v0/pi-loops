@@ -114,14 +114,15 @@
   `test/sim-model.test.ts`, and each allowance has a named reason.** Incident: in #246 an allowance
   hid a person message answered twice.
 - **Diagnose intermittent failures from the failed run.** In #289, 30 isolated passes missed the late `EPIPE` that could end pi. See `test/child-stdin.test.ts`. Journey J6 (#281) clicked Mark all seen before the page received the latest answer. Wait for the observable condition in journeys and page tests.
-  The journey boot checks also timed out in full runs while isolated runs passed. The effect of suite load on pi's 15-second `get_state` wait is unmeasured.
+  In #829 the first state reply took longer while a second checkout ran tests. A separate test with
+  three competing processes on one core hit the 15-second timeout. The original cause is unconfirmed.
 
 - **A flake that this file records has an open issue, and "known flake" is not a pass.** Incident:
   the journey boot test (above) failed in full runs of #290 and #291; #292, #293, #295 and #303 then
   each merged with a note that named it, and no issue tracked it or measured its cause. A PR that
-  sees a recorded flake links its issue and attaches the files of the failed run. Check owed: an
-  issue for `test/slow/journey-harness.test.ts` that measures `get_state` under the suite's own
-  parallelism.
+  sees a recorded flake links its issue and attaches the files of the failed run. The journey harness
+  [measures page startup](docs/agents/testing.md#measure-page-startup) in `test/slow/journey-harness.test.ts`.
+  Keep its `first get_state` line with the failure. The full test time includes setup and cleanup.
 - **A test that uses a random value asserts nothing that depends on which value it got.**
   Incident: `test/store.test.ts` looked a job up by the first 8 characters of its random id; 3 of
   those are random, so in about 1 run in 4096 two jobs shared the prefix and the test failed (macOS,

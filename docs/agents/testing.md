@@ -33,6 +33,25 @@ Measure real pi behaviour before changing its simulated behaviour in `test/sim/w
 - **Mutation.** `node scripts/mutate.mjs --check` checks that each find string matches once. An INVALID mutant needs a corrected list or a reviewed removal. Run a new untracked list by name. After a restore failure (exit 2), inspect the named file before continuing.
 - **Lint.** Await promises or handle their rejections. An unhandled rejection can end the pi process. Explain deliberately ignored exceptions, render local times with `stamp()`, and attach each doc comment to its declaration. Add a correctness rule when the same class of mistake has cost the project twice.
 
+### Measure page startup
+
+Compare the same checkout on its own and alongside the other slow tests. Keep the time limits in place.
+
+```sh
+PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/slow/journey-harness.test.ts
+npm run test:slow
+```
+
+Use the first `get_state` line for the checkout and the second for the archive. Each reports the system-wide
+one-minute load average before and after boot. `cores` gives the parallelism available to the test process.
+`setup` runs from the call to start the page child until the host asks for its state. `wait` runs from that
+request until the reply or failure. The child can still be loading during `wait`. The 15-second limit
+applies to this wait.
+
+The page launcher in the sandbox gets `NODE_DEBUG=pi-loops-page`. The test copies only the result and durations
+from `loops/host.log`. A missing line can mean the host did not get that far or the archive predates the trace.
+Keep the original error with the timings. Report a budget overrun separately, even if every test passed.
+
 ## Exercise the browser or terminal
 
 The journey runner uses a sandbox and a stand-in model. Run one journey with `npm run journey -- J1`. The full run uses four lanes by default. Use `--lanes <n>` to change the count or `--receipt <file> --criterion journeys --produced-by <name>` to write a receipt from one process. Some existing journeys also inspect private files as evidence of progress. For a new journey, check the result through the page, terminal, or CLI. For local page development, start the host with `PI_LOOPS_PAGE_DEV=1` to reload `src/web/` on each page load.
