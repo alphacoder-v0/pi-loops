@@ -634,6 +634,19 @@ test("a watch the person is asked about runs in this project: a cwd outside it i
 	}
 });
 
+test("the skill offers a session goal before it opens and explains how to start work", async () => {
+	const { formatSkillsForPrompt, loadSkillsFromDir } = await import("@earendil-works/pi-coding-agent");
+	const { skills } = loadSkillsFromDir({ dir: path.join(process.cwd(), "skills"), source: "local" });
+	const skill = skills.find((s) => s.name === "pi-loops");
+	assert.ok(skill);
+	const listing = formatSkillsForPrompt([skill]);
+	assert.match(listing, /keep working until/i);
+	assert.match(listing, /直到测试通过/);
+	const body = fs.readFileSync(skill.filePath, "utf8");
+	const row = body.split("\n").find((line) => /^\| keep working until/i.test(line));
+	assert.match(row ?? "", /\/goal <condition>.*send a prompt to begin/i);
+});
+
 test("cron_create names the schedule words with the times they mean, and SKILL.md names the inbox CLI", async () => {
 	const f = askFixture();
 	try {
@@ -662,9 +675,6 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		// the CLIs it names are the ones the danger policy already allows read-only.
 		assert.match(skill, /pi-loops recipe list/);
 		assert.match(skill, /pi-loops recipe show <name>/);
-		// The goal row: "keep working until" maps to the stop-condition primitive, which only the
-		// person can set — the model that does not know /goal exists cannot route the ask.
-		assert.match(skill, /\/goal <condition>/);
 		// SKILL.md is the model's first routing table, ahead of the description: every schedule word
 		// it names is what the parser does with it, as the description's words are.
 		assert.match(skill, /pass the person's own words/i);
