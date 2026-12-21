@@ -1778,14 +1778,21 @@ function ruleCard(r) {
 }
 
 /** The cards' buttons: run, answer, pause/resume and copy, wired after each redraw. */
-function wireSidebarCards(box) {
+function wireSidebarCards(box, rail) {
   box.querySelectorAll("[data-run]").forEach((b) => (b.onclick = async (e) => {
     // A click anywhere in a summary toggles the card; the run button is a summary's own button,
     // not a way to open the prompt.
     e.preventDefault(); e.stopPropagation();
     // Answered where it landed, as a pause is: nothing for the seconds until the next poll was a
     // dead window and a double-click bait. The word is the one the terminal has for the same ask.
+    if (b.disabled) return;
+    const waiting = waitingForJob(rail.runQueue, b.dataset.run);
+    const job = rail.automation.jobs.find((j) => j.id === b.dataset.run);
+    // The card already confirms this request. Refresh the position without another chat notice.
+    if (waiting && job?.requestedRunId === waiting.runId) return refreshRail().catch(() => {});
+    b.disabled = true;
     const r = await api("/trigger/immediate", { id: b.dataset.run });
+    b.disabled = false;
     stateNote.set(b.dataset.run, r.success ? "Running…" : "Could not do that: " + str(r.error || "no answer"));
     refresh().catch(() => {});
   }));
@@ -1833,7 +1840,7 @@ function renderSidebar() {
     });
     box.innerHTML = html;
     afterSidebarDraw(box, r, a);
-    wireSidebarCards(box);
+    wireSidebarCards(box, r);
     drawAutomationQueue(r.runQueue, r.runQueueUnavailable === true);
   }
   if (r) {

@@ -9421,7 +9421,16 @@ test("the waiting line only promises a card for this chat and this request", asy
 		try {
 			const line = textOf(loopSlot());
 			assert.match(line, /queued · position 2/);
-			assert.equal(line.includes("Already queued · position 2. One result in Chat."), requestedRunId === "waiting");
+			const joined = requestedRunId === "waiting";
+			assert.equal(line.includes("Already queued · position 2. One result in Chat."), joined);
+			const button = (globalThis as any).document.getElementById("auto").querySelectorAll("[data-run]")[0];
+			const polls = () => dom.calls.filter((call) => call.url.startsWith("/automation?")).length;
+			const before = polls();
+			await Promise.all([press(button), press(button)]);
+			await settled();
+			assert.ok(polls() > before);
+			const runs = dom.calls.filter((call) => call.url.endsWith("/trigger/immediate"));
+			assert.equal(runs.length, joined ? 0 : 1);
 		} finally { dom.dispose(); }
 	}
 });
