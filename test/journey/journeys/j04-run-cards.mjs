@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { DEFAULT_REPLY } from "../boot.mjs";
+import { pageFor, shotFor } from "../browser.mjs";
+import { jsonl } from "../jsonl.mjs";
 
 export const id = "J4", title = "Five runs of a loop: the first and every one asked for card in the conversation that made it, with the reply; five in the strip and the panel", expect = "head", active = true, page = "new", tui = true, needs = ["agent-browser"];
 const JOB = "cron-journey-run-card";
@@ -9,7 +11,6 @@ export function seed(dirs) {
 	fs.writeFileSync(path.join(dirs.loops, "jobs.json"), JSON.stringify({ version: 3, jobs: [{ id: JOB, name: "journey-card", schedule: { kind: "every", ms: 60000 }, stateful: true, prompt: "report the journey run", cwd: dirs.project, enabled: false, catchUp: true, createdAt: new Date(Date.now() + 120000).toISOString() }] }));
 }
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; /* the lease holder exited */ } };
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
@@ -68,12 +69,8 @@ export async function run(ctx) {
 	fs.writeFileSync(conversationFile, after.map((r) => [r.data.title, ...(r.data.lines ?? [])].join("\n  ")).join("\n") + "\n");
 	ctx.addEvidence(conversationFile);
 
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const page = pageFor(ctx);
+	const shot = shotFor(ctx);
 	// The conversation that created the loop, where its cards are: only there do they say "in chat".
 	ctx.browser("open", `${ctx.boot.url}c/${ctx.boot.sessionId}/?token=${ctx.boot.token}`);
 	await ctx.waitFor("the today line says all ok", () => {

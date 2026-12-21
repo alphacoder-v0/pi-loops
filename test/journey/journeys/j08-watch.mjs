@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor } from "../browser.mjs";
 
 export const id = "J8", title = "One sentence proposes a schedule or a rule, answered from one card in the page or pi's selector in a terminal", expect = "head", active = true, milestone = "M6", page = "new", tui = true, needs = ["agent-browser"];
 
@@ -32,8 +33,7 @@ export async function run(ctx) {
 	const rules = () => (fs.existsSync(rulesFile) ? JSON.parse(fs.readFileSync(rulesFile, "utf8")).rules : []);
 	const jobs = () => (fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, "utf8")).jobs : []);
 	const modelCalls = () => (fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").split("\n").filter(Boolean).length : 0);
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const cardsIn = (where) => page(`[...document.querySelectorAll(${JSON.stringify(where)})].map((c) => ({ id: c.dataset.proposal || "", text: c.textContent, buttons: [...c.querySelectorAll(".acts:not(.others) button")].map((b) => b.textContent), status: (c.querySelector(".cstat") || {}).textContent || "" }))`);
 	const cards = () => cardsIn("#watchCards .proposal");
 	const planCards = () => page(`[...document.querySelectorAll("#watchCards .plan")].map((c) => c.textContent)`);

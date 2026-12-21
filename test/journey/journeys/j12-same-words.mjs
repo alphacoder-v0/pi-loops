@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { jsonl, textOf } from "../jsonl.mjs";
 
 export const id = "J12", title = "Two messages with the same words from the page are both answered", expect = "head", active = true, milestone = "M3b", page = "new", tui = false, needs = ["agent-browser"];
 
@@ -9,9 +10,6 @@ const WORDS = "check the build again";
 export function seed() {
 	return { modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify([{ match: WORDS, tool: "bash", args: { command: "sleep 6" } }]) } };
 }
-
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
-const textOf = (m) => (typeof m.content === "string" ? m.content : (m.content ?? []).map((c) => c.text ?? "").join(""));
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;

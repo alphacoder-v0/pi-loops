@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
+import { jsonl } from "../jsonl.mjs";
 
 export const id = "J9", title = "Stop a running background run from the page", expect = "head", active = true, milestone = "M7", page = "new", tui = false, needs = ["agent-browser"];
 
@@ -18,7 +20,6 @@ export function seed(dirs) {
 	return { modelEnv: { FAKE_MODEL_TOOL_COMMAND: "sleep 120" } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
@@ -28,14 +29,10 @@ export async function run(ctx) {
 		return Object.fromEntries([...said.matchAll(/^  running (\S+) \((run-[0-9a-f]+)\) since /gm)].map((m) => [m[1], m[2]]));
 	};
 	const runs = (id) => jsonl(path.join(loops, "runs.jsonl")).filter((r) => r.jobId === id);
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const row = (id) => `#auto [data-loopx="${id}"]`;
 	const rowText = (id) => page(`(document.querySelector(${JSON.stringify(row(id))}) || {}).textContent || ""`);
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const shot = shotFor(ctx);
 
 	// 1. Both loops are running in the background, each held by its sleep.
 	const run = await ctx.waitFor("both loops running", () => { const now = running(); return { ok: !!now["pr-watch"] && !!now.nightly, last: now, value: now["pr-watch"] }; }, 90000);

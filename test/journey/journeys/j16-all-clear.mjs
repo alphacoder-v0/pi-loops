@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
 
 export const id = "J16", title = "An empty inbox says what watches", expect = "head", active = true;
 export const milestone = "M7", page = "new", tui = false, needs = ["agent-browser"];
@@ -24,13 +25,8 @@ export function seed(dirs) {
 }
 
 export async function run(ctx) {
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const page = pageFor(ctx);
+	const shot = shotFor(ctx);
 	const said = /^Nothing needs you\. daily-digest is watching · next (tomorrow )?\d\d:\d\d\.$/;
 	const line = () => page(`(() => {
 		const n = document.getElementById("allClear");
