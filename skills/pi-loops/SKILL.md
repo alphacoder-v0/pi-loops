@@ -23,9 +23,15 @@ Never use `new_trigger` for time-based schedules; never use `cron_create` for co
 
 ## Schedules
 
+Pass the person's own words to `cron_create` rather than converting them yourself: the parser reads
 5-field cron (local time), `hourly` / `daily` / `weekly`, crontab's `@hourly` / `@daily` /
-`@weekly` / `@monthly`, `every 30m`, `in 10m`, `at 2026-09-08T18:00`. `daily` means 09:00 local;
-`@daily` means midnight.
+`@weekly` / `@monthly`, clocked words in both registers (`daily 18:30`, `weekdays 09:00`,
+`weekly Mon 09:00`, `every day at 9am`, `every Monday at 5pm`, `every morning at 9`), the Chinese
+shapes (`每天下午3点`, `工作日18点`, `周末晚上8点半`, `每周三下午2点`), steps (`every 15 minutes`,
+`every 2 hours`, `每30分钟`, `每2小时`), day and week steps as the relative every (`每2天`, `每2周`),
+and durations (`every 30m`, `in 10m`, `in an hour`, `every half hour`). `daily` means 09:00 local;
+`@daily` means midnight. Only a calendar-relative time ("tomorrow at 3pm") needs you to resolve the
+ISO `at` yourself.
 
 Everything is the machine's own clock, and it has no timezone of its own to set: `0 9 * * *` is nine
 in the morning where the machine is. With `at`, give a time and not only a date — `at 2026-09-08` is
