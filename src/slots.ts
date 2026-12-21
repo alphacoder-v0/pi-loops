@@ -127,7 +127,7 @@ export class SubagentSlots {
 		try {
 			const item = queue.enqueue(input ?? { kind: "manual", label: "automation" });
 			if (mode === "wait" || item.state === "cancelled") return undefined;
-			const claimed = queue.claim(item.id, owner, this.limit);
+			const claimed = queue.claim(item.id, owner, this.getLimit);
 			if (!claimed) {
 				if (this.free > 0 && !this.deferredWake && this.stopQueueWatch) {
 					this.deferredWake = setTimeout(() => {
