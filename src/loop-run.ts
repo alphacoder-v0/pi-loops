@@ -310,7 +310,10 @@ function loopRunRecordRun(result: RunnerResult, checker: RunRecord["checker"],
 /** The record's closing flags: who asked, what woke it, and how it stopped. */
 function loopRunRecordFlags(payload: Row["payload"], aborted: boolean, byPerson: boolean, running: { stoppedFrom?: "page" | "cli" } | undefined) {
 	return {
-		...(payload?.requested_by ? { requestedBy: { sessionId: payload.requested_by } } : {}),
+		...(payload?.requested_by ? { requestedBy: {
+			sessionId: payload.requested_by,
+			...(payload.also_requested_by?.length ? { also: payload.also_requested_by } : {}),
+		} } : {}),
 		...(payload?.woken?.length ? { cause: "wake" as const, woken: payload.woken } : {}),
 		...(payload?.woken_ids?.length ? { woken_ids: payload.woken_ids } : {}),
 		...(aborted ? { aborted: true as const } : {}),

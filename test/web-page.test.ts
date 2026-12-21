@@ -9412,6 +9412,20 @@ test("an overlapping tick explains the wait and both stop buttons identify what 
 	} finally { dom.dispose(); }
 });
 
+test("the waiting line only promises a card for this chat and this request", async () => {
+	for (const requestedRunId of [undefined, "older", "waiting"]) {
+		const state = loopState({ requestedRunId });
+		const item = { jobId: "cron-aaaaaaaa", kind: "cron", state: "queued", runId: "waiting", position: 2 };
+		const runQueue = { active: 1, queued: 2, limit: 1, items: [item] };
+		const dom = await startPage(state, { "/automation?": { automation: state.automation, own: true, runQueue } });
+		try {
+			const line = textOf(loopSlot());
+			assert.match(line, /queued · position 2/);
+			assert.equal(line.includes("Already queued · position 2. One result in Chat."), requestedRunId === "waiting");
+		} finally { dom.dispose(); }
+	}
+});
+
 test("the rail hides the queue for old hosts and explains an unavailable queue with no local jobs", async () => {
 	for (const unavailable of [false, true]) {
 		const automation = { ...STATE.automation, jobs: [], rules: [] };

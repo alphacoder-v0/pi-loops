@@ -11,7 +11,8 @@ import { RUNTIME_RIDERS } from "../src/ticker.ts";
 import { loopLane, parseLane } from "../src/lane.ts";
 import { plainJobRow, plainRunId } from "../src/engine.ts";
 import { listedJobs } from "../src/job-status.ts";
-import { cancelAutomation, RunQueueStore } from "../src/run-queue.ts";
+import { runCardsHere, runCardFor, runCardLines } from "../src/run-card.ts";
+import { cancelAutomation, queueOwner, RunQueueStore } from "../src/run-queue.ts";
 import { tmp } from "./tmp.ts";
 
 const USAGE = { input: 1, output: 1, cost: 0, turns: 1 };
@@ -231,7 +232,7 @@ test("[waiting-backoff] A row in its failure's backoff is not 'deferred' by the 
 	} finally { release?.(); await host.stop(); }
 });
 
-test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a free slot spends that slot, as main moved the last fire: it queues, then runs once", async () => {
+test("Run keeps a waiting interval tick under the legacy concurrency setting", async () => {
 	const dir = tmp();
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 1\n");
 	const calls: string[] = [];
@@ -245,7 +246,9 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 		await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
 		await runRiders(host, t0 + 1000);
 		assert.equal(host.stores.requests.list(loopLane(ID)!).filter((row) => !row.run)[0]?.waiting, "deferred: 1 sub-agent(s) already in flight (max 1)");
+		const waiting = host.runQueue().items[1];
 		assert.equal(await host.loops.runNow(ID), true);
+		assert.deepEqual(host.runQueue().items[1], waiting);
 		assert.equal(calls.length, 1, "the manual run waits for the shared automation queue");
 		assert.equal(host.runQueue().queued, 1, "the manual run is visible as queued automation");
 		release?.();
@@ -254,9 +257,86 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 		await tick(host, t0 + 3000);
 		assert.equal(calls.length, 2, "the holder once, this loop once by /cron run");
 		assert.deepEqual(host.stores.requests.list(loopLane(ID)!), [], "no row of this loop waits");
-		assert.equal(host.runQueue().queued, 0, "spending the scheduled row also cancels its queue item");
+		assert.equal(host.runQueue().queued, 0, "the original queue item finished");
 		assert.equal(listedJobs(host.stores).find((job) => job.id === ID)?.status.error, undefined);
 	} finally { release?.(); await host.stop(); }
+});
+
+async function waitingLoop(schedule: object) {
+	const dir = tmp();
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+	const queue = new RunQueueStore(dir);
+	const owner = queueOwner("host-busy");
+	queue.enqueue({ id: "occupied", label: "main-watch", kind: "cron" });
+	assert.ok(queue.claimNext(owner, 1));
+	const calls: string[] = [];
+	const host = start(dir, async (req) => { calls.push(req.runId); return OK; });
+	const t0 = Date.now();
+	await host.stores.jobs.add(loop(dir, t0, 600_000, { schedule }) as any);
+	const click = (sessionId = "asking") => host.loops.runNow(ID, { sessionId });
+	const release = () => queue.complete("occupied", owner);
+	return { host, queue, calls, t0, click, release };
+}
+
+const every = { kind: "every", ms: 600_000 };
+for (const schedule of [every, { kind: "cron", expr: "*/10 * * * *" }, { kind: "once", at: Date.now() - 1_000 }]) {
+	test(`Run twice joins the waiting ${schedule.kind} check with one card per asking chat`, async () => {
+		const { host, calls, t0, click, release } = await waitingLoop(schedule);
+		try {
+			await runRiders(host, t0);
+			const waiting = host.runQueue().items[1];
+			assert.equal(waiting?.kind, "cron");
+			const before = host.stores.requests.list(loopLane(ID)!)[0];
+			assert.deepEqual(await Promise.all([click(), click(), click("other"), click("other")]), [true, true, true, true]);
+			assert.deepEqual(host.runQueue().items.slice(1), [waiting]);
+			const payload = { ...before.payload, requested_by: "asking", also_requested_by: ["other"] };
+			assert.deepEqual(host.stores.requests.list(loopLane(ID)!), [{ ...before, payload }]);
+			release();
+			await tick(host, t0);
+			await tick(host, t0);
+			assert.deepEqual(calls, [waiting.runId]);
+			const records = host.stores.jobs.listRuns(ID);
+			assert.equal(records.length, 1);
+			assert.equal(runCardFor(records[0]), "card");
+			assert.match(runCardLines(records[0]).join(" "), /done/);
+			for (const sessionId of ["asking", "other", "unrelated"]) {
+				const cards = runCardsHere(records, { sessionId, inProject: () => true });
+				assert.equal(cards.length, sessionId === "unrelated" ? 0 : 1);
+			}
+		} finally { await host.stop(); }
+	});
+}
+
+test("a due tick joins an earlier manual wait", async () => {
+	const { host, calls, t0, click, release } = await waitingLoop(every);
+	try {
+		await click();
+		const waiting = host.runQueue().items[1];
+		assert.equal(waiting.kind, "manual");
+		await runRiders(host, t0);
+		assert.deepEqual(host.stores.requests.list(loopLane(ID)!).map((row) => row.id), [waiting.runId]);
+		release();
+		await tick(host, t0);
+		assert.deepEqual(calls, [waiting.runId]);
+	} finally { await host.stop(); }
+});
+
+test("cancelling the joined wait removes every click and preserves the next run", async () => {
+	const { host, queue, calls, t0, click, release } = await waitingLoop(every);
+	try {
+		await runRiders(host, t0);
+		const waiting = host.runQueue().items[1];
+		await click();
+		await click();
+		assert.ok(cancelAutomation(queue, host.stores.requests, waiting.runId));
+		release();
+		await tick(host, t0);
+		assert.deepEqual(calls, []);
+		await tick(host, t0 + 600_000);
+		assert.equal(calls.length, 1);
+		assert.notEqual(calls[0], waiting.runId);
+		assert.equal(host.stores.jobs.listRuns(ID)[0].requestedBy, undefined);
+	} finally { await host.stop(); }
 });
 
 async function busyLoop(config: string, firstResult = OK) {
@@ -282,6 +362,8 @@ test("[queue] retains one follow-up across repeated ticks and starts it when the
 		const queue = host.runQueue();
 		assert.deepEqual([queue.active, queue.queued, queue.limit], [1, 1, 2]);
 		assert.equal(queue.items[1].collapsedCount, 1);
+		assert.equal(await host.loops.runNow(ID, { sessionId: "follow-up" }), true);
+		assert.deepEqual(host.runQueue().items[1], queue.items[1]);
 		assert.equal(count(), 1);
 		assert.equal(host.stores.clock.read().jobs[ID].collapsed ?? 0, 0);
 		release();

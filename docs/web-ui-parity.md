@@ -505,6 +505,10 @@ weaker, and worth converting whenever one of them breaks.
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
+- [x] **Run** on a waiting loop keeps its place and run ID. Its position line confirms one result
+      in Chat for the conversation that asked. `/cron run` shares this behavior.
+      `test/web-page.test.ts` checks *the waiting line only promises a card for this chat and this request*.
+      `test/journey/journeys/j09-stop.mjs` checks repeated clicks and cancellation.
 - [x] The Loops rail shows **Automation queue** beside the conversation queue, with separate running
       and waiting counts, source, age, position, shortened run id and cancel controls for waiting
       automation. **Stop this run** uses the same confirmation and route as the loop card. The queue

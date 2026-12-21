@@ -80,6 +80,7 @@ interface RowBase {
 		slot?: string;
 		catch_up?: true;
 		requested_by?: string;
+		also_requested_by?: string[];
 		/** An `answer` row only: the finding it answers. */
 		finding?: string;
 		/** Why this run starts: the notes of the loop's follow-ups, one per follow-up, merged on collapse. */
@@ -221,10 +222,21 @@ function validSeenEntry(entry: unknown): boolean {
 function validPayloadDetails(payload: unknown): boolean {
 	if (!validPayload(payload)) return false;
 	if (!isObjectRecord(payload)) return true;
-	const lists = [payload.woken, payload.woken_ids, payload.events, payload.rules, payload.prechecked];
+	const lists = [
+		payload.woken, payload.woken_ids, payload.events, payload.rules, payload.prechecked, payload.also_requested_by,
+	];
 	if (!lists.every(validStringList)) return false;
 	const seen = payload.seen;
 	return seen === undefined || (Array.isArray(seen) && seen.every(validSeenEntry));
+}
+
+function joinsLoopRun(row: Row, input: UnclaimedRow): boolean {
+	if (row.run || row.kind !== "input" || !row.payload || row.collapse_key !== input.collapse_key) return false;
+	return row.source === input.collapse_key || (row.source === input.source && !row.payload.events?.length);
+}
+
+export function requestedHere(row: Row, session: string): boolean {
+	return row.payload?.requested_by === session || !!row.payload?.also_requested_by?.includes(session);
 }
 
 function validTarget(target: unknown): boolean {
@@ -420,6 +432,29 @@ export class RequestStore {
 		}, lock);
 	}
 
+	/** The existing request keeps its place, schedule and tool cap. Event replays need their own run. */
+	requestLoopRun(input: UnclaimedRow, active: boolean): boolean {
+		const session = input.payload?.requested_by;
+		let accepted = false;
+		this.rewrite(input.lane, (lines) => {
+			const waiting = lines.find(({ row }) => row && joinsLoopRun(row, input))?.row;
+			if (!waiting) {
+				if (active || lines.some(({ row }) => row?.run || row?.id === input.id)) return lines;
+				accepted = true;
+				return [...lines, { raw: rowLine(input) }];
+			}
+			accepted = true;
+			if (!session || requestedHere(waiting, session)) return lines;
+			const before = waiting.payload!;
+			const added = before.requested_by
+				? { also_requested_by: [...before.also_requested_by ?? [], session] }
+				: { requested_by: session };
+			const joined = { ...waiting, payload: { ...before, ...added } };
+			return lines.map((line) => line.row === waiting ? { raw: rowLine(joined, line.version) } : line);
+		});
+		return accepted;
+	}
+
 	/** Count slot `slot` once on row `id`, under the lane lock, and as a skip when `overlap` and the row has a run. The row keeps every other field, including its claim. */
 	collapse(lane: LaneId, id: string, slot: string, overlap = false, lock?: LockOptions): "counted" | "counted-before" | "missing" {
 		let result: "counted" | "counted-before" | "missing" = "missing";
@@ -532,12 +567,14 @@ export class RequestStore {
 	 * set one: the condition is checked here, where no other writer can come between. `lock` as for
 	 * `appendIfAbsent`.
 	 */
-	claim(lane: LaneId, id: string, run: Listed, lock?: LockOptions): boolean {
+	claim(lane: LaneId, id: string, run: Listed, lock?: LockOptions,
+		onClaim?: (current: UnclaimedRow) => void): boolean {
 		let claimed = false;
 		this.rewrite(lane, (lines) =>
 			lines.map(({ raw, row }) => {
 				if (!row || row.id !== id || row.run || row.kind !== "input") return { raw, row };
 				claimed = true;
+				onClaim?.(row);
 				// A new run starts with no skips of its own: those of a run before it (a retry after a crash) are not this run's.
 				const { skipped: _skipped, ...fresh } = row;
 				return { raw: rowLine({ ...fresh, kind: "input", run }), row };
