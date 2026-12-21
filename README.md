@@ -63,6 +63,8 @@ Open **Loops → Automation queue** or run `/cron queue` to see which automation
 Cancel a waiting run with `/cron queue cancel <run_id>`. A running background task has **Stop this run**.
 The chat queue at the top holds messages for one conversation. Clearing it leaves the automation queue intact.
 Processes that use the same `PI_LOOPS_DIR` share [one automation limit](docs/configuration.md#queue-max_active_runs).
+With `[queue]` configured, a stateful loop keeps one pending run for all ticks that arrive while it runs.
+Without it, pi-loops skips and counts those ticks.
 
 ### Keeping it up to date
 

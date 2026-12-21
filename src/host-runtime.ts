@@ -323,6 +323,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	// One for the process: a look whose time could not be written is held here for its minute.
 	const loopGates = gateSources({ look: (command, cwd) => lookCommand(command, { cwd, policy: gatePolicy() }), store: (source, raw) => events.append(source, raw).id, write: (job, last) => stores.clock.noteLook(job, last) });
 	const loops: LoopLanes = createLoopLanes({
+		queueOverlaps: () => deps.config().queueOverlaps === true,
 		stores,
 		events,
 		runs,
@@ -791,7 +792,13 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 				// A loop's gate (design 3.3): looked at in the loop's directory, its opening reading stored first.
 				gate: loopGates,
 			};
-			const scope: TickScope = { kind: "background", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs, catchUp: deps.config().cronCatchUp, budgetOver: budgetState(stores.jobs, deps.config().dailyBudgetUsd, now).over, mine: (job) => job.stateful ? { kind: "loop" } : undefined };
+			const config = deps.config();
+			const scope: TickScope = {
+				kind: "background", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs,
+				catchUp: config.cronCatchUp, queueOverlaps: config.queueOverlaps,
+				budgetOver: budgetState(stores.jobs, config.dailyBudgetUsd, now).over,
+				mine: (job) => job.stateful ? { kind: "loop" } : undefined,
+			};
 			await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, caughtUp: (job) => log(`loop ${job.name ?? job.id}: catching up a missed tick`), log: (message, level, job) => { log(message); if (level !== "info") notice(message, job?.cwd); } }, now);
 			firePlain(now);
 		},

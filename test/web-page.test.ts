@@ -9391,6 +9391,27 @@ test("automation controls leave chat alone, cancel waiting work and use the exis
 	} finally { dom.dispose(); }
 });
 
+test("an overlapping tick explains the wait and both stop buttons identify what stays queued", async () => {
+	const state = loopState({ running: true, run: { runId: LOOP_RUN, since: new Date().toISOString() } });
+	const job = { jobId: "cron-aaaaaaaa", label: "pr-watch", kind: "cron" };
+	const items = [
+		{ ...job, state: "running", runId: LOOP_RUN, stoppable: true },
+		{ ...job, state: "queued", runId: "run-next", position: 1, cancellable: true, collapsedCount: 1 },
+	];
+	const runQueue = { active: 1, queued: 1, limit: 2, items };
+	const dom = await startPage(state, { "/automation?": { automation: state.automation, own: true, runQueue } });
+	try {
+		const box = (globalThis as any).document.getElementById("automationQueue");
+		assert.match(textOf(box), /Waiting for the current run of this job to finish/);
+		assert.match(textOf(loopSlot()), /queued · position 1 · 1 tick collapsed/);
+		press(buttonIn(loopSlot(), "Stop this run"));
+		assert.match(textOf(loopSlot()), /The waiting run stays in the queue/);
+		press(buttonIn(loopSlot(), "Keep running"));
+		press(buttonIn(box, "Stop this run"));
+		assert.match(textOf(box), /The waiting run stays in the queue/);
+	} finally { dom.dispose(); }
+});
+
 test("the rail hides the queue for old hosts and explains an unavailable queue with no local jobs", async () => {
 	for (const unavailable of [false, true]) {
 		const automation = { ...STATE.automation, jobs: [], rules: [] };
