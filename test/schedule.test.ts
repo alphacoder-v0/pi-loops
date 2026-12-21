@@ -76,6 +76,23 @@ test("parseScheduleWords forms: clocked words, bare weekdays, relative step", ()
 	assert.throws(() => parseSchedule("weekend 10:00"), /invalid schedule/);
 });
 
+test("parseScheduleWords reads the watch card's sentence register too", () => {
+	// The card's consent words (src/watch-plan.ts) are the same schedules in another register:
+	// copying either surface's words parses, whichever one a person read last.
+	assert.deepEqual(parseSchedule("every day at 09:00"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("every day at 18:30"), { kind: "cron", expr: "30 18 * * *" });
+	assert.deepEqual(parseSchedule("weekdays at 19:00"), { kind: "cron", expr: "0 19 * * 1-5" });
+	assert.deepEqual(parseSchedule("every Monday at 09:00"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("every mon at 09:00"), { kind: "cron", expr: "0 9 * * 1" });
+	assert.deepEqual(parseSchedule("every friday at 17:30"), { kind: "cron", expr: "30 17 * * 5" });
+	assert.deepEqual(parseSchedule("every Sunday at 00:00"), { kind: "cron", expr: "0 0 * * 0" });
+	assert.deepEqual(parseSchedule("every 15 minutes"), { kind: "cron", expr: "*/15 * * * *" });
+	assert.deepEqual(parseSchedule("every 30 minutes"), { kind: "cron", expr: "*/30 * * * *" });
+	assert.deepEqual(parseSchedule("every 45 minutes"), { kind: "every", ms: 45 * 60_000 });
+	assert.throws(() => parseSchedule("every day at 25:00"), /no such time 25:00/);
+	assert.throws(() => parseSchedule("every day at 9:60"), /no such time 9:60/);
+});
+
 test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
 	const f = parseCron("*/15 9-17 1,15 jan-mar mon-fri");
 	assert.deepEqual([...f.minutes], [0, 15, 30, 45]);
