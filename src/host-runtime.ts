@@ -387,7 +387,10 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		log: (message) => log(message),
 	});
 	/** What a push becomes here (src/push.ts): its rows, or its delivery into a chat. */
-	const pushDeps: DeriveDeps = { requests: stores.requests, events, rules: stores.rules, runs: () => stores.jobs.allRuns(), createdBy: () => createdBy() };
+	const pushDeps: DeriveDeps = {
+		requests, events, rules: stores.rules, runs: () => stores.jobs.allRuns(), createdBy: () => createdBy(),
+		dropped: (id) => { slots.cancelQueued(id); },
+	};
 	/**
 	 * A stored push's rows are written: the clock says so before anything else can run (design 3.4).
 	 * A write that fails is logged; the next start derives that push once more, or, when no cursor was

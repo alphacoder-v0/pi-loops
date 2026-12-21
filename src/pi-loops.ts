@@ -69,7 +69,10 @@ import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { enqueueAutomationRun, SubagentSlots } from "./slots.ts";
-import { RunQueueStore, finishCancellations, queueOwner, cancelAutomation, conversationRows, runQueueSnapshot } from "./run-queue.ts";
+import {
+	RunQueueStore, cancelAutomation, checkIntent, conversationIntent, conversationRows,
+	finishCancellations, queueOwner, runQueueSnapshot,
+} from "./run-queue.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
 import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE, hasHostWork, hostWorkOf, type HostWork } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -318,6 +321,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			}, {
 				jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) },
 				rowWritten: (row, job) => {
+					enqueueAutomationRun(subagentSlots, conversationIntent(row, loopLabel(job)), "wait");
 					executor.produced(row);
 					const line = waitingLine(row.source, row.id, loopLabel(job));
 					if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
@@ -636,6 +640,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		const now = Date.now();
 		// The window's one drain: a yes first (it runs after the current turn, before the next turn row,
 		// design 6.4), then the engine's, under one lock, so pi is handed one turn of ours at a time.
+		executor.publishWaiting(requests.list(sessionId));
 		const result = await windowAnswers.drainWith(now, opts.tick === true, () => drain(sessionId, requests, executor, now, engineSinks(), opts));
 		if (result.retryAt !== undefined) armRetry(retryTimers, sessionId, result.retryAt - now + 50, () => void drainRequests().catch((err: any) => log.info(`requests: ${errorText(err)}`)));
 		// The badge counts what waits in the file: a drain is when that changes.
@@ -1132,7 +1137,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// and a loop failing in another checkout is still this machine's automation going quiet.
 			failing: failingSummary(listedNow()),
 			running: machineRuns().map((r) => r.label),
-			queued: here ? conversationRows(runQueue, requests.list(here))
+			queued: here ? conversationRows(requests.list(here))
 				.filter((r) => r.kind === "input" && !executor.handedOver.has(r.id)).length : 0,
 			mcpDown: mcpSources.filter((s) => s.status.state === "disconnected" || s.status.state === "auth_failed").length,
 			paused: paused && hostHasWork() ? paused : undefined,
@@ -1309,7 +1314,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	function runFeedback(jobId: string, label: string): string {
 		try {
 			const queue = runQueueSnapshot(runQueue, subagentSlots.limit);
-			const item = queue.items.find((entry) => entry.jobId === jobId && entry.kind === "manual");
+			const item = queue.items.find((entry) => entry.jobId === jobId && entry.state === "queued");
 			if (item?.state === "queued") return `${label} queued · position ${item.position} · /cron queue`;
 			return `running ${label} in the background…`;
 		} catch { return "Automation queue unavailable · automation dispatch is paused"; }
@@ -1378,7 +1383,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				// idle (Esc stops the turn, not the queue). The listing and the pick are src/job-lines.ts.
 				const sessionId = binding.here().sessionId;
 				if (!sessionId) return queueWithoutSession(action, ref, ctx);
-				const rows = conversationRows(runQueue, requests.list(sessionId));
+				const rows = conversationRows(requests.list(sessionId));
 				const names = new Map(jobs().map((j) => [j.id, j.name ?? j.id] as const));
 				if (action === "" || action === "list") {
 					const automationLines = ["", ...automationQueueLines()];
@@ -1477,6 +1482,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				if ("refused" in decision) return decision.refused;
 				if (backgroundDown) return `did not start: pi-loops is not running${notRunningWhy() ? ` (${notRunningWhy()})` : ""}; its conversation is closed, so it runs in the background`;
 				if (!stores.requests.appendIfAbsent(decision.row)) return "is already running";
+				enqueueAutomationRun(subagentSlots, conversationIntent(decision.row, loopLabel(job)), "wait");
 				executor.produced(decision.row);
 				const line = waitingLine(decision.row.source, decision.row.id, loopLabel(job));
 				if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
@@ -2514,7 +2520,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		// background runs it as it runs every check (src/check-tick.ts), and hears the write.
 		const check = checkRow(rule.cwd, [rule.id], createdBy(), Date.now());
 		const row = { ...check, source: "check:manual" as const, collapse_key: undefined };
-		requests.appendIfAbsent(row);
+		if (requests.appendIfAbsent(row)) enqueueAutomationRun(subagentSlots, checkIntent(row), "wait");
 		const running = !!liveHostRecord();
 		const hold = holdSaid(dir);
 		if (hold) {

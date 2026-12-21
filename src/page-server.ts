@@ -1559,7 +1559,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const now = Date.now();
 		let rows: any[];
 		try {
-			rows = queueOrder(conversationRows(runQueue, requests.list(sessionId)));
+			rows = queueOrder(conversationRows(requests.list(sessionId)));
 		} catch (err: any) {
 			opts.log(`pi-loops web: requests: ${errorText(err)}`);
 			return [];
@@ -3451,11 +3451,10 @@ const mintConvKey = async (): Promise<boolean> => {
 						return false;
 				};
 				const routeQueueClear = async (): Promise<boolean> => {
-							// Everything "queued N ✕" counts: every input row, the person's and pi-loops', as each one's
-							// own ✕ would cancel it, and what pi itself still holds (a steer, a command).
+							// Match the chat badge even when a scheduled turn has yet to reach admission.
 							const sid = child.sessionId;
 							if (sid && child.catalog.piLoopsLoaded !== false) {
-								for (const row of conversationRows(runQueue, requests.list(sid))) if (row.kind === "input") {
+								for (const row of conversationRows(requests.list(sid))) if (row.kind === "input") {
 									requests.append(cancelRow(sid, { id: row.id }, "person", signed(child)));
 								}
 								ring(child).catch((err) => opts.log(`pi-loops web: ring: ${errorText(err)}`));
@@ -3499,7 +3498,7 @@ const mintConvKey = async (): Promise<boolean> => {
 							const queued = await queuedRowId();
 							if (queued === undefined) return true;
 							const { id, sid } = queued;
-							const chat = conversationRows(runQueue, requests.list(sid));
+							const chat = conversationRows(requests.list(sid));
 							if (!chat.some((row) => row.id === id && row.kind === "input")) {
 								return (void json(res, { success: false, error: "not queued" }, 404), true);
 							}

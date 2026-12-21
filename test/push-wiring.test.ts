@@ -8,6 +8,7 @@ import { EventLog } from "../src/events.ts";
 import { createHostRuntime } from "../src/host-runtime.ts";
 import { checkLane } from "../src/lane.ts";
 import { injectPush, pushRowId, pushTrigger } from "../src/push.ts";
+import { RunQueueStore, cancelAutomation, queueOwner } from "../src/run-queue.ts";
 import { RequestStore } from "../src/requests.ts";
 import { TriggerStore } from "../src/triggers.ts";
 import { holdUpgrade, resumeUpgrade } from "../src/upgrade-hold.ts";
@@ -34,6 +35,49 @@ async function background(over: { budget?: number; runner?: (req: any) => Promis
 	const lines = () => fs.readFileSync(path.join(dir, "events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 	return { dir, project, host, start, calls, lines, lane: checkLane(project)!, requests: new RequestStore(dir) };
 }
+
+test("separate events wait visibly behind one busy run and the middle one can be cancelled", async () => {
+	const b = await background();
+	fs.writeFileSync(path.join(b.dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+	const queue = new RunQueueStore(b.dir);
+	const owner = queueOwner("host-other");
+	queue.enqueue({ id: "busy", kind: "cron", label: "busy" });
+	queue.claimNext(owner, 1);
+	try {
+		for (const key of ["one", "two", "two", "three"]) b.host.receivePush("ci", "sub_agent", note(key));
+		await b.host.drain(2000);
+		const ids = b.requests.list(b.lane).map((row) => row.id);
+		assert.equal(ids.length, 3);
+		const waiting = () => b.host.runQueue().items.filter((item) => item.state === "queued");
+		assert.deepEqual(waiting().map((item) => item.runId), ids);
+		assert.equal(cancelAutomation(queue, b.requests, ids[1]), true);
+		assert.deepEqual(waiting().map((item) => item.position), [1, 2]);
+		assert.equal(b.calls.length, 0);
+		queue.complete("busy", owner);
+		for (let i = 0; i < 3; i++) {
+			await b.host.riders["check-lanes"](Date.now(), { startedAt: 0, tickMs: 30_000 });
+			await b.host.drain(2000);
+		}
+		assert.deepEqual(b.host.stores.jobs.allRuns().map((run) => run.runId), [ids[0], ids[2]]);
+		assert.equal(b.calls.length, 2);
+		assert.deepEqual(waiting(), []);
+	} finally { await b.host.stop(); }
+});
+
+test("the oldest push leaves the automation queue when the project drops it", async () => {
+	const b = await background();
+	fs.writeFileSync(path.join(b.dir, "config.toml"), "[queue]\nmax_active_runs = 1\n");
+	const queue = new RunQueueStore(b.dir);
+	queue.enqueue({ id: "busy", kind: "cron", label: "other" });
+	queue.claimNext(queueOwner("host-busy"), 1);
+	try {
+		for (let i = 0; i < 33; i++) b.host.receivePush("ci", "sub_agent", note(`event-${i}`));
+		await b.host.drain(2000);
+		const ids = b.requests.list(b.lane).map((row) => row.id);
+		assert.equal(ids.length, 32);
+		assert.deepEqual(queue.summary(1).items.slice(1).map((item) => item.id), ids);
+	} finally { await b.host.stop(); }
+});
 
 test("[push-raw-first] a push reaches events.jsonl as received before any row names it; one that maps to no trigger stays there and makes no row", async () => {
 	const b = await background();
