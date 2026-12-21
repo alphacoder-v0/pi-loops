@@ -250,4 +250,9 @@ export default [
 		find: "hh <= 23 && mm <= 59", replace: "hh <= 24 && mm <= 60",
 		commands: [schedule],
 	},
+	{
+		id: "50", title: "daily at does not drop its at", file: "src/schedule.ts",
+		find: "		.replace(/^daily at\\s+/, \"daily \")\n", replace: "",
+		commands: [schedule],
+	},
 ];
