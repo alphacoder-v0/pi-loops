@@ -42,11 +42,12 @@ const UNIT_MS: Record<string, number> = {
  */
 const EVERY_MIN_MS = 60_000;
 
-/** "1h30m" → ms, in the single letters or the words for them (`2 hours`, `90 minutes`); spaces inside the duration read as nothing. Throws on malformed input. */
+/** "1h30m" → ms, in the single letters or the words for them (`2 hours`, `90 minutes`); spaces inside the duration read as nothing. A leading article is a one (`an hour`), and a leading `half` is the half of the unit that follows it (`half hour`, `half an hour`). Throws on malformed input. */
 export function parseDuration(input: string): number {
 	const text = input.trim().toLowerCase();
 	if (!text) throw new Error("empty duration");
-	const compact = text.replace(/\s+/g, "");
+	const counted = text.replace(/^(?:a|an)\s+/, "1 ").replace(/^half\s+(?:an?\s+)?/, "0.5 ");
+	const compact = counted.replace(/\s+/g, "");
 	const parts = compact.match(/\d+(?:\.\d+)?(?:milliseconds|ms|seconds|second|minutes|minute|mins|min|hours|hour|weeks|week|days|day|m|s|h|d|w)/g);
 	if (!parts || parts.join("") !== compact) {
 		throw new Error(`invalid duration "${input}" (use e.g. 30s, 10m, 1h30m, 2d)`);
@@ -107,14 +108,21 @@ const WORD_DAY: Record<string, number> = {
 };
 
 /**
- * A clock time as `HH:MM` in the shape `scheduleWords` prints it, or undefined when the hour or
+ * A clock time as `HH:MM` in the shape `scheduleWords` prints it, or in the twelve-hour words a
+ * person writes (`6pm`, `9:30am`; a bare hour reads as the hour), or undefined when the hour or
  * minute is not one a clock has: the shape already matched, so a bad time is a typo to refuse,
- * not a different schedule.
+ * not a different schedule. A bare hour with no letters is ambiguous and is no clock time here.
  */
-function clockFields(hh: string, mm: string): { h: number; m: number } | undefined {
+function clockFields(hh: string, mm: string | undefined, ampm: string | undefined): { h: number; m: number } | undefined {
 	const h = Number(hh);
-	const m = Number(mm);
-	if (!Number.isInteger(h) || h > 23 || !Number.isInteger(m) || m > 59) return undefined;
+	if (!Number.isInteger(h)) return undefined;
+	const m = mm === undefined ? 0 : Number(mm);
+	if (!Number.isInteger(m) || m > 59) return undefined;
+	if (ampm) {
+		if (h < 1 || h > 12) return undefined;
+		return { h: (h % 12) + (ampm === "pm" ? 12 : 0), m };
+	}
+	if (mm === undefined || h > 23) return undefined;
 	return { h, m };
 }
 
@@ -157,11 +165,12 @@ function cardRegister(lower: string): string {
 /** `daily HH:MM`, `weekdays HH:MM` (bare `weekdays` lands on 09:00 like `daily`) and `weekly <Day> HH:MM`, in either the abbreviated or the full day name, and the card's sentence register of the same. */
 function clockedWords(lower: string, text: string): Schedule | undefined {
 	if (lower === "weekdays") return { kind: "cron", expr: "0 9 * * 1-5" };
-	const clocked = /^(daily|weekdays|weekly)(?:\s+([a-z]+))?\s+(\d{1,2}):(\d{2})$/.exec(cardRegister(lower));
+	const clocked = /^(daily|weekdays|weekly)(?:\s+([a-z]+))?\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?$/.exec(cardRegister(lower));
 	if (!clocked) return undefined;
-	const [, head, dayWord, hh, mm] = clocked;
-	const time = clockFields(hh, mm);
-	if (!time) throw new Error(`invalid schedule "${text}": no such time ${hh}:${mm}`);
+	const [, head, dayWord, hh, mm, ampm] = clocked;
+	if (!ampm && mm === undefined) return undefined;
+	const time = clockFields(hh, mm, ampm);
+	if (!time) throw new Error(`invalid schedule "${text}": no such time ${hh}${mm === undefined ? "" : `:${mm}`}${ampm ?? ""}`);
 	const dow = clockedDow(head, dayWord);
 	if (dow === undefined) return undefined;
 	return { kind: "cron", expr: `${time.m} ${time.h} * * ${dow}` };
