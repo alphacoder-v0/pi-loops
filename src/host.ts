@@ -219,6 +219,7 @@ const host = createHostRuntime({
 	stores,
 	guardSeats,
 	config: () => config,
+	queueConfig: () => loadConfig(dir),
 	session: () => session,
 	runner,
 	mcpTools: () => [...mcpToolDefs.values()].flat(),

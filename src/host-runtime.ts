@@ -57,6 +57,8 @@ export interface HostRuntimeDeps {
 	/** The stores to use; omitted, this process opens them (a test, or a process with no earlier read). */
 	stores?: Stores;
 	config: () => LoopsConfig;
+	/** Read current queue settings when the rest of the host configuration is cached. */
+	queueConfig?: () => Pick<LoopsConfig, "maxActiveRuns" | "queueOverlaps">;
 	/** The host's own defaults: no cwd, the settings' model and thinking level. */
 	session: () => SessionSnapshot;
 	runner: SubagentRunner;
@@ -236,7 +238,8 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	const owner = queueOwner(`host-${process.pid}-${newId("instance")}`);
 	const runQueue = new RunQueueStore(dir, { owner });
 	let wakeAutomation: (() => void) | undefined;
-	const slots = new SubagentSlots(() => deps.config().maxActiveRuns, {
+	const queueConfig = deps.queueConfig ?? deps.config;
+	const slots = new SubagentSlots(() => queueConfig().maxActiveRuns, {
 		queue: runQueue, owner, wake: () => wakeAutomation?.(),
 	});
 
@@ -323,7 +326,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	// One for the process: a look whose time could not be written is held here for its minute.
 	const loopGates = gateSources({ look: (command, cwd) => lookCommand(command, { cwd, policy: gatePolicy() }), store: (source, raw) => events.append(source, raw).id, write: (job, last) => stores.clock.noteLook(job, last) });
 	const loops: LoopLanes = createLoopLanes({
-		queueOverlaps: () => deps.config().queueOverlaps === true,
+		queueOverlaps: () => queueConfig().queueOverlaps === true,
 		stores,
 		events,
 		runs,
@@ -795,7 +798,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 			const config = deps.config();
 			const scope: TickScope = {
 				kind: "background", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs,
-				catchUp: config.cronCatchUp, queueOverlaps: config.queueOverlaps,
+				catchUp: config.cronCatchUp, queueOverlaps: queueConfig().queueOverlaps,
 				budgetOver: budgetState(stores.jobs, config.dailyBudgetUsd, now).over,
 				mine: (job) => job.stateful ? { kind: "loop" } : undefined,
 			};

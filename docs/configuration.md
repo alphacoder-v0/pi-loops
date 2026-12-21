@@ -57,6 +57,8 @@ max_active_runs = 1
 ```
 
 Processes that use the same `PI_LOOPS_DIR` share a persistent queue. The example runs one task at a time.
+An open window and the background process read the limit again before each start. Lowering the limit
+lets active runs finish. New runs wait until the active count falls below the new limit.
 An ordinary chat can still use the model at the same time. To limit all sessions, set a limit at the
 provider or endpoint too.
 

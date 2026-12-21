@@ -37,4 +37,19 @@ export default [
 		find: 'if (view.queueOverlaps && context.mineKind === "loop" && (row.run || manual)) return false;',
 		replace: "",
 	},
+	{
+		id: "07", title: "an open window retains its old queue limit", file: "src/pi-loops.ts",
+		commands: [{
+			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test",
+				"--test-name-pattern=window opened before a lower queue limit", "test/goal.test.ts"],
+			files: ["test/goal.test.ts"],
+		}],
+		find: "new SubagentSlots(() => loadConfig(dir).maxActiveRuns, {",
+		replace: "new SubagentSlots(() => config.maxActiveRuns, {",
+	},
+	{
+		id: "08", title: "a producer reads the limit before taking the lock", file: "src/slots.ts", commands,
+		find: "queue.claim(item.id, owner, this.getLimit)",
+		replace: "queue.claim(item.id, owner, this.limit)",
+	},
 ];
