@@ -35,6 +35,8 @@ export interface LoopsConfig {
 	maxConcurrentRuns: number;
 	/** Global automation admission limit. Falls back to `[cron] max_concurrent_runs`. */
 	maxActiveRuns: number;
+	/** An explicit queue section keeps one scheduled run behind an active loop. */
+	queueOverlaps?: boolean;
 	hooksMode: "sync" | "async";
 	/** Let a pi window start the always-on host when there is a loop, a rule or a push server to run. */
 	hostAuto: boolean;
@@ -164,8 +166,17 @@ function cronSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: stri
 }
 
 function queueSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {
-	const q = doc.queue as any;
-	positiveIntSetting(cfg, file, "queue", "max_active_runs", q?.max_active_runs, (n) => (cfg.maxActiveRuns = n));
+	const q = doc.queue;
+	if (!q || typeof q !== "object" || Array.isArray(q)) return;
+	const limit = (q as Record<string, unknown>).max_active_runs;
+	if (limit !== undefined) {
+		if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1) {
+			cfg.errors.push(`queue: ignoring invalid max_active_runs in ${file}: use a positive integer`);
+			return;
+		}
+		cfg.maxActiveRuns = limit;
+	}
+	cfg.queueOverlaps = true;
 }
 
 function dangerSettings(doc: Record<string, unknown>, cfg: LoopsConfig, file: string): void {

@@ -61,7 +61,12 @@ An ordinary chat can still use the model at the same time. To limit all sessions
 provider or endpoint too.
 
 The next eligible task starts when a place opens. The normal tick also checks for waiting work.
-Repeated scheduled ticks can share one pending request. A manual request has its own ID.
+Adding a `[queue]` section also changes what happens when a stateful loop is due while it runs.
+The first new tick queues one more run. Later ticks join that waiting run. The two runs never
+run together, even if the limit exceeds 1. Failure pauses still apply. A manual request has its own ID.
+
+An empty `[queue]` section keeps the existing limit and enables that behavior. Without the section,
+or if `max_active_runs` is invalid, an overlapping tick is skipped and counted as before.
 See [automation controls](loops.md#automation-queue) for waiting positions and cancellation.
 
 If a process exits during a run, another process can recover its work after the lease expires.

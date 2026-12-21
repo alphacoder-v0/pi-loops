@@ -32,12 +32,21 @@ test("[queue] max_active_runs overrides the legacy cron limit and keeps its fall
 	const dir = tmp("pi-loops-queue-cfg-");
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n");
 	assert.equal(loadConfig(dir).maxActiveRuns, 4);
+	assert.ok(!loadConfig(dir).queueOverlaps);
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\n");
+	assert.equal(loadConfig(dir).queueOverlaps, true);
+	assert.equal(loadConfig(dir).maxActiveRuns, 3);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n[queue]\nmax_active_runs = 1\n");
 	assert.equal(loadConfig(dir).maxActiveRuns, 1);
+	assert.equal(loadConfig(dir).queueOverlaps, true);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 0\n");
 	const bad = loadConfig(dir);
 	assert.equal(bad.maxActiveRuns, 3);
+	assert.ok(!bad.queueOverlaps);
 	assert.match(bad.errors.join("\n"), /max_active_runs/);
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1.5\n");
+	assert.equal(loadConfig(dir).maxActiveRuns, 3);
+	assert.match(loadConfig(dir).errors.join("\n"), /positive integer/);
 });
 
 test("[limits] daily_budget_usd is read, validated and defaults to no cap", () => {
