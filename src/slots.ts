@@ -33,8 +33,10 @@ export interface SubagentSlot {
 }
 
 /** The single production admission seam for cron, trigger, goal and other automation runs. */
-export function enqueueAutomationRun(slots: SubagentSlots, input: EnqueueRunInput): SubagentSlot | undefined {
-	return slots.acquire(input);
+export function enqueueAutomationRun(
+	slots: SubagentSlots, input: EnqueueRunInput, mode: "start" | "wait" = "start",
+): SubagentSlot | undefined {
+	return slots.acquire(input, mode);
 }
 
 interface PersistentSlotBackend {
@@ -107,8 +109,9 @@ export class SubagentSlots {
 	}
 
 	/** A slot for work that may be refused; `undefined` when the limit is already reached. */
-	acquire(input?: EnqueueRunInput): SubagentSlot | undefined {
-		if (this.persistent) return this.takePersistent(input);
+	acquire(input?: EnqueueRunInput, mode: "start" | "wait" = "start"): SubagentSlot | undefined {
+		if (this.persistent) return this.takePersistent(input, mode);
+		if (mode === "wait") return undefined;
 		if (this.inUse >= this.limit) return undefined;
 		return this.take();
 	}
@@ -119,11 +122,11 @@ export class SubagentSlots {
 		return this.take();
 	}
 
-	private takePersistent(input: EnqueueRunInput | undefined): SubagentSlot | undefined {
+	private takePersistent(input: EnqueueRunInput | undefined, mode: "start" | "wait"): SubagentSlot | undefined {
 		const { queue, owner } = this.persistent!;
 		try {
 			const item = queue.enqueue(input ?? { kind: "manual", label: "automation" });
-			if (item.state === "cancelled") return undefined;
+			if (mode === "wait" || item.state === "cancelled") return undefined;
 			const claimed = queue.claim(item.id, owner, this.limit);
 			if (!claimed) {
 				if (this.free > 0 && !this.deferredWake && this.stopQueueWatch) {

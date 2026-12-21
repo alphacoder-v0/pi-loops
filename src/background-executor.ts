@@ -8,6 +8,7 @@
  * A caller cannot start a turn but through `fire`: it holds neither a lease nor an executor.
  */
 import { HOLD_FILE } from "./upgrade-hold.ts";
+import { failurePauseEnds } from "./backoff.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -24,7 +25,7 @@ import { type RunnerResult, type SubagentRunner, failedRun } from "./runner.ts";
 import { formatLocal, stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { oneShotDoneV3 } from "./settle.ts";
-import { requestSchedule } from "./run-queue.ts";
+import { type EnqueueRunInput, requestSchedule } from "./run-queue.ts";
 import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 import { JOBS_FILE, type JobStore, type LoopJob, type RunRecord } from "./store.ts";
 import { loopLane, type LaneId } from "./lane.ts";
@@ -568,6 +569,7 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 }
 
 export interface LoopLaneDeps extends LoopRunDeps {
+	queueOverlaps?(): boolean;
 	slots: SubagentSlots;
 	budgetCap(): number | undefined;
 	cwdExists(cwd: string): boolean;
@@ -616,6 +618,16 @@ export function spentOwnClaim(row: Row, self: { readonly pid: number; readonly p
 	return !isAnswerRow(row) && row.run !== undefined && row.run.pid === self.pid && row.run.procStart === self.procStart && !listed(row.run.id);
 }
 
+function loopIntent(row: Row, jobId: string, job: LoopJob | undefined): EnqueueRunInput {
+	const manual = row.source.startsWith("cron-run:");
+	return {
+		id: row.id, sourceId: row.id, lane: row.lane, scheduledAt: requestSchedule(row),
+		kind: manual ? "manual" : job?.verify ? "maker" : "cron",
+		jobId, label: job?.name ?? jobId,
+		coalesceKey: manual ? `manual:${row.id}` : `cron:${jobId}`,
+	};
+}
+
 export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 	const { stores, runs, slots } = deps;
 	let stopped = false;
@@ -662,10 +674,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		} else if (missingSince(current.id) && deps.cwdExists(current.cwd)) stores.clock.cwdMissing(current.id, undefined);
 	}
 
-	/** Main's overlap rule, at each tick of an enabled job (a disabled one was passed over before it): a
-	 * slot due while the loop's run goes is skipped. A scheduled row that waited (for a slot, the
-	 * budget, a backoff) while another run of the same loop started before this drain (a person's
-	 * /cron run) is that skip: it is counted on the running row and spent. */
+	/** A busy lane cannot start a second run. Publish the waiting tick, or count the legacy skip. */
 	function countOverlaps(lane: Extract<ReturnType<typeof parseLane>, { kind: "loop" }>, jobId: string, current: LoopJob | undefined, now: number, live: (row: ClaimedRow) => boolean): void {
 		try {
 			const rows = stores.requests.list(lane.id);
@@ -674,6 +683,10 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			const overlapped = going && current?.enabled ? rows.filter((row) => !row.run && row.kind === "input" &&
 				slotJobOf(row) === jobId && !savingResult(stores.jobs, jobId, row)) : [];
 			for (const row of overlapped) {
+				if (deps.queueOverlaps?.()) {
+					enqueueAutomationRun(slots, loopIntent(row, jobId, current), "wait");
+					continue;
+				}
 				const slot = row.collapsed_slot ?? row.payload?.slot ?? row.created_at;
 				if (stores.requests.collapse(lane.id, going!.id, slot, true) === "counted") stores.clock.countCollapse(jobId);
 				slots.cancelQueued(row.id);
@@ -712,6 +725,11 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			const job = jobs.find((item) => item.id === jobId);
 			if (!job || !job.enabled || row.source.startsWith("cron-run:")) return undefined;
 			if (savingResult(stores.jobs, jobId, row)) return undefined;
+			// A queued tick can predate the failure that starts the current pause.
+			if (deps.queueOverlaps?.()) {
+				const until = failurePauseEnds(stores.history().get(jobId));
+				if (until !== undefined && until > now) return `backing off until ${stamp(until)}`;
+			}
 			// Main's order: the directory, the budget, a failure's backoff, then the slots. A row in its
 			// backoff is not "deferred": the backoff writes no reason of its own.
 			const backingOff = row.not_before !== undefined && Date.parse(row.not_before) > now;
@@ -726,18 +744,8 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 		/** What one scheduled row becomes: a started loop run under its permit, or a slot that waits. */
 		const turnRow = (row: UnclaimedRow): "sent" | "no-slot" => {
 			if (stopped) return "no-slot";
-			const manual = row.source.startsWith("cron-run:");
 			const job = laneJobs().get(lane.id);
-			const permit = enqueueAutomationRun(slots, {
-				id: row.id,
-				sourceId: row.id,
-				lane: row.lane,
-				scheduledAt: requestSchedule(row),
-				kind: manual ? "manual" : job?.verify ? "maker" : "cron",
-				jobId,
-				label: job?.name ?? jobId,
-				coalesceKey: manual ? `manual:${row.id}` : `cron:${jobId}`,
-			});
+			const permit = enqueueAutomationRun(slots, loopIntent(row, jobId, job));
 			if (!permit) return "no-slot";
 			if (!job) { permit.release(); return "sent"; }
 			let claimed: ClaimedRow | undefined;

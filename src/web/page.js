@@ -1498,7 +1498,7 @@ function wakeLine(text, j) {
 
 /** The row under a loop's name: running with Stop this run and its confirm, the signal, one suggestion. */
 // A loop row's running state: the running line with its stop button, and the confirm box while one is asked.
-function drawRunState(slot, j, run) {
+function drawRunState(slot, j, run, waiting) {
   const line = document.createElement("span");
   line.className = "runline";
   line.append(textEl("span", "", "running " + ago(run.since)));
@@ -1510,7 +1510,9 @@ function drawRunState(slot, j, run) {
     const name = str(j.name || j.id);
     const box = document.createElement("span");
     box.className = "confirm";
-    box.append(textEl("span", "", "Stop this run of " + name + "? Its notes are not updated. " + (str(j.schedule).startsWith("once") ? "It will not run again by itself." : "The next run happens on schedule.")));
+    const next = waiting ? "The waiting run stays in the queue." :
+      str(j.schedule).startsWith("once") ? "It will not run again by itself." : "The next run happens on schedule.";
+    box.append(textEl("span", "", "Stop this run of " + name + "? Its notes are not updated. " + next));
     const acts = document.createElement("span");
     acts.className = "acts";
     acts.append(rowButton("Stop it", true, () => sendStop(j, run.runId).catch(() => {}), "stop-confirm"), rowButton("Keep running", false, () => { confirming.delete(run.runId); renderSidebar(); }, "stop-cancel"));
@@ -1578,16 +1580,19 @@ function closeFinishedRuns(j, run) {
   for (const [runId, sent] of stopping) if (sent.jobId === j.id && (!run || run.runId !== runId)) { stopping.delete(runId); stopNote.set(j.id, j.lastEnd && j.lastEnd.runId === runId && j.lastEnd.stoppedBy === "person" ? "Stopped by you." : "The run ended."); }
 }
 
-function drawLoopRow(slot, j) {
+function waitingForJob(queue, jobId) {
+  return jobId && queue?.items?.find((item) => item.jobId === jobId && item.state === "queued");
+}
+
+function drawLoopRow(slot, j, waiting) {
   const run = j.run && typeof j.run.runId === "string" ? j.run : undefined;
   closeFinishedRuns(j, run);
-  if (run) drawRunState(slot, j, run);
+  if (run) drawRunState(slot, j, run, waiting);
   drawStopNote(slot, j);
   drawWakeLines(slot, j);
   const woke = wakeNote.get(j.id);
   if (woke) slot.append(textEl("span", "signal note", woke));
   const changed = stateNote.get(j.id);
-  const waiting = railAnswer?.runQueue?.items?.some((item) => item.jobId === j.id && item.state === "queued");
   if (changed && !(changed === "Running…" && waiting)) slot.append(textEl("span", "signal note", changed));
   drawSignalCounts(slot, j);
   drawTuneSuggestion(slot, j);
@@ -1604,7 +1609,7 @@ function sidebarRowsHtml(r, a) {
   let html = r.own ? ""
     : '<div class="notice" data-scope>' + esc(projectName(r.cwd)) + " · not this conversation's project</div>";
   for (const j of a.jobs) {
-    const waiting = r.runQueue?.items?.some((item) => item.jobId === j.id && item.state === "queued");
+    const waiting = waitingForJob(r.runQueue, j.id);
     const deferred = /^deferred: \d+ sub-agent/.test(j.lastError || "");
     html += jobCard(waiting && deferred ? { ...j, lastError: "" } : j);
   }
@@ -1654,10 +1659,13 @@ function afterSidebarDraw(box, r, a) {
   });
 }
 
-function drawWaitingPosition(slot, j, queue) {
-  const waiting = queue?.items?.find((item) => item.jobId === j.id && item.state === "queued");
+function collapsedTicks(count) {
+  return num(count) + (count === 1 ? " tick collapsed" : " ticks collapsed");
+}
+
+function drawWaitingPosition(slot, waiting) {
   if (!waiting) return;
-  const count = waiting.collapsedCount ? " · " + num(waiting.collapsedCount) + " ticks collapsed" : "";
+  const count = waiting.collapsedCount ? " · " + collapsedTicks(waiting.collapsedCount) : "";
   slot.append(textEl("span", "signal", "queued · position " + num(waiting.position) + count));
 }
 
@@ -1667,8 +1675,9 @@ function fillSidebarSlots(box, a, queue) {
   for (const j of a.jobs) {
     const slot = slots.find((el) => el.dataset.loopx === str(j.id));
     if (!slot) continue;
-    drawLoopRow(slot, j);
-    drawWaitingPosition(slot, j, queue);
+    const waiting = waitingForJob(queue, j.id);
+    drawLoopRow(slot, j, waiting);
+    drawWaitingPosition(slot, waiting);
   }
   const looks = [...box.querySelectorAll("[data-rulelook]")];
   for (const r of a.rules) {
@@ -1864,17 +1873,19 @@ function automationButton(item, label, act, onClick) {
   return button;
 }
 
-function queueControls(row, item) {
+function queueStopConfirm(row, item, queue) {
+  const next = waitingForJob(queue, item.jobId) ? " The waiting run stays in the queue." : "";
+  row.append(textEl("span", "aq-meta", "Stop this run?" + next),
+    automationButton(item, "Stop it", "aq-confirm", () => changeAutomation(item, true)),
+    automationButton(item, "Keep running", "aq-keep", () => {
+      queueActions.delete(item.runId);
+      renderSidebar();
+    }));
+}
+
+function queueControls(row, item, queue) {
   const action = queueActions.get(item.runId);
-  if (action === "confirm") {
-    row.append(textEl("span", "aq-meta", "Stop this run?"),
-      automationButton(item, "Stop it", "aq-confirm", () => changeAutomation(item, true)),
-      automationButton(item, "Keep running", "aq-keep", () => {
-        queueActions.delete(item.runId);
-        renderSidebar();
-      }));
-    return;
-  }
+  if (action === "confirm") return queueStopConfirm(row, item, queue);
   if (action) row.append(textEl("span", "aq-meta", action));
   if (action === "Stopping…" || action === "Cancelling…") return;
   if (item.state === "queued" && item.cancellable) {
@@ -1891,21 +1902,27 @@ function queueControls(row, item) {
   }
 }
 
+function automationWaitReason(item, queue) {
+  if (item.jobId && queue.items.some((run) => run.jobId === item.jobId && run.state === "running")) {
+    return "Waiting for the current run of this job to finish";
+  }
+  return queue.active >= queue.limit ? "Waiting for another run" : "Waiting to start";
+}
+
 function automationQueueRow(item, queue) {
   const row = document.createElement("div");
   row.className = "aq-row";
   const running = item.state === "running";
   const state = running ? "Running" : "Waiting #" + num(item.position);
   const meta = [state, str(item.kind), queueDuration(item), str(item.runId).slice(0, 12)];
-  if (item.collapsedCount) meta.push(num(item.collapsedCount) + " ticks collapsed");
+  if (item.collapsedCount) meta.push(collapsedTicks(item.collapsedCount));
   row.append(textEl("strong", "aq-label", str(item.label || item.runId)),
     textEl("span", "aq-meta", meta.filter(Boolean).join(" · ")));
   if (item.recovered) row.append(textEl("span", "aq-meta", "Recovered after pi-loops restarted"));
   if (!running && !queue.paused) {
-    const reason = queue.active >= queue.limit ? "Waiting for another run" : "Waiting to start";
-    row.append(textEl("span", "aq-meta", reason));
+    row.append(textEl("span", "aq-meta", automationWaitReason(item, queue)));
   }
-  queueControls(row, item);
+  queueControls(row, item, queue);
   return row;
 }
 

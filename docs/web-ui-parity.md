@@ -372,7 +372,9 @@ weaker, and worth converting whenever one of them breaks.
       id it cannot use*.
 - [x] **Stop this run** on a loop row that is running, with an inline confirm in the row (*Stop this
       run of pr-watch? Its notes are not updated. The next run happens on schedule.*, or *It will not
-      run again by itself.* for a one-shot) and two buttons, **Stop it** and **Keep running**. No
+      run again by itself.* for a one-shot) and two buttons, **Stop it** and **Keep running**.
+      When the same loop also has a waiting run, both stop controls say *The waiting run stays in the queue.*
+      The waiting row explains why it cannot start even when other jobs can run. No
       dialog and no key handler: closing the confirm by any means sends nothing (Keep running, or a
       click anywhere outside the row), and the 8-second redraw keeps it open. Stop this run is shown
       only for a run pi-loops in the background holds. Stop it posts the run's whole id to

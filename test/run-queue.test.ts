@@ -71,6 +71,20 @@ test("claim is FIFO within priority and enforces the shared active limit", () =>
 	assert.equal(second?.id, "same-time");
 });
 
+test("a waiting repeat cannot run alongside its job or block another job", () => {
+	const dir = tmp("pi-loops-queue-overlap-");
+	const queue = new RunQueueStore(dir);
+	const other = new RunQueueStore(dir);
+	queue.enqueue(input("first", { jobId: "job-a", kind: "manual" }), 1_000);
+	queue.claimNext(owner(10, "a"), 2, 2_000);
+	queue.enqueue(input("repeat", { jobId: "job-a" }), 3_000);
+	queue.enqueue(input("unrelated", { jobId: "job-b" }), 3_001);
+	assert.equal(other.claim("repeat", owner(11, "b"), 2, 4_000), undefined);
+	assert.equal(other.claimNext(owner(11, "b"), 2, 4_000)?.id, "unrelated");
+	assert.equal(queue.complete("first", owner(10, "a"), 5_000), true);
+	assert.equal(other.claimNext(owner(11, "b"), 2, 5_000)?.id, "repeat");
+});
+
 test("owner mismatch cannot mutate a live claim", () => {
 	const queue = new RunQueueStore(tmp("pi-loops-run-queue-owner-"));
 	queue.enqueue(input("run-a"), 1_000);

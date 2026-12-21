@@ -276,7 +276,9 @@ own wake started (see "A loop wakes itself" below). Then:
 - each complete finding is filed even if the notes are incomplete. Without a complete state block,
   the saved notes stay in place. `/cron runs` and the page show the warning `the reply had no complete
   <loop-state> block; the notes are unchanged`, or `the reply was empty; the notes are unchanged`;
-- a run that is still going when the next tick arrives is skipped and counted (`skipped overlaps`).
+- with a [configured queue](configuration.md#queue-max_active_runs), a tick that arrives while the loop
+  runs queues one more run. Further ticks join that waiting run. You can cancel it without stopping the
+  current run. Without `[queue]`, pi-loops skips the tick and counts it under `skipped overlaps`.
 
 ### If a run stops or cannot save its result
 
