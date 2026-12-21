@@ -100,6 +100,7 @@ export interface Disabled {
 /** Who asked for a run by hand: the conversation the request came from. */
 export interface RunRequester {
 	sessionId: string;
+	also?: string[];
 }
 
 export interface ProcessStop {

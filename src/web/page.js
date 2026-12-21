@@ -1663,10 +1663,13 @@ function collapsedTicks(count) {
   return num(count) + (count === 1 ? " tick collapsed" : " ticks collapsed");
 }
 
-function drawWaitingPosition(slot, waiting) {
+function drawWaitingPosition(slot, waiting, requestedRunId) {
   if (!waiting) return;
   const count = waiting.collapsedCount ? " · " + collapsedTicks(waiting.collapsedCount) : "";
-  slot.append(textEl("span", "signal", "queued · position " + num(waiting.position) + count));
+  const here = requestedRunId && requestedRunId === waiting.runId;
+  const position = "queued · position " + num(waiting.position) + count;
+  const message = here ? "Already " + position + ". One result in Chat." : position;
+  slot.append(textEl("span", "signal", message));
 }
 
 /** The rows' slots: each loop's Stop this run, worth and suggestion, each rule's look line, as text. */
@@ -1677,7 +1680,7 @@ function fillSidebarSlots(box, a, queue) {
     if (!slot) continue;
     const waiting = waitingForJob(queue, j.id);
     drawLoopRow(slot, j, waiting);
-    drawWaitingPosition(slot, waiting);
+    drawWaitingPosition(slot, waiting, j.requestedRunId);
   }
   const looks = [...box.querySelectorAll("[data-rulelook]")];
   for (const r of a.rules) {

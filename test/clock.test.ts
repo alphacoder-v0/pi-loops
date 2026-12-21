@@ -205,6 +205,18 @@ test("[T3-loser] A ticker that loses T3 leaves its slot row queued for the winne
 	assert.deepEqual(other.requests.list(decision.lane).map((r) => r.id), [firstDecision.row.id, laterDecision.row.id]);
 });
 
+test("a click between the clock read and write still leaves one waiting check", () => {
+	const [tick] = decideTick(input([job()]));
+	assert.equal(tick.do, "row");
+	if (tick.do !== "row") return;
+	const { requests, deps } = stores(tmp());
+	const manual = { ...tick.row, id: "click", source: "cron-run:cron-job" as const };
+	assert.ok(requests.requestLoopRun(manual, false));
+	const outcome = commitSlot(writeSlot(tick, deps), deps);
+	assert.equal(outcome.t3, "moved");
+	assert.deepEqual(requests.list(manual.lane).map((r) => r.id), ["click"]);
+});
+
 test("[T1-no-gate] applyTick writes the row and clock without an event log.", () => {
 	const dir = tmp();
 	const { deps } = stores(dir);
@@ -341,7 +353,7 @@ test("decideRunNow queues a plain run for its closed conversation and refuses qu
 	assert.equal(decision.row.source, `cron-run:${plain.id}`);
 	assert.equal(decision.move.slot, undefined);
 	assert.equal(decision.move.fired, stamp(now));
-	assert.equal(decideRunNow(plain, undefined, [row("queued", "s")], scope, now).refused, "already has its prompt queued in this conversation");
+	assert.deepEqual(decideRunNow(plain, undefined, [row("queued", "s")], scope, now), { queued: true });
 	assert.equal(decideRunNow(plain, undefined, [], { ...scope, epoch: undefined }, now).refused, "has no chat to run in (pi-loops in the background has no session)");
 
 	const host = { ...scope, view: { sessionId: "other", holdsOwn: false, hostRuns: () => true }, epoch: undefined };
@@ -349,7 +361,7 @@ test("decideRunNow queues a plain run for its closed conversation and refuses qu
 	assert.equal("row" in fromHost, true);
 	if (!("row" in fromHost)) return;
 	assert.deepEqual([fromHost.row.source, fromHost.row.lane, fromHost.session, fromHost.epoch], [`cron-run:${plain.id}`, "s", "s", undefined]);
-	assert.equal(decideRunNow(plain, undefined, [row("queued", "s")], host, now).refused, "already has its prompt queued in this conversation");
+	assert.deepEqual(decideRunNow(plain, undefined, [row("queued", "s")], host, now), { queued: true });
 	const running = { ...row("running", "s"), run: { id: "running", pid: 1, started_at: stamp(now) } } as Row;
 	assert.equal(decideRunNow(plain, undefined, [running], host, now).refused, "is already running");
 	// While pi-loops is paused nothing runs the closed conversation's turn: the refusal names the pause.

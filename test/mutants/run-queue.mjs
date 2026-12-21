@@ -34,7 +34,7 @@ export default [
 			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "test/loop-end.test.ts"],
 			files: ["test/loop-end.test.ts"],
 		}],
-		find: 'if (view.queueOverlaps && context.mineKind === "loop" && (row.run || manual)) return false;',
+		find: 'if (view.queueOverlaps && context.mineKind === "loop" && row.run) return false;',
 		replace: "",
 	},
 	{
@@ -51,5 +51,25 @@ export default [
 		id: "08", title: "a producer reads the limit before taking the lock", file: "src/slots.ts", commands,
 		find: "queue.claim(item.id, owner, this.getLimit)",
 		replace: "queue.claim(item.id, owner, this.limit)",
+	},
+	{
+		id: "09", title: "a click adds another run behind a scheduled check", file: "src/requests.ts",
+		commands: [{
+			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test",
+				"--test-name-pattern=Run twice joins", "test/loop-end.test.ts"],
+			files: ["test/loop-end.test.ts"],
+		}],
+		find: "row.source === input.collapse_key || ",
+		replace: "",
+	},
+	{
+		id: "10", title: "the window treats a model error as success", file: "src/window-executor.ts",
+		commands: [{
+			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test",
+				"--test-name-pattern=a delivered window run", "test/extension.test.ts"],
+			files: ["test/extension.test.ts"],
+		}],
+		find: 'else if (stopReason === "error") permit.fail("The model returned an error.");',
+		replace: "",
 	},
 ];

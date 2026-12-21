@@ -686,6 +686,9 @@ test("[queued-label] /cron run while pi is busy says the loop's label, not its w
 		assert.deepEqual(queued, ["queued: cron cron-01234567 runs after the current turn"], ext.text());
 		assert.doesNotMatch(ext.text(), /running .* in the background/);
 		assert.match(ext.text(), /queued · position 1/);
+		const before = ext.said.length;
+		await ext.command("cron", `run ${id}`);
+		assert.ok(ext.said.slice(before).some((notice) => notice.text.includes("queued · position 1")));
 		await ext.command("cron", "queue clear");
 		await ext.command("cron", "queue");
 		assert.match(ext.text(), /Queued for this conversation \(0\)/);
