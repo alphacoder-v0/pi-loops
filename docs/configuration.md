@@ -4,7 +4,10 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 
 | File | Purpose |
 |---|---|
-| `config.toml` | `allow_project_hooks`, `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[cron] catch_up = true` / `max_concurrent_runs = 3`, `[queue] max_active_runs` (optional global automation limit), `[hooks] mode = "sync"`, `[host] auto = true`, `[limits] daily_budget_usd = 0`, `[danger] allow = []`, `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
+| `config.toml` | `[queue] max_active_runs` (default 1), `[cron] catch_up = true` / `max_concurrent_runs` (fallback) |
+| | `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[limits] daily_budget_usd = 0` |
+| | `allow_project_hooks`, `[hooks] mode = "sync"`, `[host] auto = true`, `[danger] allow = []` |
+| | `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
 | `logs/pi-<pid>.log` | what each pi process diagnosed: jobs disabled, writes that failed, sub-agent warnings. Rotated at 2 MB, newest 5 processes kept |
 | `mcp.toml` | MCP servers — see [mcp.md](mcp.md) |
 | `hooks.toml` | lifecycle hooks — see [hooks.md](hooks.md) |
@@ -42,21 +45,25 @@ and ignored.
 
 ## `[cron] max_concurrent_runs`
 
-This setting still controls the number of simultaneous automation runs when `[queue] max_active_runs`
-is absent. The default is 3. Scheduled loops, conversation jobs, checks, pushes, goal evaluations and
-manual runs share that limit. A maker and its inline checker use one place together.
+This setting still applies when `[queue] max_active_runs` is absent. To keep the previous limit of
+three and continue to skip ticks while a loop runs, set `max_concurrent_runs = 3` under `[cron]`
+without adding a `[queue]` section.
 
 ## `[queue] max_active_runs`
 
-Set the global active automation limit for one loops directory. It takes precedence over
-`[cron] max_concurrent_runs`, and it must be a positive integer.
+By default, one automation task runs at a time per `PI_LOOPS_DIR`, including after an upgrade.
+Scheduled loops, conversation jobs, checks, pushes, goal evaluations and manual runs share that
+limit. A maker and its inline checker use one place together.
+
+Set `max_active_runs` to a positive integer to override `[cron] max_concurrent_runs`.
+This example lets two tasks run at a time.
 
 ```toml
 [queue]
-max_active_runs = 1
+max_active_runs = 2
 ```
 
-Processes that use the same `PI_LOOPS_DIR` share a persistent queue. The example runs one task at a time.
+Processes that use the same `PI_LOOPS_DIR` share a persistent queue.
 An open window and the background process read the limit again before each start. Lowering the limit
 lets active runs finish. New runs wait until the active count falls below the new limit.
 An ordinary chat can still use the model at the same time. To limit all sessions, set a limit at the
@@ -65,7 +72,7 @@ provider or endpoint too.
 The next eligible task starts when a place opens. The normal tick also checks for waiting work.
 Adding a `[queue]` section also changes what happens when a stateful loop is due while it runs.
 The first new tick queues one more run. Later ticks join that waiting run. The two runs never
-run together, even if the limit exceeds 1. Failure pauses still apply. A manual request has its own ID.
+run together, even if the limit exceeds 1. Failure pauses still apply. **Run** joins a waiting check.
 
 An empty `[queue]` section keeps the existing limit and enables that behavior. Without the section,
 or if `max_active_runs` is invalid, an overlapping tick is skipped and counted as before.

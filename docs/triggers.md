@@ -147,7 +147,7 @@ push and `/triggers run`. The row waits there on disk, so it survives pi-loops s
 again.
 
 - While every shared automation slot is taken (`[queue] max_active_runs`, falling back to
-  `[cron] max_concurrent_runs`, default 3), the row waits for a
+  `[cron] max_concurrent_runs`, default 1), the row waits for a
   free one. A **periodic check** that comes due while an earlier periodic check or `/triggers run`
   of the same project waits or runs writes no second row: the next poll looks at the world again
   and reaches the same conclusion.

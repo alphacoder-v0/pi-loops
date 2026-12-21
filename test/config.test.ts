@@ -22,31 +22,37 @@ test("config.toml: every key, and what an invalid values diagnosed", () => {
 	const bad = loadConfig(dir);
 	assert.equal(bad.triggerPollIntervalSecs, 600);
 	assert.equal(bad.triggerRunTimeoutMs, undefined);
-	assert.equal(bad.maxConcurrentRuns, 3);
-	assert.equal(bad.maxActiveRuns, 3);
+	assert.equal(bad.maxConcurrentRuns, 1);
+	assert.equal(bad.maxActiveRuns, 1);
 	assert.equal(bad.hooksMode, "sync", "hooks are awaited inline; that is the default");
 	assert.equal(bad.errors.length, 4, JSON.stringify(bad.errors));
 });
 
 test("[queue] max_active_runs overrides the legacy cron limit and keeps its fallback", () => {
 	const dir = tmp("pi-loops-queue-cfg-");
+	const defaults = loadConfig(dir);
+	assert.equal(defaults.maxActiveRuns, 1);
+	assert.ok(!defaults.queueOverlaps, "the default limit does not opt in to follow-up runs");
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n");
 	assert.equal(loadConfig(dir).maxActiveRuns, 4);
 	assert.ok(!loadConfig(dir).queueOverlaps);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\n");
 	assert.equal(loadConfig(dir).queueOverlaps, true);
-	assert.equal(loadConfig(dir).maxActiveRuns, 3);
+	assert.equal(loadConfig(dir).maxActiveRuns, 1);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n[queue]\nmax_active_runs = 1\n");
 	assert.equal(loadConfig(dir).maxActiveRuns, 1);
 	assert.equal(loadConfig(dir).queueOverlaps, true);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 0\n");
 	const bad = loadConfig(dir);
-	assert.equal(bad.maxActiveRuns, 3);
+	assert.equal(bad.maxActiveRuns, 1);
 	assert.ok(!bad.queueOverlaps);
 	assert.match(bad.errors.join("\n"), /max_active_runs/);
 	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 1.5\n");
-	assert.equal(loadConfig(dir).maxActiveRuns, 3);
+	assert.equal(loadConfig(dir).maxActiveRuns, 1);
 	assert.match(loadConfig(dir).errors.join("\n"), /positive integer/);
+	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 3\n[queue]\nmax_active_runs = 0\n");
+	assert.equal(loadConfig(dir).maxActiveRuns, 3);
+	assert.ok(!loadConfig(dir).queueOverlaps);
 });
 
 test("[limits] daily_budget_usd is read, validated and defaults to no cap", () => {

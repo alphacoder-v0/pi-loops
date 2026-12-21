@@ -151,8 +151,9 @@ recent set of terminal queue outcomes. An item points at an existing request row
 does not copy a prompt, model, tool list or transcript data.
 
 The queue is scoped to one `PI_LOOPS_DIR`. Its active limit is global to that directory and is read
-from `[queue] max_active_runs` when present, then `[cron] max_concurrent_runs`, and otherwise the
-existing default of 3. A valid `[queue]` section opts stateful loops into one waiting run behind
+from `[queue] max_active_runs` when present, then `[cron] max_concurrent_runs`. With neither set,
+one task runs at a time. This avoids competing model calls from simultaneous schedules, at the
+cost of a longer wait behind slow tasks. A valid `[queue]` section gives a stateful loop one waiting run behind
 the active one. The clock collapses later ticks onto the waiting row. The lane publishes it without
 starting another run. The claim lock excludes jobs that already run, so unrelated work can use
 any spare capacity. The lane checks for a new failure pause before starting the waiting run.
@@ -244,7 +245,7 @@ A loop tick missed while pi-loops was not running is fired once when pi-loops st
 rather than replayed (`[cron] catch_up = false` or `--no-catchup` turns it off). Plain jobs do
 not catch up unless `--catchup`: they land in a conversation, and a conversation that opens to
 four hours of backfill is worse than one that opens to nothing. A run that died with its process
-is retried. `[cron] max_concurrent_runs` (3) bounds the burst.
+is retried. The [automation limit](configuration.md#queue-max_active_runs) bounds the burst.
 
 ### 7. Trigger audit records
 
