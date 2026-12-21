@@ -304,6 +304,9 @@ header [hidden]{display:none}
 #firstRun h2{margin:0;font-size:var(--fs-lg);font-weight:650;color:var(--ink);line-height:1.3}
 #firstRun>p{margin:0;color:var(--dim)}
 #firstRun #startersSlot{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:8px;padding:4px 0}
+/* What the cards say is card-shaped; the line under them is not a card, and the grid would
+   otherwise squeeze it into one column of them. */
+#firstRun #startersSlot>.im{grid-column:1/-1}
 #firstRun .starter{grid-template-rows:auto 1fr auto}
 #firstRunWatch{justify-self:start}
 #feed{flex:1;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:20px var(--pad) 24px;display:flex;flex-direction:column;gap:14px;overflow-wrap:anywhere}
