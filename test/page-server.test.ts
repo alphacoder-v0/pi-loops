@@ -10,7 +10,7 @@ import * as fs from "node:fs";
 import * as http from "node:http";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
-import { addedMessage, type CheckOptions, checkRequest, historyWithCards, type HostStatus, openForLaunch, type PageServer, readHeldConversation, renderHostPage, type RequestFacts, sessionRows } from "../src/page-server.ts";
+import { addedMessage, type CheckOptions, checkRequest, historyWithCards, type HostStatus, openForLaunch, type PageServer, readHeldConversation, renderHostPage, type RequestFacts, sessionRows, commandRefusal } from "../src/page-server.ts";
 import { entriesReadable, HELD_READ_MAX_BYTES } from "../src/held-read.ts";
 import { openFileDir } from "../src/open-file.ts";
 import { answerStep, answerRowId, besideId } from "../src/ask.ts";
@@ -3352,4 +3352,15 @@ test("the page's placeholders are filled once: a value put in stays as it is, ho
 	} finally {
 		await page.stop();
 	}
+});
+
+test("a pi-loops command in a session without pi-loops says so, not the built-in story [refusal-truth]", () => {
+	const without = { catalog: { commandList: [], piLoopsLoaded: false } } as any;
+	assert.equal(commandRefusal("/recipe add daily-digest", without)?.error, "/recipe — pi-loops is not loaded in this session");
+	assert.equal(commandRefusal("/CRON list", without)?.error, "/cron — pi-loops is not loaded in this session", "case-insensitive, as the rest of the refusal");
+	assert.match(commandRefusal("/help", without)?.error ?? "", /not a command in this session/, "pi's own keep the rpc answer");
+	const loaded = { catalog: { commandList: [{ name: "recipe" }], piLoopsLoaded: true } } as any;
+	assert.equal(commandRefusal("/recipe list", loaded), undefined, "a command that is there goes through");
+	const loadedWithout = { catalog: { commandList: [], piLoopsLoaded: true } } as any;
+	assert.match(commandRefusal("/recipe", loadedWithout)?.error ?? "", /not a command in this session/, "with pi-loops loaded a missing word is not its absence");
 });
