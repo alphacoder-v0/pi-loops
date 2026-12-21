@@ -6,7 +6,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { type ProcessProbe } from "../src/lease.ts";
-import { RunQueueStore, type QueueOwner } from "../src/run-queue.ts";
+import { clockStore, slotDue } from "../src/clock.ts";
+import { plainRunId } from "../src/engine.ts";
+import { RequestStore } from "../src/requests.ts";
+import { RunQueueStore, cancelAutomation, finishCancellations, type QueueOwner } from "../src/run-queue.ts";
 import { SubagentSlots } from "../src/slots.ts";
 
 const owner = (pid: number, instance: string): QueueOwner => ({ pid, instance, procStart: `${pid}-start` });
@@ -221,6 +224,39 @@ test("expired leases recover only after the owner process is dead", () => {
 	assert.equal(row.state, "queued");
 	assert.equal(row.recoveryReason, "expired lease");
 	assert.equal(row.attempt, 1);
+});
+
+test("a cancellation before the host writes a prompt spends only the cancelled due time in either window", () => {
+	const dir = tmp("pi-loops-queue-clock-");
+	const queue = new RunQueueStore(dir);
+	const job = { id: "cron-daily", stateful: false, schedule: { kind: "every" as const, ms: 60_000 },
+		createdAt: new Date(0).toISOString() };
+	const scheduledAt = new Date(60_000).toISOString();
+	const id = plainRunId(job.id, scheduledAt);
+	const item = queue.enqueue(input(id, { lane: "chat", jobId: job.id, sessionId: "chat", scheduledAt }));
+	assert.ok(cancelAutomation(queue, new RequestStore(dir), item.id));
+	const clock = clockStore(dir).read().jobs[job.id];
+	assert.equal(clock.runs, 0);
+	assert.equal(slotDue(job, clock, [], 90_000), undefined);
+	assert.equal(slotDue(job, clock, [], 120_000), 120_000);
+});
+
+test("a stop between cancellation and row removal can resume in a fresh process", () => {
+	const dir = tmp("pi-loops-queue-interrupt-");
+	const queue = new RunQueueStore(dir);
+	const requests = new RequestStore(dir);
+	const lane = "chat";
+	const id = "run-late";
+	requests.append({ v: 3, lane, id, source: "cron:job", kind: "input", wake: "turn", mode: "unattended",
+		created_at: new Date().toISOString(), created_by: { pid: 1, instance: "one", version: "1" },
+		payload: { text: "[Trigger run-late] check", cwd: dir }, attempts: 0 });
+	queue.enqueue(input(id, { lane }));
+	assert.throws(() => cancelAutomation(queue, { removeIf() { throw Error("disk full"); } }, id), /disk full/);
+	assert.equal(requests.list(lane).length, 1);
+	const next = new RunQueueStore(dir);
+	finishCancellations(next, requests);
+	assert.deepEqual(requests.list(lane), []);
+	assert.equal(next.list()[0]?.cancelRequested, undefined);
 });
 
 test("a corrupt or newer queue file fails closed without overwriting it", () => {

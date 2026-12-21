@@ -69,7 +69,7 @@ import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
 import { enqueueAutomationRun, SubagentSlots } from "./slots.ts";
-import { RunQueueStore, queueOwner, cancelAutomation, conversationRows, runQueueSnapshot } from "./run-queue.ts";
+import { RunQueueStore, finishCancellations, queueOwner, cancelAutomation, conversationRows, runQueueSnapshot } from "./run-queue.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
 import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE, hasHostWork, hostWorkOf, type HostWork } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -300,30 +300,34 @@ export default function piLoops(pi: ExtensionAPI) {
 			else refreshBadge();
 		},
 		// While the upgrade's pause holds, the window fires nothing either (src/upgrade-hold.ts).
-		clock: (now, facts) => upgradeHeld(dir) ? undefined : runClockTick({
-			kind: "window", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs,
-			catchUp: config.cronCatchUp, budgetOver: budgetState(stores.jobs, config.dailyBudgetUsd, now).over,
-			mine: (job) => {
-				if (job.stateful || !runsHere(job, ownerView())) return undefined;
-				const epoch = binding.heldEpoch(job.sessionId ?? "");
-				return epoch === undefined ? undefined : { kind: "plain", epoch };
-			},
-		}, {
-			book: () => stores.book(), history: () => stores.history(), requests, clock: stores.clock,
-			proof: (lane) => { const file = binding.store.read(lane)?.sessionFile; return proofOf(lane, () => file ? sessionFileEntries(file) : [], () => stores.jobs.allRuns()); },
-			cwdExists: fs.existsSync, heldEpoch: (id) => binding.heldEpoch(id),
-		}, {
-			jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) },
-			rowWritten: (row, job) => {
-				executor.produced(row);
-				const line = waitingLine(row.source, row.id, loopLabel(job));
-				if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
-				refreshBadge();
-			},
-			retired: (job) => cronControlAudit("remove", "clock", job as LoopJob, undefined),
-			budgetHeld: () => diagnostic(budgetHeldLine(budgetState(stores.jobs, config.dailyBudgetUsd, now))),
-			log: (message, level) => diagnostic(message, level),
-		}, now),
+		clock: (now, facts) => {
+			if (upgradeHeld(dir)) return;
+			finishCancellations(runQueue, requests);
+			return runClockTick({
+				kind: "window", self: createdBy(), startedAt: facts.startedAt, tickMs: facts.tickMs,
+				catchUp: config.cronCatchUp, budgetOver: budgetState(stores.jobs, config.dailyBudgetUsd, now).over,
+				mine: (job) => {
+					if (job.stateful || !runsHere(job, ownerView())) return undefined;
+					const epoch = binding.heldEpoch(job.sessionId ?? "");
+					return epoch === undefined ? undefined : { kind: "plain", epoch };
+				},
+			}, {
+				book: () => stores.book(), history: () => stores.history(), requests, clock: stores.clock,
+				proof: (lane) => { const file = binding.store.read(lane)?.sessionFile; return proofOf(lane, () => file ? sessionFileEntries(file) : [], () => stores.jobs.allRuns()); },
+				cwdExists: fs.existsSync, heldEpoch: (id) => binding.heldEpoch(id),
+			}, {
+				jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) },
+				rowWritten: (row, job) => {
+					executor.produced(row);
+					const line = waitingLine(row.source, row.id, loopLabel(job));
+					if (line && lastCtx?.hasUI && !lastCtx.isIdle()) lastCtx.ui.notify(line, "info");
+					refreshBadge();
+				},
+				retired: (job) => cronControlAudit("remove", "clock", job as LoopJob, undefined),
+				budgetHeld: () => diagnostic(budgetHeldLine(budgetState(stores.jobs, config.dailyBudgetUsd, now))),
+				log: (message, level) => diagnostic(message, level),
+			}, now);
+		},
 	};
 	const ticker = new Ticker({ names: WINDOW_RIDERS, riders: windowRiders, log: (message) => log.warn(message) });
 

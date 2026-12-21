@@ -489,8 +489,8 @@ export function createBackgroundExecutor(deps: BackgroundDeps): BackgroundExecut
 		for (const row of rows) {
 			if (row.run && !isAnswerRow(row) && row.run.pid === self.pid && row.run.procStart === self.procStart &&
 				runs.get(row.run.id) === undefined) {
-				await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
-				deps.slots?.settleExternal(row.id);
+				const closed = await closeRun(requests, deps.sinks(), row, fileProof(sessionId, lease.sessionFile), Date.now());
+				deps.slots?.settleClosed(row.id, closed);
 			}
 		}
 	}
@@ -791,7 +791,7 @@ export function createLoopLanes(deps: LoopLaneDeps): LoopLanes {
 			abortWhenStarted: () => undefined, refused: () => undefined,
 			close: async (row, at) => {
 				const closed = await closeLoopRun(row, deps, at);
-				slots.settleExternal(row.id);
+				slots.settleClosed(row.id, closed);
 				return closed;
 			},
 		};
@@ -1022,7 +1022,7 @@ export function createCheckLanes(deps: CheckLaneDeps): CheckLanes {
 			abortWhenStarted: () => undefined, refused: () => undefined,
 			close: async (row, at) => {
 				const closed = await closeRun(requests, sinks, row, proof, at);
-				slots.settleExternal(row.id);
+				slots.settleClosed(row.id, closed);
 				return { end: closed.end, outcome: closed.outcome };
 			},
 		};

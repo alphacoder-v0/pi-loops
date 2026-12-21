@@ -42,7 +42,7 @@ import { gateSources, runClockTick, type TickScope, slotDue } from "./clock.ts";
 import { type GatePolicy, lookCommand } from "./gate.ts";
 import { FAILING_AFTER, failurePauseEnds } from "./backoff.ts";
 import { type ToolHost, automationTools, controlTarget, createLoopJob } from "./tools.ts";
-import { RunQueueStore, queueOwner, requestSchedule, runQueueSnapshot, type RunQueueSnapshot } from "./run-queue.ts";
+import { RunQueueStore, finishCancellations, queueOwner, requestSchedule, runQueueSnapshot, type RunQueueSnapshot } from "./run-queue.ts";
 import type { GuardSeats } from "./guard.ts";
 import { checkCap, checkSessionDir, promotionToInbox } from "./check-run.ts";
 import { withinProject } from "./paths.ts";
@@ -737,6 +737,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	/** A removed job, a withdrawn approval or a replaced push can lose its row between drains. */
 	function reconcileWaiting(): void {
 		runQueue.recoverExpired();
+		finishCancellations(runQueue, requests);
 		const waiting = runQueue.list({ state: "queued" });
 		if (!waiting.length) return;
 		const book = stores.book();
