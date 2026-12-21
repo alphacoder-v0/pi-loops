@@ -17,6 +17,9 @@ conversation to become available. A number of collapsed ticks means one run cove
 - Numbers in `/cron queue cancel <n>` refer to the current conversation. Clearing that queue leaves
   automation work alone, including a scheduled prompt waiting for a busy conversation.
 
+For a task in an open chat, `/cron runs` shows the final turn outcome. A model error shows as
+`failed`, a stop as `cancelled` and a successful response as `completed`.
+
 If the queue is unavailable, dispatch pauses. Check access to `run-queue.json` and the loops
 directory before resuming. [Configure the limit](configuration.md#queue-max_active_runs) to control
 how many automations can run together.
