@@ -658,6 +658,17 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		const skill = fs.readFileSync(path.join(process.cwd(), "skills", "pi-loops", "SKILL.md"), "utf8");
 		assert.match(skill, /pi-loops inbox list --json/);
 		assert.match(skill, /pi-loops inbox dismiss <id> --reason <text> --json/);
+		// SKILL.md is the model's first routing table, ahead of the description: every schedule word
+		// it names is what the parser does with it, as the description's words are.
+		assert.match(skill, /pass the person's own words/i);
+		for (const [word, expr] of [["daily 18:30", "30 18 * * *"], ["weekdays 09:00", "0 9 * * 1-5"], ["weekly Mon 09:00", "0 9 * * 1"], ["every day at 9am", "0 9 * * *"], ["every Monday at 5pm", "0 17 * * 1"], ["every morning at 9", "0 9 * * *"], ["每天下午3点", "0 15 * * *"], ["工作日18点", "0 18 * * 1-5"], ["周末晚上8点半", "30 20 * * 0,6"], ["每周三下午2点", "0 14 * * 3"], ["every 15 minutes", "*/15 * * * *"], ["每30分钟", "*/30 * * * *"], ["每2小时", "0 */2 * * *"]] as const) {
+			assert.ok(skill.includes(`\`${word}\``), `SKILL.md names ${word}`);
+			assert.deepEqual(parseSchedule(word), { kind: "cron", expr }, word);
+		}
+		for (const word of ["每2天", "每2周", "every 2 hours", "every half hour"]) {
+			assert.ok(skill.includes(`\`${word}\``), `SKILL.md names ${word}`);
+			assert.equal(parseSchedule(word, 0).kind, "every", word);
+		}
 	} finally {
 	}
 });
