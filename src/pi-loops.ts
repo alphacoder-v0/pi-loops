@@ -1208,7 +1208,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		'/cron add [--stateful] "<minute hour dom month dow>" <prompt>',
 		'    plain job: result appears in this chat (inject-and-run).  --stateful: loop with memory, findings go to /inbox',
 		'    e.g. /cron add --stateful "0 9 * * *" check the repo issues and report anything new since the last run',
-		"    schedule also accepts @daily | every 30m | in 10m | at 2026-09-08T18:00",
+		"    schedule also accepts @daily | daily 18:30 | every day at 9am | 每天下午3点 | every 30m | in 10m | at 2026-09-08T18:00",
 		"    --verify: maker/checker — a second adversarial sub-agent reviews findings before they enter /inbox (--checker-model <provider/id> to use another model)",
 		"    --gate '<command>': a loop runs that command first, at most once a minute, and calls no model while it prints what the last run saw (/cron set <ref> --gate '<command>'|- changes it)",
 		"    more flags: --name <n> --cwd <dir> --model <provider/id> --thinking <lvl> --tools a,b --timeout 20m --catchup|--no-catchup (default: loops catch up a missed tick, plain jobs do not)",

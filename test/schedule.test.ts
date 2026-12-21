@@ -202,6 +202,22 @@ test("parseSchedule reads the chinese clocked shapes honestly", () => {
 	assert.throws(() => parseSchedule("每天下午3点点"), /no such time/);
 });
 
+test("the invalid-schedule error teaches the words the parser reads", () => {
+	// The error is the moment a person most needs the vocabulary: it names the clocked words in
+	// both registers and the Chinese clocked shape, not only the cron and the aliases.
+	let message = "";
+	try {
+		parseSchedule("gibberish");
+	} catch (err: any) {
+		message = err.message;
+	}
+	assert.match(message, /daily 18:30/);
+	assert.match(message, /every day at 9am/);
+	assert.match(message, /每天下午3点/);
+	assert.match(message, /5-field cron/);
+	assert.match(message, /every 30m/);
+});
+
 test("cron parsing: steps, ranges, lists, names, sunday alias", () => {
 	const f = parseCron("*/15 9-17 1,15 jan-mar mon-fri");
 	assert.deepEqual([...f.minutes], [0, 15, 30, 45]);
@@ -376,7 +392,7 @@ test("schedule aliases: hourly/daily/weekly, english phrases, chinese", () => {
 	assert.deepEqual(parseSchedule("每天"), { kind: "cron", expr: "0 9 * * *" });
 	assert.deepEqual(parseSchedule("每小时检查"), { kind: "cron", expr: "0 * * * *" });
 	assert.deepEqual(parseSchedule("每周"), { kind: "cron", expr: "0 9 * * 1" });
-	assert.throws(() => parseSchedule("sometimes"), /supported alias/);
+	assert.throws(() => parseSchedule("sometimes"), /an alias \(hourly/);
 });
 
 test("a stamp from the future does not wedge the clock forever", () => {
