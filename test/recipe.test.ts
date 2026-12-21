@@ -88,6 +88,13 @@ test("parseManifest: every [[job]] is checked the way /cron add checks it", () =
 	assert.throws(() => parseManifest("name = 'x'\nsummary = 'y'\nlevels = ['report']\n"), /\[\[job\]\] is required/);
 });
 
+test("addLineFor keeps a clock at the start of the prompt in the prompt", () => {
+	const job = { name: "watch", playbook: "watch.md", schedule: "daily", prompt: "18:30 is the cutoff" };
+	const args = addArgsFor(job, INSTALL_ROOT);
+	assert.deepEqual(args.schedule, { kind: "cron", expr: "0 9 * * *" });
+	assert.equal(args.prompt, job.prompt);
+});
+
 test("addLineFor round-trips through parseAddArgs", () => {
 	const m = parseManifest(GOOD);
 	const line = addLineFor(m.jobs[0], path.join(INSTALL_ROOT, "demo"));
