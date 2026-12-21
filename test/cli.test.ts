@@ -1491,6 +1491,7 @@ test("pi-loops recipe: list, show, and an add that copies but creates no job", a
 		assert.equal(await runCli(["recipe", "show", "issue-loop", "--cwd", project], out), 0);
 		assert.match(lines.join("\n"), /\/cron add --stateful --name issue-triage/);
 		assert.match(lines.join("\n"), /needs docs\/agents\/issue-tracker\.md/);
+		assert.match(lines.join("\n"), /useful when: /, "the situations it is for print, as the pi wizard shows them");
 		lines.length = 0;
 		assert.equal(await runCli(["recipe", "add", "issue-loop", "--cwd", project], out), 0);
 		const text = lines.join("\n");
