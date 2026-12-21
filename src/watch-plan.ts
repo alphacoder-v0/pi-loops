@@ -71,7 +71,14 @@ function plainTimeWords(f: string[]): string | undefined {
 function wildStepWords(f: string[]): string | undefined {
 	const [minute, hour, dom, month, dow] = f;
 	const step = /^\*\/(\d+)$/.exec(minute);
-	if (step && hour === "*" && dom === "*" && month === "*" && dow === "*") return `every ${step[1]} minutes`;
+	if (step && hour === "*" && dom === "*" && month === "*" && dow === "*") {
+		const n = Number(step[1]);
+		if (n === 1) return "every minute";
+		// Only a step that divides the hour: one that does not fires at uneven gaps across the hour
+		// boundary, and `every 7 minutes` is not honest for it (src/schedule.ts minuteStepWords).
+		if (60 % n === 0) return `every ${n} minutes`;
+		return undefined;
+	}
 	if (minute === "0" && hour === "*" && dom === "*" && month === "*" && dow === "*") return "every hour";
 	return undefined;
 }
