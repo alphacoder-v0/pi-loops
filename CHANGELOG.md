@@ -5,7 +5,7 @@ All notable changes to pi-loops are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.28.1] - 2026-12-18
+## [0.28.2] - 2026-12-21
 
 ### Fixed
 
