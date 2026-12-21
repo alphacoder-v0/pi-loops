@@ -201,7 +201,7 @@ the bare alias's 09:00), `工作日18:30` (the weekdays), `周末晚上8点半` 
 `每周一上午9点` to `每周日` (the named day; a Chinese numeral hour reads as itself). A time no clock
 has (`每天25点`, `下午13点`) is refused with what was read — a spec that names a time never keeps the
 alias's 09:00. A clock time is the printer's `HH:MM` or the twelve-hour words a person
-writes: `daily 6pm`, `every day at 9am`, `weekdays at 9:30am` — a bare hour with letters reads as the
+writes: `daily 6pm`, `daily at 6pm`, `every day at 9am`, `weekdays at 9:30am` — a bare hour with letters reads as the
 hour (`6pm` is 18:00), and `12am` is midnight while `12pm` is noon. The part of day is the hour's
 am or pm: `every morning at 9`, `every evening at 6:30` — night has 晚上's own rule for twelve,
 midnight — and the words with no time name none. A leading article is a one and a
