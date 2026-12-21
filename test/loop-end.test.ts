@@ -222,7 +222,6 @@ test("[waiting-written] By default one loop runs and the other shows why it wait
 
 test("[waiting-backoff] A row in its failure's backoff is not 'deferred' by the slots: main's backoff came first and kept the failure as the reason", async () => {
 	const dir = tmp();
-	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 1\n");
 	let release: (() => void) | undefined;
 	const host = start(dir, async () => { await new Promise<void>((resolve) => { release = resolve; }); return OK; });
 	const t0 = Date.now();
@@ -240,9 +239,8 @@ test("[waiting-backoff] A row in its failure's backoff is not 'deferred' by the 
 	} finally { release?.(); await host.stop(); }
 });
 
-test("Run keeps a waiting interval tick under the legacy concurrency setting", async () => {
+test("Run keeps a waiting interval tick at the default limit", async () => {
 	const dir = tmp();
-	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 1\n");
 	const calls: string[] = [];
 	let release: (() => void) | undefined;
 	const host = start(dir, async (req: any) => { calls.push(req.runId); if (calls.length === 1) await new Promise<void>((resolve) => { release = resolve; }); return OK; });
@@ -429,8 +427,8 @@ test("a queued repeat observes a failure pause that began after it joined the qu
 	} finally { release(); await host.stop(); }
 });
 
-test("the legacy concurrency setting alone still skips and counts overlapping ticks", async () => {
-	const { host, t0, release, count } = await busyLoop("[cron]\nmax_concurrent_runs = 2\n");
+test("without [queue] a running loop skips and counts overlapping ticks", async () => {
+	const { host, t0, release, count } = await busyLoop("[cron]\ncatch_up = true\n");
 	try {
 		await runRiders(host, t0);
 		await runRiders(host, t0 + 600_000);

@@ -7,10 +7,16 @@ All notable changes to pi-loops are documented here. The format follows
 
 ### Changed
 
-- Automation now runs one task at a time by default, down from three. Tasks that become due
-  together wait in **Automation queue**. Existing limits still apply. To keep the previous
-  default and skip ticks while a loop runs, set `max_concurrent_runs = 3` under `[cron]` without
-  adding a `[queue]` section.
+- Automation now runs one task at a time by default, down from three. Other tasks wait in
+  **Automation queue**. To allow more than one, set `max_active_runs` under `[queue]` in
+  `config.toml`. Adding this section also lets a running loop keep one follow-up for any
+  ticks that arrive while it runs.
+
+### Removed
+
+- `[cron] max_concurrent_runs` no longer sets a limit. A startup warning shows the current
+  limit if the old key is present. Remove that line from `config.toml`. You can keep
+  `[cron] catch_up` as it is.
 
 ## [0.28.2] - 2026-12-21
 
