@@ -202,6 +202,22 @@ test("parseSchedule reads the chinese clocked shapes honestly", () => {
 	assert.throws(() => parseSchedule("每天下午3点点"), /no such time/);
 });
 
+test("parseSchedule reads the parts of day as the hour's am or pm", () => {
+	// The part of day is the am/pm the bare hour needs: morning is am, afternoon, evening and
+	// night are pm. The words with no time name none, and an hour past twelve is no time, as 13pm is none.
+	assert.deepEqual(parseSchedule("every morning at 9"), { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseSchedule("every morning at 6:30"), { kind: "cron", expr: "30 6 * * *" });
+	assert.deepEqual(parseSchedule("every afternoon at 3"), { kind: "cron", expr: "0 15 * * *" });
+	assert.deepEqual(parseSchedule("every afternoon at 3:30"), { kind: "cron", expr: "30 15 * * *" });
+	assert.deepEqual(parseSchedule("every evening at 6"), { kind: "cron", expr: "0 18 * * *" });
+	assert.deepEqual(parseSchedule("every night at 11"), { kind: "cron", expr: "0 23 * * *" });
+	assert.deepEqual(parseSchedule("every night at 12"), { kind: "cron", expr: "0 0 * * *" }, "night has 晚上's own rule for twelve: midnight, not noon");
+	assert.throws(() => parseSchedule("every morning at 13"), /no such time 13am/);
+	assert.throws(() => parseSchedule("every evening at 25"), /no such time 25pm/);
+	assert.throws(() => parseSchedule("every morning at 9:75"), /no such time 9:75am/);
+	assert.throws(() => parseSchedule("every morning"), /invalid (schedule|duration)/, "the words with no time name none");
+});
+
 test("the invalid-schedule error teaches the words the parser reads", () => {
 	// The error is the moment a person most needs the vocabulary: it names the clocked words in
 	// both registers and the Chinese clocked shape, not only the cron and the aliases.
