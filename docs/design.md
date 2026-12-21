@@ -170,6 +170,12 @@ An expired lease is recovered only after the owner process is demonstrably dead.
 a late heartbeat is kept to avoid duplicating external side effects. Recovery is therefore
 at-least-once and users should provide idempotency keys for external writes.
 
+Cancelling a wait records the decision before removing its request. The queue keeps this decision
+outside the 200 recent outcomes until cleanup succeeds. The window and the host can finish cleanup
+after a restart. An interrupted claim first goes through the existing run close. If the clock has
+yet to write a prompt, cancellation marks just that due time as spent without counting a run.
+This costs a second queue write and avoids replay after old outcomes expire.
+
 Normal interactive messages do not enter RunQueue. Automated turn rows in a conversation, including
 cron runs, trigger actions, goal continuations and answer turns, use the same admission seam when
 they start. A maker owns its lease and an inline checker is a child phase of that maker, so a checker
