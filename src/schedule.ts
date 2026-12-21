@@ -303,7 +303,7 @@ function parseScheduleTokens(spec: string, now: number): Schedule {
 		return { kind: "cron", expr: tokens.join(" ") };
 	}
 	throw new Error(
-		`invalid schedule "${spec}": provide a 5-field cron expression, a supported alias such as hourly / every hour / daily / 每小时, "every 30m", "in 10m" or "at <ISO time>"`,
+		`invalid schedule "${spec}": provide a 5-field cron expression, an alias (hourly / daily / 每小时), clocked words ("daily 18:30", "every day at 9am", "每天下午3点"), "every 30m", "in 10m" or "at <ISO time>"`,
 	);
 }
 
