@@ -19,7 +19,7 @@ import type { ClaimedRow } from "./requests.ts";
 import { type Running, type RunList, STOPPED_BY_PERSON } from "./run-list.ts";
 import { type RunnerResult, type SubagentRequest, type SubagentRunner, failedRun } from "./runner.ts";
 import { stamp } from "./schedule.ts";
-import type { SubagentSlot, SubagentSlots } from "./slots.ts";
+import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 import type { LoopJob, RunRecord } from "./store.ts";
 import type { Stores } from "./stores.ts";
 import { errorText } from "./error-text.ts";
@@ -62,6 +62,10 @@ type AnswerSeat =
 
 /** Why a conversation's answer waits when its lease cannot be had. */
 const NOT_TAKEN = "its conversation cannot be taken now";
+type AnswerClaim = NonNullable<AnswerExecutor["claim"]>;
+type AnswerClaimRow = Parameters<AnswerClaim>[0];
+type AnswerFinding = Parameters<AnswerClaim>[1];
+type AnswerClaimLock = Parameters<AnswerClaim>[2];
 
 export interface AnswerLanes {
 	/** The `answers` rider: `answers.repair` (H1, for closed conversations too) first, then `drain` for every loop and check lane with an `ans-` row, whether or not its job is still in `jobs.json` (E2 needs the drain of a removed loop's lane). A closed conversation's lane is drained by `deliverSession`; in an open one only this process's claims whose run left the list are met (F1 to F3), and nothing starts. */
@@ -102,6 +106,22 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 	function executorFor(lane: Lane, held?: Held, notTaken?: string): AnswerExecutor {
 		const self = deps.holder();
 		const live = (row: ClaimedRow): boolean => answerClaimLive(row, self, listed);
+		const claimAnswer = (row: AnswerClaimRow, finding: AnswerFinding, lock: AnswerClaimLock, at: number): ClaimedRow | undefined => {
+			const jobs = stores.book().jobs;
+			const job = loopOf(jobs, lane) ?? plainOf(jobs, lane, finding.job_id);
+			const label = job ? (job.name ?? job.id) : lane.kind === "conversation" ? `an answer in conversation ${shortSessionId(lane.id)}` : `the check of ${path.basename(finding.cwd) || finding.cwd}`;
+			const permit = enqueueAutomationRun(slots, { id: row.id, sourceId: row.id, kind: "trigger", label, jobId: job?.id ?? lane.id, cwd: finding.cwd, coalesceKey: `answer:${row.id}` });
+			if (!permit) return undefined;
+			let claimed: ClaimedRow | undefined;
+			try {
+				claimed = runs.claim(stores.requests, row, self, { jobId: job?.id ?? lane.id, label, promptPreview: previewRedacted(finding.text, 120), ctrl: new AbortController(), answer: { lane: lane.id, finding: finding.id }, ...(held ? { turn: { ...held, label } } : {}) }, at, lock);
+			} finally {
+				if (!claimed) permit.release();
+			}
+			if (claimed) permit.attachRun(claimed.run.id);
+			if (claimed) permits.set(claimed.run.id, permit);
+			return claimed;
+		};
 		/** Why a run of the lane that is going holds this one: a run in this process's list, a live claim on a row of the lane, or a rule check of the project. */
 		const busy = (job: LoopJob | undefined): string | undefined => {
 			const rows = stores.requests.list(lane.id);
@@ -137,20 +157,9 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 				if (lane.kind === "conversation" && !held) return undefined;
 				// `blocked` was read before the locks, and a run of the lane may have started since. From here
 				// to `runs.claim` nothing awaits, so no run of this process starts between this look and the claim.
-				const jobs = stores.book().jobs;
-				if (busy(loopOf(jobs, lane)) !== undefined) return undefined;
-				const permit = slots.acquire();
-				if (!permit) return undefined;
-				const job = loopOf(jobs, lane) ?? plainOf(jobs, lane, finding.job_id);
-				const label = job ? (job.name ?? job.id) : lane.kind === "conversation" ? `an answer in conversation ${shortSessionId(lane.id)}` : `the check of ${path.basename(finding.cwd) || finding.cwd}`;
-				let claimed: ClaimedRow | undefined;
-				try {
-					claimed = runs.claim(stores.requests, row, self, { jobId: job?.id ?? lane.id, label, promptPreview: previewRedacted(finding.text, 120), ctrl: new AbortController(), answer: { lane: lane.id, finding: finding.id }, ...(held ? { turn: { ...held, label } } : {}) }, at, lock);
-				} finally {
-					if (!claimed) permit.release();
-				}
-				if (claimed) permits.set(claimed.run.id, permit);
-				return claimed;
+				const job = loopOf(stores.book().jobs, lane);
+				if (busy(job) !== undefined) return undefined;
+				return claimAnswer(row, finding, lock, at);
 			},
 			release: (runId) => {
 				runs.remove(runId);
@@ -243,11 +252,21 @@ export function createAnswerLanes(deps: AnswerLaneDeps): AnswerLanes {
 			// The closing, then the run leaves the list (in runAnswer), then the slot and the lease.
 			let asked = false;
 			const task = runAnswer(met.start, seatOf(lane, met.start, lease), deps)
-				.then((ran) => {
-					asked = ran;
+				.then((outcome) => {
+					asked = outcome.asked;
+					const permit = permits.get(runId);
+					if (permit) {
+						if (outcome.state === "cancelled") permit.cancel();
+						else if (outcome.state === "completed") permit.finish();
+						else permit.fail(outcome.error ?? "answer run failed");
+					}
+				})
+				.catch((error) => {
+					asked = false;
+					permits.get(runId)?.fail(errorText(error));
+					deps.log(`answer ${runId.slice(0, 12)} in ${lane.id}: could not settle (${errorText(error)})`);
 				})
 				.finally(() => {
-					permits.get(runId)?.release();
 					permits.delete(runId);
 					if (lease) deps.conversations.release(lease, asked);
 					inFlight.delete(runId);
@@ -486,9 +505,10 @@ function answerRecord(start: AnswerStart, parsed: ReturnType<typeof parseRunOutp
  * One run of an answer row, from E4b to C4. It never rejects. A seat that is gone (the loop was
  * removed since E4, a window took the conversation) runs nothing: the record says `aborted`, and the
  * closing writes `unfinished`. A loop disabled since E4 is not gone: E4 is spent, and the run goes on.
- * Resolves to whether the runner was asked: only then can the run have written its transcript.
+ * Resolves with whether the runner was asked and the queue outcome. Only an asked run can have
+ * written its transcript.
  */
-async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps: AnswerLaneDeps): Promise<boolean> {
+async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps: AnswerLaneDeps): Promise<{ asked: boolean; state: "completed" | "failed" | "cancelled"; error?: string }> {
 	const now = deps.now ?? Date.now;
 	const { row } = start;
 	const runId = row.run.id;
@@ -506,6 +526,7 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		takenBack: () => held !== undefined && !deps.conversations.holds(held),
 	};
 	let asked = false;
+	let queueOutcome: AnswerQueueOutcome = { state: "failed", error: "answer run failed" };
 	try {
 		const outcome = await answerOutcome(start, seat, deps, ctx, signal, running);
 		asked = outcome.asked;
@@ -519,11 +540,21 @@ async function runAnswer(start: AnswerStart, seat: AnswerSeat | undefined, deps:
 		const record = answerRecord(start, parsed, result, filed, repeats, aborted, byPerson, deps, ctx, signal, running, stamp(now()));
 		const closed = await deps.answers.close(row, now(), record);
 		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: ${closed.state}${result.ok ? "" : ` (${record.error})`}`, "info", job);
+		queueOutcome = answerQueueOutcome(result, aborted, record);
 	} catch (error) {
 		// The claim stays on the row and the run leaves the list below: the next meet finds it not live (F2).
-		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: could not close (${errorText(error)})`, undefined, job);
+		queueOutcome = { state: "failed", error: errorText(error) };
+		deps.log(`answer ${runId.slice(0, 12)} in ${row.lane}: could not close (${queueOutcome.error})`, undefined, job);
 	} finally {
 		deps.runs.remove(runId);
 	}
-	return asked;
+	return { asked, ...queueOutcome };
+}
+
+type AnswerQueueOutcome = { state: "completed" | "failed" | "cancelled"; error?: string };
+
+function answerQueueOutcome(result: RunnerResult, aborted: boolean, record: RunRecord): AnswerQueueOutcome {
+	if (aborted) return { state: "cancelled", ...(record.error ? { error: record.error } : {}) };
+	if (result.ok) return { state: "completed" };
+	return { state: "failed", error: record.error ?? result.errorMessage ?? "answer run failed" };
 }

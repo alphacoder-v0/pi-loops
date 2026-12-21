@@ -504,6 +504,12 @@ weaker, and worth converting whenever one of them breaks.
       inbox. The desktop rail and the phone's tab bar call the list **Inbox**, with the same tray
       icon. `test/web-page.test.ts`: *the Loops pane lists loops: no inbox count and no summary
       line, and its rail button says Inbox for the list*.
+- [x] The Loops rail shows **Automation queue** beside the conversation queue, with separate running
+      and waiting counts, source, age, position, shortened run id and cancel controls for waiting
+      automation. The Background view and `/background.json` expose the same machine-wide state.
+      `test/page-server.test.ts`: *the Background view names the automation queue separately from
+      conversation activity*; `test/page-server.test.ts`: *automation listing exposes the shared
+      RunQueue and its cancel route only removes waiting work*.
 - [x] A dot, never a count (PRODUCT.md principle 6), shared by the rail's and the tab bar's **Inbox**,
       is drawn in amber. The accessible name follows the first matching state in this order.
       A local decision, a failing loop, or loops and checks that cannot run (the upgrade's pause, or

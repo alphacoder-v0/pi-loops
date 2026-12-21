@@ -8,13 +8,14 @@ import { envFlag, expandHome, hostEnv, loadConfig, pageBindPort, pagePortOf } fr
 
 test("config.toml: every key, and what an invalid values diagnosed", () => {
 	const dir = tmp("pi-loops-cfg-");
-	fs.writeFileSync(path.join(dir, "config.toml"), `allow_project_hooks = true\n[triggers]\npoll_interval_secs = 120\nrun_timeout_secs = 3600\n[cron]\ncatch_up = false\nmax_concurrent_runs = 5\n[hooks]\nmode = "async"\n`);
+	fs.writeFileSync(path.join(dir, "config.toml"), `allow_project_hooks = true\n[triggers]\npoll_interval_secs = 120\nrun_timeout_secs = 3600\n[cron]\ncatch_up = false\nmax_concurrent_runs = 5\n[queue]\nmax_active_runs = 2\n[hooks]\nmode = "async"\n`);
 	const cfg = loadConfig(dir);
 	assert.equal(cfg.allowProjectHooks, true);
 	assert.equal(cfg.triggerPollIntervalSecs, 120);
 	assert.equal(cfg.triggerRunTimeoutMs, 3600_000);
 	assert.equal(cfg.cronCatchUp, false);
 	assert.equal(cfg.maxConcurrentRuns, 5);
+	assert.equal(cfg.maxActiveRuns, 2);
 	assert.equal(cfg.hooksMode, "async");
 	assert.deepEqual(cfg.errors, []);
 	fs.writeFileSync(path.join(dir, "config.toml"), `[triggers]\npoll_interval_secs = 0\nrun_timeout_secs = -1\n[cron]\nmax_concurrent_runs = 0\n[hooks]\nmode = "sometimes"\n`);
@@ -22,8 +23,21 @@ test("config.toml: every key, and what an invalid values diagnosed", () => {
 	assert.equal(bad.triggerPollIntervalSecs, 600);
 	assert.equal(bad.triggerRunTimeoutMs, undefined);
 	assert.equal(bad.maxConcurrentRuns, 3);
+	assert.equal(bad.maxActiveRuns, 3);
 	assert.equal(bad.hooksMode, "sync", "hooks are awaited inline; that is the default");
 	assert.equal(bad.errors.length, 4, JSON.stringify(bad.errors));
+});
+
+test("[queue] max_active_runs overrides the legacy cron limit and keeps its fallback", () => {
+	const dir = tmp("pi-loops-queue-cfg-");
+	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n");
+	assert.equal(loadConfig(dir).maxActiveRuns, 4);
+	fs.writeFileSync(path.join(dir, "config.toml"), "[cron]\nmax_concurrent_runs = 4\n[queue]\nmax_active_runs = 1\n");
+	assert.equal(loadConfig(dir).maxActiveRuns, 1);
+	fs.writeFileSync(path.join(dir, "config.toml"), "[queue]\nmax_active_runs = 0\n");
+	const bad = loadConfig(dir);
+	assert.equal(bad.maxActiveRuns, 3);
+	assert.match(bad.errors.join("\n"), /max_active_runs/);
 });
 
 test("[limits] daily_budget_usd is read, validated and defaults to no cap", () => {

@@ -16,7 +16,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConversationIndex, holderOf, plainText, projectArgs, type RowReaders } from "./conversation-rows.ts";
-import { cancelRow, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint, claimAlive } from "./engine.ts";
+import { cancelRow, formatWait, jobClaim, NO_TURN_WHY, personRow, queueOrder, requestFingerprint, claimAlive } from "./engine.ts";
 import { type HostServiceRecord, liveHostService } from "./host-control.ts";
 import { COPY_KEY_MS, type HostSnapshot, type PageOpened, type PageOpenRequest, type RecentRun, requestLines, type StopAnswer } from "./host-control-channel.ts";
 import { buildSessionProjection, migrateSessionEntries, parseSessionEntries, type SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -73,6 +73,7 @@ import { type Proposal, answerProposal, answerRefusal, proposalCard, watchChoice
 import { loadConfig, pageLocalUrl, pageOnLoopback } from "./config.ts";
 import { writeUiPref } from "./ui-prefs.ts";
 import { ICON, PAGE, readPage, renderDoor, THEME_SCRIPT } from "./web.mjs";
+import { RunQueueStore, runQueueSnapshot } from "./run-queue.ts";
 import { producerAlive } from "./window-executor.ts";
 import { errorText } from "./error-text.ts";
 
@@ -1003,6 +1004,18 @@ function rulesSection(rules: readonly RuleRow[], grid: (heads: readonly string[]
 	return `<section><h2>Rules</h2>${grid(["when", "action", "project", "state", "fires", "fired"], rows)}</section>`;
 }
 
+function automationQueueSection(snap: HostSnapshot, e: (value: unknown) => string): string {
+	if (snap.runQueueUnavailable) return `<section><h2>Automation queue</h2><p>RunQueue unavailable · automation dispatch is paused</p></section>`;
+	if (!snap.runQueue) return "";
+	const items = snap.runQueue.items.map((item) => {
+		const at = Date.parse(item.state === "running" ? item.startedAt ?? item.createdAt : item.createdAt);
+		const age = Number.isFinite(at) ? ` · ${item.state === "running" ? "running" : "waiting"} ${e(formatWait(Math.max(0, Date.now() - at)))}` : "";
+		return `<li>${e(item.state)}${item.position ? ` #${e(item.position)}` : ""} ${e(item.label)} · ${e(item.kind)}${age}${item.collapsedCount ? ` · ${e(item.collapsedCount)} collapsed` : ""}</li>`;
+	}).join("");
+	const paused = snap.runQueue.paused ? " · dispatch paused" : "";
+	return `<section><h2>Automation queue</h2><p>${e(snap.runQueue.active)} running · ${e(snap.runQueue.queued)} waiting · limit ${e(snap.runQueue.limit)}${paused}</p>${items ? `<ul>${items}</ul>` : ""}</section>`;
+}
+
 /** Renders a static page; escaping each displayed status value keeps conversation and model text inert. */
 export function renderHostPage(s: HostStatus): string {
 	const e = escapeHtml;
@@ -1042,6 +1055,7 @@ export function renderHostPage(s: HostStatus): string {
 	const runningHtml = running.length ? `<ul>${running.map((line) => `<li>${line}</li>`).join("")}</ul>${due ? `<p>${due}</p>` : ""}` : `<p>nothing running right now${due ? ` · ${due}` : ""}</p>`;
 	const failing = snap.failing?.length ? `<section><h2>Failing</h2><ul>${snap.failing.map((item) => `<li>${e(snapshotLoopLabel(item.job))}: ${e(item.error)}</li>`).join("")}</ul></section>` : "";
 	const recent = snap.recent?.length ? `<section><h2>Recent runs</h2><ul>${snap.recent.map((item) => `<li>${ended(item)} ${e(snapshotLoopLabel(item.job))}${item.cost ? ` · $${e(Number(item.cost).toFixed(3))}` : ""}${endedWhy(item)}</li>`).join("")}</ul></section>` : "";
+	const queue = automationQueueSection(snap, e);
 	const mcp = snap.mcp.length ? `<section><h2>MCP</h2><ul>${snap.mcp.map((item) => `<li>${e(item.name)}: ${e(item.state)}${item.lastError ? ` — ${e(item.lastError)}` : ""}</li>`).join("")}</ul></section>` : "";
 	const budget = snap.budget ? `<section><h2>Budget</h2><p>$${e(Number(snap.budget.spent).toFixed(2))} of $${e(Number(snap.budget.cap).toFixed(2))} today</p></section>` : "";
 	// A newer copy that waits to take over, or that did not start: the line `pi-loops status` prints.
@@ -1060,7 +1074,7 @@ body{font:var(--fs-md)/1.5 var(--font-ui);max-width:1100px;margin:0 auto;padding
 ${rules}<section><h2>Conversations</h2>${table}</section>
 ${since}
 <section><h2>Running</h2>${runningHtml}</section>
-${waiting}${budget}${failing}${recent}${mcp}
+${waiting}${queue}${budget}${failing}${recent}${mcp}
 <footer><a href="/background.json">background.json</a></footer></body></html>`;
 }
 
@@ -1385,6 +1399,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 	}
 
 	const requests = new RequestStore(LOOPS_DIR);
+	const runQueue = new RunQueueStore(LOOPS_DIR);
 	const leases = new LeaseStore(LOOPS_DIR);
 	const audit = new TriggerStore(LOOPS_DIR);
 	const jobStore = new JobStore(LOOPS_DIR);
@@ -2008,7 +2023,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		// A conversation in no project known: no project's rows, not the whole machine's.
 		if (!cwd) {
 			const none = { installed: fs.existsSync(LOOPS_DIR), dir: LOOPS_DIR, jobs: [], rules: [] };
-			return { status: 200, body: { cwd: null, own: true, automation: none } };
+			return { status: 200, body: { cwd: null, own: true, automation: none, ...automationQueueBody() } };
 		}
 		const child = here ? pool.get(here) : undefined;
 		const facts = {
@@ -2018,7 +2033,20 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 			runtimePaused: child?.live.runtime?.paused,
 		};
 		const own = !cwdAsked || (home !== undefined && sameProject(cwd, home));
-		return { status: 200, body: { cwd, own, automation: automation(cwd, facts) } };
+		return { status: 200, body: { cwd, own, automation: automation(cwd, facts), ...automationQueueBody() } };
+	}
+
+	function automationQueueBody(): Record<string, unknown> {
+		try {
+			const hostedStatus = opts.background?.();
+			if (hostedStatus?.snapshot.runQueueUnavailable) return { runQueueUnavailable: true };
+			const hosted = hostedStatus?.snapshot.runQueue;
+			const snapshot = hosted ?? runQueueSnapshot(runQueue, loadConfig(LOOPS_DIR).maxActiveRuns);
+			return { runQueue: snapshot };
+		} catch (err: any) {
+			opts.log(`pi-loops web: automation queue: ${errorText(err)}`);
+			return { runQueueUnavailable: true };
+		}
 	}
 
 	/**
@@ -2184,6 +2212,29 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		if (!isId("run", runId)) return { status: 400, body: { error: "bad run id" } };
 		const answer = opts.stopRun(runId);
 		return { status: 200, body: "stopping" in answer ? { ok: true, stopping: answer.stopping } : { ok: false, finished: true } };
+	}
+
+	/** `POST /run-queue/cancel {runId}`: remove a waiting automation admission item. Running work keeps the existing stop route. */
+	function cancelRunQueue(b: Record<string, unknown>): { status: number; body: Record<string, unknown> } {
+		const refused = exactly(b, ["runId"]);
+		if (refused) return refused;
+		const requested = b.runId as string;
+		if (!requested || requested.length > 200) return { status: 400, body: { error: "bad run id" } };
+		try {
+			const items = runQueue.list({ state: "queued" });
+			const matches = items.filter((item) => item.id === requested || item.runId === requested || item.id.startsWith(requested));
+			if (matches.length > 1) return { status: 409, body: { error: "run id is ambiguous" } };
+			const item = matches[0];
+			if (!item) {
+				const running = runQueue.list({ state: "running" }).some((candidate) => candidate.id === requested || candidate.runId === requested);
+				return running ? { status: 409, body: { error: "running automation uses the existing stop action" } } : { status: 404, body: { error: "no queued automation run" } };
+			}
+			const cancelled = runQueue.cancel(item.id);
+			return cancelled?.state === "cancelled" ? { status: 200, body: { ok: true, runId: item.id } } : { status: 409, body: { error: "run changed before it could be cancelled" } };
+		} catch (err: any) {
+			opts.log(`pi-loops web: run queue cancel: ${errorText(err)}`);
+			return { status: 503, body: { error: "RunQueue unavailable; automation dispatch is paused" } };
+		}
 	}
 
 	/**
@@ -3017,6 +3068,12 @@ const serveStatics = async (): Promise<boolean> => {
 					
 						return false;
 				};
+				const routeRunQueueCancel = async (): Promise<boolean> => {
+					const b = await inboxBody(req, LOOPS_BODY_MAX);
+					if (!("ok" in b)) return (void json(res, { error: b.error }, b.status), true);
+					const done = cancelRunQueue(b.ok);
+					return (void json(res, done.body, done.status), true);
+				};
 				const routeResume = async (): Promise<boolean> => {
 							const done = resumeUpgrade(LOOPS_DIR);
 							return (void json(res, done.resumed ? { ok: true, held: done.held } : { error: olderRunningLine(done.olderPids) }, done.resumed ? 200 : 409), true);
@@ -3078,11 +3135,16 @@ const serveStatics = async (): Promise<boolean> => {
 					if (!prefixed && (url.pathname === "/inbox/claim" || url.pathname === "/inbox/dismiss" || url.pathname === "/inbox/cancel") && req.method === "POST") return routeInboxClaim();
 					return false;
 				};
+				const answerGlobalPart5 = async (): Promise<boolean> => {
+					if (!prefixed && url.pathname === "/run-queue/cancel" && req.method === "POST") return routeRunQueueCancel();
+					return false;
+				};
 const answerGlobal = async (): Promise<boolean> => {
 					if (await answerGlobalPart1()) return true;
 					if (await answerGlobalPart2()) return true;
 					if (await answerGlobalPart3()) return true;
 					if (await answerGlobalPart4()) return true;
+					if (await answerGlobalPart5()) return true;
 return false;
 				};
 				if (await answerGlobal()) return;

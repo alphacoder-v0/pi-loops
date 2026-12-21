@@ -4,7 +4,7 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 
 | File | Purpose |
 |---|---|
-| `config.toml` | `allow_project_hooks`, `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[cron] catch_up = true` / `max_concurrent_runs = 3`, `[hooks] mode = "sync"`, `[host] auto = true`, `[limits] daily_budget_usd = 0`, `[danger] allow = []`, `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
+| `config.toml` | `allow_project_hooks`, `[triggers] poll_interval_secs = 600` (optional `run_timeout_secs`), `[cron] catch_up = true` / `max_concurrent_runs = 3`, `[queue] max_active_runs` (optional global automation limit), `[hooks] mode = "sync"`, `[host] auto = true`, `[limits] daily_budget_usd = 0`, `[danger] allow = []`, `[page] port = 4173` / `host = "127.0.0.1"` / `allow_host = []` |
 | `logs/pi-<pid>.log` | what each pi process diagnosed: jobs disabled, writes that failed, sub-agent warnings. Rotated at 2 MB, newest 5 processes kept |
 | `mcp.toml` | MCP servers — see [mcp.md](mcp.md) |
 | `hooks.toml` | lifecycle hooks — see [hooks.md](hooks.md) |
@@ -16,6 +16,8 @@ Everything lives under `~/.pi/agent/loops/` (override: `PI_LOOPS_DIR`).
 | `state/<id>.md` | loop notes; plain Markdown, editable |
 | `inbox.jsonl` | the inbox (past 1 MB the oldest triaged findings are dropped; nothing still new) |
 | `runs.jsonl`, `triggers-audit.jsonl` | run log (halved past 1 MB) and trigger audit (2 MB) |
+| `run-queue.json` | persistent automation admission items and recent terminal queue outcomes. It references existing request rows and never stores prompts |
+| `run-queue.lock` | short-lived lock used while claiming, heartbeating or completing a RunQueue item |
 | `spend.json` | per-day totals of what rotation dropped from the run log, so a daily budget still counts it |
 | `sessions/<job-id>/`, `sessions/triggers-<project>-<hash>/` | sub-agent transcripts (20 per job, 40 per project's checks; the hash of the project's path keeps two projects named alike apart) |
 | `host-service.json`, `host.log` | pi-loops process record (pid, version, heartbeat, the page's address and token, or why the page is waiting; 0600) and log |
@@ -40,14 +42,15 @@ and ignored.
 
 ## `[cron] max_concurrent_runs`
 
-How many **sub-agents** this pi process may have in flight at once — not how many loop runs. Loop
-runs, dynamic-trigger checks and trigger actions all draw on the same counter, because they are the
-same thing to the machine: an in-process pi session, on your model, on your bill. With
-`max_concurrent_runs = 3` you get at most three of them together, in any mix.
+The legacy name for the shared automation limit when `[queue] max_active_runs` is absent. It is not a
+limit on how many loop definitions exist.
+Loop runs, dynamic-trigger checks and trigger actions all draw on the same counter, because they are
+the same thing to the machine: an in-process pi session, on your model, on your bill. With
+A value of `max_concurrent_runs = 3` gives the shared queue at most three of them together, in any mix.
 
-The count is per process. Two pi windows are two processes and two counters; nothing is
-coordinated across them, because what the cap protects — this process's memory, sockets and
-in-flight requests — is not shared either.
+When `[queue] max_active_runs` is set, it is the global active limit for every pi-loops process that
+uses this `PI_LOOPS_DIR`. Without it, the value of `[cron] max_concurrent_runs` is used as that
+global limit. The default remains 3.
 
 What a refusal means differs by pipeline, on purpose:
 
@@ -58,12 +61,23 @@ What a refusal means differs by pipeline, on purpose:
 - a **periodic trigger check** is dropped, because the next poll asks the same question of a world
   that has moved on.
 
-Two kinds of sub-agent **count against the cap but are never refused a slot**: `/cron run`, and the
-`/goal` evaluator. Both are things you asked for directly — the evaluator runs after every turn of a
-session that has a goal, one at a time, and a busy machine quietly declining to evaluate would be
-indistinguishable from a goal that was never set. They can therefore take the total past the limit,
-which is why the in-flight count is reported against it (`4 of 3 sub-agent slot(s) in use`) rather than assumed
-to be under it. If you have a goal running and want headroom for it, size the setting one higher.
+Automation that cannot claim the shared limit stays queued and is retried by its existing producer.
+Ordinary conversation messages continue to use Pi's own queue. The queue status shown by pi-loops is
+therefore separate from the conversation queue badge.
+
+## `[queue] max_active_runs`
+
+Set the global active automation limit for one loops directory. It takes precedence over
+`[cron] max_concurrent_runs`, and it must be a positive integer.
+
+```toml
+[queue]
+max_active_runs = 1
+```
+
+The queue is persistent and shared by processes that use the same `PI_LOOPS_DIR`. A queue item holds
+an owner lease and is recovered after the owner process is gone. A late heartbeat from a live process
+does not start a duplicate run.
 
 ## `[host] auto`
 

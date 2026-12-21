@@ -25,6 +25,7 @@ import { RequestStore } from "../src/requests.ts";
 import { convertStores } from "../src/convert-v2.ts";
 import { fromV2 } from "../src/store.ts";
 import { DELIVERY_JOB_ID, LeaseStore } from "../src/lease.ts";
+import { RunQueueStore } from "../src/run-queue.ts";
 import type { SessionLease } from "../src/lease.ts";
 import { fakePi, firstVisit, mintKey, secretIn, startTestPage, TEST_TOKEN, until } from "./page-harness.ts";
 
@@ -169,6 +170,40 @@ test("a session id that would leave the directory is refused", { timeout: 20_000
 
 const snap = () => ({ pid: 7, host: "machine", startedAt: "now", version: "5", runs: [], checks: [], jobs: { enabled: 1, total: 1 }, rules: { enabled: 2, total: 2 }, inboxNew: 0, mcp: [] });
 const status = (): HostStatus => ({ snapshot: snap(), managed: "spawned", sessions: [], loops: [], rules: [], sinceYouLooked: [] });
+
+test("automation listing exposes the shared RunQueue and its cancel route only removes waiting work", { timeout: 20_000 }, async () => {
+	const dir = tmp("pi-loops-page-queue-");
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	try {
+		await page.pool.open({ sessionId: "s1", cwd: dir, piArgs: [] });
+		const queue = new RunQueueStore(page.loops);
+		const item = queue.enqueue({ id: "run-queue-test", kind: "cron", label: "nightly" });
+		const listed = await page.get("automation?session=s1");
+		assert.equal(listed.status, 200);
+		assert.deepEqual([listed.body.runQueue.active, listed.body.runQueue.queued, listed.body.runQueue.items[0].label], [0, 1, "nightly"]);
+		const cancelled = await page.post("run-queue/cancel", { runId: item.id });
+		assert.deepEqual([cancelled.status, cancelled.body], [200, { ok: true, runId: item.id }]);
+		assert.equal(queue.list({ state: "cancelled" }).length, 1);
+	} finally {
+		await page.stop();
+	}
+});
+
+test("the Background view names the automation queue separately from conversation activity", () => {
+	const page = renderHostPage({
+		...status(),
+		snapshot: {
+			...status().snapshot,
+			runQueue: {
+				active: 1, queued: 1, limit: 1, paused: false,
+				items: [{ runId: "queue-run", label: "nightly", kind: "cron", state: "queued", position: 1, createdAt: new Date().toISOString(), cancellable: true }],
+			},
+		},
+	});
+	assert.match(page, /<h2>Automation queue<\/h2>/);
+	assert.match(page, /nightly · cron/);
+	assert.doesNotMatch(page, /queued N/);
+});
 
 test("the Background view lists every rule of every project, as the rail words it", () => {
 	const page = renderHostPage({

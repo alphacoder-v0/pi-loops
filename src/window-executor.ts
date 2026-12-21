@@ -44,6 +44,7 @@ import { stamp } from "./schedule.ts";
 import { shortSessionId } from "./session-head.ts";
 import { type PersonSlot, type Slot, type TurnSlot, answerTurnEnd, claimOf, personInput, settleSlots } from "./window-claim.ts";
 import { errorText } from "./error-text.ts";
+import { enqueueAutomationRun, type SubagentSlot, type SubagentSlots } from "./slots.ts";
 
 /**
  * Whose turn the agent is in, and under what cap (design §4.4, §6.3): a pi-loops row, with the mode
@@ -92,6 +93,19 @@ export function producerAlive(row: Pick<Row, "created_by" | "created_at">, probe
  */
 export function showsTriggeredTurnLine(source: Row["source"]): boolean {
 	return source.startsWith("cron:") || source.startsWith("cron-run:") || source.startsWith("push:");
+}
+
+function isAutomationTurn(row: Pick<Row, "kind" | "source" | "wake">): boolean {
+	if (row.kind !== "input" || row.wake !== "turn") return false;
+	return row.source.startsWith("cron:") || row.source.startsWith("cron-run:") || row.source.startsWith("push:") || row.source === "goal" || row.source === "answer";
+}
+
+function automationKind(source: Row["source"]): "cron" | "trigger" | "goal" | "manual" | "push" {
+	if (source === "goal") return "goal";
+	if (source === "answer") return "trigger";
+	if (source.startsWith("push:")) return "push";
+	if (source.startsWith("cron-run:")) return "manual";
+	return "cron";
 }
 
 type WindowCtx = Pick<ExtensionContext, "isIdle" | "mode" | "sessionManager" | "hasUI" | "ui" | "abort" | "hasPendingMessages">;
@@ -233,10 +247,13 @@ export class WindowExecutor implements Executor {
 	/** The run log, read only when a row a run can claim is asked about (src/engine.ts `proofOf`). */
 	private readonly runs: () => readonly RunRecord[];
 	private readonly resizer: ImageResizer;
+	/** Shared admission for automation turns. Person rows intentionally bypass it. */
+	private readonly automationSlots?: SubagentSlots;
+	private readonly automationPermits = new Map<string, SubagentSlot>();
 	/** Whether a run is in this window's list of answer runs (its `RunList`); absent, an `ans-` claim is judged by its pid alone. */
 	private readonly listed: ((runId: string) => boolean) | undefined;
 
-	constructor(pi: Pick<ExtensionAPI, "sendMessage" | "sendUserMessage">, binding: WindowBinding, ctx: () => WindowCtx | undefined, self: Producer, alive: (row: Row) => boolean = producerAlive, rows: () => Row[] = () => [], images: (row: Row) => ImageContent[] = noImages, runs: () => readonly RunRecord[], resizer: ImageResizer = noResizer, listed?: (runId: string) => boolean) {
+	constructor(pi: Pick<ExtensionAPI, "sendMessage" | "sendUserMessage">, binding: WindowBinding, ctx: () => WindowCtx | undefined, self: Producer, alive: (row: Row) => boolean = producerAlive, rows: () => Row[] = () => [], images: (row: Row) => ImageContent[] = noImages, runs: () => readonly RunRecord[], resizer: ImageResizer = noResizer, listed?: (runId: string) => boolean, automationSlots?: SubagentSlots) {
 		this.listed = listed;
 		this.rows = rows;
 		this.runs = runs;
@@ -247,6 +264,7 @@ export class WindowExecutor implements Executor {
 		this.self = self;
 		this.alive = alive;
 		this.images = images;
+		this.automationSlots = automationSlots;
 	}
 
 	/** The rows pi holds for this window and has not written: the derived claims. */
@@ -516,6 +534,39 @@ export class WindowExecutor implements Executor {
 		return this.customTurn(row, prompt, now, cap, true);
 	}
 
+	private automationPermit(row: Row): SubagentSlot | undefined {
+		if (!this.automationSlots || !isAutomationTurn(row)) return undefined;
+		const existing = this.automationPermits.get(row.id);
+		if (existing) return existing;
+		const suffix = row.source.startsWith("cron:") ? row.source.slice("cron:".length) : row.source.startsWith("cron-run:") ? row.source.slice("cron-run:".length) : undefined;
+		const permit = enqueueAutomationRun(this.automationSlots, {
+			id: row.id,
+			sourceId: row.id,
+			sessionId: row.lane,
+			...(suffix ? { jobId: suffix } : {}),
+			kind: automationKind(row.source),
+			label: suffix ?? `${row.source} ${row.id.slice(0, 12)}`,
+			cwd: row.payload?.cwd,
+			coalesceKey: suffix ? `${row.source.startsWith("cron-run:") ? "manual" : "cron"}:${suffix}` : `${row.source}:${row.id}`,
+			scheduledAt: row.created_at,
+		});
+		if (permit) this.automationPermits.set(row.id, permit);
+		return permit;
+	}
+
+	private settleAutomation(started: ReadonlyMap<string, number>, aborted: boolean): void {
+		const rows = this.rows();
+		for (const [id, permit] of this.automationPermits) {
+			const row = rows.find((candidate) => candidate.id === id);
+			if (row && started.has(generation(row))) {
+				if (aborted) permit.cancel();
+				else permit.finish();
+			} else if (!row) permit.finish();
+			else permit.release();
+			this.automationPermits.delete(id);
+		}
+	}
+
 	/**
 	 * The lease says a row is held, the slot is in the list, then the send. Sent to an idle pi, the
 	 * slot is `unstarted` and has the lane until a run takes it up: pi starts that run at once, or when
@@ -524,6 +575,12 @@ export class WindowExecutor implements Executor {
 	 */
 	private customTurn(row: Row, content: TurnContent, now: number, cap: RowCap = this.capOf(row), answer = false): TurnSent {
 		if (!this.binding.hold(stamp(now))) return "lease-lost";
+		const automated = this.automationSlots && isAutomationTurn(row);
+		const permit = this.automationPermit(row);
+		if (automated && !permit) {
+			this.binding.letGo();
+			return "no-slot";
+		}
 		const mark = markFor(row);
 		const details: TurnDetails = { ...markDetails(mark), cap };
 		const slot: TurnSlot = { whose: "turn", mark, at: (this.ctx()?.isIdle() ?? true) ? "unstarted" : "held", cap, handed: canonicalJson(content), ...(answer ? { answer: true as const } : {}), ...(!answer && row.source === "person" ? { person: true as const } : {}) };
@@ -531,6 +588,8 @@ export class WindowExecutor implements Executor {
 		try {
 			this.pi.sendMessage({ customType: TURN_TYPE, content, display: true, details }, { triggerTurn: true, deliverAs: "followUp" });
 		} catch (err) {
+			permit?.release();
+			this.automationPermits.delete(row.id);
 			this.slots = this.slots.filter((s) => s !== slot);
 			this.letGoWhenFree();
 			throw err;
@@ -593,6 +652,7 @@ export class WindowExecutor implements Executor {
 	 */
 	settled(aborted = false): string[] {
 		this.current = undefined;
+		const started = this.startedThisRun;
 		this.startedInLastRun = this.startedThisRun;
 		this.startedThisRun = new Map();
 		this.messagesThisRun = 0;
@@ -605,6 +665,7 @@ export class WindowExecutor implements Executor {
 		const out = settleSlots(slots, { aborted, terminal: this.ctx()?.mode === "tui" }, (mark) => this.delivered(rowOf(mark)));
 		this.slots = out.slots;
 		for (const [id, why] of out.gone) this.gone.set(id, why);
+		this.settleAutomation(started, aborted);
 		this.letGoWhenFree();
 		return [...out.gone.keys()];
 	}
