@@ -38,17 +38,18 @@ const tokenReady = TOKEN
  * makes "always a value" true: every caller can read success and error whether the request
  * failed at the server or never left the browser.
  */
-const api = (p, b) => {
-	const send = () =>
-		fetch(
-			"/c/" + SESSION + p,
-			b === undefined
-				? { headers: { "x-pi-web-token": TOKEN } }
-				: { method: "POST", headers: { "x-pi-web-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(b) },
-		);
+const requestJson = (send) => {
 	// Sent at once when the token is here, so a request leaves in the order it was made.
 	return (TOKEN ? send() : tokenReady.then(send)).then((r) => r.json()).catch((e) => ({ success: false, error: String(e), unreachable: true }));
 };
+const api = (p, b) => {
+	return requestJson(() => fetch("/c/" + SESSION + p, b === undefined
+		? { headers: { "x-pi-web-token": TOKEN } }
+		: { method: "POST", headers: { "x-pi-web-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(b) }));
+};
+const globalApi = (p, b) => p === "/run-queue/cancel"
+	? requestJson(() => fetch("/run-queue/cancel", { method: "POST", headers: { "x-pi-web-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(b) }))
+	: Promise.resolve({ success: false, error: "unsupported global route" });
 // Opened at the bare address, or with a spent open key, pairing code or token in the query: show
 // this conversation's own address, which a reload or a bookmark comes back to.
 if (location.pathname === "/" || location.search) history.replaceState(null, "", "/c/" + SESSION + "/" + (location.hash || ""));
@@ -1796,8 +1797,9 @@ function renderSidebar() {
     // Whose runtime it would be is not known until the answer says whether the project is the conversation's.
     $("runtimeBox").hidden = true;
     hasLoopsHere = false;
+    drawAutomationQueue(undefined, false);
   }
-  else if (!a.installed) { box.innerHTML = '<div class="notice">pi-loops not found in ' + safeText(a.dir || "") + "</div>"; }
+  else if (!a.installed) { box.innerHTML = '<div class="notice">pi-loops not found in ' + safeText(a.dir || "") + "</div>"; drawAutomationQueue(undefined, false); }
   else {
     let html = sidebarRowsHtml(r, a);
     // The open state survives the redraw by being read out before the panel is rebuilt and put back
@@ -1808,12 +1810,56 @@ function renderSidebar() {
     box.innerHTML = html;
     afterSidebarDraw(box, r, a);
     wireSidebarCards(box);
+    drawAutomationQueue(r.runQueue, r.runQueueUnavailable === true);
   }
   if (r) {
     box.removeAttribute("aria-busy");
     renderRuntime(r.runtime);
   }
   renderGoal(state.goal);
+}
+
+const AUTOMATION_SOURCE_NAMES = { cron: "cron", trigger: "trigger", goal: "goal", manual: "manual", maker: "maker", checker: "checker", push: "push" };
+
+function automationQueueRow(item) {
+  const row = document.createElement("div");
+  row.className = "aq-row";
+  const state = item.state === "running" ? "Running" : "#" + num(item.position);
+  const age = ago(item.state === "running" ? (item.startedAt || item.createdAt) : item.createdAt);
+  const meta = [AUTOMATION_SOURCE_NAMES[item.kind] || "automation", age ? (item.state === "running" ? age : "waiting " + age) : "", item.runId ? str(item.runId).slice(0, 12) : ""].filter(Boolean).join(" · ");
+  row.append(textEl("span", "aq-state", state), textEl("span", "aq-label", plain(str(item.label || item.runId || "automation"))), textEl("span", "aq-meta", meta));
+  if (item.state === "queued" && item.cancellable === true) {
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.textContent = "Cancel";
+    cancel.setAttribute("aria-label", "Cancel queued automation " + plain(str(item.label || item.runId || "run")));
+    cancel.onclick = async () => {
+      cancel.disabled = true;
+      const body = await globalApi("/run-queue/cancel", { runId: str(item.runId) });
+      if (body?.error) cancel.after(textEl("span", "notice", plain(str(body.error))));
+      refreshRail().catch(() => {});
+    };
+    row.append(cancel);
+  }
+  return row;
+}
+
+function drawAutomationQueue(queue, unavailable) {
+  const box = $("automationQueue");
+  box.innerHTML = "";
+  if (unavailable) {
+    box.hidden = false;
+    box.append(textEl("h3", "", "Automation queue"), textEl("div", "notice", "RunQueue unavailable · automation dispatch is paused"));
+    return;
+  }
+  if (!queue || typeof queue !== "object") {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  box.append(textEl("h3", "", "Automation queue"), textEl("div", "aq-summary", "Running " + num(queue.active) + " · Waiting " + num(queue.queued) + (queue.paused === true ? " · dispatch paused" : "")));
+  const items = Array.isArray(queue.items) ? queue.items : [];
+  for (const item of items) box.append(automationQueueRow(item));
 }
 
 /**
@@ -3313,8 +3359,8 @@ function railState() {
   if (!railAnswer) return undefined;
   const own = railAnswer.own !== false;
   const mine = (v) => (own ? v : undefined);
-  const { automation, cwd } = railAnswer;
-  return { automation, cwd, own, lastPoll: mine(state.lastPoll), runtime: mine(state.runtime) };
+  const { automation, cwd, runQueue, runQueueUnavailable } = railAnswer;
+  return { automation, cwd, own, runQueue, runQueueUnavailable, lastPoll: mine(state.lastPoll), runtime: mine(state.runtime) };
 }
 /**
  * The rows on the screen, in order. Kept here rather than asked of the DOM, so the keys that move

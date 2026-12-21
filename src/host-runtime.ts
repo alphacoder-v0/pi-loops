@@ -29,7 +29,7 @@ import type { OwnerView, SessionSnapshot } from "./job-owner.ts";
 import { stamp } from "./schedule.ts";
 import { budgetState, jobCounts, budgetHeldLine, runCount } from "./job-status.ts";
 import { createCheckTick } from "./check-tick.ts";
-import { SubagentSlots } from "./slots.ts";
+import { enqueueAutomationRun, SubagentSlots } from "./slots.ts";
 import { DEAD_SESSION_MARKER, type LoopJob, type RunRecord } from "./store.ts";
 import { newId } from "./id.ts";
 import { DEFAULT_TICK_MS, RUNTIME_RIDERS, type Rider, type Riders, type TickFacts } from "./ticker.ts";
@@ -39,6 +39,7 @@ import { gateSources, runClockTick, type TickScope, slotDue } from "./clock.ts";
 import { type GatePolicy, lookCommand } from "./gate.ts";
 import { FAILING_AFTER, failurePauseEnds } from "./backoff.ts";
 import { type ToolHost, automationTools, controlTarget, createLoopJob } from "./tools.ts";
+import { RunQueueStore, queueOwner, runQueueSnapshot, type RunQueueSnapshot } from "./run-queue.ts";
 import type { GuardSeats } from "./guard.ts";
 import { checkCap, checkSessionDir, promotionToInbox } from "./check-run.ts";
 import { withinProject } from "./paths.ts";
@@ -95,6 +96,7 @@ export interface HostRuntime {
 	answerLanes: AnswerLanes;
 	budget(): ReturnType<typeof budgetState>;
 	slotCount(): { inUse: number; limit: number };
+	runQueue(): RunQueueSnapshot;
 	/** Wait up to `ms` for the plain jobs, loops and answers this process started to close. */
 	drain(ms: number): Promise<void>;
 	riders: Riders<(typeof RUNTIME_RIDERS)[number]>;
@@ -228,7 +230,9 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 	 * `[cron] max_concurrent_runs` bounds what the host actually runs (src/slots.ts). No /goal here:
 	 * the host has no conversation to hold to a condition.
 	 */
-	const slots = new SubagentSlots(() => deps.config().maxConcurrentRuns);
+	const owner = queueOwner(`host-${process.pid}-${newId("instance")}`);
+	const runQueue = new RunQueueStore(dir, { owner });
+	const slots = new SubagentSlots(() => deps.config().maxActiveRuns, { queue: runQueue, owner });
 
 	const toInbox = async (content: string, trigger: { sourceLabel: string; traceId: string; cwd?: string }, forSession?: string) => {
 		// The check decided this result's finding already (`runCheck`'s inbox); a push with no rule did not.
@@ -655,33 +659,40 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		return !manual && pauseEnds !== undefined && now < pauseEnds;
 	}
 
+	function firePlainJob(job: LoopJob, book: ReturnType<typeof stores.book>, budgetOver: boolean, now: number): void {
+		if (!fireablePlain(job)) return;
+		const manual = background.manualOwed(job, now);
+		const due = plainSlotDue(job, book, now);
+		if (due === null || skipsFire(job, due, manual, budgetOver, now)) return;
+		const permit = enqueueAutomationRun(slots, {
+			kind: manual ? "manual" : "cron",
+			jobId: job.id,
+			label: job.name ?? job.id,
+			coalesceKey: `${manual ? "manual" : "cron"}:${job.id}`,
+			scheduledAt: due === undefined ? undefined : stamp(due),
+		});
+		if (!permit) return;
+		const dueAt = due === undefined ? undefined : stamp(due);
+		const task = background.fire(job as LoopJob, dueAt, permit, async () => {
+			if (dueAt === undefined) return "fired";
+			const heldEpoch = leases.read(job.sessionId!)?.epoch;
+			if (heldEpoch === undefined || !leases.holds(job.sessionId!, me(), heldEpoch)) return "lost";
+			const scope: TickScope = { kind: "background", self: createdBy(), startedAt: tickerFacts.startedAt, tickMs: tickerFacts.tickMs, catchUp: deps.config().cronCatchUp, budgetOver: false, mine: (candidate) => candidate.id === job.id ? { kind: "plain", epoch: heldEpoch } : undefined };
+			const sources = { book: () => stores.book(), history: () => stores.history(), requests: stores.requests, clock: stores.clock, proof: plainProof, cwdExists: fs.existsSync, heldEpoch: (sessionId: string) => leases.holds(sessionId, me(), heldEpoch) ? leases.read(sessionId)?.epoch : undefined };
+			await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, log: (message) => log(message) }, now);
+			return stores.book().clock.jobs[job.id]?.slot === dueAt ? "fired" : "lost";
+		}, now);
+		const tracked = task.then((started) => {
+			if (started) permit.finish();
+			else permit.release();
+		}).finally(() => plainRuns.delete(tracked)).catch((error) => log(`cron ${job.name ?? job.id}: ${errorText(error)}`));
+		plainRuns.add(tracked);
+	}
+
 	function firePlain(now: number): void {
 		const book = stores.book();
 		const budget = budgetState(stores.jobs, deps.config().dailyBudgetUsd, now);
-		for (const job of book.jobs) {
-			// In the background a disabled job runs nothing, its `/cron run` row included: a person turned it
-			// off after asking. The row waits; a window that opens the conversation runs it as the person's
-			// own turn (src/engine.ts lets a `cron-run:` row of a disabled job through, as before #272).
-			if (!fireablePlain(job)) continue;
-			const manual = background.manualOwed(job, now);
-			const due = plainSlotDue(job, book, now);
-			if (due === null) continue;
-			if (skipsFire(job, due, manual, budget.over, now)) continue;
-			const permit = slots.acquire();
-			if (!permit) continue;
-			const dueAt = due === undefined ? undefined : stamp(due);
-			const task = background.fire(job as LoopJob, dueAt, permit, async () => {
-				if (dueAt === undefined) return "fired";
-				const heldEpoch = leases.read(job.sessionId!)?.epoch;
-				if (heldEpoch === undefined || !leases.holds(job.sessionId!, me(), heldEpoch)) return "lost";
-				const scope: TickScope = { kind: "background", self: createdBy(), startedAt: tickerFacts.startedAt, tickMs: tickerFacts.tickMs, catchUp: deps.config().cronCatchUp, budgetOver: false, mine: (candidate) => candidate.id === job.id ? { kind: "plain", epoch: heldEpoch } : undefined };
-				const sources = { book: () => stores.book(), history: () => stores.history(), requests: stores.requests, clock: stores.clock, proof: plainProof, cwdExists: fs.existsSync, heldEpoch: (sessionId: string) => leases.holds(sessionId, me(), heldEpoch) ? leases.read(sessionId)?.epoch : undefined };
-				await runClockTick(scope, sources, { jobs: { remove: (id) => stores.jobs.remove(id), disable: (id, disabled) => stores.jobs.disable(id, disabled) }, log: (message) => log(message) }, now);
-				return stores.book().clock.jobs[job.id]?.slot === dueAt ? "fired" : "lost";
-			}, now);
-			const tracked = task.finally(() => { permit.release(); plainRuns.delete(tracked); }).catch((error) => log(`cron ${job.name ?? job.id}: ${errorText(error)}`));
-			plainRuns.add(tracked);
-		}
+		for (const job of book.jobs) firePlainJob(job, book, budget.over, now);
 	}
 	let lastDeadSessionScan = 0;
 	let tickerFacts: TickFacts = { startedAt: Date.now(), tickMs: DEFAULT_TICK_MS };
@@ -754,6 +765,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 		answerLanes,
 		budget: () => budgetState(stores.jobs, deps.config().dailyBudgetUsd, Date.now()),
 		slotCount: () => ({ inUse: slots.inUseCount, limit: slots.limit }),
+		runQueue: () => runQueueSnapshot(runQueue, slots.limit, heldWhy() !== undefined),
 		drain: async (ms) => {
 			const deadline = Date.now() + ms;
 			while (plainRuns.size && Date.now() < deadline) await Promise.race([Promise.allSettled([...plainRuns]), new Promise((resolve) => setTimeout(resolve, 25))]);

@@ -49,7 +49,7 @@ import { plural } from "./plural.ts";
 import { type OwnerView, type SessionSnapshot, openWhere, runsHere } from "./job-owner.ts";
 import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, openWindowPids, procStart, hostMayHold } from "./lease.ts";
 import { checkLane } from "./lane.ts";
-import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
+import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, formatWait, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
 import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, quitLine, quitWhat, startLine, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
@@ -68,7 +68,8 @@ import { newId } from "./id.ts";
 import { parentRuntimeFlags, type SubagentRequest } from "./runner.ts";
 import { GuardSeats, capWords } from "./guard.ts";
 import { createInProcessRunner } from "./sdk-runner.ts";
-import { SubagentSlots } from "./slots.ts";
+import { enqueueAutomationRun, SubagentSlots } from "./slots.ts";
+import { RunQueueStore, queueOwner, runQueueSnapshot } from "./run-queue.ts";
 import { askHost, noticesToShow, renderHostSnapshot, ringHost, type HostSnapshot } from "./host-control-channel.ts";
 import { HOST_LOG, decideEviction, ensureHost, evictHost, heartbeatFresh, nextHostState, type HostState, hostPushWork, hostServiceAlive, LEAVE_WAIT_MS, RESTART_WAIT_LINE, piPackageDir, liveHostService, readSpawnLog, type HostServiceRecord, hostProblemLine, hostPauseReason as pauseReasonOf, problemIsNews, HOST_STATE_BADGE, hasHostWork, hostWorkOf, type HostWork } from "./host-control.ts";
 import { summarizeSessionFile } from "./transcript.ts";
@@ -141,6 +142,9 @@ export default function piLoops(pi: ExtensionAPI) {
 	const requests = stores.requests;
 	/** This process, as the rows it produces name it: the one that runs them while it is on the conversation. */
 	const self: Producer = { pid: process.pid, procStart: ownStart };
+	const runQueue = new RunQueueStore(dir);
+	/** One queue-backed counter for loop, check and goal child sessions in this process. */
+	const subagentSlots = new SubagentSlots(() => config.maxActiveRuns, { queue: runQueue, owner: queueOwner(`window-${process.pid}-${instance}`) });
 	/** The answers' turns this window runs (src/window-executor.ts createWindowAnswers): a claim of this window is live while its run is here. */
 	const windowRuns = new RunList(() => (upgradeHeld(dir) ? PAUSED_WHY : undefined));
 	/** The engine's executor here: the pi this extension runs in (src/window-executor.ts). */
@@ -158,6 +162,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		() => stores.jobs.allRuns(),
 		{ resizeImage, formatDimensionNote },
 		(runId) => windowRuns.get(runId) !== undefined,
+		subagentSlots,
 	);
 	let requestWatch: fs.FSWatcher | undefined;
 	let storeWatch: fs.FSWatcher | undefined;
@@ -258,14 +263,6 @@ export default function piLoops(pi: ExtensionAPI) {
 		budget: () => budgetState(stores.jobs, config.dailyBudgetUsd, Date.now()),
 		log: subagentLog,
 	});
-
-	/**
-	 * `[cron] max_concurrent_runs` counts sub-agents, not loop runs: the scheduler, the trigger
-	 * runtime and the /goal evaluator all start in-process pi sessions in *this* process, on the same
-	 * model and the same bill, so they share one counter (src/slots.ts). Counting per pipeline meant
-	 * a setting of 3 permitted three runs plus three checks plus an evaluator.
-	 */
-	const subagentSlots = new SubagentSlots(() => config.maxConcurrentRuns);
 
 	/** Who holds which conversation, as the lists and the clock ask it (src/job-owner.ts): this window's own, and the others. */
 	const ownerView = (): OwnerView => {
@@ -1215,7 +1212,7 @@ export default function piLoops(pi: ExtensionAPI) {
 		"/cron enable|disable|remove <n|id|name>      /cron run <n|id|name>   fire now",
 		"/cron set <n|id|name> [--model <p/id>|-] [--thinking <lvl>|-] [--timeout <dur>|-] [--name <n>|-] [--tools a,b|-]   change what a job runs with (- = clear it: a loop then uses pi's default, a plain job its conversation's; --tools - uncaps a plain job's turns)",
 		'    also [--prompt "<text>"] [--schedule "<expr>"]: reword a loop or move it to another hour in place — the job keeps its id, and a stateful loop keeps its notes',
-		"/cron queue [cancel <n|id>|clear]   what waits to run in this conversation while the agent is busy (a plain job's prompt, a claim, a rule's result), numbered; cancel one by its number or id, or clear them all",
+		"/cron queue [automation|cancel <n|id>|clear]   conversation messages and the separate automation queue; cancel a waiting item by number or id",
 		"/cron state <n|id|name>        the loop's notes (state spine)",
 		"/cron runs [n|id|name]         recent runs          /cron trace [n|id|name] [k] [checker]   k-th latest run's transcript (maker, or its checker)",
 		"/cron scheduler                this window, its conversation, pi-loops     /cron panel on|off   side panel above the editor",
@@ -1237,6 +1234,36 @@ export default function piLoops(pi: ExtensionAPI) {
 		return items.length ? items : null;
 	};
 	const cronCompletions = subCompletions(["add", "list", "all", "enable", "disable", "remove", "set", "queue", "cost", "gc", "run", "state", "runs", "trace", schedulerCommand, "panel", "snapshot", "help"]);
+	const automationQueueLines = (): string[] => {
+		try {
+			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			return [`Automation queue ${queue.active}/${queue.limit} running · ${queue.queued} waiting${queue.paused ? " · dispatch paused" : ""}`, ...queue.items.map((item) => {
+				const at = Date.parse(item.state === "running" ? item.startedAt ?? item.createdAt : item.createdAt);
+				const age = Number.isFinite(at) ? ` · ${item.state === "running" ? "running" : "waiting"} ${formatWait(Math.max(0, Date.now() - at))}` : "";
+				return `  ${item.state === "queued" ? `#${item.position} waiting` : "running"} ${item.label} · ${item.kind}${age} (${item.runId.slice(0, 12)})`;
+			})];
+		} catch {
+			return ["Automation queue unavailable · automation dispatch is paused"];
+		}
+	};
+	const showAutomationQueue = (ctx: ExtensionCommandContext): void => {
+		const lines = automationQueueLines();
+		if (lines[0].startsWith("Automation queue unavailable")) ctx.ui.notify(lines[0], "warning");
+		else show(ctx, "Automation queue", [...lines, "/cron queue cancel <run_id>   queued automation only"]);
+	};
+	const cancelAutomationQueue = (ref: string, ctx: ExtensionCommandContext): boolean => {
+		try {
+			const queue = runQueueSnapshot(runQueue, config.maxActiveRuns);
+			const matches = queue.items.filter((item) => item.state === "queued" && (item.runId === ref || item.runId.startsWith(ref) || String(item.position) === ref));
+			if (matches.length !== 1) return false;
+			if (runQueue.cancel(matches[0].runId)?.state !== "cancelled") return false;
+			ctx.ui.notify(`cancelled queued automation ${matches[0].runId.slice(0, 12)}`, "info");
+			return true;
+		} catch (error) {
+			ctx.ui.notify(`RunQueue unavailable; automation dispatch is paused (${errorText(error)})`, "warning");
+			return true;
+		}
+	};
 	const cronHandler = async (args: string, ctx: ExtensionCommandContext) => {
 			lastCtx = ctx;
 			const { sub, rest } = splitCommand(args);
@@ -1275,6 +1302,11 @@ export default function piLoops(pi: ExtensionAPI) {
 			};
 
 			const cronQueue = async () => {
+				const { sub: action, rest: ref } = splitCommand(rest);
+				if (action === "automation") {
+					showAutomationQueue(ctx);
+					return;
+				}
 				// What waits for this conversation, and the way to take it out: the file a plain job's
 				// prompt, a claim or a rule's result sits in while pi is busy, and runs from once pi is
 				// idle (Esc stops the turn, not the queue). The listing and the pick are src/job-lines.ts.
@@ -1283,11 +1315,11 @@ export default function piLoops(pi: ExtensionAPI) {
 					ctx.ui.notify("no conversation here (--no-session): nothing can be queued for it", "warning");
 					return;
 				}
-				const { sub: action, rest: ref } = splitCommand(rest);
 				const rows = requests.list(sessionId);
 				const names = new Map(jobs().map((j) => [j.id, j.name ?? j.id] as const));
 				if (action === "" || action === "list") {
-					show(ctx, `Queued for this conversation (${rows.filter((r) => r.kind === "input").length}):`, [...queueLines(rows, { now: Date.now(), jobName: (id) => names.get(id), inFlight: executor.handedOver }), "/cron queue cancel <n|id>   /cron queue clear"]);
+					const automationLines = ["", ...automationQueueLines()];
+					show(ctx, `Queued for this conversation (${rows.filter((r) => r.kind === "input").length}):`, [...queueLines(rows, { now: Date.now(), jobName: (id) => names.get(id), inFlight: executor.handedOver }), "/cron queue cancel <n|id>   /cron queue clear", ...automationLines]);
 					return;
 				}
 				if (action !== "cancel" && action !== "clear") {
@@ -1296,6 +1328,7 @@ export default function piLoops(pi: ExtensionAPI) {
 				}
 				const targets = action === "clear" ? rows.filter((r) => r.kind === "input") : [pickQueued(rows, ref)].filter((r): r is Row => r !== undefined);
 				if (!targets.length) {
+					if (action === "cancel" && cancelAutomationQueue(ref, ctx)) return;
 					ctx.ui.notify(action === "clear" ? "nothing is queued for this conversation" : `nothing queued matches '${ref}'; /cron queue lists what is`, "warning");
 					return;
 				}
@@ -1870,12 +1903,21 @@ export default function piLoops(pi: ExtensionAPI) {
 		const evaluatedAt = ctx.sessionManager.getLeafId();
 		const ctrl = new AbortController();
 		goalAbort = ctrl;
-		// The evaluator is a sub-agent like any other and bills like one, so it counts against
-		// `[cron] max_concurrent_runs` — but it is never refused a slot. It is this session's own turn
-		// loop, one at a time, and a busy machine quietly declining to evaluate would look exactly like
-		// a goal that was never set. It can therefore push the count past the limit; see slots.ts.
-		// Taken here, immediately before the try that releases it, so nothing in between can leak it.
-		const slot = subagentSlots.occupy();
+		// The evaluator is a checker child. It shares the automation queue, but a full queue defers this
+		// evaluation to the next settle instead of creating an orphaned waiting item without a request row.
+		const slot = enqueueAutomationRun(subagentSlots, {
+			id: `goal-check:${session.sessionId ?? "unknown"}:${evaluatedAt ?? "root"}`,
+			sessionId: session.sessionId,
+			kind: "checker",
+			label: "goal evaluator",
+			cwd: session.cwd,
+			coalesceKey: `goal-check:${session.sessionId ?? "unknown"}:${evaluatedAt ?? "root"}`,
+		}, { queueWhenFull: false });
+		if (!slot) {
+			goalEvaluating = false;
+			goalSkippedTurn = true;
+			return false;
+		}
 		try {
 			// The whole conversation on the active branch, compaction-aware — not just the messages of
 			// the run that happened to end. `agent_end.messages` is only that run's, so evidence from
@@ -1916,7 +1958,7 @@ export default function piLoops(pi: ExtensionAPI) {
 			// a settle in that gap must defer re-evaluation, not start a second one.
 			return await actOnOutcome(ctx, outcome, held);
 		} finally {
-			slot.release();
+			slot.finish();
 			goalEvaluating = false;
 			goalAbort = undefined;
 		}
