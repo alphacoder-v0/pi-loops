@@ -82,6 +82,41 @@ test("parseAddArgs: single-token aliases and 'every hour'", () => {
 	assert.deepEqual(parseAddArgs("每天 看一下 issues").schedule, { kind: "cron", expr: "0 9 * * *" });
 });
 
+test("parseAddArgs: the schedule is the longest prefix that parses", () => {
+	// The clocked words are not read short: "daily 18:30" is that evening, not the bare daily of
+	// 09:00 with "18:30" silently opening the prompt; "at <date> <time>" is that local time, not
+	// the midnight UTC of the date alone.
+	assert.deepEqual(parseAddArgs("daily 18:30 提醒我喝水").schedule, { kind: "cron", expr: "30 18 * * *" });
+	assert.equal(parseAddArgs("daily 18:30 提醒我喝水").prompt, "提醒我喝水");
+	assert.equal(parseAddArgs("at 2026-09-08 18:00 remind me").schedule.kind, "once");
+	assert.equal(parseAddArgs("at 2026-09-08 18:00 remind me").prompt, "remind me");
+	// The multi-word shapes the parser reads, each with its prompt intact.
+	assert.deepEqual(parseAddArgs("every morning at 9 read TODO").schedule, { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseAddArgs("every day at 9am x").schedule, { kind: "cron", expr: "0 9 * * *" });
+	assert.deepEqual(parseAddArgs("every Monday at 5pm x").schedule, { kind: "cron", expr: "0 17 * * 1" });
+	assert.deepEqual(parseAddArgs("every 15 minutes poll").schedule, { kind: "cron", expr: "*/15 * * * *" });
+	assert.deepEqual(parseAddArgs("weekdays 09:00 standup").schedule, { kind: "cron", expr: "0 9 * * 1-5" });
+	assert.equal(parseAddArgs("in an hour check").schedule.kind, "once");
+	// The zh shapes are one token or more, with their own times.
+	assert.deepEqual(parseAddArgs("每天下午3点 提醒我").schedule, { kind: "cron", expr: "0 15 * * *" });
+	assert.deepEqual(parseAddArgs("工作日18点 汇总").schedule, { kind: "cron", expr: "0 18 * * 1-5" });
+	assert.deepEqual(parseAddArgs("每周三下午2点 提醒").schedule, { kind: "cron", expr: "0 14 * * 3" });
+	assert.deepEqual(parseAddArgs("每天 下午3点 提醒我").schedule, { kind: "cron", expr: "0 15 * * *" }, "a space inside the zh shape still reads its time");
+	// The loose zh alias does not swallow the prompt: a sentence's opening is the schedule and
+	// the rest is the prompt, never a longer "schedule" that matched only by the fallback.
+	assert.equal(parseAddArgs("每天 看一下 issues").prompt, "看一下 issues");
+	// The exact latin multi-word aliases are the whole candidate, so they probe true.
+	assert.deepEqual(parseAddArgs("every day x").schedule, { kind: "cron", expr: "0 9 * * *" });
+	assert.equal(parseAddArgs("every day x").prompt, "x");
+	// Quoting delimits on purpose: "every day" quoted is the whole schedule, and the prompt's own
+	// opening words are not pulled into it however well they would parse.
+	assert.deepEqual(parseAddArgs('"every day" at 9am x').schedule, { kind: "cron", expr: "0 9 * * *" });
+	assert.equal(parseAddArgs('"every day" at 9am x').prompt, "at 9am x");
+	// The bare cron keeps its five tokens.
+	assert.deepEqual(parseAddArgs("0 9 * * 1-5 cron prompt").schedule, { kind: "cron", expr: "0 9 * * 1-5" });
+	assert.equal(parseAddArgs("0 9 * * 1-5 cron prompt").prompt, "cron prompt");
+});
+
 
 test("a thinking level is a level pi knows, wherever it is typed", () => {
 	// `--thinking hgih` was stored as typed and cast into `createAgentSession` at run time, so the

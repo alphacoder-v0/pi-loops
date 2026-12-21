@@ -8,9 +8,10 @@
  * `--loop` is `--stateful` said the way the docs say it; `--inject` is the default (a plain job)
  * said out loud, which is what a person reaches for when they are undoing a `--stateful` they typed.
  *
- * <schedule> is one quoted token ("0 9 * * *"), five bare cron tokens, an @alias,
- * or `every <dur>` / `in <dur>` / `at <ISO>`. Everything after it is the prompt,
- * taken verbatim from the original string (so quotes inside the prompt survive).
+ * <schedule> is one quoted token ("0 9 * * *"), five bare cron tokens, an @alias, or any of the
+ * words `parseSchedule` reads — clocked words, the zh shapes, steps, durations — counted as the
+ * longest prefix that parses. Everything after it is the prompt, taken verbatim from the original
+ * string (so quotes inside the prompt survive).
  */
 import { normalizeScheduleAlias, parseDuration, parseSchedule, type Schedule } from "./schedule.ts";
 import { requireThinkingLevel } from "./thinking.ts";
@@ -148,16 +149,37 @@ function readAddFlags(tokens: Token[]): { index: number; out: AddArgsDraft } {
 	return { index, out };
 }
 
-function scheduleTokenCount(head: Token): number {
+/**
+ * How many tokens the schedule is: the longest prefix that parses, longest first so the clocked
+ * words are not read short — "daily 18:30" is 18:30, not the bare `daily` of 09:00 with "18:30"
+ * silently opening the prompt, and "at 2026-09-08 18:00" is that evening, not the midnight UTC of
+ * the date alone. The shape count tops out at five, the bare cron's. A quoted first token is the
+ * whole schedule by itself: quoting is how a person delimits it.
+ */
+function scheduleTokenCount(head: Token, tokens: Token[], index: number): number {
 	const lower = head.value.toLowerCase();
-	const singleAlias = normalizeScheduleAlias(head.value) !== undefined && !["every"].includes(lower);
-	if (head.quoted || lower.startsWith("@") || singleAlias) return 1;
-	if (lower === "every" || lower === "in" || lower === "at") return 2;
-	return 5;
+	if (head.quoted || lower.startsWith("@")) return 1;
+	const rest = tokens.length - index;
+	for (let count = Math.min(5, rest); count > 1; count--) {
+		const text = tokens.slice(index, index + count).map((t) => t.value).join(" ");
+		// The loose zh alias reads a sentence's opening as the schedule: "/cron add 每天 看一下
+		// issues" means 每天 and then the prompt, and a text that parses only by that fallback is
+		// the prompt, not the schedule. A clocked zh shape never hits the fallback — its time
+		// characters send it to the strict reading — and the latin aliases are exact matches, so
+		// a multi-word one ("every day") is the whole candidate and probes true either way.
+		if (text.includes("每") && normalizeScheduleAlias(text) !== undefined) continue;
+		try {
+			parseSchedule(text);
+			return count;
+		} catch {
+			// a shorter shape may still parse
+		}
+	}
+	return 1;
 }
 
 function readScheduleTokens(tokens: Token[], index: number): Token[] {
-	const count = scheduleTokenCount(tokens[index]);
+	const count = scheduleTokenCount(tokens[index], tokens, index);
 	const scheduleTokens = tokens.slice(index, index + count);
 	if (scheduleTokens.length < count) {
 		throw new Error(`incomplete schedule (quote cron expressions: "0 9 * * *"); ${CRON_ADD_USAGE}`);
