@@ -70,4 +70,24 @@ export default [
 		find: "	const words = parseScheduleWords(text);\n	if (words) return words;", replace: "",
 		commands: [schedule],
 	},
+	{
+		id: "14", title: "the plural minutes do not parse", file: "src/schedule.ts",
+		find: "	const step = /^every (\\d+) (?:min|mins|minutes)$/.exec(lower);", replace: "	const step = /^every (\\d+) mins?$/.exec(lower);",
+		commands: [schedule],
+	},
+	{
+		id: "15", title: "every day at does not parse", file: "src/schedule.ts",
+		find: "		.replace(/^every day at\\s+/, \"daily \")", replace: "",
+		commands: [schedule],
+	},
+	{
+		id: "16", title: "weekdays at does not parse", file: "src/schedule.ts",
+		find: "		.replace(/^weekdays at\\s+/, \"weekdays \")", replace: "",
+		commands: [schedule],
+	},
+	{
+		id: "17", title: "every day-name at does not parse", file: "src/schedule.ts",
+		find: "		.replace(/^every ([a-z]+) at\\s+/, \"weekly $1 \");", replace: "",
+		commands: [schedule],
+	},
 ];
