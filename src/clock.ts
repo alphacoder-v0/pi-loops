@@ -578,6 +578,7 @@ export interface JobRead { readonly rows: readonly Row[]; readonly history: JobH
 /** A loop's gate as this tick looked at it: when, what it read, and the event that stored the reading when it opened the wake. */
 export interface TakenLook { readonly at: string; readonly look: Look; readonly event?: string }
 export interface TickView {
+	readonly queueOverlaps?: boolean;
 	readonly now: number; readonly startedAt: number; readonly tickMs: number; readonly catchUp: boolean; readonly kind: "background" | "window"; readonly self: Row["created_by"];
 	readonly budgetOver: boolean; readonly mine: ReadonlyMap<string, Mine>; readonly read: ReadonlyMap<string, JobRead>;
 	/** The gates the tick looked at since its first pass, by job: a due slot of a gated loop is decided on its look. */
@@ -741,7 +742,12 @@ function slotRows(context: SlotContext): SlotRows {
 	const { job, view, data, id, slot } = context;
 	const queued = data.rows.filter((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id));
 	const refused = view.kind === "window" ? queued.find((row) => row.id !== id && row.attempts > 0 && row.source.startsWith("cron:")) : undefined;
-	const collapseTarget = queued.find((row) => row !== refused && !(view.kind === "background" && row.mode === "attended" && !row.source.startsWith("cron-run:")));
+	const collapseTarget = queued.find((row) => {
+		if (row === refused) return false;
+		const manual = row.source.startsWith("cron-run:");
+		if (view.queueOverlaps && context.mineKind === "loop" && (row.run || manual)) return false;
+		return view.kind !== "background" || row.mode !== "attended" || manual;
+	});
 	const missed = slot < view.startedAt - view.tickMs ? stamp(slot) : undefined;
 	return { refused, collapseTarget, missed };
 }
@@ -876,6 +882,7 @@ export function applyTick(decisions: readonly TickDecision[], stores: TickStores
 }
 
 export interface TickScope {
+	readonly queueOverlaps?: boolean;
 	readonly kind: "background" | "window";
 	readonly self: Row["created_by"];
 	readonly startedAt: number;
@@ -963,7 +970,11 @@ function clockPass(scope: TickScope, sources: TickSources, now: number, looks?: 
 		const live = sources.claimLive;
 		read.set(id, { rows: job.stateful && live ? rows.map((row) => row.run && !live(row as import("./requests.ts").ClaimedRow) ? { ...row, run: undefined } : row) : rows, history: history.get(id), cwdMissing: job.stateful && !sources.cwdExists(job.cwd) });
 	}
-	const decisions = decideTick({ jobs, clock, view: { now, startedAt: scope.startedAt, tickMs: scope.tickMs, catchUp: scope.catchUp, kind: scope.kind, self: scope.self, budgetOver: scope.budgetOver, mine, read, ...(looks ? { looks } : {}), ...lookedAtOf(jobs, sources.gate) } });
+	const decisions = decideTick({ jobs, clock, view: {
+		now, startedAt: scope.startedAt, tickMs: scope.tickMs, catchUp: scope.catchUp,
+		queueOverlaps: scope.queueOverlaps, kind: scope.kind, self: scope.self,
+		budgetOver: scope.budgetOver, mine, read, ...(looks ? { looks } : {}), ...lookedAtOf(jobs, sources.gate),
+	} });
 	const outcomes = applyTick(decisions, { requests: sources.requests, clock: sources.clock, heldEpoch: sources.heldEpoch }, now);
 	return { ticked: decisions.map((decision, i) => ({ decision, outcome: outcomes[i] })), jobs: byId };
 }

@@ -20,7 +20,21 @@ export default [
 	},
 	{
 		id: "04", title: "the last available place can be taken twice", file, commands,
-		find: '.filter((item) => item.state === "running").length >= checkedLimit(limit)',
-		replace: '.filter((item) => item.state === "running").length > checkedLimit(limit)',
+		find: "active.length >= checkedLimit(limit)",
+		replace: "active.length > checkedLimit(limit)",
+	},
+	{
+		id: "05", title: "a repeat takes a free place while its job is active", file, commands,
+		find: "(!item.jobId || !runningJobs.has(item.jobId)) &&",
+		replace: "",
+	},
+	{
+		id: "06", title: "the clock spends a follow-up on the running loop", file: "src/clock.ts",
+		commands: [{
+			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "test/loop-end.test.ts"],
+			files: ["test/loop-end.test.ts"],
+		}],
+		find: 'if (view.queueOverlaps && context.mineKind === "loop" && (row.run || manual)) return false;',
+		replace: "",
 	},
 ];

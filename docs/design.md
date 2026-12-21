@@ -152,8 +152,12 @@ does not copy a prompt, model, tool list or transcript data.
 
 The queue is scoped to one `PI_LOOPS_DIR`. Its active limit is global to that directory and is read
 from `[queue] max_active_runs` when present, then `[cron] max_concurrent_runs`, and otherwise the
-existing default of 3. Existing scheduler collapse and catch-up decide which request rows exist.
-RunQueue coalescing only combines duplicate waiting intents after a producer has created one.
+existing default of 3. A valid `[queue]` section opts stateful loops into one waiting run behind
+the active one. The clock collapses later ticks onto the waiting row. The lane publishes it without
+starting another run. The claim lock excludes jobs that already run, so unrelated work can use
+any spare capacity. The lane checks for a new failure pause before starting the waiting run.
+This can keep a slow loop busy on consecutive runs. Existing configurations keep the old skip
+count and frequency. Catch-up still creates at most one run for missed ticks.
 
 Claiming is a short two-step hand-off. A producer claims a RunQueue item under `run-queue.lock`, then
 claims the existing request row through `RunList` or starts the existing runner. If the downstream

@@ -11,6 +11,7 @@ import { RUNTIME_RIDERS } from "../src/ticker.ts";
 import { loopLane, parseLane } from "../src/lane.ts";
 import { plainJobRow, plainRunId } from "../src/engine.ts";
 import { listedJobs } from "../src/job-status.ts";
+import { cancelAutomation, RunQueueStore } from "../src/run-queue.ts";
 import { tmp } from "./tmp.ts";
 
 const USAGE = { input: 1, output: 1, cost: 0, turns: 1 };
@@ -223,6 +224,99 @@ test("[run-now-spends-waiting] /cron run of an every loop whose slot waits for a
 		assert.equal(host.runQueue().queued, 0, "spending the scheduled row also cancels its queue item");
 		assert.equal(listedJobs(host.stores).find((job) => job.id === ID)?.status.error, undefined);
 	} finally { release?.(); await host.stop(); }
+});
+
+async function busyLoop(config: string, firstResult = OK) {
+	const dir = tmp();
+	fs.writeFileSync(path.join(dir, "config.toml"), config);
+	const t0 = Date.now();
+	let calls = 0;
+	let release!: () => void;
+	const first = new Promise<void>((resolve) => { release = resolve; });
+	const host = start(dir, async () => {
+		if (++calls > 1) return OK;
+		await first;
+		return firstResult;
+	});
+	await host.stores.jobs.add(loop(dir, t0, 600_000) as any);
+	return { host, t0, release, count: () => calls };
+}
+
+test("[queue] retains one follow-up across repeated ticks and starts it when the first run ends", async () => {
+	const { host, t0, release, count } = await busyLoop("[queue]\nmax_active_runs = 2\n");
+	try {
+		for (const offset of [0, 600_000, 1_200_000, 1_200_000]) await runRiders(host, t0 + offset);
+		const queue = host.runQueue();
+		assert.deepEqual([queue.active, queue.queued, queue.limit], [1, 1, 2]);
+		assert.equal(queue.items[1].collapsedCount, 1);
+		assert.equal(count(), 1);
+		assert.equal(host.stores.clock.read().jobs[ID].collapsed ?? 0, 0);
+		release();
+		const deadline = Date.now() + 3000;
+		while (count() < 2 && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 10));
+		await host.drain(2000);
+		assert.equal(count(), 2, "the queue wakes without another clock tick");
+		assert.deepEqual(host.runQueue().items, []);
+		assert.deepEqual(host.stores.requests.list(loopLane(ID)!), []);
+	} finally { release(); await host.stop(); }
+});
+
+test("[queue] cancelling a follow-up leaves the running loop and its next schedule intact", async () => {
+	const { host, t0, release, count } = await busyLoop("[queue]\nmax_active_runs = 1\n");
+	try {
+		await runRiders(host, t0);
+		await runRiders(host, t0 + 600_000);
+		const queue = new RunQueueStore(host.stores.dir);
+		const waiting = host.runQueue().items.find((row) => row.state === "queued");
+		assert.ok(waiting);
+		assert.equal(cancelAutomation(queue, host.stores.requests, waiting.runId), true);
+		await runRiders(host, t0 + 600_000);
+		assert.deepEqual([host.runQueue().active, host.runQueue().queued], [1, 0]);
+		release();
+		await host.drain(2000);
+		assert.equal(count(), 1);
+		await tick(host, t0 + 1_200_000);
+		assert.equal(count(), 2);
+	} finally { release(); await host.stop(); }
+});
+
+test("a queued repeat observes a failure pause that began after it joined the queue", async () => {
+	const failed = { ...OK, ok: false, exitCode: 1, text: "", error: "unavailable" };
+	const { host, t0, release, count } = await busyLoop("[queue]\nmax_active_runs = 1\n", failed);
+	for (const i of [2, 1]) {
+		const at = new Date(t0 - i * 60_000).toISOString();
+		host.stores.jobs.appendRun({
+			runId: `failed-${i}`, jobId: ID, stateful: true, cwd: host.stores.dir, pid: 1,
+			startedAt: at, finishedAt: at, ok: false, error: failed.error,
+			findings: 0, droppedFindings: 0, stateUpdated: false,
+		});
+	}
+	try {
+		await runRiders(host, t0);
+		await runRiders(host, t0 + 600_000);
+		release();
+		await host.drain(2000);
+		await host.loops.drainAll(Date.now());
+		assert.equal(host.stores.history().get(ID)?.streak, 3);
+		assert.equal(count(), 1);
+		assert.equal(host.runQueue().queued, 1);
+		await host.loops.drainAll(Date.now() + 61_000);
+		await host.drain(2000);
+		assert.equal(count(), 2);
+	} finally { release(); await host.stop(); }
+});
+
+test("the legacy concurrency setting alone still skips and counts overlapping ticks", async () => {
+	const { host, t0, release, count } = await busyLoop("[cron]\nmax_concurrent_runs = 2\n");
+	try {
+		await runRiders(host, t0);
+		await runRiders(host, t0 + 600_000);
+		assert.equal(host.stores.clock.read().jobs[ID].collapsed, 1);
+		assert.equal(host.runQueue().queued, 0);
+		release();
+		await host.drain(2000);
+		assert.equal(count(), 1);
+	} finally { release(); await host.stop(); }
 });
 
 test("[overlap-at-drain] A scheduled row that waits beside a run of the same loop that started before the drain is a skipped overlap, as main's tick skipped it: counted on the running row and spent", async () => {

@@ -417,8 +417,11 @@ export class RunQueueStore {
 
 	private claimInFile(file: RunQueueFile, owner: QueueOwner, limit: number, now: number, id?: string) {
 		this.recoverInFile(file, now);
-		if (file.items.filter((item) => item.state === "running").length >= checkedLimit(limit)) return undefined;
+		const active = file.items.filter((item) => item.state === "running");
+		if (active.length >= checkedLimit(limit)) return undefined;
+		const runningJobs = new Set(active.map((item) => item.jobId));
 		const ready = file.items.filter((item) => item.state === "queued" &&
+			(!item.jobId || !runningJobs.has(item.jobId)) &&
 			(!item.deferUntil || Date.parse(item.deferUntil) <= now)).sort(order);
 		const item = id === undefined ? ready[0] : ready.find((candidate) => candidate.id === id);
 		if (!item) return undefined;
