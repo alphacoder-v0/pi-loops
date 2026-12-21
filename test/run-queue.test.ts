@@ -344,6 +344,7 @@ test("an interrupted atomic replacement leaves the previous queue intact", async
 	syncBuiltinESMExports();
 	try {
 		assert.throws(() => queue.claimNext(owner(10, "a"), 1), /simulated rename failure/);
+		assert.throws(() => queue.summary(1), /could not save the automation queue/);
 		assert.deepEqual(fs.readFileSync(queue.file), before);
 		assert.deepEqual(fs.readdirSync(queue.dir), ["run-queue.json"]);
 	} finally {
@@ -351,6 +352,7 @@ test("an interrupted atomic replacement leaves the previous queue intact", async
 		syncBuiltinESMExports();
 	}
 	assert.equal(queue.claimNext(owner(10, "a"), 1)?.id, "first");
+	assert.equal(queue.summary(1).active, 1);
 });
 
 test("a repeated drain counts each new scheduled tick on the same waiting row once", () => {

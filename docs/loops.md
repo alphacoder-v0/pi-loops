@@ -15,7 +15,7 @@ conversation to become available. A number of collapsed ticks means one run cove
   conversation there with Esc. Use `/goal pause` to stop a goal evaluation.
 - Use `/cron runs [job]` for recent results. A cancelled wait creates no run transcript.
 - Numbers in `/cron queue cancel <n>` refer to the current conversation. Clearing that queue leaves
-  automation work alone. Once a prompt waits for automation capacity, it appears in the automation list.
+  automation work alone, including a scheduled prompt waiting for a busy conversation.
 
 If the queue is unavailable, dispatch pauses. Check access to `run-queue.json` and the loops
 directory before resuming. [Configure the limit](configuration.md#queue-max_active_runs) to control
@@ -33,15 +33,12 @@ message with the engine prefix `[Trigger <run-id>] ` once the agent is idle; the
 (an *inject-and-run* job). While the agent is busy the prompt waits in the queue, where Esc cannot
 drop it and a window that quits leaves it for the next one, and runs once the agent is idle, as a
 message you queued in a chat does: Esc, and the browser's Stop, end the current turn only. In
-exchange the queue is visible and cancellable: the window says `queued: cron <name> runs after the
-current turn` when the prompt is queued behind a busy turn, the status line shows `queued N` while
-rows wait for this conversation, and `/cron queue` lists them numbered with their source, age and
-text; `/cron queue cancel <n|id>` takes one out and `/cron queue clear` all of them, each cancel
-audited. While the prompt waits, `/cron` marks the job `[queued <how long>]`,
-with the reason when the queue knows one (`backing off until <when>` after a hand-over that failed),
-and `cron_list` reports `queued` with `since`. These numbered rows are the conversation request
-queue. `/cron queue automation` shows the separate machine-wide automation queue, whose waiting items
-can be cancelled without clearing conversation messages.
+exchange, the window says `queued: cron <name> runs after the current turn` when a prompt waits for
+a busy conversation. Find the run in `/cron queue automation` or **Automation queue** under **Loops**.
+Cancel it by run ID. The numbered conversation list and `/cron queue clear` apply to chat messages
+and result notifications. They leave the scheduled prompt in place even before it reaches admission.
+While the prompt waits, `/cron` marks the job `[queued <how long>]` with the reason when known
+(`backing off until <when>` after a failed hand-over). `cron_list` reports `queued` with `since`.
 A hand-over pi does not take (no model, no
 credentials, another extension's input handler swallowing it: pi starts no turn and tells the
 extension nothing) is judged ten seconds after pi's last input event, with pi idle, and offered
