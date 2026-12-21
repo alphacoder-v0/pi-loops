@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import type * as http from "node:http";
 import * as path from "node:path";
 import type { Readable, Writable } from "node:stream";
+import { debuglog } from "node:util";
 import { PERSON_SEND_GRACE_MS } from "./engine.ts";
 import { MAX_CONTINUATIONS } from "./goal.ts";
 import { entriesReadable as fileEntriesReadable } from "./held-read.ts";
@@ -23,6 +24,8 @@ import { realpathish } from "./paths.ts";
 import { stamp } from "./schedule.ts";
 import { piSessionFileName, readSessionHead, shortSessionId } from "./session-head.ts";
 import { errorText } from "./error-text.ts";
+
+const pageDebug = debuglog("pi-loops-page");
 
 /**
  * Run one of the page's callbacks so that nothing it throws, or rejects with, leaves it.
@@ -589,8 +592,14 @@ export class PageChild {
 	 * Which conversation pi is in, asked once it has started: the pool keys a child by it, and a child
 	 * started for a new conversation has no id until pi has made one.
 	 */
-	async identify() {
+	async identify(spawnStart?: number) {
+		const askedAt = performance.now();
 		const state = await this.rpc({ type: "get_state" }, 15_000);
+		if (spawnStart !== undefined) {
+			const setup = Math.round(askedAt - spawnStart);
+			const wait = Math.round(performance.now() - askedAt);
+			pageDebug("first get_state %s setup=%dms wait=%dms", state?.success ? "ok" : "failed", setup, wait);
+		}
 		if (state?.success) this.adopt(state.data ?? {});
 	}
 
@@ -1131,6 +1140,7 @@ export class ChildPool {
 		// and pi in rpc mode has no SIGINT handler, so it died before anyone could ask it to quit. pi
 		// handles SIGTERM as `/quit`, which is the only signal this side sends it. Windows keeps the
 		// arrangement it had: `detached` there is a new console window, not a new group.
+		const spawnStart = pageDebug.enabled ? performance.now() : undefined;
 		const pi = spawn(command, argv, { cwd: how.cwd, env: { ...this.opts.env, PI_LOOPS_PAGE_CHILD: "1" }, stdio: ["pipe", "pipe", "pipe"], ...OWN_GROUP });
 		const child = await new Promise<PageChild>((resolve, reject) => {
 			const failed = (err: Error) => {
@@ -1152,7 +1162,7 @@ export class ChildPool {
 		this.naming.set(
 			child,
 			child
-				.identify()
+				.identify(spawnStart)
 				.then(() => void this.follow(child))
 				.catch((err: any) => this.opts.log(`pi-loops web: asking pi ${child.pid} which session it is in: ${errorText(err)}`)),
 		);
