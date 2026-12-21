@@ -270,13 +270,17 @@ function zhStepWords(lower: string, text: string): Schedule | undefined {
 	if (minutes) return zhStep(Number(minutes[1]), 60, 60_000, text, (n) => `*/${n} * * * *`);
 	const hours = /^每\s*(\d+(?:\.\d+)?)\s*(?:个)?小时$/.exec(lower);
 	if (hours) return zhStep(Number(hours[1]), 24, 3_600_000, text, (n) => `0 */${n} * * *`);
+	const days = /^每\s*(\d+(?:\.\d+)?)\s*天$/.exec(lower);
+	if (days) return zhStep(Number(days[1]), 0, 86_400_000, text, (n) => `0 9 */${n} * *`);
+	const weeks = /^每\s*(\d+(?:\.\d+)?)\s*(?:个)?周$/.exec(lower);
+	if (weeks) return zhStep(Number(weeks[1]), 0, 604_800_000, text, (n) => `0 9 */${n} * *`);
 	return undefined;
 }
 
 function zhStep(n: number, cycle: number, unitMs: number, text: string, cron: (n: number) => string): Schedule {
 	const ms = Math.round(n * unitMs);
 	if (!(ms >= EVERY_MIN_MS)) throw new Error(`invalid schedule "${text}": the minimum every interval is 1m`);
-	if (Number.isInteger(n) && cycle % n === 0) return { kind: "cron", expr: cron(n) };
+	if (cycle > 0 && Number.isInteger(n) && cycle % n === 0) return { kind: "cron", expr: cron(n) };
 	return { kind: "every", ms };
 }
 
