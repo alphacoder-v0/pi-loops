@@ -1503,6 +1503,17 @@ test("pi-loops recipe: list, show, and an add that copies but creates no job", a
 		assert.ok(fs.existsSync(path.join(project, ".agents", "skills", "issue-loop", "triage.md")));
 		assert.ok(fs.existsSync(path.join(project, ".agents", "skills", "issue-loop", "labels.sh")));
 		assert.ok(!fs.existsSync(path.join(root, "loops", "jobs.json")), "nothing scheduled from the shell");
+		// A recipe in a directory is pointed at by its directory as pi will resolve it — ./-prefixed
+		// inside the project, absolute outside it — never by a bare name pi cannot resolve.
+		for (const [dir, ref] of [[path.join(project, "myrecipe"), "./myrecipe"], [path.join(root, "outside"), path.join(root, "outside")]]) {
+			fs.mkdirSync(dir, { recursive: true });
+			fs.writeFileSync(path.join(dir, "recipe.toml"), 'name = "myrecipe"\nsummary = "s"\nline = "l"\nlevels = ["report"]\n[[job]]\nname = "x"\nschedule = "every day at 9am"\nplaybook = "p.md"\n');
+			fs.writeFileSync(path.join(dir, "p.md"), "hi\n");
+			lines.length = 0;
+			assert.equal(await runCli(["recipe", "add", dir, "--cwd", project], out), 0);
+			const instruction = lines.find((l) => l.includes("no jobs created")) ?? "";
+			assert.ok(instruction.includes(`run /recipe add ${ref} `), `the command names ${ref}: ${instruction}`);
+		}
 		lines.length = 0;
 		assert.equal(await runCli(["recipe", "list", "--cwd", project], out), 0);
 		assert.match(lines.join("\n"), /^issue-loop {8}\[installed: propose, 0 loops\] \S/m);
