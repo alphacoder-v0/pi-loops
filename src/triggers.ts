@@ -189,9 +189,19 @@ function cleanAction(raw: string): string {
  */
 export function looksLikeFixedScheduleRequest(text: string): boolean {
 	const lower = text.toLowerCase();
+	// The event guard runs first: a routine's name holds schedule words in either language —
+	// "when the daily build fails", 当每日构建失败时 — and the failure is the event, not a time.
+	if (/\b(when|whenever|if)\b/.test(lower) || lower.includes("如果") || text.startsWith("当")) return false;
 	const unambiguous = ["every hour", "every day", "every week", "scheduled job", "crontab", "定时任务", "定時任務", "每小时", "每小時", "每天", "每日", "每周", "每週"];
 	if (unambiguous.some((n) => lower.includes(n))) return true;
-	if (/\b(when|whenever|if)\b/.test(lower) || lower.includes("如果") || text.startsWith("当")) return false;
+	// The words the schedule parser reads (schedule.ts): a condition carrying them is a mistyped
+	// cron_create. The numbered zh step covers 每30分钟/每2小时/每2天/每2周, which the bare words miss.
+	if (/每\s*\d+\s*(分钟|分鐘|(个|個)?(小时|小時)|天|日|周|週)/.test(text)) return true;
+	if (text.includes("工作日") || text.includes("周末") || text.includes("週末")) return true;
+	if (/\bevery\s+(morning|afternoon|evening|night|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/.test(lower)) return true;
+	if (/\bweekdays\b/.test(lower)) return true;
+	if (/\bevery\s+\d+\s+(minutes?|hours?|days?|weeks?)\b/.test(lower)) return true;
+	if (/\bin\s+\d+\s+(minutes?|hours?)\b/.test(lower)) return true;
 	return /\b(cron|daily|hourly|weekly)\b/.test(lower);
 }
 
