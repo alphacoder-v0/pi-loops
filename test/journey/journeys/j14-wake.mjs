@@ -1,5 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { evidenceFor, pageFor } from "../browser.mjs";
+import { lastUser, loopAsksFor } from "../model-log.mjs";
+import { jsonl, lastUserMessage, textOf } from "../jsonl.mjs";
 
 export const id = "J14", title = "A loop wakes itself once, and stops", expect = "head", active = true, milestone = "M7", page = "new", tui = true, needs = ["agent-browser"];
 
@@ -9,7 +12,6 @@ const NOTE = "look again";
 const WOKEN = `you asked to be woken: ${NOTE}`;
 const SET = "set: this loop wakes at";
 
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c?.text ?? "").join(""));
 
 /**
  * The stand-in's script. The loop's first run calls wake_me once, then replies. The run the wake
@@ -18,29 +20,22 @@ const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content 
 export function seed() {
 	return {
 		answer: (messages) => {
-			const last = messages.findLastIndex((m) => m.role === "user");
-			if (last === -1) return undefined;
-			const text = textOf(messages[last]);
+			const user = lastUserMessage(messages);
+			if (!user) return undefined;
+			const text = user.text;
 			if (!text.includes(PROMPT) || text.includes(WOKEN)) return undefined;
-			return messages.slice(last).some((m) => m.role === "tool") ? undefined : { tool: "wake_me", args: { when: "in 1m", note: NOTE } };
+			return messages.slice(user.index).some((m) => m.role === "tool") ? undefined : { tool: "wake_me", args: { when: "in 1m", note: NOTE } };
 		},
 	};
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
 	const jobs = () => { try { return JSON.parse(fs.readFileSync(path.join(loops, "jobs.json"), "utf8")).jobs; } catch { return []; /* not written yet */ } };
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const modelLog = path.join(ctx.boot.root, "logs", "model.jsonl");
-	const lastUser = (r) => textOf([...(r.messages ?? [])].reverse().find((x) => x.role === "user"));
-	const loopAsks = () => jsonl(modelLog).filter((r) => lastUser(r).includes(PROMPT));
-	const evidence = (name, text) => {
-		const file = path.join(ctx.dir, name);
-		fs.writeFileSync(file, text);
-		ctx.addEvidence(file);
-	};
+	const page = pageFor(ctx);
+	const loopAsks = loopAsksFor(ctx, PROMPT);
+	const evidence = evidenceFor(ctx);
 	const terminal = (what, re) => {
 		ctx.term.clearHistory();
 		ctx.term.type(what);

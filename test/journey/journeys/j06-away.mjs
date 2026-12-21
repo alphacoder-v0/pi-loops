@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { openTerminal } from "../terminal.mjs";
+import { pageFor, shotFor } from "../browser.mjs";
 
 const A = "cron-journey-away-a";
 const B = "cron-journey-away-b";
@@ -15,14 +16,9 @@ export async function run(ctx) {
 	const project = ctx.boot.project;
 	const mine = ctx.boot.sessionId;
 	if (!mine) throw new Error("the terminal's conversation has no id");
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const lines = () => page(`[...document.querySelectorAll(".seenline")].filter((l) => l.querySelector("h4")).map((l) => ({ slot: l.parentElement.id, next: l.nextElementSibling?.dataset.inb ?? l.nextElementSibling?.textContent, buttons: [...l.querySelectorAll("button")].map((b) => b.textContent), text: l.textContent }))`);
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const shot = shotFor(ctx);
 	/** The terminal's screen with wrapped lines joined and runs of space collapsed. */
 	const screen = () => ctx.term.screen({ history: 200, joined: true }).replace(/\s+/g, " ");
 	const starts = () => fs.readdirSync(path.join(loops, "logs")).reduce((n, f) => n + (fs.readFileSync(path.join(loops, "logs", f), "utf8").match(/session start:/g) ?? []).length, 0);

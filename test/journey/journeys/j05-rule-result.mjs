@@ -1,6 +1,8 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
+import { jsonl } from "../jsonl.mjs";
 
 const RULE = `dyn-${"5a".repeat(16)}`;
 export const id = "J5", title = "A matched rule's result is visible without promote_to_chat", expect = "head", active = true, milestone = "M4", page = "new", tui = false, needs = ["agent-browser"];
@@ -11,7 +13,6 @@ export function seed(dirs) {
 	// Disabled until the journey knows the page's conversation, which made the rule.
 	fs.writeFileSync(path.join(dirs.loops, "triggers.json"), JSON.stringify({ version: 1, rules: [{ id: RULE, condition: "~/build.done appears", action: "print hello, world and run the tests", cwd: dirs.project, enabled: false, fireOnce: false, promoteToChat: false, createdAt: new Date().toISOString() }] }));
 }
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
@@ -26,12 +27,8 @@ export async function run(ctx) {
 	const inbox = () => jsonl(path.join(loops, "inbox.jsonl"));
 	const audit = () => jsonl(path.join(loops, "triggers-audit.jsonl"));
 	const results = () => audit().filter((a) => a.type === "trigger_result" && a.state === "completed" && (a.details?.matched_rule_ids ?? []).includes(RULE));
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const page = pageFor(ctx);
+	const shot = shotFor(ctx);
 	const startLoops = () => {
 		const start = spawnSync(path.join(ctx.boot.root, "bin", "pi-loops"), ["start"], { cwd: ctx.boot.project, env: ctx.boot.env, encoding: "utf8", timeout: 10000 });
 		if (start.error) throw start.error;

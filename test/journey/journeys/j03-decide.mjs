@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
 
 const JOB = "cron-journey-triage";
 const hex = (n) => n.toString(16).padStart(32, "0");
@@ -44,15 +45,10 @@ export async function run(ctx) {
 		finding({ id: DISMISSED, kind: "checkpoint", text: "#15 looks like a crash in the parser — recommend a fix · waits: your label · if not: it stays open" }),
 	].map((l) => JSON.stringify(l)).join("\n") + "\n");
 
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const cards = () => page(`[...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => ({ id: c.dataset.inb, text: c.textContent, html: c.innerHTML.includes("<b>bold"), line: c.querySelector(".cstat")?.textContent ?? "", acts: [...c.querySelectorAll(".acts button")].map((b) => b.dataset.act), needs: !!c.closest("#needsSlot") }))`);
 	const card = (cardId) => cards().find((c) => c.id === cardId);
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const shot = shotFor(ctx);
 	/** A press on a card's button, scrolled into view first as a person would: the list scrolls on its own. */
 	const press = (selector) => {
 		ctx.browser("scrollintoview", selector);

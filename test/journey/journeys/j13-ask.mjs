@@ -1,5 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
+import { lastUserMessage, textOf } from "../jsonl.mjs";
 
 export const id = "J13", title = "A loop asks, a person answers, the run resumes", expect = "head", active = true, milestone = "M5a", page = "new", tui = false, needs = ["agent-browser"];
 
@@ -21,7 +23,6 @@ const HOLD = "sleep 60";
 const APPROVED = "Approved. It runs in this conversation after the current turn.";
 const WAITING = "Waiting to run";
 
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c?.text ?? "").join(""));
 
 /**
  * The stand-in's script. The loop's run makes the call once. The run a yes resumes makes it twice:
@@ -32,10 +33,10 @@ const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content 
 export function seed() {
 	return {
 		answer: (messages) => {
-			const last = messages.findLastIndex((m) => m.role === "user");
-			if (last === -1) return undefined;
-			const text = textOf(messages[last]);
-			const results = messages.slice(last).filter((m) => m.role === "tool").length;
+			const user = lastUserMessage(messages);
+			if (!user) return undefined;
+			const text = user.text;
+			const results = messages.slice(user.index).filter((m) => m.role === "tool").length;
 			const call = { tool: "bash", args: { command: COMMAND } };
 			const windowCall = { tool: "bash", args: { command: WINDOW_COMMAND } };
 			if (text.includes(RESUMED) && text.includes(WINDOW_COMMAND)) return results < 1 ? windowCall : undefined;
@@ -50,16 +51,11 @@ export function seed() {
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
 	const marker = path.join(ctx.boot.project, MARKER);
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const cards = () => page(`[...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => ({ id: c.dataset.inb, text: c.textContent, line: c.querySelector(".cstat")?.textContent ?? "", acts: [...c.querySelectorAll(".acts button")].map((b) => b.dataset.act), needs: !!c.closest("#needsSlot") }))`);
 	const card = (cardId) => cards().find((c) => c.id === cardId);
 	const questions = () => cards().filter((c) => c.text.includes(COMMAND));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const shot = shotFor(ctx);
 	/** A press on a card's button, scrolled into view first as a person would: the list scrolls on its own. */
 	const press = (selector) => {
 		// The cards are at home: a page in its conversation goes there first, as a person would.

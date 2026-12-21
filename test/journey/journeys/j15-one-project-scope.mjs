@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
 
 export const id = "J15", title = "The page follows one project", expect = "head", active = true, milestone = "M7", page = "new", tui = false, needs = ["agent-browser"];
 
@@ -30,13 +31,8 @@ export function seed(dirs) {
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const page = pageFor(ctx);
+	const shot = shotFor(ctx);
 	const notes = [];
 	const rail = () => page(`document.getElementById("auto").textContent`);
 	const inbox = () => page(`[...document.querySelectorAll(":is(#needsSlot,#cardsSlot) [data-inb]")].map((c) => c.textContent).join(" | ")`);

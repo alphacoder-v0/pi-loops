@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor, shotFor } from "../browser.mjs";
 
 export const id = "J7", title = "An empty project shows three starters", expect = "head", active = true, milestone = "M5", page = "new", tui = false, needs = ["agent-browser"];
 
@@ -16,15 +17,10 @@ export async function run(ctx) {
 	const jobsFile = path.join(ctx.boot.loopsDir, "jobs.json");
 	const jobs = () => (fs.existsSync(jobsFile) ? JSON.parse(fs.readFileSync(jobsFile, "utf8")).jobs ?? [] : []);
 	const bytes = () => (fs.existsSync(jobsFile) ? fs.readFileSync(jobsFile, "utf8") : "absent");
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	const starters = () => page(`[...document.querySelectorAll("#startersSlot [data-starter]")].map((c) => ({ name: c.dataset.starter, text: c.textContent, add: (() => { const b = c.querySelector('[data-act="add"]'); return b ? { text: b.textContent, disabled: b.disabled } : null; })() }))`);
 	const asking = () => page(`document.getElementById("ask").open ? document.getElementById("ask").textContent : ""`);
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
+	const shot = shotFor(ctx);
 
 	// 1. A project with no loop and no rule: three starters, each its name, one line and Add.
 	ctx.browser("open", `${ctx.boot.url}?token=${ctx.boot.token}`);
