@@ -891,318 +891,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "880830cb4687eabf": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j04-run-cards.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdggcdjdhdbdjdbdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "cc5477c4132b6cf4": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j05-rule-result.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdggcdjdhdbdjdbdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "1451dec5fd8f4012": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j09-stop.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdggcdjdhdbdjdbdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "b83fa27e11e5993e": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j11-take-back.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdggcdjdhdbdjdbdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "4d761c24016941e6": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdggcdjdhdbdjdbdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "f2346c13c0257ec3": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j04-run-cards.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdfgddfgfgcdjgfgg",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "16c4f4f9bf6f64ec": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j05-rule-result.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdfgddfgfgcdjgfgg",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "1497236942f23a9a": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdfgddfgfgcdjgfgg",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "dc738aee2e1facd5": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j15-one-project-scope.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdfgddfgfgcdjgfgg",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "313f88cb89f42f99": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j16-all-clear.mjs",
-      "count": 1,
-      "metric": 6,
-      "metrics": [
-        6
-      ],
-      "sample": "6 duplicated lines in clone-gehfhadkdfgddfgfgcdjgfgg",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "78379589b313e073": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j05-rule-result.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdbdhdfdfgddegfgd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "bc5b59e122703553": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdbdhdfdfgddegfgd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "7ef4b1f1475c57a7": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j15-one-project-scope.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdbdhdfdfgddegfgd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "376ec413826afe6c": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j16-all-clear.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdbdhdfdfgddegfgd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "1092bc01ea79d4be": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j09-stop.mjs",
-      "count": 1,
-      "metric": 10,
-      "metrics": [
-        10
-      ],
-      "sample": "10 duplicated lines in clone-gehfhadkdegedddcdcgfggdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "70be22fae2e4b804": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j11-take-back.mjs",
-      "count": 1,
-      "metric": 10,
-      "metrics": [
-        10
-      ],
-      "sample": "10 duplicated lines in clone-gehfhadkdegedddcdcgfggdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "885ded835b80aed3": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 10,
-      "metrics": [
-        10
-      ],
-      "sample": "10 duplicated lines in clone-gehfhadkdegedddcdcgfggdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "aaded312853e7d59": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j05-rule-result.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdgdgdbgcdhgedgdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "70874c16b017d1d1": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j09-stop.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdgdgdbgcdhgedgdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "3aa49d39a35f8556": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdgdgdbgcdhgedgdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "a4119a022151c495": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j15-one-project-scope.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdgdgdbgcdhgedgdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "47d173695d95b1a3": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j16-all-clear.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdgdgdbgcdhgedgdh",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "355576092001815a": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 5,
-      "metrics": [
-        5
-      ],
-      "sample": "5 duplicated lines in clone-gehfhadkdfdddididgdadigd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "37af217104392005": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j12-same-words.mjs",
-      "count": 1,
-      "metric": 5,
-      "metrics": [
-        5
-      ],
-      "sample": "5 duplicated lines in clone-gehfhadkdfdddididgdadigd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "50c4fa1643c9022b": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -1273,32 +961,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "e1f99622879cc26c": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j13-ask.mjs",
-      "count": 1,
-      "metric": 14,
-      "metrics": [
-        14
-      ],
-      "sample": "14 duplicated lines in clone-gehfhadkgcdgdedhdcdideda",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "7bd6e8de4ad6bcdf": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 14,
-      "metrics": [
-        14
-      ],
-      "sample": "14 duplicated lines in clone-gehfhadkgcdgdedhdcdideda",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "9a67d78a8da9e134": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -1311,32 +973,6 @@
         5
       ],
       "sample": "5 duplicated lines in clone-gehfhadkdgdcdadfgedhgggd",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "0b555f2a69ad5883": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdggegddhdfdfdgdi",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "38fe7cdaf251839e": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 7,
-      "metrics": [
-        7
-      ],
-      "sample": "7 duplicated lines in clone-gehfhadkdggegddhdfdfdgdi",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1380,32 +1016,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "6047c9521e019525": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j05-rule-result.mjs",
-      "count": 1,
-      "metric": 8,
-      "metrics": [
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkgededfdedgdbdbge",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "e848391c18d61f8d": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 8,
-      "metrics": [
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkgededfdedgdbdbge",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "f927aa859e51c2ff": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -1418,45 +1028,6 @@
         5
       ],
       "sample": "5 duplicated lines in clone-gehfhadkdfdigfgfdbgegcdc",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "e2c233c9714cdd37": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j12-same-words.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdhdbdddedgdigcgf",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "fbcb8998bd35d6dc": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j13-ask.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdhdbdddedgdigcgf",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "dda7aa23e1c94560": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkdhdbdddedgdigcgf",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1539,32 +1110,6 @@
         6
       ],
       "sample": "6 duplicated lines in clone-gehfhadkdedjdbgcdbdjdege",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "0b103983118aa554": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j03-decide.mjs",
-      "count": 1,
-      "metric": 10,
-      "metrics": [
-        10
-      ],
-      "sample": "10 duplicated lines in clone-gehfhadkdadfgfdcddgcdhdf",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "c1eec7b2079ec626": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j13-ask.mjs",
-      "count": 1,
-      "metric": 10,
-      "metrics": [
-        10
-      ],
-      "sample": "10 duplicated lines in clone-gehfhadkdadfgfdcddgcdhdf",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -1728,32 +1273,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "bfb1ec1d5fe038cc": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j04-run-cards.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkgggbdedhdigbgcgc",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "00428e255e5ac2ff": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j07-starters.mjs",
-      "count": 1,
-      "metric": 9,
-      "metrics": [
-        9
-      ],
-      "sample": "9 duplicated lines in clone-gehfhadkgggbdedhdigbgcgc",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "ad613f91a9404f16": {
       "check": "duplication",
       "rule": "code-duplication",
@@ -1791,32 +1310,6 @@
         5
       ],
       "sample": "5 duplicated lines in clone-gehfhadkdjdddggfdjdjdigf",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "60f1ef257a14f07a": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j10-gate.mjs",
-      "count": 1,
-      "metric": 8,
-      "metrics": [
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkdbdcdcdhdgdbdage",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "cfee6c7039794cce": {
-      "check": "duplication",
-      "rule": "code-duplication",
-      "file": "test/journey/journeys/j14-wake.mjs",
-      "count": 1,
-      "metric": 8,
-      "metrics": [
-        8
-      ],
-      "sample": "8 duplicated lines in clone-gehfhadkdbdcdcdhdgdbdage",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -5732,6 +5225,12 @@
       "at": "2026-12-21T10:38:45+00:00",
       "event": "prune",
       "removed": 1,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-21T22:55:09+00:00",
+      "event": "prune",
+      "removed": 39,
       "tightened": 0
     }
   ]

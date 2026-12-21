@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { openTerminal } from "../terminal.mjs";
+import { jsonl } from "../jsonl.mjs";
 
 export const id = "J11", title = "A terminal opens a conversation while pi-loops answers a scheduled job in it: the turn stops, and the prompt is answered once more, in the terminal", expect = "head", active = true, milestone = "M3", page = "new", tui = true, needs = ["agent-browser"];
 
@@ -14,7 +15,6 @@ export function seed() {
 	return { modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify([{ match: PROMPT, tool: "bash", args: { command: "sleep 40" } }]) } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
 
 export async function run(ctx) {
 	const loops = ctx.boot.loopsDir;

@@ -1,5 +1,8 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { evidenceFor, pageFor, shotFor } from "../browser.mjs";
+import { lastUser, loopAsksFor } from "../model-log.mjs";
+import { jsonl } from "../jsonl.mjs";
 
 export const id = "J10", title = "A gate holds a rule until its path exists and a loop while its command says the same", expect = "head", active = true, milestone = "M7", page = "new", tui = true, needs = ["agent-browser"];
 
@@ -24,8 +27,6 @@ export function seed(dirs) {
 	return { modelEnv: { FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(modelTools), FAKE_MODEL_RULE_PATHS: "1" } };
 }
 
-const jsonl = (file) => { try { return fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; /* a line still being written */ } }); } catch { return []; /* not written yet */ } };
-const textOf = (m) => (typeof m?.content === "string" ? m.content : (m?.content ?? []).map((c) => c?.text ?? "").join(""));
 /** The lines `/cron` lists for one loop, from the newest listing on the screen. */
 const listed = (screen, name) => {
 	const lines = screen.split("\n");
@@ -42,20 +43,10 @@ export async function run(ctx) {
 	const rules = () => { try { return JSON.parse(fs.readFileSync(rulesFile, "utf8")).rules; } catch { return []; /* not written yet */ } };
 	const audit = () => jsonl(path.join(loops, "triggers-audit.jsonl"));
 	const runs = () => jsonl(path.join(loops, "runs.jsonl")).filter((r) => r.jobId === JOB);
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
-	const shot = (name) => {
-		const file = path.join(ctx.dir, name);
-		ctx.browser("screenshot", file);
-		ctx.addEvidence(file);
-	};
-	const evidence = (name, text) => {
-		const file = path.join(ctx.dir, name);
-		fs.writeFileSync(file, text);
-		ctx.addEvidence(file);
-	};
-	const modelLog = path.join(ctx.boot.root, "logs", "model.jsonl");
-	const lastUser = (r) => textOf([...(r.messages ?? [])].reverse().find((x) => x.role === "user"));
-	const loopAsks = () => jsonl(modelLog).filter((r) => lastUser(r).includes(PROMPT));
+	const page = pageFor(ctx);
+	const shot = shotFor(ctx);
+	const evidence = evidenceFor(ctx);
+	const loopAsks = loopAsksFor(ctx, PROMPT);
 	/** `/cron`, typed again when the last one is five seconds old, until the lines of `name` pass `test`; the screen then. */
 	const cron = (what, name, test, ms) => {
 		let typed = 0;

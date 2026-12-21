@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { pageFor } from "../browser.mjs";
 
 const HELD = "Your terminal has this conversation. What you send here is answered there.";
 
@@ -12,8 +13,7 @@ export async function run(ctx) {
 	if (seeded.status !== 0) throw new Error(`pi -p did not write a second conversation: ${seeded.stderr || seeded.stdout}`);
 	const held = ctx.boot.sessionId;
 	if (!held) throw new Error("the terminal's conversation has no id");
-	/** A value the page computes, read back through agent-browser's eval (which prints it as JSON). */
-	const page = (expr) => JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify(${expr})`).trim()));
+	const page = pageFor(ctx);
 	// Read while the page may still be loading (after a click or Back): an element not there yet reads
 	// as empty, so the wait goes on instead of the journey failing on a half-built page.
 	const shown = () => page(`{ url: location.pathname, on: (document.querySelector("#convs .conv.on") || { dataset: {} }).dataset.conv, title: document.getElementById("title")?.textContent ?? "", held: !document.getElementById("held") || document.getElementById("held").hidden ? "" : document.getElementById("held").textContent, rows: [...document.querySelectorAll("#convs [data-conv]")].map((a) => [a.dataset.conv, (a.querySelector(".who") || {}).textContent || ""]) }`);
@@ -67,7 +67,7 @@ export async function run(ctx) {
 	// ⋯ holds the pickers on a desk: the thinking picker says what it sets, not a bare "off" (#441).
 	ctx.browser("click", "#more");
 	const menu = await ctx.waitFor("the menu with the thinking picker", () => {
-		const now = JSON.parse(JSON.parse(ctx.browser("eval", `JSON.stringify((() => { const t = document.getElementById("thinking"); return { inMenu: !!t.closest("#menu"), shown: t.selectedOptions[0]?.textContent ?? "", name: t.getAttribute("aria-label"), visible: t.getBoundingClientRect().width > 0 }; })())`).trim()));
+		const now = page(`(() => { const t = document.getElementById("thinking"); return { inMenu: !!t.closest("#menu"), shown: t.selectedOptions[0]?.textContent ?? "", name: t.getAttribute("aria-label"), visible: t.getBoundingClientRect().width > 0 }; })()`);
 		return { ok: now.inMenu && now.visible && now.shown.startsWith("Thinking: ") && now.name === "Thinking level", last: now, value: now };
 	}, 30000);
 	const menuShot = path.join(ctx.dir, "menu.png");
