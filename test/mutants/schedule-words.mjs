@@ -195,4 +195,24 @@ export default [
 		find: "if (hour > 12) return undefined;", replace: "if (false) return undefined;",
 		commands: [schedule],
 	},
+	{
+		id: "39", title: "the part of day is not the hour's am or pm", file: "src/schedule.ts",
+		find: "const ampm = part[1] === \"morning\" ? \"am\" : \"pm\";", replace: "const ampm = \"am\";",
+		commands: [schedule],
+	},
+	{
+		id: "40", title: "night's twelve is not the midnight the word means", file: "src/schedule.ts",
+		find: "const h = part[1] === \"night\" && Number(part[2]) === 12 ? 0 : time.h;", replace: "const h = time.h;",
+		commands: [schedule],
+	},
+	{
+		id: "41", title: "a part-of-day time no clock has is not refused", file: "src/schedule.ts",
+		find: "if (!time) throw new Error(`invalid schedule \"${text}\": no such time ${part[2]}${part[3] === undefined ? \"\" : `:${part[3]}`}${ampm}`);", replace: "if (!time) return undefined;",
+		commands: [schedule],
+	},
+	{
+		id: "42", title: "the parts of day do not parse", file: "src/schedule.ts",
+		find: "return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? dayPartWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);", replace: "return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);",
+		commands: [schedule],
+	},
 ];

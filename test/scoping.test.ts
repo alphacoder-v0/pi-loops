@@ -643,7 +643,7 @@ test("cron_create names the schedule words with the times they mean, and SKILL.m
 		// words through, and each word it names is what the parser does with it — a description that
 		// names a word the parser cannot read teaches the model a failing call.
 		assert.match(d, /pass the person's own words/i);
-		for (const [word, expr] of [["hourly", "0 * * * *"], ["daily", "0 9 * * *"], ["weekly", "0 9 * * 1"], ["@daily", "0 0 * * *"], ["daily 18:30", "30 18 * * *"], ["every day at 9am", "0 9 * * *"], ["weekdays at 9:30am", "30 9 * * 1-5"], ["every Monday at 5pm", "0 17 * * 1"], ["每天下午3点", "0 15 * * *"], ["工作日18点", "0 18 * * 1-5"], ["every 15 minutes", "*/15 * * * *"], ["每30分钟", "*/30 * * * *"]] as const) {
+		for (const [word, expr] of [["hourly", "0 * * * *"], ["daily", "0 9 * * *"], ["weekly", "0 9 * * 1"], ["@daily", "0 0 * * *"], ["daily 18:30", "30 18 * * *"], ["every day at 9am", "0 9 * * *"], ["weekdays at 9:30am", "30 9 * * 1-5"], ["every Monday at 5pm", "0 17 * * 1"], ["every morning at 9", "0 9 * * *"], ["每天下午3点", "0 15 * * *"], ["工作日18点", "0 18 * * 1-5"], ["every 15 minutes", "*/15 * * * *"], ["每30分钟", "*/30 * * * *"]] as const) {
 			assert.ok(d.includes(`"${word}"`), `the description names ${word}: ${d}`);
 			assert.deepEqual(parseSchedule(word), { kind: "cron", expr }, word);
 		}

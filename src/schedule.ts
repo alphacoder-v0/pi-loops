@@ -164,6 +164,17 @@ function cardRegister(lower: string): string {
 		.replace(/^every ([a-z]+) at\s+/, "weekly $1 ");
 }
 
+/** `every morning at 9`, `every evening at 6:30`: the part of day is the hour's am or pm — morning is am, afternoon and evening are pm — and night is the evening word with 晚上's own rule for twelve, midnight. The words with no time name none. */
+function dayPartWords(lower: string, text: string): Schedule | undefined {
+	const part = /^every (morning|afternoon|evening|night) at (\d{1,2})(?::(\d{2}))?$/.exec(lower);
+	if (!part) return undefined;
+	const ampm = part[1] === "morning" ? "am" : "pm";
+	const time = clockFields(part[2], part[3], ampm);
+	if (!time) throw new Error(`invalid schedule "${text}": no such time ${part[2]}${part[3] === undefined ? "" : `:${part[3]}`}${ampm}`);
+	const h = part[1] === "night" && Number(part[2]) === 12 ? 0 : time.h;
+	return { kind: "cron", expr: `${time.m} ${h} * * *` };
+}
+
 /** `daily HH:MM`, `weekdays HH:MM` (bare `weekdays` lands on 09:00 like `daily`) and `weekly <Day> HH:MM`, in either the abbreviated or the full day name, and the card's sentence register of the same. */
 function clockedWords(lower: string, text: string): Schedule | undefined {
 	if (lower === "weekdays") return { kind: "cron", expr: "0 9 * * 1-5" };
@@ -277,7 +288,7 @@ function zhStep(n: number, cycle: number, unitMs: number, text: string, cron: (n
  */
 function parseScheduleWords(text: string): Schedule | undefined {
 	const lower = text.trim().toLowerCase();
-	return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
+	return zhClockedWords(lower, text) ?? stepWords(lower, text) ?? dayPartWords(lower, text) ?? clockedWords(lower, text) ?? zhStepWords(lower, text);
 }
 
 /** The token forms: `every <dur>`, `in <dur>`, `at <ISO time>` and the bare 5-field cron expression. Throws with a human-readable message. */
