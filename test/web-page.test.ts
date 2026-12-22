@@ -3244,6 +3244,8 @@ test("the queue lists requests from every source, in order", { timeout: 20_000 }
 	assert.equal(lines[4].children[1]._text.length, 500, "an offered row is shown whole");
 	assert.equal(lines[4].children[1].className, "qtext full", "wrapped, not ellipsized");
 	assert.equal(lines[0].children[1].className, "qtext", "a queued row is still one line");
+	// A screen reader does not hear "✕": the glyph hands its title over as the button's name.
+	assert.equal((lines[1].children.at(-1) as any)._attrs["aria-label"], "Cancel this before it runs", "the glyph button says what it cancels");
 	// The ✕ on the second row cancels that row and no other.
 	lines[1].children.at(-1).onclick();
 	await settled();

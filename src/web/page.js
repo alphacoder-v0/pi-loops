@@ -1288,6 +1288,10 @@ function setStatus() {
 function queueButton(label, title, onclick) {
   const b = document.createElement("button");
   b.type = "button"; b.textContent = label; b.title = title; b.onclick = onclick;
+  // A glyph is the button's face, not its name: a screen reader that meets "✕" as the content has
+  // nothing to say, and the title only counts when the content is empty. The title here already
+  // is what the button does, so a label with no word in it hands the title over as the name.
+  if (!/[a-zA-Z0-9]/.test(label)) b.setAttribute("aria-label", title);
   return b;
 }
 
