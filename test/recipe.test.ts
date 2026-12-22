@@ -164,6 +164,40 @@ test("install writes the files, the .orig copies, the setup script and the recor
 	assert.equal(readLevelLine(fs.readFileSync(path.join(dir, ".orig", "watch.md"), "utf8")), "propose");
 });
 
+test("reinstalling lands the source's edit on a copy the person never touched, and keeps only a copy they edited", () => {
+	// Iterating on your own recipe is edit the source, re-add, expect the edit in. Before this, any
+	// difference read as the person's edit and the update never landed without --overwrite.
+	const t = tmp("pi-loops-recipe-");
+	const recipeDir = path.join(t, "recipes", "demo");
+	const v1 = makeRecipe(recipeDir, GOOD, { "watch.md": PLAYBOOK, "nightly.md": "# Nightly\n", "TEMPLATE.md": "t\n" });
+	const project = path.join(t, "project");
+	fs.mkdirSync(project);
+	installFiles(v1, project, "report", { overwrite: false, source: "demo" });
+	const dir = path.join(project, INSTALL_ROOT, "demo");
+	const v2 = makeRecipe(recipeDir, GOOD, { "watch.md": PLAYBOOK.replace("Line three.", "Line three, v2."), "nightly.md": "# Nightly\n", "TEMPLATE.md": "t\n" });
+
+	// The copy is pristine: the source's edit lands with no overwrite flag and no question to ask.
+	assert.deepEqual(planInstall(v2, project, "report").changed, [], "nothing of the person's is at stake, so nothing is asked");
+	installFiles(v2, project, "report", { overwrite: false, source: "demo" });
+	assert.match(fs.readFileSync(path.join(dir, "watch.md"), "utf8"), /Line three, v2\./, "the source's edit landed");
+	assert.match(fs.readFileSync(path.join(dir, ".orig", "watch.md"), "utf8"), /Line three, v2\./, "and the base the next update merges against moves with it");
+
+	// A copy the person edited is still kept, against the same moved source.
+	fs.appendFileSync(path.join(dir, "watch.md"), "my line\n");
+	const v3 = makeRecipe(recipeDir, GOOD, { "watch.md": PLAYBOOK.replace("Line three.", "Line three, v3."), "nightly.md": "# Nightly\n", "TEMPLATE.md": "t\n" });
+	assert.deepEqual(planInstall(v3, project, "report").changed, ["watch.md"], "the edit is what the overwrite question names");
+	installFiles(v3, project, "report", { overwrite: false, source: "demo" });
+	const kept = fs.readFileSync(path.join(dir, "watch.md"), "utf8");
+	assert.match(kept, /my line/);
+	assert.doesNotMatch(kept, /v3/, "the edited copy keeps both its text and the source's newer line out");
+
+	// No untouched copy, no proof: a file installed by hand is kept even when it is exactly an older source.
+	fs.rmSync(path.join(dir, ".orig", "nightly.md"));
+	fs.writeFileSync(path.join(dir, "nightly.md"), "Autonomy: report\n\n# Nightly\n");
+	installFiles(makeRecipe(recipeDir, GOOD, { "watch.md": PLAYBOOK, "nightly.md": "# Nightly, newer\n", "TEMPLATE.md": "t\n" }), project, "report", { overwrite: false, source: "demo" });
+	assert.equal(fs.readFileSync(path.join(dir, "nightly.md"), "utf8"), "Autonomy: report\n\n# Nightly\n", "a hand-installed copy is the person's, whatever it matches");
+});
+
 test("ensureExcluded: once per clone, in .git/info/exclude, never in .gitignore", () => {
 	const t = tmp("pi-loops-recipe-");
 	const project = path.join(t, "project");

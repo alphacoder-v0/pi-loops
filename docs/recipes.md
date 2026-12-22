@@ -149,6 +149,11 @@ and the agent in your chat is handed the four paths (yours, the base, the packag
 merge) to resolve with you, because conflict markers in a playbook are text the next run would follow.
 A playbook installed by hand, with no untouched copy, is left alone and named.
 
+Iterating on a recipe of your own is edit the source and `/recipe add` it again: a copy you never
+touched is exactly what the install wrote, so the difference is the source's and the edit lands
+silently — the same rule the merge follows. Only a copy you edited yourself is kept and named,
+and `--overwrite` replaces it when you mean it.
+
 `/recipe remove <name>` removes the recipe's jobs and keeps the files and the loops' notes;
 `--purge` deletes both — of the files, only what the install wrote, since `.agents/skills/` may
 hold the project's own, and only a file that still matches its untouched copy: a playbook you
