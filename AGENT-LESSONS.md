@@ -194,8 +194,9 @@
   name.** `mkdir` with mode 0700 does not change a directory that another user made first.
   Incident: until #289, each hook's payload (message summaries and tool arguments, not redacted) was
   written in `$TMPDIR/pi-hooks/`, while three other places in the code already checked for this.
-  Check: `test/hooks.test.ts` plants a world-writable `pi-hooks` directory. Check owed: a source scan
-  that fails on a `mkdirSync` of a fixed name under `os.tmpdir()` in `src/`.
+  Check: `test/hooks.test.ts` plants a world-writable `pi-hooks` directory, and
+  `test/tmp-mkdir.test.ts` fails on a `mkdirSync` of a fixed name under the temp directory in
+  `src/`.
 
 ## Process
 
