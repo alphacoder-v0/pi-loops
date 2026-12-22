@@ -123,3 +123,58 @@ test("[upgrade] the release's inbox findings and stored events are head's too", 
 		await end(w);
 	}
 });
+
+const V2_TAG = "v0.24.2";
+
+test("[upgrade] a loops directory the last version-2 release left converts at head's start", { timeout: 180_000, skip: skip || (TAG === undefined && "the checkout does not know the release tags") }, async () => {
+	const released = releaseWorld(V2_TAG);
+	assert.ok(released, `${V2_TAG} extracts`);
+	const { w, tree } = released;
+
+	// v0.24.2 is the last release whose jobs.json is version 2: its own JobStore writes the bytes
+	// the conversion (src/convert-v2.ts) exists for. No boot of it — what converts is the state.
+	const store = (await import(path.join(tree, "src", "store.ts"))) as {
+		JobStore: new (dir: string) => { add(job: unknown): Promise<unknown> };
+	};
+	const jobs = new store.JobStore(w.dir);
+	await jobs.add({
+		id: "cron-v2aa1111v2aa1111v2aa1111v2aa1111",
+		name: "rehearsal-v2",
+		schedule: { kind: "cron", expr: "0 9 * * *" },
+		stateful: true,
+		prompt: "the v2 rehearsal loop",
+		cwd: w.dir,
+		enabled: true,
+		catchUp: false,
+		createdAt: new Date().toISOString(),
+		owner: "project",
+	});
+	const before = JSON.parse(fs.readFileSync(path.join(w.dir, "jobs.json"), "utf8")) as { version: number };
+	assert.equal(before.version, 2, "the release really wrote a version 2 file");
+
+	// Head's code on the release's state: the conversion runs at head's start, in the directory
+	// exactly as the older version left it.
+	upgradeCopy(w);
+	const started = inEnv(w, () => spawnHost({ dir: w.dir, packageDir: w.copy }));
+	try {
+		const head = await up(w, { started });
+		assert.equal(head.snap.version, BASE, "head boots on the unconverted directory");
+
+		// The conversion's contract: version 3 with the job carried, the version 2 file kept as a
+		// backup, and nothing in the boot complaining.
+		const after = JSON.parse(fs.readFileSync(path.join(w.dir, "jobs.json"), "utf8")) as {
+			version: number;
+			jobs: Array<{ id: string; schedule?: { expr?: string }; enabled: boolean }>;
+		};
+		assert.equal(after.version, 3, "head converted the jobs file");
+		assert.ok(fs.existsSync(path.join(w.dir, "jobs.json.v2.bak")), "and kept the version 2 original");
+		const carried = after.jobs.find((j) => j.id === "cron-v2aa1111v2aa1111v2aa1111v2aa1111");
+		assert.ok(carried, "the v2 loop is still there");
+		assert.equal(carried!.schedule?.expr, "0 9 * * *", "with its schedule");
+		assert.equal(carried!.enabled, true, "with its state");
+		assert.deepEqual(head.snap.jobs, { enabled: 1, total: 1 }, `head serves the converted loop; host.log:\n${logOf(w)}`);
+		assert.ok(!/error|fail/i.test(logOf(w).replace(/^.*logged an error.*$/gm, "")), `nothing in the boot complains; host.log:\n${logOf(w)}`);
+	} finally {
+		await end(w);
+	}
+});
