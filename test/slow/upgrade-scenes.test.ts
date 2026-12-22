@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { execFileSync } from "node:child_process";
 import { readHostService, spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
 import { pidAlive } from "../../src/lock.ts";
@@ -63,6 +64,58 @@ test("[upgrade] head boots on the previous release's state: its loops are still 
 			assert.equal(head.snap.version, BASE, "head takes the loops directory over");
 			assert.deepEqual(head.snap.jobs, { enabled: 1, total: 2 }, `head reads the release's loops as they were; host.log:\n${logOf(w)}`);
 			assert.ok(!/error|fail/i.test(logOf(w).replace(/^.*logged an error.*$/gm, "")), `nothing in the boot complains; host.log:\n${logOf(w)}`);
+		} finally {
+			await end(w);
+		}
+	} finally {
+		await end(w);
+	}
+});
+
+test("[upgrade] the release's inbox findings and stored events are head's too", { timeout: 180_000, skip: skip || (TAG === undefined && "the checkout does not know the release tags") }, async () => {
+	const released = releaseWorld(TAG);
+	assert.ok(released, "the release extracts");
+	const { w, tree } = released;
+
+	// The release's own writers file one finding and store one event: what a loop left in the
+	// loops directory while the release ran it.
+	const { Inbox } = (await import(path.join(tree, "src", "inbox.ts"))) as {
+		Inbox: new (dir: string) => { append(entry: Record<string, unknown>): Promise<unknown> };
+	};
+	const { EventLog } = (await import(path.join(tree, "src", "events.ts"))) as {
+		EventLog: new (dir: string, kind: string) => { append(source: string, raw: string): void };
+	};
+	await new Inbox(w.dir).append({
+		source: "cron:rehearsal",
+		run_id: "run-rehearsal-1",
+		job_id: "cron-aaaa1111aaaa1111aaaa1111aaaa1111",
+		cwd: w.dir,
+		text: "a finding the release filed",
+		kind: "news",
+	});
+	new EventLog(w.dir, "background").append("gate:rehearsal", "the raw event the release stored");
+
+	const first = inEnv(w, () => spawnHost({ dir: w.dir, packageDir: w.copy }));
+	try {
+		const old = await up(w, { started: first });
+		assert.equal(old.snap.inboxNew, 1, "the release counts its own finding");
+
+		await askHost(w.dir, { op: "stop" });
+		await until("the release's host leaves", w, () => !pidAlive(old.rec.pid) || undefined, SOON_MS);
+
+		upgradeCopy(w);
+		const second = inEnv(w, () => spawnHost({ dir: w.dir, packageDir: w.copy }));
+		try {
+			const head = await up(w, { started: second, not: old.rec.pid });
+			assert.equal(head.snap.inboxNew, 1, `head counts the release's finding as new; host.log:\n${logOf(w)}`);
+
+			// The shell of the upgraded copy reads both stores as the release wrote them.
+			const cli = path.join(w.copy, "src", "cli-entry.mjs");
+			const env = { ...process.env, ...w.env };
+			const inbox = JSON.parse(execFileSync(process.execPath, [cli, "inbox", "list", "--all", "--json"], { env, encoding: "utf8" })) as { findings: Array<{ text?: string }> };
+			assert.ok(inbox.findings.some((f) => f.text === "a finding the release filed"), "head's shell lists the release's finding");
+			const events = execFileSync(process.execPath, [cli, "events", "list"], { env, encoding: "utf8" });
+			assert.ok(events.includes("gate:rehearsal"), `head's shell lists the release's stored event: ${events}`);
 		} finally {
 			await end(w);
 		}
