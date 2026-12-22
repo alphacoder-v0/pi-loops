@@ -46,8 +46,9 @@
 - **A change that moves who receives a claim, an answer or a prompt is checked against every
   playbook that the new receiver reads.** Incident: #271 made a yes resume the run that asked. The
   ecosystem recipe's playbook told that run never to post, so a yes to a draft sent nothing (fixed
-  in #282). Check owed: a recipe test that files a finding, claims it and asserts the receiver may
-  act.
+  in #282). `[answer-may-act]` in test/answer-lanes.test.ts is that test: a finding filed and claimed, the receiver's
+  prompt asserted to carry the words that let it act — a decision's yes is carried out, news is investigated
+  and addressed — and it went red when the guidance was broken.
 - **A rewrite of the request engine runs the previous release's journeys and a base/head
   differential before it merges.** Incident: the 0.24 engine (#109-#116) dropped or re-ran work
   that 0.22.8 handled, and needed #118, #120 and #121 before 0.24.0. Check owed: a tracked
