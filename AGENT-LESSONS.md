@@ -175,8 +175,9 @@
   `test/cli.test.ts` (the route for each install, the limit, the fallback).
 - **An invariant written as "none, except these" needs a check, or each feature adds one more.**
   Incident: AGENTS.md said "no writes outside the loops directory" with two exceptions while the
-  code wrote to six more places. AGENTS.md now lists them. Check owed: a test that fails when a
-  write call in `src/` is in a file the list does not name.
+  code wrote to six more places. AGENTS.md now lists them. Check: `test/write-locations.test.ts`
+  pins the files in `src/` that write, and fails when a write call lands in one the pin does not
+  name.
 
 ## Security
 
