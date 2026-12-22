@@ -505,8 +505,8 @@ Background view) and nothing else. A browser paired before 0.24.0 pairs once mor
 0.22.8's `web-token`, and 0.22.8 kept it in a `pi_web_token` cookie; any answer to a request that
 still carries that cookie clears it (`Max-Age=0`), so the live token stops travelling to every
 port. Abort, run, stop,
-upgrade and ring (the doorbell: `request:<session>` or `lease:<session>`, answered before the
-delivery runs) stay on the control socket.
+upgrade and ring (the doorbell: `request:<session>`, `lease:<session>`
+or the answer lane's bare `answer`, answered before the delivery runs) stay on the control socket.
 
 A page child is a window: it holds its conversation's lease as a terminal in `rpc` mode, and
 marks the lease `page: true`, with `turnSince` from `agent_start` until `agent_settled` (pi
@@ -733,9 +733,9 @@ the one call the person saw, once. A conversation's answer runs in the window th
 conversation once pi is idle (`createWindowAnswers`), and in the background when nobody has it
 open. The cost: a yes waits while its conversation is busy, and a yes to a finding whose
 transcript is gone starts from the finding's text. A yes said in the page rings the
-automation queue in the host's own process, so its run starts at once; a yes said in a terminal
-starts at the next tick of pi-loops in the background, up to 30 seconds later, since nothing rings
-across the processes for an answer lane. `/inbox` and the status bar count new findings only; a yes that waits or
+automation queue in the host's own process, and a yes said in a terminal rings it over the
+control channel (`answer`, a note of no payload, since the wake is undifferentiated): either way
+its run starts at once. `/inbox` and the status bar count new findings only; a yes that waits or
 runs is listed by `/inbox all` and `/inbox cancel`. A yes with no lane is recorded and not run:
 a finding that a 0.24.2 rule filed names no lane and no job of today, and a one-shot loop removes
 itself once it is done, so a yes to its findings reads "the loop was removed". In 0.24.2 a claim

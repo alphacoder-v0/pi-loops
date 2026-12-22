@@ -2220,6 +2220,8 @@ export default function piLoops(pi: ExtensionAPI) {
 			ctx.ui.notify(said.said === "nothing" ? refusedLine(target, said.refusal) : `inbox entry ${target}: a yes came to ${said.said}`, "warning");
 			return;
 		}
+		// The row is in the lane; the background host hears of it now rather than at its next tick.
+		void ringHost(dir, "answer").catch(() => undefined);
 		const off = backgroundOff({ stopped: readUiPrefs(dir).host === "stopped", envOff: hostEnv() === "off", auto: config.hostAuto });
 		ctx.ui.notify(yesTerminalLine(said, whoOf(said.finding, said.said === "Y1" ? said.lane : said.finding.lane), !!liveHostRecord(), from.session, off), said.said === "Y1" ? "info" : "warning");
 	}
@@ -3905,7 +3907,12 @@ export default function piLoops(pi: ExtensionAPI) {
 		const names = new Map(stores.jobs.load().map((job) => [job.id, job.name ?? job.id]));
 		const results = await offerAtSettle(offers, {
 			select: (title, options) => ctx.ui.select(title, options),
-			say: (id, word) => answers.say(id, word, from),
+			say: async (id, word) => {
+				const said = await answers.say(id, word, from);
+				// As `/inbox claim` does: the background host hears of the row now, not at its next tick.
+				if (said.said === "Y1" || said.said === "Y2") void ringHost(dir, "answer").catch(() => undefined);
+				return said;
+			},
 			proposals: { stores: { jobs: stores.jobs, rules: stores.rules, requests: stores.requests }, ctx: { now: Date.now, by: createdBy(), actor: "slash", auditJob: (op, before, after) => cronControlAudit(op, "slash", before, after), pollSecs: config.triggerPollIntervalSecs, home: process.env.HOME } },
 			loopName: (id) => names.get(id),
 			refused: (id, refusal) => refusedLine(id, refusal),

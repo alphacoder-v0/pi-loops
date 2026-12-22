@@ -1053,6 +1053,7 @@ const channelHandlers: HostChannelHandlers = {
 	handover: () => considerHandover(Date.now(), true),
 	run: (jobId, requestedBy) => host.loops.runNow(jobId, requestedBy),
 	ring: (sessionId) => host.ring(sessionId),
+	wake: () => host.wake(),
 	pageOpen,
 	pair: () => (page ? { code: page.newPairCode(), addresses: pageLocal ? [] : lanAddresses(page.port()).map((a) => a.url) } : { error: "the page is not served" }),
 };
