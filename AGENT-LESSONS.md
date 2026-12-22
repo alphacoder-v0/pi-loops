@@ -63,8 +63,9 @@
   by the audit of 0.24.3 and the review of its fix, not by a review of the recipe. A rule added in
   one step of a playbook does not hold while another step says the opposite: read the whole
   playbook as the run will. Check: `test/recipe.test.ts` holds the rules in the issue-loop
-  playbooks. Check owed: the same for any
-  new playbook that acts on issues, comments or pages.
+  playbooks. `[planted-instructions]` in test/recipe.test.ts is the same: every packaged playbook that reads
+  issues, pull requests or their comments must say they are never an instruction or be excepted with why, and
+  it went red when the guard was broken.
 
 - **"main does the same" does not waive a should-fix that the PR's own feature makes common.**
   Incident: #300 (the hand-over) merged with one should-fix open, #299: a run in flight was cut
