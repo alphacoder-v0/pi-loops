@@ -139,7 +139,7 @@ ${css}</style>
     </span>
   </header>
   <button type="button" id="chatAttention" hidden></button>
-  <div id="findbar" hidden><input id="findq" placeholder="search this conversation…" ><span id="findn" class="notice"></span></div>
+  <div id="findbar" hidden><input id="findq" placeholder="search this conversation…" aria-label="search this conversation" ><span id="findn" class="notice"></span></div>
   <button id="stale" hidden></button>
   <section id="firstRun" hidden aria-labelledby="firstRunH">
     <h2 id="firstRunH">Loops work while you are away</h2>
@@ -156,7 +156,7 @@ ${css}</style>
     <div id="pop"></div>
     <div id="thumbs"></div>
     <div class="composer-row">
-      <textarea id="input" placeholder="Message pi"></textarea>
+      <textarea id="input" placeholder="Message pi" aria-label="Message pi"></textarea>
       <button type="button" id="attach">Attach</button>
       <button type="submit" id="send" class="primary">Send</button>
       <button type="button" id="stop" hidden>Stop</button>
