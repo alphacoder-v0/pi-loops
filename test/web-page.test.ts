@@ -4073,10 +4073,9 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	assert.ok(!texts(decision).join("|").includes("in the background"), "no line says who acts on a yes");
 	assert.equal(news.children.find((k: any) => k.className === "im")?._text, "ci-watch", "news with no loop keeps its origin line");
 	for (const label of ["Yes, do it", "No\u2026", "Open the run"]) assert.ok(button(decision, label), label);
-	const actions = allOf(news).find((e: any) => e.tag === "details");
-	assert.ok(actions && !actions.open, "actionable news has a collapsed More actions disclosure");
-	assert.equal(allOf(actions).find((e: any) => e._text === "Ask pi to investigate")?._parent, actions, "the claim is inside More actions");
-	assert.equal(allOf(actions).find((e: any) => e._text === "Dismiss…")?._parent, actions, "dismissal is inside More actions");
+	assert.ok(button(news, "Ask pi to investigate"), "a finding's claim is on the card, not behind a disclosure");
+	assert.ok(button(news, "Dismiss…"), "and so is its dismissal");
+	assert.ok(!allOf(news).some((e: any) => e.tag === "details" && allOf(e).some((k: any) => k._text === "More actions")), "no More actions disclosure");
 	assert.equal(button(news, "Open the run"), undefined, "no transcript, no Open the run");
 	assert.ok(dom.calls.some((c) => c.url.startsWith("/inbox?session=")), "asked of the global route, not this conversation's");
 	dom.dispose();
@@ -4088,24 +4087,20 @@ test("the inbox shows decisions before news, each row only with a value, and a c
 	one.dom.dispose();
 });
 
-test("[news actions] reading and opening More actions sends no claim; its open state and focus survive a poll", { timeout: 20_000 }, async () => {
+test("[news actions] the verbs on the card post nothing until pressed, and focus on one survives a poll", { timeout: 20_000 }, async () => {
 	const g = globalThis as any;
-	const { dom, cards, answers } = await inboxPage();
+	const { dom, cards, button, answers } = await inboxPage();
 	const card = cards().find((c: any) => c.dataset.inb === NEWS_CARD.id);
-	const details = allOf(card).find((e: any) => e.tag === "details");
-	const summary = allOf(details).find((e: any) => e.tag === "summary");
-	assert.equal(details.open, false);
 	assert.ok(allOf(card).some((e: any) => e.tag === "p" && e._text === NEWS_CARD.body), "the body is readable before claiming");
-	summary.focus(); details.open = true;
-	assert.equal(details.open, true);
-	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "reading and opening actions post nothing");
+	const claim = button(card, "Ask pi to investigate");
+	assert.ok(claim, "the claim is on the card");
+	claim.focus();
+	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "reading posts nothing");
 	answers["/inbox?"] = { ...INBOX, cards: [DECISION_CARD, NEWS_CARD] };
 	await g.document.getElementById("project").onchange(); await settled();
 	const redrawn = latest(cards(), NEWS_CARD.id);
-	const nextDetails = allOf(redrawn).find((e: any) => e.tag === "details");
-	assert.equal(nextDetails.open, true, "More actions stays open after poll redraw");
-	assert.ok(g.document.activeElement === allOf(nextDetails).find((e: any) => e.tag === "summary"), "focus returns to the replacement summary");
-	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "polling the open disclosure posts nothing");
+	assert.ok(g.document.activeElement === button(redrawn, "Ask pi to investigate"), "focus returns to the replacement verb");
+	assert.equal(dom.calls.some((c: any) => c.url === "/inbox/claim" || c.url === "/inbox/dismiss"), false, "polling posts nothing");
 	dom.dispose();
 });
 

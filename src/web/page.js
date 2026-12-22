@@ -3775,7 +3775,6 @@ function keepForms() {
   const active = document.activeElement;
   let focus;
   for (const [id, parts] of cardParts) {
-    if (parts.disclosure?.open || openForms.has(id)) formOf(id).actionsOpen = !!parts.disclosure?.open;
     const f = openForms.get(id);
     if (f && parts.field) {
       f.text = str(parts.field.value);
@@ -3786,7 +3785,6 @@ function keepForms() {
     else if (active === parts.stat) focus = { id, act: "line" };
     else if (active === parts.card) focus = { id, act: "card" };
     else if (active && active === parts.newsBody?.button) focus = { id, act: "body" };
-    else if (active && active === parts.moreSummary) focus = { id, act: "more-actions" };
   }
   return focus;
 }
@@ -3813,7 +3811,6 @@ function restoreForms(focus, options) {
   if (focus.act === "body" && parts.newsBody && !parts.newsBody.button.hidden) {
     return void parts.newsBody.button.focus(options);
   }
-  if (focus.act === "more-actions" && parts.moreSummary) return void parts.moreSummary.focus(options);
   if (focus.act === "card" || focus.act === "body") {
     parts.card.tabIndex = -1;
     return void parts.card.focus(options);
@@ -3961,7 +3958,7 @@ function appendDecisionBody(card, c, q) {
   if (q) card.append(textEl("p", "approval-consequence", "The run continued without this action. " + (q.command !== undefined ? "Yes runs this command once, as written." : "Yes allows this action once, as written.")));
 }
 
-/** The yes and no of a card that can be answered: the verbs under it, the news one's behind More actions. */
+/** The yes and no of a card that can be answered: the verbs under it, a finding's as a decision's. */
 function appendCardVerbs(card, c, decision, yes, newsBody, stat, parts) {
   // A cancel made here says so on the card, which is new again and is answered as any new one.
   const no = inboxButton(decision ? "No…" : "Dismiss…", "no");
@@ -3973,13 +3970,9 @@ function appendCardVerbs(card, c, decision, yes, newsBody, stat, parts) {
   if (decision) {
     appendCardActions(card, undefined, [...actions, ...reading]);
   } else {
-    const disclosure = document.createElement("details");
-    disclosure.className = "news-actions";
-    disclosure.open = !!kept?.actionsOpen;
-    parts.disclosure = disclosure;
-    parts.moreSummary = textEl("summary", "", "More actions");
-    disclosure.append(parts.moreSummary, ...actions);
-    appendCardActions(card, newsBody?.button, [...reading, disclosure]);
+    // The verbs of a finding are on the card, as a decision's are: two small ones, and the
+    // disclosure that once hid them was the size of one of them — a click for no cleanness.
+    appendCardActions(card, newsBody?.button, [...reading, ...actions]);
   }
   return { actions, reading, kept };
 }
@@ -4027,7 +4020,7 @@ function buildWhyForm(c, decision, q, kept, parts) {
 function appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, parts) {
   const { actions, reading, kept } = appendCardVerbs(card, c, decision, yes, newsBody, stat, parts);
   const { why, field, options, submit, choices } = buildWhyForm(c, decision, q, kept, parts);
-  (parts.disclosure || card).append(why);
+  card.append(why);
   parts.why = why;
   parts.field = field;
   parts.options = options;
@@ -4077,7 +4070,7 @@ function inboxCardEl(c, done, reopened) {
   const yes = inboxYesLabel(q, decision);
   const stat = textEl("div", "cstat", done || c.line || "");
   stat.setAttribute("role", "status");
-  const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined, moreSummary: undefined, disclosure: undefined };
+  const parts = { card, newsBody, stat, buttons: [], why: undefined, field: undefined, options: [], submit: undefined };
   if (answerable) {
     appendAnswerableSection(card, c, decision, q, yes, newsBody, stat, parts);
   } else {
