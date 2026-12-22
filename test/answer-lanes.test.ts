@@ -454,6 +454,39 @@ test("[answer-check-running] a yes to a check's finding waits while a check of i
 	}
 });
 
+test("[answer-may-act] a yes reaches its receiver as a prompt that says it may act: the decision is carried out, the news investigated", async () => {
+	// #271 sent a yes to the run that asked, and the ecosystem playbook told that run never to post,
+	// so a yes to a draft sent nothing (fixed in #282). The guard AGENT-LESSONS owed: file a finding,
+	// claim it, and assert the receiver's prompt carries the words that let it act.
+	const s = scripted();
+	const w = world(() => s.runner);
+	try {
+		await w.stores.jobs.add(loopJob(w.cwd));
+		const decision = await w.stores.inbox.append({ source: "cron:release", text: "Ship the release? · waits: your yes", run_id: "run-decision", job_id: JOB, cwd: w.cwd, kind: "checkpoint", lane: LANE });
+		assert.equal((await w.host.answers.say(decision.id, "yes", PERSON)).said, "Y1");
+		await w.tick();
+		assert.equal(s.answerCalls().length, 1, "the yes runs");
+		const carried = s.answerCalls()[0];
+		assert.equal(carried.jobId, JOB, "the receiver is a run of the loop that asked");
+		assert.ok(carried.prompt.includes("A person read a finding your earlier run reported and said yes"), "it knows the person said yes, and nothing more");
+		assert.ok(carried.prompt.includes("approval of the decision your report recommends. Carry it out"), "and it is told to act, not to ask again");
+		assert.ok(carried.prompt.includes("> Ship the release?"), "with the report the yes approved as quoted data");
+		s.release();
+		await w.host.drain(5_000);
+
+		const news = await yesTo(w, "the build is red");
+		await w.tick();
+		assert.equal(s.answerCalls().length, 2, "the news yes runs after it");
+		assert.ok(s.answerCalls()[1].prompt.includes("They ask you to investigate and address it."), "news is investigated and addressed, not merely noted");
+		s.release();
+		await w.host.drain(5_000);
+		assert.equal(w.find(news.id)!.answer?.state, "done");
+	} finally {
+		s.release();
+		await w.host.stop();
+	}
+});
+
 test("[answer-stop] stop(drainMs) aborts the answer runs that are going and waits for their closings", async () => {
 	const s = scripted();
 	const w = world(() => s.runner);
