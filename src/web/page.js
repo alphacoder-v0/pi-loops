@@ -5704,6 +5704,17 @@ let proposalsHere = [];
 let proposalsElsewhere = [];
 const inboxProposals = new Map();
 const PROPOSAL_RECEIPT_MS = 60000;
+/** An Answer click whose card has not landed stands this long: the clocks differ by seconds, not minutes. */
+const PROPOSAL_NAV_MS = 10_000;
+let pendingProposalNav;
+function fulfillProposalNav() {
+  if (!pendingProposalNav) return;
+  const { key, until } = pendingProposalNav;
+  const landed = proposalCards.has(key) || inboxProposals.has(key);
+  if (!landed && until >= Date.now()) return;
+  pendingProposalNav = undefined;
+  if (landed) showProposal(key);
+}
 function inboxProposalRecs() {
   const listed = new Set(proposalsElsewhere.map(proposalKey));
   for (const [key, rec] of inboxProposals) {
@@ -5718,20 +5729,26 @@ function inboxProposalRecs() {
     rec.card.insertBefore(textEl("div", "im", "Proposed in another conversation"), rec.card.children[1] ?? null);
     inboxProposals.set(key, rec);
   }
+  // The draw that asked for these recs appends them before the timeout fires, so the navigation
+  // scrolls to a card that is in the document.
+  if (pendingProposalNav && (inboxProposals.has(pendingProposalNav.key) || proposalCards.has(pendingProposalNav.key))) setTimeout(fulfillProposalNav, 0);
   return [...inboxProposals.values()].sort((x, y) => Date.parse(str(y.p.at)) - Date.parse(str(x.p.at)));
 }
 /** A Loops row's Answer: the proposal's card, in the conversation or in the inbox, in view. */
-function showProposal(key, retried) {
+function showProposal(key) {
   // The rail learns the row from /automation and the card from /watch, on their own clocks: a
-  // click can land before the list knows the proposal. Doing nothing would say the button is
-  // broken, so the click asks once and looks again.
+  // click can land before either list knows the proposal. Doing nothing would say the button is
+  // broken, and one look again is still too early when the proposal itself is not written yet —
+  // so the click stands for a few seconds, and the materialization that finds the card navigates.
   const here = proposalCards.get(key);
   const there = inboxProposals.get(key);
   const pane = here ? "chat" : there ? "inbox" : undefined;
   if (!pane) {
-    if (!retried) refreshWatch().then(() => showProposal(key, true)).catch(() => {});
+    pendingProposalNav = { key, until: Date.now() + PROPOSAL_NAV_MS };
+    refreshWatch().catch(() => {});
     return;
   }
+  pendingProposalNav = undefined;
   if (document.body.dataset.pane !== pane) {
     if (history.pushState) history.pushState(null, "", "#" + pane);
     showPane(pane);
