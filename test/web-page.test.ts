@@ -5668,8 +5668,31 @@ test("a loop row's Answer clicked before the proposal list knows the card still 
 		assert.equal(answer?._text, "Answer", "the row offers Answer before the card is known");
 		all["/watch"] = scoped([away, true]);
 		answer.onclick({ preventDefault() {}, stopPropagation() {} });
-		await settled();
+		await until(() => g.document.body.dataset.pane === "inbox", "the click stands and the landing navigates");
 		assert.equal(g.document.body.dataset.pane, "inbox", "the click asks again and lands in the inbox");
+		assert.ok(doc.getElementById("needsSlot").children.some((c: any) => c.dataset.proposal === "schedule:cron-33333333"), "its card is there");
+	} finally {
+		dom.dispose();
+	}
+});
+
+test("an Answer click before the proposal is even written still lands, with no second click [answer-nav-stands]", { timeout: 20_000 }, async () => {
+	// The one look again can still be too early: the proposal itself is not written yet. The click
+	// stands, and the materialization that finds the card navigates — no dead click, no second click.
+	const scoped = (...ps: Array<[Proposal, boolean]>) => ({ proposals: ps.map(([p, here]) => ({ ...proposalCard(p, { now: Date.now(), pollSecs: 600, home: "/home/me" })!, here })) });
+	const away = proposedJob(3, {}, "other-session");
+	const automation = { installed: true, dir: "/loops", inboxNew: 0, jobs: [{ ...away.job, schedule: "every day at 09:00", proposed: true }], rules: [] };
+	const { dom, doc, all, send } = await watchPage({ "/watch": { proposals: [] }, "/inbox?": { ...INBOX, cards: [] } }, { automation });
+	const g = globalThis as any;
+	try {
+		g.document.body.dataset.pane = "chat";
+		const answer = [...doc.getElementById("auto").querySelectorAll("[data-answer]")].find((b: any) => b.dataset.answer === "schedule:cron-33333333");
+		answer.onclick({ preventDefault() {}, stopPropagation() {} });
+		await settled();
+		assert.equal(g.document.body.dataset.pane, "chat", "nothing to land on yet: the click stands, nothing moves");
+		all["/watch"] = scoped([away, true]);
+		send({ type: "message_end", message: { role: "toolResult", toolName: "cron_create", toolCallId: "c1", content: [{ type: "text", text: "proposed cron job" }], details: { id: "cron-33333333", proposed: true } } });
+		await until(() => g.document.body.dataset.pane === "inbox", "the materialization navigates with no second click");
 		assert.ok(doc.getElementById("needsSlot").children.some((c: any) => c.dataset.proposal === "schedule:cron-33333333"), "its card is there");
 	} finally {
 		dom.dispose();
