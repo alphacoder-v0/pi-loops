@@ -489,14 +489,16 @@ export interface HostChannelHandlers {
 	run: (jobId: string, requestedBy?: RunRequester) => Promise<true | string>;
 	/** Deliver what is queued for the session, now; returns at once. */
 	ring: (sessionId: string) => void;
+	/** An answer row landed in another process: the automation queue drains now, not on the next tick. */
+	wake: () => void;
 	/** Open a conversation in the browser page; the request has passed `pageOpenRefusal`. */
 	pageOpen: (req: Omit<PageOpenRequest, "op">) => Promise<PageOpened>;
 	/** A pairing code for another device and the addresses it can open, or why there is none. */
 	pair: () => { code: string; addresses: string[] } | { error: string };
 }
 
-/** What a doorbell note may say: which store changed, and for which session. */
-export type RingNote = { kind: "request" | "lease"; sessionId: ConversationId };
+/** What a doorbell note may say: which store changed, and for which session. `answer` names no session: the automation queue's wake is undifferentiated. */
+export type RingNote = { kind: "request" | "lease"; sessionId: ConversationId } | { kind: "answer" };
 const MAX_RING_NOTE = 200;
 
 /**
@@ -506,6 +508,8 @@ const MAX_RING_NOTE = 200;
  */
 export function parseRingNote(note: unknown): RingNote | undefined {
 	if (typeof note !== "string" || note.length > MAX_RING_NOTE) return undefined;
+	// `answer` carries nothing: no path is built from it, so there is nothing in it to refuse.
+	if (note === "answer") return { kind: "answer" };
 	const m = /^(request|lease):(.+)$/s.exec(note);
 	if (!m) return undefined;
 	// Not a session id (a path, an empty name, a lane of another kind): no note.
@@ -584,8 +588,9 @@ export function serveHostChannel(dir: string, handlers: HostChannelHandlers, log
 				};
 				const answerRing = (req: Extract<HostRequest, { op: "ring" }>): HostResponse => {
 					const note = parseRingNote(req.note);
-					if (!note) return { ok: false, error: "ring needs a note of the form request:<session> or lease:<session>" };
-					handlers.ring(note.sessionId);
+					if (!note) return { ok: false, error: "ring needs a note of the form request:<session> or lease:<session>, or the word answer" };
+					if (note.kind === "answer") handlers.wake();
+					else handlers.ring(note.sessionId);
 					return { ok: true };
 				};
 				const answerPageOpen = async (req: PageOpenRequest): Promise<HostResponse> => {

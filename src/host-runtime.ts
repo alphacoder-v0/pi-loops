@@ -600,7 +600,7 @@ export function createHostRuntime(deps: HostRuntimeDeps): HostRuntime {
 					const lane = kind === "request" ? parseLane(file.slice(0, -ext.length)) : undefined;
 					if (lane?.kind === "check") return drainCheckLane(lane.id);
 					const note = parseRingNote(`${kind}:${file.slice(0, -ext.length)}`);
-					if (note) ring(note.sessionId);
+					if (note && note.kind !== "answer") ring(note.sessionId);
 				});
 				watcher.on("error", (err) => log(`${sub} watch: ${errorText(err)}`));
 				watchers.push(watcher);

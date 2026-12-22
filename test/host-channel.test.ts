@@ -424,18 +424,24 @@ test("the background process keeps one notice per text an hour, so a broken stor
 test("ring accepts request: and lease: notes and refuses anything else", async () => {
 	const dir = tmp("pi-loops-ring-");
 	const rang: string[] = [];
-	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {}, run: async () => true, ring: (sid) => void rang.push(sid) });
+	let wakes = 0;
+	const server = serveHostChannel(dir, { status: snapshot, stopRun: () => ({ stopping: "run" }), abortCheck: () => false, stop: () => {}, run: async () => true, ring: (sid) => void rang.push(sid), wake: () => wakes++ });
 	try {
 		await new Promise((r) => setTimeout(r, 60));
 		assert.equal((await askHost(dir, { op: "ring", note: "request:424aba43-0000" }))?.ok, true);
 		assert.equal((await askHost(dir, { op: "ring", note: "lease:424aba43-0000" }))?.ok, true);
 		assert.deepEqual(rang, ["424aba43-0000", "424aba43-0000"], "the session is rung, whichever store changed");
-		for (const note of ["request:../x", "request:", "lease:", "request:/etc/passwd", "lease:a b", "status", `request:${"x".repeat(500)}`, 42, undefined]) {
+		assert.equal((await askHost(dir, { op: "ring", note: "answer" }))?.ok, true);
+		assert.equal(wakes, 1, "an answer note wakes the automation queue");
+		assert.deepEqual(rang.length, 2, "and rings no session");
+		for (const note of ["request:../x", "request:", "lease:", "request:/etc/passwd", "lease:a b", "status", "answer:x", "answer:", `request:${"x".repeat(500)}`, 42, undefined]) {
 			const answer = await askHost(dir, { op: "ring", note } as any);
 			assert.equal(answer?.ok, false, `refused: ${JSON.stringify(note)?.slice(0, 40)}`);
 			assert.match((answer as any).error, /request:<session> or lease:<session>/);
 		}
 		assert.equal(rang.length, 2, "a refused note rings nothing");
+		assert.equal(wakes, 1, "or wakes anything");
+		assert.deepEqual(parseRingNote("answer"), { kind: "answer" });
 		assert.deepEqual(parseRingNote("lease:s1"), { kind: "lease", sessionId: "s1" });
 		assert.equal(parseRingNote("request:s1\nlease:s2"), undefined, "one note, one line");
 		// A producer with no host listening loses nothing but the ring.
