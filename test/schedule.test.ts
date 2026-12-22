@@ -53,6 +53,25 @@ test("parseSchedule forms", () => {
 	assert.equal(parseSchedule("at 2026-09-08T18:00Z").kind, "once", "and the explicit-UTC one");
 });
 
+test("parseSchedule reads a bare clock one-shot as its next local occurrence", () => {
+	// `at 6pm` is what a person writes for a reminder; the schedule echoes the resolution, so the
+	// guess is never silent. Before the hour it is today's, past it tomorrow's — `at 6` has neither
+	// minutes nor a meridiem, so it is not a shape and the error says what the timestamp accepts.
+	const morning = new Date(2026, 11, 21, 8, 30).getTime();
+	const evening = new Date(2026, 11, 21, 19, 30).getTime();
+	assert.deepEqual(parseSchedule("at 6pm", morning), { kind: "once", at: new Date(2026, 11, 21, 18, 0).getTime() }, "ahead of the hour: today");
+	assert.deepEqual(parseSchedule("at 6pm", evening), { kind: "once", at: new Date(2026, 11, 22, 18, 0).getTime() }, "past it: tomorrow");
+	assert.deepEqual(parseSchedule("at 18:30", morning), { kind: "once", at: new Date(2026, 11, 21, 18, 30).getTime() }, "the 24-hour clock");
+	assert.deepEqual(parseSchedule("at 6:30pm", morning), { kind: "once", at: new Date(2026, 11, 21, 18, 30).getTime() }, "minutes with a meridiem");
+	assert.deepEqual(parseSchedule("at 6PM", morning), { kind: "once", at: new Date(2026, 11, 21, 18, 0).getTime() }, "the meridiem is case-insensitive");
+	assert.deepEqual(parseSchedule("at 12am", morning), { kind: "once", at: new Date(2026, 11, 22, 0, 0).getTime() }, "12am is midnight, already past, so tomorrow's");
+	assert.deepEqual(parseSchedule("at 12pm", morning), { kind: "once", at: new Date(2026, 11, 21, 12, 0).getTime() }, "12pm is noon");
+	assert.throws(() => parseSchedule("at 6"), /invalid timestamp/, "a bare hour with nothing to disambiguate it is not a shape");
+	assert.throws(() => parseSchedule("at 13pm"), /no such time/, "the meridiem hour is 1-12");
+	assert.throws(() => parseSchedule("at 25:30"), /no such time/, "and the clock hour 0-23");
+	assert.throws(() => parseSchedule("at 6:99pm"), /no such time/, "and the minute 0-59");
+});
+
 test("parseSchedule reads back every shape scheduleWords prints", () => {
 	// The round trip: the Loops panel's words are a schedule when typed back, so copying what the
 	// page shows — or answering in its words — parses. `0 9 * * 7` prints the same as `0 9 * * 0`
