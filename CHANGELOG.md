@@ -3,6 +3,34 @@
 All notable changes to pi-loops are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.29.1] - 2026-12-22
+
+### Added
+
+- Use `daily at 6pm` or copy a one-time schedule such as `once 2027-01-07 18:00` from the
+  Loops panel. Both use local time.
+- Run `pi-loops recipe show <name>` to see when a recipe is useful.
+
+### Changed
+
+- When you approve a finding in the browser or terminal, pi-loops asks the background
+  process to check the queue immediately. The usual limit on active runs still applies.
+- Include a time with `at`, for example `at 2027-01-07T18:00`. The form
+  `at YYYY-MM-DD` now gives an error because it used to select midnight UTC.
+- A recipe manifest with an unknown key now reports the key and lists the valid choices.
+
+### Fixed
+
+- `/cron add daily 18:30 check the build` schedules the job for 18:30 and keeps
+  `check the build` as the prompt. If the prompt starts with a time, quote the schedule.
+- In **Loops**, clicking **Answer** just before the proposal appears now opens the card
+  when it arrives. The drawer respects the reduced motion setting. Screen readers can
+  identify the message field, the search field and the queue buttons that show only icons.
+- When you add a recipe again, files that still match the saved original receive
+  changes from the source. The installer keeps local edits by default and can still
+  update the autonomy level.
+  For a local recipe, `pi-loops recipe add` now shows its path in the next command.
+
 ## [0.29.0] - 2026-12-21
 
 ### Added
