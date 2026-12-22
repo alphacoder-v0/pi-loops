@@ -1429,6 +1429,7 @@ test("between 761 and 1100 px a shut drawer takes no Tab stop and casts no shado
 	assert.match(css, /@media \(min-width:761px\) and \(max-width:1100px\)\{#loops:not\(\.open\)\{visibility:hidden;box-shadow:none\}\}/);
 	assert.match(css, /#loops\{[^}]*transition:transform \.18s ease,visibility 0s linear \.18s/, "it hides after it slid out");
 	assert.match(css, /#loops\.open\{transform:none;transition:transform \.18s ease\}/, "and shows before it slides in");
+	assert.match(css, /@media \(max-width:1100px\) and \(prefers-reduced-motion:reduce\)\{#loops,#loops\.open\{transition:none\}\}/, "reduced motion: the drawer appears rather than sliding");
 });
 
 test("on a touch screen the summaries, ⋯, the watch examples, a today row that opens a card and the status link are thumb-sized", () => {
