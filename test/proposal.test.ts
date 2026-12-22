@@ -159,6 +159,7 @@ test("[gate-person-only] a gate is accepted only where the call proposes: the ca
 	const [r] = w.stores.rules.load();
 	assert.deepEqual([r.gate, r.precheck], [{ kind: "command", command: "gh pr list" }, undefined], "no precheck: 0.24.2 checks such a rule with the model");
 	assert.match(askTitle(planCard(planOf({ kind: "rule", rule: r }), { now: Date.now(), pollSecs: 600 })), /\nLooks: every 10 minutes\nChecks first: runs `gh pr list` first; no model call while it says the same\nWhat it does: review it/);
+	assert.match(askTitle(planCard(planOf({ kind: "rule", rule: r }), { now: Date.now(), pollSecs: 1 })), /\nLooks: every second\n/, "one second is the singular, not 'every 1 seconds'");
 
 	const refused = await w.call("cron_create", { schedule: "every 10m", action: "x", gate: "sudo ls" });
 	assert.equal(String(refused.content[0].text), "the gate would be refused when it runs: sudo invocation", "the policy is asked before the card is");
