@@ -93,7 +93,7 @@ test("the tick sweeps image files no request names, a minute after they were wri
 	try {
 		// A person row for a conversation that exists: the background cannot run it (attended), so it
 		// waits in the file with its images, and the sweep must leave those alone.
-		const { sessionId } = closedConversation(dir);
+		const { sessionId } = writeClosedConversation(dir);
 		const store = new RequestStore(dir);
 		const image = { type: "image" as const, data: "AAAA", mimeType: "image/png" };
 		store.append(personRow("p1", "kept", [image], { sessionId, cwd: dir, createdBy: { pid: process.pid, instance: "web", version: "0" } }), [image]);
@@ -115,7 +115,7 @@ test("a quiet queue is decided again when a row's backoff ends, with no file cha
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		new RequestStore(dir).append({ ...resultRow(sessionId, "t-later", dir), attempts: 1, not_before: new Date(Date.now() + 400).toISOString() });
 		await tickHost(host);
 		await tickHost(host);
@@ -376,7 +376,7 @@ test("a project's own hooks.toml runs in the host only for a directory pi alread
 });
 
 /** A real pi session file the host may hold: written once, ten minutes ago, its lease free. */
-function closedConversation(dir: string): { sessionId: string; file: string } {
+function writeClosedConversation(dir: string): { sessionId: string; file: string } {
 	const sm = SessionManager.create(dir, dir);
 	sm.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() } as any);
 	const file = sm.getSessionFile()!;
@@ -393,7 +393,7 @@ test("[ticker-riders] The host rider table delivers a closed conversation and ch
 	const fake = fakeRunner();
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fake, mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		new RequestStore(dir).append(ruleResultRow(sessionId, "[Trigger trace] queued result", { sourceLabel: "local:dynamic", traceId: "trace", cwd: dir }, { pid: process.pid, instance: "test", version: "1" }));
 		const rule = await host.stores.rules.add({ condition: "c", action: "a", cwd: path.join(dir, "missing") });
 		const ticker = new Ticker({ names: RUNTIME_RIDERS, riders: host.riders, log: () => undefined });
@@ -443,7 +443,7 @@ test("a rule's promotion for a closed creating conversation is appended to it, a
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const rule = await host.stores.rules.add({ condition: "c", action: "a", cwd: dir, promoteToChat: true, sessionId });
 		process.env.FAKE_PI_REPLY = `matched ${rule.id}: while you were away`;
 		const out = await checkNow(host, dir, [rule]);
@@ -467,7 +467,7 @@ test("a rule's result for a closed creating conversation goes to the window open
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId: a, file } = closedConversation(dir);
+		const { sessionId: a, file } = writeClosedConversation(dir);
 		const windowB = new LeaseBinding(new LeaseStore(dir), "wB", () => ({ kind: "terminal", pid: process.pid, mode: "tui", pushServers: [] }));
 		windowB.bind("B", { sessionFile: path.join(dir, "b.jsonl"), cwd: dir });
 		// A `pi -p` run in the project holds its conversation and delivers nothing: never the target.
@@ -501,7 +501,7 @@ test("a rule's result for a closed conversation written moments ago waits in its
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const now = new Date();
 		fs.utimesSync(file, now, now); // someone wrote it just now
 		const rule = await host.stores.rules.add({ condition: "c", action: "a", cwd: dir, promoteToChat: true, sessionId });
@@ -525,7 +525,7 @@ test("results queued for a conversation whose file is gone go to the inbox, mark
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		new RequestStore(dir).append(ruleResultRow(sessionId, "[Trigger t-gone] the deploy finished", { traceId: "t-gone", sourceLabel: "local:dynamic", cwd: dir }, { pid: 1, instance: "w", version: "0" }));
 		fs.rmSync(file);
 		await tickHost(host);
@@ -545,7 +545,7 @@ test("a conversation left held for a turn that no longer runs is given back on t
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
-		const { sessionId } = closedConversation(dir);
+		const { sessionId } = writeClosedConversation(dir);
 		const lease = JSON.parse(fs.readFileSync(path.join(dir, "leases", `${sessionId}.json`), "utf8"));
 		const since = new Date(Date.now() - 5 * 60_000).toISOString();
 		lease.holder = { kind: "host", pid: process.pid, instance: "host", procStart: procStart(process.pid), acquiredAt: since, pushServers: [], busy: { runId: "run-gone", since } };
@@ -562,7 +562,7 @@ test("a closed conversation's plain job that keeps failing waits out its pause: 
 	// The pause is for whatever pi-loops runs in the background, a loop or a held turn: a turn that
 	// failed three times is failing for a reason the next tick will not fix, and each one is billed.
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const turns: string[] = [];
 	const runner = async (req: any) => {
 		turns.push(req.kind);
@@ -590,7 +590,7 @@ test("a closed conversation's plain job that keeps failing waits out its pause: 
 test("a held turn runs in the closed conversation's file and stops once a window takes the conversation back", async () => {
 	const dir = tmp("pi-loops-hostrt-");
 	const seen: any[] = [];
-	const { sessionId, file } = closedConversation(dir);
+	const { sessionId, file } = writeClosedConversation(dir);
 	// The runner does what src/sdk-runner.ts does with `stillHolds`: asks on every event, and stops.
 	const runner = async (req: any) => {
 		seen.push({ kind: req.kind, sessionFile: req.sessionFile, before: req.stillHolds() });
@@ -622,7 +622,7 @@ test("a held turn is the conversation's own: its model, its session for the tool
 	// A 0.22.8 plain job stored the chat's model and never used it; a held turn must not start using
 	// it now, and the tools it hands the model act for the conversation, as they do in a window.
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const other = path.join(dir, "other");
 	fs.mkdirSync(other);
 	let host: HostRuntime;
@@ -670,7 +670,7 @@ test("a row for a closed session lands within one tick with every bell lost", as
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		// Not started: no watcher, and nobody rings. Only the tick can deliver.
 		new RequestStore(dir).append(resultRow(sessionId, "t-lost", dir));
 		assert.equal(await until(() => inConversation(file, "t-lost"), 300), false, "nothing but the tick delivers here");
@@ -689,7 +689,7 @@ test("a row for a closed session lands without waiting for the tick", { timeout:
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	const ticker = new Ticker({ names: [...RUNTIME_RIDERS, "count"] as const, riders: { ...host.riders, count: async () => { ticks++; } }, log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		host.start(); // watchers start here; the ticker makes its first pass at once
 		ticker.start();
 		assert.equal(await until(() => ticks >= 1, 5000), true);
@@ -726,7 +726,7 @@ test("a delivery that changes nothing does not ring itself again", { timeout: 30
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const leases = new LeaseStore(dir);
 		host.start();
 		await new Promise((r) => setTimeout(r, 100));
@@ -751,7 +751,7 @@ test("a ring reads a closed conversation without writing it, even one pi would m
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		// An older session format: opening it through pi's SessionManager rewrites it.
 		const [header, ...rest] = fs.readFileSync(file, "utf8").split("\n");
 		fs.writeFileSync(file, [JSON.stringify({ ...JSON.parse(header), version: 2 }), ...rest].join("\n"));
@@ -773,7 +773,7 @@ test("a delivery that fails is left to the tick instead of ringing itself again"
 	const logs: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: (m) => void logs.push(m) });
 	try {
-		const { sessionId } = closedConversation(dir);
+		const { sessionId } = writeClosedConversation(dir);
 		// A dead letter goes to an inbox this process cannot write: every delivery of it fails.
 		fs.writeFileSync(path.join(dir, "inbox.jsonl"), "");
 		fs.chmodSync(path.join(dir, "inbox.jsonl"), 0o444);
@@ -791,7 +791,7 @@ test("a delivery that fails is left to the tick instead of ringing itself again"
 
 test("a stop row aborts the held turn running in that conversation", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	let started = false;
 	const ended: string[] = [];
 	// A runner that runs until it is told to stop, as a model turn does.
@@ -825,7 +825,7 @@ test("a stop row aborts the held turn running in that conversation", { timeout: 
 
 test("Stop this run on a held turn: the stop goes through the conversation's queue as the person's, and the record says a person stopped it", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	let started = false;
 	const runner = async (req: any) => {
 		started = true;
@@ -881,7 +881,7 @@ const heldJob = (sessionId: string, dir: string) => ({ id: "cron-held", schedule
 
 test("a held turn a person stopped runs exactly once: no successor row, no owed slot", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const prompts: string[] = [];
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: runnerUntilStopped(prompts), mcpTools: () => [], log: () => undefined });
 	try {
@@ -908,7 +908,7 @@ test("a held turn a person stopped runs exactly once: no successor row, no owed 
 
 test("a stop read by the held turn's own first drain stops it", { timeout: 30_000 }, async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const prompts: string[] = [];
 	const requests = new RequestStore(dir);
 	let stop: ReturnType<typeof stopRow> | undefined;
@@ -956,7 +956,7 @@ test("the background process removes a person row for a conversation that is gon
 
 test("a held turn of a job with no name is named by its short run id, never by the job's id", async () => {
 	const dir = tmp("pi-loops-hostrt-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const during: Array<{ runId: string; label: string } | undefined> = [];
 	let host: HostRuntime | undefined;
 	const runner = async () => {
@@ -979,7 +979,7 @@ test("a held turn of a job with no name is named by its short run id, never by t
 test("a conversation open in the page is never held for a plain job's turn, and a held turn is named while it runs", async () => {
 	for (const pageHasIt of [true, false]) {
 		const dir = tmp("pi-loops-hostrt-");
-		const { sessionId } = closedConversation(dir);
+		const { sessionId } = writeClosedConversation(dir);
 		const during: unknown[] = [];
 		let host: HostRuntime | undefined;
 		const runner = async (req: any) => {
@@ -1059,7 +1059,7 @@ test("the background closes a claim whose process is gone, by what the run log a
 	const dir = tmp("pi-loops-hostrt-");
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner: fakeRunner(), mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		// The prompt of one row is in the conversation already, as its runner wrote it.
 		SessionManager.open(file).appendMessage({ role: "user", content: "[Trigger t-ended] go", timestamp: Date.now() } as any);
 		const old = new Date(Date.now() - 10 * 60_000);
@@ -1284,7 +1284,7 @@ test("[handover] while a newer copy takes over, the old process starts no run: a
 		// The newer copy is started: from here to its end this process starts nothing.
 		handingOver = true;
 		await addJob(host.stores, loop("cron-second"));
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const project = path.join(dir, "project");
 		fs.mkdirSync(project, { recursive: true });
 		const rule = await host.stores.rules.add({ condition: "a build fails", action: "say so", cwd: project });
@@ -1321,7 +1321,7 @@ test("[upgrade-hold] while the upgrade's pause holds, no caller starts anything:
 	const runner = fakeRunner();
 	const host = createHostRuntime({ dir, config: () => loadConfig(dir), session: () => ({ cwd: "" }), runner, mcpTools: () => [], log: () => undefined });
 	try {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const project = path.join(dir, "project");
 		fs.mkdirSync(project, { recursive: true });
 		const rule = await host.stores.rules.add({ condition: "a build fails", action: "say so", cwd: project });

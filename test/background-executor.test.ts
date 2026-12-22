@@ -32,7 +32,7 @@ function failedBefore(jobs: JobStore, n: number, id = "cron-held", ageMs = 3_600
 }
 
 /** A conversation nobody has open, with a file that was last written ten minutes ago. */
-function closedConversation(dir: string): { sessionId: string; file: string } {
+function writeClosedConversation(dir: string): { sessionId: string; file: string } {
 	const sm = SessionManager.create(dir, dir);
 	sm.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() } as any);
 	const file = sm.getSessionFile()!;
@@ -64,7 +64,7 @@ const BUDGET = "stopped by today's budget";
 /** pi-loops in the background over one closed conversation, with a scripted runner. */
 function scene(script: (req: any, call: number) => any, over: Partial<Parameters<typeof createHostRuntime>[0]> = {}) {
 	const dir = tmp("pi-loops-bg-");
-	const { sessionId, file } = closedConversation(dir);
+	const { sessionId, file } = writeClosedConversation(dir);
 	const calls: any[] = [];
 	const logs: string[] = [];
 	const runner = async (req: any) => {
@@ -567,7 +567,7 @@ test("a drain starts the turn of the job it was fired for, and no other job's: a
 
 test("pi-loops in the background does not take a conversation that the page has open, though its job's slot is due", async () => {
 	const dir = tmp("pi-loops-bg-");
-	const { sessionId } = closedConversation(dir);
+	const { sessionId } = writeClosedConversation(dir);
 	const leases = new LeaseStore(dir);
 	const requests = new RequestStore(dir);
 	let open = true;
@@ -662,7 +662,7 @@ test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's
 		const marked = (runId: string) => ({ lastDueAt: fired, lastFiredAt: fired, running: { runId, pid: 999_999_999, startedAt: fired } }) as Partial<LoopJob>;
 		SessionManager.open(s.file).appendMessage({ role: "user", content: "[Trigger run-written] remind me", timestamp: Date.now() } as any);
 		aged(s.file);
-		const other = closedConversation(s.dir);
+		const other = writeClosedConversation(s.dir);
 		fs.writeFileSync(path.join(s.dir, "jobs.json"), JSON.stringify({ version: 2, jobs: [job(s, marked("run-written")), job({ sessionId: other.sessionId, dir: s.dir }, { id: "cron-unwritten", ...marked("run-unwritten") })] }));
 		// The markers are what 0.24.2 left on disk at a start; the conversion reads them before a tick.
 		convertStores(s.dir);
@@ -683,7 +683,7 @@ test("[upgrade-hold] pi-loops in the background runs nothing while the upgrade's
 /** The executor by itself over one closed conversation, with real stores and a runner that counts: for a call the scheduler would not make, and for what the runtime wires in. */
 function bare(over: Partial<Parameters<typeof createBackgroundExecutor>[0]> = {}) {
 	const dir = tmp("pi-loops-bg-");
-	const { sessionId, file } = closedConversation(dir);
+	const { sessionId, file } = writeClosedConversation(dir);
 	const leases = new LeaseStore(dir);
 	const requests = new RequestStore(dir);
 	const jobs = new JobStore(dir);
@@ -1092,7 +1092,7 @@ test("[release-mtime] a hold that wrote nothing does not leave a write made by s
 	const line = (who: string) => `${JSON.stringify({ type: "custom", customType: who })}\n`;
 	/** One hold of a new closed conversation: `during` runs under it, then it is given back, and the conversation is asked for again. */
 	const holdTwice = (during: (file: string) => void, wrote: boolean) => {
-		const { sessionId, file } = closedConversation(dir);
+		const { sessionId, file } = writeClosedConversation(dir);
 		const first = background.conversations.hold(sessionId as any, "ans-x", Date.now());
 		assert.ok(!("refused" in first), "the first hold");
 		during(file);

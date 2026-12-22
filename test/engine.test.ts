@@ -2616,7 +2616,7 @@ const ANS = `ans-${"a".repeat(32)}`;
 const NO = `no-${"b".repeat(32)}`;
 const answerOf = (over: Partial<UnclaimedRow> = {}): UnclaimedRow => row(ANS, { source: "answer", mode: "unattended", wake: "turn", payload: { text: `[Trigger ${ANS}] go`, cwd: "/p", finding: `inb-${"a".repeat(32)}` }, ...over });
 const noOf = (): UnclaimedRow => row(NO, { source: "answer", mode: "none", wake: "append", payload: { text: `[Trigger ${NO}] A person said no`, cwd: "/p", finding: `inb-${"b".repeat(32)}` } });
-const claimOf = (r: UnclaimedRow): ClaimedRow => ({ ...r, run: { id: r.id, pid: 7, started_at: "2026-06-01T11:59:00Z", procStart: "p7" } } as ClaimedRow);
+const asClaimed = (r: UnclaimedRow): ClaimedRow => ({ ...r, run: { id: r.id, pid: 7, started_at: "2026-06-01T11:59:00Z", procStart: "p7" } } as ClaimedRow);
 
 test("decideDrain: an ans- row waits and nothing else, whatever would apply to another row; it never holds a lane unclaimed", () => {
 	const answers = [answerOf(), answerOf({ attempts: DEAD_AFTER_ATTEMPTS }), answerOf({ mode: "attended" }), answerOf({ not_before: new Date(T0 - 1).toISOString() }), answerOf({ payload: undefined })];
@@ -2629,7 +2629,7 @@ test("decideDrain: an ans- row waits and nothing else, whatever would apply to a
 });
 
 test("decideDrain: a live claim on an ans- row holds its lane, a dead one is never closed here", () => {
-	const claimed = claimOf(answerOf());
+	const claimed = asClaimed(answerOf());
 	const turn = row("z", { wake: "turn", source: "cron:j", mode: "unattended" });
 	assert.deepEqual(decideDrain("loop", [claimed, turn], none, jobs, view({ claimLive: () => true }), T0), [
 		{ do: "wait", row: claimed, why: ANSWER_ROW_WAITS },

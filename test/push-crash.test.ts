@@ -55,7 +55,7 @@ function restart(s: Crashed) {
 }
 
 /** The check lanes' rider and the drain, again until the lane, the run log and the runner stop changing. */
-async function settle(s: Crashed, next: ReturnType<typeof runtime>) {
+async function settleWorld(s: Crashed, next: ReturnType<typeof runtime>) {
 	const seen = () => JSON.stringify([s.requests.list(s.lane), next.host.stores.jobs.allRuns().length, next.calls.length]);
 	for (let i = 0; i < 20; i++) {
 		const before = seen();
@@ -81,7 +81,7 @@ test("[push-crash-none-lost] a crash after the push is stored and before its row
 	assert.deepEqual(s.requests.list(s.lane), []);
 	const next = restart(s);
 	assert.deepEqual(s.requests.list(s.lane).map((r) => r.id), [s.rowId], "the row is written at start");
-	await settle(s, next);
+	await settleWorld(s, next);
 	noneLost(s, next, 1);
 });
 
@@ -90,7 +90,7 @@ test("[push-crash-none-lost] a crash after the row is written and before a claim
 	s.writeRow(s.event);
 	const next = restart(s);
 	assert.deepEqual(s.requests.list(s.lane).map((r) => r.id), [s.rowId], "the row there is left as it is");
-	await settle(s, next);
+	await settleWorld(s, next);
 	noneLost(s, next, 1);
 });
 
@@ -100,11 +100,11 @@ test("[push-crash-none-lost] a crash after the claim and before a record: the ro
 	const started = new Date(Date.now() - 60_000).toISOString();
 	assert.ok(s.requests.claim(s.lane, s.rowId, { id: s.rowId, ...GONE, started_at: started } as any));
 	const next = restart(s);
-	await settle(s, next);
+	await settleWorld(s, next);
 	const interrupted = next.host.stores.jobs.allRuns().filter((r) => r.runId === s.rowId);
 	assert.deepEqual(interrupted.map((r) => [r.jobId, r.startedAt, r.ok, r.interrupted]), [[s.lane, started, false, true]], "one interrupted record under the lane (an interruption, not a failure: it adds nothing to the streak)");
 	assert.deepEqual(s.requests.list(s.lane), [], "the row left its lane");
-	await settle(s, next);
+	await settleWorld(s, next);
 	assert.equal(next.calls.length, 0, "never run again: a check that started may have posted, deployed or fired a fire-once rule");
 });
 
@@ -115,7 +115,7 @@ test("[push-crash-none-lost] a crash after the run's ok record and before the ro
 	assert.ok(s.requests.claim(s.lane, s.rowId, { id: s.rowId, ...GONE, started_at: started } as any));
 	s.first.host.stores.jobs.appendRun({ runId: s.rowId, jobId: s.lane, cause: "push", row: s.rowId, stateful: false, cwd: s.project, pid: GONE.pid, startedAt: started, finishedAt: new Date(Date.now() - 30_000).toISOString(), ok: true, findings: 0, droppedFindings: 0, stateUpdated: false, usage: USAGE });
 	const next = restart(s);
-	await settle(s, next);
+	await settleWorld(s, next);
 	noneLost(s, next, 0);
 	assert.equal(next.host.stores.jobs.allRuns().filter((r) => r.runId === s.rowId).length, 1, "no interrupted record beside the ok one");
 });
@@ -129,6 +129,6 @@ test("[push-crash-none-lost] a crash after the row was closed: the restart write
 	assert.deepEqual(s.requests.list(s.lane), [], "and closed its row");
 	const next = restart(s);
 	assert.deepEqual(s.requests.list(s.lane), [], "a row proved done is not written again");
-	await settle(s, next);
+	await settleWorld(s, next);
 	noneLost(s, next, 0);
 });
