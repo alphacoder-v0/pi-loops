@@ -598,7 +598,7 @@ export function planInstall(recipe: Recipe, projectDir: string, level: AutonomyL
 	const changed: string[] = [];
 	for (const f of files) {
 		const dest = path.join(targetDir, f);
-		if (fs.existsSync(dest) && editedBeyondLevel(fs.readFileSync(dest, "utf8"), renderFile(recipe, f, level), level, isPlaybook(recipe, f))) changed.push(f);
+		if (fs.existsSync(dest) && editedBeyondLevel(fs.readFileSync(dest, "utf8"), renderFile(recipe, f, level), level, isPlaybook(recipe, f)) && !untouchedCopy(targetDir, f, fs.readFileSync(dest, "utf8"), level, isPlaybook(recipe, f))) changed.push(f);
 	}
 	const rel = path.join(INSTALL_ROOT, recipe.manifest.name);
 	return { targetDir, files, changed, addLines: recipe.manifest.jobs.map((j) => addLineFor(j, rel)), record: readRecord(targetDir) };
@@ -655,24 +655,41 @@ function refuseSymlinks(projectDir: string, targetDir: string, files: string[]):
 	}
 }
 
+/**
+ * The installed copy is exactly what the install wrote, other than the level line: the person never
+ * touched it, so a difference from what would be written now is the source's, not theirs — a person
+ * iterating on their own recipe expects re-`add` to land the edit, as a copy they never touched is
+ * replaced silently in an update merge. No untouched copy, no proof: a file installed by hand is
+ * kept, as the update names it.
+ */
+function untouchedCopy(targetDir: string, f: string, existing: string, level: AutonomyLevel, playbook: boolean): boolean {
+	const orig = origPath(targetDir, f);
+	if (!fs.existsSync(orig)) return false;
+	return !editedBeyondLevel(existing, fs.readFileSync(orig, "utf8"), level, playbook);
+}
+
+/** The copy is the person's own edit, kept: only the level line moves, in it and in the merge base. */
+function keptAsEdited(recipe: Recipe, targetDir: string, f: string, level: AutonomyLevel, overwrite: boolean, content: string): boolean {
+	const dest = path.join(targetDir, f);
+	if (overwrite || !fs.existsSync(dest)) return false;
+	const existing = fs.readFileSync(dest, "utf8");
+	if (!editedBeyondLevel(existing, content, level, isPlaybook(recipe, f))) return false;
+	if (untouchedCopy(targetDir, f, existing, level, isPlaybook(recipe, f))) return false;
+	if (!isPlaybook(recipe, f)) return true;
+	const relevelled = setLevelLine(existing, level);
+	if (relevelled !== existing) fs.writeFileSync(dest, relevelled);
+	const orig = origPath(targetDir, f);
+	if (fs.existsSync(orig)) fs.writeFileSync(orig, setLevelLine(fs.readFileSync(orig, "utf8"), level));
+	return true;
+}
+
 /** One playbook file installed, or kept as edited: the level line is the wizard's, so it still
  * moves, in the copy and in the base the next update merges against. */
 function installFile(recipe: Recipe, targetDir: string, f: string, level: AutonomyLevel, overwrite: boolean): void {
 	const dest = path.join(targetDir, f);
 	fs.mkdirSync(path.dirname(dest), { recursive: true });
 	const content = renderFile(recipe, f, level);
-	if (fs.existsSync(dest) && !overwrite) {
-		const existing = fs.readFileSync(dest, "utf8");
-		if (editedBeyondLevel(existing, content, level, isPlaybook(recipe, f))) {
-			if (isPlaybook(recipe, f)) {
-				const relevelled = setLevelLine(existing, level);
-				if (relevelled !== existing) fs.writeFileSync(dest, relevelled);
-				const orig = origPath(targetDir, f);
-				if (fs.existsSync(orig)) fs.writeFileSync(orig, setLevelLine(fs.readFileSync(orig, "utf8"), level));
-			}
-			return;
-		}
-	}
+	if (keptAsEdited(recipe, targetDir, f, level, overwrite, content)) return;
 	fs.writeFileSync(dest, content);
 	fs.writeFileSync(origPath(targetDir, f), content);
 }
