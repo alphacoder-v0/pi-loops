@@ -672,7 +672,7 @@ test("[removed-job-hooks] run_end of an answer whose loop was removed loads no p
 });
 
 /** A conversation of the project that nobody has open: its file in the project's session directory, last written ten minutes ago, and its lease with no holder. */
-function closedConversation(w: ReturnType<typeof world>): { sessionId: string; file: string } {
+function writeClosedConversation(w: ReturnType<typeof world>): { sessionId: string; file: string } {
 	const sm = SessionManager.create(w.cwd, path.join(w.dir, "conversations"));
 	sm.appendModelChange("fake", "fake-model");
 	sm.appendMessage({ role: "user", content: "earlier", timestamp: Date.now() } as any);
@@ -703,7 +703,7 @@ test("[answer-conversation] a plain job's held turn in a closed conversation ask
 	const w = world(() => (req) => model!.real(req));
 	model = await standIn(w.dir, w.stores.inbox);
 	try {
-		const { sessionId, file } = closedConversation(w);
+		const { sessionId, file } = writeClosedConversation(w);
 		await w.stores.jobs.add(plainJob(sessionId, w.cwd));
 		await w.tick();
 		await w.host.drain(30_000);
@@ -743,7 +743,7 @@ test("[answer-conversation-window] while a window holds the conversation, its an
 	const s = scripted();
 	const w = world(() => s.runner);
 	try {
-		const { sessionId, file } = closedConversation(w);
+		const { sessionId, file } = writeClosedConversation(w);
 		const finding = await yesInConversation(w, sessionId, "the release notes are stale");
 		const rowId = answerRowId(finding.id);
 		const leases = new LeaseStore(w.dir);
@@ -785,7 +785,7 @@ test("[answer-conversation-gone] a deleted conversation's answer row is met as g
 	const s = scripted();
 	const w = world(() => s.runner);
 	try {
-		const { sessionId, file } = closedConversation(w);
+		const { sessionId, file } = writeClosedConversation(w);
 		const finding = await yesInConversation(w, sessionId, "the release notes are stale");
 		w.stores.requests.append(ruleResultRow(sessionId, "a rule's result", { traceId: "trace-gone", sourceLabel: "notes-rule", cwd: w.cwd }, { pid: process.pid, instance: "test", version: "0" } as any));
 		fs.rmSync(file);
@@ -848,7 +848,7 @@ for (const how of ["deleted", "replaced"] as const) {
 		});
 		model = await standIn(w.dir, w.stores.inbox);
 		try {
-			const { sessionId, file } = closedConversation(w);
+			const { sessionId, file } = writeClosedConversation(w);
 			const finding = await yesInConversation(w, sessionId, "the release notes are stale");
 			let left: string | undefined;
 			spoil = (req) => {
@@ -881,7 +881,7 @@ for (const how of ["deleted", "replaced"] as const) {
 		});
 		model = await standIn(w.dir, w.stores.inbox);
 		try {
-			const { sessionId, file } = closedConversation(w);
+			const { sessionId, file } = writeClosedConversation(w);
 			const job = plainJob(sessionId, w.cwd);
 			await w.stores.jobs.add(job);
 			let left: string | undefined;
@@ -910,7 +910,7 @@ test("[answer-conversation-one-path] a closed conversation's answer is met by it
 	const s = scripted();
 	const w = world(() => s.runner);
 	try {
-		const { sessionId } = closedConversation(w);
+		const { sessionId } = writeClosedConversation(w);
 		const finding = await yesInConversation(w, sessionId, "the release notes are stale");
 		await w.host.answerLanes.tick(Date.now());
 		assert.equal(s.answerCalls().length, 0, "the answers rider leaves a conversation's lane alone");
@@ -929,7 +929,7 @@ test("[upgrade-hold] a yes in a closed conversation while the upgrade's pause ho
 	const s = scripted();
 	const w = world(() => s.runner);
 	try {
-		const { sessionId } = closedConversation(w);
+		const { sessionId } = writeClosedConversation(w);
 		holdUpgrade(w.dir);
 		const finding = await yesInConversation(w, sessionId, "the release notes are stale");
 		const rowId = answerRowId(finding.id);

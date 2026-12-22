@@ -285,19 +285,28 @@ async function run(w: World, start: AnswerStart, how: { ok?: boolean; grantUsed?
 	w.proc.release(start.row.run.id);
 }
 
+/** One row's meet in a settle round: what ran, and the hold's wakeup when there is one. */
+async function settleRow(w: World, row: ReturnType<typeof answerRows>[number], at: number): Promise<{ moved: boolean; until: number }> {
+	const met = await w.answers.meet(parseLane(row.lane)!, row.id, w.proc, at);
+	if (met.met === "E4") await run(w, met.start, {}, at);
+	const until = Date.parse(w.requests.list(row.lane).find((r) => r.id === row.id)?.not_before ?? "");
+	return {
+		moved: met.met !== "nothing" && met.met !== "hold" && met.met !== "W1",
+		until: met.met === "hold" ? until : Infinity,
+	};
+}
+
 /** The next ticks and drains of the process that runs now, until nothing moves: H1, then every `ans-` row met, and a run started by E4 run and closed. */
-async function settle(w: World): Promise<void> {
+async function settleWorld(w: World): Promise<void> {
 	// The clock moves only to the end of a backoff: a later tick finds the row F1 held until then.
 	let at = NOW;
 	for (let round = 0; round < 12; round++) {
 		let moved = (await w.answers.repair(() => true, at)).length > 0;
 		let wake = Infinity;
 		for (const row of answerRows(w)) {
-			const met = await w.answers.meet(parseLane(row.lane)!, row.id, w.proc, at);
-			if (met.met === "E4") await run(w, met.start, {}, at);
-			if (met.met !== "nothing" && met.met !== "hold" && met.met !== "W1") moved = true;
-			const until = Date.parse(w.requests.list(row.lane).find((r) => r.id === row.id)?.not_before ?? "");
-			if (met.met === "hold" && until > at) wake = Math.min(wake, until);
+			const met = await settleRow(w, row, at);
+			moved = moved || met.moved;
+			if (met.until > at) wake = Math.min(wake, met.until);
 		}
 		if (!moved && wake === Infinity) return;
 		if (!moved) at = wake;
@@ -343,7 +352,7 @@ async function crashTable<T>(opts: { setup: () => Promise<World>; act: (w: World
 	const out = await opts.act(w);
 	assert.deepEqual(w.log, writes, "the writes and their locks are PROTOCOL's");
 	await opts.after?.(w, out);
-	await settle(w);
+	await settleWorld(w);
 	invariants(w);
 	opts.final(w, undefined);
 	for (let stop = 1; stop <= writes.length; stop++) {
@@ -357,7 +366,7 @@ async function crashTable<T>(opts: { setup: () => Promise<World>; act: (w: World
 		assert.deepEqual(v.log, writes.slice(0, stop), `the first ${stop} writes`);
 		restart(v);
 		opts.stopped?.(v, stop);
-		await settle(v);
+		await settleWorld(v);
 		invariants(v);
 		opts.final(v, stop);
 	}
@@ -670,12 +679,12 @@ test("[E4] a yes to a loop that is off waits, and goes on once the loop is enabl
 	await yes(w, f);
 	w.log = [];
 	assert.deepEqual(await meetRow(w, f), { met: "hold", why: "its job is disabled" });
-	await settle(w);
+	await settleWorld(w);
 	assert.equal(find(w, f.id)?.answer?.state, "pending");
 	assert.equal(w.requests.list(LOOP)[0].waiting, "its job is disabled");
 	assert.ok(!w.log.some((l) => l.write === "row.run" || l.write === "finding"), "E4 does not happen");
 	await w.jobs.enable(JOB);
-	await settle(w);
+	await settleWorld(w);
 	assert.equal(find(w, f.id)?.answer?.state, "done");
 	assert.equal(w.starts.get(f.id), 1);
 
@@ -983,7 +992,7 @@ test("[V2] a cancel and E4 at once: one wins", async () => {
 			assert.equal(find(w, g.id)?.answer?.state, "done");
 		} else {
 			assert.ok("cancelled" in cancel, "the cancel first: E4 does not happen");
-			await settle(w);
+			await settleWorld(w);
 			assert.equal(find(w, g.id)?.status, "new");
 			assert.equal(w.starts.size, 0);
 		}
@@ -1046,7 +1055,7 @@ test("[V1] [Y1] a yes, a cancel, then a second yes on the same finding: one find
 	const start = (met as Extract<MeetOutcome, { met: "E4" }>).start;
 	assert.deepEqual([start.row.attempts, start.row.payload?.requested_by], [0, CONV], "the second answer's row names the second sayer");
 	await run(w, start);
-	await settle(w);
+	await settleWorld(w);
 	assert.equal(find(w, f.id)?.answer?.state, "done");
 	assert.equal(w.starts.get(f.id), 1);
 	assert.equal(w.inbox.list().length, 1, "one finding throughout, and no news");
@@ -1076,7 +1085,7 @@ test("[H1] a lost row comes back for pending and started, also after the job is 
 	const claim = find(w, g.id)?.answer;
 	assert.deepEqual(await w.answers.repair(() => true, NOW), [answerRowId(g.id)]);
 	assert.deepEqual(w.requests.list(LOOP)[0].run, claim?.state === "started" ? claim.run : undefined);
-	await settle(w);
+	await settleWorld(w);
 	assert.equal(find(w, g.id)?.answer?.state, "unfinished");
 	invariants(w);
 
@@ -1277,7 +1286,7 @@ test("[copied-ask] a copy of a question under another id is E1: a yes to it star
 	assert.deepEqual(await meetRow(w, forged), { met: "E1", exit: "stale" });
 	assert.equal(w.starts.size, 0, "the copy starts nothing");
 	await yes(w, f);
-	await settle(w);
+	await settleWorld(w);
 	assert.equal(w.starts.get(f.id), 1, "the question's own finding runs once");
 	assert.equal(find(w, f.id)?.answer?.state, "done");
 });
@@ -1339,7 +1348,7 @@ test("[scene e4b-first] E4b durable and E4a not (the crash the swap opens): E1, 
 	assert.deepEqual(answerRows(w)[0].run, claim);
 	const metTwice = await meetRow(w, f);
 	assert.equal(metTwice.met, "F2");
-	await settle(w);
+	await settleWorld(w);
 	invariants(w);
 	const a = find(w, f.id)?.answer;
 	assert.equal(w.starts.size, 0, "nothing ran");
