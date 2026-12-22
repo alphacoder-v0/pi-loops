@@ -530,8 +530,8 @@ Open `/inbox` in pi to list this project's findings, or open the Inbox in the br
 
 The browser page shows this project's findings as cards above its conversations, decisions first.
 Read a News card in place. If its preview is cut short, select **Read more**. To ask pi to work on
-the finding, open **More actions** and select **Ask pi to investigate**. To dismiss it, select
-**Dismiss…** in the same menu. Reading the card or opening the menu sends no answer.
+the finding, select **Ask pi to investigate** on the card. To dismiss it, select **Dismiss…**.
+Reading the card sends no answer.
 
 Under **Needs you**, select **Yes, do it** to approve a decision. A tool approval shows the command
 and its reason. The run continued without that action. Select **Yes, run it once** to authorize it.

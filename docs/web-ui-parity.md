@@ -485,7 +485,7 @@ weaker, and worth converting whenever one of them breaks.
       question's command are never cut.
       `test/web-page.test.ts`: *a clipped news preview has a measured reading disclosure that keeps
       its state and focus*.
-- [x] **Yes, do it** on a decision and **More actions** → **Ask pi to investigate** on news are a person's yes (design 6.2),
+- [x] **Yes, do it** on a decision and **Ask pi to investigate** on news are a person's yes, on the card,
       sent at the press (see Confirmations):
       the run that reported the finding picks it up in the background, and the card says so in the
       terminal's words — "issue-triage picks this up in the run that reported it, in the background." —
@@ -543,7 +543,7 @@ weaker, and worth converting whenever one of them breaks.
       job is the one marked: its schedule ends `· in its conversation`.
       `test/web-page.test.ts`: *a loop row is its name, schedule and run on one line; the 30-day
       line only when it is not zero*.
-- [x] **No…** and **More actions** → **Dismiss…** on news open a form on the card: the reasons as buttons, of which one or
+- [x] **No…** on a decision and **Dismiss…** on news open a form on the card: the reasons as buttons, of which one or
        none is pressed (a decision's **No…** offers `Wrong call`, `Not now`, `I'll do it myself`,
        `Not needed`; a finding's **Dismiss…** and a question's **No…** offer `Not a bug`,
        `Already fixed`, `Duplicate`, `Too noisy`, `Not now`), a **Comment** box shown from the start,

@@ -106,7 +106,7 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .project-actions p{margin:0 0 8px;color:var(--dim)}
 .project-actions button{width:100%;min-height:36px;text-align:left}
 .project-actions [role=status]{padding-top:6px;color:var(--fg)}
-@media (pointer:coarse){.project-actions>summary,.icard .news-actions>summary{min-height:40px}}
+@media (pointer:coarse){.project-actions>summary{min-height:40px}}
 /* Kept in its place before the list arrives, so nothing below it moves, but not drawn empty. */
 #project:empty{visibility:hidden}
 #project option{background:Canvas;color:CanvasText}
@@ -165,11 +165,6 @@ svg.i{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.7;stro
 .icard .im{color:var(--dim);font-size:var(--fs-xs)}
 .icard .acts>.im{flex-basis:100%}
 .icard .acts,.icard .why>.opts,.icard .why>.choices{display:flex;flex-wrap:wrap;gap:6px}
-.icard .news-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.icard .news-actions>summary{cursor:pointer;list-style:none;min-height:32px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;color:var(--btn-ink);font-size:var(--fs-sm)}
-.icard .news-actions>summary::-webkit-details-marker{display:none}
-.icard .news-actions>summary::after{content:" ▾";color:var(--dim)}
-.icard .news-actions[open]>summary::after{content:" ▴"}
 .icard .approval-consequence{margin:0;color:var(--dim);font-size:var(--fs-sm)}
 .icard .why{border:0;margin:0;padding:0;min-width:0;display:grid;gap:8px}
 .icard .why[hidden]{display:none}

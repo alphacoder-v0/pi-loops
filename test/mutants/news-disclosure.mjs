@@ -16,11 +16,5 @@ export default [
 		find: '    else if (active && active === parts.newsBody?.button) focus = { id, act: "body" };',
 		replace: '    else if (false) focus = { id, act: "body" };',
 		commands: [reading],
-	},
-	{
-		id: "03", title: "news actions start collapsed", file: "src/web/page.js",
-		find: "    disclosure.open = !!kept?.actionsOpen;",
-		replace: "    disclosure.open = true;",
-		commands: [{ ...reading, argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=^\\[news actions\\] reading and opening More actions", test] }],
-	},
+	}
 ];
