@@ -105,6 +105,12 @@ export interface PageServerOptions {
 	background?: () => HostStatus;
 	/** Today's automation spend against the daily cap, for `GET /activity`'s attention block. */
 	budget?: () => { spent: number; cap: number; over: boolean };
+	/**
+	 * The automation queue's doorbell, rung when a yes lands an answer row: the server is in the host's
+	 * process, and without the ring the row waits for the next tick — up to a tick's length of nothing
+	 * happening after the person said yes. A terminal's yes still waits (docs/design.md).
+	 */
+	wakeAutomation?: () => void;
 	log: (line: string) => void;
 	onListenError: (err: NodeJS.ErrnoException) => void;
 }
@@ -2423,6 +2429,7 @@ export function startPageServer(opts: PageServerOptions): Promise<PageServer> {
 		const lane = said.said === "Y1" ? said.lane : entry.lane;
 		const kept = !!entry.transcript && fs.existsSync(entry.transcript);
 		audit.appendAudit({ cwd: entry.cwd, type: "request", traceId: entry.id, state: "claimed", sourceLabel: entry.source, eventLabel: lane, details: { finding: entry.id, from: "page", said: said.said, ...(said.said === "Y1" && !said.queued ? { queued: false } : {}) } });
+		opts.wakeAutomation?.();
 		return { status: 200, body: { ok: true, id: entry.id, said: said.said, ...(lane ? { lane } : {}), line: yesPageLine(said, whoOf(entry, lane), kept, questionWindowOpen(entry, leaseOf)) } };
 	}
 
