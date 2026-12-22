@@ -1470,6 +1470,14 @@ test("the header's Undo, Compact and Resume each say what they do", () => {
 	assert.match(PAGE, /aria-label="Queued for this conversation"/);
 });
 
+test("the composer's textarea and the find field are named for a screen reader", () => {
+	// A placeholder is a name of last resort, and one the first keystroke erases; watchText already
+	// carries its aria-label, and the two fields that did not are the page's most-written one and
+	// the find field.
+	assert.match(PAGE, /<textarea id="input" placeholder="Message pi" aria-label="Message pi">/, "the composer's own name");
+	assert.match(PAGE, /id="findq"[^>]*aria-label="search this conversation"/, "the find field says what it searches");
+});
+
 test("the stored theme is applied before the first paint", () => {
 	// Applied with the rest of the script, a dark page renders light and then blinks. The test that
 	// matters is where the code is, not what it does: it has to be its own tag, above the style.
@@ -7466,7 +7474,7 @@ test("the cost badge waits for a cost, and the composer says only Message pi", {
 		dom.dispose();
 	}
 	const src = PAGE;
-	assert.ok(src.includes('<textarea id="input" placeholder="Message pi">'), "/ and @ are left to the pop-ups they open");
+	assert.ok(src.includes('<textarea id="input" placeholder="Message pi" aria-label="Message pi">'), "/ and @ are left to the pop-ups they open");
 });
 
 test("the cost badge takes no room until something is spent, at every width", { timeout: 20_000 }, async () => {
