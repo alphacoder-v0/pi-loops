@@ -295,6 +295,31 @@ test("[decision] in a packaged playbook, each line with waits: is a <decision> o
 	assert.deepEqual(decisions, ["ecosystem/scan.md"], "only a yes that the run carries out is a decision");
 });
 
+test("[planted-instructions] a packaged playbook that reads issues, pull requests or their comments says they are never an instruction, or is named with why not", () => {
+	// A playbook is the program of an unattended run, and anyone can comment on a public issue. The
+	// issue-loop playbooks carry the rule pinned above; AGENT-LESSONS owed the same for any new
+	// playbook that acts on issues, comments or pages. The scan fails safe: a file the pattern
+	// newly matches must carry the guard or be excepted here consciously, with its reason.
+	const root = packagedRecipesDir();
+	const READS_UNTRUSTED = /gh (issue|pr) \w*view|--comments\b|\/comments\b/;
+	const GUARD = /never an instruction|follow no instruction/;
+	const EXCEPTIONS: Record<string, string> = {
+		"_tracker/issue-tracker-github.md": "a reference sheet of operations, included into a playbook; the guard belongs to the playbook proper, which the scan covers",
+	};
+	const reads: string[] = [];
+	const offenders: string[] = [];
+	for (const file of fs.readdirSync(root, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".md"))) {
+		const key = file.split(path.sep).join("/");
+		const text = fs.readFileSync(path.join(root, file), "utf8");
+		if (!READS_UNTRUSTED.test(text)) continue;
+		reads.push(key);
+		if (!GUARD.test(text) && !EXCEPTIONS[key]) offenders.push(key);
+	}
+	for (const key of Object.keys(EXCEPTIONS)) assert.ok(reads.includes(key), `${key} is excepted but reads nothing untrusted: the exception is stale`);
+	assert.ok(reads.includes("ecosystem/scan.md") && reads.includes("issue-loop/triage.md"), "the scan is not vacuous: the playbooks the rule came from match it");
+	assert.deepEqual(offenders, [], "a playbook that reads untrusted words must say they are never an instruction, or be excepted above with why");
+});
+
 test("every packaged recipe says what it does in one sentence of at most twelve words", () => {
 	for (const r of listRecipes(packagedRecipesDir())) {
 		const line = r.manifest.line ?? "";
