@@ -1764,7 +1764,8 @@ test("a yes from the page queues one answer row in the loop's lane and says who 
 	const dir = tmp("pi-loops-page-inbox-");
 	const project = path.join(dir, "proj");
 	fs.mkdirSync(project);
-	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }));
+	let wakes = 0;
+	const page = await startTestPage(dir, fakePi(dir, { sessionId: "s1" }), { server: { wakeAutomation: () => wakes++ } });
 	try {
 		await addLoop(page.loops, "cron-1", "issue-triage", project);
 		// The conversation the page shows, where the run's card comes.
@@ -1786,12 +1787,14 @@ test("a yes from the page queues one answer row in the loop's lane and says who 
 		assert.deepEqual([stored.status, stored.answered_by, stored.claimed_by, stored.answer.state], ["claimed", "page", "s1", "pending"], "the conversation it was said from gets the run's card");
 		const audit = audits(page.loops).filter((a) => a.state === "claimed");
 		assert.deepEqual(audit.map((a) => [a.type, a.traceId, a.eventLabel, a.details.from, a.details.said]), [["request", `inb-${hex(1)}`, "@cron-1", "page", "Y1"]]);
+		assert.equal(wakes, 1, "the yes rings the automation queue: the run starts now, not at the next tick");
 
 		const gone = await page.post("inbox/claim", { id: `inb-${hex(2)}`, from: "s1" });
 		assert.equal(gone.body.line, "issue-triage picks this up in the background. The run's transcript is gone, so it starts from the finding's text.");
 
 		const again = await page.post("inbox/claim", { id: `inb-${hex(1)}` });
 		assert.deepEqual([again.status, again.body], [409, { error: "already claimed", status: "claimed" }]);
+		assert.equal(wakes, 2, "a refused yes lands no row and rings nothing more than the one before it");
 		assert.equal(answerRows(page.loops, "@cron-1").filter((r) => r.payload.finding === `inb-${hex(1)}`).length, 1, "still one row");
 
 		const race = await Promise.all([page.post("inbox/claim", { id: `inb-${hex(3)}` }), page.post("inbox/claim", { id: `inb-${hex(3)}` })]);

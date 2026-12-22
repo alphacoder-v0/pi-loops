@@ -732,9 +732,10 @@ wakes resumes the transcript of the run that reported the finding, and for a que
 the one call the person saw, once. A conversation's answer runs in the window that holds the
 conversation once pi is idle (`createWindowAnswers`), and in the background when nobody has it
 open. The cost: a yes waits while its conversation is busy, and a yes to a finding whose
-transcript is gone starts from the finding's text. A yes to a loop's or a check's finding starts
-at the next tick of pi-loops in the background, up to 30 seconds later, since nothing rings it
-for an answer lane. `/inbox` and the status bar count new findings only; a yes that waits or
+transcript is gone starts from the finding's text. A yes said in the page rings the
+automation queue in the host's own process, so its run starts at once; a yes said in a terminal
+starts at the next tick of pi-loops in the background, up to 30 seconds later, since nothing rings
+across the processes for an answer lane. `/inbox` and the status bar count new findings only; a yes that waits or
 runs is listed by `/inbox all` and `/inbox cancel`. A yes with no lane is recorded and not run:
 a finding that a 0.24.2 rule filed names no lane and no job of today, and a one-shot loop removes
 itself once it is done, so a yes to its findings reads "the loop was removed". In 0.24.2 a claim
