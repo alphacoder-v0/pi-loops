@@ -51,8 +51,11 @@
   and addressed — and it went red when the guidance was broken.
 - **A rewrite of the request engine runs the previous release's journeys and a base/head
   differential before it merges.** Incident: the 0.24 engine (#109-#116) dropped or re-ran work
-  that 0.22.8 handled, and needed #118, #120 and #121 before 0.24.0. Check owed: a tracked
-  rehearsal that runs the previous release beside head; until then, run J1-J14 on any PR that
+  that 0.22.8 handled, and needed #118, #120 and #121 before 0.24.0. The rehearsal harness is
+  tracked: `test/slow/upgrade-world.ts` extracts the previous release from this repository's tags,
+  and `test/slow/upgrade-scenes.test.ts` boots it beside head — its first scene holds loop state
+  across the upgrade. Owed still: the release's journeys in the rehearsal, the base/head
+  differential, a run in flight; until then, run J1-J14 on any PR that
   touches `src/engine.ts`, `src/requests.ts` or `src/window-executor.ts`.
 
 - **A shipped playbook that reads text anyone can write says whose text it acts on.** A playbook is
