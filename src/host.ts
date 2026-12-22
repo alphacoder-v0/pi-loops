@@ -917,6 +917,7 @@ function bindPage(): Promise<PageServer | NodeJS.ErrnoException> {
 			rememberPage: (id) => writeUiPref(dir, "lastPage", id),
 			background: hostStatus,
 			budget: () => host.budget(),
+			wakeAutomation: () => host.wake(),
 			log,
 			onListenError: (err) => {
 				if (bound) log(`page: ${errorText(err)}`);
