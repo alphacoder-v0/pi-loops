@@ -163,7 +163,7 @@ export const WATCH_CANCEL = "Cancel";
 
 /** "every 10 minutes": how often the background looks, as the card says it. */
 function looksWords(secs: number): string {
-	return secs >= 120 ? `every ${Math.round(secs / 60)} minutes` : secs === 60 ? "every minute" : `every ${secs} seconds`;
+	return secs >= 120 ? `every ${Math.round(secs / 60)} minutes` : secs === 60 ? "every minute" : secs === 1 ? "every second" : `every ${secs} seconds`;
 }
 
 /** The gate's row (design 6.3, M5b.4): `Looks` is how often a rule looks, so the gate's row is `Checks first`. */
