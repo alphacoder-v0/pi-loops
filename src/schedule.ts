@@ -323,13 +323,42 @@ function spacedLocalTime(date: string, clock: string, spec: string): number | un
 	throw new Error(`invalid schedule "${spec}": no such local time ${date} ${clock}`);
 }
 
-/** The one-shot token shapes: "at <ISO>" exactly, or "once"/"at" with a spaced local date-time. */
-function onceTokens(head: string, tokens: string[], spec: string): number | undefined {
+/**
+ * The clock a bare one-shot carries: `6pm`, `6:30pm`, `18:30`. Minutes or a meridiem must disambiguate
+ * it, so `at 6` is not a shape at all. It reads as the next local occurrence — today's when the hour
+ * is still ahead, tomorrow's once it has passed — never a silent guess: the added job echoes its
+ * resolved `once <date> <time>`, and which day is the whole of what a one-shot means.
+ */
+function bareClockTime(word: string, spec: string, now: number): number | undefined {
+	const clocked = /^(\d{1,2})(?::(\d{2}))?([ap]m)$/i.exec(word);
+	const plain = /^(\d{1,2}):(\d{2})$/.exec(word);
+	if (!clocked && !plain) return undefined;
+	const h = Number((clocked ?? plain)![1]);
+	const m = Number((clocked ?? plain)![2] ?? 0);
+	const meridiem = clocked?.[3]?.toLowerCase();
+	if ((meridiem ? h < 1 || h > 12 : h > 23) || m > 59) throw new Error(`invalid schedule "${spec}": no such time ${word}`);
+	const hour = meridiem ? (h % 12) + (meridiem === "pm" ? 12 : 0) : h;
+	const at = new Date(now);
+	const today = new Date(at.getFullYear(), at.getMonth(), at.getDate(), hour, m);
+	if (today.getTime() > now) return today.getTime();
+	// The date constructor, not a millisecond addition: a day added across a DST boundary is still
+	// the same wall-clock hour, which is what the person wrote.
+	return new Date(at.getFullYear(), at.getMonth(), at.getDate() + 1, hour, m).getTime();
+}
+
+/** The one-shot token shapes: "at <ISO>" exactly, "at <clock>" as the next local occurrence, or "once"/"at" with a spaced local date-time. */
+function onceTokens(head: string, tokens: string[], spec: string, now: number): number | undefined {
 	if (head === "at" && tokens.length === 2) {
+		const bare = bareClockTime(tokens[1], spec, now);
+		if (bare !== undefined) return bare;
 		// A bare date is a valid timestamp to JavaScript — midnight UTC, per the standard — and a trap
 		// to anyone writing a reminder: noon in one zone, eight in the morning in another, never what
 		// "at 2026-09-08" reads as. Refusing it costs nothing: the instant is still writable in full.
 		if (/^\d{4}-\d{2}-\d{2}$/.test(tokens[1])) throw new Error(`invalid timestamp "${tokens[1]}": a date with no time reads as midnight UTC, not local — write the time you mean, e.g. ${tokens[1]}T18:00`);
+		// Date.parse reads a bare number as a month or a year in 2001 — `at 6` is June 1st, 2001, a
+		// moment long past and never meant. Anything that is not the dated ISO shape is refused with
+		// how to write it, the same refusal the bare date gets.
+		if (!/^\d{4}-\d{2}-\d{2}T/.test(tokens[1])) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00, or a clock, e.g. at 6pm)`);
 		const at = Date.parse(tokens[1]);
 		if (Number.isNaN(at)) throw new Error(`invalid timestamp "${tokens[1]}" (use ISO 8601, e.g. 2026-09-08T18:00)`);
 		return at;
@@ -350,7 +379,7 @@ function parseScheduleTokens(spec: string, now: number): Schedule {
 		return { kind: "every", ms };
 	}
 	if ((head === "at" || head === "once") && tokens.length <= 3) {
-		const once = onceTokens(head, tokens, spec);
+		const once = onceTokens(head, tokens, spec, now);
 		if (once !== undefined) return { kind: "once", at: once };
 	}
 	if (tokens.length === 5) {

@@ -208,7 +208,12 @@ midnight — and the words with no time name none. A leading article is a one an
 leading `half` the half of its unit: `in an hour`, `in a minute`, `every half hour`, `in half an hour`.
 Also
 `every 30m`, `in 10m` and
-`at 2026-09-08T18:00` — or the panel's own once words, `once 2026-09-08 18:00`, the same local wall-clock time (one-shot jobs are removed after they fire). The minimum `every <dur>` is
+`at 2026-09-08T18:00` — or the panel's own once words, `once 2026-09-08 18:00`, the same local wall-clock time (one-shot jobs are removed after they fire). A one-shot also reads a bare
+clock — `at 6pm`, `at 6:30pm`, `at 18:30` — as its next local occurrence: today's while the hour is
+still ahead, tomorrow's once it has passed. Which day is the whole of what a one-shot means, so the
+added job always echoes its resolution (`schedule: once 2026-09-08 18:00`); `at 6` has neither
+minutes nor a meridiem and is refused with what the timestamp accepts, as is anything else that is
+no clock and no dated ISO time. The minimum `every <dur>` is
 `1m`: the tick is 30 s, and a sub-minute interval would run on every tick, so it is refused with
 the reason at creation rather than created and then disabled by the first tick.
 
@@ -361,8 +366,8 @@ wake_me({ when: "in 20m", note: "check CI on #12" })
 wake_me({ when: "at 2026-11-16T09:00+08:00", note: "nothing changes over the weekend", quiet: true })
 ```
 
-- `when` is `in <duration>` or `at <ISO time with its offset>`, the forms `/cron add` reads for one
-  time. It is at least 60 seconds and at most 7 days ahead.
+- `when` is `in <duration>`, `at <ISO time with its offset>` or a bare clock like `at 6pm`, the
+  forms `/cron add` reads for one time. It is at least 60 seconds and at most 7 days ahead.
 - `note` is at most 500 characters. The run that the wake starts reads it in its `[woken]` block.
 - `quiet: true` also skips the loop's scheduled runs before that time. Each skipped slot is decided
   and spent, with the note `quiet until <time>, asked by the loop: "<note>"`.
