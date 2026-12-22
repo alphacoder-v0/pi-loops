@@ -618,19 +618,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "90e79b68c9350c4a": {
-      "check": "complexity",
-      "rule": "complexity-cognitive",
-      "file": "test/ask.test.ts",
-      "count": 1,
-      "metric": 20,
-      "metrics": [
-        20
-      ],
-      "sample": "20 cognitive complexity in settle",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "0aee8acfd39186d3": {
       "check": "complexity",
       "rule": "complexity-cognitive",
@@ -5231,6 +5218,12 @@
       "at": "2026-12-21T22:55:09+00:00",
       "event": "prune",
       "removed": 39,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-22T04:24:53+00:00",
+      "event": "prune",
+      "removed": 1,
       "tightened": 0
     }
   ]
