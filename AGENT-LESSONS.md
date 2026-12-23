@@ -77,7 +77,7 @@
   The hand-over made that move automatic, and #303 fixed it 2 hours after the merge. Check:
   `test/handover.test.ts` holds the wait for runs in flight on each entry point (`decideHandover`
   for an asked and an unasked hand-over). The real-process scene is in
-  `test/slow/handover-scenes.test.ts`: the stand-in model of the downstream checks answers with one
+  `test/slow/handover-run-scenes.test.ts`: the stand-in model of the downstream checks answers with one
   bash call that sleeps, and the hand-over waits for the run to end — neither cut nor run again.
 
 ## Verification that was not rigorous
