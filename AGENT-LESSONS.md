@@ -57,8 +57,9 @@
   across the upgrade, and `test/slow/upgrade-run.ts` holds that a loop the release ran is not run
   again after it. The release's journeys are tracked as a pre-merge rehearsal: `npm run
   journey:release` runs the previous release's own `test/journey` suite against head (its exact
-  boundary is in docs/agents/testing.md). Owed still: the base/head differential; until then, run
-  J1-J14 on any PR that touches `src/engine.ts`, `src/requests.ts` or `src/window-executor.ts`.
+  boundary is in docs/agents/testing.md). The base/head differential is tracked too: `npm run
+  differential` compares the release and head on byte-identical seeded state. Run both on any PR
+  that touches `src/engine.ts`, `src/requests.ts` or `src/window-executor.ts`.
 
 - **A shipped playbook that reads text anyone can write says whose text it acts on.** A playbook is
   the program of an unattended run. Incident: the issue-loop implement playbook took the latest
@@ -113,7 +114,9 @@ defines a function with the name of a `src/` export.
   lists.
 - **Each "as main" or "as 0.24.2" in a plan or PR body has a base/head differential behind it.**
   Incident: #266 stated main's behaviour wrongly twice; reviewers found both.
-  Check owed: no differential tool is tracked yet, so write the scenario as a test.
+  Check: `npm run differential` boots the previous release and head on byte-identical seeded state
+  and reports shell, endpoint and snapshot differences (its exact boundary is in
+  docs/agents/testing.md); write the scenario as a test outside that boundary.
 - **Before you delete a module that a person sees output from, list every string it printed and
   assert each one in a test of the replacement.** Incident: #130 (ffb9a96) dropped the "pinned
   model is unavailable" warning with `runNotes`; nobody saw it for three weeks, and #281 brought
