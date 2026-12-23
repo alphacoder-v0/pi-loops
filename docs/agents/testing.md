@@ -68,6 +68,18 @@ The command extracts the newest `vX.Y.Z` tag with `git archive` and builds a dis
 
 This needs the same local tools as a browser journey (`pi`, `agent-browser` and its browser) and is a pre-merge rehearsal, not part of CI. The boundary is exact about what is old: the release's `test/journey/` runner, helpers and scenarios. Test support outside that directory (for example `test/downstream/fake-model.mjs`), Node, pi and the browser are the current checkout and machine. Those pieces are part of the environment head must run in, not behavior the rehearsal claims to preserve.
 
+### Compare the previous release and head
+
+A PR that claims head behaves as the previous release can point at the base/head differential:
+
+```sh
+npm run differential
+```
+
+The command extracts the newest `vX.Y.Z` tag and seeds one loops directory with the release's own writers: two loops and two inbox findings. It boots the release on that state, restores the loops, agent and project directories byte for byte, boots this checkout on them, and runs the same probes against both. The probes are the host snapshot projection, `pi-loops status`, `pi-loops inbox list` as text and JSON, and `GET /inbox`, `/automation` and `/background.json`. `/automation` is the loop-list projection; interactive `/cron` output inside a pi conversation is not probed. Volatile host facts — pid, host, boot and snapshot times, versions and the page address — are not behavior, and the report says they are normalized.
+
+Every difference is printed with its probe, path and both values; differences exit 1. Use `--tag vX.Y.Z` for another release. The boundary is deliberately small and honest: no loop is run, no model is called, no browser rendering or interactive slash-command output is compared, and raw HTML or JavaScript is outside the probe set. Both boots use this checkout's host-control client and the machine's current Node and pi; those are the shared harness environment, not compared behavior. Write a scenario test for behavior a claim needs outside that boundary. Like the release-journey rehearsal, this is a pre-merge tool and not part of CI.
+
 For an explicitly live terminal check, use a scratch loops directory. A live model run can incur charges.
 
 ```sh
