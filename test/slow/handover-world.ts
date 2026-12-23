@@ -85,6 +85,9 @@ export function world(layout: "install" | "checkout" = "install"): World {
 	fs.mkdirSync(layout === "install" ? copy : path.join(copy, ".git"), { recursive: true });
 	fs.copyFileSync(path.join(REPO, "package.json"), path.join(copy, "package.json"));
 	fs.cpSync(path.join(REPO, "src"), path.join(copy, "src"), { recursive: true });
+	// An install has the packaged recipes: without them the copy offers no starter cards, and the
+	// first-run surface a person actually sees is not the one a scene or a look at the page tests.
+	fs.cpSync(path.join(REPO, "recipes"), path.join(copy, "recipes"), { recursive: true });
 	const dir = path.join(root, "loops");
 	fs.mkdirSync(dir);
 	assert.equal(path.dirname(hostSocketPath(dir)), dir, "the control socket is in the loops directory, not in a temporary directory that this process and the copy's name differently");

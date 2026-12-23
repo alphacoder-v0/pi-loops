@@ -52,12 +52,17 @@ export function releaseWorld(tag: string | undefined): { w: World; tree: string 
 		assert.ok(fs.existsSync(path.join(extraction, entry)), `release ${tag} ships ${entry}`);
 		fs.cpSync(path.join(extraction, entry), path.join(w.copy, entry), { recursive: true });
 	}
+	// The packaged recipes when the release ships them: a starter-tier recipe is what the
+	// first-run cards offer, and a release old enough to lack them is copied without them.
+	if (fs.existsSync(path.join(extraction, "recipes"))) fs.cpSync(path.join(extraction, "recipes"), path.join(w.copy, "recipes"), { recursive: true });
 	return { w, tree: extraction };
 }
 
 /** `w.copy` becomes this checkout again: the upgrade, as the installer would lay it down. */
 export function upgradeCopy(w: World): void {
-	fs.rmSync(path.join(w.copy, "src"), { recursive: true, force: true });
+	for (const entry of ["src", "recipes"]) fs.rmSync(path.join(w.copy, entry), { recursive: true, force: true });
 	fs.copyFileSync(path.join(REPO, "package.json"), path.join(w.copy, "package.json"));
 	fs.cpSync(path.join(REPO, "src"), path.join(w.copy, "src"), { recursive: true });
+	// The upgrade replaces the package as the installer lays it down: this checkout's recipes too.
+	fs.cpSync(path.join(REPO, "recipes"), path.join(w.copy, "recipes"), { recursive: true });
 }
