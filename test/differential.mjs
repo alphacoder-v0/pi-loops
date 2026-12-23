@@ -247,6 +247,11 @@ function restoreDir(pristine, dir) {
 	fs.cpSync(pristine, dir, { recursive: true });
 }
 
+/** The temporary parent of the workspace. POSIX uses the short root so a host socket in `loops` stays within the unix path cap; Windows uses no filesystem socket. */
+export function differentialTempBase() {
+	return process.platform === "win32" ? os.tmpdir() : "/tmp";
+}
+
 /**
  * Boot the release and this checkout on byte-identical state, run the same probes against both and
  * report every difference. The loops, agent and project directories are restored between the boots,
@@ -255,7 +260,7 @@ function restoreDir(pristine, dir) {
  */
 export async function runDifferential({ repo = REPO, tag = latestReleaseTag(repo), headTree = repo } = {}) {
 	if (!tag) throw new Error("this checkout knows no release tag; fetch the tags first");
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), "pi-loops-differential-"));
+	const root = fs.mkdtempSync(path.join(differentialTempBase(), "pi-loops-differential-"));
 	let keep = false;
 	try {
 		const tree = path.join(root, "release");

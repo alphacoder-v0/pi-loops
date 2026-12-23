@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffBehavior, differentialArgs, normalizeStatusText, normalizeVolatile, renderDifferential } from "./differential.mjs";
+import * as path from "node:path";
+import { diffBehavior, differentialArgs, differentialTempBase, normalizeStatusText, normalizeVolatile, renderDifferential } from "./differential.mjs";
 
 test("[differential] nested behavior differences carry their path and both values", () => {
 	const diffs = diffBehavior(
@@ -76,4 +77,10 @@ test("[differential] the report names the compared sides, the normalization and 
 	assert.match(report, /head: "new"/);
 	assert.match(report, /1 difference/);
 	assert.equal(renderDifferential({ tag: "v1.2.3", probeCount: 2, diffs: [] }).includes("no behavioral differences in 2 probes"), true);
+});
+
+test("[differential] the workspace leaves room for the host control socket on POSIX", () => {
+	if (process.platform === "win32") return;
+	const socket = path.join(differentialTempBase(), "pi-loops-differential-XXXXXX", "loops", "host-service.sock");
+	assert.ok(socket.length <= 100, `${socket} is ${socket.length} characters; a unix socket path has about 100`);
 });
