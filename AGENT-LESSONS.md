@@ -54,9 +54,11 @@
   that 0.22.8 handled, and needed #118, #120 and #121 before 0.24.0. The rehearsal harness is
   tracked: `test/slow/upgrade-world.ts` extracts the previous release from this repository's tags,
   and `test/slow/upgrade-scenes.test.ts` boots it beside head — its first scene holds loop state
-  across the upgrade. Owed still: the release's journeys in the rehearsal, the base/head
-  differential, a run in flight; until then, run J1-J14 on any PR that
-  touches `src/engine.ts`, `src/requests.ts` or `src/window-executor.ts`.
+  across the upgrade, and `test/slow/upgrade-run.ts` holds that a loop the release ran is not run
+  again after it. The release's journeys are tracked as a pre-merge rehearsal: `npm run
+  journey:release` runs the previous release's own `test/journey` suite against head (its exact
+  boundary is in docs/agents/testing.md). Owed still: the base/head differential; until then, run
+  J1-J14 on any PR that touches `src/engine.ts`, `src/requests.ts` or `src/window-executor.ts`.
 
 - **A shipped playbook that reads text anyone can write says whose text it acts on.** A playbook is
   the program of an unattended run. Incident: the issue-loop implement playbook took the latest
