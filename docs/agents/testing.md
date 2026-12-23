@@ -56,6 +56,18 @@ Keep the original error with the timings. Report a budget overrun separately, ev
 
 The journey runner uses a sandbox and a stand-in model. Run one journey with `npm run journey -- J1`. The full run uses four lanes by default. Use `--lanes <n>` to change the count or `--receipt <file> --criterion journeys --produced-by <name>` to write a receipt from one process. Some existing journeys also inspect private files as evidence of progress. For a new journey, check the result through the page, terminal, or CLI. For local page development, start the host with `PI_LOOPS_PAGE_DEV=1` to reload `src/web/` on each page load.
 
+### Rehearse the previous release's journeys
+
+Before a rewrite of the request engine merges, run the previous release's own journey suite against this checkout:
+
+```sh
+npm run journey:release
+```
+
+The command extracts the newest `vX.Y.Z` tag with `git archive` and builds a disposable rehearsal tree. That tree is this checkout as the ordinary journey runner would copy it — committed, uncommitted and untracked product files included — except that `test/journey/` is the release's own suite byte for byte. The command then runs the release's own `lanes.mjs` there, so each journey boots its own sandboxed host and page from head through the release's runner. Select journeys or pass runner flags as with `npm run journey`, with the selection first: `npm run journey:release -- J1 J7 --lanes 1`. Use `--tag vX.Y.Z` for another release.
+
+This needs the same local tools as a browser journey (`pi`, `agent-browser` and its browser) and is a pre-merge rehearsal, not part of CI. The boundary is exact about what is old: the release's `test/journey/` runner, helpers and scenarios. Test support outside that directory (for example `test/downstream/fake-model.mjs`), Node, pi and the browser are the current checkout and machine. Those pieces are part of the environment head must run in, not behavior the rehearsal claims to preserve.
+
 For an explicitly live terminal check, use a scratch loops directory. A live model run can incur charges.
 
 ```sh

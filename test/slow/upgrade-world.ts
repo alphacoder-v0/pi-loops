@@ -10,10 +10,10 @@
  * hand-over's harness: a copy under `node_modules`, real processes, no model.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
+import { extractRelease as extractReleaseArchive, latestReleaseTag as latestReleaseTagIn } from "../release-archive.mjs";
 import { tmp } from "../tmp.ts";
 import { type World, world } from "./handover-world.ts";
 
@@ -21,18 +21,12 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".
 
 /** The newest release tag this checkout knows, undefined when the clone is shallow. */
 export function latestReleaseTag(): string | undefined {
-	const tags = execFileSync("git", ["tag", "--list", "v*", "--sort=-v:refname"], { cwd: REPO, encoding: "utf8" })
-		.split("\n")
-		.filter((tag) => /^v\d+\.\d+\.\d+$/.test(tag));
-	return tags[0];
+	return latestReleaseTagIn(REPO);
 }
 
 /** Extract `tag` into `dest` as the release shipped it: the archive, with no `.git`. */
 export function extractRelease(tag: string, dest: string): void {
-	const archive = path.join(tmp("pi-loops-release-"), `${tag}.tar`);
-	execFileSync("git", ["archive", "--format=tar", "-o", archive, tag], { cwd: REPO });
-	fs.mkdirSync(dest, { recursive: true });
-	execFileSync("tar", ["-xf", archive, "-C", dest]);
+	extractReleaseArchive(tag, dest, REPO);
 }
 
 /**
