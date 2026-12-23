@@ -61,6 +61,9 @@ test("[release-journeys] the command defaults to every release journey and keeps
 	assert.deepEqual(releaseJourneyArgs([]), { tag: undefined, args: ["all"] });
 	assert.deepEqual(releaseJourneyArgs(["--lanes", "2"]), { tag: undefined, args: ["all", "--lanes", "2"] });
 	assert.deepEqual(releaseJourneyArgs(["J1", "--lanes", "1"]), { tag: undefined, args: ["J1", "--lanes", "1"] });
+	assert.deepEqual(releaseJourneyArgs(["--changed", "main"]), { tag: undefined, args: ["--changed", "main"] }, "--changed is already the selection");
+	assert.deepEqual(releaseJourneyArgs(["--lanes", "1", "--changed", "main"]), { tag: undefined, args: ["--lanes", "1", "--changed", "main"] });
 	assert.deepEqual(releaseJourneyArgs(["--tag", "v1.2.3", "J7", "--reply", "pong"]), { tag: "v1.2.3", args: ["J7", "--reply", "pong"] });
 	assert.throws(() => releaseJourneyArgs(["--tag"]), /--tag needs a release tag/);
+	assert.throws(() => releaseJourneyArgs(["J1", "--against", "v1.2.3"]), /always boots this checkout/);
 });
