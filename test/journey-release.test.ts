@@ -67,3 +67,9 @@ test("[release-journeys] the command defaults to every release journey and keeps
 	assert.throws(() => releaseJourneyArgs(["--tag"]), /--tag needs a release tag/);
 	assert.throws(() => releaseJourneyArgs(["J1", "--against", "v1.2.3"]), /always boots this checkout/);
 });
+
+test("[release-journeys] a command-line argument error is the error, not a stack", () => {
+	const result = spawnSync(process.execPath, [path.join("test", "journey", "release.mjs"), "J1", "--against", "v1.2.3"], { encoding: "utf8" });
+	assert.equal(result.status, 2);
+	assert.equal(result.stderr.trim(), "--against compares another ref; the release rehearsal always boots this checkout");
+});
