@@ -5215,9 +5215,9 @@ test("the page's since words are src/seen.ts's, across midnight, in two time zon
 
 
 const STARTERS = [
-	{ name: "daily-digest", summary: "Every morning, one finding.", line: "Every morning, one finding.", readsOnly: true, needsTracker: true, budgetHintUsd: 1 },
-	{ name: "pr-watch", summary: "Watches the open pull requests.", line: "Watches the open pull requests.", readsOnly: true, needsTracker: true, budgetHintUsd: 2 },
-	{ name: "changelog-draft", summary: "Drafts the changelog entry.", line: "Drafts the changelog entry.", readsOnly: true, needsTracker: false, budgetHintUsd: 1 },
+	{ name: "daily-digest", summary: "Every morning, one finding.", line: "Every morning, one finding.", readsOnly: true, needsTracker: true },
+	{ name: "pr-watch", summary: "Watches the open pull requests.", line: "Watches the open pull requests.", readsOnly: true, needsTracker: true },
+	{ name: "changelog-draft", summary: "Drafts the changelog entry.", line: "Drafts the changelog entry.", readsOnly: true, needsTracker: false },
 ];
 async function startersPage(answers: Record<string, unknown> = {}, state: unknown = STATE) {
 	const all: Record<string, unknown> = { "/inbox?": { ...INBOX, cards: [], starters: STARTERS }, ...answers };
@@ -5236,8 +5236,8 @@ test("an empty project shows three starters, each its name, one line and Add, an
 	const { dom, cards, button, g } = await startersPage({ "/prompt": added });
 	assert.deepEqual(cards().map((c: any) => c.dataset.starter), ["daily-digest", "pr-watch", "changelog-draft"]);
 	for (const c of cards()) assert.doesNotMatch(allText(c), /reads only|tracker|about \$/, "no meta line");
-	assert.match(allText(cards()[0]), /^daily-digest≈ \$1\/dayEvery morning, one finding\.Add/, "the name with its cost, one line, and Add");
-	assert.match(allText(cards()[1]), /≈ \$2\/day/);
+	assert.match(allText(cards()[0]), /^daily-digestEvery morning, one finding\.Add/, "the name, one line, and Add — no price: the first run is not a purchase");
+	for (const c of cards()) assert.doesNotMatch(allText(c), /≈ \$\d+\/day/, "no cost chip on a starter");
 	button(cards()[2], "Add").onclick();
 	await settled();
 	const posts = dom.calls.filter((c) => c.url === `/c/${SESSION_UNDER_TEST}/prompt`);
@@ -5264,7 +5264,7 @@ test("an empty project shows three starters, each its name, one line and Add, an
 
 test("a starter's line shows whole, never cut, and a starter that costs nothing shows no cost", { timeout: 20_000 }, async () => {
 	const long = "Watches the open pull requests for what stalls them — a red check, a conflict, a review nobody answered — and reports only what changed since last time.";
-	const { dom, cards } = await startersPage({ "/inbox?": { ...INBOX, cards: [], starters: [{ ...STARTERS[1], summary: "Not shown.", line: long, budgetHintUsd: 0 }] } });
+	const { dom, cards } = await startersPage({ "/inbox?": { ...INBOX, cards: [], starters: [{ ...STARTERS[1], summary: "Not shown.", line: long }] } });
 	assert.equal(allText(cards()[0]), `pr-watch${long}Add`);
 	dom.dispose();
 });

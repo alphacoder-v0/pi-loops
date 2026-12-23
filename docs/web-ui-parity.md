@@ -607,7 +607,7 @@ weaker, and worth converting whenever one of them breaks.
       dismissal button. See the project dismissal checks in `test/web-page.test.ts` and
       *POST /inbox/clear dismisses the shown project's new findings* in `test/page-server.test.ts`.
 - [x] A project with no loop and no rule offers three starters (daily-digest, pr-watch,
-      changelog-draft), each its name, a `≈ $N/day` chip when it costs something, its recipe's `line`
+      changelog-draft), each its name, its recipe's `line`
       (one sentence of at most twelve words; its summary when it has none), whole, and **Add**, a
       secondary button. Only for the open conversation's project, since Add installs there.
       `test/web-page.test.ts`: *a starter's line shows whole, never cut, and a starter that costs

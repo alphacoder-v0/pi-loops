@@ -4818,7 +4818,6 @@ function drawStarters() {
     const head = document.createElement("div");
     head.className = "ih";
     head.append(textEl("b", "", s.name));
-    if (num(s.budgetHintUsd) > 0) head.append(textEl("span", "chip", "≈ $" + num(s.budgetHintUsd) + "/day"));
     card.append(head);
     card.append(textEl("p", "ib", str(s.line)));
     const acts = document.createElement("div");

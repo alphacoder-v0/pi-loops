@@ -122,7 +122,6 @@ export interface Starter {
 	line: string;
 	readsOnly: boolean;
 	needsTracker: boolean;
-	budgetHintUsd?: number;
 }
 
 /** The starters an empty project is offered: `starter` recipes that have a `report` level, in `STARTER_ORDER`. */
@@ -136,7 +135,7 @@ export function starters(recipes: readonly Recipe[]): Starter[] {
 		.filter((m) => m.tier === "starter" && m.levels.includes("report"))
 		.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
 		.slice(0, STARTERS_SHOWN)
-		.map((m) => ({ name: m.name, summary: m.summary, line: m.line ?? m.summary, readsOnly: true, needsTracker: m.needsTracker, ...(m.budgetHintUsd !== undefined ? { budgetHintUsd: m.budgetHintUsd } : {}) }));
+		.map((m) => ({ name: m.name, summary: m.summary, line: m.line ?? m.summary, readsOnly: true, needsTracker: m.needsTracker }));
 }
 
 export const MANIFEST_FILE = "recipe.toml";
