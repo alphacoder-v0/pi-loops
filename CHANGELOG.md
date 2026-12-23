@@ -3,6 +3,18 @@
 All notable changes to pi-loops are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.29.2] - 2026-12-23
+
+### Added
+
+- Use `at 6pm` or `at 18:30` to run a job once at the next matching local time.
+  If that time has passed today, the job runs tomorrow. When you add the job,
+  pi-loops shows the date and time it chose.
+
+### Changed
+
+- In the browser inbox, select **Ask pi to investigate** or **Dismiss…** directly on a **News** card.
+
 ## [0.29.1] - 2026-12-22
 
 ### Added
