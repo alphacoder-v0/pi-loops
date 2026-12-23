@@ -29,7 +29,9 @@ In a project with a `TODO.md` file, add an unchecked item such as `- [ ] Review 
 
 The schedule is 09:00 on this machine. The second command runs the loop now. Once it finishes, use `/cron runs todo-watch` to inspect the run, `/cron state todo-watch` to read its notes, and `/inbox` to see the finding. Run it again with the file unchanged: the loop should recognize the item in its notes and report no new finding. If the result differs, [inspect the run transcript](docs/troubleshooting.md#a-loop-finished-without-the-expected-finding).
 
-In pi, run `/pi-loops web` to open the browser. Select a report under **News** in the project inbox. Choose **More actions** → **Ask pi to investigate** for a follow-up. **Needs you** lists decisions and tool approvals. [Browser inbox actions](docs/loops.md#read-and-answer-in-the-browser)
+In pi, run `/pi-loops web` to open the browser. In the project inbox, find a report under **News**.
+On the card, select **Ask pi to investigate** for a follow-up or **Dismiss…** to give a reason.
+**Needs you** lists decisions and tool approvals. [Browser inbox actions](docs/loops.md#read-and-answer-in-the-browser)
 
 Repeated failures appear in job status. Loops and trigger checks have no default run deadline. To pause this example, enter `/cron disable todo-watch`. For more ways to use notes, compare the [commit, dependency, and CI examples](docs/loop-examples.md).
 

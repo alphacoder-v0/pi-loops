@@ -29,7 +29,11 @@ pi install npm:@alphacoder-v0/pi-loops
 
 这个任务按本机时间每天 09:00 运行。第二条命令让它现在就跑一次。结束后，用 `/cron runs todo-watch` 查看运行记录，`/cron state todo-watch` 查看笔记，`/inbox` 查看新发现。文件不变时再运行一次，预期它能从笔记里认出同一事项，不再重复报告。结果不符合预期时，可以[查看这次运行的对话记录](docs/troubleshooting.md#a-loop-finished-without-the-expected-finding)。
 
-在 pi 里运行 `/pi-loops web` 打开浏览器，然后到项目收件箱的 **News** 中阅读报告。需要 pi 跟进时，打开 **More actions**，选择 **Ask pi to investigate**。明确需要决定的问题和工具审批列在 **Needs you**。在 pi 会话中也可以[跟进、拒绝或撤回答复](docs/loops.zh-CN.md#在-pi-中处理收件箱)。连续失败显示在任务状态中。循环和触发器检查默认没有运行时限。要暂停示例，在 pi 里输入 `/cron disable todo-watch`。
+在 pi 里运行 `/pi-loops web` 打开浏览器，然后到项目收件箱的 **News** 中阅读报告。
+在报告卡片上选择 **Ask pi to investigate** 让 pi 跟进，或选择 **Dismiss…** 填写忽略原因。
+需要你决定的问题和工具审批列在 **Needs you**。
+在 pi 会话中也可以[跟进、拒绝或撤回答复](docs/loops.zh-CN.md#在-pi-中处理收件箱)。
+连续失败显示在任务状态中。循环和触发器检查默认没有运行时限。要暂停示例，在 pi 里输入 `/cron disable todo-watch`。
 
 循环任务用 `head`、`tail`、`wc -l` 读取[自己的长笔记](docs/loops.md#a-loops-notes)时无需审批。
 危险命令和其他任务的笔记仍受保护。如果 `/cron runs` 显示 `delivery pending`，
