@@ -1842,9 +1842,28 @@ function renderSidebar() {
     box.querySelectorAll("details[data-key]").forEach((d) => {
       if (d.open) openCards.add(d.dataset.key); else openCards.delete(d.dataset.key);
     });
+    // The focus in a card survives the same rebuild: the element it is on is new, so it is found
+    // again — a button by the data attribute that names its loop, a summary by its card's key.
+    // Without this the eight-second poll takes the keyboard off the card a person is working in.
+    const focused = (() => {
+      const at = document.activeElement;
+      if (!at) return null;
+      for (const key of ["run", "answer", "state", "rulestate", "copy"]) {
+        const value = at.dataset?.[key];
+        if (value) return { key, value };
+      }
+      const card = at.tagName === "SUMMARY" ? at.closest?.("details[data-key]") : null;
+      return card ? { summaryOf: card.dataset.key } : null;
+    })();
     box.innerHTML = html;
     afterSidebarDraw(box, r, a);
     wireSidebarCards(box, r);
+    if (focused) {
+      const el = focused.key
+        ? [...box.querySelectorAll("[data-" + focused.key + "]")].find((b) => b.dataset?.[focused.key] === focused.value)
+        : [...box.querySelectorAll("details[data-key]")].find((d) => d.dataset.key === focused.summaryOf)?.querySelector?.("summary");
+      el?.focus?.({ preventScroll: true });
+    }
     drawAutomationQueue(r.runQueue, r.runQueueUnavailable === true);
   }
   if (r) {

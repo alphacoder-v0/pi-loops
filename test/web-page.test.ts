@@ -592,6 +592,28 @@ test("a job's whole prompt is one click away, and stays open across a redraw", {
 	dom.dispose();
 });
 
+test("the focus on a loop card's button survives the panel's redraw, on the replacement element", { timeout: 20_000 }, async () => {
+	// The rebuild mints new elements for every card: without focus carried over, the eight-second
+	// poll takes the keyboard off the verb a person is about to press, every time (the J6 flake).
+	const automation = {
+		installed: true, dir: "/loops", inboxNew: 0, rules: [],
+		jobs: [{ id: "cron-hold", name: "hold", schedule: "every 5m", enabled: true, prompt: "p", runs: 1, cwd: "/work/api" }],
+	};
+	const dom = stubDom({ ...STATE, automation }, { messages: [] });
+	await new Function(pageScript())();
+	await dom.started();
+
+	const box = (globalThis as any).document.getElementById("auto");
+	const before = box.querySelectorAll("[data-state]")[0];
+	assert.equal(before.dataset.state, "cron-hold", "the loop's Pause is there to be reached");
+	before.focus();
+	await dom.poll(); // the eight-second timer's refresh, which rebuilds the panel
+	const after = (globalThis as any).document.activeElement;
+	assert.equal(after?.dataset?.state, "cron-hold", "the focus is on the same loop's verb");
+	assert.notEqual(after, before, "on the replacement element — the one a keypress would reach");
+	dom.dispose();
+});
+
 test("a loop card's body says where deleting it lives, with its own name in the command", { timeout: 20_000 }, async () => {
 	// The web deletes nothing — deliberate — but nothing anywhere said so, and Pause read as the only
 	// stop-like verb: a person who wanted a watch gone had no discoverable path (goalcron audit). The
