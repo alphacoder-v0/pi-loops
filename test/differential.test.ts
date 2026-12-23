@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as path from "node:path";
-import { diffBehavior, differentialArgs, differentialTempBase, normalizeStatusText, normalizeVolatile, renderDifferential } from "./differential.mjs";
+import { diffBehavior, differentialArgs, differentialHostEnv, differentialTempBase, normalizeStatusText, normalizeVolatile, renderDifferential } from "./differential.mjs";
 
 test("[differential] nested behavior differences carry their path and both values", () => {
 	const diffs = diffBehavior(
@@ -83,4 +83,9 @@ test("[differential] the workspace leaves room for the host control socket on PO
 	if (process.platform === "win32") return;
 	const socket = path.join(differentialTempBase(), "pi-loops-differential-XXXXXX", "loops", "host-service.sock");
 	assert.ok(socket.length <= 100, `${socket} is ${socket.length} characters; a unix socket path has about 100`);
+});
+
+test("[differential] the host environment takes a free page port, never an inherited fixed one", () => {
+	const env = differentialHostEnv({ dir: "/loops", agent: "/agent", piPackage: "/pi" });
+	assert.equal(env.PI_LOOPS_PAGE_PORT, "0");
 });

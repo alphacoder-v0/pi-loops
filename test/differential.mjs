@@ -252,6 +252,18 @@ export function differentialTempBase() {
 	return process.platform === "win32" ? os.tmpdir() : "/tmp";
 }
 
+/** The environment both boots and every CLI probe share. Port 0 keeps the rehearsal on a free page port even when the caller pinned one. */
+export function differentialHostEnv({ dir, agent, tmp, piPackage: pi }) {
+	return {
+		PI_LOOPS_DIR: dir,
+		PI_CODING_AGENT_DIR: agent,
+		PI_LOOPS_HOST_MODEL: "fake/fake-model",
+		PI_LOOPS_PI_PACKAGE: pi,
+		PI_LOOPS_PAGE_PORT: "0",
+		TMPDIR: tmp,
+	};
+}
+
 /**
  * Boot the release and this checkout on byte-identical state, run the same probes against both and
  * report every difference. The loops, agent and project directories are restored between the boots,
@@ -284,13 +296,7 @@ export async function runDifferential({ repo = REPO, tag = latestReleaseTag(repo
 		fs.cpSync(dir, pristine, { recursive: true });
 		fs.cpSync(agent, pristineAgent, { recursive: true });
 		fs.cpSync(project, pristineProject, { recursive: true });
-		const env = {
-			PI_LOOPS_DIR: dir,
-			PI_CODING_AGENT_DIR: agent,
-			PI_LOOPS_HOST_MODEL: "fake/fake-model",
-			PI_LOOPS_PI_PACKAGE: piPackage(),
-			TMPDIR: tmp,
-		};
+		const env = differentialHostEnv({ dir, agent, tmp, piPackage: piPackage() });
 
 		const base = await bootAndProbe({ copy, env, project });
 		restoreDir(pristine, dir);
