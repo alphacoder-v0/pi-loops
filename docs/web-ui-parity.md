@@ -362,10 +362,13 @@ weaker, and worth converting whenever one of them breaks.
       card is a `<details>` now: closed, a two-line preview and, for a failing job, a one-line error
       hint; open, the whole text and the fields the terminal's `/cron` line has. What is shown in
       full is masked with the same secret patterns as the stderr tail, and a card keeps its open or
-      closed state across the panel's eight-second redraw.
+      closed state across the panel's eight-second redraw. The redraw mints new elements for every
+      card, and the focus crosses over with them: the keyboard on a card's verb or its summary is
+      on the replacement element after the redraw, not dropped to the page.
       `test/web-page.test.ts`: *a job's whole prompt is one click away, and stays open across a
       redraw*; *a rule's condition and action are shown in full*; *a job with a last error says so
-      before it is opened*.
+      before it is opened*; *the focus on a loop card's button survives the panel's redraw, on the
+      replacement element*.
       `test/web.test.ts`: *a key in a job's prompt does not reach the page*.
 - [x] Run a job now. `test/web.test.ts`: *the run button sends pi the job's run command, and refuses an
       id it cannot use*.
