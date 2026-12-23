@@ -66,7 +66,7 @@ export function runReleaseJourneys(args, options = {}) {
 }
 
 function usage() {
-	console.error("usage: node test/journey/release.mjs [all|J1..J16 ...] [--tag <vX.Y.Z>] [journey flags]\n\nThe first argument that is not --tag must be the journey selection; other journey flags come after it. With no selection, all release journeys run against this checkout.");
+	console.error("usage: node test/journey/release.mjs [all|J1..J16 ...] [--tag <vX.Y.Z>] [journey flags]\n\nThe first argument that is not --tag must be the journey selection; other journey flags come after it, except --against: the rehearsal always boots this checkout. With no selection, all release journeys run against this checkout.");
 }
 
 /** Arguments for the release runner: consume `--tag`, default the selection to all. */
@@ -77,9 +77,10 @@ export function releaseJourneyArgs(argv) {
 		if (argv[i] === "--tag") {
 			tag = argv[++i];
 			if (!tag || tag.startsWith("--")) throw new Error("--tag needs a release tag");
-		} else args.push(argv[i]);
+		} else if (argv[i] === "--against") throw new Error("--against compares another ref; the release rehearsal always boots this checkout");
+		else args.push(argv[i]);
 	}
-	if (!args.length || args[0].startsWith("--")) args.unshift("all");
+	if ((!args.length || args[0].startsWith("--")) && !args.includes("--changed")) args.unshift("all");
 	return { tag, args };
 }
 
