@@ -1,10 +1,3 @@
-/**
- * The upgrade rehearsal with a run really run: the previous release's host runs a loop once
- * through the stand-in model, and after the upgrade head does not run it again — the cursor the
- * release's own runtime wrote is head's truth of what already ran. The byte-level scenes are
- * test/slow/upgrade-scenes.test.ts; the harness is test/slow/upgrade-world.ts.
- */
-import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
@@ -13,14 +6,14 @@ import { spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
 import { pidAlive } from "../../src/lock.ts";
 import { openStores } from "../../src/stores.ts";
-import { BASE, SOON_MS, STARTS_MS, end, inEnv, logOf, skip, until, up } from "./handover-world.ts";
-import { latestReleaseTag, releaseWorld, upgradeCopy } from "./upgrade-world.ts";
+import { BASE, SOON_MS, STARTS_MS, end, inEnv, logOf, until, up } from "./handover-world.ts";
+import { releaseWorld, upgradeCopy } from "./upgrade-world.ts";
 
-const TAG = latestReleaseTag();
 const JOB = "cron-ran1111aaaa1111aaaa1111aaaa1111";
 
-test("[upgrade] a loop the release ran is not run again after the upgrade", { timeout: 120_000, skip: skip || (TAG === undefined && "the checkout does not know the release tags") }, async () => {
-	const released = releaseWorld(TAG);
+/** The new host must honor the run that the previous release recorded. */
+export async function checkRunAfterUpgrade(tag: string | undefined): Promise<void> {
+	const released = releaseWorld(tag);
 	assert.ok(released, "the release extracts");
 	const { w, tree } = released;
 
@@ -90,4 +83,4 @@ test("[upgrade] a loop the release ran is not run again after the upgrade", { ti
 	} finally {
 		if (model.exitCode === null && model.signalCode === null) model.kill("SIGKILL");
 	}
-});
+}

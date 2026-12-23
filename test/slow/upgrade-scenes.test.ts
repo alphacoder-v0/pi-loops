@@ -12,6 +12,7 @@ import { readHostService, spawnHost } from "../../src/host-control.ts";
 import { askHost } from "../../src/host-control-channel.ts";
 import { pidAlive } from "../../src/lock.ts";
 import { BASE, SOON_MS, STARTS_MS, end, inEnv, logOf, skip, until, up } from "./handover-world.ts";
+import { checkRunAfterUpgrade } from "./upgrade-run.ts";
 import { latestReleaseTag, releaseWorld, upgradeCopy } from "./upgrade-world.ts";
 
 const TAG = latestReleaseTag();
@@ -178,3 +179,9 @@ test("[upgrade] a loops directory the last version-2 release left converts at he
 		await end(w);
 	}
 });
+
+// The scenes reuse compiled modules at one install path. Each gets fresh state and starts its own hosts.
+test("[upgrade] a loop the release ran is not run again after the upgrade", {
+	timeout: 120_000,
+	skip: skip || (TAG === undefined && "the checkout does not know the release tags"),
+}, () => checkRunAfterUpgrade(TAG));
