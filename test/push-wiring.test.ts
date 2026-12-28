@@ -117,7 +117,13 @@ test("[push-window-inject] an injecting push is stored with its receiver, delive
 	const dir = tmp("pi-loops-push-inject-");
 	const audit = new TriggerStore(dir);
 	const promoted: string[] = [];
-	const deps = (events: EventLog, over: { over?: boolean } = {}) => ({ events, audit, budget: () => ({ spent: 2, cap: 1, over: over.over ?? false }), promote: (c: string) => { promoted.push(c); return "chat" as const; }, injectAndRun: () => "inbox" as const, log: () => undefined, now: Date.now });
+	let turns = 0;
+	const deps = (events: EventLog, over: { over?: boolean } = {}) => ({
+		events, audit, budget: () => ({ spent: 2, cap: 1, over: over.over ?? false }),
+		promote: (c: string) => { promoted.push(c); return "chat" as const; },
+		injectAndRun: () => { turns++; return "inbox" as const; },
+		log: () => undefined, now: Date.now,
+	});
 	const window = new EventLog(dir, "window");
 	const first = window.append("mcp:hub", JSON.stringify(note("k1", "deploy finished")));
 	assert.equal(first.receiver.kind, "window");
@@ -138,8 +144,10 @@ test("[push-window-inject] an injecting push is stored with its receiver, delive
 	assert.equal(await injectPush(deps(window, { over: true }), fourth, pushTrigger(fourth)!, "inject_and_run"), undefined);
 	assert.ok(audit.listAudit(10, (r) => r.traceId === fourth.id).some((r) => r.state === "budget_exceeded"));
 	// A turn that went to the inbox says so in its audit row.
+	assert.equal(turns, 0, "summaries, duplicates and over-budget pushes start no model turn");
 	const fifth = window.append("mcp:hub", JSON.stringify(note("k5")));
 	const inboxed = await injectPush(deps(window), fifth, pushTrigger(fifth)!, "inject_and_run");
+	assert.equal(turns, 1, "an explicitly configured semantic turn still runs");
 	assert.equal(inboxed?.promoted, false);
 	assert.equal((audit.listAudit(10, (r) => r.traceId === fifth.id && r.type === "trigger_result")[0]?.details as any)?.to, "inbox");
 });

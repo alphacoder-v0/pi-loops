@@ -13,6 +13,7 @@ export const LAUNCH_FLAGS = new Set(["web", "tui", "port", "host", "allow-host",
 
 /** Each subcommand, and the line that starts its section of `CLI_USAGE`. */
 export const USAGE_SECTIONS: Record<string, string> = {
+	automation: "pi-loops automation",
 	web: "pi-loops [--web", tui: "pi-loops [--web", open: "pi-loops open", upgrade: "pi-loops upgrade", "install-launcher": "pi-loops install-launcher", "uninstall-launcher": "pi-loops uninstall-launcher",
 	export: "pi-loops export", import: "pi-loops import", sessions: "pi-loops sessions", inspect: "pi-loops inspect",
 	resume: "pi-loops resume", start: "pi-loops start | stop", stop: "pi-loops start | stop", restart: "pi-loops start | stop", status: "pi-loops start | stop",

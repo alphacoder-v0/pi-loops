@@ -1162,7 +1162,7 @@ function renderToolResultMessage(message, fromStream) {
   const el = toolResult(message.toolName || "tool", text, message.isError, message.toolCallId ?? message.id);
   for (const c of parts) if (c && c.type === "image" && c.data) el.append(imageOf(c));
   // A create tool's proposal, as it lands: its card is fetched at once.
-  if ((message.toolName === "cron_create" || message.toolName === "new_trigger") && fromStream) watchResult(message);
+  if (fromStream) watchResult(message);
 }
 
 /** pi-loops's own turn: a recipe's hand-over is folded to its first sentence, a click opening the rest. */
@@ -5688,7 +5688,7 @@ if (window.addEventListener) window.addEventListener("popstate", () => { showPan
 
 /**
  * The sentence is a chat message ('Watch for: …'), queued and cancellable like any other. The model
- * answers it with cron_create or new_trigger, which write a proposal: the job or the rule, waiting
+ * answers it with a proposal through Bash or a create tool: the job or the rule, waiting
  * for the person (design 2.5). The page draws each proposal of this conversation from GET /watch as
  * a card, in the box when the sentence that made it is being read there, else in the transcript;
  * its buttons post to /watch/answer, and the answer turns the card into a receipt. Nothing here
@@ -5915,7 +5915,7 @@ function watchTurnEnded() {
 /** The create tool's result, live: it wrote a proposal, so its card is fetched now and not at the next timer. */
 function watchResult(message) {
   const d = message.details || {};
-  if (message.isError || d.proposed !== true) return;
+  if (message.isError || d.proposed !== true || !d.id) return;
   if (watchReading) {
     watchReading.gotPlan = true;
     clearTimeout(watchReading.timer);

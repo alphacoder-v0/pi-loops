@@ -144,7 +144,10 @@ test("every subcommand in docs/cli.md prints its usage for --help, exits 0 and w
 	const env = { HOME: home, PI_CODING_AGENT_DIR: path.join(home, ".pi", "agent"), PI_LOOPS_DIR: path.join(root, "loops"), PATH: `${path.join(home, ".local", "bin")}${path.delimiter}${process.env.PATH}`, PI_LOOPS_HOST: "off" };
 	const work = path.join(root, "work");
 	for (const dir of [home, work, path.join(home, ".local", "bin"), env.PI_LOOPS_DIR]) fs.mkdirSync(dir, { recursive: true });
-	const subcommands = ["web", "tui", "upgrade", "install-launcher", "uninstall-launcher", "export", "import", "sessions", "inspect", "start", "stop", "restart", "status", "abort", "pair", "recipe", "inbox", "host"];
+	const subcommands = [
+		"web", "tui", "upgrade", "install-launcher", "uninstall-launcher", "export", "import", "sessions", "inspect",
+		"start", "stop", "restart", "status", "abort", "pair", "recipe", "inbox", "host", "automation",
+	];
 	const before = [...tree(root)];
 	// Each subcommand through `runCli`, the one function the bin calls, in this process.
 	const help = async (argv: string[]): Promise<{ code: number; stdout: string }> => {

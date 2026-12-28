@@ -82,7 +82,11 @@ import { type TriggerOutcome, deliveryOf, eventsInRows, injectPush, pushTrigger,
 import { checkRow } from "./check-tick.ts";
 import { scheduleAudit } from "./job-tune.ts";
 import { type Trigger, auditArgs, newTraceId, TriggerStore, pathGateAt, resolveRuleRef } from "./triggers.ts";
-import { type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost, automationTools, checkJobName, confirmControlPlane, controlTarget, createLoopJob, toolsDropped, resolveCronRef, removedLine } from "./tools.ts";
+import {
+	type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost,
+	automationTools, offerWatch, checkJobName, confirmControlPlane, controlTarget, createLoopJob,
+	toolsDropped, resolveCronRef, removedLine,
+} from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
 import { clearUiPref, panelEnabled, readUiPrefs, writeUiPref } from "./ui-prefs.ts";
 import { copyVersion, olderWindowLine } from "./handover.ts";
@@ -3409,9 +3413,14 @@ export default function piLoops(pi: ExtensionAPI) {
 			ctx.ui.notify("usage: /new-trigger <natural-language trigger request>", "warning");
 			return;
 		}
-		const prompt =
-			"The user asked pi to create a dynamic trigger. Extract the trigger condition and action from the request, then call new_trigger with structured condition and action fields. Dynamic triggers fire once by default; set fire_once=false only when the user explicitly asks for a repeating trigger. Do not require a fixed syntax. If either the condition or action is missing, ask one concise clarification question instead of calling tools.\n\nUser request:\n" +
-			args.trim();
+		const how = ctx.hasUI && pi.getActiveTools().includes("bash")
+			? "Use the scheduling skill and Bash to propose the rule with pi-loops automation propose."
+			: "Use new_trigger with structured condition and action fields.";
+		const prompt = [
+			"Extract the trigger condition and action from the request. " + how,
+			"Fire once unless the person asks to repeat. If either part is missing, ask one question first.",
+			"Never perform the action now.", "", "User request:", args.trim(),
+		].join("\n");
 		await handOver(newTriggerRow(prompt, rowAddress()));
 	}
 
@@ -3482,6 +3491,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	/** The seats of this window's guard: `confirmTool` passes a scheduled turn's call only where the guard judged it in one. */
 	const windowSeats = new GuardSeats();
 	for (const def of automationTools({ hop, actor: "tool" }, toolHost)) pi.registerTool(def);
+	pi.on("tool_result", (event, ctx) => offerWatch(toolHost, hop, ctx.hasUI, event));
 	// The cap on a scheduled turn's calls while this window runs it (src/window-executor.ts
 	// `windowGuard`): the decision is there, this only hands it what pi is in, what config.toml says,
 	// the inbox a question is filed in, and where the turn's job is read.

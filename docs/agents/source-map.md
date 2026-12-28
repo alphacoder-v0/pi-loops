@@ -12,7 +12,7 @@ Paths are relative to the repository root. When you add or move a file under `sr
 | Fix delivery to an open or closed conversation | [Window and background delivery](../design.md#2-work-in-a-window-and-in-the-background), [lease and held turn](../../CONTEXT.md) | [engine.ts](../../src/engine.ts) decides which row to take, [window-executor.ts](../../src/window-executor.ts) and [background-executor.ts](../../src/background-executor.ts) deliver it | [Engine](../../test/engine.test.ts), [held turns](../../test/sim-held.test.ts) |
 | Change what a yes in the inbox permits | [The inbox](../loops.md#the-inbox) | [guard.ts](../../src/guard.ts) judges the call, [ask.ts](../../src/ask.ts) defines transitions, [answers.ts](../../src/answers.ts) writes them | [Answer protocol](../../test/ask.test.ts), [resumed runs](../../test/answer-lanes.test.ts) |
 | Change an Inbox button or another browser action | [Page behaviour and named tests](../web-ui-parity.md) | [web/page.js](../../src/web/page.js) handles input, [page-server.ts](../../src/page-server.ts) handles requests | [Page interaction](../../test/web-page.test.ts) or [server response](../../test/page-server.test.ts), then browser journeys |
-| Change how pi's agent chooses a loop or trigger | [Shipped skill](../../skills/pi-loops/SKILL.md#pick-the-right-primitive) | Keep the skill consistent with the descriptions the model receives in [tools.ts](../../src/tools.ts). | [Schedule wording and inbox CLI](../../test/scoping.test.ts), [gate refusal wording](../../test/tools.test.ts) |
+| Change how pi's agent chooses a loop or trigger | [Shipped skill](../../skills/pi-loops/SKILL.md#choose-the-task) | Keep the skill consistent with the descriptions the model receives in [tools.ts](../../src/tools.ts). | [Schedule wording and inbox CLI](../../test/scoping.test.ts), [gate refusal wording](../../test/tools.test.ts) |
 | Write or edit a packaged recipe | [Recipe authoring](../recipes.md#writing-a-recipe) | Edit the manifest and playbooks in [recipes/](../../recipes/). The run reads the playbook unattended. | [Packaged manifests and playbooks](../../test/recipe.test.ts) |
 | Change which project hooks or MCP credentials can load | [Hook settings](../hooks.md), [MCP configuration](../mcp.md#configuration) | [trust.ts](../../src/trust.ts) decides project trust. [hooks.ts](../../src/hooks.ts) gates project hooks. [mcp.ts](../../src/mcp.ts) distinguishes project and user credential references. | [Project hook trust](../../test/hooks.test.ts), [credential source](../../test/mcp-token.test.ts) |
 | Change a recipe format, hook payload, or CLI output consumed by another program | [Public contract](../../CONTRACT.md), [downstream examples](../downstream.md) | [recipe.ts](../../src/recipe.ts), [hooks.ts](../../src/hooks.ts), or [cli.ts](../../src/cli.ts) | `npm run check:downstream` and `npm run check:contract` |
@@ -40,6 +40,7 @@ src/job-status.ts           what a list shows for one job, folded from its clock
 src/clock.ts                the schedule cursor in clock.json, pure tick decisions and their compare-and-set writes
 src/settle.ts               how a plain job's turn ends, as one table: what becomes of its row and of its job, for each way a run ends
 src/loop-result.ts           keep a checked result until both the inbox and the notes have it
+src/file-change.ts          a recipe that compares numeric fields in one public file without a model
 src/loop-run.ts              one loop run, its stop record, and its ordered closing writes
 src/notes.ts                a loop's notes: the one cap at the write, the `[reported]` lines, the `[notes-files]` lines
 src/ticker.ts               one process timer and its typed, ordered riders
@@ -53,6 +54,7 @@ src/goal.ts                 /goal: the stop-condition state machine, evaluator p
 src/ask.ts                  a question from a background run and its answer, as values: the shapes, the table of steps, the pure deciders, and `PROTOCOL`, the writes of each transition in order
 src/answers.ts              the writers of every transition of an answer: the one module that holds inbox.lock and a lane's lock together
 src/tools.ts                the cron/trigger tool definitions (interactive session and sub-sessions)
+src/watch-request.ts        validate a draft from the shell before the window offers a watch
 src/watch-plan.ts           a watch from one sentence, as the question cron_create and new_trigger ask before they create: the plan, its card, the dialog's title and options, and the one place an answer becomes store fields
 src/protocol.ts             <loop-state>/<inbox>/<verdict> protocol, caps
 src/schedule.ts             cron / every / once parsing, due computation
@@ -62,6 +64,7 @@ src/args.ts                 the arguments of /cron add, /cron set, /cron trace a
 src/thinking.ts             which thinking levels exist, asked wherever one is typed or handed over
 src/slots.ts                the one sub-agent concurrency pool both pipelines and /goal draw from
 src/run-list.ts             the runs that are going in this process, as one list; a claim on a row is written only through it
+src/automation-list.ts      project jobs and rules for the shell and the model
 src/job-health.ts           which loops and trigger rules count as failing, and the badge/summary line and `[failing ×N]` mark that say so
 src/job-signal.ts           what a loop's runs came to: findings filed, claimed, dismissed, and the quiet streak `/cron` marks
 src/job-lines.ts            the `/cron` listing itself, out of the unimportable extension so a marker or column is testable
@@ -143,7 +146,7 @@ src/error-text.ts           `errorText`: a caught error as the one line of text 
 src/web.mjs                 the browser page as strings (`renderDoor`, `ICON`, `PAGE`), declared in src/web.d.mts
 src/web/page.js             the page's script: plain browser JavaScript, one classic script, no imports
 src/web/page.css            the page's stylesheet, with the token block the Background view reads too
-skills/pi-loops/            when the agent should reach for cron_create, new_trigger and the inbox
+skills/pi-loops/            project automation through Bash, confirmation and refusal
 recipes/<name>/             a recipe: recipe.toml, the playbooks its jobs read, an optional setup script; _tracker-setup.md and _tracker/ are the prompt and templates the wizard hands to the session
 examples/                   a dependency-free MCP push server, and an mcp.toml to point at it
 test/                       node --test, run by scripts/test.mjs; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server

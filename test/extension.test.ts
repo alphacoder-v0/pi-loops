@@ -1,5 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { loadConfig } from "../src/config.ts";
+import { EventLog } from "../src/events.ts";
+import { createHostRuntime } from "../src/host-runtime.ts";
 import { RunQueueStore } from "../src/run-queue.ts";
 import { openStores } from "../src/stores.ts";
 import { loadExtension } from "./extension-harness.ts";
@@ -76,9 +81,11 @@ test("[harness] a recipe's confirmation leads with what saying yes gets — outc
 		const receipt = ext.text().split("installed recipe changelog-draft")[1] ?? "";
 		assert.ok(receipt, `the receipt was shown (got: ${ext.text().slice(-400)})`);
 		assert.match(receipt, /job changelog-draft: weekdays 18:00 \(next run /, "the job in the same words");
-		assert.ok(receipt.indexOf("job changelog-draft") < receipt.indexOf("file →"), "the job leads the receipt, before the file mechanics");
+		const files = receipt.indexOf("2 files →");
+		assert.ok(files > 0, "the receipt counts the playbook and the skill");
+		assert.ok(receipt.indexOf("job changelog-draft") < files, "the job leads the receipt, before the files");
 		assert.match(receipt, /when a loop finds something or needs you, it lands in your inbox/, "the one proactive-feed fact: where a finding goes");
-		assert.ok(receipt.indexOf("lands in your inbox") < receipt.indexOf("file →"), "said with the outcome, before the file mechanics");
+		assert.ok(receipt.indexOf("lands in your inbox") < files, "said with the outcome, before the file mechanics");
 	} finally {
 		await ext.stop();
 	}
@@ -89,8 +96,6 @@ test("[run-label] /cron run's word for an unnamed loop is the short label every 
 	try {
 		ext.ctx.sessionManager.appendMessage({ role: "user", content: "hello", timestamp: Date.now() });
 		await ext.command("cron", 'add "every 30m" check the thing');
-		const fs = await import("node:fs");
-		const path = await import("node:path");
 		const book = () => JSON.parse(fs.readFileSync(path.join(ext.dir, "jobs.json"), "utf8"));
 		assert.ok(book().jobs[0], `the job was added (got: ${ext.text().slice(-300)})`);
 		// `/cron set --name -` clears it: how an unnamed job happens in practice.
@@ -148,3 +153,51 @@ for (const [stopReason, state] of [["error", "failed"], ["aborted", "cancelled"]
 		} finally { await ext.stop(); }
 	});
 }
+
+test("[skill-proposal] /new-trigger asks for a rule through Bash in the interactive window", async () => {
+	const ext = await loadExtension();
+	try {
+		await ext.command("new-trigger", "When the build finishes, show the result");
+		const turn = JSON.stringify(ext.sent);
+		assert.match(turn, /pi-loops automation propose/);
+		assert.match(turn, /When the build finishes, show the result/);
+		assert.doesNotMatch(turn, /call new_trigger/);
+		assert.deepEqual(openStores(ext.dir).rules.load(), []);
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[file-change] a confirmed recipe reaches the host queue with the read cap and no model", async () => {
+	const ext = await loadExtension({ confirms: [true] });
+	const { dir, cwd } = ext;
+	try {
+		await ext.command("recipe", `add ${path.resolve("examples/version-watch")} --level report`);
+		assert.ok(ext.confirmations.some(({ body }) => body.includes("@file-change VERSION #.#.#")));
+	} finally {
+		await ext.stop();
+	}
+	let calls = 0;
+	const host = createHostRuntime({
+		dir, config: () => loadConfig(dir), session: () => ({ cwd }),
+		runner: async () => { calls++; throw new Error("model called"); },
+		mcpTools: () => [], log: () => undefined,
+	});
+	const [job] = host.stores.jobs.load();
+	assert.equal(job.recipe, "version-watch");
+	assert.deepEqual(job.tools, ["read"]);
+	assert.equal(job.prompt, "@file-change VERSION #.#.#");
+	assert.equal(job.stateful, true);
+	const values = ["1.0.0", "2.0.0", "2.0.0"];
+	for (const value of values) {
+		fs.writeFileSync(path.join(cwd, "VERSION"), value + "\n");
+		assert.equal(await host.loops.runNow(job.id), true);
+		await host.drain(5000);
+		assert.equal(host.stores.jobs.readState(job.id), value);
+	}
+	assert.equal(calls, 0);
+	const findings = host.stores.inbox.list().map((r) => r.text);
+	assert.deepEqual(findings, ["VERSION: 1.0.0 → 2.0.0"]);
+	const samples = new EventLog(dir, "background").newest().filter((e) => e.source.startsWith("file:"));
+	assert.deepEqual(samples.reverse().map((e) => e.raw), values.map((v) => v + "\n"));
+});

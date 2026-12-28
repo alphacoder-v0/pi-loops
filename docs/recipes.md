@@ -76,15 +76,16 @@ answered. `/recipe list` shows them in those two groups.
 6. **The install.** The playbooks are copied to `.agents/skills/<recipe>/`, with an untouched copy of each
    under `.orig/` and a `.recipe.json` record (version, level, when). The directory (and the
    tracker description) is listed in `.git/info/exclude` — git's own place for a rule that belongs to one clone — so the repository
-   is not touched and nothing shows in `git status`. pi discovers the copies as `/skill:` commands,
-   which is how a person runs one step by hand when the loop's judgement needs checking — once the
-   project is trusted: a directory that gains `.agents/skills/` is one pi asks about at its next
-   start (`/trust`). The loops do not depend on that; they read the files by path.
+   is not touched and nothing shows in `git status`. In a trusted project, pi discovers a task by its `SKILL.md` in the
+   installed directory or a subdirectory. A playbook file by itself does not register a command.
+   Open a fresh session after installation. For example, use `/skill:daily-digest health` or
+   `/skill:issue-triage`. Check the project and its scripts before trusting it. Existing jobs
+   keep their prompts when you update the files.
 7. **The setup script**, if any, runs once in the project (issue-loop's creates the tracker's
    labels; it is idempotent). A failure stops before any job is created and prints the output; the
    files stay in place and `/recipe add` again resumes.
 8. **The jobs**, through the same code path as `/cron add`, each carrying `recipe: "<name>"` so
-   `/recipe list` and `/recipe remove` can find them. Each prompt is a pointer:
+   `/recipe list` and `/recipe remove` can find them. By default each prompt is a pointer, for example
    `Read .agents/skills/issue-loop/triage.md and do what it says for this repository.` The
    procedure is read fresh on every run; edit the file and the next run follows the edit.
    The jobs belong to the conversation that ran `/recipe add`, which is told of their findings. A
@@ -167,10 +168,10 @@ any other — a recipe is how they were made, not what they are.
 The `version-watch` example checks a project's `VERSION` file each morning. The first valid version
 becomes the baseline. A later change produces one inbox finding with the old and new values.
 
-The [manifest](../examples/version-watch/recipe.toml) sets the job name, schedule, and tools.
-The [playbook](../examples/version-watch/watch.md) tells the loop what to read, what to remember,
-and when to report. To write your own recipe, copy these two files and change the schedule in the
-manifest or the reporting rule in the playbook.
+The [manifest](../examples/version-watch/recipe.toml) sets the schedule, tools and comparison.
+The [playbook](../examples/version-watch/watch.md) describes the rules for a manual review.
+The [skill](../examples/version-watch/SKILL.md) shows how to check the installation.
+Copy the entire directory to keep the files together.
 
 With pi-loops installed, run these commands from the checkout root to preview a copy in a temporary project.
 
@@ -190,12 +191,26 @@ Start `pi` in the temporary project. Enter the following commands one at a time 
 /cron list
 ```
 
-Look for `version-watch` in the job list. The job reads the installed playbook at
-`.agents/skills/version-watch/watch.md`. If you previously ran `pi-loops recipe add ./version-watch`
+Look for `version-watch` in the job list. Its prompt is `@file-change VERSION #.#.#`.
+A scheduled comparison runs without a shell or a model. Editing the playbook alone does not change it.
+If you previously ran `pi-loops recipe add ./version-watch`
 in the shell, the files are already there. Use the same `./version-watch` path in pi to create the job.
 
 When you finish, enter `/recipe remove version-watch` in pi and confirm. This removes the job and keeps
 the playbook files. See [editing, updating, and removing recipes](#editing-updating-removing) for other options.
+
+### Compare a public number
+
+A stateful recipe job can set `prompt = "@file-change BUILD #-#"` and `tools = ["read"]`.
+Use a regular file in the project root. Its name starts with an ASCII letter or digit and can also
+contain dots, underscores and hyphens, up to 64 characters. Each `#` stands for a run of decimal digits.
+Separate fields with a dot, hyphen or underscore. A final LF or CRLF is allowed. Values compare as text.
+The run checks read permission each time and refuses a checker, a command gate or an invalid specification.
+Use only public files. Before comparison, the event log stores the entire reading, even a malformed line,
+with its project, job, request and receipt time. A retry uses that reading while the log retains it.
+A missing, unreadable, linked, invalid or oversized file (over 200 bytes) leaves the last valid notes
+in place and produces no finding. The first valid sample initializes the notes. A change produces one
+finding. Other recipe prompts continue to run as model turns.
 
 ### Annotated manifest
 
@@ -214,7 +229,7 @@ needs = ["gh", "ci-workflows"]      # optional; preflight checks at every level 
 needs_propose = ["git-remote"]      # optional; the same, added at propose and act
 levels = ["propose", "act"]         # which positions of the dial the playbooks understand
 setup = "labels.sh"                 # optional; shown, then run once, before the jobs exist
-files = ["RESEARCH.template.md"]    # optional; copied beside the playbooks unchanged
+files = ["SKILL.md", "RESEARCH.template.md"]  # optional extra files, copied unchanged
 budget_hint_usd = 10                # optional; only a hint in `show` and the confirmation
 
 [[job]]
@@ -224,6 +239,11 @@ playbook = "triage.md"              # the file this job's runs read
 timeout = "45m"                     # optional: verify, timeout, thinking, tools, prompt, gate
 gate = "gh issue list --json number,updatedAt"  # optional: the job's --gate, a command run before each run
 ```
+
+An optional `starter_order` at the top level is a positive integer. Lower numbers come first
+among starters that support report mode. Unranked starters follow. Names break ties.
+For multiple tasks, put one `<task>/SKILL.md` per task in `files` and link to the editable playbook.
+List scripts there too. Keep data and commands separate. Pass data as arguments.
 
 A job's `gate` is the `--gate` a person would type (see [loops.md](loops.md), "A gate: no model call
 while nothing changed"): one command that pi-loops runs before each scheduled run, at most once a
@@ -322,6 +342,11 @@ command is `npm run ci`, and a release needs a one-time password — so the rele
 propose, which is what `changelog-draft` does everywhere.
 
 ## daily-digest
+
+For the local health check alone run `node .agents/skills/daily-digest/health.mjs` at the project root.
+It needs Node 22.6 or later and `pi-loops` on PATH. On exit 0 the JSON contains `failures` (at least
+two consecutive failures) and `waiting` (new findings older than three days). Exit 1 means a read failed
+and exit 2 means extra arguments. This read never approves or dismisses a finding.
 
 One job at nine, one level. It reads the tracker, the latest run on the default branch, the last
 day's commits, and the automation's own health — a loop that failed its last two runs, a finding

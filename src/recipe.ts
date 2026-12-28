@@ -47,6 +47,7 @@ export interface RecipeManifest {
 	summary: string;
 	/** One sentence of at most twelve words: what the loop does, as a starter card shows it. */
 	line?: string;
+	starterOrder?: number;
 	needsTracker: boolean;
 	levels: AutonomyLevel[];
 	/**
@@ -109,8 +110,6 @@ export function installScope(sessionFile: string | undefined, exists: (p: string
 	return sessionFile && exists(sessionFile) ? {} : { projectOwned: true };
 }
 
-/** The order an empty project is offered the starters in; one not named here comes after, by name. */
-export const STARTER_ORDER = ["daily-digest", "pr-watch", "changelog-draft"] as const;
 /** How many starters an empty project is offered. */
 export const STARTERS_SHOWN = 3;
 
@@ -124,16 +123,13 @@ export interface Starter {
 	needsTracker: boolean;
 }
 
-/** The starters an empty project is offered: `starter` recipes that have a `report` level, in `STARTER_ORDER`. */
+/** Report starters appear in manifest order, then by name. */
 export function starters(recipes: readonly Recipe[]): Starter[] {
-	const rank = (name: string) => {
-		const at = (STARTER_ORDER as readonly string[]).indexOf(name);
-		return at < 0 ? STARTER_ORDER.length : at;
-	};
+	const rank = (m: RecipeManifest) => m.starterOrder ?? Infinity;
 	return recipes
 		.map((r) => r.manifest)
 		.filter((m) => m.tier === "starter" && m.levels.includes("report"))
-		.sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name))
+		.sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 		.slice(0, STARTERS_SHOWN)
 		.map((m) => ({ name: m.name, summary: m.summary, line: m.line ?? m.summary, readsOnly: true, needsTracker: m.needsTracker }));
 }
@@ -183,7 +179,10 @@ function unknownKeys(t: TomlTable, known: string[], where: string): void {
 	if (extra.length) throw new Error(`${where}: unknown key ${extra.map((k) => `"${k}"`).join(", ")} (keys are ${known.join(", ")})`);
 }
 
-const MANIFEST_KEYS = ["name", "summary", "line", "tier", "useful_when", "needs_tracker", "levels", "needs", "needs_propose", "budget_hint_usd", "setup", "files", "job"];
+const MANIFEST_KEYS = [
+	"name", "summary", "line", "tier", "starter_order", "useful_when", "needs_tracker", "levels",
+	"needs", "needs_propose", "budget_hint_usd", "setup", "files", "job",
+];
 const JOB_KEYS = ["name", "schedule", "playbook", "verify", "timeout", "thinking", "tools", "prompt", "gate"];
 
 /** The sentence a recipe job's prompt is, unless the manifest says otherwise. */
@@ -241,6 +240,15 @@ function manifestBudget(doc: TomlTable, where: string): number | undefined {
 	const budget = doc.budget_hint_usd;
 	if (budget !== undefined && (typeof budget !== "number" || budget < 0)) throw new Error(`${where}: budget_hint_usd must be a non-negative number`);
 	return budget as number | undefined;
+}
+
+function starterOrderOf(doc: TomlTable, where: string): number | undefined {
+	const rank = doc.starter_order;
+	if (rank === undefined) return undefined;
+	if (typeof rank !== "number" || !Number.isSafeInteger(rank) || rank < 1) {
+		throw new Error(`${where}: starter_order must be a positive integer`);
+	}
+	return rank;
 }
 
 function manifestTier(doc: TomlTable, where: string): RecipeTier {
@@ -324,7 +332,11 @@ export function parseManifest(text: string, opts: { now?: number } = {}): Recipe
 	const needs = manifestChecks(doc, "needs", where);
 	const needsPropose = manifestChecks(doc, "needs_propose", where);
 	const jobs = manifestJobs(doc, where, name, opts);
-	return { name, summary, line, needsTracker: bool(doc, "needs_tracker", where) ?? false, levels, tier, usefulWhen, needs, needsPropose, setup, files, budgetHintUsd: budget, jobs };
+	return {
+		name, summary, line, needsTracker: bool(doc, "needs_tracker", where) ?? false, levels, tier,
+		...(doc.starter_order === undefined ? {} : { starterOrder: starterOrderOf(doc, where) }),
+		usefulWhen, needs, needsPropose, setup, files, budgetHintUsd: budget, jobs,
+	};
 }
 
 /** Relative, inside the directory, and a single file: no `..`, no absolute path, no trailing slash. */
@@ -646,8 +658,16 @@ function refuseSymlinks(projectDir: string, targetDir: string, files: string[]):
 	// Every existing ancestor from the project down to the install directory, then every destination.
 	const rel = path.relative(projectDir, targetDir).split(path.sep);
 	for (let i = 1; i <= rel.length; i++) check(path.join(projectDir, ...rel.slice(0, i)));
-	const dests = files.flatMap((f) => [path.join(targetDir, f), path.join(targetDir, ".orig", f), ...f.split("/").slice(0, -1).map((_, i, parts) => path.join(targetDir, ...parts.slice(0, i + 1)))]);
-	for (const d of [path.join(targetDir, ".orig"), path.join(targetDir, RECORD_FILE), ...dests]) check(d);
+	check(path.join(targetDir, ".orig"));
+	check(path.join(targetDir, RECORD_FILE));
+	for (const file of files) {
+		const parts = file.split("/");
+		for (let i = 1; i <= parts.length; i++) {
+			const prefix = parts.slice(0, i);
+			check(path.join(targetDir, ...prefix));
+			check(path.join(targetDir, ".orig", ...prefix));
+		}
+	}
 	if (fs.existsSync(targetDir)) {
 		const real = fs.realpathSync(targetDir);
 		if (real !== root && !real.startsWith(root + path.sep)) throw new Error(`${targetDir} resolves outside the project (${real}); refusing to write there`);

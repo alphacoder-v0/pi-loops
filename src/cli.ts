@@ -8,6 +8,8 @@
  *   pi-loops export [--session <id>] [--cwd <dir>] [--output <file>] [--exclude-triggers]
  *   pi-loops import <file> [--cwd <dir>] [--activate-triggers=off|ask|on]
  */
+import { draftReceipt, watchRequest } from "./watch-request.ts";
+import { projectAutomation } from "./automation-list.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { plural } from "./plural.ts";
 import { piPackage } from "./pi-resolver.mjs";
@@ -163,6 +165,11 @@ const CLI_USAGE = [
 	"",
 	"pi-loops inbox list [--all] [--cwd <dir>] | claim <id> | dismiss <id> [--reason <text>] | cancel <id>   [--json]",
 	"    List, claim or dismiss findings with no pi open.",
+	"",
+	"pi-loops automation list --json",
+	"    Show this project's scheduled jobs and trigger rules.",
+	"pi-loops automation propose <json>",
+	"    Check a draft. A direct Bash call in a saved interactive conversation offers it for confirmation.",
 	"",
 	"pi-loops events list [--limit <n>] | replay <id>",
 	"    List the stored pushes and gate readings, or make the rows of one again, so pi-loops in the background runs them once more.",
@@ -331,6 +338,7 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 		["uninstall-launcher", () => uninstallLauncher(launcherDirFlag(flags), out)],
 		["recipe", () => recipeCommand(positional, { level: str("level"), overwrite: flags.has("overwrite") }, cwd, loopsDir, out)],
 		["inbox", () => inboxCommand(positional, { all: flags.has("all"), json: flags.has("json"), reason: flags.get("reason") }, cwd, loopsDir, out)],
+		["automation", () => automationCommand(positional, flags, loopsDir, cwd, out)],
 		["events", () => eventsCommand(positional, { limit: flags.get("limit") }, loopsDir, out)],
 		["sessions", () => sessionsCommand(flags, agentDir, loopsDir, cwd, out)],
 		["inspect", () => inspectCommand(positional, out)],
@@ -343,6 +351,24 @@ export async function runCli(argv: string[], out: (line: string) => void = conso
 	// 0.22.8 shipped `pi-loops host status|abort|stop`: they stay spellings of the same commands.
 	if (SERVICE_VERBS.has(command) || command === "host") return serviceDispatch(command, verb, words, flags, loopsDir, out);
 	return unknownCommand(command, agentDir, out);
+}
+
+function automationCommand(args: string[], flags: Map<string, string | true>, dir: string, cwd: string,
+	out: (line: string) => void): number {
+	if (args[0] === "list" && args.length === 1 && flags.get("json") === true && flags.size === 1) {
+		out(JSON.stringify(projectAutomation(dir, cwd)));
+		return 0;
+	}
+	if (args[0] !== "propose" || args.length !== 2 || flags.size) {
+		throw new UsageError("use pi-loops automation list --json or pi-loops automation propose <json>");
+	}
+	try {
+		watchRequest(args[1], dir);
+	} catch (err) {
+		throw new UsageError(`automation: ${errorText(err)}`);
+	}
+	out(draftReceipt(args[1]));
+	return 0;
 }
 
 /** The routes that never reach a command: launching the app, the version, and the usage. */
@@ -1057,6 +1083,7 @@ const GLOBAL_FLAGS = new Set(["cwd", "help"]);
 
 /** The flags each subcommand reads beside the global ones; any other is refused, not ignored. */
 const VERB_FLAGS: Record<string, readonly string[]> = {
+	automation: ["json"],
 	upgrade: ["check"], "install-launcher": ["dir"], "uninstall-launcher": ["dir"], import: ["activate-triggers"], export: ["session", "output", "exclude-triggers"],
 	sessions: ["limit", "all"], recipe: ["level", "overwrite"], inbox: ["all", "json", "reason"], start: ["foreground"], status: ["url"],
 	inspect: [], stop: [], restart: [], abort: [], pair: [], open: ["loops-dir"], events: ["limit"], resume: [],
@@ -1064,6 +1091,7 @@ const VERB_FLAGS: Record<string, readonly string[]> = {
 
 /** How many words each subcommand reads after its name. */
 const VERB_POSITIONALS: Record<string, number> = {
+	automation: 2,
 	upgrade: 0, "install-launcher": 0, "uninstall-launcher": 0, export: 0, sessions: 0, resume: 0, start: 0, stop: 0, restart: 0, status: 0, pair: 0, open: 0,
 	import: 1, inspect: 1, abort: 1, recipe: 2, inbox: 2, events: 2,
 };

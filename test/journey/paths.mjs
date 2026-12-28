@@ -7,6 +7,7 @@ import { spawnSync } from "node:child_process";
  */
 export const JOURNEY_PATHS = [
 	"src/pi-loops.ts",
+	"src/watch-request.ts",
 	"src/web/",
 	"src/web.mjs",
 	"src/page-",

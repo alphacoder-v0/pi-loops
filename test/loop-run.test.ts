@@ -65,8 +65,9 @@ function setup() {
 	return { dir, stores, runs, deps, finished, logs, createdBy };
 }
 
-function rowFor(dir: string, createdBy: ClaimedRow["created_by"], at = stamp(now), pid = process.pid, procStart: string | undefined = "self"): ClaimedRow {
-	const id = "run-00000000000000000000000000000001";
+function rowFor(dir: string, createdBy: ClaimedRow["created_by"], at = stamp(now),
+	pid = process.pid, procStart: string | undefined = "self",
+	id = "run-00000000000000000000000000000001"): ClaimedRow {
 	const row: UnclaimedRow = {
 		v: 3, id, lane: "@cron-0123456789abcdef0123456789abcdef", kind: "input", source: "cron:cron-0123456789abcdef0123456789abcdef", mode: "unattended", wake: "turn",
 		payload: { text: "check changes", cwd: process.cwd() }, created_at: at, created_by: createdBy, attempts: 0,
@@ -918,4 +919,96 @@ test("[approval-refusal] a loop learns why its command was refused", async () =>
 	const { prompt } = await oneRun(f, job, id, "<loop-state>done</loop-state>");
 	assert.match(prompt, /read tests only.*sudo id/);
 	assert.doesNotMatch(prompt, /\[asked\] \(/);
+});
+
+test("[file-change] the scheduled example compares stored input without calling a model", async () => {
+	const { loadRecipe, addArgsFor } = await import("../src/recipe.ts");
+	const recipe = loadRecipe(path.resolve("examples/version-watch"));
+	const spec = addArgsFor(recipe.manifest.jobs[0], ".agents/skills/version-watch");
+	const f = setup();
+	const cwd = tmp("pi-loops-number-");
+	const file = path.join(cwd, "VERSION");
+	const events = new EventLog(f.dir, "background");
+	let calls = 0;
+	const deps = { ...f.deps, events, runner: async () => { calls++; throw new Error("model called"); } };
+	const job = await f.stores.jobs.add(makeJob({
+		recipe: recipe.manifest.name, cwd, prompt: spec.prompt, tools: spec.tools, schedule: spec.schedule,
+	}));
+	const run = async (value: string | undefined) => {
+		if (value !== undefined) fs.writeFileSync(file, value);
+		const slot = f.finished.length + 1;
+		const row = rowFor(f.dir, f.createdBy, stamp(now + slot * 60_000), process.pid, "self",
+			"run-" + String(slot).padStart(32, "0"));
+		const outcome = await runLoop(row, job, deps);
+		assert.equal(calls, 0);
+		assert.ok(outcome.ok, outcome.error);
+		return f.stores.jobs.readState(job.id);
+	};
+	assert.equal(await run("1.2.3\n"), "1.2.3");
+	assert.equal(events.newest()[0].raw, "1.2.3\n");
+	assert.equal(await run("1.2.3"), "1.2.3");
+	assert.equal(await run("1.2.4\n<inbox>noise</inbox>"), "1.2.3");
+	assert.deepEqual(f.stores.inbox.list(), []);
+	assert.equal(await run("1.10.0"), "1.10.0");
+	assert.equal(await run("1.10.0"), "1.10.0");
+	fs.unlinkSync(file);
+	assert.equal(await run(undefined), "1.10.0");
+	assert.deepEqual(f.stores.inbox.list().map((e) => e.text), ["VERSION: 1.2.3 → 1.10.0"]);
+	assert.equal(f.finished.length, 6);
+	assert.ok(f.finished.every((r) => r.usage?.turns === 0 && !r.model && !r.sessionFile));
+});
+
+test("[file-change] a retry uses the stored reading and does not follow a changed file", async () => {
+	const { fileChange } = await import("../src/file-change.ts");
+	const f = setup();
+	const cwd = tmp("pi-loops-counter-");
+	const job = makeJob({ recipe: "test", cwd, prompt: "@file-change BUILD #-#", tools: ["read"] });
+	const file = path.join(cwd, "BUILD");
+	const events = new EventLog(f.dir, "background");
+	const read = () => fileChange(job, "2-1", "row", f.dir, events)!;
+	fs.writeFileSync(file, "2-2");
+	assert.match(read().text, /BUILD: 2-1 → 2-2/);
+	fs.writeFileSync(file, "2-3");
+	assert.match(read().text, /BUILD: 2-1 → 2-2/);
+	assert.equal(events.newest().length, 1);
+	fs.unlinkSync(file);
+	const other = path.join(cwd, "OTHER");
+	fs.writeFileSync(other, "2-9");
+	fs.symlinkSync(other, file);
+	const check = () => fileChange(job, "2-1", "another", f.dir, events)!;
+	assert.equal(check().text, "<loop-state>2-1</loop-state>");
+	fs.unlinkSync(file);
+	fs.writeFileSync(file, "2-" + "1".repeat(199));
+	assert.equal(check().text, "<loop-state>2-1</loop-state>");
+	fs.writeFileSync(file, Buffer.of(0xff));
+	assert.equal(check().text, "<loop-state>2-1</loop-state>");
+	assert.equal(events.newest().length, 1);
+	job.tools = [];
+	assert.equal(read().ok, false, "permission is checked even on replay");
+	job.recipe = undefined;
+	assert.equal(read(), undefined, "ordinary job prompts have no new meaning");
+});
+
+test("[file-change] the comparison refuses other paths, a tool cap and a checker without using a model", async () => {
+	const f = setup();
+	const cwd = tmp("pi-loops-private-");
+	const events = new EventLog(f.dir, "background");
+	let calls = 0;
+	const deps = { ...f.deps, events, runner: async () => { calls++; throw new Error("unexpected model"); } };
+	const job = await f.stores.jobs.add(makeJob({
+		cwd, recipe: "a", tools: ["read"], prompt: "@file-change X #",
+	}));
+	for (const over of [
+		{ prompt: "@file-change ../other #" }, { tools: ["bash"] }, { verify: true }, { cwd: f.dir },
+		{ builtinTools: [] }, { prompt: "@file-change X (.*)" },
+	]) {
+		const row = rowFor(f.dir, f.createdBy, stamp(now), process.pid, "self",
+			"run-" + String(f.finished.length + 1).padStart(32, "0"));
+		const outcome = await runLoop(row, { ...job, ...over }, deps);
+		assert.equal(outcome.ok, false, JSON.stringify(over));
+		assert.match(outcome.error!, /comparison/);
+	}
+	assert.equal(calls, 0);
+	assert.deepEqual(events.newest(), []);
+	assert.deepEqual(f.stores.inbox.list(), []);
 });
