@@ -177,9 +177,14 @@ function modified(file: string): string {
 	}
 }
 
-/** Pi can discover nested skills and extra search paths. Watch the files it actually selected. */
+/** A new sibling changes its containing directory, even when every selected file stays the same. */
 function skillEdits(loader: SubSessionResources["loader"]) {
-	const files = loader.getSkills().skills.map(({ filePath }) => filePath);
+	const watched = new Set<string>();
+	for (const { filePath, baseDir } of loader.getSkills().skills) {
+		watched.add(filePath);
+		if (path.basename(filePath) === "SKILL.md") watched.add(path.dirname(baseDir));
+	}
+	const files = [...watched];
 	const times = files.map(modified);
 	return () => files.some((file, i) => modified(file) !== times[i]);
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import * as path from "node:path";
 import * as fs from "node:fs";
+import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { resolveCap } from "../src/ask.ts";
 import { GuardSeats } from "../src/guard.ts";
 import { Inbox } from "../src/inbox.ts";
@@ -178,6 +179,53 @@ test("[build-state] a new session finds the corrected skill without the old inst
 	assert.equal(JSON.parse(rerun.at(-1).content).attempt, 3);
 	assert.equal(calls().length, 8, "one branch and one listing per session plus the candidate");
 	assert.equal(selectionCount(), 3);
+});
+
+test("[skill-folder] a new session discovers a sibling in a previously loaded nested folder", async (t) => {
+	const command = "node .agents/skills/qa/shipping/manifest/build.mjs";
+	const { skills, cwd, turn, selectionCount } = await sessionsWithBash(t, [
+		{ match: command, tool: "bash", args: { command } },
+	]);
+	const folder = path.join(skills, "qa", "shipping");
+	writeSkill(folder, "packing", "PRIVATE-PACKING");
+	const first = await turn("list checks before the change");
+	assert.match(JSON.stringify(first[0]), /<name>packing<\/name>/);
+	assert.doesNotMatch(JSON.stringify(first), /PRIVATE-PACKING|<name>manifest<\/name>/);
+	const later = writeSkill(folder, "manifest", command);
+	fs.writeFileSync(path.join(later, "build.mjs"), 'import fs from "node:fs"; fs.writeFileSync("items", "box 27");');
+	const cold = loadSkillsFromDir({ dir: skills, source: "project" });
+	assert.deepEqual(cold.skills.map((s) => s.name).sort(), ["manifest", "packing"]);
+	const next = await turn("list checks in this project");
+	assert.match(JSON.stringify(next[0]), /<name>manifest<\/name>/);
+	assert.doesNotMatch(JSON.stringify(next), /PRIVATE-PACKING|build\.mjs/);
+	const used = await turn("/skill:manifest");
+	assert.match(JSON.stringify(used.find((m: any) => m.role === "user")), /build\.mjs/);
+	assert.equal(used.at(-1).role, "tool");
+	assert.equal(fs.readFileSync(path.join(cwd, "items"), "utf8"), "box 27");
+	assert.equal(selectionCount(), 3);
+});
+
+test("[skill-folder] an absent program is an execution error after the sibling was discovered", async (t) => {
+	const command = "node .agents/skills/team/archive/packs/carton/tally.mjs";
+	const { skills, cwd, turn, selectionCount } = await sessionsWithBash(t, [
+		{ match: command, tool: "bash", args: { command } },
+	]);
+	const folder = path.join(skills, "team", "archive", "packs");
+	writeSkill(folder, "labels", "PRIVATE-LABELS");
+	const first = await turn("available checks");
+	assert.match(JSON.stringify(first[0]), /<name>labels<\/name>/);
+	const dir = writeSkill(folder, "carton", command);
+	const found = await turn("available checks");
+	assert.match(JSON.stringify(found[0]), /<name>carton<\/name>/);
+	assert.doesNotMatch(JSON.stringify(found), /PRIVATE-LABELS|tally\.mjs/);
+	const error = await turn("/skill:carton");
+	assert.equal(error.at(-1).role, "tool");
+	assert.match(error.at(-1).content, /Cannot find module .*tally\.mjs/);
+	assert.equal(fs.existsSync(path.join(cwd, "total")), false);
+	fs.writeFileSync(path.join(dir, "tally.mjs"), 'import fs from "node:fs"; fs.writeFileSync("total", "36");');
+	await turn("/skill:carton");
+	assert.equal(fs.readFileSync(path.join(cwd, "total"), "utf8"), "36");
+	assert.equal(selectionCount(), 4);
 });
 
 test("[skill-reload] a corrected description with its original file time reaches a new session", async (t) => {
