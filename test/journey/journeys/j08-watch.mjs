@@ -6,6 +6,10 @@ export const id = "J8", title = "One sentence proposes a schedule or a rule, ans
 
 /** What the stand-in model answers each example with: the tool call a real model would make (test/downstream/fake-model.mjs). */
 export const modelTools = [
+	{
+		match: "inventory counter", tool: "bash",
+		args: { command: `pi-loops automation propose '{"schedule":"every 2h","action":"report the inventory counter"}'` },
+	},
 	{ match: "build.done", tool: "new_trigger", args: { condition: "~/build.done appears", action: "run cargo test and show me the result" } },
 	{ match: "TODO.md", tool: "cron_create", args: { schedule: "0 9 * * *", action: "read TODO.md and tell me about new unchecked items", stateful: true } },
 	{ match: "CI", tool: "cron_create", args: { schedule: "every 30m", action: "看一下 CI，红了告诉我" } },
@@ -112,6 +116,8 @@ export async function run(ctx) {
 	cancel();
 	await waitFeedReceipt("its cancel receipt", again.id, /^Cancelled\. Nothing runs\.$/);
 	if (rules().length !== 1) throw new Error(`Cancel left the new conversation's rule: ${JSON.stringify(rules())}`);
+
+	await checkShellDraft(ctx, { readSentence, waitCard, jobs, second, cancel, waitFeedReceipt, sessionLines });
 
 	// 4. A schedule from the morning sentence: Set it up in the background makes a stateful cron job.
 	// Its next run is in the page's clock words, with no terminal timestamp.
@@ -294,4 +300,24 @@ export async function run(ctx) {
 	ctx.browser("eval", `[...document.querySelectorAll('#needsSlot [data-proposal="${key}"] .acts:not(.others) button')].find((b) => b.textContent === "Set it up in the background").click()`);
 	await ctx.waitFor("the terminal's schedule set up from the page's inbox", () => { const j = jobs().find((x) => x.id === termJob.id); return { ok: !!j && j.enabled === true && !j.proposed, last: j }; }, 30000);
 	await ctx.waitFor("its card a receipt with nothing to press, in Handled and not a need", () => page(`(() => { const done = document.querySelector('#cardsSlot [data-proposal="${key}"]'); const need = document.querySelector('#needsSlot [data-proposal="${key}"]'); return { ok: !!done && !need && [...done.querySelectorAll(".acts:not(.others) button")].length === 0 && /Set up in the background/.test(done.textContent), last: done ? done.textContent.slice(0, 80) : need ? "still a need" : null }; })()`), 30000);
+}
+
+async function checkShellDraft(ctx, { readSentence, waitCard, jobs, second, cancel, waitFeedReceipt, sessionLines }) {
+	// The skill uses only Bash. The window supplies the owner and the person still decides.
+	ctx.browser("click", "#watchFor");
+	await readSentence("Every two hours, report the inventory counter");
+	const counter = await waitCard("a draft through Bash", (c) => c.text.includes("inventory counter"));
+	const draft = jobs().find((j) => `schedule:${j.id}` === counter.id);
+	if (draft?.enabled !== false || draft.proposed?.session !== second) {
+		throw new Error("the Bash call needs a disabled proposal in the active conversation");
+	}
+	const draftShot = path.join(ctx.dir, "watch-draft.png");
+	ctx.browser("screenshot", draftShot);
+	ctx.addEvidence(draftShot);
+	cancel();
+	await waitFeedReceipt("the Bash proposal's cancel receipt", counter.id, /^Cancelled\. Nothing runs\.$/);
+	if (jobs().some((j) => j.id === draft.id)) throw new Error("Cancel left the Bash proposal");
+	if (!sessionLines().some((l) => l.includes('"toolName":"bash"') && l.includes("proposed cron job"))) {
+		throw new Error("the conversation has no Bash proposal result");
+	}
 }

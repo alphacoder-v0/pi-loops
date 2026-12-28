@@ -152,6 +152,7 @@ export interface SubSessionResources {
  * running loop's MCP connections under it, whenever a `/model` anywhere rewrote settings.json.
  */
 interface LoadedEntry {
+	skillsChanged?: () => boolean;
 	loading: Promise<SubSessionResources>;
 	inUse: number;
 	lastUsed: number;
@@ -166,19 +167,26 @@ const untrustedWarned = new Set<string>();
 /** The key each (conversation, cwd, trust) set was last loaded under, so an outdated set is dropped rather than kept. */
 const loadedKeyFor = new Map<string, string>();
 
+function modified(file: string): number {
+	try {
+		return fs.statSync(file).mtimeMs;
+	} catch {
+		return 0;
+	}
+}
+
+/** Pi can discover nested skills and extra search paths. Watch the files it actually selected. */
+function skillEdits(loader: SubSessionResources["loader"]) {
+	const files = loader.getSkills().skills.map(({ filePath }) => filePath);
+	const times = files.map(modified);
+	return () => files.some((file, i) => modified(file) !== times[i]);
+}
+
 /**
  * What a sub-session's resources are read from, as modification times: the project's and pi's
- * AGENTS.md and settings, and their skills, extensions and prompts (each skill's SKILL.md too, whose
- * edit does not touch its directory). A missing file counts as 0.
+ * AGENTS.md and settings, and their skills, extensions and prompts. A missing file counts as 0.
  */
 export function resourceStamp(cwd: string, agentDir: string): string {
-	const at = (file: string): number => {
-		try {
-			return fs.statSync(file).mtimeMs;
-		} catch {
-			return 0; // not there: as good an answer as a time
-		}
-	};
 	const files: string[] = [];
 	for (const root of [cwd, path.join(cwd, ".pi"), agentDir]) files.push(path.join(root, "AGENTS.md"), path.join(root, "CLAUDE.md"), path.join(root, "settings.json"));
 	for (const dirName of [path.join(cwd, ".pi", "skills"), path.join(cwd, ".agents", "skills"), path.join(agentDir, "skills"), path.join(cwd, ".pi", "extensions"), path.join(agentDir, "extensions"), path.join(cwd, ".pi", "prompts"), path.join(agentDir, "prompts")]) {
@@ -189,9 +197,9 @@ export function resourceStamp(cwd: string, agentDir: string): string {
 		} catch {
 			continue; // no such directory
 		}
-		for (const e of entries) files.push(path.join(dirName, e), path.join(dirName, e, "SKILL.md"));
+		for (const e of entries) files.push(path.join(dirName, e));
 	}
-	return files.map(at).join(",");
+	return files.map(modified).join(",");
 }
 
 /** A loaded set no run uses any more: its extensions get their `session_shutdown`, logged if that fails. */
@@ -214,8 +222,9 @@ function warnUntrusted(cwd: string, deps: Pick<InProcessRunnerDeps, "log" | "not
  * its extensions get their session_shutdown, or each edit would leave a live copy behind. */
 function evictOutdated(slot: string, key: string, cwd: string, deps: Pick<InProcessRunnerDeps, "log" | "notice" | "guard">): void {
 	const before = loadedKeyFor.get(slot);
-	if (before === undefined || before === key) return;
+	if (before === undefined) return;
 	const outdated = loadedResources.get(before);
+	if (before === key && !outdated?.skillsChanged?.()) return;
 	loadedResources.delete(before);
 	if (!outdated) return;
 	outdated.outdated = true;
@@ -290,7 +299,9 @@ export async function loadedSubSessionResources(req: Pick<SubagentRequest, "cwd"
 		if (loaded.outdated && loaded.inUse === 0) releaseEntry(loaded, req.cwd, deps);
 	};
 	try {
-		return { resources: await loaded.loading, done };
+		const resources = await loaded.loading;
+		if (!held) loaded.skillsChanged ??= skillEdits(resources.loader);
+		return { resources, done };
 	} catch (err) {
 		done();
 		throw err;

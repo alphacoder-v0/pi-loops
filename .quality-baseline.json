@@ -2052,17 +2052,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "0b08f50c19aae9df": {
-      "check": "dead-code",
-      "rule": "unused-export",
-      "file": "src/recipe.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused export: STARTER_ORDER",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "88e8ae097be87baf": {
       "check": "dead-code",
       "rule": "unused-export",
@@ -5222,6 +5211,12 @@
     },
     {
       "at": "2026-12-22T04:24:53+00:00",
+      "event": "prune",
+      "removed": 1,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-28T08:20:17+00:00",
       "event": "prune",
       "removed": 1,
       "tightened": 0

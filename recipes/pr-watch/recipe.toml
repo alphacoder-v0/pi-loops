@@ -3,11 +3,14 @@ name = "pr-watch"
 summary = "Watches the open pull requests for what stalls them — a red check, a conflict, a review nobody answered — and reports only what changed since last time."
 line = "Reports what changed on open pull requests: red checks, conflicts, unanswered reviews."
 tier = "starter"
+starter_order = 20
 useful_when = ["Pull requests stall for days before anyone notices the red check or the unanswered review.", "You want to hear what changed about them, not what they are."]
 needs_tracker = true
 levels = ["report", "propose"]
 needs = ["gh", "tracker-github"]
 budget_hint_usd = 2
+
+files = ["SKILL.md"]
 
 [[job]]
 name = "pr-watch"

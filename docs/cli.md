@@ -780,6 +780,29 @@ To run the setup script and create the jobs, open pi in the project and use `/re
 same name or directory you gave the shell. For a [local recipe](recipes.md#try-a-local-recipe),
 keep the path prefix, such as `./version-watch`. Review the proposed changes and confirm to install.
 
+## automation
+
+```sh
+pi-loops automation list --json
+pi-loops automation propose '{"schedule":"every 2h","action":"Report the inventory counter"}'
+pi-loops automation propose '{"condition":"A build finishes","action":"Show the result","fire_once":true}'
+```
+
+`list` prints the current project's `jobs` and `rules`. Jobs include their schedule, error preview
+and consecutive failure count. Rules include condition and action previews. A pending item has
+`proposed: true`. Previews are redacted and can be incomplete. This snapshot excludes live ownership.
+
+`propose` validates one JSON object. Give `action` and one of `schedule` or `condition`. A schedule can
+take `name`, `stateful`, `verify` and `catch_up`. A condition can take `fire_once`. Both can take a single
+`gate` command for the person to review. Exit 0 means valid input, 2 means a usage error and 1 means
+an operational failure. Validation alone returns a digest and `proposed: false`. It authorizes nothing.
+
+In a saved interactive conversation the extension recognizes a direct, successful Bash call in the
+person's turn, using exactly the one-line form above. Encode apostrophes inside JSON as `\u0027`.
+The extension checks the input again against the current project and session. A successful offer
+returns `proposed` with an ID and shows the normal confirmation card. Only the person can accept it.
+A standalone process, a scheduled turn or a sub-agent cannot create a watch with this command.
+
 ## inbox
 
 ```sh
@@ -813,6 +836,10 @@ pi-loops events list                          # the stored events, newest first
 pi-loops events list --limit 50               # show more
 pi-loops events replay evt-3f2a…              # run one stored push or gate reading again
 ```
+
+A [file comparison](recipes.md#compare-a-public-number) records a sample as
+`file:<job>:<request>:<name>`. The run reuses its sample on retry. Manual replay accepts only pushes
+and gate readings.
 
 Everything that arrives from outside is in `events.jsonl` in the loops directory before anything
 acts on it: an MCP server's push (source `mcp:<server>`) and a gate's reading (source

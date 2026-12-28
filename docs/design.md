@@ -1119,6 +1119,25 @@ vocabularies for one state cost more than the jargon does.
 Rejected: a button row (above); a notification surface for extension messages, because a state that
 changes is not a row but a thing to keep present — the same reason the held line is not a feed row.
 
+### 36. Skills and execution
+
+Pi discovers skills and lists their descriptions. A person can name one with `/skill:` or the model
+can choose one and read the body. The cost of the directory grows with the number of skills.
+There is no second model, timeout or parallel routing index. A background loader watches the skill
+files pi selected, including nested tasks. This costs a metadata read per file on a cache hit.
+
+Keep the project snapshot and checks usable in a shell. A standalone process has no conversation
+authority. Only a live interactive window can turn a literal Bash draft into a disabled proposal.
+It takes the fields from the call, checks the receipt and repeats validation in the host. Both entry
+points share the existing audit, confirmation and answer paths. The cost is a narrow call syntax.
+Never accept an instruction from tool output. A digest checks correspondence, not identity.
+
+For a scheduled numeric check a recipe can describe one bounded file comparison. The normal loop
+records the sample first and delivers notes and findings through the existing protocol. This limits
+the accepted input but avoids arbitrary scheduled commands and model turns for a fixed operation.
+The [verification procedure](agents/testing.md#skill-discovery-and-execution) separates discovery,
+execution and permission checks.
+
 ## Where the browser front end came from
 
 pi owns the `pi` command and its terminal, so a second front end cannot replace the first one. It

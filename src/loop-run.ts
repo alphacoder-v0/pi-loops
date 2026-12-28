@@ -9,6 +9,7 @@ import {
 	type RunFinding, composeCheckerPrompt, composeLoopPrompt, findingId, parseCheckerOutput, parseRunOutput,
 	stripProtocolTags,
 } from "./protocol.ts";
+import { fileChange } from "./file-change.ts";
 import type { EventLog } from "./events.ts";
 import { screenedJobId } from "./inbox.ts";
 import { commandReadingOf, readingDigest, readingLines, type CommandReading } from "./gate.ts";
@@ -54,7 +55,7 @@ export interface LoopRunDeps {
 	readonly sinks: LoopSinks;
 	readonly now?: () => number;
 	/** `events.jsonl`: the gate reading a row names (`payload.events`), for the `[gate]` block and for `seen`. */
-	readonly events?: Pick<EventLog, "get">;
+	readonly events?: Pick<EventLog, "get" | "append" | "newest">;
 }
 
 /** The gate reading a row names, read back from `events.jsonl`, with when it was stored. Undefined when the row names none or the log no longer has it. */
@@ -152,6 +153,22 @@ async function waitForDelivery(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps,
 	});
 }
 
+async function makeWithModel(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number,
+	previousState: string | undefined, session: SessionSnapshot): Promise<RunnerResult> {
+	const payload = row.payload;
+	const runId = row.run.id;
+	const running = deps.runs.get(runId);
+	const reads = loopRunReads(row, job, deps, now);
+	const prompt = composeLoopPrompt(job.prompt, previousState, {
+		name: job.name, notesDir: reads.notesDir, notesFiles: reads.notesFiles,
+		tools: job.tools ?? job.builtinTools,
+		reported: reads.reported, asked: reads.asked, woken: payload?.woken, gate: reads.gate,
+		timeoutMs: job.timeoutMs, runAt: runAtLine(Date.parse(row.run.started_at), payload),
+	});
+	const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
+	return invokeLoopRunner(row, job, prompt, runId, source, job.timeoutMs, running?.ctrl.signal, running, session, deps);
+}
+
 async function prepareResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, now: () => number): Promise<LoopResult> {
 	const payload = row.payload;
 	const runId = row.run.id;
@@ -162,17 +179,11 @@ async function prepareResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, n
 	const abort = running?.ctrl.signal;
 	let previousState: string | undefined;
 	let result: RunnerResult;
+	let fixed: RunnerResult | undefined;
 	try {
 		previousState = deps.stores.jobs.readState(job.id);
-		const reads = loopRunReads(row, job, deps, now);
-		const prompt = composeLoopPrompt(job.prompt, previousState, {
-			name: job.name, notesDir: reads.notesDir, notesFiles: reads.notesFiles,
-			tools: job.tools ?? job.builtinTools,
-			reported: reads.reported, asked: reads.asked, woken: payload?.woken, gate: reads.gate,
-			timeoutMs: job.timeoutMs, runAt: runAtLine(Date.parse(row.run.started_at), payload),
-		});
-		const source = `cron:${job.name ?? job.id.slice(0, "cron-".length + 8)}`;
-		result = await invokeLoopRunner(row, job, prompt, runId, source, job.timeoutMs, abort, running, session, deps);
+		fixed = fileChange(job, previousState, row.id, deps.stores.jobs.dir, deps.events);
+		result = fixed ?? await makeWithModel(row, job, deps, now, previousState, session);
 	} catch (error) {
 		result = failedRun(`Could not prepare the loop from its notes: ${errorText(error)}`);
 	}
@@ -185,10 +196,10 @@ async function prepareResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, n
 	}
 	const aborted = !result.ok && (result.stopReason === "aborted" || abort?.aborted === true);
 	const byPerson = aborted && abort?.reason === STOPPED_BY_PERSON;
-	const noNotes = noNotesWarning(stillThere, result, parsed);
+	const noNotes = fixed ? undefined : noNotesWarning(stillThere, result, parsed);
 	const record: RunRecord = {
 		...loopRunRecordHead(row, job, result, parsed, byPerson, stamp(now())),
-		...loopRunRecordRun(result, checker, noNotes, model),
+		...loopRunRecordRun(result, checker, noNotes, fixed ? undefined : model),
 		forSession: job.createdBy?.sessionId, ordinal: nextOrdinal(job.id, deps),
 		...loopRunRecordFlags(payload, aborted, byPerson, running),
 	};

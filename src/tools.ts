@@ -5,6 +5,7 @@
  * in-process sub-session (hop 1, passed as customTools) and the headless host (hop 1, no UI).
  * Hop 1 does not get `new_trigger`, `remove_trigger` or `cron_remove`: nobody can approve any of them there.
  */
+import { jobSummary, ruleSummary, scopedList } from "./automation-list.ts";
 import type { AddArgs } from "./args.ts";
 import { QUIET_MARK_AFTER, SIGNAL_WINDOW_MS, loopSignal } from "./job-signal.ts";
 import { formatWait, queuedPrompt, type QueuedPrompt, runningRun } from "./engine.ts";
@@ -30,9 +31,14 @@ import { asleepNote, ownerSession, runsSomewhere, whereRuns, type OwnerView } fr
 import { inProject } from "./inbox.ts";
 import { plural } from "./plural.ts";
 import { sameProject, withinProject } from "./paths.ts";
-import { type TriggerStore, auditRule, cleanCondition, controlPlanePreflight, looksLikeFixedScheduleRequest, parseTriggerRule, resolveRuleRef, type DynamicTriggerRule } from "./triggers.ts";
+import {
+	type TriggerStore, auditRule, controlPlanePreflight, resolveRuleRef, type DynamicTriggerRule,
+} from "./triggers.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { capWords } from "./guard.ts";
+import {
+	requestedGate, triggerConditionAction, watchArgument, watchRequest, type WatchResult,
+} from "./watch-request.ts";
 import { WATCH_ASK_HEAD } from "./watch-plan.ts";
 import { type ClockStore, WAKE_NOTE_MAX, WAKE_RUNS_PER_DAY, decideWake, wakeSetText } from "./clock.ts";
 import { errorText } from "./error-text.ts";
@@ -410,27 +416,6 @@ async function proposeCronJob(host: ToolHost, scope: ToolScope, params: { action
 	};
 }
 
-/** The trigger's condition and action: as given, or parsed out of the spec. `error` is the refusal,
- * and the condition alone is where a schedule request lives — an action that names a routine
- * ("post the daily report") is never one. */
-function triggerConditionAction(params: { condition?: string; action?: string; spec?: string }): { condition: string; action: string; fromSpec: boolean } | { error: string } {
-	const condition = cleanCondition(params.condition ?? "");
-	const action = params.action?.trim() ?? "";
-	const fromSpec = !condition || !action;
-	if (!fromSpec) {
-		if (looksLikeFixedScheduleRequest(params.condition ?? "")) return { error: "fixed scheduled jobs must use cron_create, not new_trigger" };
-		return { condition, action, fromSpec };
-	}
-	if (!params.spec) return { error: "missing required args: provide condition and action" };
-	// On the raw spec, so a schedule it cannot split ("every day at 9:00 remind me") gets the cron pointer, not the split error.
-	if (looksLikeFixedScheduleRequest(params.spec)) return { error: "fixed scheduled jobs must use cron_create, not new_trigger" };
-	try {
-		return { ...parseTriggerRule(params.spec), fromSpec };
-	} catch (err: any) {
-		return { error: errorText(err) };
-	}
-}
-
 function turnOf(scope: ToolScope, host: ToolHost, ctx: Pick<ExtensionContext, "hasUI"> | undefined): CreateTurn {
 	if (scope.hop > 0) return "sub-agent";
 	if (host.scheduledTurn?.()) return "unattended";
@@ -444,12 +429,6 @@ export const GATE_NEEDS_PERSON = "a gate needs a person: set it with /cron set <
 export const RULE_GATE_NEEDS_PERSON = "a gate needs a person: new_trigger with a gate proposes the rule, and the person sets it up";
 
 const GATE_DESCRIPTION = "Optional: one shell command looked at before each run, at most once a minute, in the watch's directory (5 s, its first 4000 characters of output). While it prints what the last run saw, no model is called. Only when the watch is proposed to a person, who sees the command on the card; refused anywhere the tool creates at once. Use a cheap, read-only command whose output changes exactly when there is something new (gh pr list --json number,updatedAt).";
-
-/** A gate a create tool was given, or why it cannot be one: the whole check, against this loops directory, before the card shows it. */
-function gateOf(command: string, loopsDir: string): { kind: "command"; command: string } | string {
-	const why = gateCommandWhy(command, { loopsDir });
-	return why ?? { kind: "command", command };
-}
 
 /** A proposal waits in a conversation for its answer, and its receipt lands there: one pi has not saved has no lane for either. */
 const NO_CONVERSATION = "a watch is proposed in a saved conversation, and this one is not saved (--no-session): /cron add or /new-trigger in a saved one sets it up";
@@ -475,7 +454,15 @@ function pausedLine(reason: string | undefined): string {
 /** Trigger rules, rendered for a tool result. */
 function renderTriggerRulesForTool(rules: ReturnType<TriggerStore["load"]>, host: Pick<ToolHost, "session">): string {
 	if (!rules.length) return "dynamic trigger rules: none";
-	return [`dynamic trigger rules: ${rules.length}`, ...rules.map((r) => `- ${r.id} [${r.proposed ? "proposed" : r.enabled ? "enabled" : "disabled"}, ${r.fireOnce ? "fire_once" : "repeat"}, ${r.promoteToChat ? "promote_to_chat" : "audit_only"}] created_at=${r.createdAt} condition: ${previewRedacted(r.condition, 200)} action: ${previewRedacted(r.action, 200)}${r.cwd !== host.session().cwd ? ` cwd: ${r.cwd}` : ""}`)].join("\n");
+	const lines = rules.map((r) => {
+		const { condition, action } = ruleSummary(r);
+		const state = r.proposed ? "proposed" : r.enabled ? "enabled" : "disabled";
+		const mode = r.promoteToChat ? "promote_to_chat" : "audit_only";
+		const where = r.cwd !== host.session().cwd ? ` cwd: ${r.cwd}` : "";
+		return `- ${r.id} [${state}, ${r.fireOnce ? "fire_once" : "repeat"}, ${mode}] created_at=${r.createdAt}` +
+			` condition: ${condition} action: ${action}${where}`;
+	});
+	return [`dynamic trigger rules: ${rules.length}`, ...lines].join("\n");
 }
 
 /**
@@ -590,6 +577,33 @@ async function proposeRule(host: ToolHost, scope: ToolScope, input: Parameters<T
 	};
 }
 
+function proposeCondition(host: ToolHost, scope: ToolScope, condition: string, action: string,
+	fireOnce: boolean, promoteToChat: boolean, gate?: { kind: "command"; command: string }) {
+	const s = host.session();
+	if (!s.sessionId) return deny(NO_CONVERSATION);
+	return proposeRule(host, scope, {
+		condition, action, cwd: s.cwd, sessionId: s.sessionId, model: s.model, thinking: s.thinking, fireOnce,
+		promoteToChat, proposed: { at: stamp(), session: s.sessionId }, ...(gate ? { gate } : {}),
+	});
+}
+
+/** Only the live window can supply the owner, tool cap, confirmation card and audit. */
+export async function offerWatch(host: ToolHost, hop: number, hasUI: boolean, event: WatchResult) {
+	if (hop !== 0 || !hasUI || host.scheduledTurn?.()) return undefined;
+	const raw = watchArgument(event);
+	if (raw === undefined) return undefined;
+	try {
+		const scope = { hop, actor: "tool" as const };
+		const request = watchRequest(raw, host.stores.dir);
+		if (request.kind === "schedule") {
+			return await proposeCronJob(host, scope, request.job, request.schedule, request.gate);
+		}
+		return await proposeCondition(host, scope, request.condition, request.action, request.fireOnce, true, request.gate);
+	} catch (err) {
+		return deny(errorText(err));
+	}
+}
+
 /** The job, made: the one write both ways to `cron_create` end in, and the text the model reads on every surface. */
 async function createCron(host: ToolHost, scope: ToolScope, input: CreateJobInput) {
 	const job = await host.createJob(input, scope);
@@ -653,18 +667,17 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			const { condition, action, fromSpec } = parsed;
 			const s = host.session();
 			const turn = turnOf(scope, host, ctx);
-			const gate = params.gate === undefined ? undefined : gateOf(params.gate, host.stores.dir);
+			const gate = params.gate === undefined ? undefined : requestedGate(params.gate, host.stores.dir);
 			if (typeof gate === "string") return deny(gate);
 			// A gate needs a person (design 3.3): only a proposal, which they see on the card, carries one.
 			if (gate && turn === "no-ui") return deny(RULE_GATE_NEEDS_PERSON);
 			if (turn === "no-ui") return addTriggerNoUi(host, scope, ctx, params, condition, action, fromSpec, s);
-			if (!s.sessionId) return deny(NO_CONVERSATION);
 			// A proposal: in the person's own turn and in a scheduled or held one alike, a rule runs only
 			// after the person says yes. Its defaults are the question's first option: in the person's own
 			// turn Result starts at this conversation whatever `promote_to_chat` said (its documented
 			// default is not a choice anyone made); Repeats follows `fire_once`.
-			const promoteToChat = turn === "person" ? true : (params.promote_to_chat ?? false);
-			return proposeRule(host, scope, { condition, action, cwd: s.cwd, sessionId: s.sessionId, model: s.model, thinking: s.thinking, fireOnce: params.fire_once ?? true, promoteToChat, proposed: { at: stamp(), session: s.sessionId }, ...(gate ? { gate } : {}) });
+			const promote = turn === "person" || (params.promote_to_chat ?? false);
+			return proposeCondition(host, scope, condition, action, params.fire_once ?? true, promote, gate);
 		},
 	});
 	register({
@@ -680,7 +693,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			const cwd = host.session().cwd;
 			const all = host.rules.load();
 			// A sub-agent never gets the machine-wide view: nobody is there to have asked for it.
-			const rules = params.all_projects && scope.hop === 0 ? all : all.filter((r) => sameProject(r.cwd, cwd));
+			const rules = scopedList(all, cwd, params.all_projects === true && scope.hop === 0);
 			return { content: [{ type: "text", text: renderTriggerRulesForTool(rules, host) }], details: { count: rules.length, scope: params.all_projects && scope.hop === 0 ? "machine" : cwd, rules, storage_path: host.rules.rulesFile } };
 		},
 	});
@@ -767,7 +780,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			// writes a proposal and the card shows the command. Anywhere the tool creates at once the call
 			// is refused whole, and nothing is created.
 			if (params.gate !== undefined && turn !== "person") return deny(GATE_NEEDS_PERSON);
-			const gate = params.gate === undefined ? undefined : gateOf(params.gate, host.stores.dir);
+			const gate = params.gate === undefined ? undefined : requestedGate(params.gate, host.stores.dir);
 			if (typeof gate === "string") return deny(gate);
 			if (turn === "person") return proposeCronJob(host, scope, params, schedule, gate);
 			// verify implies a loop: a checker only reviews loop findings (`args.ts` does the same for `--verify`)
@@ -786,14 +799,37 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			const listCwd = host.session().cwd;
 			const everywhere = params.all_projects === true && scope.hop === 0;
 			const all = listedJobs(host.stores);
-			const jobs = everywhere ? all : all.filter((j) => sameProject(j.cwd, listCwd));
+			const jobs = scopedList(all, listCwd, everywhere);
 			const newFindings = everywhere ? inboxOf(host).newCount() : inProject(inboxOf(host).listNew(), listCwd, sameProject).length;
 			const text = `${renderCronJobsForTool(jobs, host)}\ninbox: ${plural(newFindings, "new finding")}`;
 			const nowMs = Date.now();
 			const view = ownerOf(host);
-			const nextRun = (j: ListedJob) => nextRunForTool(j, nowMs, view);
-			const heldBy = (j: ListedJob) => { const where = whereRuns(j, view); return where.kind === "terminal" ? where.pid : undefined; };
-			return { content: [{ type: "text", text }], details: { count: jobs.length, scope: everywhere ? "machine" : listCwd, storage_path: jobsOf(host).jobsFile, jobs: jobs.map((j) => ({ id: j.id, name: j.name, schedule: formatSchedule(j.schedule), action_preview: previewRedacted(j.prompt, 120), enabled: j.enabled, proposed: j.proposed ? true : undefined, stateful: j.stateful, verify: j.verify ?? false, cwd: j.cwd, running_run_id: runningRunForTool(j, host), last_due_at: j.status.due, last_fired_at: j.status.fired, last_completed_at: j.status.completed, last_error: j.status.error ? previewRedacted(j.status.error, 120) : undefined, consecutive_failures: j.status.streak || undefined, skipped_overlap_count: j.status.collapsed, next_wake: j.status.wake, quiet_until: j.status.quiet && Date.parse(j.status.quiet.until) > nowMs ? j.status.quiet : undefined, gate: j.status.gate && { ...j.status.gate, command: gateShown(j.status.gate.command), ...(j.status.gate.failing !== undefined ? { failing: gateShown(j.status.gate.failing) } : {}) }, next_run: (() => { const n = nextRun(j); return n ? stamp(n) : undefined; })(), owner_session: ownerSession(j), asleep: whereRuns(j, view).kind === "asleep" || undefined, held_by_pid: heldBy(j), queued: queuedForTool(j, host, nowMs), created_at: j.createdAt })) } };
+			const rows = jobs.map((j) => {
+				const next = nextRunForTool(j, nowMs, view);
+				const where = whereRuns(j, view);
+				const { due, fired, completed, collapsed, wake, quiet, gate } = j.status;
+				return {
+					...jobSummary(j), cwd: j.cwd, running_run_id: runningRunForTool(j, host),
+					last_due_at: due, last_fired_at: fired, last_completed_at: completed,
+					skipped_overlap_count: collapsed, next_wake: wake,
+					quiet_until: quiet && Date.parse(quiet.until) > nowMs ? quiet : undefined,
+					gate: gate && {
+						...gate, command: gateShown(gate.command),
+						...(gate.failing !== undefined ? { failing: gateShown(gate.failing) } : {}),
+					},
+					next_run: next ? stamp(next) : undefined, owner_session: ownerSession(j),
+					asleep: where.kind === "asleep" || undefined,
+					held_by_pid: where.kind === "terminal" ? where.pid : undefined,
+					queued: queuedForTool(j, host, nowMs), created_at: j.createdAt,
+				};
+			});
+			return {
+				content: [{ type: "text", text }],
+				details: {
+					count: jobs.length, scope: everywhere ? "machine" : listCwd,
+					storage_path: jobsOf(host).jobsFile, jobs: rows,
+				},
+			};
 		},
 	});
 

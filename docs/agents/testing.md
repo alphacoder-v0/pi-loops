@@ -87,3 +87,30 @@ PI_LOOPS_DIR="$(mktemp -d)" pi --no-session -e "$PWD"
 ```
 
 Type `/cron add --stateful every 1m List src/*.ts; report each file as a finding`. After the first run, type `/inbox` and inspect the finding. For scripted terminal input, use `openTerminal` in `test/journey/terminal.mjs`. Redirect stdin from `/dev/null` when scripting `pi -p` in text mode.
+
+## Skill discovery and execution
+
+Run these checks from the repository root with the installed pi SDK. The tests use temporary projects
+and a loopback model. They make no assertion about a provider's ability to choose a skill.
+
+```sh
+PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/skills.test.ts test/skill-session.test.ts
+PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test \
+  test/proposal.test.ts test/loop-run.test.ts test/extension.test.ts
+npm run journey -- J8
+node scripts/mutate.mjs skill-first
+```
+
+- The former digest installed a playbook that pi could not discover. Check the shell install through
+  pi's loader, then test the installed script with a quiet project, consecutive failures, a different
+  project, an overdue finding and an absent executable. No shell install schedules work.
+- The runner starts independent sessions with only Bash. Inspect the actual request for 200 names,
+  zero unrelated bodies, natural selection by a scripted reply, exact expansion via `/skill:`,
+  a new nested skill and a changed description. An old loader kept the original description.
+  A refusal to dismiss an inbox entry must still leave the inbox untouched.
+- For a draft inspect both the session result and the disabled record before cancelling on the page.
+  For a scheduled comparison the former version used the model on its first sample. The test runner
+  counts calls and fails on any attempt. A retry must reuse the recorded input.
+- Test edits on a copy first. Keep the installed version on failure. After success, save the revised
+  skill with the regression test. To roll back, restore the previous tested files in a new commit and
+  reload pi. Preserve local playbook edits. A recipe file update leaves saved job prompts unchanged.

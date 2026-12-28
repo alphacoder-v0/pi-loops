@@ -9,6 +9,8 @@ levels = ["propose", "act"]
 setup = "labels.sh"
 budget_hint_usd = 10
 
+files = ["issue-implement/SKILL.md", "issue-triage/SKILL.md"]
+
 [[job]]
 name = "issue-triage"
 schedule = "*/30 * * * *"

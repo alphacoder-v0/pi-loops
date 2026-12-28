@@ -18,6 +18,7 @@ import { GuardSeats, type GuardSeed } from "../src/guard.ts";
 import { Inbox } from "../src/inbox.ts";
 import type { SubagentRequest } from "../src/runner.ts";
 import { createInProcessRunner } from "../src/sdk-runner.ts";
+import { standIn } from "./stand-in.ts";
 import { tmp } from "./tmp.ts";
 
 const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "downstream", "fake-model.mjs");
@@ -81,21 +82,6 @@ test("[reopen-probe] a blocked call leaves the call and its error result, with t
 		fake.kill();
 	}
 });
-
-async function standIn(root: string, script: Array<{ match: string; tool: string; args: unknown }>) {
-	const agentDir = path.join(root, "agent");
-	fs.mkdirSync(agentDir, { recursive: true });
-	const requests = path.join(root, "requests.jsonl");
-	const portFile = path.join(root, "port");
-	const fake = spawn(process.execPath, [FAKE_MODEL, portFile], { env: { ...process.env, FAKE_MODEL_REPLY: "done for now", FAKE_MODEL_LOG: requests, FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(script) }, stdio: "ignore" });
-	for (let i = 0; i < 200 && !(fs.existsSync(portFile) && fs.readFileSync(portFile, "utf8").trim()); i++) await new Promise((resolve) => setTimeout(resolve, 50));
-	const port = fs.readFileSync(portFile, "utf8").trim();
-	fs.writeFileSync(path.join(agentDir, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `http://127.0.0.1:${port}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "fake-model" }] } } }));
-	const modelRuntime = await ModelRuntime.create({ authPath: path.join(agentDir, "auth.json"), modelsPath: path.join(agentDir, "models.json") });
-	const model = modelRuntime.getModel("fake", "fake-model");
-	assert.ok(model, "the stand-in model is registered");
-	return { agentDir, requests, fake, modelRuntime, model };
-}
 
 const LANE = "@cron-a1";
 const PUSH = "git push --force origin main";

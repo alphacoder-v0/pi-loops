@@ -17,7 +17,7 @@ import { stamp } from "./schedule.ts";
 
 export const EVENTS_ROTATE_BYTES = 2_000_000;
 
-export type EventSource = `mcp:${string}` | `gate:${string}`;
+export type EventSource = `mcp:${string}` | `gate:${string}` | `file:${string}`;
 export type ReceiverKind = "background" | "window";
 
 export interface RawEvent {

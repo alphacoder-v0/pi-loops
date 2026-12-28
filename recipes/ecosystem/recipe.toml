@@ -9,6 +9,8 @@ levels = ["propose"]
 needs = ["gh"]
 budget_hint_usd = 2
 
+files = ["SKILL.md"]
+
 [[job]]
 name = "ecosystem"
 schedule = "0 10 * * 1"

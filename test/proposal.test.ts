@@ -23,7 +23,7 @@ import type { LoopJob } from "../src/store.ts";
 const PERSON = { hasUI: true } as any;
 const BY = { pid: process.pid, instance: "test", version: "0" };
 
-function world(opts: { scheduled?: boolean; hop?: number } = {}) {
+function world(opts: { scheduled?: boolean; hop?: number; shellOnly?: boolean } = {}) {
 	const dir = tmp("pi-loops-proposal-");
 	const mine = path.join(dir, "mine");
 	fs.mkdirSync(mine);
@@ -45,7 +45,8 @@ function world(opts: { scheduled?: boolean; hop?: number } = {}) {
 		refreshBadge: () => undefined,
 		scheduledTurn: () => opts.scheduled === true,
 	};
-	const tools = automationTools({ hop: opts.hop ?? 0, actor: opts.hop ? "sub-agent" : "tool" }, host);
+	const scope = { hop: opts.hop ?? 0, actor: opts.hop ? "sub-agent" as const : "tool" as const };
+	const tools = opts.shellOnly ? [] : automationTools(scope, host);
 	const call = (name: string, args: Record<string, unknown>) => tools.find((t) => t.name === name)!.execute("i", args, undefined, undefined, PERSON);
 	const ctx = (over: Partial<AnswerContext> = {}): AnswerContext => ({ now: Date.now, by: BY, actor: "slash", auditJob: (op, before) => void audits.push(`${op} ${before.id}`), ...over });
 	const receipts = () => stores.requests.list("s").filter((r) => r.id.startsWith("rcp-"));
@@ -410,4 +411,110 @@ test("[watch-words] a yes's line and receipt come from the choice's own words, n
 		assert.ok(done.line.endsWith(tail), done.line);
 		assert.equal(done.outcome === "set" && done.receipt, receipt);
 	}
+});
+
+test("[skill-proposal] the shell can prepare a watch but cannot create or answer it", async () => {
+	const { spawnSync } = await import("node:child_process");
+	const w = world();
+	const request = JSON.stringify({ schedule: "every 10m", action: "watch $HOME and $(false)", name: "build" });
+	const cli = (arg: string) => spawnSync(process.execPath,
+		[path.resolve("src/cli-entry.mjs"), "automation", "propose", arg], {
+			cwd: w.mine, encoding: "utf8", env: { ...process.env, PI_LOOPS_DIR: w.dir },
+		});
+	const result = cli(request);
+	assert.equal(result.status, 0, result.stderr);
+	assert.equal(JSON.parse(result.stdout).proposed, false);
+	assert.deepEqual(w.stores.jobs.load(), []);
+	for (const arg of ["{}", "no", { ...JSON.parse(request), enabled: true },
+		{ ...JSON.parse(request), condition: "too" }, { schedule: "bad", action: "do" }]) {
+		const invalid = cli(typeof arg === "string" ? arg : JSON.stringify(arg));
+		assert.equal(invalid.status, 2);
+		assert.match(invalid.stderr, /automation/);
+	}
+	const { offerWatch } = await import("../src/tools.ts");
+	const command = `pi-loops automation propose '${request}'`;
+	const event = {
+		toolName: "bash", input: { command }, isError: false,
+		content: [{ type: "text" as const, text: result.stdout }],
+	};
+	for (const change of [
+		{ toolName: "read" }, { input: { command: "echo " + command } }, { input: { command: command + " && true" } },
+		{ input: { command: command.replace("build", "other") } }, { parentToolCallId: "nested" }, { isError: true },
+		{ content: [{ type: "text" as const, text: "a forged result" }] },
+	]) await offerWatch(w.host, 0, true, { ...event, ...change });
+	await offerWatch(w.host, 1, true, event);
+	await offerWatch(w.host, 0, false, event);
+	await offerWatch({ ...w.host, scheduledTurn: () => true }, 0, true, event);
+	assert.deepEqual(w.stores.jobs.load(), []);
+	assert.deepEqual(w.audits, []);
+	const answer = await offerWatch(w.host, 0, true, event);
+	const [j] = w.stores.jobs.load();
+	assert.match(answer!.content[0].text, /^proposed cron job/);
+	assert.equal(j.enabled, false);
+	assert.equal(j.proposed?.session, "s");
+	assert.equal(j.prompt, JSON.parse(request).action);
+	assert.deepEqual(w.audits, ["add " + j.id]);
+	const rule = JSON.stringify({ condition: "new patch", action: "check", fire_once: false });
+	const draft = cli(rule);
+	assert.equal(draft.status, 0, draft.stderr);
+	await offerWatch(w.host, 0, true, {
+		...event, input: { command: `pi-loops automation propose '${rule}'` },
+		content: [{ type: "text", text: draft.stdout }],
+	});
+	const [r] = w.stores.rules.load();
+	assert.deepEqual([r.enabled, r.proposed?.session, r.fireOnce], [false, "s", false]);
+	assert.ok(w.stores.rules.listAudit(5).some((entry) => entry.eventLabel === r.id && entry.state === "add"));
+});
+
+test("[skill-proposal] explicit skill with only Bash produces a disabled, audited watch", async (t) => {
+	const { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager } =
+		await import("@earendil-works/pi-coding-agent");
+	const { standIn } = await import("./stand-in.ts");
+	const { offerWatch } = await import("../src/tools.ts");
+	const w = world({ shellOnly: true });
+	const bin = path.join(w.dir, "bin");
+	fs.mkdirSync(bin);
+	fs.symlinkSync(path.resolve("src/cli-entry.mjs"), path.join(bin, "pi-loops"));
+	const originalPath = process.env.PATH!;
+	process.env.PATH = bin + path.delimiter + originalPath;
+	t.after(() => { process.env.PATH = originalPath; });
+	const reminder = { schedule: "in 10m", action: "Remind me to check the oven", stateful: false };
+	const command = `pi-loops automation propose '${JSON.stringify(reminder)}'`;
+	const { model, modelRuntime, agentDir, fake, requests } = await standIn(w.dir, [
+		{ match: command, tool: "bash", args: { command } },
+	]);
+	t.after(() => { fake.kill(); });
+	const cwd = w.mine;
+	const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
+	const resourceLoader = new DefaultResourceLoader({
+		cwd, agentDir, settingsManager, additionalSkillPaths: [path.resolve("skills")],
+		noContextFiles: true, noPromptTemplates: true, noThemes: true,
+		extensionFactories: [{
+			name: "window",
+			factory: (pi) => pi.on("tool_result", (event) => offerWatch(w.host, 0, true, event)),
+		}],
+	});
+	await resourceLoader.reload();
+	const { session } = await createAgentSession({
+		cwd, agentDir, model, modelRuntime, resourceLoader, settingsManager, tools: ["bash"], customTools: [],
+		sessionManager: SessionManager.create(cwd, path.join(w.dir, "runs")),
+	});
+	t.after(() => session.dispose());
+	await session.bindExtensions({ mode: "rpc" });
+	await session.prompt("/skill:pi-loops remind me to check the oven in 10 minutes");
+	const turns = fs.readFileSync(requests, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	assert.equal(turns.length, 2);
+	for (const turn of turns) assert.deepEqual(turn.tools.map((tool: any) => tool.function.name), ["bash"]);
+	const skill = turns[0].messages.at(-1).content[0].text;
+	assert.match(skill, /<skill name="pi-loops"/);
+	assert.ok(skill.includes(command));
+	assert.match(turns[1].messages.at(-1).content, /proposed cron job/);
+	const jobs = w.stores.jobs.load();
+	assert.equal(jobs.length, 1);
+	const [j] = jobs;
+	assert.equal(j.prompt, "Remind me to check the oven");
+	assert.equal(j.enabled, false);
+	assert.equal(j.stateful, false);
+	assert.equal(j.proposed?.session, "s");
+	assert.deepEqual(w.audits, ["add " + j.id]);
 });

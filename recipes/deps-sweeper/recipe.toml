@@ -11,6 +11,8 @@ needs = ["lockfile"]
 needs_propose = ["gh", "git-remote"]
 budget_hint_usd = 5
 
+files = ["SKILL.md"]
+
 [[job]]
 name = "deps-sweeper"
 schedule = "0 8 * * 1"
