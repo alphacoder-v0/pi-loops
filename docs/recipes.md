@@ -360,6 +360,19 @@ nowhere but the inbox.
 
 ## pr-watch
 
+To check the open queue and merge conflicts, run `node .agents/skills/pr-watch/open.mjs`
+from the project root. Use Node 22.6+ and authenticated `gh` with `api --paginate --slurp`.
+Check the target repository first. Exit 0 returns sorted lists of pull request numbers in JSON.
+`open` includes the whole queue. `drafts` only need checks. `conflicts` and `unknown` cover
+non-drafts with a confirmed conflict or an inconclusive merge status. A clean merge status
+alone says nothing about review or build status. Exit 1 means a failed or inconsistent read.
+Keep the previous notes and retry later. Exit 2 means incorrect arguments.
+
+Use `node .agents/skills/pr-watch/open.mjs --previous 31 48` to check previously watched numbers.
+It checks each missing number once. The JSON adds `closed` and `merged` lists only in this mode.
+A denied read or an inconsistent state stops the whole check. No notes or pull requests are changed
+by the script.
+
 Every fifteen minutes, each open pull request gets one state — `green`, `red-check`, `conflict`,
 `awaiting-review`, `changes-requested`, `answered` — and a finding is filed only when a state
 changed since the last run, or a stall has lasted another whole day. Under `propose` the loop may

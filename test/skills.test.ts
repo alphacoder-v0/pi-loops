@@ -289,3 +289,138 @@ test("[release-range] a local draft fixes the tag and head before grouping chang
 	assert.ok(playbook.includes("git fetch origin HEAD --tags &&\n   " + command));
 	assert.equal(w.run(script, "FETCH_HEAD").stdout, result.stdout);
 });
+
+test("[pull-queue] an installed watch includes a conflict past the previous 100-row cutoff", async () => {
+	const { fakePulls, pagesOf, pull } = await import("./skill-pulls.ts");
+	const w = project();
+	const rows = Array.from({ length: 100 }, (_, i) => pull(i + 1));
+	rows.push(pull(101, "CONFLICTING"));
+	const bin = path.join(w.root, "bin");
+	const calls = fakePulls(bin, pagesOf(rows));
+	const old = spawnSync(path.join(bin, "gh"), ["pr", "list", "--state", "open", "--limit", "100",
+		"--json", "number,isDraft,mergeable"], { cwd: w.cwd, env: w.env, encoding: "utf8" });
+	assert.equal(old.status, 0, old.stderr);
+	const previous = JSON.parse(old.stdout);
+	assert.equal(previous.length, 100);
+	assert.ok(previous.every((p: any) => p.mergeable === "MERGEABLE"));
+	const added = w.run(cli, "recipe", "add", "pr-watch");
+	assert.equal(added.status, 0, added.stderr);
+	const dir = path.join(w.skills, "pr-watch");
+	const script = path.join(dir, "open.mjs");
+	const actual = w.run(script);
+	assert.equal(actual.status, 0, actual.stderr);
+	assert.deepEqual(JSON.parse(actual.stdout), {
+		open: rows.map((p) => p.number), drafts: [], conflicts: [101], unknown: [],
+	});
+	for (const name of ["SKILL.md", "watch.md"]) {
+		assert.ok(fs.readFileSync(path.join(dir, name), "utf8").includes("node .agents/skills/pr-watch/open.mjs"));
+	}
+	assert.equal(calls().length, 2);
+	const read = calls()[1];
+	assert.ok(read.includes("owner={owner}") && read.includes("name={repo}"));
+	const query = read.find((s) => s.startsWith("query="))!;
+	assert.match(query, /states:\s*\[OPEN\]/);
+	assert.match(query, /after:\s*\$endCursor/);
+	assert.match(query, /pageInfo\s*\{\s*hasNextPage\s+endCursor/);
+	assert.doesNotMatch(query, /mutation|comments|body|title/);
+	assert.equal(fs.existsSync(path.join(w.env.PI_LOOPS_DIR, "jobs.json")), false);
+});
+
+test("[pull-queue] a later page, an empty queue and an incomplete read stay distinct", async () => {
+	const { fakePulls, pagesOf, pull } = await import("./skill-pulls.ts");
+	const w = project();
+	assert.equal(w.run(cli, "recipe", "add", "pr-watch").status, 0);
+	const bin = path.join(w.root, "bin");
+	const script = path.join(w.skills, "pr-watch", "open.mjs");
+	const rows = Array.from({ length: 237 }, (_, i) => pull(237 - i, i === 231 ? "CONFLICTING" : "MERGEABLE"));
+	const pages = pagesOf(rows);
+	fakePulls(bin, pages);
+	const result = w.run(script);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), {
+		open: Array.from({ length: 237 }, (_, i) => i + 1), drafts: [], conflicts: [6], unknown: [],
+	});
+	fakePulls(bin, pagesOf([]));
+	assert.deepEqual(JSON.parse(w.run(script).stdout), { open: [], drafts: [], conflicts: [], unknown: [] });
+	const changed = structuredClone(pages);
+	changed[1].data.repository.pullRequests.totalCount++;
+	const shorter = pagesOf([pull(1)]);
+	shorter[0].data.repository.pullRequests.totalCount = 2;
+	for (const invalid of [
+		pages.slice(0, 2), changed, shorter, pagesOf([pull(5), pull(5)]), pagesOf([pull(-1)]),
+		[{ ...pagesOf([])[0], errors: [{ message: "private error" }] }], [],
+	]) {
+		fakePulls(bin, invalid);
+		const bad = w.run(script);
+		assert.equal(bad.status, 1);
+		assert.equal(bad.stdout, "");
+		assert.match(bad.stderr, /^pr-watch: /);
+		assert.doesNotMatch(bad.stderr, /private error/);
+	}
+});
+
+test("[pull-history] confirm each missing number once and distinguish a closure from a merge", async () => {
+	const { fakePulls, pagesOf, pull } = await import("./skill-pulls.ts");
+	const w = project();
+	assert.equal(w.run(cli, "recipe", "add", "pr-watch").status, 0);
+	const script = path.join(w.skills, "pr-watch", "open.mjs");
+	const bin = path.join(w.root, "bin");
+	const pages = pagesOf([pull(17)]);
+	const view = (a: string, b: string) => ({
+		31: { number: 31, state: a }, 48: { number: 48, state: b },
+	});
+	fakePulls(bin, pages, view("MERGED", "CLOSED"));
+	const current = w.run(script);
+	assert.equal(current.status, 0, current.stderr);
+	const calls = fakePulls(bin, pages, view("CLOSED", "MERGED"));
+	assert.equal(w.run(script).stdout, current.stdout, "open numbers alone cannot distinguish the two outcomes");
+	for (const name of ["SKILL.md", "watch.md"]) {
+		const text = fs.readFileSync(path.join(w.skills, "pr-watch", name), "utf8");
+		assert.match(text, /--previous/);
+		assert.match(text, /closed.*merged/);
+	}
+	const compare = () => w.run(script, "--previous", "31", "17", "48", "31");
+	const result = compare();
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), {
+		open: [17], drafts: [], conflicts: [], unknown: [], closed: [31], merged: [48],
+	});
+	assert.deepEqual(calls().slice(3), [
+		["pr", "view", "31", "--json", "number,state"],
+		["pr", "view", "48", "--json", "number,state"],
+	]);
+	assert.equal(compare().stdout, result.stdout);
+	assert.equal(calls().length, 8);
+});
+
+test("[pull-history] a denied read or an uncertain state cannot erase the previous notes", async () => {
+	const { fakePulls, pagesOf } = await import("./skill-pulls.ts");
+	const w = project();
+	assert.equal(w.run(cli, "recipe", "add", "pr-watch").status, 0);
+	const script = path.join(w.skills, "pr-watch", "open.mjs");
+	const bin = path.join(w.root, "bin");
+	const check = () => w.run(script, "--previous", "3", "4");
+	for (const second of [null, { number: 4, state: "OPEN" }, { number: 5, state: "CLOSED" },
+		{ number: 4, state: "UNKNOWN" }]) {
+		fakePulls(bin, pagesOf([]), { 3: { number: 3, state: "MERGED" }, 4: second });
+		const result = check();
+		assert.equal(result.status, 1);
+		assert.equal(result.stdout, "");
+		assert.match(result.stderr, /^pr-watch: .*#4/);
+		assert.doesNotMatch(result.stderr, /private diagnostic/);
+	}
+	for (const args of [["--act"], ["--previous"], ...["", "-3", "0", "2.2", "9;touch escaped",
+		"9007199254740992"].map((s) => ["--previous", s])]) {
+		const bad = w.run(script, ...args);
+		assert.equal(bad.status, 2);
+		assert.equal(bad.stdout, "");
+		assert.equal(bad.stderr, "Usage: node .agents/skills/pr-watch/open.mjs [--previous number ...]\n");
+	}
+	assert.equal(fs.readFileSync(path.join(bin, "pull-reads.jsonl"), "utf8").trim().split("\n").length, 12);
+	assert.equal(fs.existsSync(path.join(w.cwd, "escaped")), false);
+	w.env.PATH = path.join(w.root, "empty");
+	const missing = check();
+	assert.equal(missing.status, 1);
+	assert.match(missing.stderr, /gh api.*ENOENT/);
+	assert.equal(missing.stdout, "");
+});

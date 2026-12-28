@@ -1143,6 +1143,14 @@ uses the default branch name. It stops after one bounded listing. The release ch
 objects before listing subjects. Both produce JSON for direct use or the scheduled playbook.
 Failure diagnosis, repair decisions and release wording still require judgement.
 
+The pull request watch reads the open queue in pages of 100. It requests numbers, draft flags
+and merge status before it reads any discussion. An incomplete page sequence, a changed total or
+a repeated number stops the read. This costs one request per page and requires a client with
+pagination support. All pages together must fit in 4 MiB of command output. Separate pages can
+still observe different moments. A missing number alone cannot establish closure. An optional
+comparison makes one additional read per missing number. The entire check has a 30-second deadline.
+If the number is open again or the response identifies another pull request, retry on the next run.
+
 For a scheduled numeric check a recipe can describe one bounded file comparison. The normal loop
 records the sample first and delivers notes and findings through the existing protocol. This limits
 the accepted input but avoids arbitrary scheduled commands and model turns for a fixed operation.
