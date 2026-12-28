@@ -687,3 +687,15 @@ test("[slot-due] the slot a job is due for counts from a live claim's fire and n
 	assert.equal(slotDue(plain, { slot: stamp(now), fired: lastFired, runs: 3 } as never, [], now), undefined, "the cursor already stands on that slot");
 	assert.deepEqual([runCount(true, { runs: 2 } as never, { ordinal: 5 } as never), runCount(true, { runs: 6 } as never, { ordinal: 5 } as never), runCount(false, { runs: 2 } as never, { ordinal: 5 } as never), runCount(false, undefined, undefined)], [5, 6, 2, 0], "a loop's log or clock, whichever is ahead; a plain job's clock");
 });
+
+test("[comparison] a stored comparison with a gate cannot start its command", async () => {
+	const w = await gatedLoop("printf ready");
+	await w.jobs.update("cron-job", (job) => {
+		job.recipe = "counter";
+		job.prompt = "@file-change BUILD #";
+	});
+	await w.tick(now);
+	assert.deepEqual(w.looks, []);
+	assert.deepEqual(w.events.since(0), []);
+	assert.equal(w.rows().length, 1, "the comparison reports the invalid job through the normal run");
+});

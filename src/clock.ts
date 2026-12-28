@@ -1,6 +1,7 @@
 import { hashId } from "./id.ts";
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { isFileComparison } from "./file-spec.ts";
 import { failurePauseEnds } from "./backoff.ts";
 import { landed, plainCollapseKey, plainJobRow, plainRunId } from "./engine.ts";
 import { loopLane, type LaneId } from "./lane.ts";
@@ -784,7 +785,8 @@ interface GateSlot {
 // saw already holds the slot; one that opens it was stored first, and the row names it.
 function decideGate(context: SlotContext): GateSlot {
 	const { job, view, entry, mineKind, spend } = context;
-	if (mineKind !== "loop" || !job.gate) return {};
+	// A malformed stored comparison must fail in the run before any command can start.
+	if (mineKind !== "loop" || !job.gate || isFileComparison(job)) return {};
 	const taken = view.looks?.get(job.id);
 	const seen = entry?.gate?.seen?.digest;
 	if (!taken) {

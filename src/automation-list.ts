@@ -12,12 +12,12 @@ export function scopedList<T extends { cwd: string }>(rows: T[], cwd: string, ev
 	return everywhere ? rows : rows.filter((row) => sameProject(row.cwd, cwd));
 }
 
-export function jobSummary(job: ListedJob) {
+export function jobSummary(job: ListedJob, error: string | undefined) {
 	const { id, name, enabled, proposed, stateful, status } = job;
 	return {
 		id, name, enabled, stateful, proposed: proposed ? true : undefined, verify: job.verify ?? false,
 		schedule: formatSchedule(job.schedule), action_preview: previewRedacted(job.prompt, 120),
-		last_error: status.error ? previewRedacted(status.error, 120) : undefined,
+		last_error: error ? previewRedacted(error, 120) : undefined,
 		consecutive_failures: status.streak || undefined,
 	};
 }
@@ -34,12 +34,16 @@ export function ruleSummary(rule: DynamicTriggerRule) {
 export function projectAutomation(dir: string, cwd: string) {
 	const jobs = new JobStore(dir);
 	const rules = new TriggerStore(dir);
+	const history = historyOf(jobs)();
 	const listed = listedJobs({
 		book: () => ({ jobs: scopedList(jobs.load(), cwd), clock: clockStore(dir).read() }),
-		requests: new RequestStore(dir), history: historyOf(jobs),
+		requests: new RequestStore(dir), history: () => history,
 	});
 	return {
-		jobs: listed.map((j) => ({ ...jobSummary(j), consecutive_failures: j.status.streak })),
+		// The live status can show a wait reason or an active run in place of the last failure.
+		jobs: listed.map((j) => ({
+			...jobSummary(j, history.get(j.id)?.failed?.error), consecutive_failures: j.status.streak,
+		})),
 		rules: scopedList(rules.load(), cwd).map(ruleSummary),
 	};
 }

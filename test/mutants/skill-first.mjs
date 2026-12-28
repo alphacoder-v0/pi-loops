@@ -39,4 +39,14 @@ export default [
 		find: "before === key && !outdated?.skillsChanged?.()", replace: "before === key",
 		commands: check("test/skill-session.test.ts", "new session discovers"),
 	},
+	{
+		id: "08", title: "a stored comparison starts its gate", file: "src/clock.ts",
+		find: " || isFileComparison(job)", replace: "",
+		commands: check("test/clock.test.ts", "a stored comparison"),
+	},
+	{
+		id: "09", title: "a waiting message replaces the last failure", file: "src/automation-list.ts",
+		find: "history.get(j.id)?.failed?.error", replace: "j.status.error",
+		commands: check("test/skills.test.ts", "digest health"),
+	},
 ];

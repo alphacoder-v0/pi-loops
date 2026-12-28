@@ -40,6 +40,7 @@ src/job-status.ts           what a list shows for one job, folded from its clock
 src/clock.ts                the schedule cursor in clock.json, pure tick decisions and their compare-and-set writes
 src/settle.ts               how a plain job's turn ends, as one table: what becomes of its row and of its job, for each way a run ends
 src/loop-result.ts           keep a checked result until both the inbox and the notes have it
+src/file-spec.ts            file comparison constraints shared by recipes, edits, dispatch and execution
 src/file-change.ts          a recipe that compares numeric fields in one public file without a model
 src/loop-run.ts              one loop run, its stop record, and its ordered closing writes
 src/notes.ts                a loop's notes: the one cap at the write, the `[reported]` lines, the `[notes-files]` lines

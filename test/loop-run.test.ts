@@ -955,6 +955,11 @@ test("[file-change] the scheduled example compares stored input without calling 
 	assert.equal(await run(undefined), "1.10.0");
 	assert.deepEqual(f.stores.inbox.list().map((e) => e.text), ["VERSION: 1.2.3 → 1.10.0"]);
 	assert.equal(f.finished.length, 6);
+	assert.equal(await run("1.2.3"), "1.2.3");
+	assert.equal(await run("1.10.0"), "1.10.0");
+	assert.equal(f.finished.length, 8);
+	assert.equal(f.finished.at(-1)?.repeats, 1);
+	assert.equal(f.stores.inbox.list().length, 2, "the first change is still new");
 	assert.ok(f.finished.every((r) => r.usage?.turns === 0 && !r.model && !r.sessionFile));
 });
 

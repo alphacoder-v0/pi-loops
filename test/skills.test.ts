@@ -81,6 +81,11 @@ test("digest health reports two consecutive failures and old findings without a 
 			});
 		}
 	}
+	const { loopRunRow } = await import("../src/engine.ts");
+	const job = stores.jobs.load().find((j) => j.id === "cron-job2")!;
+	const by = { pid: process.pid, instance: "test", version: "0" };
+	const row = loopRunRow(job, "@cron-job2", "run-" + "2".repeat(32), by, Date.now());
+	stores.requests.appendIfAbsent({ ...row, waiting: "waiting for the next slot" });
 	const old = { source: "cron:day", text: "Old", run_id: "one", cwd: w.cwd, created_at: stamp };
 	const entry = await stores.inbox.append(old);
 	fs.writeFileSync(stores.inbox.file, JSON.stringify({ ...entry, created_at: stamp }) + "\n");
@@ -141,4 +146,12 @@ test("nested skill installation refuses a link inside the backup tree before any
 	assert.throws(() => installFiles(recipe, w.cwd, "propose", { source: "issue-loop", overwrite: false }), /symbolic/);
 	assert.deepEqual(fs.readdirSync(target), [".orig"]);
 	assert.deepEqual(fs.readdirSync(w.other), []);
+});
+
+test("[comparison] refuse a checker or command gate before installing a recipe", async () => {
+	const { parseManifest } = await import("../src/recipe.ts");
+	const spec = fs.readFileSync("examples/version-watch/recipe.toml", "utf8");
+	for (const line of ['gate = "printf ready"', "verify = true"]) {
+		assert.throws(() => parseManifest(spec + "\n" + line), /file comparison/i);
+	}
 });

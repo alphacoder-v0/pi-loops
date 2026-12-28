@@ -1,6 +1,7 @@
 /** A scheduled comparison of a public, single-line counter. No shell, command expansion or model. */
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { comparisonSpec } from "./file-spec.ts";
 import { guardTurn, judgeCall } from "./guard.ts";
 import type { EventLog } from "./events.ts";
 import type { LoopJob } from "./store.ts";
@@ -53,15 +54,12 @@ function matching(raw: string | undefined, mask: string): string | undefined {
 
 export function fileChange(job: LoopJob, previous: string | undefined, row: string,
 	dir: string, events: Readings | undefined): RunnerResult | undefined {
-	if (!job.recipe || !/^@file-change(?:\s|$)/.test(job.prompt)) return undefined;
-	const spec = /^@file-change ([A-Za-z0-9][A-Za-z0-9_.-]{0,63}) (#(?:[._-]#)*)$/.exec(job.prompt);
-	if (!spec || job.verify || job.gate) {
-		return failedRun("Invalid file comparison. Use @file-change NAME #.#.# alone.");
-	}
-	const [, name, mask] = spec;
-	if (!permitted(job, name, dir)) return failedRun("File comparison refused. The job needs read permission.");
-	if (!events) return failedRun("File comparison needs the event log.");
 	try {
+		const spec = comparisonSpec(job);
+		if (!spec) return undefined;
+		const { name, mask } = spec;
+		if (!permitted(job, name, dir)) return failedRun("File comparison refused. The job needs read permission.");
+		if (!events) return failedRun("File comparison needs the event log.");
 		const before = matching(previous, mask);
 		const value = matching(reading(events, job, row, name), mask);
 		const news = before && value && before !== value ? `<inbox>${name}: ${before} → ${value}</inbox>` : "";
@@ -72,6 +70,6 @@ export function fileChange(job: LoopJob, previous: string | undefined, row: stri
 			...(!value ? { warning: `No matching value in ${name}. The notes are unchanged.` } : {}),
 		};
 	} catch (err) {
-		return failedRun(`Could not record the file comparison: ${errorText(err)}`);
+		return failedRun(`Could not run the file comparison: ${errorText(err)}`);
 	}
 }

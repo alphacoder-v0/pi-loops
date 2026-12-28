@@ -13,6 +13,7 @@ import { execFile, execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { comparisonSpec } from "./file-spec.ts";
 import { fileURLToPath } from "node:url";
 import { parseAddArgs, type AddArgs } from "./args.ts";
 import { gateCommandWhy } from "./gate.ts";
@@ -292,6 +293,7 @@ function manifestJobShape(raw: TomlValue, i: number, where: string, seen: Set<st
 function validateManifestJob(job: RecipeJob, jw: string, recipeName: string, opts: { now?: number }): void {
 	try {
 		const parsed = addArgsFor(job, path.join(INSTALL_ROOT, recipeName), opts.now);
+		comparisonSpec({ ...parsed, recipe: recipeName });
 		if (parsed.schedule.kind === "once") throw new Error("a recipe job must recur (`in`/`at` schedules fire once and are then removed)");
 		// What createLoopJob refuses at creation, refused here, so a manifest is bad before it is installed.
 		const t = opts.now ?? Date.now();
