@@ -10,7 +10,7 @@ needs = ["gh", "ci-workflows"]
 needs_propose = ["git-remote"]
 budget_hint_usd = 5
 
-files = ["SKILL.md"]
+files = ["SKILL.md", "latest.mjs"]
 
 [[job]]
 name = "ci-sweeper"

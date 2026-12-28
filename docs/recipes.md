@@ -368,6 +368,12 @@ once per stall, remembered in its notes. It never merges, approves, rebases or p
 
 ## ci-sweeper
 
+For a read-only check run `node .agents/skills/ci-sweeper/latest.mjs` in the project with Node 22.6+
+and authenticated `gh`. It reads up to 100 runs for the default branch and takes the newest run
+outside pull requests and merge queues. This checks one run, not every workflow on its commit.
+Exit 0 gives JSON with the run ID, attempt and state. Only `failed` calls for a diagnosis.
+A cancelled run is `other`. Exit 1 means a failed read or no eligible run. Exit 2 means extra arguments.
+
 Every fifteen minutes, the latest run on the default branch. Green: nothing. Red: a **failure
 signature** (job, step, first error line, normalised) is the memory — under `report` it is one
 finding per signature and one more when the branch is green again; under `propose` the loop
@@ -377,6 +383,12 @@ that says so. A test is never skipped or deleted to get to green, and the workfl
 edited to make it pass.
 
 ## changelog-draft
+
+Run `node .agents/skills/changelog-draft/changes.mjs [revision]` from the project with Node 22.6+
+and Git. The manual read uses local history and defaults to HEAD. Exit 0 gives JSON with the head,
+the nearest reachable tag and its commit, the total count and the changes left after excluding
+`chore:`, `docs:` and `ci:` subjects. An empty list needs no draft. Exit 1 means a failed Git read,
+including a missing tag. Exit 2 means invalid arguments. The scheduled playbook fetches first.
 
 Weekdays at six, if the default branch is ahead of the last tag by anything but chores: the
 changelog entry in the project's own style and a version picked the way its history picks them.

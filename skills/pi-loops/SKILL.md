@@ -1,6 +1,6 @@
 ---
 name: pi-loops
-description: Schedule, remind or watch here. Guide keep working until tests pass (直到测试通过). Never approve.
+description: "Schedule reminders or Watch for: requests. Guide keep working until tests pass (直到测试通过). Never approve."
 ---
 
 # Schedule work in pi
@@ -11,6 +11,10 @@ A row with `proposed: true` still waits for a person. The previews may be short 
 If the read fails or a match is uncertain, stop and report the issue. Do not create duplicates.
 
 ## Choose the task
+
+A page message starting with `Watch for:` asks for a proposal only. Never do its action now.
+Without a time or a condition, do nothing and explain what is missing. Use the same Bash call
+below for chat and the page. A refused call is final. Never switch tools to retry it.
 
 | Request | Action |
 | --- | --- |
@@ -70,6 +74,18 @@ forward does not run at all.
 The loop runs in a fresh sub-agent whose only memory is its own notes. Tell it what to track and
 what counts as a finding, e.g. "check the GitHub issues of this repo; keep the ids you have already
 reported in your notes; report only new or newly closed issues". Findings should be one line each.
+
+## A condition the person has already specified
+
+If the person wants to enter structured fields directly, show this command for their saved
+interactive conversation. They can submit the proposal without a model turn.
+
+```text
+/new-trigger --json {"condition":"./done exists","action":"Summarize the result"}
+```
+
+Only condition drafts use this form. Review the disabled proposal with `/triggers enable <id>`.
+Never answer for the person. The command does not accept a schedule or enable a rule.
 
 ## Optional gate
 

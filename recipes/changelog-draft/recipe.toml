@@ -10,7 +10,7 @@ needs = ["git-remote"]
 needs_propose = ["gh"]
 budget_hint_usd = 1
 
-files = ["SKILL.md"]
+files = ["SKILL.md", "changes.mjs"]
 
 [[job]]
 name = "changelog-draft"

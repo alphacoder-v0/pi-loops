@@ -7,6 +7,10 @@ const triggers = {
 
 export default [
 	{
+		id: "08", title: "a compact interval becomes an event", file: "src/triggers.ts",
+		find: " || completeSchedule(text)", replace: "", commands: [triggers],
+	},
+	{
 		id: "01", title: "the zh numbered step is not a schedule", file: "src/triggers.ts",
 		find: "	if (/每\\s*\\d+\\s*(分钟|分鐘|(个|個)?(小时|小時)|天|日|周|週)/.test(text)) return true;", replace: "",
 		commands: [triggers],

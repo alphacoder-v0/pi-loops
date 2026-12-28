@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { newId } from "./id.ts";
-import { stamp } from "./schedule.ts";
+import { parseSchedule, stamp } from "./schedule.ts";
 import { withFileLock, writeFileAtomic, appendLines, withFileLockSync } from "./lock.ts";
 import { capRedacted, previewRedacted } from "./redact.ts";
 import { type CommandGate, type PathGate, type Precheck, pathOnlyCondition, precheckOf } from "./gate.ts";
@@ -181,6 +181,16 @@ function cleanAction(raw: string): string {
 	return s;
 }
 
+/** Leave compact intervals and cron expressions to the same parser that will schedule them. */
+function completeSchedule(text: string): boolean {
+	try {
+		parseSchedule(text);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
  * Whether the text asks for a fixed schedule (which belongs to cron) rather than naming an event.
  * "every hour", "每天" and the like ask for one in every position; "cron", "daily", "hourly" and
@@ -202,7 +212,7 @@ export function looksLikeFixedScheduleRequest(text: string): boolean {
 	if (/\bweekdays\b/.test(lower)) return true;
 	if (/\bevery\s+\d+\s+(minutes?|hours?|days?|weeks?)\b/.test(lower)) return true;
 	if (/\bin\s+\d+\s+(minutes?|hours?)\b/.test(lower)) return true;
-	return /\b(cron|daily|hourly|weekly)\b/.test(lower);
+	return /\b(cron|daily|hourly|weekly)\b/.test(lower) || completeSchedule(text);
 }
 
 

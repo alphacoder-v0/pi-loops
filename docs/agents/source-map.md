@@ -56,6 +56,7 @@ src/ask.ts                  a question from a background run and its answer, as 
 src/answers.ts              the writers of every transition of an answer: the one module that holds inbox.lock and a lane's lock together
 src/tools.ts                the cron/trigger tool definitions (interactive session and sub-sessions)
 src/watch-request.ts        validate a draft from the shell before the window offers a watch
+src/watch-proposal.ts       validate and store disabled proposals from a window, slash command or tool
 src/watch-plan.ts           a watch from one sentence, as the question cron_create and new_trigger ask before they create: the plan, its card, the dialog's title and options, and the one place an answer becomes store fields
 src/protocol.ts             <loop-state>/<inbox>/<verdict> protocol, caps
 src/schedule.ts             cron / every / once parsing, due computation

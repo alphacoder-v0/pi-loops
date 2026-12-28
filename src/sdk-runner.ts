@@ -167,11 +167,13 @@ const untrustedWarned = new Set<string>();
 /** The key each (conversation, cwd, trust) set was last loaded under, so an outdated set is dropped rather than kept. */
 const loadedKeyFor = new Map<string, string>();
 
-function modified(file: string): number {
+// A skill update can preserve the modification time, even when it replaces a file in place.
+function modified(file: string): string {
 	try {
-		return fs.statSync(file).mtimeMs;
+		const stat = fs.statSync(file);
+		return [stat.mtimeMs, stat.ctimeMs, stat.ino, stat.size].join(":");
 	} catch {
-		return 0;
+		return "0";
 	}
 }
 
@@ -183,7 +185,7 @@ function skillEdits(loader: SubSessionResources["loader"]) {
 }
 
 /**
- * What a sub-session's resources are read from, as modification times: the project's and pi's
+ * What a sub-session's resources are read from, as file metadata: the project's and pi's
  * AGENTS.md and settings, and their skills, extensions and prompts. A missing file counts as 0.
  */
 export function resourceStamp(cwd: string, agentDir: string): string {

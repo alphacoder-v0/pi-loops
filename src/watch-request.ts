@@ -30,11 +30,11 @@ function checkFields(data: Record<string, unknown>, keys: string[]) {
 	}
 }
 
-function requestObject(raw: string): Record<string, unknown> {
+function requestObject(raw: string, usage?: string): Record<string, unknown> {
 	if (Buffer.byteLength(raw) > MAX_PROMPT_BYTES) throw new Error(`watch exceeds ${MAX_PROMPT_BYTES} bytes`);
 	const data = JSON.parse(raw);
 	if (!data || typeof data !== "object" || Array.isArray(data) || !Object.hasOwn(data, "action")) {
-		throw new Error("give an action and either schedule or condition");
+		throw new Error(usage ?? "give an action and either schedule or condition");
 	}
 	return data;
 }
@@ -51,8 +51,8 @@ export function checkWatchSchedule(schedule: Schedule): void {
 	}
 }
 
-export function watchRequest(raw: string, loopsDir: string) {
-	const data = requestObject(raw);
+export function watchRequest(raw: string, loopsDir: string, ruleErrors?: { usage: string; fixed: string }) {
+	const data = requestObject(raw, ruleErrors?.usage);
 	const schedule = Object.hasOwn(data, "schedule");
 	const fields = schedule ? ["schedule", "stateful", "verify", "catch_up", "name"] : ["condition", "fire_once"];
 	checkFields(data, ["action", "gate", ...fields]);
@@ -66,7 +66,7 @@ export function watchRequest(raw: string, loopsDir: string) {
 		return { kind: "schedule" as const, gate, job, schedule: timing };
 	}
 	const rule = data as unknown as RuleRequest;
-	const parsed = triggerConditionAction(rule);
+	const parsed = triggerConditionAction(rule, ruleErrors?.fixed);
 	if ("error" in parsed) throw new Error(parsed.error);
 	return { kind: "rule" as const, gate, ...parsed, fireOnce: rule.fire_once ?? true };
 }
@@ -101,8 +101,9 @@ export function watchArgument(event: WatchResult): string | undefined {
  * ("post the daily report") is never one. */
 export function triggerConditionAction(
 	params: { condition?: string; action?: string; spec?: string },
+	fixedMessage = "for a fixed time give schedule instead of condition",
 ): { condition: string; action: string; fromSpec: boolean } | { error: string } {
-	const fixed = { error: "fixed scheduled jobs must use cron_create, not new_trigger" };
+	const fixed = { error: fixedMessage };
 	const condition = cleanCondition(params.condition ?? "");
 	const action = params.action?.trim() ?? "";
 	const fromSpec = !condition || !action;

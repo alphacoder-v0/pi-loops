@@ -31,6 +31,7 @@ test("looksLikeFixedScheduleRequest", () => {
 	assert.ok(!looksLikeFixedScheduleRequest("when the cron file changes"));
 	// The schedule parser's words, as a mistyped cron_create: each is a fixed time, not an event.
 	for (const scheduled of [
+		"every 30m", "in 10m", "0 18 * * 1-5",
 		"check the build every morning at 9",
 		"every monday at 5pm summarize the week",
 		"weekdays at 9:30am standup notes",
@@ -46,6 +47,7 @@ test("looksLikeFixedScheduleRequest", () => {
 	assert.ok(!looksLikeFixedScheduleRequest("当每日构建失败时告诉我"));
 	assert.ok(!looksLikeFixedScheduleRequest("如果每小时同步报错就提醒我"));
 	assert.ok(!looksLikeFixedScheduleRequest("if the every monday deploy fails"));
+	assert.ok(!looksLikeFixedScheduleRequest("when the every 30m task fails"));
 });
 
 test("prompt rendering and id extraction", () => {

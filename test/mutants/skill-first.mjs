@@ -19,7 +19,7 @@ export default [
 		find: "part.text?.trim() === draftReceipt(match[1])", replace: "part.text", commands: proposals,
 	},
 	{
-		id: "03", title: "a background run can submit drafts", file: "src/tools.ts",
+		id: "03", title: "a background run can submit drafts", file: "src/watch-proposal.ts",
 		find: "hop !== 0 || !hasUI || host.scheduledTurn?.()", replace: "!hasUI", commands: proposals,
 	},
 	{

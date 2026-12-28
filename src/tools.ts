@@ -14,7 +14,6 @@ import { gateFields, statusField, statusWord, toolsWords, wakeFields } from "./j
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { createHash } from "node:crypto";
-import * as path from "node:path";
 import { Type, type TSchema } from "typebox";
 import { plainLine, previewRedacted } from "./redact.ts";
 import { computeNext, formatSchedule, parseSchedule, stamp } from "./schedule.ts";
@@ -22,7 +21,7 @@ import type { SessionSnapshot } from "./job-owner.ts";
 import { removeJob, switchJob } from "./stores.ts";
 import type { Stores } from "./stores.ts";
 import type { RunList } from "./run-list.ts";
-import { MAX_PROMPT_BYTES, type JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef } from "./store.ts";
+import { type JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef } from "./store.ts";
 import { newId } from "./id.ts";
 import type { RequestStore, Row } from "./requests.ts";
 import type { Inbox } from "./inbox.ts";
@@ -32,15 +31,13 @@ import { inProject } from "./inbox.ts";
 import { plural } from "./plural.ts";
 import { sameProject, withinProject } from "./paths.ts";
 import {
-	type TriggerStore, auditRule, controlPlanePreflight, resolveRuleRef, type DynamicTriggerRule,
+	type TriggerStore, controlPlanePreflight, resolveRuleRef, type DynamicTriggerRule,
 } from "./triggers.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { capWords } from "./guard.ts";
-import {
-	checkWatchName, checkWatchSchedule, requestedGate, triggerConditionAction,
-	watchArgument, watchRequest, type WatchResult,
-} from "./watch-request.ts";
-import { WATCH_ASK_HEAD } from "./watch-plan.ts";
+import { requestedGate, triggerConditionAction } from "./watch-request.ts";
+import { checkJobInput, deny, proposeCronJob, proposeCondition } from "./watch-proposal.ts";
+export { checkJobInput, checkJobName, offerWatch } from "./watch-proposal.ts";
 import { type ClockStore, WAKE_NOTE_MAX, WAKE_RUNS_PER_DAY, decideWake, wakeSetText } from "./clock.ts";
 import { errorText } from "./error-text.ts";
 
@@ -205,19 +202,6 @@ export interface JobScope {
 	projectOwned?: true;
 }
 
-/**
- * A job's directory is always explicit: with no project of our own, `path.resolve` would silently
- * mean $HOME. A relative `cwd` is resolved against the session's project when there is one; with no
- * session project there is nothing to resolve against, so it has to be absolute — the headless
- * host's process cwd *is* $HOME, and resolving a sub-agent's `cwd: "code/piz"` against it pinned
- * the job to a real, unrelated project without saying so.
- */
-function resolveJobCwd(sessionCwd: string, cwd: string | undefined): string {
-	if (!sessionCwd && !cwd) throw new Error("no project directory for this job: pass cwd");
-	if (!sessionCwd && !path.isAbsolute(cwd!)) throw new Error(`this job needs an absolute directory: there is no project to resolve "${cwd}" against`);
-	return cwd ? path.resolve(sessionCwd || process.cwd(), cwd) : path.resolve(sessionCwd);
-}
-
 /** A rule by ref, preferring this project's; another project's needs its exact id. */
 export function resolveRuleRefScoped(rules: DynamicTriggerRule[], ref: string, cwd: string): DynamicTriggerRule | undefined {
 	// Ordinals are what the user sees in `/triggers rules`; a model's list may be a different one,
@@ -260,35 +244,9 @@ export function removedLine(job: Pick<LoopJob, "id" | "name" | "stateful">, o: {
 	return `removed cron job ${job.name ? `"${job.name}"` : job.id}${o.elsewhere ? ` in ${o.elsewhere}` : ""}${kept}${o.aborted > 0 ? "; aborted its running run" : ""}`;
 }
 
-/**
- * The rule for a job's name, in one place because both `/cron add` and `/cron set --name` have to
- * apply it. A name is how a job is referred to (`/cron run ci`), so two jobs sharing one make every
- * reference ambiguous, and the resolution silently picks whichever the lookup reaches first.
- * `existing` excludes the job being renamed, so keeping a job's own name is not a collision.
- */
-export function checkJobName(name: string | undefined, existing: LoopJob[]): void {
-	if (!name) return;
-	checkWatchName(name);
-	if (existing.some((j) => j.name === name)) throw new Error(`a cron job named "${name}" already exists`);
-}
-
 /** The tools a job was asked for and does not have: built-ins the chat making it lacks. */
 export function toolsDropped(asked: readonly string[] | undefined, kept: readonly string[] | undefined): string[] {
 	return (asked ?? []).filter((t) => !(kept ?? []).includes(t));
-}
-
-/**
- * Everything a job is refused for, with nothing written: the checks `createLoopJob` runs before it
- * builds the job, in one place so a person is never asked about a job their yes cannot make.
- * Returns the directory the job would run in.
- */
-export function checkJobInput(input: Pick<CreateJobInput, "schedule" | "prompt" | "stateful" | "name" | "cwd">, existing: LoopJob[], session: Pick<SessionSnapshot, "sessionId" | "cwd">): string {
-	if (!input.prompt.trim()) throw new Error("cron action cannot be empty");
-	if (Buffer.byteLength(input.prompt, "utf8") > MAX_PROMPT_BYTES) throw new Error(`cron action exceeds ${MAX_PROMPT_BYTES} bytes`);
-	checkWatchSchedule(input.schedule);
-	checkJobName(input.name, existing);
-	if (!input.stateful && !session.sessionId) throw new Error("a non-stateful cron job needs a persistent chat session to inject into (not --no-session, not a background process); use stateful=true");
-	return resolveJobCwd(session.cwd, input.cwd);
 }
 
 /** Why the gate a create call names cannot be one: a plain job's turn is not gated, and a loop's command must pass the loops-directory check. */
@@ -355,11 +313,16 @@ export async function createLoopJob(host: ToolStoresHost & Pick<ToolHost, "sessi
 	return job;
 }
 
-
-const deny = (text: string) => ({ content: [{ type: "text" as const, text }], isError: true, details: { id: undefined as string | undefined } });
-
-/** `cron_create` says it at hop 0, where a person's message can arrive: the page's Watch box sends `Watch for: <sentence>` as a chat message, and only the question the create tools ask may answer it. Said once: both tools are in the same list. */
-const WATCH_SENTENCE = " A message that starts with `Watch for:` comes from the page's Watch box: answer it with one of these two tools (new_trigger or cron_create); if it names no time and nothing to wait for, call neither, do nothing, and say it reads like something to do now. Never do the action of a `Watch for:` message yourself.";
+// The old create tools stay available to windows without a scheduling skill or Bash.
+const WATCH_SENTENCE = [
+	" A message that starts with `Watch for:` comes from the page's Watch box.",
+	"Propose only in the person's own interactive turn. In any other turn, stop.",
+	"Use the scheduling skill and Bash with pi-loops automation propose.",
+	"Only if that route is unavailable, answer it with one of these two tools (new_trigger or cron_create).",
+	"Never retry a refusal with another tool.",
+	"If it names no time and nothing to wait for, call neither, do nothing, and say it reads like something to do now.",
+	"Never do the action of a `Watch for:` message yourself.",
+].join(" ");
 
 /**
  * Whose turn calls a create tool (design 2.5): the person's own at hop 0 with a UI; the person's own
@@ -383,34 +346,6 @@ async function jobStateConfirm(host: ToolHost, scope: ToolScope, ctx: unknown, p
 	return host.confirmTool(ctx as never, { label: `${params.enabled ? "enable" : "disable"} cron job ${job.name ?? job.id}`, tool: "set_cron_job_state", reason: params.enabled ? "enable a cron job from a model-facing tool (`enabled` = true)" : "disable a cron job of another project", preview: `${formatSchedule(job.schedule)}: ${previewRedacted(job.prompt, 120)}`, args: params }, scope.hop);
 }
 
-/** P1 (design 2.5): a proposal, which nothing runs until the person says yes. A schedule's Result
- * starts at the inbox (a loop) unless the model said plainly that it belongs in this chat. Checked
- * now as a create would be, so the person is never asked about a job their yes cannot make. */
-async function proposeCronJob(host: ToolHost, scope: ToolScope, params: { action: string; stateful?: boolean; verify?: boolean; name?: string; cwd?: string; catch_up?: boolean }, schedule: LoopJob["schedule"], gate: { kind: "command"; command: string } | undefined) {
-	const s = host.session();
-	if (!s.sessionId) return deny(NO_CONVERSATION);
-	// A gate is a loop's: a gated watch starts at the inbox, and its card offers no plain job.
-	const where = params.stateful === false && !params.verify && !gate ? "chat" : "inbox";
-	const draft = { schedule, prompt: params.action, verify: params.verify ?? false, name: params.name, catchUp: params.catch_up, ...(gate ? { gate } : {}) };
-	let cwd: string;
-	try {
-		cwd = checkJobInput({ ...draft, stateful: where === "inbox", cwd: params.cwd }, jobsOf(host).load(), s);
-	} catch (err: any) {
-		return deny(errorText(err));
-	}
-	// The question is the consent, and it does not show a directory: a job it sets up runs in
-	// this project, so a `cwd` elsewhere (a prompt-injected one, say) is refused here.
-	if (!withinProject(s.cwd, cwd)) return deny(`a watch you are asked about runs in this project (${s.cwd}): cwd ${cwd} is outside it; /cron add --cwd sets one up elsewhere`);
-	// The model and thinking are captured now whatever the first option: the answer may make it a loop, which runs in the background.
-	const job = await host.createJob({ ...draft, cwd, stateful: where === "inbox", model: s.model, thinking: s.thinking, proposed: { at: stamp(), session: s.sessionId } }, scope);
-	const auditEntryId = host.cronControlAudit("add", scope.actor, undefined, job);
-	host.refreshBadge();
-	return {
-		content: [{ type: "text" as const, text: proposedText(`cron job ${job.id}${job.name ? ` "${job.name}"` : ""}`) }],
-		details: { id: job.id as string | undefined, name: job.name, schedule: formatSchedule(job.schedule), action: job.prompt, enabled: false, proposed: true, stateful: job.stateful, verify: job.verify ?? false, audit_entry_id: auditEntryId },
-	};
-}
-
 function turnOf(scope: ToolScope, host: ToolHost, ctx: Pick<ExtensionContext, "hasUI"> | undefined): CreateTurn {
 	if (scope.hop > 0) return "sub-agent";
 	if (host.scheduledTurn?.()) return "unattended";
@@ -424,14 +359,6 @@ export const GATE_NEEDS_PERSON = "a gate needs a person: set it with /cron set <
 export const RULE_GATE_NEEDS_PERSON = "a gate needs a person: new_trigger with a gate proposes the rule, and the person sets it up";
 
 const GATE_DESCRIPTION = "Optional: one shell command looked at before each run, at most once a minute, in the watch's directory (5 s, its first 4000 characters of output). While it prints what the last run saw, no model is called. Only when the watch is proposed to a person, who sees the command on the card; refused anywhere the tool creates at once. Use a cheap, read-only command whose output changes exactly when there is something new (gh pr list --json number,updatedAt).";
-
-/** A proposal waits in a conversation for its answer, and its receipt lands there: one pi has not saved has no lane for either. */
-const NO_CONVERSATION = "a watch is proposed in a saved conversation, and this one is not saved (--no-session): /cron add or /new-trigger in a saved one sets it up";
-
-/** What the model reads for a proposal (design 6.3): nothing runs, and a message here will say what the person chose. */
-function proposedText(what: string): string {
-	return `proposed ${what}: the person sees a card ("${WATCH_ASK_HEAD}"). Nothing runs until they say yes. Do not wait for the answer, do not do the action now, and do not call this tool again for it. A message here tells you what they chose.`;
-}
 
 /** What `set_cron_job_state` and `set_trigger_state` say of a proposal: only the person's answer sets it up. */
 function proposedRefusal(label: string, ask: string): string {
@@ -561,44 +488,6 @@ async function addRule(host: ToolHost, input: Parameters<TriggerStore["add"]>[0]
 	};
 }
 
-/** P1 for a rule (design 2.5): the proposal, one write under the store's lock, then the audit line `add`. `new_trigger` creates nothing else. */
-async function proposeRule(host: ToolHost, scope: ToolScope, input: Parameters<TriggerStore["add"]>[0]) {
-	const rule = await host.rules.add(input);
-	auditRule(host.rules, "add", scope.actor, rule);
-	host.refreshBadge();
-	return {
-		content: [{ type: "text" as const, text: proposedText(`dynamic trigger ${rule.id}`) }],
-		details: { id: rule.id as string | undefined, condition: rule.condition, action: rule.action, enabled: rule.enabled, proposed: true, fire_once: rule.fireOnce, fired_at: rule.firedAt, promote_to_chat: rule.promoteToChat },
-	};
-}
-
-function proposeCondition(host: ToolHost, scope: ToolScope, condition: string, action: string,
-	fireOnce: boolean, promoteToChat: boolean, gate?: { kind: "command"; command: string }) {
-	const s = host.session();
-	if (!s.sessionId) return deny(NO_CONVERSATION);
-	return proposeRule(host, scope, {
-		condition, action, cwd: s.cwd, sessionId: s.sessionId, model: s.model, thinking: s.thinking, fireOnce,
-		promoteToChat, proposed: { at: stamp(), session: s.sessionId }, ...(gate ? { gate } : {}),
-	});
-}
-
-/** Only the live window can supply the owner, tool cap, confirmation card and audit. */
-export async function offerWatch(host: ToolHost, hop: number, hasUI: boolean, event: WatchResult) {
-	if (hop !== 0 || !hasUI || host.scheduledTurn?.()) return undefined;
-	const raw = watchArgument(event);
-	if (raw === undefined) return undefined;
-	try {
-		const scope = { hop, actor: "tool" as const };
-		const request = watchRequest(raw, host.stores.dir);
-		if (request.kind === "schedule") {
-			return await proposeCronJob(host, scope, request.job, request.schedule, request.gate);
-		}
-		return await proposeCondition(host, scope, request.condition, request.action, request.fireOnce, true, request.gate);
-	} catch (err) {
-		return deny(errorText(err));
-	}
-}
-
 /** The job, made: the one write both ways to `cron_create` end in, and the text the model reads on every surface. */
 async function createCron(host: ToolHost, scope: ToolScope, input: CreateJobInput) {
 	const job = await host.createJob(input, scope);
@@ -657,7 +546,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			{ additionalProperties: false },
 		),
 		async execute(_id, params, _signal, _onUpdate, ctx) {
-			const parsed = triggerConditionAction(params);
+			const parsed = triggerConditionAction(params, "fixed scheduled jobs must use cron_create, not new_trigger");
 			if ("error" in parsed) return deny(parsed.error);
 			const { condition, action, fromSpec } = parsed;
 			const s = host.session();
@@ -672,7 +561,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 			// turn Result starts at this conversation whatever `promote_to_chat` said (its documented
 			// default is not a choice anyone made); Repeats follows `fire_once`.
 			const promote = turn === "person" || (params.promote_to_chat ?? false);
-			return proposeCondition(host, scope, condition, action, params.fire_once ?? true, promote, gate);
+			return proposeCondition(host, scope.actor, condition, action, params.fire_once ?? true, promote, gate);
 		},
 	});
 	register({
