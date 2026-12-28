@@ -75,6 +75,15 @@ Without it, pi-loops skips and counts those ticks.
 
 Run `pi-loops upgrade --check` to look for a release and `pi-loops upgrade` to install it. [Upgrading](docs/cli.md#upgrading) explains how npm and Git installations differ and what happens to runs in progress.
 
+**After upgrading to 0.30.0, restart any open pi windows.** They still use the previous extension.
+
+- To get the new skills for a bundled recipe you installed, run
+  [`/recipe update <name>`](docs/recipes.md#editing-updating-removing) in pi. Open a fresh session in
+  the trusted project. Updating a recipe keeps existing job prompts.
+- If a recurring stateful loop calls `wake_me`, remove that instruction. Start its action with
+  [`/skill:loop-follow-up`](docs/loops.md#a-loop-wakes-itself) and describe when and what to check.
+  Include a UTC offset or `Z` with a date. The loop needs Bash permission and the matching `pi-loops` on PATH.
+
 ### Uninstall
 
 Stop pi-loops and remove the `pi-loops` launcher before removing the extension. pi-loops keeps
