@@ -788,14 +788,17 @@ pi-loops automation propose '{"schedule":"every 2h","action":"Report the invento
 pi-loops automation propose '{"condition":"A build finishes","action":"Show the result","fire_once":true}'
 ```
 
-`list` prints the current project's `jobs` and `rules`. Jobs include their schedule, error preview
-and consecutive failure count. Rules include condition and action previews. A pending item has
+`list` prints the current project's `jobs` and `rules`. Jobs include their schedule and consecutive
+failure count. During a failure streak, `last_error` previews the most recent recorded failure, even
+if the next run is waiting. Rules include condition and action previews. A pending item has
 `proposed: true`. Previews are redacted and can be incomplete. This snapshot excludes live ownership.
 
 `propose` validates one JSON object. Give `action` and one of `schedule` or `condition`. A schedule can
 take `name`, `stateful`, `verify` and `catch_up`. A condition can take `fire_once`. Both can take a single
-`gate` command for the person to review. Exit 0 means valid input, 2 means a usage error and 1 means
-an operational failure. Validation alone returns a digest and `proposed: false`. It authorizes nothing.
+`gate` command for the person to review. Exit 0 means the draft passed the input checks, including
+the name format and whether a cron expression has a next run. The window checks for an existing job
+with that name before offering the draft. Exit 2 means a usage error and exit 1 an operational failure.
+Validation alone returns a digest and `proposed: false`. It authorizes nothing.
 
 In a saved interactive conversation the extension recognizes a direct, successful Bash call in the
 person's turn, using exactly the one-line form above. Encode apostrophes inside JSON as `\u0027`.

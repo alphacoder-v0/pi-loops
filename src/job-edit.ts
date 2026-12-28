@@ -12,6 +12,7 @@
  * assigning a whole job built from a stale copy would erase it.
  */
 import * as path from "node:path";
+import { comparisonSpec } from "./file-spec.ts";
 import { computeDue, computeNext, formatLocal, formatSchedule, stamp, type DueInput, type Schedule } from "./schedule.ts";
 import { previewRedacted } from "./redact.ts";
 import type { JobClock } from "./clock.ts";
@@ -167,6 +168,7 @@ export function applyJobEdit(job: LoopJob, clock: JobClock | undefined, edit: Jo
 	const { patch, changed } = jobFieldPatch(job, edit);
 	const slot = scheduleEdit(job, clock, edit, ctx, patch, changed);
 	const merged = { ...job, ...patch };
+	if (edit.gate !== undefined || edit.prompt !== undefined) comparisonSpec(merged);
 	const cursor = slot === undefined ? clock : { ...(clock ?? { runs: 0 }), slot };
 	wakeEditLines(clock, edit, changed);
 	return { patch, ...(slot === undefined ? {} : { slot }), changed, ...(edit.wake === null ? { clearWake: true as const } : {}), nextRun: nextRunOf(merged, cursor, ctx.now) };

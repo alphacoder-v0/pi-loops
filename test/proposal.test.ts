@@ -426,6 +426,7 @@ test("[skill-proposal] the shell can prepare a watch but cannot create or answer
 	assert.equal(JSON.parse(result.stdout).proposed, false);
 	assert.deepEqual(w.stores.jobs.load(), []);
 	for (const arg of ["{}", "no", { ...JSON.parse(request), enabled: true },
+		{ ...JSON.parse(request), name: "bad name" }, { schedule: "0 0 30 2 *", action: "never" },
 		{ ...JSON.parse(request), condition: "too" }, { schedule: "bad", action: "do" }]) {
 		const invalid = cli(typeof arg === "string" ? arg : JSON.stringify(arg));
 		assert.equal(invalid.status, 2);

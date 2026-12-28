@@ -37,7 +37,8 @@ import {
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { capWords } from "./guard.ts";
 import {
-	requestedGate, triggerConditionAction, watchArgument, watchRequest, type WatchResult,
+	checkWatchName, checkWatchSchedule, requestedGate, triggerConditionAction,
+	watchArgument, watchRequest, type WatchResult,
 } from "./watch-request.ts";
 import { WATCH_ASK_HEAD } from "./watch-plan.ts";
 import { type ClockStore, WAKE_NOTE_MAX, WAKE_RUNS_PER_DAY, decideWake, wakeSetText } from "./clock.ts";
@@ -267,7 +268,7 @@ export function removedLine(job: Pick<LoopJob, "id" | "name" | "stateful">, o: {
  */
 export function checkJobName(name: string | undefined, existing: LoopJob[]): void {
 	if (!name) return;
-	if (!/^[\p{L}\p{N}._-]{1,40}$/u.test(name)) throw new Error("name must be 1-40 chars of letters, digits, . _ -");
+	checkWatchName(name);
 	if (existing.some((j) => j.name === name)) throw new Error(`a cron job named "${name}" already exists`);
 }
 
@@ -284,13 +285,7 @@ export function toolsDropped(asked: readonly string[] | undefined, kept: readonl
 export function checkJobInput(input: Pick<CreateJobInput, "schedule" | "prompt" | "stateful" | "name" | "cwd">, existing: LoopJob[], session: Pick<SessionSnapshot, "sessionId" | "cwd">): string {
 	if (!input.prompt.trim()) throw new Error("cron action cannot be empty");
 	if (Buffer.byteLength(input.prompt, "utf8") > MAX_PROMPT_BYTES) throw new Error(`cron action exceeds ${MAX_PROMPT_BYTES} bytes`);
-	// An expression can parse and still never match ("0 0 30 2 *"): the job would go quiet with
-	// nothing to see, and every scan for its next run walks the whole lookahead window. `/cron set`
-	// has refused this since it existed (job-edit.ts); creation did not. Only cron expressions are
-	// asked: a `once` schedule whose time has passed has no next run because it is due now.
-	if (input.schedule.kind === "cron" && computeNext({ schedule: input.schedule, createdAt: Date.now() }, Date.now()) === undefined) {
-		throw new Error(`${formatSchedule(input.schedule)} has no next run`);
-	}
+	checkWatchSchedule(input.schedule);
 	checkJobName(input.name, existing);
 	if (!input.stateful && !session.sessionId) throw new Error("a non-stateful cron job needs a persistent chat session to inject into (not --no-session, not a background process); use stateful=true");
 	return resolveJobCwd(session.cwd, input.cwd);
@@ -809,7 +804,7 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 				const where = whereRuns(j, view);
 				const { due, fired, completed, collapsed, wake, quiet, gate } = j.status;
 				return {
-					...jobSummary(j), cwd: j.cwd, running_run_id: runningRunForTool(j, host),
+					...jobSummary(j, j.status.error), cwd: j.cwd, running_run_id: runningRunForTool(j, host),
 					last_due_at: due, last_fired_at: fired, last_completed_at: completed,
 					skipped_overlap_count: collapsed, next_wake: wake,
 					quiet_until: quiet && Date.parse(quiet.until) > nowMs ? quiet : undefined,

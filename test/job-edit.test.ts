@@ -168,3 +168,13 @@ test("[edit-lines] /cron set confirms what the job does now, its next run in wor
 	assert.deepEqual(editLines(job, { kind: "none" }, { woke: true, gate: true }).lines.slice(-2), ["  wake: removed what the loop set; it runs on its schedule", "  gate: (none: every due slot runs)"]);
 	assert.equal(editLines({ ...(job as object), gate: { kind: "command", command: "gh pr list" } } as never, { kind: "none" }, { woke: false, gate: true }).lines.at(-1), "  gate: `gh pr list` runs first; no model call while it prints what the last run saw");
 });
+
+test("[comparison] refuse a gate in either order and allow removal of an incompatible gate", () => {
+	const comparison = { ...fromV2(job()).job, recipe: "counter", prompt: "@file-change BUILD #" };
+	const gate = { kind: "command" as const, command: "printf yes" };
+	const gated = { ...comparison, prompt: "inspect", gate };
+	assert.throws(() => applyJobEdit(comparison, undefined, { gate: gate.command }, ctx()), /file comparison/i);
+	assert.throws(() => applyJobEdit(gated, undefined, { prompt: comparison.prompt }, ctx()), /file comparison/i);
+	const edited = applyJobEdit({ ...comparison, gate }, undefined, { gate: null }, ctx());
+	assert.equal(edited.patch.gate, undefined);
+});

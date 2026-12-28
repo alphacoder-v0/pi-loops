@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { errorText } from "./error-text.ts";
 import { gateCommandWhy, type CommandGate } from "./gate.ts";
-import { parseSchedule } from "./schedule.ts";
+import { computeNext, formatSchedule, parseSchedule, type Schedule } from "./schedule.ts";
 import { MAX_PROMPT_BYTES } from "./store.ts";
 import { cleanCondition, looksLikeFixedScheduleRequest, parseTriggerRule } from "./triggers.ts";
 
@@ -39,6 +39,18 @@ function requestObject(raw: string): Record<string, unknown> {
 	return data;
 }
 
+export function checkWatchName(name: string): void {
+	if (!/^[\p{L}\p{N}._-]{1,40}$/u.test(name)) throw new Error("name must be 1-40 chars of letters, digits, . _ -");
+}
+
+/** A cron expression can parse and still never match. A past one-shot is due immediately. */
+export function checkWatchSchedule(schedule: Schedule): void {
+	const now = Date.now();
+	if (schedule.kind === "cron" && computeNext({ schedule, createdAt: now }, now) === undefined) {
+		throw new Error(`${formatSchedule(schedule)} has no next run`);
+	}
+}
+
 export function watchRequest(raw: string, loopsDir: string) {
 	const data = requestObject(raw);
 	const schedule = Object.hasOwn(data, "schedule");
@@ -48,7 +60,10 @@ export function watchRequest(raw: string, loopsDir: string) {
 	if (typeof gate === "string") throw new Error(gate);
 	if (schedule) {
 		const job = data as unknown as JobRequest;
-		return { kind: "schedule" as const, gate, job, schedule: parseSchedule(job.schedule) };
+		if (job.name) checkWatchName(job.name);
+		const timing = parseSchedule(job.schedule);
+		checkWatchSchedule(timing);
+		return { kind: "schedule" as const, gate, job, schedule: timing };
 	}
 	const rule = data as unknown as RuleRequest;
 	const parsed = triggerConditionAction(rule);

@@ -166,7 +166,7 @@ any other — a recipe is how they were made, not what they are.
 ### Try a local recipe
 
 The `version-watch` example checks a project's `VERSION` file each morning. The first valid version
-becomes the baseline. A later change produces one inbox finding with the old and new values.
+becomes the baseline. The inbox reports changes with the old and new values.
 
 The [manifest](../examples/version-watch/recipe.toml) sets the schedule, tools and comparison.
 The [playbook](../examples/version-watch/watch.md) describes the rules for a manual review.
@@ -205,12 +205,15 @@ A stateful recipe job can set `prompt = "@file-change BUILD #-#"` and `tools = [
 Use a regular file in the project root. Its name starts with an ASCII letter or digit and can also
 contain dots, underscores and hyphens, up to 64 characters. Each `#` stands for a run of decimal digits.
 Separate fields with a dot, hyphen or underscore. A final LF or CRLF is allowed. Values compare as text.
-The run checks read permission each time and refuses a checker, a command gate or an invalid specification.
-Use only public files. Before comparison, the event log stores the entire reading, even a malformed line,
-with its project, job, request and receipt time. A retry uses that reading while the log retains it.
+Installation and changes to the prompt or gate reject a checker, a command gate or an invalid
+comparison. Each run checks read permission. Even a job saved with an incompatible gate cannot
+start the gate command.
+Use only public files. Before comparison, the event log stores the entire UTF-8 sample, even a malformed
+line, with its project, job, request and receipt time. A retry uses it while the log retains it.
 A missing, unreadable, linked, invalid or oversized file (over 200 bytes) leaves the last valid notes
-in place and produces no finding. The first valid sample initializes the notes. A change produces one
-finding. Other recipe prompts continue to run as model turns.
+in place and produces no finding. The first valid sample initializes the notes. A change updates the
+notes. The inbox suppresses an identical finding from the same job while it is still new.
+Other recipe prompts continue to run as model turns.
 
 ### Annotated manifest
 
