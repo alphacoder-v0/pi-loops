@@ -107,6 +107,8 @@ node scripts/mutate.mjs skill-first skill-execution
 - The runner starts independent sessions with only Bash. Inspect the actual request for 200 names,
   zero unrelated bodies, natural selection by a scripted reply, exact expansion via `/skill:`,
   a new nested skill and a changed description. An old loader kept the original description.
+  Compare a new sibling in an existing nested directory with a fresh load. A missing program must
+  fail after discovery. Add the program and check the file it creates on retry.
   A refusal to dismiss an inbox entry must still leave the inbox untouched.
 - For a draft inspect both the session result and the disabled record before cancelling on the page.
   For a scheduled comparison the former version used the model on its first sample. The test runner

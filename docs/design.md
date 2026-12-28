@@ -1124,7 +1124,9 @@ changes is not a row but a thing to keep present — the same reason the held li
 Pi discovers skills and lists their descriptions. A person can name one with `/skill:` or the model
 can choose one and read the body. The cost of the directory grows with the number of skills.
 There is no second model, timeout or parallel routing index. A background loader watches the skill
-files pi selected, including nested tasks. This costs a metadata read per file on a cache hit.
+files pi selected, including nested tasks. A new sibling may change only its containing directory.
+On each cache hit check metadata once per selected file and once per distinct containing collection.
+This covers new siblings in known collections without traversing arbitrary project directories.
 A restored timestamp can hide a changed description. Compare the change time, inode and size
 as well as the modification time. The cache does not read the body to check for a change.
 

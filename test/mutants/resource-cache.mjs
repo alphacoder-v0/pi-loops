@@ -65,4 +65,16 @@ export default [
 		replace: "	let entry = held ? undefined : loadedResources.get(key);\n	if (!entry) {\n		const loading",
 		commands: [named("^a held turn takes the trust its request carries")],
 	},
+	{
+		id: "08",
+		title: "a new sibling in a nested skill directory stays hidden",
+		file: "src/sdk-runner.ts",
+		find: 'if (path.basename(filePath) === "SKILL.md") watched.add(path.dirname(baseDir));',
+		replace: "",
+		commands: [{
+			argv: [process.execPath, "--import", "./src/register-pi.mjs", "--test", "--test-name-pattern=skill-folder",
+				"test/skill-session.test.ts"],
+			files: ["test/skill-session.test.ts"],
+		}],
+	},
 ];
