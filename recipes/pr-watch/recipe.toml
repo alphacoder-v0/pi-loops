@@ -10,7 +10,7 @@ levels = ["report", "propose"]
 needs = ["gh", "tracker-github"]
 budget_hint_usd = 2
 
-files = ["SKILL.md"]
+files = ["SKILL.md", "open.mjs"]
 
 [[job]]
 name = "pr-watch"

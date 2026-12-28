@@ -197,3 +197,24 @@ test("[skill-reload] a corrected description with its original file time reaches
 	assert.match(JSON.stringify(next[0]), /Inspect one counter/);
 	assert.doesNotMatch(JSON.stringify(next), /private correction|Check counter locally/);
 });
+
+test("[pull-queue] a Bash-only session loads the watch and separates drafts from conflicts", async (t) => {
+	const { fakePulls, pagesOf, pull } = await import("./skill-pulls.ts");
+	const command = "node .agents/skills/pr-watch/open.mjs";
+	const { bin, cwd, turn, selectionCount } = await sessionsWithBash(t,
+		[{ match: command, tool: "bash", args: { command } }]);
+	installFiles(loadRecipe("recipes/pr-watch"), cwd, "report", { source: "pr-watch", overwrite: false });
+	const calls = fakePulls(bin, pagesOf([
+		pull(5, "CONFLICTING", true), pull(2, "UNKNOWN"), pull(9, "CONFLICTING"), pull(1),
+	]));
+	const messages = await turn("/skill:pr-watch");
+	const body = messages.find((m: any) => m.role === "user").content[0].text;
+	assert.match(body, /^<skill name="pr-watch"/);
+	assert.ok(body.includes(command));
+	assert.equal(messages.at(-1).role, "tool");
+	assert.deepEqual(JSON.parse(messages.at(-1).content), {
+		open: [1, 2, 5, 9], drafts: [5], conflicts: [9], unknown: [2],
+	});
+	assert.equal(selectionCount(), 1);
+	assert.equal(calls().length, 1);
+});
