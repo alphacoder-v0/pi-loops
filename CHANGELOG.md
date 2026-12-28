@@ -3,6 +3,51 @@
 All notable changes to pi-loops are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.30.0] - 2026-12-28
+
+### Removed
+
+- **Breaking change.** Loops no longer have a `wake_me` tool. To request a follow-up, start the
+  action of a recurring stateful loop with `/skill:loop-follow-up` and say when and what to check.
+  The loop needs permission to use Bash and the matching `pi-loops` launcher on PATH.
+  Include a UTC offset or `Z` when you specify a date. In a terminal,
+  `pi-loops automation wake 'in 20m' 'Check the build'` only validates a draft.
+  See [how a loop wakes itself](docs/loops.md#a-loop-wakes-itself).
+
+### Added
+
+- Run `pi-loops automation list --json` to inspect this project's scheduled jobs and trigger rules.
+  In a terminal, [`pi-loops automation propose '<json>'`](docs/cli.md#automation) validates a draft.
+  In a saved interactive chat, the updated extension lets the scheduling skill submit the draft
+  through Bash for your approval.
+- Enter `/new-trigger --json {"condition":"A build finishes","action":"Show the result"}`
+  in a saved interactive chat to propose a rule without a model call. It stays disabled until you approve it.
+- A stateful recipe job can [watch a public version number](docs/recipes.md#compare-a-public-number)
+  with `tools = ["read"]` and `prompt = "@file-change VERSION #.#.#"`. Each scheduled check runs
+  without a shell or a model. The first valid reading sets the baseline. The inbox shows changes.
+  To switch the original `version-watch` example to this check, enter
+  `/cron set version-watch --prompt "@file-change VERSION #.#.#"` in pi.
+- All eight bundled recipes now include skills you can call directly. After upgrading, restart pi
+  and run `/recipe update <name>` for each installed recipe. Existing jobs keep their prompts.
+  Open a fresh session in the trusted project. With `daily-digest` installed and the new `pi-loops`
+  on PATH, try `/skill:daily-digest health` for a local check through Bash.
+
+### Changed
+
+- If a stateful loop's action starts with `/skill:name` and the skill is unavailable,
+  the run stops before it calls the model.
+- Starter cards in the browser no longer show an estimated daily price.
+
+### Fixed
+
+- The pull request monitor reads all pages and verifies whether each missing pull request
+  was closed or merged before it drops that number from its notes. It needs an authenticated
+  `gh` that supports `api --paginate --slurp`.
+- New background sessions can find a skill added beside an existing task in a nested directory.
+- A file comparison rejects a command gate before the command can run. During a failure streak,
+  the automation list shows the last recorded error even while the next run waits.
+- When the browser refreshes the Loops panel, controls such as **Run** and **Pause** keep keyboard focus.
+
 ## [0.29.2] - 2026-12-23
 
 ### Added

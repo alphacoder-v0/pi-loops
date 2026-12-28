@@ -62,6 +62,15 @@ pi-loops 会用已保存的结果[自动重试](docs/loops.md#if-a-run-stops-or-
 
 用 `pi-loops upgrade --check` 检查新版本，`pi-loops upgrade` 安装。后台如何切换版本、正在运行的任务何时结束，见[升级指南](docs/cli.md#upgrading)。
 
+**升级到 0.30.0 后，请先重启已打开的 pi 窗口。** 这些窗口仍在使用旧版扩展。
+
+- 要为已安装的内置配方补上新技能，请在 pi 中运行
+  [`/recipe update <配方名>`](docs/recipes.md#editing-updating-removing)，再在已信任的项目里新开会话。
+  更新配方会保留现有任务的提示词。
+- 如果有状态的周期循环还在调用 `wake_me`，请删去这条调用指令。
+  在提示词开头写上 [`/skill:loop-follow-up`](docs/loops.md#a-loop-wakes-itself)，再说明何时复查、检查什么。
+  指定日期时要写明 UTC 偏移量或 `Z`。循环需要有 Bash 权限，且能在 PATH 中找到同版本的 `pi-loops`。
+
 ## 卸载
 
 从 npm 安装时，依次在终端执行：
