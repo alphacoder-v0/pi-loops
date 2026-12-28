@@ -272,7 +272,6 @@ Output protocol (mandatory):
   <loops dir>/state/<id>/ only for longer notes. Name the file in your notes.
 - For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most 16 per run and 500 characters each. No findings → no inbox tags; do not invent work.
 - Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.
-- To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me.
 - Keep everything after the last tool call short so the tags are not truncated.
 ```
 
@@ -358,25 +357,37 @@ your reason appear with its other recent decisions in `[reported]`.
 
 ### A loop wakes itself
 
-Every run of a loop has the tool `wake_me`, whatever the job's `--tools` say. A run calls it to have
-the loop run once more at a time the run chooses, with a note of what to look at then:
+A recurring stateful loop can use the [follow-up skill](../skills/loop-follow-up/SKILL.md).
+It needs Bash in the job's tool allowance and the matching `pi-loops` launcher on PATH.
+A read-only job or a one-shot job cannot set a wake. The host gives the loop no extra tool.
+Start a job's action with `/skill:loop-follow-up` to select it explicitly.
+A missing explicit skill fails the run before the model is called. If the launcher is missing, the Bash call
+fails after the skill loads. It does not change an existing wake or quiet period.
 
-```text
-wake_me({ when: "in 20m", note: "check CI on #12" })
-wake_me({ when: "at 2026-11-16T09:00+08:00", note: "nothing changes over the weekend", quiet: true })
+```sh
+pi-loops automation wake 'in 20m' 'check CI on #12'
+pi-loops automation wake 'in 2h' 'check the next build' 'quiet'
 ```
 
+Use one direct command with each argument in literal single quotes. Do not use apostrophes or line
+breaks in arguments. Avoid flag names such as `-h` or `--help` for notes. They print help and exit 0.
+Invalid input exits 2. Successful validation in a terminal exits 0 and returns a JSON draft with
+`"set":false`. Only the running loop can turn its own draft into a `set:` reply. If the command fails,
+the guard refuses it or there is no such reply, report the problem and leave the schedule alone.
+
 - `when` is `in <duration>`, `at <ISO time with its offset>` or a bare clock like `at 6pm`, the
-  forms `/cron add` reads for one time. It is at least 60 seconds and at most 7 days ahead.
+  forms for one time. Include an offset such as `+08:00` or `Z` with a date to avoid a different
+  result on another machine. The time must be at least 60 seconds and at most 7 days ahead.
 - `note` is at most 500 characters. The run that the wake starts reads it in its `[woken]` block.
-- `quiet: true` also skips the loop's scheduled runs before that time. Each skipped slot is decided
-  and spent, with the note `quiet until <time>, asked by the loop: "<note>"`.
+- The optional third argument `'quiet'` skips new schedule slots before that time. A manual run or a run
+  already in the queue can still start. Each skipped slot is spent, with the note
+  `quiet until <time>, asked by the loop: "<note>"`.
 - A loop has one wake. A second call replaces everything the first set: the time, the note and the
   quiet. A call without `quiet` removes the quiet of the call before.
-- At most 24 runs in 24 hours start from wakes, counted from the run log.
+- The host refuses a new wake if it counts 24 wakes in the last 24 hours. It checks the run log
+  and the current run. A run that received several notes counts once.
 
-A refused call sets nothing, and says which bound it crossed and when the loop's next scheduled
-run is:
+The host checks the bounds again. If the time is then too close, it leaves the clock alone.
 
 ```text
 not set: a wake is at least 60 seconds and at most 7 days ahead. Its next scheduled run is 15:00.
@@ -389,7 +400,7 @@ A call that sets a wake says so, and says the wake it replaces:
 set: this loop wakes at 2026-11-14 14:20 +08:00 ("check CI on #12"). This replaces the wake you set for 16:00. Its next scheduled run is 15:00.
 ```
 
-The wake is written to `clock.json` for the loop whose run called the tool, and for no other. When
+The wake is written to `clock.json` for the loop that owns the active request, and for no other. When
 its time comes, pi-loops queues one run in the loop's lane, and then removes the wake. A wake that
 comes due while a scheduled run of the loop waits in the queue adds its note to that run, and a
 slot that comes due while the wake's run waits is counted onto it: the loop runs once, for both

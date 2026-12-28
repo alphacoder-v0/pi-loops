@@ -6,7 +6,11 @@ import * as path from "node:path";
 import { tmp } from "./tmp.ts";
 import { fakeRunner } from "./fake-runner.ts";
 import { openStores } from "../src/stores.ts";
-import { type ConfirmTurn, GATE_NEEDS_PERSON, RULE_GATE_NEEDS_PERSON, type ToolHost, automationTools, confirmControlPlane, controlTarget, createLoopJob, wakeMeTool } from "../src/tools.ts";
+import {
+	type ConfirmTurn, GATE_NEEDS_PERSON, RULE_GATE_NEEDS_PERSON, type ToolHost, automationTools,
+	confirmControlPlane, controlTarget, createLoopJob,
+} from "../src/tools.ts";
+import { scheduleFollowup } from "../src/follow-up.ts";
 import { parseSchedule, stamp } from "../src/schedule.ts";
 import { dayTime } from "../src/clock.ts";
 import { plainJobRow } from "../src/engine.ts";
@@ -137,20 +141,20 @@ test("[M5b.9] controlTarget: what a control-plane call would change, resolved as
 	assert.equal(controlTarget(host, "cron_list", {}, mine), undefined);
 });
 
-test("[wake-me] wake_me writes its own loop's follow-up and no other's; a refusal writes nothing; cron_list gives the model the wake and the quiet", async () => {
+test("[wake-me] only the owner can set a follow-up and cron_list shows it", async () => {
 	const t = tools();
 	const cwd = t.stores.dir;
 	const job = (id: string, name: string) => t.stores.jobs.add({ id, name, schedule: parseSchedule("every 1h"), stateful: true, prompt: "look", cwd: path.join(cwd, "mine"), enabled: true, catchUp: true, createdAt: new Date().toISOString() });
 	const a = await job("cron-aaaaaaaa", "ci");
 	await job("cron-bbbbbbbb", "other");
-	const tool = wakeMeTool({ jobId: a.id, runId: "run-a", job: () => t.stores.jobs.load().find((j) => j.id === a.id), clock: t.stores.clock, runs: () => t.stores.jobs.allRuns(), rows: () => [] });
-	const call = (args: Record<string, unknown>) => tool.execute("i", args, undefined, undefined, {} as any);
+	const call = (args: { when: string; note: string; quiet?: boolean; job?: string }) =>
+		scheduleFollowup(t.stores, a.id, "run-a", [], args, Date.now());
 	const refused = await call({ when: "in 30s", note: "x" });
 	assert.equal(refused.isError, true);
 	assert.match(String(refused.content[0].text), /^not set: a wake is at least 60 seconds and at most 7 days ahead\. Its next scheduled run is .+\.$/);
 	assert.deepEqual(t.stores.clock.read().jobs, {}, "a refusal writes nothing");
 	const set = await call({ when: "in 2h", note: "nothing before then", quiet: true, job: "cron-bbbbbbbb" });
-	assert.equal(set.isError, undefined);
+	assert.equal(set.isError, false);
 	const jobs = t.stores.clock.read().jobs;
 	assert.equal(jobs[a.id]?.followup?.note, "nothing before then");
 	assert.equal(jobs[a.id]?.quietUntil, jobs[a.id]?.followup?.at);
@@ -177,20 +181,18 @@ test("[gate-held-count] cron_list gives the model a loop's gate and its state: i
 	assert.match(failing, /\n  gate_failing: timed out after 5s \(the loop runs without the gate until it works\)/);
 });
 
-test("[wake-me-next] wake_me's reply reads the next scheduled run as /cron does: from the run in flight, which fires an every schedule when it starts", async () => {
+test("[wake-me-next] the reply and /cron both count the run in flight", async () => {
 	const t = tools();
 	const now = Date.parse("2026-11-23T09:55:00.000+08:00");
 	const a = await t.stores.jobs.add({ id: "cron-aaaaaaaa", name: "ci", schedule: parseSchedule("every 1h"), stateful: true, prompt: "look", cwd: path.join(t.stores.dir, "mine"), enabled: true, catchUp: true, createdAt: stamp(now - 86_400_000) });
 	t.stores.clock.seed({ [a.id]: { runs: 3, fired: stamp(now - 55 * 60_000) } });
 	const started = now - 5 * 60_000;
 	const mine = { ...plainJobRow(a, "row-a", `cron:${a.id}`, "", { pid: process.pid, instance: "x", version: "0" }, started), lane: `@${a.id}`, run: { id: "run-a", pid: process.pid, started_at: stamp(started) } };
-	const reply = async (rows: any[]) => {
-		const tool = wakeMeTool({ jobId: a.id, runId: "run-a", job: () => t.stores.jobs.load().find((j) => j.id === a.id), clock: t.stores.clock, runs: () => [], rows: () => rows, now: () => now });
-		return String((await tool.execute("i", { when: "in 20m", note: "look again" }, undefined, undefined, {} as any)).content[0].text);
-	};
+	const reply = (rows: any[]) =>
+		scheduleFollowup(t.stores, a.id, "run-a", rows, { when: "in 20m", note: "look again" }, now).content[0].text;
 	assert.match(await reply([mine]), new RegExp(`Its next scheduled run is ${dayTime(started + 3_600_000, now)}\\.$`), "an hour after the run in flight started, not after the last one that ended");
 	assert.match(await reply([]), new RegExp(`Its next scheduled run is ${dayTime(now + 5 * 60_000, now)}\\.$`), "with no run in flight, from the clock");
-	const refused = await (wakeMeTool({ jobId: a.id, runId: "run-a", job: () => t.stores.jobs.load().find((j) => j.id === a.id), clock: t.stores.clock, runs: () => [], rows: () => [mine], now: () => now }).execute("i", { when: "in 10s", note: "x" }, undefined, undefined, {} as any));
+	const refused = scheduleFollowup(t.stores, a.id, "run-a", [mine], { when: "in 10s", note: "x" }, now);
 	assert.match(String(refused.content[0].text), new RegExp(`Its next scheduled run is ${dayTime(started + 3_600_000, now)}\\.$`), "a refusal says the same next run");
 });
 

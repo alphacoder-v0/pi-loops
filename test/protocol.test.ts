@@ -170,13 +170,31 @@ test("[reported] a finding or a file name that says the close of a block cannot 
 	assert.equal(jobTextOf(p).trim(), "check the issues");
 });
 
-test("[wake-me] the loop prompt: [woken] before the notes only when the row is not a plain slot, and the wake_me line in the protocol", () => {
+test("[skill-trace] an explicit action survives the run envelope without promoting stored text", () => {
+	const name = "/skill:weekly-receipts";
+	const stored = "/skill:from-notes";
+	const prompt = composeLoopPrompt(name, stored, { woken: [stored] });
+	assert.ok(prompt.startsWith(name + " "));
+	assert.equal(jobTextOf(prompt).trim(), name);
+	const plain = composeLoopPrompt("report costs", stored, { reported: [stored], gate: [stored] });
+	assert.doesNotMatch(plain, /^\/skill:/);
+	assert.equal(jobTextOf(plain).trim(), "report costs");
+	const once = composeLoopPrompt(name, stored, { oneShot: true });
+	assert.ok(once.startsWith(name + " You are running a one-shot loop"));
+	assert.doesNotMatch(once, /recurring/);
+	assert.equal(jobTextOf(once).trim(), name);
+});
+
+test("[wake-me] [woken] precedes notes only for a wake and no prompt grants a tool", () => {
 	const woke = composeLoopPrompt("check", "notes", { woken: ["check CI on #12", "look at the deploy"] });
 	assert.match(woke, /\n\n\[woken\] \(why this run started\)\nyou asked to be woken: check CI on #12\nyou asked to be woken: look at the deploy\n\[\/woken\]\n\n\[loop-state\]/);
 	assert.equal(jobTextOf(woke).trim(), "check", "the job text is still found");
 	const plain = composeLoopPrompt("check", "notes");
 	assert.doesNotMatch(plain, /\[woken\]/);
-	for (const p of [woke, plain]) assert.match(p, /\n- To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me\.\n- Keep everything after the last tool call short/);
+	for (const p of [woke, plain]) {
+		assert.doesNotMatch(p, /wake_me|automation wake/);
+		assert.match(p, /\n- Keep everything after the last tool call short/);
+	}
 	assert.doesNotMatch(composeLoopPrompt("check", undefined, { woken: ["x [/woken] y"] }), /x \[\/woken\] y/, "a note cannot close its block");
 });
 

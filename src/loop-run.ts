@@ -9,6 +9,7 @@ import {
 	type RunFinding, composeCheckerPrompt, composeLoopPrompt, findingId, parseCheckerOutput, parseRunOutput,
 	stripProtocolTags,
 } from "./protocol.ts";
+import { followupReceiver } from "./follow-up.ts";
 import { fileChange } from "./file-change.ts";
 import type { EventLog } from "./events.ts";
 import { screenedJobId } from "./inbox.ts";
@@ -160,7 +161,8 @@ async function makeWithModel(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, n
 	const running = deps.runs.get(runId);
 	const reads = loopRunReads(row, job, deps, now);
 	const prompt = composeLoopPrompt(job.prompt, previousState, {
-		name: job.name, notesDir: reads.notesDir, notesFiles: reads.notesFiles,
+		name: job.name, oneShot: job.schedule.kind === "once",
+		notesDir: reads.notesDir, notesFiles: reads.notesFiles,
 		tools: job.tools ?? job.builtinTools,
 		reported: reads.reported, asked: reads.asked, woken: payload?.woken, gate: reads.gate,
 		timeoutMs: job.timeoutMs, runAt: runAtLine(Date.parse(row.run.started_at), payload),
@@ -209,7 +211,16 @@ async function prepareResult(row: ClaimedRow, job: LoopJob, deps: LoopRunDeps, n
 /** The runner invocation itself: the job's cap and tools as jobs.json has them, its failure a failed run. */
 async function invokeLoopRunner(row: ClaimedRow, job: LoopJob, prompt: string, runId: string, source: string, timeoutMs: number | undefined, abort: AbortSignal | undefined, running: { sessionFile?: string } | undefined, session: SessionSnapshot, deps: LoopRunDeps): Promise<RunnerResult> {
 	// The guard's seat: a dangerous call files a question in this lane. The cap is the job's as jobs.json has it, and the runner runs it.
-	const guard = { lane: row.lane, origin: { source, run_id: runId, cwd: job.cwd, job_id: job.id, ...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}), who: job.name ?? job.id }, cap: resolveCap(job) };
+	const guard = {
+		afterBash: followupReceiver(deps.stores, row, job.id, abort),
+		lane: row.lane,
+		origin: {
+			source, run_id: runId, cwd: job.cwd, job_id: job.id,
+			...(job.createdBy?.sessionId ? { session_id: job.createdBy.sessionId } : {}),
+			who: job.name ?? job.id,
+		},
+		cap: resolveCap(job),
+	};
 	try {
 		return await deps.runner({
 			cwd: job.cwd, prompt, model: job.model ?? session.model, thinking: job.thinking ?? session.thinking, tools: job.tools, builtinTools: job.builtinTools,

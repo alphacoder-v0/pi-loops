@@ -104,6 +104,10 @@ node scripts/mutate.mjs skill-first skill-execution
 - The former digest installed a playbook that pi could not discover. Check the shell install through
   pi's loader, then test the installed script with a quiet project, consecutive failures, a different
   project, an overdue finding and an absent executable. No shell install schedules work.
+- For a follow-up use the actual loop runner and Bash. Verify the SDK expands the explicitly named
+  skill, no extra tool appears, the schedule belongs to the active claim and a shell draft alone
+  changes nothing. A read-only job must still have only its declared tool. Journey J14 checks the
+  receipt, page and subsequent run.
 - The runner starts independent sessions with only Bash. Inspect the actual request for 200 names,
   zero unrelated bodies, natural selection by a scripted reply, exact expansion via `/skill:`,
   a new nested skill and a changed description. An old loader kept the original description.

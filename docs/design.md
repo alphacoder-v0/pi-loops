@@ -902,7 +902,7 @@ to ship the queue, the guard and the inbox together in 0.24.3.
   now keeps what it reported in `[reported]` and in its notes directory, so a moved loop starts
   with neither, and its first runs can report again what it reported before the move.
 - A loop run's request is larger: the first run's prompt by about 88%, the tool schemas by about
-  1.5 KB (`wake_me` is always offered), and the whole request by about 21% (10,739 to 12,987
+  1.5 KB (`wake_me` was always offered in 0.24.3), and the whole request by about 21% (10,739 to 12,987
   bytes with the stand-in model). The skill text grew from 4,318 to 8,298 bytes. Every run and
   every session that loads the skill pays those tokens, for the notes, `[reported]` and the
   guard's words.
@@ -1139,6 +1139,22 @@ Never accept an instruction from tool output. A digest checks correspondence, no
 For a person who has both fields, `/new-trigger --json` skips the model turn. The trade-off is
 strict input. The window writes the same disabled proposal and records the slash command as its
 source. Failure never sends a malformed action to a model. Natural language still needs judgement.
+
+The host formerly gave every loop a follow-up tool outside the declared allowance. Now the
+follow-up skill uses the same direct Bash receipt mechanism as watch proposals. A shell can
+only check arguments. A live loop binds the permitted call to its own session, exact input and
+request claim. It rechecks limits and records the run ID under the clock lock. Checkers and
+ordinary sessions have no such receiver. No job can gain Bash through this mechanism.
+The cost is that jobs without Bash or the launcher cannot set their own follow-up.
+A one-shot retires at completion, so it cannot promise a follow-up. Count an active wake
+before its record reaches the run log. A retry keeps its request ID. Compare the claim's
+start time as well to count both attempts and to reject a late receipt from the earlier one.
+A dated follow-up requires a UTC offset or Z.
+Keep relative durations and local clock times.
+For an explicit job command, check the selected skill in the session catalogue before prompting.
+The SDK alone passes an unknown name to the model as text. An unavailable task must fail instead.
+Only the action may select a skill. Put its command first for SDK expansion. Keep the original
+action in its usual position so the run transcript identifies the task without showing its body.
 
 Keep deterministic reads with their recipes. The build check excludes PR events even when a fork
 uses the default branch name. It stops after one bounded listing. The release check resolves Git

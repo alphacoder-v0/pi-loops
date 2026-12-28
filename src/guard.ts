@@ -10,6 +10,7 @@
  * on every sub-session. `GuardSeats` finds a run's place in the guard by its session manager: the guard is one
  * handler per loaded extension set, shared by every run of a directory.
  */
+import type { ToolResultEvent, ToolResultEventResult } from "@earendil-works/pi-coding-agent";
 import { createSyntheticSourceInfo, type Extension } from "@earendil-works/pi-coding-agent";
 import { type AskOrigin, type Call, ASK_COMMAND_MAX_CHARS, canonicalJson, ASKS_OPEN_PER_LANE, ASKS_PER_TURN, type Grant, NO_HOLDS_MS, type ResolvedCap, callKey, inputHash, questionFinding, questionOpen } from "./ask.ts";
 import { HUMAN_ONLY, UNREADABLE, REWRITTEN, dangerousCommandReason, gitSetupPathReason, pathToolReason } from "./danger.ts";
@@ -304,6 +305,8 @@ function unattendedMessage(reason: string): string {
  * request without it has no seat: its dangerous calls are refused and nobody is asked (a checker).
  */
 export interface GuardSeed {
+	/** The owner of this run may accept a receipt from its own direct, permitted Bash call. */
+	readonly afterBash?: (event: ToolResultEvent) => ToolResultEventResult | undefined;
 	readonly lane: LaneId;
 	readonly origin: AskOrigin;
 	/** The cap of this turn: the runner runs it as this says, and `recordedCap` of it goes onto each question it opens. */
@@ -321,6 +324,7 @@ export interface GuardReport {
 
 /** One run's place in the guard: its seed, its session, and the two things that change during the run. */
 export interface GuardSeat {
+	pendingBash?: Map<string, string>;
 	readonly seed: GuardSeed;
 	/** pi's session id of the run, from its own `SessionManager`: what a question records to find its transcript again. */
 	readonly sessionId: string;
@@ -521,16 +525,32 @@ export const GUARD_PATH = "<pi-loops sub-agent guard>";
  */
 export function subagentGuardExtension(seats: GuardSeats, deps: GuardDeps): Extension {
 	const handler = async (...args: unknown[]) => {
-		const event = args[0] as { toolName: string; toolCallId: string; parentToolCallId?: string; input?: unknown };
+		const call = args[0] as ToolCallFacts;
 		const ctx = args[1] as { sessionManager?: object; cwd?: string } | undefined;
-		return guardCall({ toolName: event.toolName, toolCallId: event.toolCallId, parentToolCallId: event.parentToolCallId, input: event.input, ...(ctx?.cwd ? { cwd: ctx.cwd } : {}) }, seats.of(ctx?.sessionManager), deps);
+		const seat = seats.of(ctx?.sessionManager);
+		const { toolName, toolCallId, parentToolCallId, input } = call;
+		const blocked = await guardCall({ toolName, toolCallId, parentToolCallId, input, cwd: ctx?.cwd }, seat, deps);
+		if (!blocked && seat?.seed.afterBash && call.toolName === "bash" && call.parentToolCallId === undefined) {
+			const command = commandOf(call);
+			if (command !== undefined) (seat.pendingBash ??= new Map()).set(toolCallId, command);
+		}
+		return blocked;
+	};
+	const result = (...args: unknown[]) => {
+		const event = args[0] as ToolResultEvent;
+		const ctx = args[1] as { sessionManager?: object } | undefined;
+		const seat = seats.of(ctx?.sessionManager);
+		if (!seat?.pendingBash || event.toolName !== "bash" || event.parentToolCallId !== undefined) return;
+		const command = seat.pendingBash.get(event.toolCallId);
+		if (!seat.pendingBash.delete(event.toolCallId) || event.isError || command !== event.input.command) return;
+		return seat.seed.afterBash?.(event);
 	};
 	return {
 		path: GUARD_PATH,
 		resolvedPath: GUARD_PATH,
 		hidden: true,
 		sourceInfo: createSyntheticSourceInfo(GUARD_PATH, { source: "pi-loops" }),
-		handlers: new Map([["tool_call", [handler]]]),
+		handlers: new Map<string, unknown>([["tool_call", [handler]], ["tool_result", [result]]]),
 		tools: new Map(),
 		messageRenderers: new Map(),
 		entryRenderers: new Map(),

@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { DefaultResourceLoader, type ModelRegistry, ModelRuntime, SessionManager, SettingsManager, createAgentSession, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Model } from "@earendil-works/pi-ai";
-import { envFlag, defaultLoopsDir } from "./config.ts";
+import { envFlag } from "./config.ts";
 import { isInsideDir } from "./paths.ts";
 import { previewRedacted } from "./redact.ts";
 import { AUTOMATION_TOOLS, type GuardDeps, type GuardReport, GuardSeats, subagentGuardExtension } from "./guard.ts";
@@ -19,11 +19,6 @@ import { type ParentRuntimeFlags, type RunnerResult, type SubagentRequest, type 
 import type { ToolLimit } from "./ask.ts";
 import { PI_BUILTIN_TOOL_NAMES } from "./mcp.ts";
 import { projectNeedsTrust } from "./trust.ts";
-import { wakeMeTool } from "./tools.ts";
-import { clockStore } from "./clock.ts";
-import { RequestStore } from "./requests.ts";
-import { loopLane } from "./lane.ts";
-import { JobStore } from "./store.ts";
 import { errorText, providerErrorText } from "./error-text.ts";
 
 export interface InProcessRunnerDeps {
@@ -62,8 +57,6 @@ export interface InProcessRunnerDeps {
 	 * refused and nobody is asked.
 	 */
 	guard?: { seats: GuardSeats; deps: GuardDeps };
-	/** The loops directory `wake_me` writes `clock.json` in; absent, the one this process uses (`defaultLoopsDir`). */
-	loopsDir?: string;
 	/**
 	 * Today's automation spend and the cap it must stay under — `budgetState` from `job-status.ts`, read
 	 * *while* a run is in flight rather than only before it is dispatched. A callback, not the
@@ -414,6 +407,20 @@ export function keepBuiltins(active: string[], builtins: string[]): string[] {
 	return [...new Set([...active.filter((t) => !PI_BUILTIN_TOOL_NAMES.includes(t)), ...builtins])];
 }
 
+/** The SDK sends an unknown skill command to the model as ordinary text. Stop an unattended run first. */
+function missingSkill(prompt: string, loader: SubSessionResources["loader"]): string | undefined {
+	if (!prompt.startsWith("/skill:")) return;
+	const name = prompt.slice(7).split(" ", 1)[0];
+	const skill = loader.getSkills().skills.find((item) => item.name === name);
+	if (!skill) return name;
+	try {
+		if (!fs.statSync(skill.filePath).isFile()) return name;
+		fs.accessSync(skill.filePath, fs.constants.R_OK);
+	} catch {
+		return name;
+	}
+}
+
 /** Whether `file` is a regular file itself: not a link, a FIFO or a directory. */
 function regularFile(file: string): boolean {
 	try {
@@ -472,26 +479,6 @@ export function asCapped(req: SubagentRequest): SubagentRequest {
 	const thinking = cap.thinking ?? (existing ? undefined : req.thinking);
 	const { model: _model, thinking: _thinking, ...rest } = req;
 	return { ...rest, cwd: cap.cwd, timeoutMs: cap.timeoutMs, ...(model === undefined ? {} : { model }), ...(thinking === undefined ? {} : { thinking }) } as SubagentRequest;
-}
-
-/**
- * The tools a loop's run has whatever its job's `--tools` say, as every run has the guard: `wake_me`,
- * bound to the run's own job (design 3.3). None for any other run: a check, a checker, a
- * conversation's turn.
- */
-export function loopRunTools(req: Pick<SubagentRequest, "kind" | "jobId" | "runId">, loopsDir: string): ToolDefinition<any, any>[] {
-	if (req.kind !== "loop" || !req.jobId || !req.runId) return [];
-	const jobId = req.jobId;
-	const jobs = new JobStore(loopsDir);
-	const requests = new RequestStore(loopsDir);
-	const lane = loopLane(jobId);
-	return [wakeMeTool({ jobId, runId: req.runId, job: () => jobs.load().find((job) => job.id === jobId), clock: clockStore(loopsDir), runs: () => jobs.allRuns(), rows: () => (lane ? requests.list(lane) : []) })];
-}
-
-/** `run` with `names` added to its list and never cut: a run's own tools are not the job's to declare. */
-export function withOwnTools(run: RunTools, names: readonly string[]): RunTools {
-	if (!names.length) return run;
-	return { ...run, ...(run.tools ? { tools: [...new Set([...run.tools, ...names])] } : {}), keep: (active) => [...new Set([...run.keep(active), ...active.filter((t) => names.includes(t))])] };
 }
 
 /**
@@ -897,14 +884,13 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 
 			let customTools: Awaited<ReturnType<typeof deps.customTools>> | undefined;
 			let resources: Awaited<Awaited<ReturnType<typeof loadedSubSessionResources>>["resources"]> | undefined;
-			let allowed: ReturnType<typeof withOwnTools> | undefined;
+			let allowed: RunTools | undefined;
 			// The run's tools and resource set, borrowed and handed back however the run ends.
 			// A stopped setup is the run's stopped result; anything else is undefined, to continue.
 			const loadResources = async (): Promise<(RunnerResult & {}) | undefined> => {
 				const shared = await untilStopped(deps.customTools(req));
 				if (shared === STOPPED) return stoppedResult();
-				const own = loopRunTools(req, deps.loopsDir ?? defaultLoopsDir());
-				customTools = [...shared, ...own];
+				customTools = shared;
 				// A held turn runs in someone's conversation, so its loaded set is that conversation's own;
 				// both kinds of set stub `invalidate` (`subSessionResources`).
 				// A held turn borrows its conversation's cached set and hands it back however the run ends.
@@ -913,8 +899,10 @@ export function createInProcessRunner(deps: InProcessRunnerDeps): SubagentRunner
 				releaseHeld = () => void load.then((h) => h.done()).catch(() => undefined);
 				const loaded = await untilStopped(load.then((h) => h.resources));
 				if (loaded === STOPPED) return stoppedResult();
+				const missing = missingSkill(req.prompt, loaded.loader);
+				if (missing !== undefined) return failedRun("skill " + JSON.stringify(missing) + " is unavailable");
 				resources = loaded;
-				allowed = withOwnTools(capTools(req), own.map((tool) => tool.name));
+				allowed = capTools(req);
 				return undefined;
 			};
 			// The run's session: the file it opens is checked the moment before pi opens it, the manager

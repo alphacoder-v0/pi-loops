@@ -4,7 +4,12 @@ import { tmp, track } from "./tmp.ts";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { LENGTH_STOP_MESSAGE, budgetStopReason, capTools, collect, cutAfter, createInFlightCosts, createInProcessRunner, disposeSubSession, resolveRunModel, subSessionResources, subSessionTools, keepBuiltins, unwrapModelRuntime, usageSince, loadedSubSessionResources, releaseLoadedResources, HELD_IDLE_MS, loopRunTools, withOwnTools } from "../src/sdk-runner.ts";
+import {
+	LENGTH_STOP_MESSAGE, budgetStopReason, capTools, collect, cutAfter, createInFlightCosts,
+	createInProcessRunner, disposeSubSession, resolveRunModel, subSessionResources, subSessionTools,
+	keepBuiltins, unwrapModelRuntime, usageSince, loadedSubSessionResources, releaseLoadedResources,
+	HELD_IDLE_MS,
+} from "../src/sdk-runner.ts";
 import { isInsideDir } from "../src/paths.ts";
 import { GUARD_PATH, GuardSeats, subagentGuardExtension } from "../src/guard.ts";
 import { resolveCap } from "../src/ask.ts";
@@ -486,18 +491,20 @@ test("[M5b.9] a run that carries a grant for one of pi-loops' own tools is offer
 	assert.deepEqual(capTools({ guard: seed({ cap: within, grant: grant("set_trigger_state") }) }).keep(["read", "set_trigger_state", "cron_list"]), ["read", "set_trigger_state"], "a cut keeps the granted tool too, and no other");
 });
 
-test("[wake-me] wake_me is a loop run's own tool: only a loop's run with its job and run has it, and a cap's list or cut never takes it away", () => {
-	const dir = tmp("pi-loops-wake-tools-");
-	assert.deepEqual(loopRunTools({ kind: "loop", jobId: "cron-a", runId: "run-a" }, dir).map((t) => t.name), ["wake_me"]);
-	for (const req of [{ kind: "checker" as const, jobId: "cron-a", runId: "run-a" }, { kind: "trigger" as const, runId: "r" }, { kind: "held" as const, jobId: "cron-a", runId: "r" }, { kind: "loop" as const, runId: "r" }]) assert.deepEqual(loopRunTools(req, dir), [], `${req.kind}${req.jobId ? "" : " with no job"}: none`);
-	assert.deepEqual(fs.readdirSync(dir), [], "offering it writes nothing");
-	const capped = withOwnTools({ tools: ["read"], keep: (active) => active.filter((t) => t === "read") }, ["wake_me"]);
-	assert.deepEqual(capped.tools, ["read", "wake_me"], "added to a declared list");
-	assert.deepEqual(capped.keep(["read", "bash", "wake_me"]), ["read", "wake_me"], "and kept by its cut");
-	assert.deepEqual(subSessionTools({ tools: capped.tools }, ["read", "bash"], [{ name: "wake_me" }]), ["read", "wake_me"]);
-	const open = { keep: (active: readonly string[]) => [...active] };
-	assert.equal(withOwnTools(open, ["wake_me"]).tools, undefined, "no list: the session's tools, the custom ones among them");
-	assert.equal(withOwnTools(open, []), open, "a run with no own tools is unchanged");
+test("[wake-me] a run cannot add a private tool to its cap", () => {
+	const dir = tmp("pi-loops-run-tools-");
+	for (const tool of ["read", "bash"]) {
+		const cap = resolveCap({ cwd: dir, tools: [tool] });
+		const guard = { lane: "@cron-a" as const, cap,
+			origin: { source: "cron:a", run_id: "run-a", cwd: dir, job_id: "cron-a", who: "a" } };
+		const actual = capTools({ guard });
+		assert.deepEqual(actual.tools, [tool]);
+		assert.deepEqual(subSessionTools(actual, ["read", "bash"], []), [tool]);
+		assert.deepEqual(subSessionTools(actual, ["read", "bash"], [{ name: "wake_me" }]), [tool]);
+		assert.deepEqual(subSessionTools(actual, [], []), []);
+	}
+	assert.equal(capTools({}).tools, undefined);
+	assert.deepEqual(fs.readdirSync(dir), []);
 });
 
 test("[agent-files-stamp] the background's own model runtime is rebuilt when models.json changes, not only auth.json", async () => {

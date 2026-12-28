@@ -72,8 +72,10 @@ export function watchRequest(raw: string, loopsDir: string, ruleErrors?: { usage
 }
 
 /** A successful shell run alone has no session authority. Bind its receipt to the exact argument. */
-export function draftReceipt(raw: string): string {
+export function draftReceipt(verb: "propose" | "wake", args: string[]): string {
+	const raw = verb === "wake" ? JSON.stringify(args) : args[0];
 	const digest = createHash("sha256").update(raw).digest("hex");
+	if (verb === "wake") return JSON.stringify({ set: false, draft: digest, needs: "a running loop" });
 	return JSON.stringify({ proposed: false, draft: digest, needs: "a saved interactive conversation" });
 }
 
@@ -86,14 +88,15 @@ export interface WatchResult {
 }
 
 /** Take the request only from a direct, literal Bash call. Tool output can never supply any of its fields. */
-export function watchArgument(event: WatchResult): string | undefined {
+export function draftArguments(event: WatchResult, verb: "propose" | "wake"): string[] | undefined {
 	if (event.toolName !== "bash" || event.isError || event.parentToolCallId !== undefined) return undefined;
 	const command = event.input.command;
 	if (typeof command !== "string") return undefined;
-	const match = /^pi-loops automation propose '([^'\r\n]+)'$/.exec(command);
-	if (!match || event.content.length !== 1) return undefined;
+	const match = /^pi-loops automation (\w+)((?: '[^'\r\n]+')+)$/.exec(command);
+	if (!match || match[1] !== verb || event.content.length !== 1) return undefined;
+	const args = match[2].slice(2, -1).split("' '");
 	const [part] = event.content;
-	if (part.type === "text" && part.text?.trim() === draftReceipt(match[1])) return match[1];
+	if (part.type === "text" && part.text?.trim() === draftReceipt(verb, args)) return args;
 }
 
 /** The trigger's condition and action: as given, or parsed out of the spec. `error` is the refusal,
