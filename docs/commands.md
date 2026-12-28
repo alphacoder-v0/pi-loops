@@ -33,6 +33,7 @@ Enter these slash commands in a pi conversation. For shell commands such as `pi-
 
 | Command | What it does |
 | --- | --- |
+| `/new-trigger --json <object>` | [Propose a condition and action without a model turn](triggers.md#rules) |
 | `/new-trigger <natural language>` | Create a condition-based rule ("when ~/build.done exists, run cargo test") |
 | `/triggers [status\|rules\|enable\|disable\|remove\|running\|audit [N]\|abort]` | Dynamic rules: what exists, what is running, what happened |
 | `/triggers run <id>` | Check one rule now instead of waiting for its poll slot |

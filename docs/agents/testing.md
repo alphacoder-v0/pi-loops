@@ -98,7 +98,7 @@ PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test test/skills.test.ts
 PI_LOOPS_HOST=off node --import ./src/register-pi.mjs --test \
   test/proposal.test.ts test/loop-run.test.ts test/extension.test.ts
 npm run journey -- J8
-node scripts/mutate.mjs skill-first
+node scripts/mutate.mjs skill-first skill-execution
 ```
 
 - The former digest installed a playbook that pi could not discover. Check the shell install through
@@ -114,3 +114,23 @@ node scripts/mutate.mjs skill-first
 - Test edits on a copy first. Keep the installed version on failure. After success, save the revised
   skill with the regression test. To roll back, restore the previous tested files in a new commit and
   reload pi. Preserve local playbook edits. A recipe file update leaves saved job prompts unchanged.
+
+### Reproduce a skill correction
+
+Use the skill tests above with `--test-name-pattern='build-state|skill-reload|release-range|direct-rule'`
+before the test paths. Include `test/extension.test.ts` for the direct rule.
+
+- A fake `gh` puts a fork's failed PR first and a successful push second. The earlier one-row command
+  selects the PR. Check the candidate in a temporary project with `test/skills.test.ts`. Require the
+  push, then test another PR event, a failed rerun, a cancellation, invalid input and a missing CLI.
+  Leave the installed files alone on any failure.
+- In `test/skill-session.test.ts`, check a separate candidate with the CLI missing. Confirm that
+  the old skill remains intact. Only update the fixture after the candidate selects the push.
+  A new session must select the push through Bash without the original correction. Another session
+  must see the failed rerun. The same suite changes a description without changing file size or
+  modification time. Check both the directory and the actual command result.
+- The release test creates local commits and an annotated tag. Check the tag, counts, subjects,
+  unchanged working tree and a revision containing shell syntax. A local bare repository lets
+  the test compare a stale default branch alias with the fetched commit without a network.
+- The direct rule test enters JSON through the extension command and inspects the disabled rule
+  and audit before answering it. No model message or queued turn may appear on submission.

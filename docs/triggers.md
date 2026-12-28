@@ -9,9 +9,28 @@ A rule is a natural-language **condition** and **action**:
 /new-trigger 当 $HOME/helloworld 存在的时候，打印它的内容
 ```
 
-`/new-trigger` asks the agent to extract condition and action and call the `new_trigger` tool
-(the agent may also do this from ordinary chat). Rules **fire once** by default (`fire_once=false`
-for repeating). A matched rule's result is a finding in the inbox and a row under the today
+For natural language, `/new-trigger` asks the agent to extract the condition and action.
+In an interactive window with Bash the prompt asks for the scheduling skill and
+[`pi-loops automation propose`](cli.md#automation). The `new_trigger` tool remains available to
+older callers and to sessions without that route.
+
+If you already know both fields, enter the JSON in a saved interactive conversation.
+The command accepts a space or `=` after `--json`.
+
+```text
+/new-trigger --json {"condition":"./done exists","action":"Show the build result","fire_once":false}
+```
+
+This form makes a disabled proposal directly. It calls no model and never runs the action.
+Use `/triggers enable <id>` to review and answer it. Supply `condition` and `action` as nonempty
+strings and optionally the boolean `fire_once` and a command `gate` for review. A malformed object,
+a schedule, an unknown field or a refused gate produces an error without sending the text to a
+model. A session without a file (`--no-session`) or a UI cannot submit this proposal.
+In print mode no UI can show the error. This shortcut concerns creation only. A later check can
+still need a model to interpret an event or carry out the action.
+
+Rules **fire once** by default (`fire_once=false` for repeating).
+A matched rule's result is a finding in the inbox and a row under the today
 line of the page's Loops pane, whatever `promote_to_chat` says; `promote_to_chat` also puts it in the conversation,
 and it is still one finding. The finding is news whatever the result says: it comes from outside, so
 a `· waits:` in it does not make it a decision. Its card and its Loops pane row lead with what the check
@@ -20,7 +39,9 @@ result says exactly what the latest new finding of the same rule and project say
 more. The check records on its result's audit row whether it filed the finding or skipped it as a
 repeat; when the promotion falls back to the inbox, or its row dies, nothing more is filed for that
 check. A result that no check decided, such as a push with no rule, is filed once by its trace id.
-Time-based requests ("every hour", "daily", "定时任务") are refused and routed to `cron_create`; a condition that merely names a routine ("when the daily build fails") is an event, and is accepted.
+Recognized schedules ("every hour", "every 30m", "daily", "定时任务") are refused.
+Use `/cron add` for a fixed time or `schedule` in a shell draft.
+A condition that merely names a routine ("when the daily build fails") is an event, and is accepted.
 
 Tools: `new_trigger` (condition, action, spec, fire_once, promote_to_chat), `list_triggers`,
 `remove_trigger` (id | all), `set_trigger_state`. Removing and re-enabling ask the user to

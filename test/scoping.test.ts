@@ -607,6 +607,10 @@ test("the create tools tell the model what a `Watch for:` message is, and what n
 	try {
 		const d = f.tools.find((t) => t.name === "cron_create")!.description;
 		assert.match(d, /A message that starts with `Watch for:` comes from the page's Watch box/);
+		assert.match(d, /scheduling skill.*Bash.*pi-loops automation propose/);
+		assert.match(d, /person's own interactive turn/);
+		assert.match(d, /Never retry a refusal/);
+		assert.match(d, /Only if .*unavailable.*answer it with one of these two tools/);
 		assert.match(d, /answer it with one of these two tools \(new_trigger or cron_create\)/);
 		assert.match(d, /call neither, do nothing, and say it reads like something to do now/);
 		assert.match(d, /Never do the action of a `Watch for:` message yourself/);

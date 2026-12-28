@@ -81,8 +81,13 @@ test("[harness] a recipe's confirmation leads with what saying yes gets — outc
 		const receipt = ext.text().split("installed recipe changelog-draft")[1] ?? "";
 		assert.ok(receipt, `the receipt was shown (got: ${ext.text().slice(-400)})`);
 		assert.match(receipt, /job changelog-draft: weekdays 18:00 \(next run /, "the job in the same words");
-		const files = receipt.indexOf("2 files →");
-		assert.ok(files > 0, "the receipt counts the playbook and the skill");
+		const files = receipt.indexOf("3 files →");
+		assert.ok(files > 0, "the receipt counts the playbook, the skill and its script");
+		const dir = path.join(ext.cwd, ".agents", "skills", "changelog-draft");
+		assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, ".recipe.json"), "utf8")).files,
+			["release.md", "SKILL.md", "changes.mjs"]);
+		assert.deepEqual(fs.readFileSync(path.join(dir, "changes.mjs")),
+			fs.readFileSync("recipes/changelog-draft/changes.mjs"));
 		assert.ok(receipt.indexOf("job changelog-draft") < files, "the job leads the receipt, before the files");
 		assert.match(receipt, /when a loop finds something or needs you, it lands in your inbox/, "the one proactive-feed fact: where a finding goes");
 		assert.ok(receipt.indexOf("lands in your inbox") < files, "said with the outcome, before the file mechanics");
@@ -200,4 +205,84 @@ test("[file-change] a confirmed recipe reaches the host queue with the read cap 
 	assert.deepEqual(findings, ["VERSION: 1.0.0 → 2.0.0"]);
 	const samples = new EventLog(dir, "background").newest().filter((e) => e.source.startsWith("file:"));
 	assert.deepEqual(samples.reverse().map((e) => e.raw), values.map((v) => v + "\n"));
+});
+
+test("[direct-rule] structured input writes an audited proposal without a model or an active rule", async () => {
+	const ext = await loadExtension({ mode: "tui" });
+	try {
+		const stores = openStores(ext.dir);
+		const input = {
+			condition: "when ./done exists", action: "show 'a' and $(false)", fire_once: false,
+		};
+		await ext.command("new-trigger", "--json " + JSON.stringify(input));
+		assert.deepEqual(ext.sent, [], "no hand-off to the model");
+		assert.equal(stores.requests.sessions().length, 0);
+		const rules = stores.rules.load();
+		assert.equal(rules.length, 1);
+		const [rule] = rules;
+		assert.equal(rule.enabled, false);
+		assert.equal(rule.proposed?.session, ext.ctx.sessionManager.getSessionId());
+		assert.equal(rule.cwd, ext.cwd);
+		assert.equal(rule.condition, "./done exists");
+		assert.equal(rule.gate?.kind, "path");
+		assert.equal(rule.action, input.action);
+		assert.equal(rule.fireOnce, false);
+		assert.equal(rule.promoteToChat, true);
+		assert.match(ext.text(), new RegExp("/triggers enable " + rule.id));
+		const audit = stores.rules.listAudit(5).filter((a) => a.eventLabel === rule.id);
+		assert.deepEqual(audit.map((a) => [a.sourceLabel, a.state]), [["slash", "add"]]);
+		await ext.command("triggers", "enable " + rule.id);
+		assert.equal(stores.rules.load()[0].enabled, true, "only the person's answer enables the rule");
+		assert.equal(stores.rules.listAudit(5)[0].state, "enable");
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[direct-rule] an in-memory session with an ID cannot own a proposal", async () => {
+	const ext = await loadExtension({
+		mode: "tui", beforeStart(session) { session.getSessionFile = () => undefined; },
+	});
+	try {
+		assert.ok(ext.ctx.sessionManager.getSessionId());
+		await ext.command("new-trigger", '--json {"condition":"a test fails","action":"show it"}');
+		assert.deepEqual(openStores(ext.dir).rules.load(), []);
+		assert.match(ext.text(), /saved interactive conversation/);
+		assert.deepEqual(ext.sent, []);
+	} finally {
+		await ext.stop();
+	}
+});
+
+test("[direct-rule] invalid input or no UI cannot fall back to the model or file a proposal", async () => {
+	for (const mode of ["rpc", "print"] as const) {
+		const ext = await loadExtension({ mode });
+		try {
+			const stores = openStores(ext.dir);
+			const rule = { condition: "a test fails", action: "show it" };
+			const bad = ["", "{bad", "{}", JSON.stringify({ ...rule, enabled: true }),
+				JSON.stringify({ ...rule, gate: "sudo reboot" }), JSON.stringify({ ...rule, condition: "every hour" }),
+				JSON.stringify({ ...rule, condition: "every 30m" }),
+				JSON.stringify({ schedule: "daily", action: "show it" })];
+			for (const raw of mode === "print" ? [JSON.stringify(rule)] : bad) {
+				const before = ext.said.length;
+				await ext.command("new-trigger", "--json " + raw);
+				assert.ok(ext.said.length > before);
+				assert.match(ext.said.at(-1)!.text, /new-trigger/);
+				assert.doesNotMatch(ext.said.at(-1)!.text, /cron_create|new_trigger/);
+				if (/every |daily/.test(raw)) assert.match(ext.said.at(-1)!.text, /\/cron add/);
+				if (raw === "{}") {
+					assert.match(ext.said.at(-1)!.text, /condition and action/);
+					assert.doesNotMatch(ext.said.at(-1)!.text, /schedule/);
+				}
+			}
+			await ext.command("new-trigger", "--json={bad");
+			assert.deepEqual(ext.sent, []);
+			assert.deepEqual(stores.rules.load(), []);
+			assert.deepEqual(stores.jobs.load(), []);
+			assert.deepEqual(stores.rules.listAudit(5), []);
+		} finally {
+			await ext.stop();
+		}
+	}
 });

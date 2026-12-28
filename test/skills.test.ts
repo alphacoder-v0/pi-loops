@@ -155,3 +155,137 @@ test("[comparison] refuse a checker or command gate before installing a recipe",
 		assert.throws(() => parseManifest(spec + "\n" + line), /file comparison/i);
 	}
 });
+
+test("[build-state] a fork's red PR cannot hide the default branch result", async () => {
+	const { fakeBuilds, build, branch } = await import("./skill-ci.ts");
+	const w = project();
+	const installed = w.run(cli, "recipe", "add", "ci-sweeper");
+	assert.equal(installed.status, 0, installed.stderr);
+	const dir = path.join(w.skills, "ci-sweeper");
+	const command = "node .agents/skills/ci-sweeper/latest.mjs";
+	for (const name of ["SKILL.md", "sweep.md"]) {
+		assert.ok(fs.readFileSync(path.join(dir, name), "utf8").includes(command), name);
+	}
+	const script = path.join(dir, "latest.mjs");
+	const bin = path.join(w.root, "bin");
+	const pull = { ...build, databaseId: 82, event: "pull_request", conclusion: "failure" };
+	const calls = fakeBuilds(bin, [pull, build]);
+	const result = w.run(script);
+	assert.equal(result.status, 0, result.stderr);
+	assert.deepEqual(JSON.parse(result.stdout), {
+		branch, id: 71, attempt: 2, sha: build.headSha, createdAt: build.createdAt, state: "passed",
+		conclusion: "success",
+	});
+	const [repo, list] = calls();
+	assert.deepEqual(repo.slice(0, 2), ["repo", "view"]);
+	assert.deepEqual(list.slice(0, 2), ["run", "list"]);
+	assert.equal(list[list.indexOf("--branch") + 1], branch);
+	assert.match(list[list.indexOf("--json") + 1], /\bevent\b/);
+	assert.equal(fs.existsSync(path.join(w.cwd, "escaped")), false);
+	assert.equal(w.run(script).stdout, result.stdout, "same event, same snapshot");
+	const older = { ...build, createdAt: "2026-12-19T01:02:03Z", databaseId: 70 };
+	fakeBuilds(bin, [older, { ...pull, event: "merge_group" }, build]);
+	assert.equal(w.run(script).stdout, result.stdout, "select by time even when the list is out of order");
+	assert.equal(fs.existsSync(path.join(w.env.PI_LOOPS_DIR, "jobs.json")), false);
+});
+
+test("[build-state] reruns, unfinished and cancelled builds stay distinct from success", async () => {
+	const { fakeBuilds, build } = await import("./skill-ci.ts");
+	const w = project();
+	const bin = path.join(w.root, "bin");
+	assert.equal(w.run(cli, "recipe", "add", "ci-sweeper").status, 0);
+	const script = path.join(w.skills, "ci-sweeper", "latest.mjs");
+	for (const [status, conclusion, expected] of [
+		["completed", "failure", "failed"], ["completed", "cancelled", "other"],
+		["in_progress", "", "pending"], ["queued", null, "pending"],
+	]) {
+		fakeBuilds(bin, [{ ...build, event: "pull_request_target" }, { ...build, status, conclusion, attempt: 3 }]);
+		const run = w.run(script);
+		assert.equal(run.status, 0, run.stderr);
+		assert.equal(JSON.parse(run.stdout).state, expected);
+		assert.equal(JSON.parse(run.stdout).attempt, 3);
+	}
+	for (const rows of [[], [{ ...build, event: "pull_request" }], [{ ...build, databaseId: "1; exit 0" }],
+		[{ ...build, headBranch: "elsewhere" }], [{ ...build, status: "completed", conclusion: null }],
+		[{ ...build, createdAt: "unknown" }, build]]) {
+		fakeBuilds(bin, rows);
+		const run = w.run(script);
+		assert.equal(run.status, 1);
+		assert.equal(run.stdout, "");
+		assert.match(run.stderr, /^ci-sweeper: /);
+	}
+	assert.equal(w.run(script, "--fix").status, 2);
+	w.env.PATH = path.join(w.root, "empty");
+	const missing = w.run(script);
+	assert.equal(missing.status, 1);
+	assert.match(missing.stderr, /gh repo view.*ENOENT/);
+});
+
+test("[release-range] a local draft fixes the tag and head before grouping changes", () => {
+	const w = project();
+	function git(...args: string[]) {
+		const result = spawnSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args],
+			{ cwd: w.cwd, env: w.env, encoding: "utf8" });
+		assert.equal(result.status, 0, result.stderr);
+		return result.stdout.trim();
+	}
+	git("init", "-q");
+	const dir = path.join(w.skills, "changelog-draft");
+	const script = path.join(dir, "changes.mjs");
+	assert.equal(w.run(cli, "recipe", "add", "changelog-draft").status, 0);
+	for (const name of ["SKILL.md", "release.md"]) {
+		assert.match(fs.readFileSync(path.join(dir, name), "utf8"), /node \.agents\/skills\/changelog-draft\/changes\.mjs/);
+	}
+	const commit = (text: string) => git("commit", "-q", "--allow-empty", "-m", text);
+	commit("feat: original");
+	const base = git("rev-parse", "HEAD");
+	const noTag = w.run(script);
+	assert.equal(noTag.status, 1);
+	assert.equal(noTag.stdout, "");
+	assert.match(noTag.stderr, /git describe/);
+	git("tag", "-a", "v1.0", "-m", "initial");
+	const quiet = (ref: string) => {
+		const result = w.run(script, ref);
+		assert.equal(result.status, 0, result.stderr);
+		assert.deepEqual(JSON.parse(result.stdout).changes, []);
+	};
+	quiet("HEAD");
+	for (const label of ["chore", "docs", "ci"]) commit(label + ": maintenance");
+	const earlier = git("rev-parse", "HEAD");
+	const subject = "fix: can't lose $(touch escaped) | read this as data";
+	commit(subject);
+	const fix = git("rev-parse", "HEAD");
+	commit("perf: list faster");
+	commit("feat: show build state");
+	const head = git("rev-parse", "HEAD");
+	const before = git("status", "--porcelain");
+	const result = w.run(script);
+	assert.equal(result.status, 0, result.stderr);
+	const range = JSON.parse(result.stdout);
+	assert.deepEqual([range.head, range.base, range.tag, range.total], [head, base, "v1.0", 6]);
+	assert.deepEqual(range.changes.map((c: any) => c.subject), ["feat: show build state", "perf: list faster", subject]);
+	assert.equal(range.changes[2].id, fix);
+	quiet(earlier);
+	assert.equal(w.run(script, head).stdout, result.stdout);
+	assert.equal(w.run(script, "--help").status, 2);
+	assert.equal(w.run(script, "main", "other").status, 2);
+	const bad = w.run(script, "HEAD;touch escaped");
+	assert.equal(bad.status, 1);
+	assert.match(bad.stderr, /git rev-parse/);
+	assert.equal(bad.stdout, "");
+	assert.equal(fs.existsSync(path.join(w.cwd, "escaped")), false);
+	assert.equal(git("status", "--porcelain"), before);
+	assert.equal(git("rev-parse", "HEAD"), head);
+	assert.equal(git("tag"), "v1.0");
+	const remote = path.join(w.root, "origin.git");
+	git("clone", "--bare", "-q", ".", remote);
+	git("remote", "add", "origin", remote);
+	git("update-ref", "refs/remotes/origin/old", earlier);
+	git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/old");
+	git("fetch", "origin", "HEAD", "--tags");
+	quiet("refs/remotes/origin/HEAD");
+	const playbook = fs.readFileSync(path.join(dir, "release.md"), "utf8");
+	const command = "node .agents/skills/changelog-draft/changes.mjs FETCH_HEAD";
+	assert.ok(playbook.includes("git fetch origin HEAD --tags &&\n   " + command));
+	assert.equal(w.run(script, "FETCH_HEAD").stdout, result.stdout);
+});

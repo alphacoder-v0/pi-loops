@@ -51,6 +51,7 @@ import { type AcquireOutcome, LeaseBinding, LeaseStore, TURN_EVENTS, openWindowP
 import { checkLane } from "./lane.ts";
 import { type DrainOptions, type EngineSinks, type HandOverDeps, type HandOverOutcome, type Producer, type RowAddress, armRetry, cancelRow, coalesced, drain, dropContinuations, formatWait, goalRow, handOver as engineHandOver, handOverTarget, heldTurnFor, heldTurns, newTriggerRow, promotionTarget, promotionView, proofOf, pushRunRow, recipeRow, releaseLocalRows, ringProduced, ruleResultRow, sessionFileEntries, stopRow, waitingLine } from "./engine.ts";
 import { PANEL_RUN_LIMIT, badgeLine, heldJobsNotice, quitLine, quitWhat, startLine, leftConversationLine, panelLines, pickQueued, proposalsNotice, queueLines, toolsCapNotice, toolsWords } from "./job-lines.ts";
+import { checkJobName, offerRuleJson, offerWatch } from "./watch-proposal.ts";
 import { type Proposal, askProposal } from "./watch-plan.ts";
 import { type SettleState, offerAtSettle, oneRunAtATime, settleOffers, settleReady } from "./settle-offer.ts";
 import type { Row, UnclaimedRow } from "./requests.ts";
@@ -84,7 +85,7 @@ import { scheduleAudit } from "./job-tune.ts";
 import { type Trigger, auditArgs, newTraceId, TriggerStore, pathGateAt, resolveRuleRef } from "./triggers.ts";
 import {
 	type ControlPlaneRequest, type CreateJobInput, jobInputOf, type JobScope, type ConfirmTurn, type ToolHost,
-	automationTools, offerWatch, checkJobName, confirmControlPlane, controlTarget, createLoopJob,
+	automationTools, confirmControlPlane, controlTarget, createLoopJob,
 	toolsDropped, resolveCronRef, removedLine,
 } from "./tools.ts";
 import { claimPageChild } from "./page-children.ts";
@@ -3413,6 +3414,17 @@ export default function piLoops(pi: ExtensionAPI) {
 			ctx.ui.notify("usage: /new-trigger <natural-language trigger request>", "warning");
 			return;
 		}
+		const json = /^--json(?:\s+|=|$)/.exec(args.trim());
+		if (json) {
+			try {
+				const savedWindow = ctx.hasUI && !!ctx.sessionManager.getSessionFile();
+				const id = await offerRuleJson(toolHost, hop, savedWindow, args.trim().slice(json[0].length));
+				ctx.ui.notify(`Proposed ${id}. Nothing runs yet. Review with /triggers enable ${id}`, "info");
+			} catch (err) {
+				ctx.ui.notify(`/new-trigger --json: ${previewRedacted(errorText(err), 200)}`, "error");
+			}
+			return;
+		}
 		const how = ctx.hasUI && pi.getActiveTools().includes("bash")
 			? "Use the scheduling skill and Bash to propose the rule with pi-loops automation propose."
 			: "Use new_trigger with structured condition and action fields.";
@@ -3425,7 +3437,7 @@ export default function piLoops(pi: ExtensionAPI) {
 	}
 
 	pi.registerCommand("new-trigger", {
-		description: "Create a dynamic natural-language trigger rule — /new-trigger <request>",
+		description: "Propose a trigger rule — /new-trigger <request> or /new-trigger --json <object>",
 		handler: async (args, ctx) => newTriggerCommand(args, ctx),
 	});
 

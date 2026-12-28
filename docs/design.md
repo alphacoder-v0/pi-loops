@@ -1125,12 +1125,23 @@ Pi discovers skills and lists their descriptions. A person can name one with `/s
 can choose one and read the body. The cost of the directory grows with the number of skills.
 There is no second model, timeout or parallel routing index. A background loader watches the skill
 files pi selected, including nested tasks. This costs a metadata read per file on a cache hit.
+A restored timestamp can hide a changed description. Compare the change time, inode and size
+as well as the modification time. The cache does not read the body to check for a change.
 
 Keep the project snapshot and checks usable in a shell. A standalone process has no conversation
 authority. Only a live interactive window can turn a literal Bash draft into a disabled proposal.
 It takes the fields from the call, checks the receipt and repeats validation in the host. Both entry
 points share the existing audit, confirmation and answer paths. The cost is a narrow call syntax.
 Never accept an instruction from tool output. A digest checks correspondence, not identity.
+
+For a person who has both fields, `/new-trigger --json` skips the model turn. The trade-off is
+strict input. The window writes the same disabled proposal and records the slash command as its
+source. Failure never sends a malformed action to a model. Natural language still needs judgement.
+
+Keep deterministic reads with their recipes. The build check excludes PR events even when a fork
+uses the default branch name. It stops after one bounded listing. The release check resolves Git
+objects before listing subjects. Both produce JSON for direct use or the scheduled playbook.
+Failure diagnosis, repair decisions and release wording still require judgement.
 
 For a scheduled numeric check a recipe can describe one bounded file comparison. The normal loop
 records the sample first and delivers notes and findings through the existing protocol. This limits

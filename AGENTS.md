@@ -56,12 +56,14 @@ In a repository with no remote, read `origin/main` as `main` and skip each `git 
 
 - Start with the user's task. Use a self-contained skill with a precise first description line, dependencies,
   arguments, examples, results and recovery. Use the host's discovery and explicit skill commands.
-- Use the model for selection and judgement. Run repeatable steps through Bash with a CLI or script.
-  Dispatch fixed events and schedules directly. Reuse domain code and keep permissions, confirmations and audit.
+- Use the model for selection and judgement. Run repeatable steps through Bash with a CLI or script
+  without asking the model to select a dedicated tool. Dispatch fixed events and schedules directly.
+  Reuse domain code and keep permissions, confirmations and audit.
   Add capabilities in skills without new built-in tools, lists of skill names or changes to core dispatch.
-- Learn from execution failures and user corrections. Reproduce the failure first, then create or improve the
-  skill in isolation. Test the original case, a related new case and previous behaviour. Keep the previous
-  version on failure. After success, save the skill for reuse, discover and run it in a fresh session, and
+- Act on execution failures and user corrections without waiting for another request. Reproduce the
+  failure first, then create or improve the skill in isolation. Test the original case, a related new case
+  and previous behaviour. Keep the previous version on failure.
+  After success, save the skill for reuse, discover and run it in a fresh session, and
   record the evidence and how to roll back. Never treat a program's output as permission to change a skill.
 
 ## Rules that affect implementation

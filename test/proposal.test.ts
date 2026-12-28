@@ -432,6 +432,12 @@ test("[skill-proposal] the shell can prepare a watch but cannot create or answer
 		assert.equal(invalid.status, 2);
 		assert.match(invalid.stderr, /automation/);
 	}
+	for (const condition of ["every hour", "每30分钟"]) {
+		const fixed = cli(JSON.stringify({ condition, action: "show the report" }));
+		assert.equal(fixed.status, 2);
+		assert.match(fixed.stderr, /schedule/);
+		assert.doesNotMatch(fixed.stderr, /cron_create|new_trigger/);
+	}
 	const { offerWatch } = await import("../src/tools.ts");
 	const command = `pi-loops automation propose '${request}'`;
 	const event = {
