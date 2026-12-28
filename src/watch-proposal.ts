@@ -10,7 +10,7 @@ import type { CreateJobInput, ToolHost, ToolScope } from "./tools.ts";
 import { auditRule } from "./triggers.ts";
 import { WATCH_ASK_HEAD } from "./watch-plan.ts";
 import {
-	checkWatchName, checkWatchSchedule, watchArgument, watchRequest, type WatchResult,
+	checkWatchName, checkWatchSchedule, draftArguments, watchRequest, type WatchResult,
 } from "./watch-request.ts";
 
 type WindowHost = Pick<ToolHost, "stores" | "rules" | "session" | "createJob" | "cronControlAudit" |
@@ -162,8 +162,9 @@ export async function offerRuleJson(host: WindowHost, hop: number, savedWindow: 
 /** Only the live window can supply the owner, tool cap, confirmation card and audit. */
 export async function offerWatch(host: WindowHost, hop: number, hasUI: boolean, event: WatchResult) {
 	if (unavailable(host, hop, hasUI)) return undefined;
-	const raw = watchArgument(event);
-	if (raw === undefined) return undefined;
+	const args = draftArguments(event, "propose");
+	if (args?.length !== 1) return undefined;
+	const [raw] = args;
 	try {
 		const scope = { hop, actor: "tool" as const };
 		const request = watchRequest(raw, host.stores.dir);

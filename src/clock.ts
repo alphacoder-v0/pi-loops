@@ -19,7 +19,7 @@ import { errorText } from "./error-text.ts";
 
 /** A clock decision that was not a run, for the job's status. */
 export interface ClockNote { at: string; text: string }
-/** The one follow-up a loop set for itself with `wake_me` (design 1.2). */
+/** The one follow-up a loop set for itself (design 1.2). */
 export interface Followup {
 	/** `fu-` and 32 hex of sha256(job | set_by | at): the id of the row it writes. */
 	id: string;
@@ -36,7 +36,7 @@ export interface JobClock {
 	slot?: string; fired?: string; runs: number; note?: ClockNote; collapsed?: number; cleared?: string;
 	/** When the drain first found the job's `cwd` missing, while it still is. */
 	cwdMissing?: string;
-	/** At most one: a second `wake_me` replaces the first. */
+	/** At most one: a second request replaces the first. */
 	followup?: Followup;
 	/** The loop asked for no scheduled run before this, and why. */
 	quietUntil?: string; quietWhy?: string;
@@ -116,7 +116,7 @@ export interface Clock {
 	countCollapse(job: string): void;
 	/**
 	 * The tick's last write for a follow-up whose row is written: the follow-up goes, only while it is
-	 * still the one the tick read (a `wake_me` meanwhile set a new one), and a quiet whose time has
+	 * still the one the tick read (the loop meanwhile set a new one), and a quiet whose time has
 	 * passed goes with it.
 	 */
 	takeFollowup(job: string, id: string, now: number): "moved" | "lost";
@@ -156,7 +156,7 @@ function validEntryCore(entry: Record<string, unknown>): boolean {
 	return true;
 }
 
-/** The shape this build writes for a `wake_me` follow-up. */
+/** The stored form of a loop follow-up. */
 function validFollowupShape(followup: unknown): boolean {
 	if (!followup || typeof followup !== "object") return false;
 	const f = followup as Record<string, unknown>;
@@ -193,11 +193,11 @@ export function validEntry(value: unknown): JobClock | undefined {
 	return kept;
 }
 
-/** The bounds of `wake_me` (design 3.3, decided). */
+/** The bounds of a follow-up (design 3.3, decided). */
 export const WAKE_MIN_MS = 60_000;
 export const WAKE_MAX_MS = 7 * 86_400_000;
-export const WAKE_RUNS_PER_DAY = 24;
-export const WAKE_NOTE_MAX = 500;
+const WAKE_RUNS_PER_DAY = 24;
+const WAKE_NOTE_MAX = 500;
 
 /** A follow-up's id: derived, so a tick that writes its row twice writes one row. */
 export function followupId(job: string, setBy: string, at: string): string {
@@ -212,12 +212,12 @@ export function dayTime(at: number, now: number): string {
 	return local;
 }
 
-/** What `wake_me` asks for: the forms `parseSchedule` reads for one time, a note, and whether scheduled runs before it are skipped. */
+/** A single time, a note and whether to skip earlier schedule slots. */
 export interface WakeAsk { readonly when: string; readonly note: string; readonly quiet?: boolean }
 export interface WakeFacts {
 	readonly job: LoopJob;
 	readonly clock: JobClock | undefined;
-	/** The run log, for the follow-ups of the last 24 hours. */
+	/** Logged runs and any current wake that has not reached the log. */
 	readonly runs: readonly Pick<RunRecord, "jobId" | "startedAt" | "cause">[];
 	readonly now: number;
 }
@@ -232,30 +232,46 @@ function nextScheduledWords(next: number | undefined, now: number): string {
 	return next === undefined ? "It has no next scheduled run." : `Its next scheduled run is ${dayTime(next, now)}.`;
 }
 
-/** Pure. Whether `wake_me` may set this follow-up, in design 6.6's words when it may not. */
-export function decideWake(ask: WakeAsk, facts: WakeFacts): WakeAnswer {
-	const { job, clock, now } = facts;
-	const quietNow = clock?.quietUntil !== undefined && Date.parse(clock.quietUntil) > now ? clock.quietUntil : undefined;
-	const refuse = (why: string): WakeAnswer => ({ refused: `not set: ${why} ${nextScheduledWords(nextScheduled(job, clock, now, quietNow), now)}` });
+/** The CLI and the owner of the clock must agree on the time and the note. */
+export function parseWake(ask: WakeAsk, now: number): WakeAnswer {
+	const refuse = (refused: string): WakeAnswer => ({ refused });
 	let at: number;
 	try {
-		const parsed = parseSchedule(ask.when, now);
+		const when = ask.when.trim();
+		if (/^(?:at|once)\s+\d{4}-/i.test(when) && !/(?:Z|[+-]\d\d:?\d\d)$/i.test(when)) {
+			return refuse("a dated wake needs a UTC offset or Z.");
+		}
+		const parsed = parseSchedule(when, now);
 		if (parsed.kind !== "once") return refuse(`when is one time, "in 20m" or "at 2026-11-16T09:00+08:00", not a schedule.`);
 		at = parsed.at;
-	} catch (error) {
-		return refuse(`when is "in <duration>" or "at <ISO time with its offset>" (${errorText(error)}).`);
+	} catch {
+		return refuse("invalid wake time " + JSON.stringify(ask.when) +
+			'. Use "in 20m" or "at <ISO time with its offset>".');
 	}
 	if (!(at - now >= WAKE_MIN_MS && at - now <= WAKE_MAX_MS)) return refuse("a wake is at least 60 seconds and at most 7 days ahead.");
 	const note = ask.note.trim();
 	if (!note) return refuse("a wake needs a note: what to look at then.");
 	if (Array.from(note).length > WAKE_NOTE_MAX) return refuse(`a note is at most ${WAKE_NOTE_MAX} characters, and this one has ${Array.from(note).length}.`);
-	const since = now - 86_400_000;
-	const woke = facts.runs.filter((run) => run.jobId === job.id && run.cause === "wake" && Date.parse(run.startedAt) > since).length;
-	if (woke >= WAKE_RUNS_PER_DAY) return refuse(`this loop has woken itself ${woke} times in the last 24 hours.`);
 	return { at: stamp(at), note, quiet: ask.quiet === true };
 }
 
-/** What `wake_me` tells the model it set (design 6.6). `replaced` is the follow-up the call replaced. */
+/** Pure. Whether a loop may set this follow-up, in design 6.6's words when it may not. */
+export function decideWake(ask: WakeAsk, facts: WakeFacts): WakeAnswer {
+	const { job, clock, now } = facts;
+	const quietNow = clock?.quietUntil !== undefined && Date.parse(clock.quietUntil) > now ? clock.quietUntil : undefined;
+	const refuse = (why: string): WakeAnswer => ({
+		refused: `not set: ${why} ${nextScheduledWords(nextScheduled(job, clock, now, quietNow), now)}`,
+	});
+	if (job.schedule.kind === "once") return refuse("a one-shot job cannot set a follow-up.");
+	const answer = parseWake(ask, now);
+	if ("refused" in answer) return refuse(answer.refused);
+	const since = now - 86_400_000;
+	const woke = facts.runs.filter((run) => run.jobId === job.id && run.cause === "wake" && Date.parse(run.startedAt) > since).length;
+	if (woke >= WAKE_RUNS_PER_DAY) return refuse(`this loop has woken itself ${woke} times in the last 24 hours.`);
+	return answer;
+}
+
+/** What the loop tells the model it set (design 6.6). `replaced` is the follow-up the call replaced. */
 export function wakeSetText(job: Pick<LoopJob, "schedule" | "createdAt">, clock: JobClock | undefined, set: { at: string; note: string; quiet: boolean }, replaced: Followup | undefined, now: number): string {
 	const at = Date.parse(set.at);
 	const replaces = replaced ? ` This replaces the wake you set for ${dayTime(Date.parse(replaced.at), now)}.` : "";
@@ -480,7 +496,7 @@ export class ClockStore implements Clock, GateClocks {
 		});
 	}
 	/**
-	 * `wake_me`'s one write: the job's follow-up, and its quiet when `quiet` (cleared when not), so a
+	 * Write the follow-up and its quiet when `quiet` (cleared when not), so a
 	 * second call replaces everything the first set. Returns the follow-up it replaced.
 	 */
 	setFollowup(job: string, wake: { readonly at: string; readonly note: string; readonly set_by: string }, quiet: boolean, now: number): Followup | undefined {
@@ -734,7 +750,7 @@ function decideBeforeQueued(context: SlotContext): TickDecision | undefined {
 	if (mineKind === "plain" && data.rows.some((row) => row.kind === "input" && row.collapse_key === plainCollapseKey(job.id) && row.run)) return { do: "pass", job: job.id, why: "running" };
 	if (data.rows.some((row) => row.id === id)) return { ...spend, do: "cursor", why: "own-row" };
 	if (data.history?.spent.has(id)) return { ...spend, do: "cursor", why: "spent" };
-	// The loop asked for no scheduled run before this time (`wake_me` with quiet): the slot is decided, and nothing runs.
+	// The loop asked for no scheduled run before this time (a quiet follow-up): the slot is decided, and nothing runs.
 	if (mineKind === "loop" && entry?.quietUntil !== undefined && slot < Date.parse(entry.quietUntil)) return { ...spend, do: "skip", note: `quiet until ${formatLocal(Date.parse(entry.quietUntil))}, asked by the loop: "${entry.quietWhy ?? ""}"` };
 	return undefined;
 }

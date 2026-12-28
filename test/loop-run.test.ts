@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { test } from "node:test";
@@ -7,7 +7,8 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { resolveCap } from "../src/ask.ts";
 import { createLoopLanes } from "../src/background-executor.ts";
 import { SubagentSlots } from "../src/slots.ts";
-import { GuardSeats } from "../src/guard.ts";
+import { GuardSeats, subagentGuardExtension } from "../src/guard.ts";
+import { followupReceiver, scheduleFollowup } from "../src/follow-up.ts";
 import { personAnswers } from "../src/answers.ts";
 import { notesWrite } from "../src/notes.ts";
 import type { SubagentRequest } from "../src/runner.ts";
@@ -25,6 +26,7 @@ import { fakeRunner } from "./fake-runner.ts";
 import { EventLog } from "../src/events.ts";
 import { commandDigest } from "../src/gate.ts";
 import { findingId } from "../src/protocol.ts";
+import { summarizeSessionFile } from "../src/transcript.ts";
 import { burstLine, cronRunsLines, placeRunCards, runCardFor, runLine } from "../src/run-card.ts";
 
 const now = Date.now();
@@ -254,7 +256,12 @@ const FAKE_MODEL = path.join(path.dirname(new URL(import.meta.url).pathname), "d
 const PUSH = "git push --force origin main";
 
 /** The real runner with the guard's seats over `inbox`, against the stand-in model, which asks for `PUSH` on a prompt with PROMPT-ONE unless `script` says otherwise. */
-async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: { script?: Array<{ match: string; tool: string; args: unknown }>; loopsDir?: string; finish?: string; maxTokens?: number; beforeTools?: () => Promise<void> } = {}) {
+async function standIn(dir: string, reply: string,
+	inbox: Pick<ReturnType<typeof openStores>["inbox"], "list" | "fileOnce">, opts: {
+		script?: Array<{ match: string; tool: string; args: unknown }>;
+		loopsDir?: string; skillPaths?: string[]; finish?: string; maxTokens?: number;
+		beforeTools?: () => Promise<void>;
+	} = {}) {
 	const portFile = path.join(dir, "port");
 	const modelLog = path.join(dir, "model.jsonl");
 	const fake = spawn(process.execPath, [FAKE_MODEL, portFile], { env: { ...process.env, FAKE_MODEL_REPLY: reply, FAKE_MODEL_LOG: modelLog, FAKE_MODEL_TOOL_SCRIPT: JSON.stringify(opts.script ?? [{ match: "PROMPT-ONE", tool: "bash", args: { command: PUSH } }]), ...(opts.finish ? { FAKE_MODEL_FINISH: opts.finish } : {}) }, stdio: "ignore" });
@@ -267,7 +274,10 @@ async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof
 	assert.ok(model, "the stand-in model is registered");
 	const real = createInProcessRunner({
 		agentDir,
-		parentFlags: { extensionPaths: [], skillPaths: [], promptTemplatePaths: [], appendSystemPrompt: [], noSkills: true, noExtensions: false, noContextFiles: true, noPromptTemplates: true },
+		parentFlags: {
+			extensionPaths: [], skillPaths: opts.skillPaths ?? [], promptTemplatePaths: [], appendSystemPrompt: [],
+			noSkills: !opts.skillPaths, noExtensions: false, noContextFiles: true, noPromptTemplates: true,
+		},
 		getParentModel: () => model,
 		getParentModelRuntime: () => modelRuntime,
 		getParentThinking: () => undefined,
@@ -275,7 +285,6 @@ async function standIn(dir: string, reply: string, inbox: Pick<ReturnType<typeof
 		isTrusted: () => false,
 		ownDir: tmp("pi-loops-own-"),
 		guard: { seats: new GuardSeats(), deps: { inbox, allowCommands: () => [], now: Date.now, ...(opts.loopsDir ? { loopsDir: opts.loopsDir } : {}) } },
-		...(opts.loopsDir ? { loopsDir: opts.loopsDir } : {}),
 	});
 	return { real, modelLog, fake };
 }
@@ -756,19 +765,42 @@ test("[wake-me] a run its follow-up started reads [woken] and is recorded as one
 	assert.match(prompt, /\n\[woken\] \(why this run started\)\nyou asked to be woken: check CI on #12\n\[\/woken\]\n\n\[loop-state\]/);
 	assert.deepEqual([f.finished[0].jobId, f.finished[0].cause, f.finished[0].woken], [job.id, "wake", ["check CI on #12"]]);
 	assert.deepEqual(f.stores.requests.list(row.lane), [], "the row is closed");
-	// A process that died mid-run: its closing records the follow-up run all the same, so wake_me counts it.
+	// A wake still counts toward the daily limit if its process died during the run.
 	const dead = { ...row, id: "fu-00000000000000000000000000000002", run: { id: "fu-00000000000000000000000000000002", pid: 99999999, procStart: "dead", started_at: stamp(now) } } as ClaimedRow;
 	const record = ensureRecord(dead, f.deps, now);
 	assert.deepEqual([record.jobId, record.interrupted, record.cause, record.woken], [job.id, true, "wake", ["check CI on #12"]]);
 });
 
-test("[wake-me] wake_me is offered in a loop's run whatever the job's --tools say, and the model's call sets that loop's follow-up in clock.json", { timeout: 60_000 }, async () => {
+test("[follow-up] a read-only loop gets exactly its declared tools", async () => {
+	const { dir, stores, deps, createdBy } = setup();
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>done</loop-state>", stores.inbox);
+	try {
+		const job = await stores.jobs.add(makeJob({ cwd: dir, tools: ["read"] }));
+		const result = await runLoop(rowFor(dir, createdBy), job, { ...deps, runner: real });
+		assert.equal(result.ok, true, result.error);
+		const first = JSON.parse(fs.readFileSync(modelLog, "utf8").split("\n")[0]);
+		assert.deepEqual(first.tools.map((t: any) => t.function.name), ["read"]);
+		assert.doesNotMatch(JSON.stringify(first.messages), /wake_me|automation wake/);
+		assert.equal(stores.clock.read().jobs[job.id]?.followup, undefined);
+	} finally {
+		fake.kill();
+	}
+});
+
+test("[wake-me] [follow-up] an explicit skill sets its own wake through Bash", { timeout: 60_000 }, async () => {
 	const { dir, stores, deps, createdBy } = setup();
 	const cwd = path.join(dir, "proj");
 	fs.mkdirSync(cwd, { recursive: true });
-	const { real, modelLog, fake } = await standIn(dir, "<loop-state>waiting for CI</loop-state>", stores.inbox, { loopsDir: dir, script: [{ match: "PROMPT-WAKE", tool: "wake_me", args: { when: "in 20m", note: "check CI on #12" } }] });
+	const previousPath = process.env.PATH;
+	fs.symlinkSync(path.resolve("src/cli-entry.mjs"), path.join(dir, "pi-loops"));
+	const command = `pi-loops automation wake 'in 20m' 'check CI on #12'`;
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>waiting for CI</loop-state>", stores.inbox, {
+		loopsDir: dir, skillPaths: [path.resolve("skills")],
+		script: [{ match: "pi-loops automation wake", tool: "bash", args: { command } }],
+	});
+	process.env.PATH = dir + path.delimiter + previousPath;
 	try {
-		const job = makeJob({ cwd, prompt: "PROMPT-WAKE look at CI", tools: ["read"], name: "ci" });
+		const job = makeJob({ cwd, prompt: "/skill:loop-follow-up look at CI", tools: ["bash"], name: "ci" });
 		await stores.jobs.add(job);
 		const requests: SubagentRequest[] = [];
 		const loopDeps: LoopRunDeps = { ...deps, now: Date.now, runner: (req) => (requests.push(req), real(req)), session: () => ({ sessionId: "s1", cwd }) };
@@ -776,9 +808,15 @@ test("[wake-me] wake_me is offered in a loop's run whatever the job's --tools sa
 		stores.requests.append(row);
 		const claimed = deps.runs.claim(stores.requests, row, deps.holder(), { jobId: job.id, label: "ci", promptPreview: "x", ctrl: new AbortController() }, now)!;
 		const before = Date.now();
-		await runLoop(claimed, job, loopDeps);
+		const result = await runLoop(claimed, job, loopDeps);
+		assert.equal(result.ok, true, result.error);
 		const bodies = fs.readFileSync(modelLog, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-		assert.deepEqual((bodies[0].tools ?? []).map((t: any) => t.function?.name).sort(), ["read", "wake_me"], "the job's one tool, and wake_me");
+		assert.deepEqual(bodies[0].tools.map((t: any) => t.function.name), ["bash"]);
+		const input = JSON.stringify(bodies[0].messages.find((m: any) => m.role === "user"));
+		assert.match(input, /<skill name=\\"loop-follow-up/);
+		assert.match(input, /pi-loops automation wake/);
+		assert.match(input, /look at CI/);
+		assert.match(input, /loop-state/);
 		const followup = stores.clock.read().jobs[job.id]?.followup;
 		assert.equal(followup?.note, "check CI on #12");
 		assert.equal(followup?.set_by, row.id, "set by the run that called it");
@@ -791,6 +829,7 @@ test("[wake-me] wake_me is offered in a loop's run whatever the job's --tools sa
 		const last = JSON.parse(fs.readFileSync(modelLog, "utf8").trim().split("\n").at(-1)!);
 		assert.equal((last.tools ?? []).some((t: any) => t.function?.name === "wake_me"), false, "a checker's run has no wake_me");
 	} finally {
+		process.env.PATH = previousPath;
 		fake.kill();
 	}
 });
@@ -1016,4 +1055,210 @@ test("[file-change] the comparison refuses other paths, a tool cap and a checker
 	assert.equal(calls, 0);
 	assert.deepEqual(events.newest(), []);
 	assert.deepEqual(f.stores.inbox.list(), []);
+});
+
+test("[follow-up] only the matching direct Bash result of a live run can defer a loop", async () => {
+	const { dir, stores, createdBy } = setup();
+	const job = await stores.jobs.add(makeJob({ cwd: dir, tools: ["bash"] }));
+	const row = rowFor(dir, createdBy);
+	const args = ["in 3h", "wait for the nightly run", "quiet"];
+	const cli = path.resolve("src/cli-entry.mjs");
+	const env = { ...process.env, PI_LOOPS_DIR: dir, HOME: dir, PI_LOOPS_HOST: "off" };
+	const draft = spawnSync(process.execPath, [cli, "automation", "wake", ...args], { env, encoding: "utf8" });
+	assert.equal(draft.status, 0, draft.stderr);
+	assert.equal(JSON.parse(draft.stdout).set, false);
+	const seats = new GuardSeats();
+	const manager = { getSessionId: () => "own" };
+	const ctrl = new AbortController();
+	const { leave } = seats.enter(manager, "own.jsonl", {
+		lane: row.lane, cap: resolveCap(job),
+		origin: { source: "cron:ci", run_id: row.run.id, cwd: dir, job_id: job.id, who: "ci" },
+		afterBash: followupReceiver(stores, row, job.id, ctrl.signal),
+	});
+	const handlers = subagentGuardExtension(seats, {
+		inbox: stores.inbox, allowCommands: () => [], now: Date.now, loopsDir: dir,
+	}).handlers;
+	const call = handlers.get("tool_call")![0] as Function;
+	const result = handlers.get("tool_result")![0] as Function;
+	const ctx = { sessionManager: manager, cwd: dir };
+	const command = "pi-loops automation wake 'in 3h' 'wait for the nightly run' 'quiet'";
+	const event = { toolName: "bash", toolCallId: "c1", input: { command } };
+	const receipt = { ...event, isError: false, content: [{ type: "text", text: draft.stdout }] };
+	assert.equal(await result(receipt, ctx), undefined);
+	assert.equal(await call(event, ctx), undefined);
+	assert.equal(await result(receipt, { sessionManager: {} }), undefined);
+	assert.equal(await result({ ...receipt, parentToolCallId: "outer" }, ctx), undefined);
+	assert.equal(await result({ ...receipt, input: { command: command.replace("3h", "4h") } }, ctx), undefined);
+	for (const altered of [{ isError: true }, { content: [{ type: "text", text: '{"set":true}' }] }]) {
+		assert.equal(await call(event, ctx), undefined);
+		assert.equal(await result({ ...receipt, ...altered }, ctx), undefined);
+	}
+	assert.deepEqual(stores.clock.read().jobs, {});
+	assert.equal(await call(event, ctx), undefined);
+	const set = await result(receipt, ctx);
+	assert.match(set.content[0].text, /^set: this loop wakes at /);
+	const saved = stores.clock.read().jobs[job.id]!;
+	assert.equal(saved.followup?.note, args[1]);
+	assert.equal(saved.followup?.set_by, row.run.id);
+	assert.equal(saved.quietUntil, saved.followup!.at);
+	assert.equal(await result(receipt, ctx), undefined, "a replay cannot move the time");
+	assert.ok(stores.requests.update(row.lane, row.id, { run: undefined }));
+	const retry = { ...row.run, started_at: stamp(now + 1_000) };
+	assert.ok(stores.requests.claim(row.lane, row.id, retry));
+	assert.equal(await call(event, ctx), undefined);
+	assert.match((await result(receipt, ctx)).content[0].text, /^not set: this run no longer owns/);
+	assert.deepEqual(stores.clock.read().jobs[job.id], saved);
+	stores.requests.remove(row.lane, [row.id]);
+	assert.equal(await call(event, ctx), undefined);
+	assert.match((await result(receipt, ctx)).content[0].text, /^not set: this run no longer owns/);
+	leave();
+	assert.equal(await result(receipt, ctx), undefined);
+	assert.deepEqual(stores.clock.read().jobs[job.id], saved);
+});
+
+test("[follow-up] a missing explicit skill stops before any provider request", async () => {
+	const { dir, stores, deps, createdBy } = setup();
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>should not run</loop-state>", stores.inbox);
+	try {
+		const job = await stores.jobs.add(makeJob({ cwd: dir, prompt: "/skill:missing-review check", tools: ["bash"] }));
+		const result = await runLoop(rowFor(dir, createdBy), job, { ...deps, runner: real });
+		const calls = fs.existsSync(modelLog) ? fs.readFileSync(modelLog, "utf8").trim().split("\n").filter(Boolean) : [];
+		assert.equal(calls.length, 0, "no model fallback for a named task");
+		assert.equal(result.ok, false);
+		assert.match(result.error!, /skill.*missing-review.*unavailable/);
+		assert.equal(stores.clock.read().jobs[job.id]?.followup, undefined);
+		assert.equal(stores.jobs.readState(job.id), undefined);
+	} finally {
+		fake.kill();
+	}
+});
+
+test("[follow-up] a missing launcher fails after explicit loading without moving an existing wake", async () => {
+	const { dir, stores, deps, createdBy } = setup();
+	const bin = path.join(dir, "empty-bin");
+	fs.mkdirSync(bin);
+	fs.symlinkSync("/bin/bash", path.join(bin, "bash"));
+	const command = "pi-loops automation wake 'in 45m' 'check report'";
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>missing launcher</loop-state>", stores.inbox, {
+		skillPaths: [path.resolve("skills")],
+		script: [{ match: "pi-loops automation wake", tool: "bash", args: { command } }],
+	});
+	const saved = process.env.PATH;
+	try {
+		const job = await stores.jobs.add(makeJob({
+			cwd: dir, prompt: "/skill:loop-follow-up check report", tools: ["bash"],
+		}));
+		const old = { at: stamp(now + 3_600_000), note: "existing", set_by: "earlier" };
+		stores.clock.setFollowup(job.id, old, true, now);
+		const prior = stores.clock.read().jobs[job.id]!;
+		process.env.PATH = bin;
+		await runLoop(rowFor(dir, createdBy), job, { ...deps, runner: real });
+		const bodies = fs.readFileSync(modelLog, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+		assert.match(JSON.stringify(bodies[0].messages), /pi-loops automation wake/);
+		const message = bodies.at(-1).messages.at(-1);
+		assert.equal(message.role, "tool");
+		assert.match(message.content, /pi-loops: (?:command )?not found/);
+		const after = stores.clock.read().jobs[job.id]!;
+		assert.deepEqual(after.followup, prior.followup);
+		assert.equal(after.quietUntil, prior.quietUntil);
+	} finally {
+		process.env.PATH = saved;
+		fake.kill();
+	}
+});
+
+test("[skill-trace] a new inventory skill runs with Bash and keeps its name in the trace", async () => {
+	const { dir, stores, deps, createdBy, finished } = setup();
+	const cwd = tmp("pi-loops-stock-");
+	const skills = path.join(cwd, ".agents", "skills");
+	const task = path.join(skills, "stock-count");
+	fs.mkdirSync(task, { recursive: true });
+	const command = "node .agents/skills/stock-count/count.mjs";
+	fs.writeFileSync(path.join(task, "SKILL.md"), [
+		"---", "name: stock-count", "description: Count units on a shelf in this inventory.", "---", command,
+	].join("\n"));
+	fs.writeFileSync(path.join(cwd, "entries.json"), "[14,7,3]");
+	fs.writeFileSync(path.join(task, "count.mjs"), [
+		'import fs from "node:fs";',
+		'const entries = JSON.parse(fs.readFileSync("entries.json", "utf8"));',
+		'fs.writeFileSync("units.txt", String(entries.reduce((total, n) => total + n, 0)));',
+	].join("\n"));
+	const { real, modelLog, fake } = await standIn(dir, "<loop-state>counted</loop-state>", stores.inbox, {
+		skillPaths: [skills], script: [{ match: command, tool: "bash", args: { command } }],
+	});
+	try {
+		const prompt = "/skill:stock-count shelf B";
+		const job = await stores.jobs.add(makeJob({ cwd, prompt, tools: ["bash"] }));
+		const result = await runLoop(rowFor(dir, createdBy), job, { ...deps, runner: real });
+		assert.equal(result.ok, true, result.error);
+		const first = JSON.parse(fs.readFileSync(modelLog, "utf8").split("\n")[0]);
+		assert.deepEqual(first.tools.map((v: any) => v.function.name), ["bash"]);
+		assert.match(first.messages[0].content, /<name>stock-count<\/name>/);
+		assert.doesNotMatch(first.messages[0].content, /count\.mjs/);
+		const user = first.messages.find((m: any) => m.role === "user").content[0].text;
+		assert.match(user, /^<skill name="stock-count"/);
+		assert.equal(user.split(command).length, 2, "only the chosen body, once");
+		assert.equal(fs.readFileSync(path.join(cwd, "units.txt"), "utf8"), "24");
+		const trace = summarizeSessionFile(finished[0].sessionFile!);
+		assert.equal(trace.find((line) => line.kind === "user")?.text, "› " + prompt);
+	} finally {
+		fake.kill();
+	}
+});
+
+test("[follow-up] a one-shot cannot promise a wake after it retires", async () => {
+	const { dir, stores, createdBy } = setup();
+	const job = await stores.jobs.add(makeJob({ schedule: { kind: "once", at: now } }));
+	const row = rowFor(dir, createdBy);
+	const ask = { when: "in 3h", note: "check again", quiet: true };
+	const result = scheduleFollowup(stores, job.id, row.run.id, [row], ask, now);
+	assert.match(result.content[0].text, /^not set: .*one-shot/);
+	assert.equal(result.isError, true);
+	assert.deepEqual(stores.clock.read().jobs, {});
+});
+
+test("[follow-up] the current wake counts before it enters the run log", async () => {
+	const { dir, stores, createdBy } = setup();
+	const job = await stores.jobs.add(makeJob());
+	const row = rowFor(dir, createdBy);
+	const active = { ...row, payload: { ...row.payload!, woken: ["check again"] } };
+	for (let i = 1; i <= 23; i++) {
+		const at = stamp(now - i * 3_600_000);
+		stores.jobs.appendRun({
+			runId: "run-" + String(i + 1).padStart(32, "0"), jobId: job.id, startedAt: at, finishedAt: at,
+			cwd: dir, pid: process.pid, stateful: true, cause: "wake", ok: true,
+			findings: 0, droppedFindings: 0, stateUpdated: true,
+		});
+	}
+	const ask = { when: "in 5m", note: "check again", quiet: true };
+	const result = scheduleFollowup(stores, job.id, row.run.id, [active], ask, now);
+	assert.match(result.content[0].text, /^not set: this loop has woken itself 24 times/);
+	assert.equal(result.isError, true);
+	assert.deepEqual(stores.clock.read().jobs, {});
+	const id = "run-" + "2".padStart(32, "0");
+	const retry = { ...active, id, run: { ...row.run, id } };
+	const resumed = scheduleFollowup(stores, job.id, retry.run.id, [retry], ask, now);
+	assert.match(resumed.content[0].text, /^not set: this loop has woken itself 24 times/);
+	assert.deepEqual(stores.clock.read().jobs, {});
+	const joined = { ...row, payload: { ...row.payload!, woken: ["review", "check again"] } };
+	const later = scheduleFollowup(stores, job.id, row.run.id, [joined], ask, now + 3_600_000);
+	assert.match(later.content[0].text, /^set: /, "22 recent records and two notes on one run count as 23");
+	const slot = scheduleFollowup(stores, job.id, row.run.id, [row], ask, now);
+	assert.match(slot.content[0].text, /^set: /, "a scheduled slot has not used the 24th wake");
+});
+
+test("[follow-up] a one-shot identifies itself before the model can ask for a wake", async () => {
+	const { dir, stores, deps, createdBy } = setup();
+	const job = await stores.jobs.add(makeJob({ name: "once", schedule: { kind: "once", at: now } }));
+	let prompt = "";
+	deps.runner = async (req) => {
+		prompt = req.prompt;
+		return { ok: true, timedOut: false, exitCode: 0, text: "<loop-state>done</loop-state>",
+			usage: { input: 1, output: 1, cost: 0, turns: 1 } };
+	};
+	const result = await runLoop(rowFor(dir, createdBy), job, deps);
+	assert.equal(result.ok, true, result.error);
+	assert.match(prompt, /You are running the one-shot loop "once"/);
+	assert.doesNotMatch(prompt, /recurring/);
+	assert.equal(stores.jobs.load().length, 0);
 });

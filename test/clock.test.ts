@@ -699,3 +699,17 @@ test("[comparison] a stored comparison with a gate cannot start its command", as
 	assert.deepEqual(w.events.since(0), []);
 	assert.equal(w.rows().length, 1, "the comparison reports the invalid job through the normal run");
 });
+
+test("[follow-up] a dated wake cannot silently change with the machine timezone", () => {
+	const facts = { job: job(), clock: undefined, runs: [], now: Date.parse("2026-12-28T00:00:00Z") };
+	const decide = (when: string) => decideWake({ when, note: "release", quiet: true }, facts);
+	assert.ok("at" in decide("at 6pm"));
+	const missing = decide("at 2026-12-30T09:00");
+	assert.ok("refused" in missing, JSON.stringify(missing));
+	assert.match(missing.refused, /offset/);
+	assert.deepEqual(decide("at 2026-12-30T09:00+08:00"), decide("at 2026-12-30T01:00Z"));
+	assert.deepEqual(decide("at 2026-12-30T01:00Z"), {
+		at: stamp(facts.now + 49 * 3_600_000), note: "release", quiet: true,
+	});
+	assert.ok("at" in decide("in 20m"));
+});

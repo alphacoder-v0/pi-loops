@@ -217,7 +217,7 @@ export interface SetArgs {
 	prompt?: string;
 	/** Jobs only: already parsed, so a typo is rejected before it can be stored. */
 	schedule?: Schedule;
-	/** Jobs only: `--wake -` removes what a loop set for itself with `wake_me` (its follow-up and its quiet). */
+	/** Jobs only: `--wake -` removes what a loop set for itself (its follow-up and its quiet). */
 	wake?: null;
 	/** Loops only: `--gate '<command>'` sets the loop's gate, `--gate -` removes it. */
 	gate?: string | null;
@@ -273,9 +273,9 @@ const JOB_SET_FLAGS: Record<string, SetFlagHandler> = {
 	"--tools": (out, arg) => {
 		out.tools = arg.clear ? null : arg.value.split(",").map((s) => s.trim()).filter(Boolean);
 	},
-	// A wake is the loop's to set (`wake_me`); a person can only take it away.
+	// A wake is the loop's to set; a person can only take it away.
 	"--wake": (out, arg) => {
-		if (arg.value !== "-") throw new Error("--wake takes - : it removes the wake a loop set for itself (a loop sets one with wake_me)");
+		if (arg.value !== "-") throw new Error("--wake takes - : it removes the wake a loop set for itself");
 		out.wake = null;
 	},
 	// A gate is a person's to set (design 3.3); `-` unquoted removes it, as `-` clears a pin.

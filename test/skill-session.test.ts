@@ -55,7 +55,7 @@ async function sessionsWithBash(t: TestContext, script: Parameters<typeof standI
 		getParentModel: () => model.model, getParentModelRuntime: () => model.modelRuntime,
 		getParentThinking: () => undefined, getParentTools: () => ["bash"],
 		customTools: () => { selections++; return []; },
-		isTrusted: () => true, loopsDir: loops,
+		isTrusted: () => true,
 		guard: { seats: new GuardSeats(), deps: { inbox, allowCommands: () => [], now: Date.now, loopsDir: loops } },
 	});
 	const requests = () => fs.readFileSync(model.requests, "utf8").trim().split("\n").map((line) => JSON.parse(line));

@@ -9,7 +9,7 @@ import { jobSummary, ruleSummary, scopedList } from "./automation-list.ts";
 import type { AddArgs } from "./args.ts";
 import { QUIET_MARK_AFTER, SIGNAL_WINDOW_MS, loopSignal } from "./job-signal.ts";
 import { formatWait, queuedPrompt, type QueuedPrompt, runningRun } from "./engine.ts";
-import { type ListedJob, listedJob, listedJobs, listedNextRun } from "./job-status.ts";
+import { type ListedJob, listedJobs, listedNextRun } from "./job-status.ts";
 import { gateFields, statusField, statusWord, toolsWords, wakeFields } from "./job-lines.ts";
 import { gateCommandWhy, gateShown } from "./gate.ts";
 import type { ExtensionContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -21,9 +21,9 @@ import type { SessionSnapshot } from "./job-owner.ts";
 import { removeJob, switchJob } from "./stores.ts";
 import type { Stores } from "./stores.ts";
 import type { RunList } from "./run-list.ts";
-import { type JobStore, type LoopJob, type RunRecord, owningSessionId, resolveJobRef } from "./store.ts";
+import { type JobStore, type LoopJob, owningSessionId, resolveJobRef } from "./store.ts";
 import { newId } from "./id.ts";
-import type { RequestStore, Row } from "./requests.ts";
+import type { RequestStore } from "./requests.ts";
 import type { Inbox } from "./inbox.ts";
 import { jobNameFrom } from "./job-name.ts";
 import { asleepNote, ownerSession, runsSomewhere, whereRuns, type OwnerView } from "./job-owner.ts";
@@ -38,7 +38,6 @@ import { capWords } from "./guard.ts";
 import { requestedGate, triggerConditionAction } from "./watch-request.ts";
 import { checkJobInput, deny, proposeCronJob, proposeCondition } from "./watch-proposal.ts";
 export { checkJobInput, checkJobName, offerWatch } from "./watch-proposal.ts";
-import { type ClockStore, WAKE_NOTE_MAX, WAKE_RUNS_PER_DAY, decideWake, wakeSetText } from "./clock.ts";
 import { errorText } from "./error-text.ts";
 
 export interface ControlPlaneRequest {
@@ -394,7 +393,7 @@ function renderTriggerRulesForTool(rules: ReturnType<TriggerStore["load"]>, host
  */
 function nextRunForTool(job: ListedJob, now: number, view: OwnerView): number | undefined {
 	if (!job.enabled || !runsSomewhere(job, view)) return undefined;
-	// The one next-run function /cron, the page and wake_me read, so cron_list agrees with them.
+	// The one next-run function /cron, the page and follow-ups read, so cron_list agrees with them.
 	return listedNextRun(job, now);
 }
 
@@ -774,51 +773,4 @@ export function automationTools(scope: ToolScope, host: ToolHost): ToolDefinitio
 		},
 	});
 	return scope.hop === 0 ? defs : defs.filter((d) => !HOP0_ONLY.has(d.name));
-}
-
-/** What `wake_me` reads and writes: the job whose run calls it, and nothing else. */
-export interface WakeMeHost {
-	/** The job whose run this is, from the runner's request: never from the model's input. */
-	readonly jobId: string;
-	readonly runId: string;
-	job(): LoopJob | undefined;
-	readonly clock: Pick<ClockStore, "read" | "setFollowup">;
-	/** The run log, for the follow-ups of the last 24 hours. */
-	runs(): readonly RunRecord[];
-	/** The loop's lane (`requests/<lane>.jsonl`): the row this run claimed fires the schedule, as `/cron` reads it. */
-	rows(): readonly Row[];
-	now?(): number;
-}
-
-/**
- * `wake_me` (design 3.3): a loop sets one follow-up for itself. Offered in a loop's run only, whatever
- * the job's `--tools` say (src/sdk-runner.ts adds it); it writes `clock.json` and only for its job.
- */
-export function wakeMeTool(host: WakeMeHost): ToolDefinition<any, any> {
-	const definition: ToolDefinition<TSchema, { set: boolean; at?: string; quiet?: boolean }> = {
-		name: "wake_me",
-		label: "Wake this loop",
-		description: `Run this loop once more at a time you choose, with a note of what to look at then. when: "in 20m", or "at 2026-11-16T09:00+08:00" (an ISO time with its offset); at least 60 seconds and at most 7 days ahead. note: at most ${WAKE_NOTE_MAX} characters; the run it starts reads it under [woken]. quiet: also skip this loop's scheduled runs before that time ("nothing before Monday"). One wake per loop: a second call replaces everything the first set. At most ${WAKE_RUNS_PER_DAY} runs in 24 hours start from wakes. A wake starts a new session: put what it needs in the note and your notes.`,
-		parameters: Type.Object({
-			when: Type.String({ description: '"in <duration>" (in 20m, in 2h) or "at <ISO time with its offset>"' }),
-			note: Type.String({ description: `What to look at then, at most ${WAKE_NOTE_MAX} characters.` }),
-			quiet: Type.Optional(Type.Boolean({ description: "Also skip this loop's scheduled runs before that time." })),
-		}),
-		async execute(_id, params) {
-			const now = host.now?.() ?? Date.now();
-			const job = host.job();
-			if (!job || !job.stateful) return { content: [{ type: "text", text: "not set: this loop is no longer in the store." }], isError: true, details: { set: false } };
-			const p = params as { when: string; note: string; quiet?: boolean };
-			const stored = host.clock.read().jobs[job.id];
-			// The run in flight fires the schedule when it starts, as `/cron` reads it (src/job-status.ts
-			// `listedJob`): the next scheduled run counts from it, not from the last run that ended.
-			const fired = listedJob(job, stored, host.rows(), undefined, (row) => row.run.id === host.runId).status.fired;
-			const clock = stored ? { ...stored, fired } : fired === undefined ? undefined : { runs: 0, fired };
-			const answer = decideWake({ when: String(p.when ?? ""), note: String(p.note ?? ""), quiet: p.quiet === true }, { job, clock, runs: host.runs(), now });
-			if ("refused" in answer) return { content: [{ type: "text", text: answer.refused }], isError: true, details: { set: false } };
-			const replaced = host.clock.setFollowup(job.id, { at: answer.at, note: answer.note, set_by: host.runId }, answer.quiet, now);
-			return { content: [{ type: "text", text: wakeSetText(job, clock, answer, replaced, now) }], details: { set: true, at: answer.at, quiet: answer.quiet } };
-		},
-	};
-	return definition as ToolDefinition<any, any>;
 }

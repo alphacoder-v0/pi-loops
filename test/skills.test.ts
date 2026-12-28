@@ -25,6 +25,35 @@ function project() {
 	return { root, other: path.join(root, "sibling"), cwd, skills, run, env, discover };
 }
 
+test("[follow-up] CLI drafts stay inert and reject ambiguous times, altered targets and bad notes", () => {
+	const w = project();
+	const wake = (...args: string[]) => w.run(cli, "automation", "wake", ...args);
+	const future = new Date(Date.now() + 42 * 3_600_000).toISOString();
+	const note = "review the release";
+	const invalid = wake("at banana", note);
+	assert.equal(invalid.status, 2);
+	assert.match(invalid.stderr, /offset/);
+	assert.doesNotMatch(invalid.stderr, /T\d\d:\d\d(?!Z|[+-])/, "never suggest an offset-free date");
+	const precise = wake("at " + future, note);
+	assert.equal(precise.status, 0, precise.stderr);
+	assert.equal(JSON.parse(precise.stdout).set, false);
+	assert.equal(wake("at " + future, note).stdout, precise.stdout);
+	assert.notEqual(wake("at " + future, note, "quiet").stdout, precise.stdout);
+	for (const args of [
+		[], ["in 5m"], ["in 5m", note, "cron-other"], ["in 5m", note, "--job", "other"],
+		["in 5m", note, "quiet", "extra"], ["in 10m", "two\nlines"], ["in 10m", "x".repeat(501)],
+		["in 10m", "don't"], ["at " + future.slice(0, -1), note], ["hourly", note], ["in 7d1m", note],
+	]) {
+		const bad = wake(...args);
+		assert.equal(bad.status, 2, JSON.stringify(args));
+		assert.equal(bad.stdout, "");
+		assert.match(bad.stderr, /automation/);
+	}
+	for (const file of ["clock.json", "jobs.json", "runs.jsonl"]) {
+		assert.equal(fs.existsSync(path.join(w.env.PI_LOOPS_DIR, file)), false);
+	}
+});
+
 test("a shell install leaves a discoverable daily digest without scheduling a job", () => {
 	const w = project();
 	const result = w.run(cli, "recipe", "add", "daily-digest");

@@ -16,7 +16,7 @@ export default [
 	},
 	{
 		id: "02", title: "a different argument accepts the receipt", file: "src/watch-request.ts",
-		find: "part.text?.trim() === draftReceipt(match[1])", replace: "part.text", commands: proposals,
+		find: "part.text?.trim() === draftReceipt(verb, args)", replace: "part.text", commands: proposals,
 	},
 	{
 		id: "03", title: "a background run can submit drafts", file: "src/watch-proposal.ts",

@@ -39,8 +39,6 @@ export const WOKEN_CLOSE = "[/woken]";
 /** The block after `[asked]` that shows what the loop's gate read this time (design 3.2), from the event the row names. */
 export const GATE_OPEN = "[gate]";
 export const GATE_CLOSE = "[/gate]";
-/** The protocol's line about `wake_me`, the tool every loop run has (src/tools.ts `wakeMeTool`). */
-export const WAKE_ME_LINE = "- To be woken before your next scheduled run, or to skip scheduled runs until a time, call wake_me.";
 /**
  * The blocks between the notes and the job text, in their order. The last pair is the block a 0.24.2
  * prompt carried there: a transcript that version wrote still shows its job text alone.
@@ -79,6 +77,7 @@ function dataBlock(open: string, close: string, note: string, lines: readonly st
 }
 
 export interface LoopPromptMeta {
+	oneShot?: boolean;
 	name?: string;
 	runAt?: string;
 	timeoutMs?: number;
@@ -118,6 +117,11 @@ function noteFileInstructions(dir: string | undefined, listed: boolean, tools?: 
 	return [`- ${access} ${save}`];
 }
 
+function loopHeader(meta?: LoopPromptMeta): string {
+	const kind = meta?.oneShot ? "one-shot" : "recurring";
+	return meta?.name ? `You are running the ${kind} loop "${meta.name}"` : `You are running a ${kind} loop`;
+}
+
 export function composeLoopPrompt(action: string, previousState: string | undefined, meta?: LoopPromptMeta): string {
 	// Capped once, at the write (src/notes.ts `notesWrite`): what is on disk is what the run reads.
 	const state = previousState && previousState.trim() ? previousState.trim() : FIRST_RUN_MARKER;
@@ -132,7 +136,6 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 	const asked = dataBlock(ASKED_OPEN, ASKED_CLOSE, "questions of yours that wait for a person; do not ask them again", meta?.asked);
 	const woken = dataBlock(WOKEN_OPEN, WOKEN_CLOSE, "why this run started", meta?.woken?.map((note) => `you asked to be woken: ${note}`));
 	const gate = dataBlock(GATE_OPEN, GATE_CLOSE, "what this loop's gate reads now, which your last run that ended well did not see", meta?.gate);
-	const header = meta?.name ? `You are running the recurring loop "${meta.name}"` : "You are running a recurring loop";
 	/**
 	 * The run time, and how to write one.
 	 *
@@ -146,11 +149,16 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 	 */
 	const when = meta?.runAt ? ` (current run started ${meta.runAt}; write any time in your notes with its offset, as that one has)` : "";
 	const limit = meta?.timeoutMs ? ` The run is stopped after ${formatDuration(meta.timeoutMs)} and counted as a failure, so finish inside that time.` : "";
+	// Only the job text may select a skill. The SDK expects its name at the start of the request.
+	const explicit = /^\/skill:\S+/.exec(action.trim())?.[0];
+	const prefix = explicit ? explicit + " " : "";
 	return [
-		`${header}${when}. This is a background run: nobody is watching, and your final reply is parsed by a program.${limit}`,
+		`${prefix}${loopHeader(meta)}${when}. This is a background run: nobody is watching,` +
+			` and your final reply is parsed by a program.${limit}`,
 		"",
 		...woken,
-		"[loop-state] (your notes from the previous run of this recurring job)",
+		meta?.oneShot ? "[loop-state] (notes from a previous attempt)" :
+			"[loop-state] (your notes from the previous run of this recurring job)",
 		state,
 		LOOP_STATE_CLOSE,
 		"",
@@ -158,6 +166,7 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 		...reported,
 		...asked,
 		...gate,
+		// The trace reads the original action from this position after the SDK replaces the prefix.
 		action.trim(),
 		"",
 		OUTPUT_PROTOCOL_HEADING,
@@ -168,7 +177,6 @@ export function composeLoopPrompt(action: string, previousState: string | undefi
 		...noteFileInstructions(dir, files.length > 0, meta?.tools),
 		`- For news, recommendations and failures, emit <inbox>one concise line</inbox>, at most ${INBOX_TAGS_PER_RUN} per run and ${INBOX_TEXT_MAX_CHARS} characters each. No findings → no inbox tags; do not invent work.`,
 		"- Only when the task explicitly requires approval or cannot continue without a specific decision, emit <decision>the question · waits: the next action · if not: what stays pending</decision>. Both tags share the same limit. Do not turn a refused tool call or an approval that pi-loops already filed into a decision.",
-		WAKE_ME_LINE,
 		"- Keep everything after the last tool call short so the tags are not truncated.",
 	].join("\n");
 }

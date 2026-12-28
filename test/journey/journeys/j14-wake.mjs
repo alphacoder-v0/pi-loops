@@ -14,7 +14,7 @@ const SET = "set: this loop wakes at";
 
 
 /**
- * The stand-in's script. The loop's first run calls wake_me once, then replies. The run the wake
+ * The stand-in's script. The loop's first run requests a follow-up once, then replies. The run the wake
  * starts reads the note under [woken] and only replies, so it sets no wake.
  */
 export function seed() {
@@ -24,7 +24,9 @@ export function seed() {
 			if (!user) return undefined;
 			const text = user.text;
 			if (!text.includes(PROMPT) || text.includes(WOKEN)) return undefined;
-			return messages.slice(user.index).some((m) => m.role === "tool") ? undefined : { tool: "wake_me", args: { when: "in 1m", note: NOTE } };
+			return messages.slice(user.index).some((m) => m.role === "tool") ? undefined : {
+				tool: "bash", args: { command: "pi-loops automation wake 'in 1m' 'look again'" },
+			};
 		},
 	};
 }
@@ -51,11 +53,15 @@ export async function run(ctx) {
 	ctx.term.type(`/cron run ${LOOP}`);
 	ctx.term.press("Enter");
 
-	// 2. The first run calls wake_me: its transcript has the tool's line.
+	// 2. The first run requests a follow-up: its transcript has the tool's line.
 	const first = await ctx.waitFor("the loop's first run", () => ({ ok: runs().length >= 1, last: runs().length, value: runs()[0] }), 90000);
 	if (!first.ok || !first.sessionFile) throw new Error(`the first run failed or has no transcript: ${JSON.stringify(first)}`);
-	const results = jsonl(first.sessionFile).filter((e) => e.message?.role === "toolResult" && e.message.toolName === "wake_me").map((e) => textOf(e.message));
-	if (results.length !== 1 || !results[0].startsWith(SET) || !results[0].includes(`("${NOTE}")`)) throw new Error(`the transcript has no wake_me success line: ${JSON.stringify(results)}`);
+	const results = jsonl(first.sessionFile)
+		.filter((e) => e.message?.role === "toolResult" && e.message.toolName === "bash")
+		.map((e) => textOf(e.message));
+	if (results.length !== 1 || !results[0].startsWith(SET) || !results[0].includes(`("${NOTE}")`)) {
+		throw new Error(`the transcript has no follow-up success line: ${JSON.stringify(results)}`);
+	}
 
 	// 3. Before the wake: /cron says it, and the page's loop row shows it with a ✕.
 	const nextWake = new RegExp(`next wake \\d\\d:\\d\\d, asked by the loop: "${NOTE}"`);
@@ -93,5 +99,11 @@ export async function run(ctx) {
 	if (/next wake/.test(after)) throw new Error(`/cron still shows a wake after the woken run:\n${after}`);
 	await ctx.waitFor("the page's loop row shows no wake", () => { const r = rows(); return { ok: r.length > 0 && r.every((x) => !/next wake/.test(x.text) && x.clear === 0), last: r }; }, 30000);
 	if (runs().length !== 2) throw new Error(`the loop ran ${runs().length} times, not twice`);
-	evidence("wake.txt", [`the wake_me result: ${results[0]}`, `the page row: ${JSON.stringify(row)}`, `the woken run's prompt:\n${lastUser(woken)}`, `runs ${JSON.stringify(runs().map((r) => ({ startedAt: r.startedAt, ok: r.ok, woken: r.woken })))}`, `/cron at the end:\n${after}`].join("\n\n"));
+	evidence("wake.txt", [
+		`the follow-up result: ${results[0]}`,
+		`the page row: ${JSON.stringify(row)}`,
+		`the woken run's prompt:\n${lastUser(woken)}`,
+		`runs ${JSON.stringify(runs().map((r) => ({ startedAt: r.startedAt, ok: r.ok, woken: r.woken })))}`,
+		`/cron at the end:\n${after}`,
+	].join("\n\n"));
 }

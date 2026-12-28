@@ -1997,17 +1997,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "10a78d5e72124ff3": {
-      "check": "dead-code",
-      "rule": "unused-export",
-      "file": "src/protocol.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused export: WAKE_ME_LINE",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "4911975d4e46e8a6": {
       "check": "dead-code",
       "rule": "unused-export",
@@ -2764,17 +2753,6 @@
       "metric": null,
       "metrics": [],
       "sample": "unused type: ClockIo",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
-    "2cd0e7e240812e02": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/clock.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: WakeAsk",
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
@@ -4395,17 +4373,6 @@
       "added_at": "2026-12-10T10:10:29+00:00",
       "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
     },
-    "a1bafdf8800c6b57": {
-      "check": "dead-code",
-      "rule": "unused-type",
-      "file": "src/tools.ts",
-      "count": 1,
-      "metric": null,
-      "metrics": [],
-      "sample": "unused type: WakeMeHost",
-      "added_at": "2026-12-10T10:10:29+00:00",
-      "reason": "existing complexity, duplication, and dead-code debt present before the regression gate was installed"
-    },
     "964539d22511d291": {
       "check": "dead-code",
       "rule": "unused-type",
@@ -5214,6 +5181,12 @@
       "at": "2026-12-28T09:32:57+00:00",
       "event": "prune",
       "removed": 1,
+      "tightened": 0
+    },
+    {
+      "at": "2026-12-28T11:27:41+00:00",
+      "event": "prune",
+      "removed": 3,
       "tightened": 0
     }
   ]

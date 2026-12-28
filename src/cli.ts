@@ -25,7 +25,8 @@ import { isRemoteTty, openFileTarget, openUrl, thisMachine } from "./browser-ope
 import { GATES_HEAD, type ActivateMode, type ImportSummary, applyImport, automationOf, exportSession, defaultExportPath, importSession, importedGateLines, inspectArchive, offerToEnable, parseActivateMode } from "./archive.ts";
 import { API_KEY_REFUSAL, CONTROL_TIMEOUT_MS, COPY_KEY_MS, askHost, hostSocketPath, openConversations, renderHostSnapshot, requestLines, requestQueues, ringHost } from "./host-control-channel.ts";
 import { heldTurnFor, loopRunRow, plainRunId, stopRow } from "./engine.ts";
-import { proposedWaits } from "./clock.ts";
+import { wakeRequest } from "./follow-up.ts";
+import { parseWake, proposedWaits } from "./clock.ts";
 import { EventLog } from "./events.ts";
 import { loopLane } from "./lane.ts";
 import { LeaseStore, openWindowPids, procStart, sessionFileName } from "./lease.ts";
@@ -168,6 +169,8 @@ const CLI_USAGE = [
 	"",
 	"pi-loops automation list --json",
 	"    Show this project's scheduled jobs and trigger rules.",
+	"pi-loops automation wake '<when>' '<note>' ['quiet']",
+	"    Validate a follow-up. Only a direct Bash call by the running loop can set it.",
 	"pi-loops automation propose <json>",
 	"    Check a draft. A direct Bash call in a saved interactive conversation offers it for confirmation.",
 	"",
@@ -359,15 +362,19 @@ function automationCommand(args: string[], flags: Map<string, string | true>, di
 		out(JSON.stringify(projectAutomation(dir, cwd)));
 		return 0;
 	}
-	if (args[0] !== "propose" || args.length !== 2 || flags.size) {
-		throw new UsageError("use pi-loops automation list --json or pi-loops automation propose <json>");
+	const verb = args[0];
+	if ((verb !== "propose" && verb !== "wake") || (verb === "propose" && args.length !== 2) || flags.size) {
+		throw new UsageError("use pi-loops automation list --json, propose <json> or wake <when> <note> [quiet]");
 	}
 	try {
-		watchRequest(args[1], dir);
+		if (verb === "wake") {
+			const answer = parseWake(wakeRequest(args.slice(1)), Date.now());
+			if ("refused" in answer) throw new Error(answer.refused);
+		} else watchRequest(args[1], dir);
 	} catch (err) {
 		throw new UsageError(`automation: ${errorText(err)}`);
 	}
-	out(draftReceipt(args[1]));
+	out(draftReceipt(verb, args.slice(1)));
 	return 0;
 }
 
@@ -1091,7 +1098,7 @@ const VERB_FLAGS: Record<string, readonly string[]> = {
 
 /** How many words each subcommand reads after its name. */
 const VERB_POSITIONALS: Record<string, number> = {
-	automation: 2,
+	automation: 4,
 	upgrade: 0, "install-launcher": 0, "uninstall-launcher": 0, export: 0, sessions: 0, resume: 0, start: 0, stop: 0, restart: 0, status: 0, pair: 0, open: 0,
 	import: 1, inspect: 1, abort: 1, recipe: 2, inbox: 2, events: 2,
 };

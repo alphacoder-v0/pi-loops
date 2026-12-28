@@ -55,7 +55,8 @@ src/goal.ts                 /goal: the stop-condition state machine, evaluator p
 src/ask.ts                  a question from a background run and its answer, as values: the shapes, the table of steps, the pure deciders, and `PROTOCOL`, the writes of each transition in order
 src/answers.ts              the writers of every transition of an answer: the one module that holds inbox.lock and a lane's lock together
 src/tools.ts                the cron/trigger tool definitions (interactive session and sub-sessions)
-src/watch-request.ts        validate a draft from the shell before the window offers a watch
+src/watch-request.ts        validate watch requests and direct Bash receipts
+src/follow-up.ts            validate follow-ups and set the active loop's own wake
 src/watch-proposal.ts       validate and store disabled proposals from a window, slash command or tool
 src/watch-plan.ts           a watch from one sentence, as the question cron_create and new_trigger ask before they create: the plan, its card, the dialog's title and options, and the one place an answer becomes store fields
 src/protocol.ts             <loop-state>/<inbox>/<verdict> protocol, caps
@@ -149,6 +150,7 @@ src/web.mjs                 the browser page as strings (`renderDoor`, `ICON`, `
 src/web/page.js             the page's script: plain browser JavaScript, one classic script, no imports
 src/web/page.css            the page's stylesheet, with the token block the Background view reads too
 skills/pi-loops/            project automation through Bash, confirmation and refusal
+skills/loop-follow-up/      set one follow-up from a running loop
 recipes/<name>/             a recipe: recipe.toml, the playbooks its jobs read, an optional setup script; _tracker-setup.md and _tracker/ are the prompt and templates the wizard hands to the session
 examples/                   a dependency-free MCP push server, and an mcp.toml to point at it
 test/                       node --test, run by scripts/test.mjs; test/fake-runner.ts and test/fake-mcp-server.mjs stand in for the model and an MCP server
